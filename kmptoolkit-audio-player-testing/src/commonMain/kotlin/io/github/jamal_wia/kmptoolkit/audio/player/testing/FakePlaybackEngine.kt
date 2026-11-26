@@ -38,8 +38,9 @@ import kotlinx.coroutines.delay
  *
  * @param durationMs duration reported for any loaded source; see [durationMs].
  * @param supportedSpeedRange reported as [PlaybackEngine.supportedSpeedRange], which the player reads once when it is
- *   created: a test of a speed menu gives the fake the range of the engine it stands for. Since 7.0.0.
+ *   created: a test of a speed menu gives the fake the range of the engine it stands for.
  * @throws IllegalArgumentException if [durationMs] is negative.
+ * @since 7.0.0 for the [supportedSpeedRange] parameter.
  */
 public class FakePlaybackEngine(
     durationMs: Long = DEFAULT_DURATION_MS,
@@ -91,18 +92,26 @@ public class FakePlaybackEngine(
 
     /**
      * The effective volume last pushed by the player through [PlaybackEngine.setVolume]: `0f` while the player is muted,
-     * `1f` until the first push. Since 7.0.0.
+     * `1f` until the first push.
+     *
+     * @since 7.0.0
      */
     public var appliedVolume: Float = FULL_VOLUME
         private set
 
-    /** Whether the player last asked the engine to loop through [PlaybackEngine.setLooping]; `false` initially. Since 7.0.0. */
+    /**
+     * Whether the player last asked the engine to loop through [PlaybackEngine.setLooping]; `false` initially.
+     *
+     * @since 7.0.0
+     */
     public var isLooping: Boolean = false
         private set
 
     /**
      * How many times [PlaybackEngine.dispose] has been called. The player disposes its engine exactly once, from
-     * `release()`, so `1` after any number of `release()` calls proves it. Since 7.0.0.
+     * `release()`, so `1` after any number of `release()` calls proves it.
+     *
+     * @since 7.0.0
      */
     public var disposeCount: Int = 0
         private set
@@ -221,8 +230,9 @@ public class FakePlaybackEngine(
 
     /**
      * Reports a stall (`true`) or its end (`false`) to the player, as a platform would, through
-     * [PlaybackEngineListener.onBufferingChanged]. Does nothing when no listener is attached. Since 7.0.0.
+     * [PlaybackEngineListener.onBufferingChanged]. Does nothing when no listener is attached.
      *
+     * @since 7.0.0
      * @param isBuffering `true` when playback started waiting for data.
      */
     public fun setBuffering(isBuffering: Boolean) {
