@@ -1,0 +1,13 @@
+public abstract class io/github/jamal_wia/kmptoolkit/audio/player/javafx/JavaFxAudioPlayerException : java/lang/Exception {
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+}
+
+public final class io/github/jamal_wia/kmptoolkit/audio/player/javafx/JavaFxAudioPlayerException$RuntimeUnavailable : io/github/jamal_wia/kmptoolkit/audio/player/javafx/JavaFxAudioPlayerException {
+}
+
+public final class io/github/jamal_wia/kmptoolkit/audio/player/javafx/JavaFxAudioPlayerKt {
+	public static final fun createJavaFxAudioPlayer (Lio/github/jamal_wia/kmptoolkit/audio/player/AudioPlayerConfig;Lkotlin/coroutines/CoroutineContext;Ljava/lang/ClassLoader;Ljava/util/List;)Lio/github/jamal_wia/kmptoolkit/audio/player/AudioPlayer;
+	public static synthetic fun createJavaFxAudioPlayer$default (Lio/github/jamal_wia/kmptoolkit/audio/player/AudioPlayerConfig;Lkotlin/coroutines/CoroutineContext;Ljava/lang/ClassLoader;Ljava/util/List;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/player/AudioPlayer;
+	public static final fun isJavaFxAudioPlayerAvailable ()Z
+}
+
