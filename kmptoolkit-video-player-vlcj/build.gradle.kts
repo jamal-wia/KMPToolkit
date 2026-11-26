@@ -29,6 +29,7 @@ kotlin {
         }
         jvmTest.dependencies {
             implementation(libs.kotlinx.coroutines.test)
+            implementation(project(":test-support"))
         }
     }
 }

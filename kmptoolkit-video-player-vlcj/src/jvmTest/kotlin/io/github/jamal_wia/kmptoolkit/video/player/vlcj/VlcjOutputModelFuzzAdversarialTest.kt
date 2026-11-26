@@ -1,6 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.video.player.vlcj
 
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSource
 import kotlin.random.Random
 import kotlin.test.AfterTest
@@ -30,9 +31,9 @@ class VlcjOutputModelFuzzAdversarialTest {
 
     /** The native player's own model: [alive] is an input that accepts a seek. */
     private class ModelPlayer(private val inner: VlcNativePlayer) : VlcNativePlayer by inner {
-        @Volatile var alive: Boolean = false
-        @Volatile var playhead: Long = 0L
-        @Volatile var playRequested: Boolean = false
+        var alive: Boolean by stateCell(false)
+        var playhead: Long by stateCell(0L)
+        var playRequested: Boolean by stateCell(false)
 
         override fun play() {
             if (!alive) {

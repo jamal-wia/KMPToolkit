@@ -8,10 +8,11 @@ import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.launch
 
 /**
@@ -347,71 +348,79 @@ private const val NANOS_PER_MILLI: Long = 1_000_000L
  * died — pins the thread for as long as the kernel keeps retransmitting, and a cancelled coroutine around it
  * cannot interrupt it. The only way out is to close the socket from another thread, which [drop] does.
  */
-internal class WriteWatch {
-    // @Volatile/AtomicReference, not StateFlow or Mutex: touch() runs on the blocking body-write thread once per
-    // chunk, and begin()/drop() is a publish-then-check handshake between that thread and the watchdog.
-    private val connection: AtomicReference<HttpURLConnection?> = AtomicReference(null)
+internal class WriteWatch(private val nanoTime: () -> Long = System::nanoTime) {
+    // Two state cells used only as atomic cells (never collected), not Mutex or @Volatile: the body-write thread
+    // owns every phase write (one connection per watch), the watchdog reads one immutable snapshot, and the
+    // begin()/drop() handshake is a single compare-and-set on [link] instead of two ordered volatile accesses.
 
-    @Volatile
-    private var writing: Boolean = false
+    /** Where the transfer is in its life; written only by the transfer thread, read by the watchdog as one snapshot. */
+    private sealed interface WritePhase
 
-    @Volatile
-    private var lastActivityNanos: Long = System.nanoTime()
+    /** Connecting: neither the connect nor the idle time before the body counts as a stall. */
+    private object Connecting : WritePhase
 
-    @Volatile
-    private var awaitingAnswer: Boolean = false
+    /** The body is being written; [lastActivityNanos] is when a chunk last went out. */
+    private class Writing(val lastActivityNanos: Long) : WritePhase
 
-    @Volatile
-    private var awaitingSinceNanos: Long = 0L
+    /** The body is sent and the status line and headers are awaited since [sinceNanos]. */
+    private class AwaitingAnswer(val sinceNanos: Long) : WritePhase
 
-    @Volatile
-    private var dropped: Boolean = false
+    /** The status line and headers arrived: nothing is watched any more. */
+    private object Answered : WritePhase
+
+    /** The connection's relation to the watchdog: not yet published, published, or already dropped from outside. */
+    private sealed interface Link
+
+    private object NotOpened : Link
+
+    private class Open(val connection: HttpURLConnection) : Link
+
+    private object Dropped : Link
+
+    private val phase: MutableStateFlow<WritePhase> = MutableStateFlow(Connecting)
+    private val link: MutableStateFlow<Link> = MutableStateFlow(NotOpened)
 
     /** Whether [drop] was called: the connection was closed from outside, not by the peer. */
-    val wasDropped: Boolean get() = dropped
+    val wasDropped: Boolean get() = link.value === Dropped
 
     /**
      * Publishes [opened] so a [drop] reaches it, and so a cancel during the connect is not lost. Does NOT start
      * the stall clock: the connect (TCP + TLS) runs under the connect timeout, not the body-inactivity limit.
      */
     fun begin(opened: HttpURLConnection) {
-        connection.set(opened)
         // A drop that landed before the connection was published (a cancel during connect) still applies.
-        if (dropped) opened.disconnect()
+        if (!link.compareAndSet(NotOpened, Open(opened))) opened.disconnect()
     }
 
     /** The connection is up and the body write starts: from here on, silence counts as a stall. */
     fun startWriting() {
-        lastActivityNanos = System.nanoTime()
-        writing = true
+        phase.value = Writing(nanoTime())
     }
 
+    /** A chunk went out. Only valid in the writing phase: called between [startWriting] and [finishWriting]. */
     fun touch() {
-        lastActivityNanos = System.nanoTime()
+        phase.value = Writing(nanoTime())
     }
 
     /** The body is whole: from here the transfer waits for the status line and headers, under [stalledFor]'s second limit. */
     fun finishWriting() {
-        writing = false
-        awaitingSinceNanos = System.nanoTime()
-        awaitingAnswer = true
+        phase.value = AwaitingAnswer(nanoTime())
     }
 
     /**
      * The status line and headers arrived; the body read that follows has its own deadline.
      *
-     * @return `false` when [drop] ran first: `drop` writes `dropped` before it closes the socket, so a status or
+     * @return `false` when [drop] ran first: `drop` replaces the link before it closes the socket, so a status or
      *   headers cut short by the drop are always seen here.
      */
     fun answered(): Boolean {
-        awaitingAnswer = false
-        return !dropped
+        phase.value = Answered
+        return link.value !== Dropped
     }
 
     /** Closes the socket; the blocked write throws and the transfer reports through its ordinary failure path. */
     fun drop() {
-        dropped = true
-        connection.get()?.disconnect()
+        (link.getAndUpdate { Dropped } as? Open)?.connection?.disconnect()
     }
 
     /**
@@ -421,8 +430,11 @@ internal class WriteWatch {
      * server that drips its headers a byte at a time (each byte resetting that timeout) can still take.
      */
     fun stalledFor(limitMillis: Int): Boolean =
-        (writing && (System.nanoTime() - lastActivityNanos) / NANOS_PER_MILLI > limitMillis) ||
-            (awaitingAnswer && (System.nanoTime() - awaitingSinceNanos) / NANOS_PER_MILLI > 2L * limitMillis)
+        when (val snapshot: WritePhase = phase.value) {
+            is Writing -> (nanoTime() - snapshot.lastActivityNanos) / NANOS_PER_MILLI > limitMillis
+            is AwaitingAnswer -> (nanoTime() - snapshot.sinceNanos) / NANOS_PER_MILLI > 2L * limitMillis
+            Connecting, Answered -> false
+        }
 }
 
 /**

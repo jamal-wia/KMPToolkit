@@ -8,6 +8,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * The pending-seek slot of the AVPlayer engine is written by seeking callers on any thread and
@@ -55,7 +56,7 @@ class PendingSeekSlotContentionAdversarialTest {
             val newer: AtomicTokenBox = AtomicTokenBox()
             val seeker = thread(name = "newer-$round") {
                 // Same target as the older seek: only identity tells them apart.
-                newer.token = slot.begin(if (round % 2 == 0) 1_000L else 2_000L)
+                newer.token.value = slot.begin(if (round % 2 == 0) 1_000L else 2_000L)
                 newerBegun.countDown()
             }
             // The completion races the newer begin: before it, it clears the older seek; after it, it must not clear the newer.
@@ -63,15 +64,14 @@ class PendingSeekSlotContentionAdversarialTest {
             if (!newerBegun.await(5, TimeUnit.SECONDS)) fail("round $round: the newer seek did not begin")
             seeker.join(5_000L)
             assertTrue(slot.targetMs != null, "round $round: the older seek's completion cleared the newer seek")
-            slot.complete(requireNotNull(newer.token))
+            slot.complete(requireNotNull(newer.token.value))
             assertNull(slot.targetMs)
             assertEquals(null, slot.targetMs)
         }
     }
 
     private class AtomicTokenBox {
-        @Volatile
-        var token: PendingSeekSlot.Token? = null
+        val token: MutableStateFlow<PendingSeekSlot.Token?> = MutableStateFlow(null)
     }
 
     private companion object {
