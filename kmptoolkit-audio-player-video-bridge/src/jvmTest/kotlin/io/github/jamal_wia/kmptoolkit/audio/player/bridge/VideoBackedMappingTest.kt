@@ -160,15 +160,16 @@ class VideoBackedMappingTest {
     }
 
     @Test
-    fun `a failure mapper that throws still delivers the failure unmapped`() {
+    fun `a failure mapper that throws delivers what it threw, never the raw video cause`() {
         val video = FakeVideoPlaybackEngine()
-        val engine: PlaybackEngine = bridgeOver(video, mapFailure = { _: Throwable -> error("mapper bug") })
+        val mapperBug = IllegalStateException("mapper bug")
+        val engine: PlaybackEngine = bridgeOver(video, mapFailure = { _: Throwable -> throw mapperBug })
         val listener = RecordingListener()
         engine.setListener(listener)
         val raw = RuntimeException("raw")
 
         video.failPlayback(raw)
 
-        assertSame(raw, listener.failures.single())
+        assertSame(mapperBug, listener.failures.single())
     }
 }

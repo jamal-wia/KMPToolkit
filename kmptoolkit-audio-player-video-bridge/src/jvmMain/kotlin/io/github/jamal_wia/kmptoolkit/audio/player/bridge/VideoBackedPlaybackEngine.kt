@@ -11,6 +11,7 @@ import io.github.jamal_wia.kmptoolkit.video.player.VideoSource
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 
 /**
@@ -36,8 +37,8 @@ import kotlinx.coroutines.withContext
  * @param assetDirectories directories tried, in order, in front of an asset path that is not found as given.
  * @param supportedSpeedRange reported as `PlaybackEngine.supportedSpeedRange`.
  * @param mapFailure maps any throwable the video engine produces to the exception the audio engine reports; it
- *   must not throw (when it does, a failure reported through the listener is passed on unmapped, one thrown by
- *   `load` is replaced by what it threw).
+ *   must not throw (when it does, what it threw is reported instead, through the listener and from `load` alike,
+ *   so a video type never reaches the audio side).
  * @return the adapting engine.
  * @since 7.0.0
  */
@@ -67,8 +68,8 @@ internal class VideoBackedPlaybackEngine(
     private val disposed: AtomicBoolean = AtomicBoolean(false)
 
     // The forwarder currently installed in the video engine. A detached forwarder drops what a foreign thread
-    // reports late, whatever the video engine does: the flag is the adapter's own guarantee for the contract
-    // "never call the listener after setListener(null) / release() returned".
+    // reports late, whatever the video engine does: the flag drops callbacks that start after the
+    // swap; a call already running on another thread is the video engine's to fence (release() inherits that).
     @Volatile
     private var forwarder: Forwarder? = null
 
@@ -88,7 +89,7 @@ internal class VideoBackedPlaybackEngine(
     override suspend fun load(source: AudioSource) {
         try {
             val mapped: VideoSource = when (source) {
-                is AudioSource.Asset -> VideoSource.Asset(withContext(Dispatchers.IO) { resolveAsset(source.path) })
+                is AudioSource.Asset -> VideoSource.Asset(withContext(Dispatchers.IO) { runInterruptible { resolveAsset(source.path) } })
                 is AudioSource.File -> VideoSource.File(source.path)
                 is AudioSource.Remote -> VideoSource.Remote(source.url)
             }
@@ -150,8 +151,11 @@ internal class VideoBackedPlaybackEngine(
             if (!active) return
             val mapped: Throwable = try {
                 mapFailure(cause)
-            } catch (_: Throwable) {
-                cause
+            } catch (fault: Throwable) {
+                // Never the raw video cause: the consumer has no video type on its compile classpath. Same as
+                // `load`, which surfaces what the mapper threw. A CancellationException is only delivered, never
+                // rethrown onto the reporting thread.
+                fault
             }
             target.onFailed(mapped)
         }
