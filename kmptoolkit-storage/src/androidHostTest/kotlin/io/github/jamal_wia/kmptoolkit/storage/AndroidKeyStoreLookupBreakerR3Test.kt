@@ -2,6 +2,7 @@ package io.github.jamal_wia.kmptoolkit.storage
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.Key
@@ -202,8 +203,7 @@ internal object Keystore2Daemon {
     val entries: ConcurrentHashMap<String, SecretKey> = ConcurrentHashMap()
 
     /** When set, every `KeyStore2.getKeyEntry` fails with this keystore 2 response code. */
-    @Volatile
-    var failCode: Int? = null
+    var failCode: Int? by stateCell(null)
 
     val generations: AtomicInteger = AtomicInteger()
     val deletions: AtomicInteger = AtomicInteger()

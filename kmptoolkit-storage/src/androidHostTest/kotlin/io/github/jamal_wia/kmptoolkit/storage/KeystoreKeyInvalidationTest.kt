@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import androidx.test.core.app.ApplicationProvider
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import javax.crypto.SecretKey
 import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.Dispatchers
@@ -260,11 +261,9 @@ class KeystoreKeyInvalidationTest {
         val deletions: java.util.concurrent.atomic.AtomicInteger = java.util.concurrent.atomic.AtomicInteger()
         val generated: java.util.concurrent.atomic.AtomicInteger = java.util.concurrent.atomic.AtomicInteger()
 
-        @Volatile
-        var entry: SecretKey? = PermanentlyDeadKey()
+        var entry: SecretKey? by stateCell(PermanentlyDeadKey())
 
-        @Volatile
-        var failDeletion: Boolean = false
+        var failDeletion: Boolean by stateCell(false)
 
         override fun existingKey(alias: String, mayDelete: Boolean): SecretKey? = entry
 

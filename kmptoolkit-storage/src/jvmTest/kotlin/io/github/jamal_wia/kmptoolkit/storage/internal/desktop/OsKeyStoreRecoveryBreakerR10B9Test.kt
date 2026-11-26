@@ -5,6 +5,7 @@ import io.github.jamal_wia.kmptoolkit.storage.EncryptedKeyValueStorage
 import io.github.jamal_wia.kmptoolkit.storage.StorageError
 import io.github.jamal_wia.kmptoolkit.storage.StorageOperation
 import io.github.jamal_wia.kmptoolkit.storage.StorageResult
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.io.File
 import java.security.AlgorithmParameters
 import java.security.Key
@@ -381,11 +382,9 @@ class OsKeyStoreRecoveryBreakerR10B9Test {
         val fetches: AtomicInteger = AtomicInteger()
         val handedOut: CopyOnWriteArrayList<ByteArray> = CopyOnWriteArrayList()
 
-        @Volatile
-        var onFetch: (Int) -> Unit = {}
+        var onFetch: (Int) -> Unit by stateCell({})
 
-        @Volatile
-        var afterRead: (Int) -> Unit = {}
+        var afterRead: (Int) -> Unit by stateCell({})
 
         override fun macOs(): MacKeychainCalls = object : MacKeychainCalls by fake.macOs() {
             override fun copyGenericPassword(service: String, account: String, allowUi: Boolean): RawResult<ByteArray?> {
@@ -713,8 +712,7 @@ class OsKeyStoreRecoveryBreakerR10B9Test {
      */
     @OptIn(InternalCoroutinesApi::class)
     private class HoldingDispatcher(private val target: CoroutineDispatcher) : CoroutineDispatcher(), Delay {
-        @Volatile
-        var held: Boolean = false
+        var held: Boolean by stateCell(false)
         private val heldBlocks: MutableList<Runnable> = mutableListOf()
 
         override fun dispatch(context: CoroutineContext, block: Runnable) {
@@ -978,17 +976,13 @@ class B9ScriptGcmSpi : CipherSpi() {
         val injected: AtomicInteger = AtomicInteger()
         val interrupted: AtomicInteger = AtomicInteger()
 
-        @Volatile
-        var failAt: Set<Int> = emptySet()
+        var failAt: Set<Int> by stateCell(emptySet())
 
-        @Volatile
-        var failAll: Boolean = false
+        var failAll: Boolean by stateCell(false)
 
-        @Volatile
-        var interruptAt: Set<Int> = emptySet()
+        var interruptAt: Set<Int> by stateCell(emptySet())
 
-        @Volatile
-        var causeOnRealTagFailure: Boolean = true
+        var causeOnRealTagFailure: Boolean by stateCell(true)
 
         /** Numbers decryptions from 1 again and sets the script; no arguments = no injected failure. */
         fun arm(failAt: Set<Int> = emptySet(), failAll: Boolean = false, interruptAt: Set<Int> = emptySet()) {

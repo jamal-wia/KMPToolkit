@@ -7,6 +7,7 @@ import io.github.jamal_wia.kmptoolkit.storage.StorageOperation
 import io.github.jamal_wia.kmptoolkit.storage.StorageResult
 import io.github.jamal_wia.kmptoolkit.storage.createKeyValueStorage
 import io.github.jamal_wia.kmptoolkit.storage.temporaryPrefixOf
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.charset.StandardCharsets
@@ -212,8 +213,7 @@ class B8FlakyDigestSpi : MessageDigestSpi() {
     }
 
     companion object {
-        @Volatile
-        var marker: ByteArray? = null
+        var marker: ByteArray? by stateCell(null)
 
         val failNext: AtomicInteger = AtomicInteger()
     }

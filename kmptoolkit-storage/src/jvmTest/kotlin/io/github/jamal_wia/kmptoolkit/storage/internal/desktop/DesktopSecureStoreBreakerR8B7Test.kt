@@ -23,6 +23,9 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assume
@@ -224,34 +227,38 @@ class DesktopSecureStoreBreakerR8B7Test {
 
     /** Hooks on the store file's read and on the check that follows an absent read. */
     private class B7HookedFiles(private val delegate: FileAccess, private val storeName: String) : FileAccess by delegate {
-        @Volatile
-        var beforeRead: (() -> Unit)? = null
+        private val beforeReadCell: MutableStateFlow<(() -> Unit)?> = MutableStateFlow(null)
+        var beforeRead: (() -> Unit)?
+            get() = beforeReadCell.value
+            set(value) {
+                beforeReadCell.value = value
+            }
 
-        @Volatile
-        var afterAbsentRead: (() -> Unit)? = null
+        private val afterAbsentReadCell: MutableStateFlow<(() -> Unit)?> = MutableStateFlow(null)
+        var afterAbsentRead: (() -> Unit)?
+            get() = afterAbsentReadCell.value
+            set(value) {
+                afterAbsentReadCell.value = value
+            }
 
-        @Volatile
-        var creates: Int = 0
+        private val createCount: MutableStateFlow<Int> = MutableStateFlow(0)
+        val creates: Int get() = createCount.value
 
         override fun readBytes(path: String, maxBytes: Long): FileResult<ByteArray> {
             if (File(path).name == storeName) {
-                beforeRead?.let { hook: () -> Unit ->
-                    beforeRead = null
-                    hook()
-                }
+                // Taken atomically so the one-shot hook can never run twice, even from two concurrent operations.
+                beforeReadCell.getAndUpdate { null }?.invoke()
             }
             val result: FileResult<ByteArray> = delegate.readBytes(path, maxBytes)
             if (File(path).name == storeName && result is FileResult.Failure && result.error is FileError.NotFound) {
-                afterAbsentRead?.let { hook: () -> Unit ->
-                    afterAbsentRead = null
-                    hook()
-                }
+                // Taken atomically so the one-shot hook can never run twice, even from two concurrent operations.
+                afterAbsentReadCell.getAndUpdate { null }?.invoke()
             }
             return result
         }
 
         override fun writeAtomically(path: String, bytes: ByteArray, options: WriteOptions): FileResult<Unit> {
-            if (options.existing == ExistingFile.Fail) creates++
+            if (options.existing == ExistingFile.Fail) createCount.update { it + 1 }
             return delegate.writeAtomically(path, bytes, options)
         }
     }

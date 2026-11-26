@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.storage.internal.desktop.ffm
 
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.lang.foreign.Arena
 import java.lang.foreign.FunctionDescriptor
 import java.lang.foreign.Linker
@@ -37,23 +38,23 @@ internal class FakeGio(private val version: String = "0.21.8.2", private val mis
 
     // ---- scripts ----
     /** `0`: the callback is delivered inside `secret_backend_get`; `k > 0`: at the k-th iteration (the earlier ones return spuriously). */
-    @Volatile var fireAtIteration: Int = 0
+    var fireAtIteration: Int by stateCell(0)
 
     /** Deliver the callback a second time right after the first delivery. */
-    @Volatile var duplicateDelivery: Boolean = false
+    var duplicateDelivery: Boolean by stateCell(false)
 
     /** The request ends with a GError (a failure) / with no backend and no error. */
-    @Volatile var finishWithError: Boolean = false
-    @Volatile var finishWithNothing: Boolean = false
+    var finishWithError: Boolean by stateCell(false)
+    var finishWithNothing: Boolean by stateCell(false)
 
     /** The GType name of the backend instance. */
-    @Volatile var backendTypeName: String = "SecretService"
+    var backendTypeName: String by stateCell("SecretService")
 
     /** What the default alias holds. */
-    @Volatile var defaultCollection: DefaultCollection = DefaultCollection.UNLOCKED
+    var defaultCollection: DefaultCollection by stateCell(DefaultCollection.UNLOCKED)
 
     /** Whether the collection query itself ends with a GError. */
-    @Volatile var collectionQueryError: Boolean = false
+    var collectionQueryError: Boolean by stateCell(false)
 
     enum class DefaultCollection { NONE, LOCKED, UNLOCKED }
 

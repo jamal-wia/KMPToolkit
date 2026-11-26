@@ -16,6 +16,7 @@ import io.github.jamal_wia.kmptoolkit.storage.StorageOperation
 import io.github.jamal_wia.kmptoolkit.storage.StorageResult
 import io.github.jamal_wia.kmptoolkit.storage.appKeyStoreId
 import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -39,6 +40,8 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
@@ -55,8 +58,7 @@ internal class B6RecordingRandom(private val seed: Int) : JcaSecureRandom() {
     val drawnCopies: CopyOnWriteArrayList<ByteArray> = CopyOnWriteArrayList()
     val draws: AtomicInteger = AtomicInteger()
 
-    @Volatile
-    var failFrom: Int = Int.MAX_VALUE
+    var failFrom: Int by stateCell(Int.MAX_VALUE)
 
     @Synchronized
     override fun nextBytes(bytes: ByteArray) {
@@ -242,40 +244,46 @@ class DesktopSecureStoreBreakerR7B6Test {
     /** A file access that runs one-shot hooks at the two instants of a create that a race can hit. */
     private class HookedFiles(private val delegate: FileAccess, private val storeName: String) : FileAccess by delegate {
         /** Runs once, just after a read of the store file answered "not found" (between the read and the dangling-link check). */
-        @Volatile
-        var afterAbsentRead: (() -> Unit)? = null
+        private val afterAbsentReadCell: MutableStateFlow<(() -> Unit)?> = MutableStateFlow(null)
+        var afterAbsentRead: (() -> Unit)?
+            get() = afterAbsentReadCell.value
+            set(value) {
+                afterAbsentReadCell.value = value
+            }
 
         /** Runs once, just before the no-replace write of the store file (between the dangling-link check and the create). */
-        @Volatile
-        var beforeCreate: (() -> Unit)? = null
+        private val beforeCreateCell: MutableStateFlow<(() -> Unit)?> = MutableStateFlow(null)
+        var beforeCreate: (() -> Unit)?
+            get() = beforeCreateCell.value
+            set(value) {
+                beforeCreateCell.value = value
+            }
 
         /** Runs once, just before a read of the store file (between the path resolution under the locks and the read). */
-        @Volatile
-        var beforeRead: (() -> Unit)? = null
+        private val beforeReadCell: MutableStateFlow<(() -> Unit)?> = MutableStateFlow(null)
+        var beforeRead: (() -> Unit)?
+            get() = beforeReadCell.value
+            set(value) {
+                beforeReadCell.value = value
+            }
 
         override fun readBytes(path: String, maxBytes: Long): FileResult<ByteArray> {
             if (File(path).name == storeName) {
-                beforeRead?.let { hook: () -> Unit ->
-                    beforeRead = null
-                    hook()
-                }
+                // Taken atomically so the one-shot hook can never run twice, even from two concurrent operations.
+                beforeReadCell.getAndUpdate { null }?.invoke()
             }
             val result: FileResult<ByteArray> = delegate.readBytes(path, maxBytes)
             if (File(path).name == storeName && result is FileResult.Failure && result.error is FileError.NotFound) {
-                afterAbsentRead?.let { hook: () -> Unit ->
-                    afterAbsentRead = null
-                    hook()
-                }
+                // Taken atomically so the one-shot hook can never run twice, even from two concurrent operations.
+                afterAbsentReadCell.getAndUpdate { null }?.invoke()
             }
             return result
         }
 
         override fun writeAtomically(path: String, bytes: ByteArray, options: WriteOptions): FileResult<Unit> {
             if (File(path).name == storeName && options.existing == ExistingFile.Fail) {
-                beforeCreate?.let { hook: () -> Unit ->
-                    beforeCreate = null
-                    hook()
-                }
+                // Taken atomically so the one-shot hook can never run twice, even from two concurrent operations.
+                beforeCreateCell.getAndUpdate { null }?.invoke()
             }
             return delegate.writeAtomically(path, bytes, options)
         }
@@ -470,8 +478,7 @@ class DesktopSecureStoreBreakerR7B6Test {
         val seen: CopyOnWriteArrayList<ByteArray> = CopyOnWriteArrayList()
 
         /** The call that throws (an unexpected native failure), or `null`. */
-        @Volatile
-        var throwIn: String? = null
+        var throwIn: String? by stateCell(null)
 
         private fun intercept(name: String, secret: ByteArray) {
             handed += secret

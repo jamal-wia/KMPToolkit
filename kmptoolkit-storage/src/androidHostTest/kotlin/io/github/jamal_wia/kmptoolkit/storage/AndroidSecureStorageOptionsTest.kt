@@ -6,6 +6,7 @@ import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
 import android.security.keystore.UserNotAuthenticatedException
 import androidx.test.core.app.ApplicationProvider
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.security.ProviderException
 import javax.crypto.SecretKey
 import kotlin.test.Test
@@ -218,8 +219,7 @@ class AndroidSecureStorageOptionsTest {
 
     /** A handle that a locked device refuses: the key needs the device unlocked. */
     private class LockedKey(private val real: SecretKey) : SecretKey {
-        @Volatile
-        var locked: Boolean = true
+        var locked: Boolean by stateCell(true)
 
         override fun getAlgorithm(): String = real.algorithm
         override fun getFormat(): String = real.format

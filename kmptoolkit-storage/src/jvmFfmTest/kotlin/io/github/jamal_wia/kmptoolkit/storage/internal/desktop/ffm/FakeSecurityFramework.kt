@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.storage.internal.desktop.ffm
 
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.lang.foreign.Arena
 import java.lang.foreign.FunctionDescriptor
 import java.lang.foreign.Linker
@@ -11,6 +12,9 @@ import java.lang.invoke.MethodType
 import java.util.Optional
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
 
 /**
  * Security.framework and CoreFoundation as upcall stubs, so the FFM mac binding runs on any JDK 25 machine against a library that
@@ -34,22 +38,30 @@ internal class FakeSecurityFramework : AutoCloseable {
     /** Releases seen for an address that was not live (a double release). */
     val badReleases: MutableList<Long> = CopyOnWriteArrayList()
 
+    private val failAllocationAtCell: MutableStateFlow<Int> = MutableStateFlow(0)
+
     /** `n > 0`: the n-th allocation from now answers NULL (then the knob clears); `0`: none fails. */
-    @Volatile var failAllocationAt: Int = 0
+    var failAllocationAt: Int
+        get() = failAllocationAtCell.value
+        set(value) {
+            failAllocationAtCell.value = value
+        }
+
+    private val allocationCount: MutableStateFlow<Int> = MutableStateFlow(0)
 
     /** How many allocations the fake served (failed ones included) since the last [resetAllocationCount]. */
-    @Volatile var allocations: Int = 0
+    val allocations: Int get() = allocationCount.value
 
     /** The status the next [SecItemCopyMatching] answers. */
-    @Volatile var copyStatus: Int = 0
-    @Volatile var addStatus: Int = 0
-    @Volatile var deleteStatus: Int = 0
+    var copyStatus: Int by stateCell(0)
+    var addStatus: Int by stateCell(0)
+    var deleteStatus: Int by stateCell(0)
 
     /** The secret [SecItemCopyMatching] returns as a CFData when [copyStatus] is 0. */
-    @Volatile var storedSecret: ByteArray = ByteArray(32) { it.toByte() }
+    var storedSecret: ByteArray by stateCell(ByteArray(32) { it.toByte() })
 
     /** The last `CFDataCreateWithBytesNoCopy` buffer content, copied at creation: what the binding handed to the OS. */
-    @Volatile var secretSeenByOs: ByteArray? = null
+    var secretSeenByOs: ByteArray? by stateCell(null)
 
     /** Constant name by the address of the object its global variable holds (so a dictionary entry can be named). */
     private val constantNames: MutableMap<Long, String> = ConcurrentHashMap()
@@ -110,12 +122,13 @@ internal class FakeSecurityFramework : AutoCloseable {
     }
 
     fun resetAllocationCount() {
-        allocations = 0
+        allocationCount.value = 0
     }
 
     private fun take(description: String): MemorySegment {
-        allocations++
-        if (failAllocationAt > 0 && --failAllocationAt == 0) return MemorySegment.NULL
+        allocationCount.update { it + 1 }
+        // The n-th allocation fails: decrement a positive knob atomically and fail when it was 1 (it reaches 0 now).
+        if (failAllocationAtCell.getAndUpdate { if (it > 0) it - 1 else it } == 1) return MemorySegment.NULL
         val object1: MemorySegment = arena.allocate(16)
         live[object1.address()] = description
         return object1
