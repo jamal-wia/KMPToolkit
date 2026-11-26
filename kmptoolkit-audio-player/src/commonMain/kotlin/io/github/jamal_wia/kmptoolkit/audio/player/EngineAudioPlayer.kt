@@ -3,7 +3,6 @@ package io.github.jamal_wia.kmptoolkit.audio.player
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInheritanceApi
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
-import kotlin.concurrent.Volatile
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration
 import kotlinx.coroutines.CancellationException
@@ -122,9 +121,14 @@ private class EngineAudioPlayer(
      */
     private class Load(val job: CompletableJob, val finished: CompletableJob = Job())
 
-    // Written under the lock; volatile so the unlocked fast-path check in prepare() sees it.
-    @Volatile
-    private var released: Boolean = false
+    // Written under the lock; read unlocked by the fast-path check in prepare(), so it is an atomic cell
+    // (a MutableStateFlow nothing collects) behind an accessor, the shape of EngineVideoPlayer.released.
+    private val releasedCell: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    private var released: Boolean
+        get() = releasedCell.value
+        set(value) {
+            releasedCell.value = value
+        }
 
     /**
      * The one `Error` every [prepare] after [release] reports. [PlayerState.Error] compares its cause by

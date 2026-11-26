@@ -18,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -46,8 +47,7 @@ class ParamsShadowMediaPlayer : ShadowMediaPlayer() {
  * activity from a worker thread (`setTitle` throws `CalledFromWrongThreadException` on action-bar themes).
  */
 class PlayerRotationProbeActivity : Activity() {
-    @Volatile
-    var lastSeen: String? = null
+    val lastSeen: MutableStateFlow<String?> = MutableStateFlow(null)
 }
 
 /**
@@ -91,12 +91,12 @@ class ActivityRotationTest {
                             Job() + Dispatchers.Default +
                                 CoroutineExceptionHandler { _, failure: Throwable -> failures += failure },
                         )
-                        collectors.launch { player.stateFlow.collect { state: PlayerState -> screen.lastSeen = "$state"; observed += state } }
-                        collectors.launch { player.playbackPositionFlow.collect { position: Long -> screen.lastSeen = "$position" } }
+                        collectors.launch { player.stateFlow.collect { state: PlayerState -> screen.lastSeen.value = "$state"; observed += state } }
+                        collectors.launch { player.playbackPositionFlow.collect { position: Long -> screen.lastSeen.value = "$position" } }
                         delay(25L)
                         val seenDeadline = TimeSource.Monotonic.markNow() + 5.seconds
-                        while (screen.lastSeen == null && !seenDeadline.hasPassedNow()) delay(10L)
-                        assertTrue(screen.lastSeen != null, "round $round: the collectors never ran")
+                        while (screen.lastSeen.value == null && !seenDeadline.hasPassedNow()) delay(10L)
+                        assertTrue(screen.lastSeen.value != null, "round $round: the collectors never ran")
                         assertTrue(player.stateFlow.value is PlayerState.Playing, "round $round: state ${player.stateFlow.value}")
                         collectors.coroutineContext[Job]!!.cancel()
                         collectors.coroutineContext[Job]!!.join()

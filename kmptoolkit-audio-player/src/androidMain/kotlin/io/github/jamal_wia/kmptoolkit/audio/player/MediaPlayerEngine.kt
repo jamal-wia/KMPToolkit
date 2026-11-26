@@ -66,12 +66,13 @@ internal class MediaPlayerEngine(
     // returned before release() returns". Re-entrant, because the player may call release() from inside a callback.
     // Never held across player.release() or the blocking open; the listener's own calls only submit to the player's
     // lock-free queue, so no lock cycle can form through it.
+    // low-level-sync: blocking-thread - platform callbacks and release() are plain threads that must wait for each other
     private val callbackLock: ReentrantLock = ReentrantLock()
 
     // Written by the player's thread, read by the platform's callbacks on the main looper and by whichever thread
-    // reports from inside a call: a plain field would let a callback keep calling a listener that was cleared.
-    @Volatile
-    private var listener: PlaybackEngineListener? = null
+    // reports from inside a call: a plain field would let a callback keep calling a listener that was cleared. A cell
+    // (nothing collects it), so the write is visible to the callback's next read.
+    private val listener: MutableStateFlow<PlaybackEngineListener?> = MutableStateFlow(null)
 
     // The volume and looping the player last asked for. They outlive every load (a fresh MediaPlayer starts at
     // full volume, without looping), so each load applies them again. Atomic cells, like mediaPlayer.
@@ -79,7 +80,7 @@ internal class MediaPlayerEngine(
     private val looping: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
     override fun setListener(listener: PlaybackEngineListener?) {
-        this.listener = listener
+        this.listener.value = listener
     }
 
     override suspend fun load(source: AudioSource) {
@@ -300,7 +301,7 @@ internal class MediaPlayerEngine(
     /** Calls the listener with [report] if [player] is still the live handle, under [callbackLock] (see there). */
     private inline fun reportIfCurrent(player: MediaPlayer, report: (PlaybackEngineListener) -> Unit) {
         callbackLock.withLock {
-            if (isCurrent(player)) listener?.let(report)
+            if (isCurrent(player)) listener.value?.let(report)
         }
     }
 
