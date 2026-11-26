@@ -152,9 +152,5 @@ kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/v
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjStrictNativeStormR7AdversarialTest.kt:SH1:3
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjVideoEngineSessionTest.kt:SH1:1
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjVideoEngineSessionTest.kt:SH2:2
-kmptoolkit-video-player/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/Media3ListenerAfterReleaseAdversarialTest.kt:SH1:1
-kmptoolkit-video-player/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/Media3RealLooperStormAdversarialTest.kt:SH1:1
-kmptoolkit-video-player/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/PendingSeekSlotContentionAdversarialTest.kt:SH1:1
-kmptoolkit-video-player/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/VideoPlayerStaleEventOnOtherThreadAdversarialTest.kt:SH1:1
 sample/src/main/java/io/github/jamal_wia/kmptoolkit/sample/WebViewProbeActivity.kt:SH3:2
 storage-ios-harness/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/storageharness/HarnessCases.kt:SH3:6

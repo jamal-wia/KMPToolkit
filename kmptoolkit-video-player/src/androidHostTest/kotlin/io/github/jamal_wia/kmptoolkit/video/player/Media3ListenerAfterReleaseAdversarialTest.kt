@@ -28,6 +28,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.test.fail
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * The Media3 engine over a looper that really runs on its own thread. Contract: "Never call the
@@ -48,10 +49,9 @@ class Media3ListenerAfterReleaseAdversarialTest {
         val handler: Handler = Handler(thread.looper)
         val exo: AtomicReference<ExoPlayer?> = AtomicReference(null)
 
-        @Volatile
-        private var ticking: Boolean = true
+        private val ticking: MutableStateFlow<Boolean> = MutableStateFlow(true)
         private val ticker: Thread = thread(isDaemon = true, name = "clock-ticker") {
-            while (ticking) {
+            while (ticking.value) {
                 ShadowSystemClock.advanceBy(Duration.ofMillis(1))
                 try {
                     Thread.sleep(1)
@@ -79,7 +79,7 @@ class Media3ListenerAfterReleaseAdversarialTest {
         }
 
         fun close() {
-            ticking = false
+            ticking.value = false
             ticker.interrupt()
             thread.quitSafely()
         }
