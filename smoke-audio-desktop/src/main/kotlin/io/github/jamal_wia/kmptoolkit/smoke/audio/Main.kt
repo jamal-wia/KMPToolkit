@@ -1,0 +1,93 @@
+package io.github.jamal_wia.kmptoolkit.smoke.audio
+
+import io.github.jamal_wia.kmptoolkit.audio.player.AudioPlayer
+import io.github.jamal_wia.kmptoolkit.audio.player.AudioSource
+import io.github.jamal_wia.kmptoolkit.audio.player.PlayerState
+import io.github.jamal_wia.kmptoolkit.audio.player.javafx.createJavaFxAudioPlayer
+import io.github.jamal_wia.kmptoolkit.audio.player.javafx.isJavaFxAudioPlayerAvailable
+import io.github.jamal_wia.kmptoolkit.audio.player.vlcj.createVlcjAudioPlayer
+import io.github.jamal_wia.kmptoolkit.audio.player.vlcj.isVlcAudioPlayerAvailable
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.file.Files
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlin.system.exitProcess
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+
+/*
+ * JVM publication smoke of the desktop audio player (plan 5.9). Not a test and not published: a plain JVM program that proves the
+ * desktop engine artifacts resolve (project dependencies by default, the released coordinates with -PusePublishedArtifacts) and
+ * run. It creates both players (creation touches no native code), prints both probes, and for every engine whose probe says it can
+ * run, plays a generated one-second WAV through prepare, play, Completed and release.
+ *
+ *   SMOKE-RESULT: PASS                  every engine passed
+ *   SMOKE-RESULT: PASS-WITH-SKIP (...)  the named engines were unavailable here, the others passed
+ *   SMOKE-RESULT: FAIL <reason>         anything else (also a skip, with -Pkmptoolkit.smoke.required=true); exit code 1
+ */
+
+private const val SAMPLE_RATE: Int = 8_000
+private const val STEP_BOUND_SECONDS: Int = 30
+
+/** A one-second 16-bit mono 440 Hz tone as a WAV file image. */
+private fun oneSecondWav(): ByteArray {
+    val samples: Int = SAMPLE_RATE
+    val dataBytes: Int = samples * 2
+    val buffer: ByteBuffer = ByteBuffer.allocate(44 + dataBytes).order(ByteOrder.LITTLE_ENDIAN)
+    buffer.put("RIFF".toByteArray()).putInt(36 + dataBytes).put("WAVE".toByteArray())
+    buffer.put("fmt ".toByteArray()).putInt(16).putShort(1).putShort(1).putInt(SAMPLE_RATE).putInt(SAMPLE_RATE * 2).putShort(2).putShort(16)
+    buffer.put("data".toByteArray()).putInt(dataBytes)
+    for (i: Int in 0 until samples) buffer.putShort((sin(2.0 * PI * 440.0 * i / SAMPLE_RATE) * 8_000).toInt().toShort())
+    return buffer.array()
+}
+
+private suspend fun playToCompletion(player: AudioPlayer, file: File): EngineOutcome {
+    player.prepare(AudioSource.File(file.absolutePath))
+    player.play()
+    val end: PlayerState = withTimeout(STEP_BOUND_SECONDS.seconds) {
+        player.stateFlow.first { it is PlayerState.Completed || it is PlayerState.Error }
+    }
+    return if (end is PlayerState.Completed) EngineOutcome.Passed else EngineOutcome.Failed("ended in $end")
+}
+
+private fun runEngine(name: String, available: Boolean, player: AudioPlayer, directory: File): EngineOutcome {
+    println("probe $name: available=$available")
+    if (!available) return EngineOutcome.Unavailable
+    return try {
+        val wav: File = File(directory, "$name.wav").also { it.writeBytes(oneSecondWav()) }
+        runBlocking { playToCompletion(player, wav) }
+    } catch (e: Throwable) {
+        EngineOutcome.Failed("${e::class.java.name}: ${e.message}")
+    } finally {
+        player.release()
+    }
+}
+
+fun main() {
+    val required: Boolean = System.getProperty("kmptoolkit.smoke.required") == "true"
+    val directory: File = Files.createTempDirectory("kmptoolkit-smoke-audio-").toFile()
+    val verdict: Verdict = try {
+        // Creation must not touch native code: both players exist before either probe runs.
+        val javafx: AudioPlayer = createJavaFxAudioPlayer()
+        val vlcj: AudioPlayer = createVlcjAudioPlayer()
+        val outcomes: Map<String, EngineOutcome> = linkedMapOf(
+            "javafx" to runEngine("javafx", isJavaFxAudioPlayerAvailable(), javafx, directory),
+            "vlcj" to runEngine("vlcj", isVlcAudioPlayerAvailable(), vlcj, directory),
+        )
+        // A player of an unavailable engine was never used; release is idempotent.
+        javafx.release()
+        vlcj.release()
+        judge(outcomes, required)
+    } catch (e: Throwable) {
+        Verdict("SMOKE-RESULT: FAIL ${e::class.java.name}: ${e.message}", ok = false)
+    } finally {
+        directory.deleteRecursively()
+    }
+    println(verdict.line)
+    // Native engines may leave non-daemon threads: end the process by the verdict, not by their shutdown.
+    exitProcess(if (verdict.ok) 0 else 1)
+}
