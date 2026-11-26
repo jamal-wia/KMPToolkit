@@ -6,6 +6,7 @@ import io.github.jamal_wia.kmptoolkit.storage.JvmAppKeyEncryptedKeyValueStorage
 import io.github.jamal_wia.kmptoolkit.storage.StorageError
 import io.github.jamal_wia.kmptoolkit.storage.StorageResult
 import io.github.jamal_wia.kmptoolkit.storage.appKeyStoreId
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.charset.StandardCharsets
@@ -189,7 +190,7 @@ class A7TokenDigestSpi : MessageDigestSpi() {
     }
 
     companion object {
-        @Volatile var marker: ByteArray? = null
+        var marker: ByteArray? by stateCell(null)
         val failures: AtomicInteger = AtomicInteger()
     }
 }

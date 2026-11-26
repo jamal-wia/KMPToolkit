@@ -12,6 +12,7 @@ import io.github.jamal_wia.kmptoolkit.storage.StorageError
 import io.github.jamal_wia.kmptoolkit.storage.StorageOperation
 import io.github.jamal_wia.kmptoolkit.storage.StorageResult
 import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
@@ -23,6 +24,8 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assume
@@ -224,14 +227,12 @@ class DesktopSecureStoreBreakerR8B7Test {
 
     /** Hooks on the store file's read and on the check that follows an absent read. */
     private class B7HookedFiles(private val delegate: FileAccess, private val storeName: String) : FileAccess by delegate {
-        @Volatile
-        var beforeRead: (() -> Unit)? = null
+        var beforeRead: (() -> Unit)? by stateCell(null)
 
-        @Volatile
-        var afterAbsentRead: (() -> Unit)? = null
+        var afterAbsentRead: (() -> Unit)? by stateCell(null)
 
-        @Volatile
-        var creates: Int = 0
+        private val createCount: MutableStateFlow<Int> = MutableStateFlow(0)
+        val creates: Int get() = createCount.value
 
         override fun readBytes(path: String, maxBytes: Long): FileResult<ByteArray> {
             if (File(path).name == storeName) {
@@ -251,7 +252,7 @@ class DesktopSecureStoreBreakerR8B7Test {
         }
 
         override fun writeAtomically(path: String, bytes: ByteArray, options: WriteOptions): FileResult<Unit> {
-            if (options.existing == ExistingFile.Fail) creates++
+            if (options.existing == ExistingFile.Fail) createCount.update { it + 1 }
             return delegate.writeAtomically(path, bytes, options)
         }
     }

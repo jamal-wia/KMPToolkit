@@ -22,6 +22,8 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
@@ -41,12 +43,12 @@ class DanglingStoreLinkRound8Test {
     private class CountingRandom : JcaSecureRandom() {
         private val source: Random = Random(SEED)
 
-        @Volatile
-        var draws: Int = 0
+        private val drawCount: MutableStateFlow<Int> = MutableStateFlow(0)
+        val draws: Int get() = drawCount.value
 
         @Synchronized
         override fun nextBytes(bytes: ByteArray) {
-            draws += 1
+            drawCount.update { it + 1 }
             source.nextBytes(bytes)
         }
     }

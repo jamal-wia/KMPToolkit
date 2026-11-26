@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.storage.internal.desktop
 
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -39,7 +40,7 @@ import kotlinx.coroutines.withContext
 class NativeExecutorRound12Test {
 
     private class BreakableDispatcher : CoroutineDispatcher() {
-        @Volatile var broken: Boolean = false
+        var broken: Boolean by stateCell(false)
 
         override fun dispatch(context: CoroutineContext, block: Runnable) {
             if (broken) throw IllegalStateException("a dispatcher that cannot dispatch")

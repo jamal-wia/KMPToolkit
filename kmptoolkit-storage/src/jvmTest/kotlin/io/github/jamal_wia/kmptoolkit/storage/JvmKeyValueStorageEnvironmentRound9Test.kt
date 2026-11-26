@@ -7,6 +7,7 @@ import io.github.jamal_wia.kmptoolkit.files.FileResult
 import io.github.jamal_wia.kmptoolkit.files.WriteOptions
 import io.github.jamal_wia.kmptoolkit.files.createFileAccess
 import io.github.jamal_wia.kmptoolkit.testsupport.TestFs
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.AfterTest
@@ -34,8 +35,7 @@ class JvmKeyValueStorageEnvironmentRound9Test {
 
     /** A file layer whose disk is full for every atomic write while [full] is set; reads and everything else are real. */
     private class Disk(private val real: FileAccess) : FileAccess by real {
-        @Volatile
-        var full: Boolean = false
+        var full: Boolean by stateCell(false)
         var refused: Int = 0
 
         override fun writeAtomically(path: String, bytes: ByteArray, options: WriteOptions): FileResult<Unit> {

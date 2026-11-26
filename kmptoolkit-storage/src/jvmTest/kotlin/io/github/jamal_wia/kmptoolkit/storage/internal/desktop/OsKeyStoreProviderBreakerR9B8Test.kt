@@ -8,6 +8,7 @@ import io.github.jamal_wia.kmptoolkit.storage.StorageError
 import io.github.jamal_wia.kmptoolkit.storage.StorageOperation
 import io.github.jamal_wia.kmptoolkit.storage.StorageResult
 import io.github.jamal_wia.kmptoolkit.storage.appKeyStoreId
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.io.File
 import java.security.AlgorithmParameters
 import java.security.Key
@@ -459,7 +460,6 @@ class B8TokenGcmSpi : CipherSpi() {
         /** How many token errors [failNextDecrypts] served. */
         val injected: AtomicInteger = AtomicInteger()
 
-        @Volatile
-        var causeOnRealTagFailure: Boolean = true
+        var causeOnRealTagFailure: Boolean by stateCell(true)
     }
 }
