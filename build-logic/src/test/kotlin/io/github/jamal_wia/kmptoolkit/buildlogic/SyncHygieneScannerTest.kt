@@ -194,10 +194,50 @@ class SyncHygieneScannerTest {
 
     @Test
     fun `SH3 does not flag lookalike names`() {
-        assertEquals(emptyList(), rules(main, "val a = AtomicReferenceFieldUpdater", "val b = synchronizedFoo(1)", "val c = MyReentrantLockHolder()"))
+        assertEquals(emptyList(), rules(main, "val a = AtomicReferenceHolder", "val d = Semaphore(1)", "val e = MyNSLockFoo()", "val b = synchronizedFoo(1)", "val c = MyReentrantLockHolder()"))
+    }
+
+    @Test
+    fun `a bare Semaphore counts only where the JVM one is imported`() {
+        assertEquals(
+            listOf("SH3", "SH3"),
+            rules(main, "import java.util.concurrent.Semaphore", "val s: Semaphore = Semaphore(1)"),
+        )
+        assertEquals(
+            emptyList(),
+            rules(main, "import kotlinx.coroutines.sync.Semaphore", "val s: Semaphore = Semaphore(1)"),
+        )
+        assertEquals(emptyList(), rules(main, "val s: Semaphore = Semaphore(1)"))
+        assertEquals(
+            emptyList(),
+            rules(main, "import java.util.concurrent.*", "import kotlinx.coroutines.sync.Semaphore", "val s = Semaphore(1)"),
+        )
+    }
+
+    @Test
+    fun `SH2 finds a stateCell with nested generics in its type argument`() {
+        assertEquals(
+            listOf("SH2"),
+            rules("jvmTest/kotlin/p/A.kt", "var m by stateCell<Map<String, List<Int>>>(emptyMap())", "fun f() { m += 1 }"),
+        )
     }
 
     // ---- ratchet and baseline ----
+
+    @Test
+    fun `the committed baseline never exceeds the SH3 total of its re-measurement`() {
+        // Decision D-8: SH3 grew once, from 125 to 147 production hits (43 lines), when the vocabulary widened to the
+        // iOS locks, the other JVM locks and latches, the Atomic arrays and updaters and java.util.concurrent.Semaphore, and
+        // when sample and storage-ios-harness came under the scan. From here the SH3 total may only go down.
+        val (parsed: Map<String, Int>, bad: List<String>) =
+            SyncHygieneScanner.parseBaseline(java.io.File("sync-hygiene-baseline.txt").readText())
+        assertEquals(emptyList(), bad)
+        val sh3: Map<String, Int> = parsed.filterKeys { it.endsWith(":SH3") }
+        assertTrue(sh3.values.sum() <= 147, "SH3 totals ${sh3.values.sum()}, above the re-measured total 147: the baseline may never go up")
+        assertTrue(sh3.size <= 43, "SH3 has ${sh3.size} baseline lines, above the re-measured 43")
+        val inTestSet: List<String> = sh3.keys.filter { SyncHygieneScanner.isTestSourceSet(it.substringAfter("/src/").substringBefore('/')) }
+        assertEquals(emptyList(), inTestSet, "SH3 is a production-only rule: a test-set line can never be matched")
+    }
 
     private fun violation(rule: String, line: Int): SyncHygieneViolation = SyncHygieneViolation("jvmTest/kotlin/p/A.kt", line, rule, "m")
 

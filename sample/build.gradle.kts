@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    id("kmptoolkit.synchygiene") // the sync-hygiene scan reaches every module with Kotlin sources
 }
 
 // Configured through ApplicationExtension, the new-DSL type: the generated `android { }` accessor is
