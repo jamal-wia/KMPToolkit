@@ -19,6 +19,10 @@ import kotlin.test.Test
 import kotlin.test.fail
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.getAndUpdate
 
 /**
  * Round 6, differential and model-based: the same seeded script of player calls (transport, settings,
@@ -118,11 +122,12 @@ class VlcjDifferentialModelFuzzR6AdversarialTest {
         val eventThread: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "model-vlc-events").apply { isDaemon = true } }
         val taskThread: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "model-vlc-tasks").apply { isDaemon = true } }
 
-        @Volatile var current: ModelPlayer? = null
+        var current: ModelPlayer? by stateCell(null)
         val players: MutableList<ModelPlayer> = java.util.concurrent.CopyOnWriteArrayList()
         val violations: MutableList<String> = java.util.concurrent.CopyOnWriteArrayList()
         val teardownThread: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "model-vlc-teardown").apply { isDaemon = true } }
-        @Volatile var releaseCount: Int = 0
+        private val releaseCountCell: MutableStateFlow<Int> = MutableStateFlow(0)
+        val releaseCount: Int get() = releaseCountCell.value
 
         override fun newPlayer(callbacks: VlcPlayerCallbacks): VlcNativePlayer =
             ModelPlayer(this, callbacks).also {
@@ -131,7 +136,7 @@ class VlcjDifferentialModelFuzzR6AdversarialTest {
             }
 
         override fun release() {
-            releaseCount++
+            releaseCountCell.update { it + 1 }
             if (players.any { it.releaseCalls == 0 }) violations += "libvlc instance released before every native player"
         }
 
@@ -153,14 +158,16 @@ class VlcjDifferentialModelFuzzR6AdversarialTest {
     private enum class S { Stopped, Opening, Playing, Paused, Ended }
 
     private class ModelPlayer(private val runtime: ModelRuntime, private val callbacks: VlcPlayerCallbacks) : VlcNativePlayer {
-        @Volatile var state: S = S.Stopped
-        @Volatile var clock: Long = 0L
-        @Volatile var rateApplied: Float = 1f
-        @Volatile var volumeApplied: Int = -1
-        @Volatile var repeatFlag: Boolean = false
-        @Volatile var pausePending: Boolean = false
-        @Volatile var stopCalls: Int = 0
-        @Volatile var releaseCalls: Int = 0
+        var state: S by stateCell(S.Stopped)
+        var clock: Long by stateCell(0L)
+        var rateApplied: Float by stateCell(1f)
+        var volumeApplied: Int by stateCell(-1)
+        var repeatFlag: Boolean by stateCell(false)
+        var pausePending: Boolean by stateCell(false)
+        private val stopCallsCell: MutableStateFlow<Int> = MutableStateFlow(0)
+        val stopCalls: Int get() = stopCallsCell.value
+        private val releaseCallsCell: MutableStateFlow<Int> = MutableStateFlow(0)
+        val releaseCalls: Int get() = releaseCallsCell.value
 
         /** A native call made after the player was released would be a use after free in the real library. */
         private fun live(call: String) {
@@ -262,13 +269,13 @@ class VlcjDifferentialModelFuzzR6AdversarialTest {
         @Synchronized
         override fun stop() {
             live("stop")
-            stopCalls++
+            stopCallsCell.update { it + 1 }
             state = S.Stopped
             clock = 0L
         }
 
         override fun release() {
-            if (releaseCalls++ > 0) runtime.violations += "a native player released twice"
+            if (releaseCallsCell.getAndUpdate { it + 1 } > 0) runtime.violations += "a native player released twice"
             if (stopCalls == 0) runtime.violations += "a native player released without being stopped"
         }
 

@@ -19,6 +19,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 
 /**
  * libvlc 3.0.21 (probe lock4.c/lock5.c): while a MediaPlayer event callback is running on libvlc's
@@ -47,14 +48,14 @@ class VlcjSetTimeInputLockAdversarialTest {
     private val events: MutableList<String> = CopyOnWriteArrayList()
 
     /** When set, [ModelPlayer.time] waits for it, and then answers [timeAnswer]. */
-    @Volatile private var timeGate: CountDownLatch? = null
-    @Volatile private var timeAnswer: Long = -1L
+    private var timeGate: CountDownLatch? by stateCell(null)
+    private var timeAnswer: Long by stateCell(-1L)
 
     /** The size parsing reports; null leaves the load without a size report. */
-    @Volatile private var parsedSize: VideoSize? = null
+    private var parsedSize: VideoSize? by stateCell(null)
 
     /** Runs inside [ModelPlayer.play], on the calling thread, like a libvlc event raised synchronously. */
-    @Volatile private var onPlay: () -> Unit = {}
+    private var onPlay: () -> Unit by stateCell({})
 
     @AfterTest
     fun tearDown() {
