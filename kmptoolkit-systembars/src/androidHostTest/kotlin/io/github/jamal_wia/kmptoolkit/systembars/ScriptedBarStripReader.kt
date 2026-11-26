@@ -42,6 +42,7 @@ internal class ScriptedBarStripReader(
 
     private val steps: ConcurrentLinkedQueue<Step> = ConcurrentLinkedQueue()
 
+    // low-level-sync: hot-path - counters bumped from the draw/read path of the fake and read by many tests; kept as in 6.0.0 (D-7 scope)
     val reads: AtomicInteger = AtomicInteger()
     val inFlight: AtomicInteger = AtomicInteger()
     val maxInFlight: AtomicInteger = AtomicInteger()

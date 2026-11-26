@@ -106,17 +106,25 @@ internal open class OwnerOnlyAttributes(
     }
 
     /**
-     * The current user and SYSTEM of one file system, resolved once and published as an immutable pair. Two threads
-     * may both resolve on the first call; the result is the same and no lock is held across the account lookup of the
-     * operating system. A failed lookup is not cached: the next call tries again.
+     * One resolved entry. A plain class, NOT a data class: a cell write compares values with `equals`, and a
+     * value-equal entry for a different (but equal) file system would be dropped, so that file system would never hit
+     * the identity check in [windowsPrincipals]. Identity equality makes every publish store.
      */
-    private val resolved: MutableStateFlow<Pair<FileSystem, List<UserPrincipal>>?> = MutableStateFlow(null)
+    private class Resolved(val fileSystem: FileSystem, val principals: List<UserPrincipal>)
+
+    /**
+     * The current user and SYSTEM of one file system, resolved once and published as one immutable holder (a plain
+     * class, so a cell write never compares file systems by `equals`). Two threads may both resolve on the first call;
+     * the result is the same and no lock is held across the account lookup of the operating system. A failed lookup is
+     * not cached: the next call tries again.
+     */
+    private val resolved: MutableStateFlow<Resolved?> = MutableStateFlow(null)
 
     private fun windowsPrincipals(fileSystem: FileSystem): List<UserPrincipal> {
-        val known: Pair<FileSystem, List<UserPrincipal>>? = resolved.value
-        if (known != null && known.first === fileSystem) return known.second
+        val known: Resolved? = resolved.value
+        if (known != null && known.fileSystem === fileSystem) return known.principals
         val principals: List<UserPrincipal> = resolvePrincipals(fileSystem.userPrincipalLookupService)
-        resolved.value = fileSystem to principals
+        resolved.value = Resolved(fileSystem, principals)
         return principals
     }
 

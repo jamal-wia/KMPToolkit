@@ -67,6 +67,7 @@ private class Fault(
  * happens under one lock; hooks run outside it, on the caller's thread.
  */
 internal class InMemoryFileSystemOps(private val caseSensitive: Boolean) : FileSystemOps {
+    // low-level-sync: blocking-thread - FileSystemOps is a non-suspending SPI called from any thread; hooks and filters run outside it
     private val monitor: Monitor = newMonitor()
     private val nodes: HashMap<Long, Node> = HashMap()
     private var nextId: Long = ROOT + 1
