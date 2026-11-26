@@ -28,6 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.runner.RunWith
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Breaker round 4 of group loc-android (ticket 5.1.0, LOC-7 / LOC-10, protocol BREAKER-REVIEW.md, D-23).
@@ -80,9 +81,9 @@ class AndroidLocationProviderBreakerR4Test {
         private val echoes = ConcurrentLinkedQueue<Pair<FakeLocationBackend.Registration, String>>()
         val attempts = AtomicInteger(0)
 
-        @Volatile var beforeRegistration: ((String) -> Unit)? = null
+        val beforeRegistration: MutableStateFlow<((String) -> Unit)?> = MutableStateFlow(null)
 
-        @Volatile var afterRefusal: ((String) -> Unit)? = null
+        val afterRefusal: MutableStateFlow<((String) -> Unit)?> = MutableStateFlow(null)
 
         fun fail(provider: String) {
             failures[provider] = IllegalArgumentException("oem: $provider registration failed")
@@ -98,12 +99,12 @@ class AndroidLocationProviderBreakerR4Test {
 
         override fun requestUpdates(provider: String, request: UpdatesRequest, listener: LocationListener) {
             attempts.incrementAndGet()
-            beforeRegistration?.invoke(provider)
+            beforeRegistration.value?.invoke(provider)
             failures[provider]?.let { failure: RuntimeException -> throw failure }
             try {
                 fake.requestUpdates(provider, request, listener)
             } catch (refusal: SecurityException) {
-                afterRefusal?.invoke(provider)
+                afterRefusal.value?.invoke(provider)
                 throw refusal
             }
             if (!fake.isProviderEnabled(provider)) {
@@ -366,11 +367,11 @@ class AndroidLocationProviderBreakerR4Test {
             val held = CountDownLatch(1)
             val go = CountDownLatch(1)
             val sawGps = AtomicInteger(0)
-            backend.beforeRegistration = { provider: String ->
+            backend.beforeRegistration.value = { provider: String ->
                 val hit: Boolean = if (holdInRestore) provider == network && sawGps.get() > 0 else provider == gps
                 if (provider == gps) sawGps.incrementAndGet()
                 if (hit) {
-                    backend.beforeRegistration = null
+                    backend.beforeRegistration.value = null
                     held.countDown()
                     if (!go.await(10, TimeUnit.SECONDS)) throw AssertionError("seed=$seed: go never came (hang bound)")
                 }
@@ -436,9 +437,9 @@ class AndroidLocationProviderBreakerR4Test {
             }
             fake.setProviderEnabled(network, false)
             val backend = ScriptedBackend(fake)
-            backend.afterRefusal = { provider: String ->
+            backend.afterRefusal.value = { provider: String ->
                 if (provider == gps) {
-                    backend.afterRefusal = null
+                    backend.afterRefusal.value = null
                     fake.fine = true
                     fake.allow(gps)
                 }

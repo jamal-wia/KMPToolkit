@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.runner.RunWith
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Group loc-android (ticket 5.1.0), correction round 8, finding m1 of breaker round 7: an evaluation of the service
@@ -65,14 +66,14 @@ class FailedEvaluationLeavesStateUnknownRound8Test {
 
     /** The armed read ([site]) throws [failure] on every call until [site] is cleared; [thrown] counts the failures. */
     private class SiteFailingBackend(val fake: FakeLocationBackend) : LocationBackend by fake {
-        @Volatile var site: String? = null
-        @Volatile var failure: Throwable = IllegalStateException("round8")
+        val site: MutableStateFlow<String?> = MutableStateFlow(null)
+        val failure: MutableStateFlow<Throwable> = MutableStateFlow(IllegalStateException("round8"))
         val thrown: AtomicInteger = AtomicInteger(0)
 
         private fun check(name: String) {
-            if (site == name) {
+            if (site.value == name) {
                 thrown.incrementAndGet()
-                throw failure
+                throw failure.value
             }
         }
 
@@ -145,15 +146,15 @@ class FailedEvaluationLeavesStateUnknownRound8Test {
                 val label = "site=$site kind=$kindName"
                 val fake = FakeLocationBackend(providers = setOf(gps)).apply { locationEnabled = false }
                 fake.setCached(gps, fake.locationAt(gps, latitude = 7.0, ageMillis = 1_000L))
-                val backend = SiteFailingBackend(fake).apply { failure = make() }
+                val backend = SiteFailingBackend(fake).apply { failure.value = make() }
                 val seen: MutableList<LocationReading> = mutableListOf()
                 val job: Job = backgroundScope.launch { providerOver(backend).observeLocation(explicitGps).collect { seen += it } }
                 runCurrent()
                 assertEquals(listOf(serviceDisabled), seen, "$label: control: off")
-                backend.site = site
+                backend.site.value = site
                 fake.setDeviceLocationEnabled(true)
                 runCurrent()
-                backend.site = null
+                backend.site.value = null
                 if (backend.thrown.get() == 0) {
                     // This read is not made on this path (nothing to prove for it): the sites that are made carry the case.
                     job.cancelAndJoin()
@@ -186,17 +187,17 @@ class FailedEvaluationLeavesStateUnknownRound8Test {
                 val label = "site=$site kind=$kindName"
                 val fake = FakeLocationBackend(providers = setOf(gps))
                 fake.setCached(gps, fake.locationAt(gps, latitude = 7.0, ageMillis = 1_000L))
-                val backend = SiteFailingBackend(fake).apply { failure = make() }
+                val backend = SiteFailingBackend(fake).apply { failure.value = make() }
                 val seen: MutableList<LocationReading> = mutableListOf()
                 val job: Job = backgroundScope.launch { providerOver(backend).observeLocation(explicitGps).collect { seen += it } }
                 runCurrent()
                 fake.setProviderEnabled(gps, false)
                 runCurrent()
                 assertEquals(serviceDisabled, seen.last(), "$label: control: gps off reads SERVICE_DISABLED: ${describe(seen)}")
-                backend.site = site
+                backend.site.value = site
                 fake.setProviderEnabled(gps, true)
                 runCurrent()
-                backend.site = null
+                backend.site.value = null
                 if (backend.thrown.get() == 0) {
                     // This read is not made on this path (nothing to prove for it): the sites that are made carry the case.
                     job.cancelAndJoin()
@@ -229,15 +230,15 @@ class FailedEvaluationLeavesStateUnknownRound8Test {
                 val label = "site=$site kind=$kindName"
                 val fake = FakeLocationBackend(providers = setOf(gps, network)).apply { locationEnabled = false }
                 fake.setCached(network, fake.locationAt(network, latitude = 7.0, ageMillis = 1_000L))
-                val backend = SiteFailingBackend(fake).apply { failure = make() }
+                val backend = SiteFailingBackend(fake).apply { failure.value = make() }
                 val seen: MutableList<LocationReading> = mutableListOf()
                 val job: Job = backgroundScope.launch { providerOver(backend).observeLocation(autoBalanced).collect { seen += it } }
                 runCurrent()
                 assertEquals(serviceDisabled, seen.last(), "$label: control: off: ${describe(seen)}")
-                backend.site = site
+                backend.site.value = site
                 fake.setDeviceLocationEnabled(true)
                 runCurrent()
-                backend.site = null
+                backend.site.value = null
                 if (backend.thrown.get() == 0) {
                     // This read is not made on this path (nothing to prove for it): the sites that are made carry the case.
                     job.cancelAndJoin()
@@ -275,7 +276,7 @@ class FailedEvaluationLeavesStateUnknownRound8Test {
         val seen: MutableList<LocationReading> = mutableListOf()
         val job: Job = backgroundScope.launch { providerOver(backend).observeLocation(explicitGps).collect { seen += it } }
         runCurrent()
-        backend.site = "isLocationEnabled"
+        backend.site.value = "isLocationEnabled"
         fake.setDeviceLocationEnabled(true)
         fake.setDeviceLocationEnabled(false)
         fake.setDeviceLocationEnabled(true)
@@ -284,7 +285,7 @@ class FailedEvaluationLeavesStateUnknownRound8Test {
         assertEquals(listOf(serviceDisabled), seen, "the outage sent nothing")
         fake.deliver(gps, fake.locationAt(gps, latitude = 9.0))
         runCurrent()
-        backend.site = null
+        backend.site.value = null
         fake.setDeviceLocationEnabled(false)
         runCurrent()
         assertEquals(serviceDisabled, seen.last(), "the first switch-off after the heal is reported: ${describe(seen)}")
@@ -304,13 +305,13 @@ class FailedEvaluationLeavesStateUnknownRound8Test {
     fun `an Error during a re-check passes out and the next switch-off is still reported`() = runTest(timeout = 60.seconds) {
         val fake = FakeLocationBackend(providers = setOf(gps)).apply { locationEnabled = false }
         fake.setCached(gps, fake.locationAt(gps, latitude = 7.0, ageMillis = 1_000L))
-        val backend = SiteFailingBackend(fake).apply { failure = StackOverflowError("round8") }
+        val backend = SiteFailingBackend(fake).apply { failure.value = StackOverflowError("round8") }
         val seen: MutableList<LocationReading> = mutableListOf()
         val job: Job = backgroundScope.launch { providerOver(backend).observeLocation(explicitGps).collect { seen += it } }
         runCurrent()
-        backend.site = "isLocationEnabled"
+        backend.site.value = "isLocationEnabled"
         val escaped: Throwable? = runCatching { fake.setDeviceLocationEnabled(true) }.exceptionOrNull()
-        backend.site = null
+        backend.site.value = null
         assertTrue(escaped is StackOverflowError, "an Error passes: $escaped")
         fake.deliver(gps, fake.locationAt(gps, latitude = 9.0))
         runCurrent()
@@ -338,10 +339,10 @@ class FailedEvaluationLeavesStateUnknownRound8Test {
         fake.setProviderEnabled(gps, false)
         runCurrent()
         assertEquals(serviceDisabled, seen.last(), "control: gps off: ${describe(seen)}")
-        backend.site = "isProviderEnabled"
+        backend.site.value = "isProviderEnabled"
         fake.setProviderEnabled(gps, true)
         runCurrent()
-        backend.site = null
+        backend.site.value = null
         assertTrue(backend.thrown.get() > 0, "control: the re-check failed")
         fake.deliver(gps, fake.locationAt(gps, latitude = 9.0))
         runCurrent()
@@ -379,10 +380,10 @@ class FailedEvaluationLeavesStateUnknownRound8Test {
             assertEquals(0, fake.registeredCount, "$label: control: nothing registered")
             fake.fine = true
             fake.allow(gps)
-            backend.site = site
+            backend.site.value = site
             fake.setDeviceLocationEnabled(true)
             runCurrent()
-            backend.site = null
+            backend.site.value = null
             if (backend.thrown.get() == 0 || fake.registeredCount == 0) {
                 // This read is not made on this path, or the failure kept gps from registering (a different path,
                 // the explicit retry at the next event): the other sites carry the case.
@@ -416,10 +417,10 @@ class FailedEvaluationLeavesStateUnknownRound8Test {
         val seen: MutableList<LocationReading> = mutableListOf()
         val job: Job = backgroundScope.launch { providerOver(backend).observeLocation(explicitGps).collect { seen += it } }
         runCurrent()
-        backend.site = "isLocationEnabled"
+        backend.site.value = "isLocationEnabled"
         fake.setDeviceLocationEnabled(true)
         runCurrent()
-        backend.site = null
+        backend.site.value = null
         assertEquals(listOf(serviceDisabled), seen, "the failed re-check sent nothing")
         fake.setDeviceLocationEnabled(true)
         runCurrent()

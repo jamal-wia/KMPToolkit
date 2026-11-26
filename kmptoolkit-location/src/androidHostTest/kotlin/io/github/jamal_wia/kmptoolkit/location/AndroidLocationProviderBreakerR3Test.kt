@@ -30,6 +30,7 @@ import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.runner.RunWith
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Breaker round 3 of group loc-android (ticket 5.1.0, LOC-7 / LOC-10, protocol BREAKER-REVIEW.md, D-23).
@@ -80,7 +81,7 @@ class AndroidLocationProviderBreakerR3Test {
         private val echoes = ConcurrentLinkedQueue<Pair<FakeLocationBackend.Registration, String>>()
         val attempts = AtomicInteger(0)
 
-        @Volatile var beforeRegistration: ((String) -> Unit)? = null
+        val beforeRegistration: MutableStateFlow<((String) -> Unit)?> = MutableStateFlow(null)
 
         fun fail(provider: String, failure: RuntimeException) {
             failures[provider] = failure
@@ -94,7 +95,7 @@ class AndroidLocationProviderBreakerR3Test {
 
         override fun requestUpdates(provider: String, request: UpdatesRequest, listener: LocationListener) {
             attempts.incrementAndGet()
-            beforeRegistration?.invoke(provider)
+            beforeRegistration.value?.invoke(provider)
             failures[provider]?.let { failure: RuntimeException -> throw failure }
             fake.requestUpdates(provider, request, listener)
             if (!fake.isProviderEnabled(provider)) {
@@ -247,11 +248,11 @@ class AndroidLocationProviderBreakerR3Test {
                 val inRestore = CountDownLatch(1)
                 val go = CountDownLatch(1)
                 val sawGps = AtomicInteger(0)
-                backend.beforeRegistration = { provider: String ->
+                backend.beforeRegistration.value = { provider: String ->
                     if (provider == gps) {
                         sawGps.incrementAndGet()
                     } else if (sawGps.get() > 0) {
-                        backend.beforeRegistration = null
+                        backend.beforeRegistration.value = null
                         inRestore.countDown()
                         if (!go.await(10, TimeUnit.SECONDS)) throw AssertionError("seed=$seed: go never came (hang bound)")
                     }

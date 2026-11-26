@@ -32,6 +32,7 @@ import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.runner.RunWith
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Round 2 of group loc-android: the fixes of the breaker round (M1-M4, m1-m3) and what they added, each with
@@ -61,42 +62,42 @@ class AndroidLocationProviderRound2Test {
     /** The scripted fake plus the platform misbehaviour these tests need, one switch per kind. */
     private class ScriptedBackend(val fake: FakeLocationBackend) : LocationBackend by fake {
         /** Runs once, inside the next cache read. */
-        @Volatile var onCacheRead: (() -> Unit)? = null
+        val onCacheRead: MutableStateFlow<(() -> Unit)?> = MutableStateFlow(null)
 
         /** Runs once, before the next service subscription is made. */
-        @Volatile var beforeSubscribe: (() -> Unit)? = null
+        val beforeSubscribe: MutableStateFlow<(() -> Unit)?> = MutableStateFlow(null)
 
         /** When set, the subscription is refused with this failure. */
-        @Volatile var subscribeFailure: RuntimeException? = null
+        val subscribeFailure: MutableStateFlow<RuntimeException?> = MutableStateFlow(null)
 
         /** When set, the subscription is a no-op: only the provider callbacks reach the call. */
-        @Volatile var deaf: Boolean = false
+        val deaf: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
         /** When set, every `isProviderEnabled` read throws it. */
-        @Volatile var enabledFailure: RuntimeException? = null
+        val enabledFailure: MutableStateFlow<RuntimeException?> = MutableStateFlow(null)
 
         /** When set, cancelling a framework one-shot call throws. */
-        @Volatile var cancelFailure: RuntimeException? = null
+        val cancelFailure: MutableStateFlow<RuntimeException?> = MutableStateFlow(null)
 
         override fun lastKnownLocation(provider: String): Location? {
-            onCacheRead?.also { onCacheRead = null }?.invoke()
+            onCacheRead.value?.also { onCacheRead.value = null }?.invoke()
             return fake.lastKnownLocation(provider)
         }
 
         override fun isProviderEnabled(provider: String): Boolean {
-            enabledFailure?.let { failure: RuntimeException -> throw failure }
+            enabledFailure.value?.let { failure: RuntimeException -> throw failure }
             return fake.isProviderEnabled(provider)
         }
 
         override fun observeServiceChanges(onChange: () -> Unit): () -> Unit {
-            beforeSubscribe?.also { beforeSubscribe = null }?.invoke()
-            subscribeFailure?.let { failure: RuntimeException -> throw failure }
-            return if (deaf) ({ }) else fake.observeServiceChanges(onChange)
+            beforeSubscribe.value?.also { beforeSubscribe.value = null }?.invoke()
+            subscribeFailure.value?.let { failure: RuntimeException -> throw failure }
+            return if (deaf.value) ({ }) else fake.observeServiceChanges(onChange)
         }
 
         override fun requestCurrentLocation(provider: String, accuracy: LocationAccuracy, onResult: (Location?) -> Unit): (() -> Unit)? {
             val cancel: (() -> Unit)? = fake.requestCurrentLocation(provider, accuracy, onResult)
-            val failure: RuntimeException? = cancelFailure
+            val failure: RuntimeException? = cancelFailure.value
             return if (cancel == null || failure == null) cancel else ({ cancel(); throw failure })
         }
     }
@@ -218,7 +219,7 @@ class AndroidLocationProviderRound2Test {
         assertEquals(serviceDisabled, seen.last(), "control: the stream is off")
         fake.setCached(gps, fake.locationAt(gps, 41.0, ageMillis = 5_000))
         // The device comes back; while the reseed reads the cache, the platform delivers a newer live fix.
-        backend.onCacheRead = { onOtherThread { fake.deliver(gps, fake.locationAt(gps, 42.0)) } }
+        backend.onCacheRead.value = { onOtherThread { fake.deliver(gps, fake.locationAt(gps, 42.0)) } }
 
         fake.setDeviceLocationEnabled(true)
         runCurrent()
@@ -240,10 +241,10 @@ class AndroidLocationProviderRound2Test {
         runCurrent()
         assertEquals(2, fake.registeredCount, "control: registered")
 
-        backend.enabledFailure = IllegalStateException("system server died")
+        backend.enabledFailure.value = IllegalStateException("system server died")
         fake.setDeviceLocationEnabled(false)
         runCurrent()
-        backend.enabledFailure = null
+        backend.enabledFailure.value = null
         fake.setDeviceLocationEnabled(false)
         runCurrent()
 
@@ -408,7 +409,7 @@ class AndroidLocationProviderRound2Test {
     fun `a source reported off by its own callback alone ends the call at once`() = runTest(timeout = 60.seconds) {
         val fake = FakeLocationBackend()
         val backend = ScriptedBackend(fake)
-        backend.deaf = true
+        backend.deaf.value = true
         val provider: LocationProvider = providerOver(backend)
         val call: Deferred<LocationReading> = async { provider.getCurrentLocation(oneShot(source = AndroidLocationSource.NETWORK)) }
         runCurrent()
@@ -428,7 +429,7 @@ class AndroidLocationProviderRound2Test {
         val fake = FakeLocationBackend()
         val backend = ScriptedBackend(fake)
         var hookRan = false
-        backend.beforeSubscribe = {
+        backend.beforeSubscribe.value = {
             hookRan = true
             fake.setProviderEnabled(network, false)
         }
@@ -447,7 +448,7 @@ class AndroidLocationProviderRound2Test {
     fun `a refused service subscription does not fail the call`() = runTest(timeout = 60.seconds) {
         val fake = FakeLocationBackend()
         val backend = ScriptedBackend(fake)
-        backend.subscribeFailure = IllegalStateException("receiver registration failed")
+        backend.subscribeFailure.value = IllegalStateException("receiver registration failed")
         val provider: LocationProvider = providerOver(backend)
         val call: Deferred<LocationReading> = async { provider.getCurrentLocation(oneShot(source = AndroidLocationSource.GPS)) }
         runCurrent()
@@ -517,7 +518,7 @@ class AndroidLocationProviderRound2Test {
     fun `a platform failure of the enabled-state read answers NO_FIX instead of throwing`() = runTest(timeout = 60.seconds) {
         val fake = FakeLocationBackend()
         val backend = ScriptedBackend(fake)
-        backend.enabledFailure = IllegalStateException("system server died")
+        backend.enabledFailure.value = IllegalStateException("system server died")
         val provider: LocationProvider = providerOver(backend)
 
         val outcome: Result<LocationReading> = runCatching { provider.getCurrentLocation(oneShot(timeout = 1.seconds)) }
@@ -560,7 +561,7 @@ class AndroidLocationProviderRound2Test {
     fun `a failing cancel of the framework one-shot request is not thrown into the coroutine machinery`() = runTest(timeout = 60.seconds) {
         val fake = FakeLocationBackend(supportsCurrentLocation = true)
         val backend = ScriptedBackend(fake)
-        backend.cancelFailure = IllegalStateException("cancel failed")
+        backend.cancelFailure.value = IllegalStateException("cancel failed")
         val provider: LocationProvider = providerOver(backend)
         val call: Deferred<LocationReading> = async { provider.getCurrentLocation(oneShot(source = AndroidLocationSource.GPS)) }
         runCurrent()
