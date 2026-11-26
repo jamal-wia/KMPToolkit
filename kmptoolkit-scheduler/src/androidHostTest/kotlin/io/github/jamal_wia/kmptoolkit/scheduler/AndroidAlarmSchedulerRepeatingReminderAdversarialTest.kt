@@ -9,6 +9,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Before
 import org.junit.runner.RunWith
@@ -52,8 +53,9 @@ class AndroidAlarmSchedulerRepeatingReminderAdversarialTest {
 
     private class Reminder(private val scheduler: AlarmScheduler, override val type: String, private val id: String) : AlarmHandler {
         val fires = AtomicInteger()
-        @Volatile var done = CountDownLatch(1)
-        @Volatile var failure: Throwable? = null
+        // The test thread blocks on the latch (it is not a coroutine); the cell publishes each cycle's fresh latch.
+        val done: MutableStateFlow<CountDownLatch> = MutableStateFlow(CountDownLatch(1))
+        val failure: MutableStateFlow<Throwable?> = MutableStateFlow(null)
 
         override suspend fun onFire(alarm: ScheduledAlarm) {
             try {
@@ -63,9 +65,9 @@ class AndroidAlarmSchedulerRepeatingReminderAdversarialTest {
                 )
                 check(result == AlarmScheduleResult.Exact) { "re-arm answered $result" }
             } catch (e: Throwable) {
-                failure = e
+                failure.value = e
             } finally {
-                done.countDown()
+                done.value.countDown()
             }
         }
     }
@@ -83,11 +85,11 @@ class AndroidAlarmSchedulerRepeatingReminderAdversarialTest {
         for (cycle in 1..CYCLES) {
             val fired: ShadowAlarmManager.ScheduledAlarm = requireNotNull(shadowAlarmManager.nextScheduledAlarm) { "nothing armed before cycle $cycle" }
             assertEquals(0, shadowAlarmManager.scheduledAlarms.size, "the fired alarm must have left the manager")
-            reminder.done = CountDownLatch(1)
+            reminder.done.value = CountDownLatch(1)
             @Suppress("DEPRECATION")
             AlarmReceiver().onReceive(context, shadowOf(requireNotNull(fired.operation)).savedIntent)
-            assertTrue(reminder.done.await(10, TimeUnit.SECONDS), "the handler of cycle $cycle never finished")
-            assertEquals(null, reminder.failure?.toString(), "cycle $cycle")
+            assertTrue(reminder.done.value.await(10, TimeUnit.SECONDS), "the handler of cycle $cycle never finished")
+            assertEquals(null, reminder.failure.value?.toString(), "cycle $cycle")
 
             assertEquals(1, shadowAlarmManager.scheduledAlarms.size, "cycle $cycle: exactly one alarm")
             val armed: ScheduledAlarm = requireNotNull(

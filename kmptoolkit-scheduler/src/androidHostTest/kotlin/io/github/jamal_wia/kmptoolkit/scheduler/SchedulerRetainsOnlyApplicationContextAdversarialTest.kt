@@ -9,6 +9,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -34,10 +35,10 @@ class SchedulerRetainsOnlyApplicationContextAdversarialTest {
     private val app: Context = RuntimeEnvironment.getApplication()
 
     private class DestroyedActivity(private val application: Context) : ContextWrapper(application) {
-        @Volatile var destroyed: Boolean = false
+        val destroyed: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
         private fun alive(what: String) {
-            check(!destroyed) { "the activity context was used after it was destroyed: $what" }
+            check(!destroyed.value) { "the activity context was used after it was destroyed: $what" }
         }
 
         override fun getApplicationContext(): Context = application
@@ -62,7 +63,7 @@ class SchedulerRetainsOnlyApplicationContextAdversarialTest {
         }
         val activity = DestroyedActivity(app)
         val scheduler: AlarmScheduler = createAlarmScheduler(activity, handlers = listOf(handler))
-        activity.destroyed = true
+        activity.destroyed.value = true
         val alarm = ScheduledAlarm("a", "T", 1_000L, AlarmNotification("t", "b", "c"))
         val manager: AlarmManager = app.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
