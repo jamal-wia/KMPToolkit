@@ -8,9 +8,11 @@ import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngine
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngineListener
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSize
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSource
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 
@@ -65,23 +67,23 @@ internal class VideoBackedPlaybackEngine(
     private val mapFailure: (Throwable) -> Throwable,
 ) : PlaybackEngine {
 
-    private val disposed: AtomicBoolean = AtomicBoolean(false)
+    // State flows instead of @Volatile / AtomicBoolean (D-6): compareAndSet makes dispose once-only, and the
+    // listener callbacks arrive on foreign threads through a non-suspending API where only reads and writes are needed.
+    private val disposed: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
-    // The forwarder currently installed in the video engine. A detached forwarder drops what a foreign thread
-    // reports late, whatever the video engine does: the flag drops callbacks that start after the
-    // swap; a call already running on another thread is the video engine's to fence (release() inherits that).
-    @Volatile
-    private var forwarder: Forwarder? = null
+    // The forwarder currently installed in the video engine. A detached forwarder drops callbacks that start after
+    // the swap; a call already running on another thread is the video engine's to fence (release() inherits that).
+    private val forwarder: MutableStateFlow<Forwarder?> = MutableStateFlow(null)
 
     override fun setListener(listener: PlaybackEngineListener?) {
-        val replaced: Forwarder? = forwarder
-        replaced?.active = false
+        val replaced: Forwarder? = forwarder.value
+        replaced?.active?.value = false
         if (listener == null) {
-            forwarder = null
+            forwarder.value = null
             video.setListener(null)
         } else {
             val installed = Forwarder(listener, mapFailure)
-            forwarder = installed
+            forwarder.value = installed
             video.setListener(installed)
         }
     }
@@ -89,7 +91,7 @@ internal class VideoBackedPlaybackEngine(
     override suspend fun load(source: AudioSource) {
         try {
             val mapped: VideoSource = when (source) {
-                is AudioSource.Asset -> VideoSource.Asset(withContext(Dispatchers.IO) { runInterruptible { resolveAsset(source.path) } })
+                is AudioSource.Asset -> VideoSource.Asset(lookUpAsset(source.path))
                 is AudioSource.File -> VideoSource.File(source.path)
                 is AudioSource.Remote -> VideoSource.Remote(source.url)
             }
@@ -99,6 +101,18 @@ internal class VideoBackedPlaybackEngine(
         } catch (failure: Throwable) {
             throw mapFailure(failure)
         }
+    }
+
+    // runInterruptible turns every InterruptedException of its block into a CancellationException. Only a real
+    // cancellation of the caller stays one; a loader's own InterruptedException becomes the failure it is and goes
+    // through the mapper in `load`. Kept out of load's catch: the video engine's own CancellationException passes.
+    private suspend fun lookUpAsset(path: String): String = try {
+        withContext(Dispatchers.IO) { runInterruptible { resolveAsset(path) } }
+    } catch (interrupted: CancellationException) {
+        currentCoroutineContext().ensureActive()
+        // withContext may wrap the conversion again (stack-trace recovery): look down the cause chain.
+        val own: Throwable? = generateSequence<Throwable>(interrupted) { it.cause }.firstOrNull { it is InterruptedException }
+        throw own ?: interrupted
     }
 
     private fun resolveAsset(path: String): String {
@@ -140,15 +154,14 @@ internal class VideoBackedPlaybackEngine(
         private val mapFailure: (Throwable) -> Throwable,
     ) : VideoPlaybackEngineListener {
 
-        @Volatile
-        var active: Boolean = true
+        val active: MutableStateFlow<Boolean> = MutableStateFlow(true)
 
         override fun onCompleted() {
-            if (active) target.onCompleted()
+            if (active.value) target.onCompleted()
         }
 
         override fun onFailed(cause: Throwable) {
-            if (!active) return
+            if (!active.value) return
             val mapped: Throwable = try {
                 mapFailure(cause)
             } catch (fault: Throwable) {
@@ -161,7 +174,7 @@ internal class VideoBackedPlaybackEngine(
         }
 
         override fun onBufferingChanged(isBuffering: Boolean) {
-            if (active) target.onBufferingChanged(isBuffering)
+            if (active.value) target.onBufferingChanged(isBuffering)
         }
 
         override fun onVideoSizeChanged(size: VideoSize?) {
