@@ -1,6 +1,5 @@
 package io.github.jamal_wia.kmptoolkit.video.player
 
-import kotlin.concurrent.Volatile
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.decrementAndFetch
@@ -137,10 +136,15 @@ internal class AvPlayerVideoEngine(
     /** Hosts the per-session monitor; its jobs are cancelled per session, never the scope. */
     private val mainScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    // Volatile (listener, speed, volume, looping): set through the synchronous SPI from any thread and
-    // read on the main thread by dispatched blocks and observers (D-21).
-    @Volatile
-    private var listener: VideoPlaybackEngineListener? = null
+    // Cells (listener, speed, volume, looping; MutableStateFlow, nothing collects them): set through the
+    // synchronous SPI from any thread and read on the main thread by dispatched blocks and observers
+    // (D-21, D-24).
+    private val listenerCell: MutableStateFlow<VideoPlaybackEngineListener?> = MutableStateFlow(null)
+    private var listener: VideoPlaybackEngineListener?
+        get() = listenerCell.value
+        set(value) {
+            listenerCell.value = value
+        }
 
     /**
      * How many [onMain] blocks are dispatched to the main queue and not yet started, so a call on the main
@@ -148,17 +152,30 @@ internal class AvPlayerVideoEngine(
      * coroutine tool: the SPI's transport calls are plain synchronous functions, and the count must
      * be right on whichever thread makes one.
      */
+    // low-level-sync: non-suspending-spi - the transport calls are plain synchronous functions on any thread
     private val queued: AtomicInt = AtomicInt(0)
 
     /** The rate [start] plays at. Remembered because a paused AVPlayer cannot be told it yet. */
-    @Volatile
-    private var speed: Float = NORMAL_SPEED
+    private val speedCell: MutableStateFlow<Float> = MutableStateFlow(NORMAL_SPEED)
+    private var speed: Float
+        get() = speedCell.value
+        set(value) {
+            speedCell.value = value
+        }
 
-    @Volatile
-    private var volume: Float = FULL_VOLUME
+    private val volumeCell: MutableStateFlow<Float> = MutableStateFlow(FULL_VOLUME)
+    private var volume: Float
+        get() = volumeCell.value
+        set(value) {
+            volumeCell.value = value
+        }
 
-    @Volatile
-    private var looping: Boolean = false
+    private val loopingCell: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    private var looping: Boolean
+        get() = loopingCell.value
+        set(value) {
+            loopingCell.value = value
+        }
 
     /** Main thread only; created on first use. */
     private var avPlayer: AVPlayer? = null
