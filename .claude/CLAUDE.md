@@ -57,7 +57,8 @@ artifacts by coordinate.
   case: Android only, see § "One module is Android-only".
 - Build wiring: convention plugins in `build-logic/` (`kmptoolkit.library`, `kmptoolkit.library.jvm`
   for a JVM-only module, `kmptoolkit.compose`, `kmptoolkit.publish`, `kmptoolkit.androidtest`, `kmptoolkit.ffm`
-  for a runtime-gated FFM compilation inside a JDK 21 module) — see that module's own KDoc for what each does
+  for a runtime-gated FFM compilation inside a JDK 21 module, `kmptoolkit.synchygiene` for the `checkSyncHygiene` scan in a
+  host that applies no library convention) — see that module's own KDoc for what each does
   and why it's a `Plugin<Project>` class rather than a precompiled script plugin.
 - Full module list, dependency graph, and what's planned vs. published: root `README.md`.
 - Design principles: `docs/01-architecture.md`.

@@ -62,8 +62,8 @@ Source and binary breaking for `kmptoolkit-audio-player` and `kmptoolkit-audio-p
 - `kmptoolkit-audio-player`: stalls are reported through `isBufferingFlow` on Android, iOS and desktop.
 - `kmptoolkit-audio-player`: iOS touches `AVPlayer` only on the main thread, and `release()` never blocks.
 - `kmptoolkit-audio-player`: the Android engine publishes its listener safely across threads, and never calls it after `release()` returns.
-- `kmptoolkit-audio-player`: Android reports a stall through `isBufferingFlow` also while the source is still preparing; a load cancelled while `MediaPlayer` is blocked in `setDataSource` returns at once (the orphaned handle is released when the platform call returns), so `loadTimeout` bounds the open phase too; `release()` ends a load that waits for the platform to prepare.
-- `kmptoolkit-audio-player`: on iOS a `release()` during a load ends the load, a looping source restarts at the chosen speed without reporting a completion, and a paused looping source stays paused at its end.
+- `kmptoolkit-audio-player`: on Android a stall that begins while the source is still preparing is no longer lost (`isBufferingFlow` is `true` from `Ready` on if it has not ended); a load cancelled while `MediaPlayer` is blocked in `setDataSource` returns at once (the orphaned handle is released when the platform call returns), so `loadTimeout` bounds the open phase too; `release()` ends a load that waits for the platform to prepare.
+- `kmptoolkit-audio-player`: on iOS a `release()` or `unload()` during a load ends it at once, a looping source restarts at the chosen speed without reporting a completion, and a paused looping source stays paused at its end.
 - `kmptoolkit-audio-recorder`: the Android and iOS recorder engines release their platform recorder once even when two releases race.
 
 ## [6.0.0] - 2026-11-18

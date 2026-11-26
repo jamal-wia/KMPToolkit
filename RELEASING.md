@@ -35,6 +35,11 @@ The build machine needs:
    release (see `.claude/CLAUDE.md` § Verification). If the release changes
    `kmptoolkit-video-player-javafx`, also run its real-media soak on a Mac with a display, in the split
    commands of `docs/kmptoolkit-video-player-javafx/06-testing.md` (`jvmRealMediaTest`). The `ResumeAtWrapD2Boss1B6RealMediaTest` class does not fit one 10-minute command (about 12.6 minutes): run it per method with `--tests`.
+   If the release changes `kmptoolkit-audio-player-javafx`, also run
+   `./gradlew :kmptoolkit-audio-player-javafx:jvmRealMediaTest -Pjavafx.required=true` on a Mac with a display; if it changes
+   `kmptoolkit-audio-player-vlcj`, run `./gradlew :kmptoolkit-audio-player-vlcj:jvmRealMediaTest -Pvlc.required=true` on a
+   machine with a VLC 3.x matching the JVM's architecture. The release Mac has no arm64 VLC, so record the vlcj tier as
+   "not observed" there (see each module's `06-testing.md`).
 2. **Bump the version.** Edit `kmptoolkit.version` in `gradle.properties` — this is the single
    source of truth; every `kmptoolkit-*` module and the `kmptoolkit-bom` constraints read it.
    Follow semver: see `.claude/CLAUDE.md` § Public API and compatibility for what qualifies as
@@ -358,8 +363,8 @@ can run, plays a generated one-second WAV through prepare, play, `Completed` and
 ## Audio playback on a device (a release that touches the Android or iOS engines of `kmptoolkit-audio-player`)
 
 No host test plays real audio through `MediaPlayer` or `AVPlayer`, so these rows are manual. Run them on the release branch with
-a small app of your own (`:sample` has no audio screen) on a device or emulator (Android) and on a booted simulator or device (iOS), and record the device, the OS version and
-the result of each row in the release notes. A row that was not run is "not observed", not a pass.
+a small app of your own (`:sample` has no audio screen) on a device or emulator (Android) and on a booted simulator or
+device (iOS), and record the device, the OS version and the result of each row in the release notes. A row that was not run is "not observed", not a pass.
 
 1. **Android.** Play a bundled asset and a short remote file to `Completed`, with `RepeatMode.One` confirm that it loops, and
    switch off the network during a remote play to see `isBufferingFlow` go `true`.

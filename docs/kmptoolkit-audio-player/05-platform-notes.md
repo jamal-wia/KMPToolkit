@@ -82,8 +82,8 @@ same way with a generation counter.
 to a paused `MediaPlayer` starts playback on several API levels. A rate inside the configured range that the device's `PlaybackParams` refuses is ignored (playback keeps its previous rate) and `playbackSpeedFlow` still reports the requested value.
 
 **Buffering** is reported through `isBufferingFlow` from `MediaPlayer`'s `MEDIA_INFO_BUFFERING_START` and
-`MEDIA_INFO_BUFFERING_END` info events, only for the `MediaPlayer` that is current; a stall that starts while the source is
-still preparing is reported too.
+`MEDIA_INFO_BUFFERING_END` info events, only for the `MediaPlayer` that is current; one that starts while the source is
+still preparing is held and published when the load settles.
 
 **A blocked `setDataSource`** (a dead network route) is abandoned on cancellation or timeout: the call itself cannot be
 interrupted, so one IO-pool thread and the `MediaPlayer` stay alive until the platform returns, and then the handle is
@@ -182,8 +182,8 @@ Before 7.0.0 only the end-of-item notification was observed, so a stream that di
 specified rate for a reason other than "evaluating buffering rate" counts as a stall.
 
 **Repeat** (`RepeatMode.One`) seeks to `0`, plays and re-applies the rate when the end-of-item notification arrives,
-so a short gap is possible; a source that was paused stays paused at its end. A `release()` during a load ends the load
-with `Error(IllegalStateException)`.
+so a short gap is possible; a source that was paused stays paused at its end. A `release()` or `unload()` during a load ends it
+at once and frees the `AVPlayer`; the player reports `Idle`.
 
 **Errors** are `IllegalStateException` carrying the `AVPlayerItem`'s `localizedDescription` together with the underlying
 `NSError`'s domain and code (and the underlying error's, when there is one), or
