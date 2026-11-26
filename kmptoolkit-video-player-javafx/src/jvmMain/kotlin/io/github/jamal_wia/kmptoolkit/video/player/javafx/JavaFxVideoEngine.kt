@@ -53,8 +53,8 @@ internal class JavaFxVideoEngine(
     }
 
     // A monitor, not a Mutex: it is taken on the JavaFX application thread (every Sink callback) and by
-    // the synchronous SPI calls, none of which can suspend (D-21). Fields marked volatile are written
-    // under it or on the FX thread, read without it by the getters.
+    // the synchronous SPI calls, none of which can suspend (D-21). State cells are written under it or
+    // on the FX thread, read without it by the getters.
     private val lock = Any()
 
     // State cells (listener, volume, speed, looping): set through the synchronous SPI from any thread and
@@ -195,19 +195,46 @@ internal class JavaFxVideoEngine(
     /** One source's lifetime, and the gate every event from it passes through. */
     private inner class Session : FxPlayback.Sink {
 
-        /** Written under [lock]. */
-        @Volatile var active: Boolean = true
+        /** Guarded by [lock]. */
+        var active: Boolean = true
 
-        /** Whether [load] is still building this session's player. Written under [lock]. */
-        @Volatile var loading: Boolean = true
+        /** Whether [load] is still building this session's player. Guarded by [lock]. */
+        var loading: Boolean = true
 
-        /** Set when [close] ran while [loading]. */
-        @Volatile var releasedWhileLoading: Boolean = false
+        /** Set when [close] ran while [loading]. A state cell: [load] reads it without [lock]. */
+        private val releasedWhileLoadingCell: MutableStateFlow<Boolean> = MutableStateFlow(false)
+        var releasedWhileLoading: Boolean
+            get() = releasedWhileLoadingCell.value
+            set(value) {
+                releasedWhileLoadingCell.value = value
+            }
 
-        @Volatile var playback: FxPlayback? = null
-        @Volatile var durationMs: Long = 0L
-        @Volatile var positionMs: Long = 0L
-        @Volatile var bufferedMs: Long = 0L
+        // State cells: read without [lock] by [activePlayback], [load] and the getters, written by
+        // [attach] and by the FX thread's reading callback.
+        private val playbackCell: MutableStateFlow<FxPlayback?> = MutableStateFlow(null)
+        var playback: FxPlayback?
+            get() = playbackCell.value
+            set(value) {
+                playbackCell.value = value
+            }
+        private val durationMsCell: MutableStateFlow<Long> = MutableStateFlow(0L)
+        var durationMs: Long
+            get() = durationMsCell.value
+            set(value) {
+                durationMsCell.value = value
+            }
+        private val positionMsCell: MutableStateFlow<Long> = MutableStateFlow(0L)
+        var positionMs: Long
+            get() = positionMsCell.value
+            set(value) {
+                positionMsCell.value = value
+            }
+        private val bufferedMsCell: MutableStateFlow<Long> = MutableStateFlow(0L)
+        var bufferedMs: Long
+            get() = bufferedMsCell.value
+            set(value) {
+                bufferedMsCell.value = value
+            }
 
         /**
          * Seeks posted to the FX thread that have not run there yet; guarded by [lock]. JavaFX
