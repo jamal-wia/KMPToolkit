@@ -59,6 +59,16 @@ internal class RecordingPlaybackEngine(
     /** When non-`null`, [release] throws it after doing its work: a platform that cannot free its handle. */
     var releaseFailure: Throwable? = null
 
+    /** When non-`null`, [dispose] throws it after doing its work. */
+    var disposeFailure: Throwable? = null
+
+    /** How many times [dispose] ran; the player promises exactly one, from `release()`. */
+    var disposeCount: Int = 0
+        private set
+
+    /** The order of [release] and [dispose] calls, to prove "dispose runs last". */
+    val freeLog: MutableList<String> = mutableListOf()
+
     /** When non-`null`, [setSpeed], [setVolume] and [setLooping] throw it (after recording the call). */
     var settingFailure: Throwable? = null
 
@@ -148,7 +158,14 @@ internal class RecordingPlaybackEngine(
         return position
     }
 
+    override fun dispose() {
+        disposeCount++
+        freeLog += "dispose"
+        disposeFailure?.let { failure: Throwable -> throw failure }
+    }
+
     override fun release() {
+        freeLog += "release"
         releaseCount++
         if (activeLoads > 0) releasesDuringLoad++
         position = 0L

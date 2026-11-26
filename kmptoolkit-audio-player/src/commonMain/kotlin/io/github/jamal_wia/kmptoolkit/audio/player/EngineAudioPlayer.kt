@@ -412,7 +412,7 @@ private class EngineAudioPlayer(
         // Idle however the engine's release goes: an engine that throws is rethrown after the reset, and
         // abandonLoad has already completed the placeholder, so the next prepare is not left waiting.
         try {
-            abandonLoad()
+            abandonLoad(dispose = false)
         } finally {
             resetBuffering()
             _stateFlow.value = PlayerState.Idle
@@ -431,7 +431,7 @@ private class EngineAudioPlayer(
             try {
                 engine.setListener(null)
             } finally {
-                abandonLoad()
+                abandonLoad(dispose = true)
             }
         } finally {
             resetBuffering()
@@ -655,17 +655,24 @@ private class EngineAudioPlayer(
      * The load is replaced by an already-cancelled placeholder whose [Load.finished] completes after
      * the engine is freed, so a [prepare] arriving in the meantime still waits for all of it. Swapping
      * in `null` instead would let that prepare start while the abandoned load was still unwinding.
+     *
+     * @param dispose also [PlaybackEngine.dispose] the engine, after the source is freed: only on the final
+     *   [release]. The engine is disposed (when asked) and the placeholder completes whatever the engine throws,
+     *   whether this runs now or deferred until the abandoned load has unwound; it is never done from [unload].
      */
-    private fun abandonLoad() {
+    private fun abandonLoad(dispose: Boolean) {
         val placeholder = Load(Job().apply { cancel() })
         val abandoned: Load? = currentLoad.getAndUpdate { placeholder }
         abandoned?.job?.cancel()
-        // Whatever the engine throws, the placeholder completes, or the next prepare would wait for it forever.
         val freeEngine: () -> Unit = {
             try {
                 freeEngineSource()
             } finally {
-                placeholder.finished.complete()
+                try {
+                    if (dispose) engine.dispose()
+                } finally {
+                    placeholder.finished.complete()
+                }
             }
         }
         val unwinding: Job? = abandoned?.finished?.takeUnless { it.isCompleted }
@@ -680,7 +687,7 @@ private class EngineAudioPlayer(
                         freeEngine()
                     } catch (@Suppress("TooGenericExceptionCaught") ignored: Throwable) {
                         // A submitted action must not throw (StateMachineLock), and nobody is waiting to receive
-                        // it here; the placeholder has completed either way.
+                        // it here; the engine was disposed (when asked) and the placeholder has completed either way.
                     }
                 }
             }

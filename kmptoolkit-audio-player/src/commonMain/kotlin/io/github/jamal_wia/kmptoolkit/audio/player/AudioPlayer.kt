@@ -312,7 +312,7 @@ public interface AudioPlayer : AutoCloseable {
      * Frees the native handle and stops all internal work, for good. The handle is freed
      * immediately, or as soon as a blocking `setDataSource` returns; neither [release], [unload], a newer
      * [prepare] nor the load timeout waits for it (the handle is never freed under it). If the engine throws, the
-     * player still ends [PlayerState.Idle], then rethrows.
+     * player still ends [PlayerState.Idle] and the engine is disposed, then it rethrows.
      * Idempotent; see the lifecycle contract on [AudioPlayer]. To free the handle but keep using the player, see [unload].
      */
     public fun release()
