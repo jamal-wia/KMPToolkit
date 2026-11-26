@@ -17,6 +17,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
@@ -42,15 +44,16 @@ class VlcjHalfBrokenLibvlcR7AdversarialTest {
         val tasks: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "half-tasks").apply { isDaemon = true } }.also { executors += it }
         val players: MutableList<HalfPlayer> = CopyOnWriteArrayList()
         val runtimeReleases: AtomicInteger = AtomicInteger()
-        @Volatile var failNewPlayer: Int = 0
+        // A budget decremented by loads on IO threads: an explicit cell with an atomic decrement, not a
+        // volatile `--` that loses updates under contention.
+        val failNewPlayer: MutableStateFlow<Int> = MutableStateFlow(0)
         @Volatile var fail: String = ""
-        @Volatile var failTimes: Int = 0
+        val failTimes: MutableStateFlow<Int> = MutableStateFlow(0)
         @Volatile var trackCount: Int = 1
         @Volatile var timeAnswers: () -> Long = { 0L }
 
         override fun newPlayer(callbacks: VlcPlayerCallbacks): VlcNativePlayer {
-            if (failNewPlayer > 0) {
-                failNewPlayer--
+            if (failNewPlayer.getAndUpdate { (it - 1).coerceAtLeast(0) } > 0) {
                 throw IllegalStateException("libvlc could not create a media player")
             }
             return HalfPlayer(this, callbacks).also { players += it }
@@ -61,9 +64,8 @@ class VlcjHalfBrokenLibvlcR7AdversarialTest {
         }
 
         fun shouldFail(op: String): Boolean {
-            if (fail != op || failTimes <= 0) return false
-            failTimes--
-            return true
+            if (fail != op) return false
+            return failTimes.getAndUpdate { (it - 1).coerceAtLeast(0) } > 0
         }
     }
 
@@ -152,7 +154,7 @@ class VlcjHalfBrokenLibvlcR7AdversarialTest {
 
     @Test
     fun `libvlc that cannot create a media player once fails that load, loads the next and frees nothing twice`() {
-        val m = Model().apply { failNewPlayer = 1 }
+        val m = Model().apply { failNewPlayer.value = 1 }
         val engine = newEngine(m)
         assertFailsWith<IllegalStateException> { load(engine) }
         assertEquals(0, m.players.size)
@@ -168,7 +170,7 @@ class VlcjHalfBrokenLibvlcR7AdversarialTest {
             when (mode) {
                 "no-tracks" -> m.trackCount = 0
                 "prepare-false", "parse-false" -> m.fail = mode
-                else -> { m.fail = mode; m.failTimes = 1 }
+                else -> { m.fail = mode; m.failTimes.value = 1 }
             }
             val engine = newEngine(m)
             assertFailsWith<Throwable>("$mode: the load should fail") { load(engine) }
@@ -203,7 +205,7 @@ class VlcjHalfBrokenLibvlcR7AdversarialTest {
         val engine = newEngine(m)
         load(engine)
         m.fail = "play"
-        m.failTimes = 1
+        m.failTimes.value = 1
         runCatching { engine.start() }
         engine.pause()
         engine.seekTo(500L)
@@ -223,7 +225,7 @@ class VlcjHalfBrokenLibvlcR7AdversarialTest {
         engine.start()
         p.fire { playing() }
         m.fail = "setTime(3000)"
-        m.failTimes = 1
+        m.failTimes.value = 1
         runCatching { engine.seekTo(3_000L) }
         m.timeAnswers = { 1_234L }
         awaitPosition(engine, 1_234L, "a seek whose setTime threw pinned the position")
@@ -239,7 +241,7 @@ class VlcjHalfBrokenLibvlcR7AdversarialTest {
         engine.seekTo(1_500L)
         engine.start()
         m.fail = "setVolume"
-        m.failTimes = 1
+        m.failTimes.value = 1
         p.fire { playing() }
         m.tasks.submit {}.get(5L, TimeUnit.SECONDS)
         m.timeAnswers = { 2_222L }

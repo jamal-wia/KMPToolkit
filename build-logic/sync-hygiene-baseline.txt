@@ -154,8 +154,7 @@ kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/v
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjDifferentialModelFuzzR6AdversarialTest.kt:SH2:3
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjEventOrderDifferentialR10AdversarialTest.kt:SH1:10
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjEventOrderDifferentialR10AdversarialTest.kt:SH2:3
-kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjHalfBrokenLibvlcR7AdversarialTest.kt:SH1:6
-kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjHalfBrokenLibvlcR7AdversarialTest.kt:SH2:2
+kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjHalfBrokenLibvlcR7AdversarialTest.kt:SH1:4
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjLoopingModelFuzzAdversarialTest.kt:SH1:3
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjMutationKillersR7AdversarialTest.kt:SH1:2
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjOutputModelFuzzAdversarialTest.kt:SH1:3
