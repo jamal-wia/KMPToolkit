@@ -55,7 +55,7 @@ import androidx.media3.common.VideoSize as Media3VideoSize
  * ### One ExoPlayer for the engine's lifetime
  *
  * [release] frees the loaded source (and with it the decoders — `stop()` releases them) but keeps the
- * `ExoPlayer`, so a surface attached through `media3PlayerOrNull()` stays attached across
+ * `ExoPlayer`, so a surface attached through `playerForSurface()` stays attached across
  * `unload()`/`prepare()`. [dispose] releases the `ExoPlayer` itself, once, from the player's final
  * `release()`.
  *
@@ -85,13 +85,23 @@ internal class Media3VideoEngine(
      * overtake an earlier one. An atomic rather than a coroutine tool: the SPI's transport calls are
      * plain synchronous functions, and the count must be right on whichever thread makes one.
      */
+    // low-level-sync: non-suspending-spi - the transport calls are plain synchronous functions on any thread
     private val queued: AtomicInteger = AtomicInteger(0)
     private val playerDispatcher: CoroutineDispatcher = HandlerDispatcher(::post)
 
-    // Volatile: set through the non-suspending SPI from any thread, read in ExoPlayer callbacks on the
-    // looper (D-21).
-    @Volatile
-    private var listener: VideoPlaybackEngineListener? = null
+    // A cell (MutableStateFlow, nothing collects it): set through the non-suspending SPI from any thread,
+    // read in ExoPlayer callbacks on the looper (D-21, D-24). Every write stores a fresh [Installed] without
+    // equals (D-9), so an equal listener installed second still replaces the first, as with a plain field.
+    private class Installed(val listener: VideoPlaybackEngineListener)
+
+    private val listenerCell: MutableStateFlow<Installed?> = MutableStateFlow(null)
+    private var listener: VideoPlaybackEngineListener?
+        get() = listenerCell.value?.listener
+        // JvmName: a private setter would otherwise clash with the SPI's setListener on the JVM.
+        @JvmName("storeListener")
+        set(value) {
+            listenerCell.value = value?.let(::Installed)
+        }
 
     /**
      * How many [release] calls have returned whose reset has not yet run on the looper. While it is
@@ -107,13 +117,22 @@ internal class Media3VideoEngine(
     private val sink: VideoPlaybackEngineListener?
         get() = if (disposed || pendingReleases.value != 0) null else listener
 
-    // Written only on the looper thread; volatile so media3PlayerOrNull() off that thread sees it.
-    @Volatile
-    private var player: ExoPlayer? = null
+    // Written only on the looper thread; a cell so playerForSurface() off that thread sees it.
+    private val playerCell: MutableStateFlow<ExoPlayer?> = MutableStateFlow(null)
+    private var player: ExoPlayer?
+        get() = playerCell.value
+        set(value) {
+            playerCell.value = value
+        }
 
-    // Volatile: dispose() is non-suspending and called off the looper; obtainPlayer() reads it there.
-    @Volatile
-    private var disposed: Boolean = false
+    // A cell: dispose() is non-suspending and called off the looper; obtainPlayer() reads it there.
+    // The check-then-set in dispose() is kept 1:1 (D-7); compareAndSet is a named breaker target.
+    private val disposedCell: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    private var disposed: Boolean
+        get() = disposedCell.value
+        set(value) {
+            disposedCell.value = value
+        }
 
     // Looper-thread state.
     private var pendingLoad: CancellableContinuation<Unit>? = null
@@ -139,6 +158,7 @@ internal class Media3VideoEngine(
 
     // At most one refresh posted at a time, set from whichever thread polls; a non-suspending CAS is
     // all it needs.
+    // low-level-sync: non-suspending-spi - polled from any thread; a single CAS, nothing to suspend on
     private val refreshPosted: AtomicBoolean = AtomicBoolean(false)
 
     private val playerListener: Player.Listener = object : Player.Listener {

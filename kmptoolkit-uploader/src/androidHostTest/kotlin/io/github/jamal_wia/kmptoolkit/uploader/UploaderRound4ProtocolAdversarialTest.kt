@@ -20,6 +20,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.test.fail
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Round 4 (lifecycle chaos, resource starvation, contract lawyer) against the pieces that need no WorkManager: the
@@ -64,9 +65,9 @@ class UploaderRound4ProtocolAdversarialTest {
         fun trace(): String = events.joinToString("\n")
 
         private inner class ModelJob {
-            @Volatile var reportedFinished = false
-            @Volatile var cancelled = false
-            @Volatile var pastServing = false
+            val reportedFinished = MutableStateFlow(false)
+            val cancelled = MutableStateFlow(false)
+            val pastServing = MutableStateFlow(false)
             val number: Int = ids.incrementAndGet()
         }
 
@@ -77,16 +78,16 @@ class UploaderRound4ProtocolAdversarialTest {
         private fun startJob(job: ModelJob) {
             val worker: Thread = thread(isDaemon = true) {
                 pause(40) // ENQUEUED to RUNNING
-                log("job${job.number} jobStarted cancelled=${job.cancelled}")
+                log("job${job.number} jobStarted cancelled=${job.cancelled.value}")
                 ledger.jobStarted(itemId)
                 try {
                     var serveAgain = true
                     var iteration = 0
                     while (serveAgain) {
-                        if (job.cancelled) {
+                        if (job.cancelled.value) {
                             // A queued job replaced before it ran anything is harmless (the replacement serves); a job
                             // cancelled between two serving iterations is the violation this counts.
-                            if (iteration > 0 && !job.pastServing) misplacedReplace.incrementAndGet()
+                            if (iteration > 0 && !job.pastServing.value) misplacedReplace.incrementAndGet()
                             return@thread
                         }
                         iteration++
@@ -98,7 +99,7 @@ class UploaderRound4ProtocolAdversarialTest {
                         log("job${job.number} finishServing(seen=$seen) -> $closed entry=${ledger.entry(itemId)}")
                         if (closed == UploadHandOffLedger.Finish.LEFT_OPEN) leftOpenWhileNotStopped.incrementAndGet()
                         serveAgain = closed == UploadHandOffLedger.Finish.MISSED
-                        if (!serveAgain) job.pastServing = true
+                        if (!serveAgain) job.pastServing.value = true
                     }
                     pause(30) // the lock release and the rest of doWork after finishServing
                 } finally {
@@ -106,7 +107,7 @@ class UploaderRound4ProtocolAdversarialTest {
                     log("job${job.number} jobEnded entry=${ledger.entry(itemId)}")
                 }
                 pause(60) // WorkManager has not yet marked the finished job
-                synchronized(lock) { job.reportedFinished = true }
+                synchronized(lock) { job.reportedFinished.value = true }
             }
             synchronized(threads) { threads += worker }
         }
@@ -120,11 +121,11 @@ class UploaderRound4ProtocolAdversarialTest {
                 val listed: ModelJob? = current
                 when (policy) {
                     ExistingWorkPolicy.KEEP ->
-                        if (listed != null && !listed.reportedFinished) keptDropped.incrementAndGet() else startNew()
+                        if (listed != null && !listed.reportedFinished.value) keptDropped.incrementAndGet() else startNew()
                     ExistingWorkPolicy.REPLACE -> {
                         replaced.incrementAndGet()
-                        log("REPLACE cancels job${listed?.number} (pastServing=${listed?.pastServing}, reportedFinished=${listed?.reportedFinished})")
-                        listed?.cancelled = true
+                        log("REPLACE cancels job${listed?.number} (pastServing=${listed?.pastServing?.value}, reportedFinished=${listed?.reportedFinished?.value})")
+                        listed?.cancelled?.value = true
                         startNew()
                     }
                     else -> error("unexpected policy $policy")
