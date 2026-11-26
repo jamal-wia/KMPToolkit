@@ -140,7 +140,8 @@ scope.launch { player.prepare(ayah2) }   // settles on Ready or Error for ayah2
 This is what makes "skip to the next track" safe to call from anywhere without first cancelling the
 coroutine that loaded the current one.
 
-A `prepare` over a source that is **already loaded** frees that source first, through
+A `prepare` after an earlier one (loaded, completed or failed) frees the engine's source first, unless an `unload`, a
+cancellation or a timeout already freed it, through
 `PlaybackEngine.release()`, before the new one loads — the same rule the video player follows. What the
 replaced source's engine reports from then on (a late completion, a failure, a stall) is dropped and can never
 complete, fail or stall the new one. `FakePlaybackEngine.releaseCount` counts that release too.

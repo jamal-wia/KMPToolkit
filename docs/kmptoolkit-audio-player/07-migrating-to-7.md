@@ -1,11 +1,11 @@
 # kmptoolkit-audio-player — Migrating to 7.0.0
 
-What changes for code written against 6.x, in the order you will meet it. Items 1 to 4 and 7 are compile errors or
-warnings the compiler shows you; items 5, 6 and 8 to 10 are behaviour changes or decisions that no compiler points at. The full
+What changes for code written against 6.x, in the order you will meet it. Items 1 to 4, 7 and 9 are compile errors or
+warnings the compiler shows you; items 5, 6, 8 and 10 are behaviour changes or decisions that no compiler points at. The full
 list is under `Breaking` in `CHANGELOG.md`.
 
 If you only consume an `AudioPlayer` (you call `createAudioPlayer(...)`, never implement the interface or an engine),
-most of this does not touch you: read items 5, 6 and 7.
+read items 3, 4, 5 and 6, plus 8 for desktop and 9 for Swift. Items 1, 2 and 7 are for implementers.
 
 ## 1. Hand-written `AudioPlayer`s
 
@@ -163,6 +163,10 @@ bound.
 - Handle the new cause in error UIs: `is AudioPlayerLoadTimeoutException`.
 - A unit test that loads through a real platform engine under `runTest` needs `loadTimeout = Duration.INFINITE`, because
   the deadline runs on virtual time there.
+- A test whose `FakePlaybackEngine` load is deliberately long or never finishes (`loadDelayMs` of 30 s or more, or a
+  huge value followed by `advanceUntilIdle()` or `advanceTimeBy(...)` past 30 s) now ends in
+  `Error(AudioPlayerLoadTimeoutException)` after 30 s of virtual time, and no compiler points at it. Pass
+  `AudioPlayerConfig(loadTimeout = Duration.INFINITE)` when the deadline is not what the test is about.
 
 ```kotlin
 // Before
@@ -178,10 +182,11 @@ player.prepare(source)
 - **A completion before a seek away from the end is dropped.** A player that was `Playing` and is sought away from
   the end while the end was being reported keeps playing from the seek target instead of ending `Completed`. An app
   that relied on `Completed` there no longer gets it.
-- **A `prepare` over a loaded source releases it first.** The player frees the previous source through
-  `PlaybackEngine.release()` before it loads the next, so a test that does `prepare(a); prepare(b); release()` and
-  asserts `FakePlaybackEngine.releaseCount == 1` now sees `2`. Change the expected count, or assert `1` after a single
-  `prepare` or an `unload`/cancel, where it is unchanged.
+- **A `prepare` after an earlier one frees the engine's source first.** Whether that source is loaded, completed or
+  failed, the player calls `PlaybackEngine.release()` before it loads the next, unless an `unload`, a cancellation or a
+  timeout already freed it. Counts of `FakePlaybackEngine.releaseCount`: `prepare; release()` = 1,
+  `prepare; unload()` = 1, `prepare; prepare; release()` = 2 (it was 1), `prepare; unload(); release()` = 2. Change the
+  expected count of a test that asserts the old one.
 - **`release()` and `unload()` rethrow what the engine throws**, after the player has settled on `Idle` and been
   disposed. Before, an engine exception could leave the player half released.
 - **`FakePlaybackEngine.completePlayback()` while looping rewinds without reporting.** A test that loops (`setRepeatMode(RepeatMode.One)`) and waits for
@@ -224,10 +229,13 @@ Both engines are GPL-licensed: read the licence lines before you ship.
 ## 9. Swift
 
 `AudioPlayerConfig(…)` takes the new `loadTimeout` argument: Kotlin default arguments are not exported to Swift, so
-every Swift call of the initializer must pass it. The new flows (`volumeFlow`, `isMutedFlow`, `repeatModeFlow`,
+every Swift call of the initializer must pass it. `loadTimeout` is a `kotlin.time.Duration`, a value class that Kotlin/Native
+exports as its underlying primitive: pass the exported `DEFAULT_LOAD_TIMEOUT` constant (take the exact spelling from your
+generated framework header) rather than writing a raw value. A Java caller can use only the no-argument constructor. The new flows (`volumeFlow`, `isMutedFlow`, `repeatModeFlow`,
 `isBufferingFlow`, `playbackSpeedFlow`) are visible as `StateFlow`s.
 
 ## 10. Checking the result
 
 Build every target your shared module has. The compiler finds items 1 to 4 and 7. Search for tests that assert a release
-count or wait for `Completed` under a loop (item 6), and for `withTimeout` around `prepare` (item 5).
+count or wait for `Completed` under a loop (item 6), for tests with a long `loadDelayMs` (item 5), and for
+`withTimeout` around `prepare` (item 5).

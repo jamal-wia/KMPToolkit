@@ -95,11 +95,13 @@ assertTrue(player.isBufferingFlow.value)
 ```
 
 A `prepare` over a source that is already loaded releases the first through `PlaybackEngine.release()`, so a test
-that does `prepare(a); prepare(b); release()` sees `releaseCount == 2`, not `1`.
+that does `prepare(a); prepare(b); release()` sees `releaseCount == 2`, not `1` (the same holds after a completed or
+failed `prepare`; `prepare; release()` and `prepare; unload()` stay at `1`).
 
 The load deadline runs on virtual time here: a `loadDelayMs` longer than `AudioPlayerConfig.loadTimeout` makes
-`prepare` end in `Error(AudioPlayerLoadTimeoutException)` after `advanceTimeBy`, which is also how to test your
-handling of it. Pass `AudioPlayerConfig(loadTimeout = Duration.INFINITE)` for a test that loads through a real platform
+`prepare` end in `Error(AudioPlayerLoadTimeoutException)` once 30 s of virtual time pass (after `advanceTimeBy` when the
+`prepare` was launched; a `prepare` called directly in the test body advances virtual time by itself), which is also
+how to test your handling of it. Pass `AudioPlayerConfig(loadTimeout = Duration.INFINITE)` for a test that loads through a real platform
 engine under `runTest`.
 
 ## Observing position updates
@@ -240,10 +242,10 @@ release — agrees. The comparison is `EngineFakeVersusRealR11Test` in the playe
 
 A custom `PlaybackEngine` has a contract that a fake cannot check (idempotent `release()`, no listener call after
 `release()`, a cancelled `load` that leaves nothing behind, transport calls that tolerate the wrong state, constant
-`supportedSpeedRange`). This library's own engines are verified by one conformance suite, `PlaybackEngineContractTest`,
-an abstract class in the player module's tests whose clauses are the contract in the `PlaybackEngine` KDoc, and each
-engine's test class extends it and says how to build the engine. It is not published (a shared base class cannot cross
-modules), so copy the pattern: write one abstract clause set for your engine, build the subject per test, and override
+`supportedSpeedRange`). This library verifies its engines against one conformance suite, `PlaybackEngineContractTest`, an abstract class
+in the player module's test sources whose clauses are the contract in the `PlaybackEngine` KDoc; an engine's test class
+extends it and says how to build the engine (the scripted doubles do today, and the platform and desktop engines
+are meant to). It lives in test sources and is not published, so copy the pattern: write one abstract clause set for your engine, build the subject per test, and override
 the "nothing is loaded" check with a real handle check, because the default one proves only that the playhead is `0`,
 which an engine that leaked its native handle also satisfies.
 

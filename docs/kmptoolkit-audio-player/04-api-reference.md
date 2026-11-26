@@ -56,7 +56,8 @@ source, resets the playhead to `0`, and applies the speed, volume, mute and repe
   `Error(AudioPlayerLoadTimeoutException)` and the call returns normally. `Duration.INFINITE` disables the bound.
   A caller that wants a shorter deadline for one call can still wrap it in `withTimeoutOrNull`; cancellation returns
   to `Idle`. *Since 7.0.0.*
-- **A load over a loaded source frees that source first** through `PlaybackEngine.release()`, and what the replaced
+- **A `prepare` after an earlier one frees the engine's source first** (loaded, completed or failed; unless an `unload`,
+  a cancellation or a timeout already freed it) through `PlaybackEngine.release()`, and what the replaced
   source's engine reports afterwards is dropped. If that release throws, the state settles on `Error(cause)` and
   `prepare` returns. *Since 7.0.0.*
 - After `release()`: sets `Error(AudioPlayerReleasedException)` and loads nothing; every later call reports the same `Error` instance, so a consumer that retries on `Error` does not loop. After `unload()`
@@ -64,9 +65,10 @@ source, resets the playhead to `0`, and applies the speed, volume, mute and repe
 
 ### Transport
 
-Every transport call below is **ignored** unless the current state satisfies `isPlayable`, and everything below is
-ignored entirely after `release()`. The settings calls (`setPlaybackSpeed`, `setVolume`, `setMuted`, `setRepeatMode`)
-work in any state of a live player, including before the first `prepare`.
+Every transport call below is **ignored** unless the current state satisfies `isPlayable`, and ignored entirely after
+`release()`. The settings calls (`setPlaybackSpeed`, `setVolume`, `setMuted`, `setRepeatMode`) work in any state of a
+live player, including before the first `prepare`; after `release()` they still store their (clamped) value in their
+flow but never reach the engine.
 
 | Member | Contract |
 |---|---|
@@ -91,8 +93,8 @@ work in any state of a live player, including before the first `prepare`.
 | `override fun close()` | Alias for `release()`, so a player works with `use { }`. |
 
 **Threading.** Drive one player from one thread. Every transition is serialized inside the player —
-transport calls, the position poll and the platform's end/failure events — so none overwrites a state
-another just wrote. The two flows are safe to collect anywhere. `release()` cannot double-free, but
+transport and settings calls, the position poll and the platform's events (end, failure, stall) — so none overwrites a
+state another just wrote. Every flow is safe to collect anywhere. `release()` cannot double-free, but
 a transport call racing a release may be applied or dropped.
 
 ---
@@ -311,7 +313,7 @@ The platform seam. Implement it to back `AudioPlayer` with something other than 
 | `fun setListener(listener: PlaybackEngineListener?)` | Installs or (with `null`) detaches the event sink. |
 | `suspend fun load(source: AudioSource)` | Loads and suspends until playable. **Throws to report failure**, leaving nothing playable behind. Must honor cancellation, return promptly after it whatever the native side does, and leave nothing loaded when cancelled; must work again after `release()`. Never called while a previous `load` is still running. The player bounds it with `loadTimeout`, so an engine needs no timer of its own. |
 | `fun start()` / `fun pause()` | Start/suspend output. Must tolerate arriving in an unexpected platform state and must not throw. |
-| `fun seekTo(positionMs: Long)` | Move the playhead. Never negative and never above `Long.MAX_VALUE / 1_000_000`; clamped to `0..durationMs` while the length is known. While `durationMs()` is `0` a relative skip passes its target unclamped by the length: an engine whose platform takes a narrower type must saturate, not truncate. *The upper cap since 7.0.0.* |
+| `fun seekTo(positionMs: Long)` | Move the playhead. Must not throw. Never negative and never above `Long.MAX_VALUE / 1_000_000`; clamped to `0..durationMs` while the length is known. While `durationMs()` is `0` a relative skip passes its target unclamped by the length: an engine whose platform takes a narrower type must saturate, not truncate. *The upper cap since 7.0.0.* |
 | `fun setSpeed(speed: Float)` | Set the rate; the caller has already clamped the value into the player's range. Must not throw: a rate the platform refuses is ignored. |
 | `fun setVolume(volume: Float)` | Effective output volume `0f..1f` (the player folds mute in as `0f`). Applies to the loaded source and every later one until changed. Must not throw. **Abstract.** *Since 7.0.0.* |
 | `fun setLooping(looping: Boolean)` | While `true` the engine restarts at the end and **never reports `onCompleted`**. Applies to the loaded source and every later one. Must not throw. **Abstract.** *Since 7.0.0.* |
@@ -342,6 +344,8 @@ What the player relies on, written down since 7.0.0 so that an engine can be bui
   thread, including from inside one of the engine's own methods and while the engine holds a lock of its own.
 - **After `release()` returns, the listener is never called**, including callbacks queued on a platform thread; a call
   already running on another thread has returned by then.
+- **No blocking.** Every method except `load` returns without waiting for native work; the getters answer from cached
+  values and are cheap.
 - **Bounded unwind.** `load` returns promptly when cancelled; work it abandons frees its own resources when it
   finishes. The player never runs two loads on one engine and waits for a cancelled one to unwind, so an engine that
   ignores cancellation wedges its own player's next `prepare` (documented, not defended against).
