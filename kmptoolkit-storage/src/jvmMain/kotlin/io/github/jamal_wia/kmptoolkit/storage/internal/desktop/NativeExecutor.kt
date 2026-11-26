@@ -196,6 +196,7 @@ internal class NativeExecutor(
     }
 
     private val queue: LinkedBlockingQueue<Task<*>> = LinkedBlockingQueue()
+    // low-level-sync: blocking-thread - once-flag read by the blocking native thread and by the non-suspending close()
     private val closed: AtomicBoolean = AtomicBoolean(false)
 
     /** Guards the creation of [thread] only (short, never held across a suspension or a native call). */
@@ -330,6 +331,7 @@ internal class NativeExecutor(
     /** How many calls are queued or running; `0` when idle. Used by tests as the "nothing left behind" check. */
     val pendingCalls: Int get() = queue.size + if (running.get()) 1 else 0
 
+    // low-level-sync: blocking-thread - set by the blocking native thread, read by the non-suspending pendingCalls
     private val running: AtomicBoolean = AtomicBoolean(false)
 
     /** Whether [close] has run. */
@@ -340,6 +342,7 @@ internal class NativeExecutor(
         // A closed executor makes no thread: its callers are refused by the `closed` check that follows their offer. Without
         // this, a thread that ended because of close() reads as "died" and every caller already in flight would replace it.
         if (closed.get() || thread.value?.isAlive == true) return
+        // low-level-sync: blocking-thread - creates or forgets the one native thread; short, never held across a call, entered from the non-suspending retire() on the native thread
         synchronized(startLock) {
             if (closed.get() || thread.value?.isAlive == true) return
             val created: Thread = threadFactory.newThread(::runLoop)
@@ -404,6 +407,7 @@ internal class NativeExecutor(
             refuseQueued()
             return
         }
+        // low-level-sync: blocking-thread - creates or forgets the one native thread; short, never held across a call, entered from the non-suspending retire() on the native thread
         synchronized(startLock) {
             if (thread.value === Thread.currentThread()) thread.value = null
         }
