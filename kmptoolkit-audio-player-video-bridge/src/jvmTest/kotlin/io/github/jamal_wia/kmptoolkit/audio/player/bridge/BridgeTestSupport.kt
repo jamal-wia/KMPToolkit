@@ -68,6 +68,10 @@ internal class ScriptedVideoEngine : VideoPlaybackEngine {
     @Volatile
     var lastInstalled: VideoPlaybackEngineListener? = null
 
+    /** True from the moment a load reaches the engine until `release()`: the engine's handle on a source. */
+    @Volatile
+    var holdsSource: Boolean = false
+
     @Volatile
     var onLoad: suspend (VideoSource) -> Unit = {}
 
@@ -84,6 +88,7 @@ internal class ScriptedVideoEngine : VideoPlaybackEngine {
 
     override suspend fun load(source: VideoSource) {
         loaded += source
+        holdsSource = true
         onLoad(source)
     }
 
@@ -112,14 +117,15 @@ internal class ScriptedVideoEngine : VideoPlaybackEngine {
         calls += "setLooping($looping)"
     }
 
-    override fun durationMs(): Long = 4_200L
+    override fun durationMs(): Long = if (holdsSource) 4_200L else 0L
 
-    override fun positionMs(): Long = 1_300L
+    override fun positionMs(): Long = if (holdsSource) 1_300L else 0L
 
     override fun bufferedPositionMs(): Long = 9_999L
 
     override fun release() {
         releaseCount.incrementAndGet()
+        holdsSource = false
         calls += "release"
         onRelease()
     }
@@ -159,3 +165,12 @@ internal fun buildJar(jar: File, entries: List<String>) {
 }
 
 internal fun jarLoader(jar: File): URLClassLoader = URLClassLoader(arrayOf(jar.toURI().toURL()), null)
+
+/**
+ * The real "nothing is loaded" check the plan asks of a conformance subclass: the playhead is 0 and the video engine
+ * holds no source (the default of the base class in `kmptoolkit-audio-player` checks the playhead only).
+ */
+internal fun assertNothingLoaded(engine: PlaybackEngine, video: ScriptedVideoEngine) {
+    kotlin.test.assertEquals(0L, engine.positionMs(), "playhead")
+    kotlin.test.assertFalse(video.holdsSource, "the video engine still holds a source")
+}

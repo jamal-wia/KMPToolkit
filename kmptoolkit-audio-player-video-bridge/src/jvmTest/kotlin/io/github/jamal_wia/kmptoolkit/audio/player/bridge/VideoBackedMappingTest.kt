@@ -68,8 +68,9 @@ class VideoBackedMappingTest {
     }
 
     @Test
-    fun `duration and position are read from the video engine`() {
+    fun `duration and position are read from the video engine`() = runBlocking {
         val engine: PlaybackEngine = bridgeOver(ScriptedVideoEngine())
+        engine.load(AudioSource.File("/a.mp3"))
 
         assertEquals(4_200L, engine.durationMs())
         assertEquals(1_300L, engine.positionMs())

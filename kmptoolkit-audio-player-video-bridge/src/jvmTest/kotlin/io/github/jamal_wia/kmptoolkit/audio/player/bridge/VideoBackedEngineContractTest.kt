@@ -35,30 +35,37 @@ class VideoBackedEngineContractTest {
 
     @Test
     fun `release is idempotent and safe after a failed load`() = forEachSource { source: AudioSource ->
-        val video = FakeVideoPlaybackEngine().also { it.loadFailure = IllegalStateException("bad file") }
+        val video = ScriptedVideoEngine().also { it.onLoad = { throw IllegalStateException("bad file") } }
         val engine: PlaybackEngine = bridgeOver(video)
 
         assertFailsWith<Mapped> { engine.load(source) }
         engine.release()
         engine.release()
 
-        assertEquals(2, video.releaseCount)
-        assertEquals(0L, engine.positionMs())
+        assertEquals(2, video.releaseCount.get())
+        assertNothingLoaded(engine, video)
     }
 
     @Test
     fun `load after release works`() = forEachSource { source: AudioSource ->
         val video = FakeVideoPlaybackEngine(durationMs = 3_000L)
+        val scripted = ScriptedVideoEngine()
         val engine: PlaybackEngine = bridgeOver(video)
+        val scriptedEngine: PlaybackEngine = bridgeOver(scripted)
         engine.load(source)
         engine.release()
+        scriptedEngine.load(source)
+        scriptedEngine.release()
+        assertNothingLoaded(scriptedEngine, scripted)
 
         engine.load(source)
         engine.start()
+        scriptedEngine.load(source)
 
         assertEquals(2, video.loadedSources.size)
         assertTrue(video.isPlaying)
         assertEquals(3_000L, engine.durationMs())
+        assertTrue(scripted.holdsSource)
     }
 
     @Test
@@ -85,6 +92,7 @@ class VideoBackedEngineContractTest {
 
             assertEquals(1, video.releaseCount.get())
             assertTrue(job.isCancelled)
+            assertNothingLoaded(engine, video)
         }
 
     @Test

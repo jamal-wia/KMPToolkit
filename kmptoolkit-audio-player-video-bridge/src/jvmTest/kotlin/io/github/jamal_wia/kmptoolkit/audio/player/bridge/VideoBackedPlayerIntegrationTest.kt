@@ -54,6 +54,22 @@ class VideoBackedPlayerIntegrationTest {
     }
 
     @Test
+    fun `prepare over a loaded source releases the engine once before the new load`() = runTest {
+        val video = FakeVideoPlaybackEngine()
+        val player: AudioPlayer = playerOver(video)
+        player.prepare(AudioSource.File("/a.mp3"))
+        runCurrent()
+        assertEquals(0, video.releaseCount, "a first prepare releases nothing")
+
+        player.prepare(AudioSource.File("/b.mp3"))
+        runCurrent()
+
+        assertEquals(1, video.releaseCount)
+        assertEquals(2, video.loadedSources.size)
+        assertEquals(PlayerState.Ready(10_000L), player.stateFlow.value)
+    }
+
+    @Test
     fun `a failed load is reported once as the mapped error`() = runTest {
         val video = FakeVideoPlaybackEngine()
         video.loadFailure = FileNotFoundException("gone")
