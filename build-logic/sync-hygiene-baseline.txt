@@ -95,15 +95,10 @@ kmptoolkit-storage/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/sto
 kmptoolkit-storage/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/storage/AndroidSecureKeyValueStorage.kt:SH3:1
 kmptoolkit-storage/src/iosTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/InMemoryKeychainPort.kt:SH1:2
 kmptoolkit-storage/src/jvmFfm/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/ffm/FfmNative.kt:SH3:4
-kmptoolkit-storage/src/jvmFfm/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/ffm/FfmSecretService.kt:SH1:1
 kmptoolkit-storage/src/jvmFfmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/ffm/FakeGio.kt:SH1:7
 kmptoolkit-storage/src/jvmFfmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/ffm/FakeSecurityFramework.kt:SH1:7
 kmptoolkit-storage/src/jvmFfmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/ffm/FakeSecurityFramework.kt:SH2:2
-kmptoolkit-storage/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/storage/JvmKeyValueStorage.kt:SH1:1
-kmptoolkit-storage/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/AppKeyStoreEngine.kt:SH1:1
 kmptoolkit-storage/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/CrossProcessLock.kt:SH3:2
-kmptoolkit-storage/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/NativeExecutor.kt:SH1:2
-kmptoolkit-storage/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/NativeExecutor.kt:SH3:8
 kmptoolkit-storage/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/OsKeyBackends.kt:SH3:1
 kmptoolkit-storage/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/JvmKeyValueStorageEnvironmentRound9Test.kt:SH1:1
 kmptoolkit-storage/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/ConfiguredLinkRound9Test.kt:SH1:1
@@ -188,9 +183,4 @@ kmptoolkit-video-player/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/video/
 kmptoolkit-video-player/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/PendingSeekSlotContentionAdversarialTest.kt:SH1:1
 kmptoolkit-video-player/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/VideoPlayerStaleEventOnOtherThreadAdversarialTest.kt:SH1:1
 sample/src/main/java/io/github/jamal_wia/kmptoolkit/sample/WebViewProbeActivity.kt:SH3:2
-smoke-storage-desktop/src/main/kotlin/io/github/jamal_wia/kmptoolkit/smoke/storage/Shutdown.kt:SH1:3
-smoke-storage-desktop/src/main/kotlin/io/github/jamal_wia/kmptoolkit/smoke/storage/Shutdown.kt:SH3:4
-smoke-storage-desktop/src/test/kotlin/io/github/jamal_wia/kmptoolkit/smoke/storage/ShutdownBreakerR3Test.kt:SH1:2
-smoke-storage-desktop/src/test/kotlin/io/github/jamal_wia/kmptoolkit/smoke/storage/ShutdownBreakerR4Test.kt:SH1:1
-smoke-storage-desktop/src/test/kotlin/io/github/jamal_wia/kmptoolkit/smoke/storage/ShutdownRaceTest.kt:SH1:2
 storage-ios-harness/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/storageharness/HarnessCases.kt:SH3:6

@@ -16,6 +16,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -82,7 +83,7 @@ class ShutdownBreakerR3Test {
         } finally {
             store.putRelease.countDown()
         }
-        assertTrue(store.itemWasMade, "control of the fake: the put did make the key item")
+        assertTrue(store.itemWasMade.value, "control of the fake: the put did make the key item")
         val left: List<String> = keychain.items.keys.map { (service: String, account: String) -> "$service/$account" }
         assertTrue(
             left.isEmpty(),
@@ -99,11 +100,11 @@ class ShutdownBreakerR3Test {
     @Test
     fun `a delete that answers not-found while the item is still there is reported next to the run's failure`() {
         keychain.deleteStatus = STATUS_ITEM_NOT_FOUND
-        val store: InFlightPutStore = InFlightPutStore(keychain, item, directory = null, blockPut = false).apply { failGet = true }
+        val store: InFlightPutStore = InFlightPutStore(keychain, item, directory = null, blockPut = false).apply { failGet.value = true }
         val failure: Throwable? = runCatching {
             runBlocking { runSecureRoundTrip(store, openSecond = { store }, removal = MacKeyItemRemoval(keychain, item)) }
         }.exceptionOrNull()
-        assertTrue(store.itemWasMade, "control: the item existed before the cleanup")
+        assertTrue(store.itemWasMade.value, "control: the item existed before the cleanup")
         assertTrue(failure is SmokeFailure && "secure get failed" in failure.message.orEmpty(), "the verdict names the first failure: $failure")
         val details: List<String> = failureDetails(failure)
         assertTrue(details.any { "still in the login keychain" in it }, "the item that survived a 'not found' delete is reported: $details")
@@ -174,18 +175,15 @@ class ShutdownBreakerR3Test {
         val putEntered: CountDownLatch = CountDownLatch(1)
         val putRelease: CountDownLatch = CountDownLatch(1)
 
-        @Volatile
-        var itemWasMade: Boolean = false
-
-        @Volatile
-        var failGet: Boolean = false
+        val itemWasMade: MutableStateFlow<Boolean> = MutableStateFlow(false)
+        val failGet: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
         override val protection: SecureStorageProtection = SecureStorageProtection.OS_KEY_STORE_USER_SCOPED
 
         override suspend fun ensureKey(): StorageResult<Unit> = StorageResult.Success(Unit)
 
         override suspend fun put(key: String, value: String): StorageResult<Unit> {
-            if (!itemWasMade) {
+            if (!itemWasMade.value) {
                 putEntered.countDown()
                 if (blockPut) check(putRelease.await(HARD_BOUND_SECONDS, TimeUnit.SECONDS)) { "the put was never released" }
                 synchronized(keychain) { keychain.items[itemOfTheStore.service to itemOfTheStore.account] = ByteArray(32) { 1 } }
@@ -193,14 +191,14 @@ class ShutdownBreakerR3Test {
                     dir.mkdirs()
                     File(dir, "store.bin").writeText("ciphertext")
                 }
-                itemWasMade = true
+                itemWasMade.value = true
             }
             data[key] = value
             return StorageResult.Success(Unit)
         }
 
         override suspend fun get(key: String): StorageResult<String?> {
-            if (failGet) return StorageResult.Failure(StorageError.OperationFailed(StorageOperation.GET, key = key))
+            if (failGet.value) return StorageResult.Failure(StorageError.OperationFailed(StorageOperation.GET, key = key))
             return StorageResult.Success(data[key])
         }
 
