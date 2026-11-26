@@ -14,9 +14,7 @@ kmptoolkit-audio-recorder/src/androidHostTest/kotlin/io/github/jamal_wia/kmptool
 kmptoolkit-audio-recorder/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/recorder/RecorderRealStackLitterTest.kt:SH1:1
 kmptoolkit-audio-recorder/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/recorder/RecorderSharedPathModelR7Test.kt:SH1:1
 kmptoolkit-audio-recorder/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/recorder/StrictMediaRecorderShadow.kt:SH1:2
-kmptoolkit-audio-recorder/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/audio/recorder/MediaRecorderEngine.kt:SH1:3
 kmptoolkit-audio-recorder/src/commonTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/recorder/RecorderThreadingTest.kt:SH1:1
-kmptoolkit-audio-recorder/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/audio/recorder/AvAudioRecorderEngine.kt:SH1:2
 kmptoolkit-core/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/core/StateMachineLock.android.kt:SH3:3
 kmptoolkit-core/src/commonMain/kotlin/io/github/jamal_wia/kmptoolkit/core/StateMachineLock.kt:SH3:4
 kmptoolkit-core/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/core/IdleTimerHolder.kt:SH3:4

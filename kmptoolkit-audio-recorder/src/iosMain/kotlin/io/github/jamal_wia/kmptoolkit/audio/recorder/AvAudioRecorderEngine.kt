@@ -1,6 +1,5 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
-import kotlin.concurrent.Volatile
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ObjCObjectVar
@@ -8,6 +7,8 @@ import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.value
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import platform.AVFAudio.AVAudioQualityHigh
 import platform.AVFAudio.AVAudioRecorder
 import platform.AVFAudio.AVAudioRecorderDelegateProtocol
@@ -79,10 +80,14 @@ internal class AvAudioRecorderEngine(
     private val audioSession: AudioSessionHolders = AudioSessionHolders.Shared,
 ) : RecorderEngine {
 
-    // Volatile because delegate callbacks read it on their own thread (accepts, below) and release() may
-    // null it from the worker finishing a session, not only from the caller.
-    @Volatile
-    private var recorder: AVAudioRecorder? = null
+    // An atomic cell (a MutableStateFlow nothing collects) because delegate callbacks read it on their own thread
+    // (accepts, below) and release() may null it from the worker finishing a session, not only from the caller.
+    // release() takes it with getAndUpdate, so two racing releases stop the platform recorder once.
+    private val recorder: MutableStateFlow<AVAudioRecorder?> = MutableStateFlow(null)
+
+    // Plain, published through [recorder]: prepare() writes it BEFORE `recorder.value = created`, and peakDbfs()
+    // reads it after reading the recorder. That write always changes the cell (a fresh recorder replaces null),
+    // so it is a real store and the happens-before edge survives; never move this write after it.
     private var channelCount: Int = 1
 
     // Whether this engine holds one of the counted audio-session holds, so it gives back exactly
@@ -92,9 +97,9 @@ internal class AvAudioRecorderEngine(
     private var holdsSession: Boolean = false
 
     // Read by delegate and notification callbacks on whichever thread they arrive on, written by
-    // setEventListener, stop and release.
-    @Volatile
-    private var listener: ((EngineEvent) -> Unit)? = null
+    // setEventListener, stop and release. A cell keeps the OLD instance when an equal one is written (callable
+    // references compare by value), so setEventListener binds everything to the instance the cell holds.
+    private val listener: MutableStateFlow<((EngineEvent) -> Unit)?> = MutableStateFlow(null)
 
     // A strong reference: AVAudioRecorder.delegate is a weak property, so a delegate held only by
     // the recorder would be deallocated and the callbacks would silently never arrive. Replaced by
@@ -146,7 +151,7 @@ internal class AvAudioRecorderEngine(
         created.meteringEnabled = true
         channelCount = config.channelCount
         // Only once the recorder exists; setEventListener re-attaches it for a recorder made later.
-        if (listener != null) created.delegate = delegate
+        if (listener.value != null) created.delegate = delegate
 
         if (!created.prepareToRecord()) {
             // No deletion here: DefaultAudioRecorder.undoPreparation deletes the file, and only when this
@@ -154,33 +159,35 @@ internal class AvAudioRecorderEngine(
             deactivateAudioSession()
             error("AVAudioRecorder.prepareToRecord() failed")
         }
-        recorder = created
+        recorder.value = created
     }
 
     override fun setEventListener(listener: ((EngineEvent) -> Unit)?) {
         // What an earlier listener installed goes first, so a replacement starts clean and each
         // observer exists once.
         removeObservers()
-        this.listener = listener
-        if (listener == null) {
-            recorder?.delegate = null
+        this.listener.value = listener
+        // The instance the cell holds, not the parameter: deliver() compares against the cell by identity.
+        val installed: ((EngineEvent) -> Unit)? = this.listener.value
+        if (installed == null) {
+            recorder.value?.delegate = null
             return
         }
-        addObservers(listener)
+        addObservers(installed)
         // Bound to this listener: a callback that outlives it — or that is about a recorder an
         // earlier prepare() replaced — is dropped instead of reaching whatever listener is set by
         // then, carrying a token it was never meant for.
         val bound = RecorderDelegate(
-            accepts = { candidate: AVAudioRecorder -> delegateAccepts(candidate, recorder) },
-            report = { event: EngineEvent -> deliver(listener, event) },
+            accepts = { candidate: AVAudioRecorder -> delegateAccepts(candidate, recorder.value) },
+            report = { event: EngineEvent -> deliver(installed, event) },
         )
         delegate = bound
-        recorder?.delegate = bound
+        recorder.value?.delegate = bound
     }
 
     /** Delivers [event] only while [attached] is still the engine's listener. */
     private fun deliver(attached: (EngineEvent) -> Unit, event: EngineEvent) {
-        if (listener === attached) attached(event)
+        if (listener.value === attached) attached(event)
     }
 
     /** The recorder's current delegate, for the module's own tests to drive its callbacks directly. */
@@ -190,7 +197,7 @@ internal class AvAudioRecorderEngine(
     internal val observerCount: Int get() = observers.size
 
     /** The platform recorder, for the module's own tests. */
-    internal val activeRecorder: AVAudioRecorder? get() = recorder
+    internal val activeRecorder: AVAudioRecorder? get() = recorder.value
 
     private fun addObservers(attached: (EngineEvent) -> Unit) {
         val center: NSNotificationCenter = NSNotificationCenter.defaultCenter
@@ -236,7 +243,7 @@ internal class AvAudioRecorderEngine(
     }
 
     override fun peakDbfs(): Float? {
-        val current: AVAudioRecorder = recorder ?: return null
+        val current: AVAudioRecorder = recorder.value ?: return null
         if (!current.recording) return null
         current.updateMeters()
         // peakPower, not averagePower: MediaRecorder reports a peak, and the two platforms must
@@ -253,17 +260,16 @@ internal class AvAudioRecorderEngine(
         // Before stopping, so the delegate callback stop() itself causes (didFinishRecording) and
         // anything else the platform does in reaction is never taken for an event — and the
         // listener itself goes too, so a callback already in flight finds nobody to tell.
-        listener = null
+        listener.value = null
         removeObservers()
         current.delegate = null
         current.stop()
     }
 
     override fun release() {
-        listener = null
+        listener.value = null
         removeObservers()
-        recorder?.let { current ->
-            recorder = null
+        recorder.getAndUpdate { null }?.let { current ->
             current.delegate = null
             // Unconditionally: an interrupted recorder reports `recording == false` while still
             // holding its file open, and skipping stop() would leave that file unfinalized.
@@ -277,7 +283,7 @@ internal class AvAudioRecorderEngine(
     }
 
     private fun requireRecorder(): AVAudioRecorder =
-        recorder ?: error("AVAudioRecorder is not prepared")
+        recorder.value ?: error("AVAudioRecorder is not prepared")
 
     private fun activateAudioSession() {
         audioSession.acquire()

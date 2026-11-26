@@ -10,6 +10,8 @@ import android.media.MediaRecorder
 import android.os.Build
 import java.util.concurrent.Executor
 import kotlin.math.log10
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 
 /**
  * [RecorderEngine] over `android.media.MediaRecorder`.
@@ -30,23 +32,24 @@ internal class MediaRecorderEngine(
     private val silenceMonitors: InputSilenceMonitor.Factory = InputSilenceMonitor.Factory(::RecordingSilenceMonitor),
 ) : RecorderEngine {
 
-    // Volatile because prepare() assigns it on the worker context while release() may read it from
-    // the caller's thread — the one interleaving the single-threaded contract still permits, since
-    // release() is allowed to run while prepare() is suspended.
-    @Volatile
-    private var recorder: MediaRecorder? = null
+    // An atomic cell (a MutableStateFlow nothing collects) because prepare() assigns it on the worker context
+    // while release() may read it from the caller's thread — the one interleaving the single-threaded contract
+    // still permits, since release() is allowed to run while prepare() is suspended. release() takes the handle
+    // out with getAndUpdate, so two racing releases free the platform recorder once.
+    private val recorder: MutableStateFlow<MediaRecorder?> = MutableStateFlow(null)
 
-    // Read by platform callbacks on whichever thread they arrive on, written by setEventListener.
-    @Volatile
-    private var listener: ((EngineEvent) -> Unit)? = null
+    // Read by platform callbacks on whichever thread they arrive on, written by setEventListener. A cell, so a
+    // callback sees a cleared listener. A cell keeps the OLD instance when an equal one is written: callable
+    // references compare by value, so the engine binds callbacks to the instance the cell holds (see
+    // setEventListener), never to the setter's parameter.
+    private val listener: MutableStateFlow<((EngineEvent) -> Unit)?> = MutableStateFlow(null)
 
-    // Volatile like [recorder]: set and cleared by whichever thread drives the engine (the caller under
-    // the recorder's lock, or the worker finishing a session) - one at a time, but not always the same one.
-    @Volatile
-    private var silenceMonitor: InputSilenceMonitor? = null
+    // A cell like [recorder]: set and cleared by whichever thread drives the engine (the caller under the
+    // recorder's lock, or the worker finishing a session) - one at a time, but not always the same one.
+    private val silenceMonitor: MutableStateFlow<InputSilenceMonitor?> = MutableStateFlow(null)
 
     /** The platform recorder, for the module's own tests to reach its Robolectric shadow. */
-    internal val activeRecorder: MediaRecorder? get() = recorder
+    internal val activeRecorder: MediaRecorder? get() = recorder.value
 
     override fun hasRecordAudioPermission(): Boolean =
         context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
@@ -75,16 +78,19 @@ internal class MediaRecorderEngine(
             created.release()
             throw failure
         }
-        recorder = created
+        recorder.value = created
     }
 
     override fun setEventListener(listener: ((EngineEvent) -> Unit)?) {
-        val current: MediaRecorder? = recorder
+        val current: MediaRecorder? = recorder.value
         // Whatever an earlier listener installed goes first: attaching again on top of it would
         // register a second silence monitor, and every change would then be reported twice.
         if (current != null) detachCallbacks(current)
-        this.listener = listener
-        if (current != null && listener != null) attachCallbacks(current, listener)
+        this.listener.value = listener
+        // The instance the cell holds, not the parameter: an equal listener written over an older one leaves the
+        // older one in the cell, and deliver() below compares against the cell by identity.
+        val installed: ((EngineEvent) -> Unit)? = this.listener.value
+        if (current != null && installed != null) attachCallbacks(current, installed)
     }
 
     /**
@@ -95,7 +101,7 @@ internal class MediaRecorderEngine(
      */
     private fun attachCallbacks(current: MediaRecorder, attached: (EngineEvent) -> Unit) {
         val deliver: (EngineEvent) -> Unit = { event: EngineEvent ->
-            if (listener === attached) attached(event)
+            if (listener.value === attached) attached(event)
         }
         current.setOnErrorListener { _: MediaRecorder, what: Int, extra: Int ->
             deliver(EngineEvent.Interrupted(mapMediaRecorderError(what, extra)))
@@ -109,7 +115,7 @@ internal class MediaRecorderEngine(
             val monitor: InputSilenceMonitor = silenceMonitors.create(current) { silenced: Boolean ->
                 deliver(EngineEvent.InputSilenced(silenced))
             }
-            silenceMonitor = monitor
+            silenceMonitor.value = monitor
             monitor.register()
         }
     }
@@ -117,14 +123,13 @@ internal class MediaRecorderEngine(
     private fun detachCallbacks(current: MediaRecorder) {
         current.setOnErrorListener(null)
         current.setOnInfoListener(null)
-        silenceMonitor?.unregister()
-        silenceMonitor = null
+        silenceMonitor.getAndUpdate { null }?.unregister()
     }
 
     override fun start() {
         requireRecorder().start()
         // A recording that begins already silenced produces no configuration change to hear about.
-        silenceMonitor?.checkNow()
+        silenceMonitor.value?.checkNow()
     }
 
     override fun pause() {
@@ -135,13 +140,13 @@ internal class MediaRecorderEngine(
 
     override fun resume() {
         requireRecorder().resume()
-        silenceMonitor?.checkNow()
+        silenceMonitor.value?.checkNow()
     }
 
     override fun peakDbfs(): Float? {
         // Snapshotted once: release() on the caller's thread nulls the field, and the reference used
         // below must not change between the check and the call.
-        val current: MediaRecorder = recorder ?: return null
+        val current: MediaRecorder = recorder.value ?: return null
         return try {
             amplitudeToDbfs(current.maxAmplitude)
         } catch (@Suppress("TooGenericExceptionCaught", "SwallowedException") failure: RuntimeException) {
@@ -156,15 +161,14 @@ internal class MediaRecorderEngine(
         val current: MediaRecorder = requireRecorder()
         // Before stopping, so the platform's own reaction to stop() is never taken for an event —
         // and the listener itself goes too, so a callback already in flight finds nobody to tell.
-        listener = null
+        listener.value = null
         detachCallbacks(current)
         current.stop()
     }
 
     override fun release() {
-        val current: MediaRecorder = recorder ?: return
-        recorder = null
-        listener = null
+        val current: MediaRecorder = recorder.getAndUpdate { null } ?: return
+        listener.value = null
         @Suppress("TooGenericExceptionCaught", "SwallowedException")
         try {
             detachCallbacks(current)
@@ -176,7 +180,7 @@ internal class MediaRecorderEngine(
     }
 
     private fun requireRecorder(): MediaRecorder =
-        recorder ?: error("MediaRecorder is not prepared")
+        recorder.value ?: error("MediaRecorder is not prepared")
 
     private fun MediaRecorder.configure(
         outputPath: String,
