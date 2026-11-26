@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.video.player.testing
 
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import io.github.jamal_wia.kmptoolkit.video.player.RepeatMode
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngineListener
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlayer
@@ -45,8 +46,8 @@ class VideoPlayerEventOrderingR10AdversarialTest {
     /** A fake engine that remembers the listener the player gave it, as an engine thread would. */
     private class Spy(val inner: FakeVideoPlaybackEngine = FakeVideoPlaybackEngine(durationMs = 4_000L)) :
         io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngine by inner {
-        @Volatile var kept: VideoPlaybackEngineListener? = null
-        @Volatile var onRelease: (() -> Unit)? = null
+        var kept: VideoPlaybackEngineListener? by stateCell(null)
+        var onRelease: (() -> Unit)? by stateCell(null)
         override fun release() {
             onRelease?.invoke()
             inner.release()

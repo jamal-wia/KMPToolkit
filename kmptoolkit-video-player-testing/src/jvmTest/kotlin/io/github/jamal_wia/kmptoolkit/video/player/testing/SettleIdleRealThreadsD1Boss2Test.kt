@@ -24,6 +24,7 @@ import kotlinx.coroutines.InternalForInheritanceCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -63,7 +64,7 @@ class SettleIdleRealThreadsD1Boss2Test {
         val go: CountDownLatch,
         private val delegate: CompletableJob = Job(),
     ) : Job by delegate {
-        @Volatile private var held: Boolean = false
+        private val held: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
         @Suppress("UNCHECKED_CAST")
         override fun <E : CoroutineContext.Element> get(key: CoroutineContext.Key<E>): E? =
@@ -75,8 +76,8 @@ class SettleIdleRealThreadsD1Boss2Test {
 
 
         private fun hold() {
-            if (!held && Thread.currentThread().stackTrace.any { it.className.contains("EngineVideoPlayer") }) {
-                held = true
+            // compareAndSet: exactly one caller holds, even if two threads pass the stack check together.
+            if (!held.value && Thread.currentThread().stackTrace.any { it.className.contains("EngineVideoPlayer") } && held.compareAndSet(false, true)) {
                 checked.countDown()
                 check(go.await(10, TimeUnit.SECONDS)) { "B was never let go" }
             }

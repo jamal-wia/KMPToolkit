@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.video.player.testing
 
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import io.github.jamal_wia.kmptoolkit.video.player.RepeatMode
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngine
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngineListener
@@ -43,12 +44,12 @@ class ThreadInterleavingD1R12AdversarialTest {
 
     /** An engine that fails the test when two of its calls overlap, when it is called after dispose, or when it has no source and is started. */
     private class SerialEngine : VideoPlaybackEngine {
-        @Volatile var sink: VideoPlaybackEngineListener? = null
+        var sink: VideoPlaybackEngineListener? by stateCell(null)
         val inCall: AtomicInteger = AtomicInteger(0)
         val violations: ConcurrentLinkedQueue<String> = ConcurrentLinkedQueue()
-        @Volatile var disposed: Boolean = false
-        @Volatile var started: Boolean = false
-        @Volatile var position: Long = 0L
+        var disposed: Boolean by stateCell(false)
+        var started: Boolean by stateCell(false)
+        var position: Long by stateCell(0L)
         var loadAction: suspend () -> Unit = {}
         val releases: AtomicInteger = AtomicInteger(0)
         val loads: AtomicInteger = AtomicInteger(0)

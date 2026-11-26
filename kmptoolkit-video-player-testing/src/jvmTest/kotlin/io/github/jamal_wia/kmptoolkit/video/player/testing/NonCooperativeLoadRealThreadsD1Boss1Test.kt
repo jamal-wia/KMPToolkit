@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.video.player.testing
 
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngine
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngineListener
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlayer
@@ -29,14 +30,14 @@ import kotlinx.coroutines.runBlocking
 class NonCooperativeLoadRealThreadsD1Boss1Test {
 
     private class StubbornEngine : VideoPlaybackEngine {
-        @Volatile var sink: VideoPlaybackEngineListener? = null
+        var sink: VideoPlaybackEngineListener? by stateCell(null)
         val loading: AtomicInteger = AtomicInteger(0)
         val maxLoading: AtomicInteger = AtomicInteger(0)
         val violations: ConcurrentLinkedQueue<String> = ConcurrentLinkedQueue()
         val log: ConcurrentLinkedQueue<String> = ConcurrentLinkedQueue()
         val entered: ConcurrentLinkedQueue<CountDownLatch> = ConcurrentLinkedQueue()
         val gates: ConcurrentLinkedQueue<CountDownLatch> = ConcurrentLinkedQueue()
-        @Volatile var disposed: Boolean = false
+        var disposed: Boolean by stateCell(false)
 
         private fun note(call: String) {
             if (disposed) violations += "$call after dispose"
