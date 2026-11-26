@@ -48,6 +48,20 @@ internal class RecordingPlaybackEngine(
     var releasesDuringLoad: Int = 0
         private set
 
+    /** When non-`null`, [positionMs] throws it (after counting the read in [positionReads]). */
+    var positionFailure: Throwable? = null
+    var positionReads: Int = 0
+        private set
+
+    /** When non-`null`, [durationMs] throws it. */
+    var durationFailure: Throwable? = null
+
+    /** When non-`null`, [release] throws it after doing its work: a platform that cannot free its handle. */
+    var releaseFailure: Throwable? = null
+
+    /** When non-`null`, [setSpeed], [setVolume] and [setLooping] throw it (after recording the call). */
+    var settingFailure: Throwable? = null
+
     val loadedSources: MutableList<AudioSource> = mutableListOf()
     val seekTargets: MutableList<Long> = mutableListOf()
     var started: Int = 0
@@ -104,15 +118,18 @@ internal class RecordingPlaybackEngine(
 
     override fun setSpeed(speed: Float) {
         appliedSpeed = speed
+        settingFailure?.let { failure: Throwable -> throw failure }
     }
 
     override fun setVolume(volume: Float) {
         appliedVolume = volume
         volumePushes += volume
+        settingFailure?.let { failure: Throwable -> throw failure }
     }
 
     override fun setLooping(looping: Boolean) {
         appliedLooping = looping
+        settingFailure?.let { failure: Throwable -> throw failure }
     }
 
     /** Reports a stall (`true`) or its end (`false`) to the player, as a platform would. */
@@ -120,14 +137,22 @@ internal class RecordingPlaybackEngine(
         listener?.onBufferingChanged(isBuffering)
     }
 
-    override fun durationMs(): Long = duration
+    override fun durationMs(): Long {
+        durationFailure?.let { failure: Throwable -> throw failure }
+        return duration
+    }
 
-    override fun positionMs(): Long = position
+    override fun positionMs(): Long {
+        positionReads++
+        positionFailure?.let { failure: Throwable -> throw failure }
+        return position
+    }
 
     override fun release() {
         releaseCount++
         if (activeLoads > 0) releasesDuringLoad++
         position = 0L
+        releaseFailure?.let { failure: Throwable -> throw failure }
     }
 
     private companion object {

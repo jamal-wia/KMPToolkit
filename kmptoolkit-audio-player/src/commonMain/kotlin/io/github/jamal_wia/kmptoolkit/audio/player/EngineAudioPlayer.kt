@@ -215,7 +215,14 @@ private class EngineAudioPlayer(
                     if (!isCurrent(load)) return@exclusive
                     // A timed-out load was cancelled, so the engine holds nothing; freeing it anyway keeps
                     // "a load that did not finish leaves nothing loaded" true whatever the engine does.
-                    if (outcome.timedOut) engine.release()
+                    if (outcome.timedOut) {
+                        try {
+                            engine.release()
+                        } catch (@Suppress("TooGenericExceptionCaught") releaseFailure: Throwable) {
+                            // The timeout is what the caller needs to hear; the engine's own failure rides along.
+                            failure.addSuppressed(releaseFailure)
+                        }
+                    }
                     resetBuffering()
                     _stateFlow.value = PlayerState.Error(failure)
                 }
@@ -240,7 +247,13 @@ private class EngineAudioPlayer(
             withContext(NonCancellable) { previous?.finished?.join() }
             gate.exclusive {
                 if (currentLoad.value === load) {
-                    engine.release()
+                    try {
+                        engine.release()
+                    } catch (@Suppress("TooGenericExceptionCaught") releaseFailure: Throwable) {
+                        // Idle however the engine's release goes (a cancelled prepare settles on Idle); the caller
+                        // still gets its cancellation, with the engine's exception attached.
+                        if (releaseFailure !== cancellation) cancellation.addSuppressed(releaseFailure)
+                    }
                     resetBuffering()
                     if (!released) _stateFlow.value = PlayerState.Idle
                 }
@@ -269,11 +282,26 @@ private class EngineAudioPlayer(
             if (_stateFlow.value !is PlayerState.Preparing) return@exclusive
             // Settings belong to the player and outlive every source; push them onto the fresh load before it is
             // published, so an engine that forgets them on a new load cannot lose them.
-            engine.setSpeed(_playbackSpeedFlow.value)
-            engine.setVolume(effectiveVolume)
-            engine.setLooping(_repeatModeFlow.value == RepeatMode.One)
+            val duration: Long
+            try {
+                engine.setSpeed(_playbackSpeedFlow.value)
+                engine.setVolume(effectiveVolume)
+                engine.setLooping(_repeatModeFlow.value == RepeatMode.One)
+                duration = engine.durationMs()
+            } catch (@Suppress("TooGenericExceptionCaught") cause: Throwable) {
+                // A setting the engine refuses is not left as Preparing forever: free the source and settle on
+                // Error. These calls are synchronous, so a CancellationException from one is the engine's failure.
+                try {
+                    engine.release()
+                } catch (@Suppress("TooGenericExceptionCaught") releaseFailure: Throwable) {
+                    cause.addSuppressed(releaseFailure)
+                }
+                resetBuffering()
+                _stateFlow.value = PlayerState.Error(cause)
+                return@exclusive
+            }
             _isBufferingFlow.value = preparingBuffering
-            _stateFlow.value = PlayerState.Ready(engine.durationMs())
+            _stateFlow.value = PlayerState.Ready(duration)
         }
     }
 
@@ -361,12 +389,16 @@ private class EngineAudioPlayer(
 
     override fun unload(): Unit = gate.exclusive {
         if (released) return@exclusive
-        abandonLoad()
         stopPositionUpdates()
-        resetBuffering()
-
-        _stateFlow.value = PlayerState.Idle
-        _playbackPositionFlow.value = 0L
+        // Idle however the engine's release goes: an engine that throws is rethrown after the reset, and
+        // abandonLoad has already completed the placeholder, so the next prepare is not left waiting.
+        try {
+            abandonLoad()
+        } finally {
+            resetBuffering()
+            _stateFlow.value = PlayerState.Idle
+            _playbackPositionFlow.value = 0L
+        }
     }
 
     override fun release(): Unit = gate.exclusive {
@@ -375,19 +407,34 @@ private class EngineAudioPlayer(
 
         stopPositionUpdates()
         scope.cancel()
-        engine.setListener(null)
-        abandonLoad()
-        resetBuffering()
-
-        _stateFlow.value = PlayerState.Idle
-        _playbackPositionFlow.value = 0L
+        // Idle however the engine's own calls go; the engine's exception is rethrown after the reset.
+        try {
+            try {
+                engine.setListener(null)
+            } finally {
+                abandonLoad()
+            }
+        } finally {
+            resetBuffering()
+            _stateFlow.value = PlayerState.Idle
+            _playbackPositionFlow.value = 0L
+        }
     }
 
     // Both callbacks describe a loaded source. One arriving when nothing is loaded — posted by the
     // platform just before an unload or release detached it — is stale and must not resurrect state.
     // They arrive on the engine's thread and are submitted, never waited for.
 
-    override fun onCompleted(): Unit = gate.submit { completedLocked() }
+    override fun onCompleted(): Unit = gate.submit {
+        try {
+            completedLocked()
+        } catch (@Suppress("TooGenericExceptionCaught") cause: Throwable) {
+            // A submitted action must not throw (StateMachineLock), and a read that throws breaks the engine
+            // contract: settle on Error instead. The calls are synchronous, so a CancellationException from one
+            // is the engine's failure, not ours.
+            failedLocked(cause)
+        }
+    }
 
     private fun completedLocked() {
         val current: PlayerState = _stateFlow.value
@@ -427,9 +474,12 @@ private class EngineAudioPlayer(
     // Preparing counts as well: the engine installs its steady-state error callback when its load
     // returns, which is slightly before prepare() publishes Ready, and an error landing in that
     // window describes the source that was just loaded.
-    override fun onFailed(cause: Throwable): Unit = gate.submit {
+    override fun onFailed(cause: Throwable): Unit = gate.submit { failedLocked(cause) }
+
+    /** Lock held. Settles on Error for a loaded (or still publishing) source; a report with nothing loaded is stale. */
+    private fun failedLocked(cause: Throwable) {
         val current: PlayerState = _stateFlow.value
-        if (released || !(current.isPlayable || current is PlayerState.Preparing)) return@submit
+        if (released || !(current.isPlayable || current is PlayerState.Preparing)) return
         stopPositionUpdates()
         resetBuffering()
         _stateFlow.value = PlayerState.Error(cause)
@@ -559,9 +609,13 @@ private class EngineAudioPlayer(
         val placeholder = Load(Job().apply { cancel() })
         val abandoned: Load? = currentLoad.getAndUpdate { placeholder }
         abandoned?.job?.cancel()
+        // Whatever the engine throws, the placeholder completes, or the next prepare would wait for it forever.
         val freeEngine: () -> Unit = {
-            engine.release()
-            placeholder.finished.complete()
+            try {
+                engine.release()
+            } finally {
+                placeholder.finished.complete()
+            }
         }
         val unwinding: Job? = abandoned?.finished?.takeUnless { it.isCompleted }
         if (unwinding == null) {
@@ -569,7 +623,16 @@ private class EngineAudioPlayer(
         } else {
             // Completes on whichever thread finishes the abandoned prepare; back under the lock
             // from there, like every other engine call.
-            unwinding.invokeOnCompletion { gate.submit(freeEngine) }
+            unwinding.invokeOnCompletion {
+                gate.submit {
+                    try {
+                        freeEngine()
+                    } catch (@Suppress("TooGenericExceptionCaught") ignored: Throwable) {
+                        // A submitted action must not throw (StateMachineLock), and nobody is waiting to receive
+                        // it here; the placeholder has completed either way.
+                    }
+                }
+            }
         }
     }
 
@@ -604,11 +667,21 @@ private class EngineAudioPlayer(
         if (released || poller == null || positionJob !== poller) return
         val current: PlayerState = _stateFlow.value
         if (current !is PlayerState.Playing) return
-        val position: Long = engine.positionMs()
+        val duration: Long
+        val position: Long
+        try {
+            duration = freshDuration(current.duration)
+            position = engine.positionMs()
+        } catch (@Suppress("TooGenericExceptionCaught") cause: Throwable) {
+            // A tick has no caller to receive this: left to the scope's handler it would end the poll silently or
+            // crash the thread. A reading that throws breaks the engine contract; settle on Error instead. The
+            // readings never suspend, so a CancellationException from one is the engine's failure, not the tick's.
+            failedLocked(cause)
+            return
+        }
         // Compare-and-set as well as the lock: the tick must only ever refine the Playing state it
         // read, never replace a state another transition wrote.
-        val refreshed: PlayerState.Playing =
-            current.copy(duration = freshDuration(current.duration), currentPosition = position)
+        val refreshed: PlayerState.Playing = current.copy(duration = duration, currentPosition = position)
         if (!_stateFlow.compareAndSet(current, refreshed)) return
         _playbackPositionFlow.value = position
     }

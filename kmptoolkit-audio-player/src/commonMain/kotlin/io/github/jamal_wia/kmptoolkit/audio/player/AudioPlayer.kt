@@ -296,7 +296,8 @@ public interface AudioPlayer : AutoCloseable {
      * mute and repeat mode are unchanged. A
      * [prepare] still loading is abandoned — it returns without touching the state, which already
      * says [PlayerState.Idle]. Calling it on a player with nothing loaded, or twice, does nothing
-     * further; on a released player it does nothing at all.
+     * further; on a released player it does nothing at all. If the engine throws while freeing its source, the
+     * player still ends [PlayerState.Idle] and the next [prepare] works; the exception is rethrown.
      *
      * The default implementation only calls [stop], which rewinds but keeps the source loaded, for
      * implementations that opt in through [ToolkitInheritanceApi] and do not override it. Every player this
@@ -309,8 +310,9 @@ public interface AudioPlayer : AutoCloseable {
 
     /**
      * Frees the native handle and stops all internal work, for good. The handle is freed
-     * immediately, or as soon as a load still running on the platform has unwound (a blocking
-     * `setDataSource` on Android cannot be interrupted, and the handle is never freed under it).
+     * immediately, or as soon as a blocking `setDataSource` returns; neither [release], [unload], a newer
+     * [prepare] nor the load timeout waits for it (the handle is never freed under it). If the engine throws, the
+     * player still ends [PlayerState.Idle], then rethrows.
      * Idempotent; see the lifecycle contract on [AudioPlayer]. To free the handle but keep using the player, see [unload].
      */
     public fun release()
