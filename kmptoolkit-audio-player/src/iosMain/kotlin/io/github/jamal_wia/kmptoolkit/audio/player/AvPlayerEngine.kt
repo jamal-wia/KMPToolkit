@@ -5,6 +5,9 @@ import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.decrementAndFetch
 import kotlin.concurrent.atomics.incrementAndFetch
+import io.github.jamal_wia.kmptoolkit.core.ReentrantLockHandle
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.newReentrantLock
 import kotlinx.cinterop.CValue
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.readValue
@@ -61,7 +64,8 @@ import platform.darwin.dispatch_get_main_queue
  *
  * **One `AVPlayer` per load.** Each [load] builds a [Session] (player, item, observers, monitor and
  * the cached values the getters answer); [release] swaps it out atomically first and tears it down
- * on the main queue afterwards, so it never blocks.
+ * on the main queue afterwards, so it never waits for the main thread; it waits only for a listener call already
+ * running on main to return.
  *
  * **Threading.** Every AVFoundation call happens on the main thread: [load] hops there, and the
  * transport and settings calls are dispatched to it from any other thread, in the order they were
@@ -75,14 +79,15 @@ import platform.darwin.dispatch_get_main_queue
  *
  * **Never calling the listener after [release].** [release] swaps the session out before anything
  * else and every callback (monitor tick or notification) checks, on the main thread right before
- * the call, that its session is still the current one.
+ * the call, that its session is still the current one. That check and the call run under `callbackLock`, under
+ * which [release] also swaps the session, so a listener call is either over when [release] returns or fails its check.
  *
  * @param assetBundle bundle searched for [AudioSource.Asset]; see `createAudioPlayer` in this
  *   source set.
  * @param assetSubdirectories bundle subdirectories searched after the bundle root.
  * @param managesAudioSession whether to switch the shared `AVAudioSession` to the playback category.
  */
-@OptIn(ExperimentalForeignApi::class, ExperimentalAtomicApi::class)
+@OptIn(ExperimentalForeignApi::class, ExperimentalAtomicApi::class, ToolkitInternalApi::class)
 internal class AvPlayerEngine(
     private val assetBundle: NSBundle,
     private val assetSubdirectories: List<String>,
@@ -144,6 +149,15 @@ internal class AvPlayerEngine(
      * no session to swap out yet, so it compares this count before and after the hop to learn it was released.
      */
     private val releases: AtomicInt = AtomicInt(0)
+
+    // Makes "is this session still current" and the listener call that follows one step with respect to release():
+    // every listener call runs both under it, release() swaps the session out under it. A call then either has
+    // returned before release() returns, or enters afterwards and fails the check (PlaybackEngine: "a call already
+    // running on another thread has returned before release() returns"). Reentrant, because the player may release
+    // from inside a callback. Held only for the check plus the call and for the swap, never across a wait for main or
+    // any native work, so release() still never waits for the main thread; the listener's own calls only submit to
+    // the player's non-blocking queue, so no lock cycle can form through it.
+    private val callbackLock: ReentrantLockHandle = newReentrantLock()
 
     /** The rate [start] plays at. Remembered because a paused AVPlayer cannot be told it yet. */
     @Volatile
@@ -298,8 +312,10 @@ internal class AvPlayerEngine(
     override fun release() {
         // The swap comes first and is atomic: from here on no callback of that session passes its
         // "still current" check, whichever thread release() was called from.
-        releases.incrementAndFetch()
-        val released: Session = session.getAndUpdate { null } ?: return
+        val released: Session = withCallbackLock {
+            releases.incrementAndFetch()
+            session.getAndUpdate { null }
+        } ?: return
         onMain { tearDown(released) }
     }
 
@@ -418,7 +434,16 @@ internal class AvPlayerEngine(
      * call, because a listener reacting to an earlier callback may have released the engine.
      */
     private inline fun ifCurrent(current: Session, call: PlaybackEngineListener.() -> Unit) {
-        if (session.value === current) listener?.call()
+        withCallbackLock { if (session.value === current) listener?.call() }
+    }
+
+    private inline fun <T> withCallbackLock(block: () -> T): T {
+        callbackLock.lock()
+        try {
+            return block()
+        } finally {
+            callbackLock.unlock()
+        }
     }
 
     /**

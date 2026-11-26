@@ -22,7 +22,8 @@ import platform.AVFoundation.AVPlayerItemStatusUnknown
 import platform.Foundation.NSThread
 
 /**
- * D4 (PLAN 5.5, 6.3): AVPlayer is touched on the main thread only and `release()` never blocks.
+ * D4 (PLAN 5.5, 6.3): AVPlayer is touched on the main thread only and `release()` never waits for the
+ * main thread (only for a listener call already running there, which returns at once).
  *
  * The test thread is the main thread. While it sits in `runBlocking` it does not turn the main queue, so a block the
  * engine dispatched there provably has not run, and a `release()` that waited for main would never return.
