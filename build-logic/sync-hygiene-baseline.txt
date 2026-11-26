@@ -147,7 +147,6 @@ kmptoolkit-video-player-testing/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolki
 kmptoolkit-video-player-testing/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/testing/VideoPlayerContractSentencesR9AdversarialTest.kt:SH1:3
 kmptoolkit-video-player-testing/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/testing/VideoPlayerEventOrderingR10AdversarialTest.kt:SH1:2
 kmptoolkit-video-player-vlcj/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcNativeDiscovery.kt:SH3:1
-kmptoolkit-video-player-vlcj/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjVideoEngine.kt:SH1:18
 kmptoolkit-video-player-vlcj/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjVideoEngine.kt:SH3:32
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/FakeVlcRuntime.kt:SH1:9
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/RecordingListener.kt:SH1:1

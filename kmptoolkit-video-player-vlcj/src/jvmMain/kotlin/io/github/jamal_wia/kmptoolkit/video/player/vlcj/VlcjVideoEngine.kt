@@ -106,7 +106,8 @@ internal class VlcjVideoEngine(
 
     // Monitors, not Mutexes: they are taken on VLC's native event and video-output threads (JNA
     // callbacks), on VLCJ's task thread and by the synchronous SPI, none of which can suspend (D-21).
-    // Volatile fields are written under them or on one VLC thread and read unlocked by the getters.
+    // State cells (a MutableStateFlow used only as an atomic cell, never collected) hold the fields
+    // written under them or on one VLC thread and read unlocked by the getters.
     // [lock] guards state and is never held across a native call; the per-session
     // [Session.nativeCalls] orders and guards the native calls themselves.
     private val lock = Any()
@@ -123,20 +124,39 @@ internal class VlcjVideoEngine(
     private val runtime: RuntimeHolder = RuntimeHolder({ createRuntime(vlcArgs) }, teardown)
     private val cleanable: Cleaner.Cleanable = CLEANER.register(this, runtime)
 
-    @Volatile
+    /** Guarded by [listenerLock]: written by [setListener] and read by [notify], both inside it. */
     private var listener: VideoPlaybackEngineListener? = null
 
-    @Volatile
-    private var session: Session? = null
+    private val sessionCell: MutableStateFlow<Session?> = MutableStateFlow(null)
+    private var session: Session?
+        get() = sessionCell.value
+        set(value) {
+            sessionCell.value = value
+        }
 
-    @Volatile
-    private var speed: Float = 1f
+    private val speedCell: MutableStateFlow<Float> = MutableStateFlow(1f)
+    private var speed: Float
+        get() = speedCell.value
+        @JvmName("writeSpeed") // the SPI override setSpeed would clash with this setter's JVM name
+        set(value) {
+            speedCell.value = value
+        }
 
-    @Volatile
-    private var volume: Float = 1f
+    private val volumeCell: MutableStateFlow<Float> = MutableStateFlow(1f)
+    private var volume: Float
+        get() = volumeCell.value
+        @JvmName("writeVolume") // the SPI override setVolume would clash with this setter's JVM name
+        set(value) {
+            volumeCell.value = value
+        }
 
-    @Volatile
-    private var looping: Boolean = false
+    private val loopingCell: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    private var looping: Boolean
+        get() = loopingCell.value
+        @JvmName("writeLooping") // the SPI override setLooping would clash with this setter's JVM name
+        set(value) {
+            loopingCell.value = value
+        }
 
     private val frameFlow: MutableStateFlow<VideoFrame?> = MutableStateFlow(null)
 
@@ -530,26 +550,86 @@ internal class VlcjVideoEngine(
         val nativeCalls: Any = Any()
         val parsed: CompletableDeferred<VlcParseStatus> = CompletableDeferred()
 
-        @Volatile var player: VlcNativePlayer? = null
+        private val playerCell: MutableStateFlow<VlcNativePlayer?> = MutableStateFlow(null)
+        var player: VlcNativePlayer?
+            get() = playerCell.value
+            set(value) {
+                playerCell.value = value
+            }
         // Written by the loading thread under [lock], read by the teardown thread without it; both
-        // are blocking threads outside any coroutine, so a volatile is the whole need (D-21).
-        @Volatile var nativeSession: NativeSession? = null
-        @Volatile var closed: Boolean = false
-        @Volatile var loaded: Boolean = false
-        @Volatile var started: Boolean = false
-        @Volatile var ended: Boolean = false
+        // are blocking threads outside any coroutine, so a state cell is the whole need (D-21).
+        private val nativeSessionCell: MutableStateFlow<NativeSession?> = MutableStateFlow(null)
+        var nativeSession: NativeSession?
+            get() = nativeSessionCell.value
+            set(value) {
+                nativeSessionCell.value = value
+            }
+        private val closedCell: MutableStateFlow<Boolean> = MutableStateFlow(false)
+        var closed: Boolean
+            get() = closedCell.value
+            set(value) {
+                closedCell.value = value
+            }
+        private val loadedCell: MutableStateFlow<Boolean> = MutableStateFlow(false)
+        var loaded: Boolean
+            get() = loadedCell.value
+            set(value) {
+                loadedCell.value = value
+            }
+        private val startedCell: MutableStateFlow<Boolean> = MutableStateFlow(false)
+        var started: Boolean
+            get() = startedCell.value
+            set(value) {
+                startedCell.value = value
+            }
+        private val endedCell: MutableStateFlow<Boolean> = MutableStateFlow(false)
+        var ended: Boolean
+            get() = endedCell.value
+            set(value) {
+                endedCell.value = value
+            }
 
         /**
          * Whether libvlc reported Playing since the last start from rest (the first start, a start
          * from the end, or the replay of a looping source at its end); written inside [inOrder]
          * actions under [lock].
          */
-        @Volatile var outputBegun: Boolean = false
-        @Volatile var pendingSeekMs: Long = -1L
-        @Volatile var lengthMs: Long = 0L
-        @Volatile var timeMs: Long = 0L
-        @Volatile var bufferingReported: Boolean = false
-        @Volatile var reportedSize: VideoSize? = null
+        private val outputBegunCell: MutableStateFlow<Boolean> = MutableStateFlow(false)
+        var outputBegun: Boolean
+            get() = outputBegunCell.value
+            set(value) {
+                outputBegunCell.value = value
+            }
+        private val pendingSeekMsCell: MutableStateFlow<Long> = MutableStateFlow(-1L)
+        var pendingSeekMs: Long
+            get() = pendingSeekMsCell.value
+            set(value) {
+                pendingSeekMsCell.value = value
+            }
+        private val lengthMsCell: MutableStateFlow<Long> = MutableStateFlow(0L)
+        var lengthMs: Long
+            get() = lengthMsCell.value
+            set(value) {
+                lengthMsCell.value = value
+            }
+        private val timeMsCell: MutableStateFlow<Long> = MutableStateFlow(0L)
+        var timeMs: Long
+            get() = timeMsCell.value
+            set(value) {
+                timeMsCell.value = value
+            }
+        private val bufferingReportedCell: MutableStateFlow<Boolean> = MutableStateFlow(false)
+        var bufferingReported: Boolean
+            get() = bufferingReportedCell.value
+            set(value) {
+                bufferingReportedCell.value = value
+            }
+        private val reportedSizeCell: MutableStateFlow<VideoSize?> = MutableStateFlow(null)
+        var reportedSize: VideoSize?
+            get() = reportedSizeCell.value
+            set(value) {
+                reportedSizeCell.value = value
+            }
 
         /** This session's calls submitted by [inOrder] that have not started yet. Guarded by [lock]. */
         var queued: Int = 0
@@ -576,7 +656,12 @@ internal class VlcjVideoEngine(
             seeksInFlight > 0 || (seekHoldUntilNanos != 0L && nanoTime() - seekHoldUntilNanos < 0L)
 
         /** The displayed size parsing found; when known, the decoder's buffer size never replaces it. */
-        @Volatile var parsedSize: VideoSize? = null
+        private val parsedSizeCell: MutableStateFlow<VideoSize?> = MutableStateFlow(null)
+        var parsedSize: VideoSize?
+            get() = parsedSizeCell.value
+            set(value) {
+                parsedSizeCell.value = value
+            }
 
         private val callbacks: Callbacks = Callbacks(this)
 
