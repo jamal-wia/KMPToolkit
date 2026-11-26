@@ -6,6 +6,10 @@
 // - Show declarations: true
 
 // Library unique name: <io.github.jamal-wia:kmptoolkit-core>
+open annotation class io.github.jamal_wia.kmptoolkit.core/ToolkitInheritanceApi : kotlin/Annotation { // io.github.jamal_wia.kmptoolkit.core/ToolkitInheritanceApi|null[0]
+    constructor <init>() // io.github.jamal_wia.kmptoolkit.core/ToolkitInheritanceApi.<init>|<init>(){}[0]
+}
+
 open annotation class io.github.jamal_wia.kmptoolkit.core/ToolkitInternalApi : kotlin/Annotation { // io.github.jamal_wia.kmptoolkit.core/ToolkitInternalApi|null[0]
     constructor <init>() // io.github.jamal_wia.kmptoolkit.core/ToolkitInternalApi.<init>|<init>(){}[0]
 }

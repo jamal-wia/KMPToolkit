@@ -177,7 +177,8 @@ What the scope gives you, all backed by snapshot state:
 
 You get a scope from the slot or from `rememberVideoControlsScope`; you never implement one. It may
 gain members in a minor release, so implementing it is behind an explicit opt-in
-(`@ToolkitInheritanceApi`, from `kmptoolkit-video-player`) that no compatibility promise covers.
+(`@ToolkitInheritanceApi`, from `kmptoolkit-core`); an implementation outside the library is not
+covered by any compatibility promise.
 
 `controlsVisible` is a hint: it turns `true` whenever playback stops (paused, completed, failed)
 and `false` `controlsAutoHideDelayMs` after the last interaction while playing. A tap on the
