@@ -26,6 +26,14 @@ kotlin {
     iosArm64()
     iosSimulatorArm64()
 
+    // A desktop target, under docs/01-architecture.md § "Desktop targets": an audio screen lives in
+    // shared code, which could not compile for a desktop build if AudioPlayer, PlayerState and AudioSource
+    // existed on only two of its three targets. The desktop engines are not here: they are adapters over
+    // the desktop video engines and ship separately as kmptoolkit-audio-player-javafx and
+    // kmptoolkit-audio-player-vlcj, so a GPL-licensed runtime reaches only a consumer that asks for it. On
+    // the JVM a player comes from createAudioPlayer(engine) or from one of those artifacts' factories.
+    jvm()
+
     sourceSets {
         commonMain.dependencies {
             // api, not implementation: AudioPlayer carries @SubclassOptInRequired(ToolkitInheritanceApi::class),
