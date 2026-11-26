@@ -79,17 +79,36 @@ private fun <T> bounded(what: String, block: () -> T): T = runBlocking {
 }
 
 private fun runEngine(name: String, probe: () -> Boolean, player: AudioPlayer, directory: File): EngineOutcome {
-    return try {
+    var outcome: EngineOutcome = try {
         val available: Boolean = bounded("$name probe", probe)
         println("probe $name: available=$available")
-        if (!available) return EngineOutcome.Unavailable
-        val wav: File = File(directory, "$name.wav").also { it.writeBytes(oneSecondWav()) }
-        runBlocking { playToCompletion(player, wav) }
+        if (!available) {
+            EngineOutcome.Unavailable
+        } else {
+            val wav: File = File(directory, "$name.wav").also { it.writeBytes(oneSecondWav()) }
+            runBlocking { playToCompletion(player, wav) }
+        }
     } catch (e: Throwable) {
         EngineOutcome.Failed("${e::class.java.name}: ${e.message}")
-    } finally {
-        runCatching { bounded("$name release") { player.release() } }
     }
+    // The release is the last step of an engine's pass (plan 5.9 step 3), and it runs whatever happened before: a release that
+    // throws or hangs turns a Passed into a Failed, and never hides an earlier failure.
+    val releaseFailure: Throwable? = try {
+        bounded("$name release") { player.release() }
+        null
+    } catch (e: Throwable) {
+        e
+    }
+    if (releaseFailure != null) {
+        val reason: String = "release: ${releaseFailure::class.java.name}: ${releaseFailure.message}"
+        outcome = when (outcome) {
+            is EngineOutcome.Passed -> EngineOutcome.Failed(reason)
+            is EngineOutcome.Failed -> EngineOutcome.Failed("${outcome.reason}; $reason")
+            // An unavailable engine never started; a failing release of it is still a defect of the published artifact.
+            is EngineOutcome.Unavailable -> EngineOutcome.Failed(reason)
+        }
+    }
+    return outcome
 }
 
 fun main() {
