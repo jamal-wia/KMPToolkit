@@ -55,10 +55,7 @@ class MediaPlayerEngineStormTest {
     }
 
     private fun MediaPlayerEngine.heldPlayer(): MediaPlayer? =
-        MediaPlayerEngine::class.java.getDeclaredField("mediaPlayer")
-            .also { it.isAccessible = true }
-            .get(this)
-            .let { holder -> (holder as MutableStateFlow<*>).value as MediaPlayer? }
+        livePlayer
 
     private suspend fun pumpUntil(what: String, condition: () -> Boolean) {
         val deadline = TimeSource.Monotonic.markNow() + 20.seconds

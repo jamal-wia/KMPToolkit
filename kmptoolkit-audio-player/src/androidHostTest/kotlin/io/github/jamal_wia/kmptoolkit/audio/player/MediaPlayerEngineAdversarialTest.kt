@@ -35,10 +35,7 @@ class MediaPlayerEngineAdversarialTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
 
     private fun MediaPlayerEngine.heldPlayer(): MediaPlayer? =
-        MediaPlayerEngine::class.java.getDeclaredField("mediaPlayer")
-            .also { it.isAccessible = true }
-            .get(this)
-            .let { holder -> (holder as MutableStateFlow<*>).value as MediaPlayer? }
+        livePlayer
 
     @Test
     fun `fifty loads cancelled while preparing leave no player held and each one is released`() =
