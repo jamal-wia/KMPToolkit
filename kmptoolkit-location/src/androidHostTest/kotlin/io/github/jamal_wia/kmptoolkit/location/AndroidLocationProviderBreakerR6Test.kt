@@ -29,7 +29,6 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.runner.RunWith
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.getAndUpdate
 
 /**
  * Breaker round 6 of group loc-android (ticket 5.1.0, LOC-7 / LOC-10, protocol BREAKER-REVIEW.md, D-23, D-30).
@@ -125,7 +124,8 @@ class AndroidLocationProviderBreakerR6Test {
 
         /** Lands the armed change now if no read landed it; true when it was still pending. */
         fun landNow(): Boolean {
-            val change: () -> Unit = pending.getAndUpdate { null } ?: return false
+            val change: () -> Unit = pending.value ?: return false
+            pending.value = null
             landAt.value = Int.MAX_VALUE
             change()
             return true

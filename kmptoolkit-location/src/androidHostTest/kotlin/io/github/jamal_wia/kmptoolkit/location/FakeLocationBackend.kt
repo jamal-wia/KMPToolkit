@@ -63,13 +63,9 @@ internal class FakeLocationBackend(
 
     /** The boot clock; tests advance it by hand. */
     private val nowNanosCell: MutableStateFlow<Long> = MutableStateFlow(10_000_000_000_000L)
-    var nowNanos: Long
-        get() = nowNanosCell.value
-        set(value) {
-            nowNanosCell.value = value
-        }
+    val nowNanos: Long get() = nowNanosCell.value
 
-    /** Advances the boot clock by [nanos] as one atomic step (a clock is a counter: never `nowNanos += x`). */
+    /** Advances the boot clock by [nanos] as one atomic step (the only write path: [nowNanos] is read-only, so a non-atomic `nowNanos += x` does not compile). */
     fun advanceNanos(nanos: Long) {
         nowNanosCell.update { it + nanos }
     }
