@@ -43,16 +43,46 @@ internal fun resolveClassLoader(explicit: ClassLoader?): ClassLoader =
         ?: Thread.currentThread().contextClassLoader
         ?: JavaFxAudioPlayerException::class.java.classLoader
 
+/** The package root of every video-player type; none of them may reach a consumer, not even through a cause. */
+private const val VIDEO_PACKAGE_ROOT: String = "io.github.jamal_wia.kmptoolkit.video"
+
+/** Longest cause chain [withoutVideoTypes] follows; a longer or cyclic chain is cut there. */
+private const val MAX_CAUSE_DEPTH: Int = 16
+
 /**
- * Maps what the JavaFX video engine throws to the audio side's types, so no video type reaches a consumer. Anything not
- * listed (`FileNotFoundException`, `MediaException`, ...) passes unchanged.
+ * Maps what the JavaFX video engine throws to the audio side's types, so no video type reaches a consumer, neither as
+ * the error nor anywhere in its cause chain. Anything not listed (`FileNotFoundException`, `MediaException`, ...) passes
+ * unchanged unless it is itself a video type, which becomes a plain exception (see [withoutVideoTypes]).
  */
 internal fun mapJavaFxFailure(failure: Throwable): Throwable = when (failure) {
     is JavaFxVideoPlayerException.RuntimeUnavailable ->
-        JavaFxAudioPlayerException.RuntimeUnavailable(failure.cause ?: failure)
+        JavaFxAudioPlayerException.RuntimeUnavailable(withoutVideoTypes(failure.cause ?: failure))
     is JavaFxVideoPlayerException.LoadTimedOut ->
         // Defensive: the engine's ready timer is disabled, so this cannot fire.
         AudioPlayerLoadTimeoutException(failure.timeoutMs.milliseconds)
     is VideoPlayerReleasedException -> AudioPlayerReleasedException()
-    else -> failure
+    else -> withoutVideoTypes(failure)
+}
+
+/**
+ * Returns [failure] unchanged when no throwable of its cause chain is a video type. Otherwise a video throwable is
+ * replaced by an [IllegalStateException] that keeps its message and stack trace, and its cause is cleaned the same way.
+ */
+internal fun withoutVideoTypes(failure: Throwable, depth: Int = 0): Throwable {
+    val cause: Throwable? = failure.cause
+    val isVideo: Boolean = failure.javaClass.name.startsWith(VIDEO_PACKAGE_ROOT)
+    if (depth >= MAX_CAUSE_DEPTH) return if (isVideo) plainCopy(failure, null) else failure
+    val cleanCause: Throwable? = cause?.let { withoutVideoTypes(it, depth + 1) }
+    return when {
+        isVideo -> plainCopy(failure, cleanCause)
+        cleanCause === cause -> failure
+        // A non-video throwable over a video cause cannot have its cause replaced; wrap it in a plain one.
+        else -> plainCopy(failure, cleanCause, "${failure.javaClass.name}: ${failure.message}")
+    }
+}
+
+private fun plainCopy(source: Throwable, cause: Throwable?, message: String? = source.message): Throwable {
+    val copy = IllegalStateException(message ?: source.javaClass.simpleName, cause)
+    copy.stackTrace = source.stackTrace
+    return copy
 }
