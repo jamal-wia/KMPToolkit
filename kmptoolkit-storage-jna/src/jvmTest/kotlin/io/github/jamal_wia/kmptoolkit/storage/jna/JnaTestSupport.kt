@@ -7,16 +7,17 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** A native block that remembers whether its bytes were all zero at the moment it was freed. */
 internal class RecordingMemory(byteSize: Long, private val owner: RecordingScratch) : Memory(byteSize) {
     private val length: Int = byteSize.toInt()
-    @Volatile var wipedAtClose: Boolean = false
+    val wipedAtClose: MutableStateFlow<Boolean> = MutableStateFlow(false)
     private val closes: AtomicInteger = AtomicInteger()
 
     override fun close() {
         if (closes.incrementAndGet() == 1) {
-            wipedAtClose = getByteArray(0L, length).all { it == 0.toByte() }
+            wipedAtClose.value = getByteArray(0L, length).all { it == 0.toByte() }
             owner.closed.incrementAndGet()
         }
         super.close()
@@ -46,7 +47,7 @@ internal class RecordingScratch : ScratchMemory {
         assertEquals(allocated, closed.get(), "$message: every native block must be freed")
         for (block: RecordingMemory in blocks) {
             assertEquals(1, block.closeCount, "$message: a block must be freed exactly once")
-            assertTrue(block.wipedAtClose, "$message: a native block must be zeroed before it is freed")
+            assertTrue(block.wipedAtClose.value, "$message: a native block must be zeroed before it is freed")
         }
     }
 }

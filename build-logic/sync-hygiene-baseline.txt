@@ -56,10 +56,6 @@ kmptoolkit-permission/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/perm
 kmptoolkit-scheduler/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/scheduler/AndroidAlarmSchedulerRepeatingReminderAdversarialTest.kt:SH1:2
 kmptoolkit-scheduler/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/scheduler/AndroidAlarmSchedulerSoakAdversarialTest.kt:SH1:1
 kmptoolkit-scheduler/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/scheduler/SchedulerRetainsOnlyApplicationContextAdversarialTest.kt:SH1:1
-kmptoolkit-storage-jna/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/jna/DpapiCallsTest.kt:SH1:5
-kmptoolkit-storage-jna/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/jna/JnaTestSupport.kt:SH1:1
-kmptoolkit-storage-jna/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/jna/MacKeychainCallsTest.kt:SH1:4
-kmptoolkit-storage-jna/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/jna/SecretServiceCallsTest.kt:SH1:15
 kmptoolkit-storage/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/AndroidKeyLookupBreakerR2Test.kt:SH1:2
 kmptoolkit-storage/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/AndroidKeyStoreLookupBreakerR3Test.kt:SH1:1
 kmptoolkit-storage/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/AndroidKeyStoreLookupBreakerR4Test.kt:SH1:3
