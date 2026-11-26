@@ -35,6 +35,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -162,10 +164,10 @@ class UploadHandlerWorkerChaosAdversarialTest {
 
     /** A store whose first delete (the settlement of a delivery) fails, as a full disk or a locked database would. */
     private class RefusingStore(private val delegate: TestUploaderStore) : UploaderStore by delegate {
-        @Volatile var failDeletes: Int = 0
+        /** The remaining deletes to fail; concurrent workers each claim one budget unit atomically. */
+        val failDeletes = MutableStateFlow(0)
         override suspend fun deleteById(id: String) {
-            if (failDeletes > 0) {
-                failDeletes--
+            if (failDeletes.getAndUpdate { (it - 1).coerceAtLeast(0) } > 0) {
                 throw IllegalStateException("database is locked")
             }
             delegate.deleteById(id)
@@ -595,7 +597,7 @@ class UploadHandlerWorkerChaosAdversarialTest {
         val store = RefusingStore(backing)
         val handler = ChaosHandler()
         startEngine(store, handler)
-        store.failDeletes = 1
+        store.failDeletes.value = 1
 
         val first: ListenableWorker.Result = runWorker()
         assertIs<ListenableWorker.Result.Retry>(first, "the outcome did not land: the job asks for a re-run")
