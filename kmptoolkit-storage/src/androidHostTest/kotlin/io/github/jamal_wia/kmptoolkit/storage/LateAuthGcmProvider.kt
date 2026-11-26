@@ -1,6 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.storage
 
 import android.security.keystore.UserNotAuthenticatedException
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.security.AlgorithmParameters
 import java.security.InvalidKeyException
 import java.security.Key
@@ -42,8 +43,7 @@ internal object LateAuthGcmProvider : Provider("KmpToolkitLateAuthGcm", 1.0, "AE
 
 /** Whether the user is authenticated: the one switch every [LateAuthKey] consults at `doFinal`. */
 internal class AuthGate(open: Boolean = false) {
-    @Volatile
-    var open: Boolean = open
+    var open: Boolean by stateCell(open)
 }
 
 internal class LateAuthKey(val material: SecretKey, val gate: AuthGate) : SecretKey {

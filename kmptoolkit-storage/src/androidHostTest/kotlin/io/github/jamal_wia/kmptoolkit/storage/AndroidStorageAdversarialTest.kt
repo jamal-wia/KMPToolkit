@@ -2,6 +2,7 @@ package io.github.jamal_wia.kmptoolkit.storage
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.crypto.SecretKey
@@ -147,15 +148,16 @@ class AndroidStorageAdversarialTest {
 
     /** A key that works until [kill] and then is refused by every cipher, as a key the platform destroyed. */
     private class MortalKey(private val real: SecretKey) : SecretKey {
-        @Volatile
-        var dead: Boolean = false
+        var dead: Boolean by stateCell(false)
 
         override fun getAlgorithm(): String = real.algorithm
         override fun getFormat(): String = real.format
         override fun getEncoded(): ByteArray = if (dead) ByteArray(5) else real.encoded
     }
 
-    private class SwitchableKeyStore(@Volatile var current: SecretKey) : AliasedKeyStore {
+    private class SwitchableKeyStore(current: SecretKey) : AliasedKeyStore {
+        var current: SecretKey by stateCell(current)
+
         override fun existingKey(alias: String, mayDelete: Boolean): SecretKey = current
         override fun deleteKey(alias: String): Unit = error("only a permanent rejection deletes a key")
 

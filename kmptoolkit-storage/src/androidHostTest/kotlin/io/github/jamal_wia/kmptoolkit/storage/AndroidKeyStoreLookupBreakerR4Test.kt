@@ -1,6 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.storage
 
 import android.security.keystore.KeyGenParameterSpec
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.Key
@@ -273,16 +274,13 @@ internal object Keystore2R4Daemon {
     val entries: ConcurrentHashMap<String, Key> = ConcurrentHashMap()
 
     /** When set, every `engineGetKey` throws what it produces. */
-    @Volatile
-    var lookupFailure: (() -> Exception)? = null
+    var lookupFailure: (() -> Exception)? by stateCell(null)
 
     /** Runs at every `engineGetKey` before the answer; may throw. */
-    @Volatile
-    var lookupHook: (() -> Unit)? = null
+    var lookupHook: (() -> Unit)? by stateCell(null)
 
     /** When set, every key generation throws what it produces and files nothing. */
-    @Volatile
-    var generationFailure: (() -> Exception)? = null
+    var generationFailure: (() -> Exception)? by stateCell(null)
 
     val generations: AtomicInteger = AtomicInteger()
     val deletions: AtomicInteger = AtomicInteger()
