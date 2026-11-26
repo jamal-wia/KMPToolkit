@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.IOException
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -54,6 +56,15 @@ internal class MediaPlayerEngine(
     internal val livePlayer: MediaPlayer?
         get() = slot.value?.player
 
+    // Makes "is this player still current" and the listener call that follows one step with respect to release():
+    // a platform callback runs both under it, release() takes the engine out of service under it. A callback then
+    // either has returned before release() returns, or enters afterwards and fails the fence - the clause of
+    // PlaybackEngine "never call the listener after release() returns; a call already running on another thread has
+    // returned before release() returns". Re-entrant, because the player may call release() from inside a callback.
+    // Never held across player.release() or the blocking open; the listener's own calls only submit to the player's
+    // lock-free queue, so no lock cycle can form through it.
+    private val callbackLock: ReentrantLock = ReentrantLock()
+
     // Written by the player's thread, read by the platform's callbacks on the main looper and by whichever thread
     // reports from inside a call: a plain field would let a callback keep calling a listener that was cleared.
     @Volatile
@@ -92,7 +103,7 @@ internal class MediaPlayerEngine(
                     // later check that could miss it. Cancelled (superseded, caller cancelled,
                     // unloaded): drop it, nobody failed and the cancel path reports Idle.
                     if (continuation.isActive) continuation.resumeWithException(error)
-                    else if (!continuation.isCancelled && isCurrent(player)) listener?.onFailed(error)
+                    else if (!continuation.isCancelled) reportIfCurrent(player) { it.onFailed(error) }
                     true
                 }
                 player.prepareAsync()
@@ -113,19 +124,17 @@ internal class MediaPlayerEngine(
         // Fenced by handle: the platform reads a player's listener on the main looper while load()
         // or release() clears it on another thread, so a callback of a player the engine has already
         // replaced can still arrive. Unfenced it would complete or fail the source that replaced it.
-        player.setOnCompletionListener { if (isCurrent(player)) listener?.onCompleted() }
+        player.setOnCompletionListener { reportIfCurrent(player) { it.onCompleted() } }
         player.setOnErrorListener { _, what: Int, extra: Int ->
-            if (isCurrent(player)) listener?.onFailed(mediaPlayerError(what, extra))
+            reportIfCurrent(player) { it.onFailed(mediaPlayerError(what, extra)) }
             true
         }
         // Rebuffering of a network source: the platform tells when it ran dry and when it recovered. Any other info
         // code is not ours to report. Fenced like the callbacks above.
         player.setOnInfoListener { _, what: Int, _ ->
-            if (isCurrent(player)) {
-                when (what) {
-                    MediaPlayer.MEDIA_INFO_BUFFERING_START -> listener?.onBufferingChanged(true)
-                    MediaPlayer.MEDIA_INFO_BUFFERING_END -> listener?.onBufferingChanged(false)
-                }
+            when (what) {
+                MediaPlayer.MEDIA_INFO_BUFFERING_START -> reportIfCurrent(player) { it.onBufferingChanged(true) }
+                MediaPlayer.MEDIA_INFO_BUFFERING_END -> reportIfCurrent(player) { it.onBufferingChanged(false) }
             }
             true
         }
@@ -181,7 +190,7 @@ internal class MediaPlayerEngine(
 
     override fun release() {
         // The cell is cleared whole, token and handle together: an open still in flight loses its place first.
-        val player: MediaPlayer = slot.getAndUpdate { null }?.player ?: return
+        val player: MediaPlayer = callbackLock.withLock { slot.getAndUpdate { null } }?.player ?: return
         player.setOnPreparedListener(null)
         player.setOnCompletionListener(null)
         player.setOnErrorListener(null)
@@ -262,6 +271,13 @@ internal class MediaPlayerEngine(
             block(player)
         } catch (_: IllegalStateException) {
             null
+        }
+    }
+
+    /** Calls the listener with [report] if [player] is still the live handle, under [callbackLock] (see there). */
+    private inline fun reportIfCurrent(player: MediaPlayer, report: (PlaybackEngineListener) -> Unit) {
+        callbackLock.withLock {
+            if (isCurrent(player)) listener?.let(report)
         }
     }
 
