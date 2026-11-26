@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -171,6 +172,21 @@ private class EngineAudioPlayer(
      */
     private var preparingBuffering: Boolean = false
 
+    /**
+     * Bumped by [freeEngineSource] (every `engine.release()` the player makes) and when a new source begins. A
+     * report stamped with an older value belongs to a source the player has dropped. Written under the lock, read
+     * without it, on the reporting thread: a [MutableStateFlow] only as an atomic cell.
+     */
+    private val sourceEpoch: MutableStateFlow<Long> = MutableStateFlow(0L)
+
+    /**
+     * Bumped, after the engine call, by every transition that moves the playhead off the end (a seek away from the
+     * end, [stop], the rewind of a play from the end). A completion stamps it on the reporting thread and is
+     * handled as stale when it moved: it described a playhead the transition has since left. Written under the
+     * lock, read without it, like [sourceEpoch].
+     */
+    private val transportEpoch: MutableStateFlow<Long> = MutableStateFlow(0L)
+
     /** The volume the engine should output: [volumeFlow], or `0f` while muted. */
     private val effectiveVolume: Float
         get() = if (_isMutedFlow.value) MUTED_VOLUME else _volumeFlow.value
@@ -198,6 +214,8 @@ private class EngineAudioPlayer(
             val started: Boolean = gate.exclusive {
                 if (!isCurrent(load)) return@exclusive false
                 stopPositionUpdates()
+                // A new source begins: whatever the previous one still reports is stale.
+                sourceEpoch.update { it + 1 }
                 resetBuffering()
                 _playbackPositionFlow.value = 0L
                 _stateFlow.value = PlayerState.Preparing
@@ -217,7 +235,7 @@ private class EngineAudioPlayer(
                     // "a load that did not finish leaves nothing loaded" true whatever the engine does.
                     if (outcome.timedOut) {
                         try {
-                            engine.release()
+                            freeEngineSource()
                         } catch (@Suppress("TooGenericExceptionCaught") releaseFailure: Throwable) {
                             // The timeout is what the caller needs to hear; the engine's own failure rides along.
                             failure.addSuppressed(releaseFailure)
@@ -248,7 +266,7 @@ private class EngineAudioPlayer(
             gate.exclusive {
                 if (currentLoad.value === load) {
                     try {
-                        engine.release()
+                        freeEngineSource()
                     } catch (@Suppress("TooGenericExceptionCaught") releaseFailure: Throwable) {
                         // Idle however the engine's release goes (a cancelled prepare settles on Idle); the caller
                         // still gets its cancellation, with the engine's exception attached.
@@ -292,7 +310,7 @@ private class EngineAudioPlayer(
                 // A setting the engine refuses is not left as Preparing forever: free the source and settle on
                 // Error. These calls are synchronous, so a CancellationException from one is the engine's failure.
                 try {
-                    engine.release()
+                    freeEngineSource()
                 } catch (@Suppress("TooGenericExceptionCaught") releaseFailure: Throwable) {
                     cause.addSuppressed(releaseFailure)
                 }
@@ -330,6 +348,7 @@ private class EngineAudioPlayer(
         engine.pause()
         stopPositionUpdates()
         engine.seekTo(0L)
+        transportEpoch.update { it + 1 }
         _playbackPositionFlow.value = 0L
         _stateFlow.value = PlayerState.Ready(freshDuration(current.duration ?: 0L))
     }
@@ -425,15 +444,36 @@ private class EngineAudioPlayer(
     // platform just before an unload or release detached it — is stale and must not resurrect state.
     // They arrive on the engine's thread and are submitted, never waited for.
 
-    override fun onCompleted(): Unit = gate.submit {
+    override fun onCompleted() {
+        // Stamped here, on the reporting thread, before the action is queued behind a running transition.
+        val source: Long = sourceEpoch.value
+        val transport: Long = transportEpoch.value
+        gate.submit { completedOrStaleLocked(source, transport) }
+    }
+
+    private fun completedOrStaleLocked(source: Long, transport: Long) {
+        if (source != sourceEpoch.value) return
         try {
-            completedLocked()
+            if (transport == transportEpoch.value) completedLocked() else staleCompletionLocked()
         } catch (@Suppress("TooGenericExceptionCaught") cause: Throwable) {
             // A submitted action must not throw (StateMachineLock), and a read that throws breaks the engine
             // contract: settle on Error instead. The calls are synchronous, so a CancellationException from one
             // is the engine's failure, not ours.
             failedLocked(cause)
         }
+    }
+
+    /**
+     * A completion that a transport call made after it was reported superseded. The engine reached its end before
+     * that call (a seek that was being applied as the end came), so the call wins and the completion is dropped. A
+     * platform that stops at its end does not resume by itself on a seek made around it, so a player that is
+     * Playing asserts the start again: the same pair [playLocked] makes. A no-op on an engine that is already
+     * playing. A player that is not Playing is left alone: a paused one must not start.
+     */
+    private fun staleCompletionLocked() {
+        if (released || _stateFlow.value !is PlayerState.Playing) return
+        engine.start()
+        engine.setSpeed(_playbackSpeedFlow.value)
     }
 
     private fun completedLocked() {
@@ -474,7 +514,10 @@ private class EngineAudioPlayer(
     // Preparing counts as well: the engine installs its steady-state error callback when its load
     // returns, which is slightly before prepare() publishes Ready, and an error landing in that
     // window describes the source that was just loaded.
-    override fun onFailed(cause: Throwable): Unit = gate.submit { failedLocked(cause) }
+    override fun onFailed(cause: Throwable) {
+        val stamp: Long = sourceEpoch.value
+        gate.submit { if (stamp == sourceEpoch.value) failedLocked(cause) }
+    }
 
     /** Lock held. Settles on Error for a loaded (or still publishing) source; a report with nothing loaded is stale. */
     private fun failedLocked(cause: Throwable) {
@@ -487,15 +530,20 @@ private class EngineAudioPlayer(
 
     // A stall describes a loaded source. One that arrives while prepare still publishes the load is kept for its
     // last step; one when nothing is loaded is stale and must not leave an idle player "buffering".
-    override fun onBufferingChanged(isBuffering: Boolean): Unit = gate.submit {
-        if (released) return@submit
+    override fun onBufferingChanged(isBuffering: Boolean) {
+        val stamp: Long = sourceEpoch.value
+        gate.submit { if (stamp == sourceEpoch.value) bufferingChangedLocked(isBuffering) }
+    }
+
+    private fun bufferingChangedLocked(isBuffering: Boolean) {
+        if (released) return
         val current: PlayerState = _stateFlow.value
         if (current is PlayerState.Preparing) {
             preparingBuffering = isBuffering
-            return@submit
+            return
         }
         // A stall after the end describes nothing the listener waits for: Completed is never buffering.
-        if (!current.isPlayable || current is PlayerState.Completed) return@submit
+        if (!current.isPlayable || current is PlayerState.Completed) return
         _isBufferingFlow.value = isBuffering
     }
 
@@ -515,6 +563,7 @@ private class EngineAudioPlayer(
             // while AVPlayer sits at the end without completing again, so rewind explicitly and make
             // both platforms mean the same thing.
             engine.seekTo(0L)
+            transportEpoch.update { it + 1 }
             _playbackPositionFlow.value = 0L
         }
         engine.start()
@@ -543,6 +592,8 @@ private class EngineAudioPlayer(
             positionMs.coerceIn(0L, minOf(maxOf(0L, duration), MAX_ENGINE_POSITION_MS))
         }
         engine.seekTo(target)
+        // A seek onto the end does not make an earlier completion stale; a seek anywhere else does.
+        if (duration <= 0L || target < duration) transportEpoch.update { it + 1 }
         _playbackPositionFlow.value = target
 
         _stateFlow.value = when (current) {
@@ -579,7 +630,7 @@ private class EngineAudioPlayer(
         if (source is AudioSource.File && source.path.isBlank()) {
             // NSURL.fileURLWithPath("") raises an Objective-C exception Kotlin/Native cannot catch, so a
             // blank path never reaches an engine. release() keeps "a failed load leaves nothing loaded".
-            engine.release()
+            freeEngineSource()
             return IllegalArgumentException("AudioSource.File path is blank")
         }
         engine.load(source)
@@ -612,7 +663,7 @@ private class EngineAudioPlayer(
         // Whatever the engine throws, the placeholder completes, or the next prepare would wait for it forever.
         val freeEngine: () -> Unit = {
             try {
-                engine.release()
+                freeEngineSource()
             } finally {
                 placeholder.finished.complete()
             }
@@ -633,6 +684,20 @@ private class EngineAudioPlayer(
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * The only way the player frees the engine's source. Every report the engine made before this returns belongs
+     * to a dropped source and is stale, so the epoch moves — also when the engine's release throws, and also for a
+     * report the engine makes from inside the release itself (it read the old epoch, and acts after this).
+     * Safe without the lock: the epoch is an atomic cell.
+     */
+    private fun freeEngineSource() {
+        try {
+            engine.release()
+        } finally {
+            sourceEpoch.update { it + 1 }
         }
     }
 

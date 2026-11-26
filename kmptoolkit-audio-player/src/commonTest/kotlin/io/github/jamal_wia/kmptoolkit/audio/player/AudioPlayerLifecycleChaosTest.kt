@@ -2,6 +2,7 @@ package io.github.jamal_wia.kmptoolkit.audio.player
 
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.decrementAndFetch
@@ -215,6 +216,10 @@ class AudioPlayerLifecycleChaosTest {
         val releasesDuringLoad: AtomicInt = AtomicInt(0)
         val completedLoads: AtomicInt = AtomicInt(0)
 
+        /** `start()` calls: a stale completion dropped while Playing asserts the start again (PLAN 2.8). */
+        val starts: AtomicInt = AtomicInt(0)
+        private val position: AtomicLong = AtomicLong(0L)
+
         fun currentListener(): PlaybackEngineListener? = listener.load()
 
         override fun setListener(listener: PlaybackEngineListener?) = this.listener.store(listener)
@@ -230,16 +235,19 @@ class AudioPlayerLifecycleChaosTest {
             }
         }
 
-        override fun start() = Unit
+        override fun start() {
+            starts.incrementAndFetch()
+        }
         override fun pause() = Unit
-        override fun seekTo(positionMs: Long) = Unit
+        override fun seekTo(positionMs: Long) = position.store(positionMs)
         override fun setSpeed(speed: Float) = Unit
         override fun setVolume(volume: Float) = Unit
         override fun setLooping(looping: Boolean) = Unit
         override fun durationMs(): Long = 10_000L
-        override fun positionMs(): Long = 0L
+        override fun positionMs(): Long = position.load()
 
         override fun release() {
+            position.store(0L)
             if (activeLoads.load() > 0) releasesDuringLoad.incrementAndFetch()
             releases.incrementAndFetch()
         }
@@ -390,7 +398,7 @@ class AudioPlayerLifecycleChaosTest {
         }
 
     @Test
-    fun `a seek racing the end of the source leaves it completed or paused and never playing`() =
+    fun `a seek racing the end of the source leaves it completed paused or playing after the seek`() =
         runTest(timeout = 120.seconds) {
             withContext(Dispatchers.Default) {
                 withTimeout(100.seconds) {
@@ -425,10 +433,11 @@ class AudioPlayerLifecycleChaosTest {
                         withTimeout(10.seconds) { listOf(completing, seeking).joinAll() }
                         player.seekBackward(0L) // drains the lock
                         val state: PlayerState = player.stateFlow.value
-                        assertTrue(
-                            state is PlayerState.Completed || state is PlayerState.Paused,
-                            "seed $seed: a seek racing the end left $state",
-                        )
+                        // PLAN 2.8: a completion stamped before the seek is dropped as stale. The seek then wins, and a
+                        // player that was playing keeps playing: from the seek target on, with the engine started again.
+                        val acceptable: Boolean = state is PlayerState.Completed || state is PlayerState.Paused ||
+                            (state is PlayerState.Playing && state.currentPosition >= 2_000L && engine.starts.load() >= 2)
+                        assertTrue(acceptable, "seed $seed: a seek racing the end left $state, engine starts ${engine.starts.load()}")
                         player.release()
                     }
                 }
