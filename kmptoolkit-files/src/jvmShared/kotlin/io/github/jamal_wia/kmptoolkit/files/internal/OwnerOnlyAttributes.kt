@@ -14,6 +14,7 @@ import java.nio.file.attribute.PosixFilePermission
 import java.nio.file.attribute.PosixFilePermissions
 import java.nio.file.attribute.UserPrincipal
 import java.nio.file.attribute.UserPrincipalLookupService
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * The creation-time attributes that make a new file or directory accessible to its owner only, chosen by the attribute
@@ -109,14 +110,13 @@ internal open class OwnerOnlyAttributes(
      * may both resolve on the first call; the result is the same and no lock is held across the account lookup of the
      * operating system. A failed lookup is not cached: the next call tries again.
      */
-    @Volatile
-    private var resolved: Pair<FileSystem, List<UserPrincipal>>? = null
+    private val resolved: MutableStateFlow<Pair<FileSystem, List<UserPrincipal>>?> = MutableStateFlow(null)
 
     private fun windowsPrincipals(fileSystem: FileSystem): List<UserPrincipal> {
-        val known: Pair<FileSystem, List<UserPrincipal>>? = resolved
+        val known: Pair<FileSystem, List<UserPrincipal>>? = resolved.value
         if (known != null && known.first === fileSystem) return known.second
         val principals: List<UserPrincipal> = resolvePrincipals(fileSystem.userPrincipalLookupService)
-        resolved = fileSystem to principals
+        resolved.value = fileSystem to principals
         return principals
     }
 
