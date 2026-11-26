@@ -54,4 +54,5 @@ architecture, or that refuses its arguments; `VlcAudioPlayerException.Playback` 
 error while playing; `AudioPlayerLoadTimeoutException` for a deadline; `AudioPlayerReleasedException` for a call after
 release; otherwise what the platform reported (`FileNotFoundException`, `IllegalArgumentException`). No video type is
 anywhere in the cause chain: a cause that is one is replaced by a plain `IllegalStateException` that keeps its message
-and stack trace.
+and stack trace. The `cause` of `Unavailable` can be a VLCJ, JNA or libVLC type (for example an
+`UnsatisfiedLinkError`), kept for diagnostics.

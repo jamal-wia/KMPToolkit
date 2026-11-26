@@ -10,7 +10,9 @@ same volume, mute, repeat, buffering and speed flows, the same `release()` contr
 - **A thin adapter.** The engine is the VLCJ *video* engine (`kmptoolkit-video-player-vlcj`) behind the audio module's
   `PlaybackEngine` seam, through the internal artifact `kmptoolkit-audio-player-video-bridge`. The hardened
   native-player code (libVLC discovery, event-thread rules, seek and release races) is shared, not copied. No video
-  type and no VLCJ type reaches your compile classpath or your `PlayerState.Error.cause`.
+  type and no VLCJ type reaches your compile classpath or this artifact's public API, and no video type is anywhere
+  in a `PlayerState.Error.cause` chain. `VlcAudioPlayerException.Unavailable.cause` may be what VLCJ, JNA or libVLC
+  reported (an `UnsatisfiedLinkError`, a VLCJ `NativeLibraryMappingException`), for diagnostics only.
 - **Opt-in.** The core `kmptoolkit-audio-player` publishes a `jvm` target but ships no desktop engine, so a GPL-licensed
   dependency reaches only an app that adds this artifact.
 - **Not a UI.** No window or surface is created.
