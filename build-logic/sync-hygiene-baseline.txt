@@ -142,9 +142,6 @@ kmptoolkit-uploader/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/uploader/B
 kmptoolkit-uploader/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/uploader/BackgroundUploadTransport.kt:SH3:2
 kmptoolkit-video-player-javafx/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/video/player/javafx/FxPlayback.kt:SH3:2
 kmptoolkit-video-player-javafx/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/video/player/javafx/FxQueue.kt:SH3:2
-kmptoolkit-video-player-javafx/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/video/player/javafx/FxThread.kt:SH3:3
-kmptoolkit-video-player-javafx/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/video/player/javafx/JavaFxRuntime.kt:SH3:1
-kmptoolkit-video-player-javafx/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/video/player/javafx/JavaFxVideoEngine.kt:SH3:11
 kmptoolkit-video-player-testing/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/testing/NonCooperativeLoadRealThreadsD1Boss1Test.kt:SH1:2
 kmptoolkit-video-player-testing/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/testing/ReleaseBetweenCheckAndInstallRealThreadsD1Boss1Test.kt:SH1:1
 kmptoolkit-video-player-testing/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/testing/SettleIdleRealThreadsD1Boss2Test.kt:SH1:1

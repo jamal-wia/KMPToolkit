@@ -113,6 +113,7 @@ internal class ToolkitJavaFxRuntime(
     }
 
     // Blocking by nature: the start waits on the FX thread, and callers are plain synchronous code.
+    // low-level-sync: blocking-thread - the start waits on the FX thread and its callers are plain synchronous code
     @Synchronized
     private fun ensureStartedLocked() {
         if (started) {

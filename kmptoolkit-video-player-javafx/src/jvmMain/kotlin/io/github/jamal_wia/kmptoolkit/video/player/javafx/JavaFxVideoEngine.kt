@@ -115,6 +115,7 @@ internal class JavaFxVideoEngine(
         // A new source replaces the loaded one, which stops talking to the listener right here.
         currentSession()?.close()
         val session = Session()
+        // low-level-sync: non-suspending-spi - load is a non-suspending SPI method; the session lock makes close() final: no listener event is delivered once it returns
         synchronized(lock) { this.session = session }
 
         try {
@@ -129,6 +130,7 @@ internal class JavaFxVideoEngine(
             }
             throw e
         }
+        // low-level-sync: non-suspending-spi - a non-suspending SPI method reads and updates the session under the session lock
         val playback: FxPlayback = synchronized(lock) {
             session.loading = false
             if (!session.active) null else session.playback
@@ -148,6 +150,7 @@ internal class JavaFxVideoEngine(
     }
 
     override fun seekTo(positionMs: Long) {
+        // low-level-sync: non-suspending-spi - seekTo is a non-suspending SPI method; the session lock guards the in-flight seek count
         val playback: FxPlayback? = synchronized(lock) {
             val current: Session = session ?: return
             // Reported at once, and held until the seek reaches the FX thread (see onTimes).
@@ -184,12 +187,14 @@ internal class JavaFxVideoEngine(
     override fun bufferedPositionMs(): Long = currentSession()?.bufferedMs ?: 0L
 
     override fun release() {
+        // low-level-sync: non-suspending-spi - release is a non-suspending SPI method; the session lock makes close() final: no listener event is delivered once it returns
         synchronized(lock) { session }?.close()
     }
 
     /** The loaded player's settings and status as JavaFX holds them, or `null`; a test seam. */
     internal suspend fun inspectPlayback(): FxPlayback.Inspection? = activePlayback()?.inspect()
 
+    // low-level-sync: non-suspending-spi - called from non-suspending SPI getters; a short read under the session lock
     private fun currentSession(): Session? = synchronized(lock) { session }
 
     private fun activePlayback(): FxPlayback? = currentSession()?.playback
@@ -252,6 +257,7 @@ internal class JavaFxVideoEngine(
 
         /** Called on the FX thread once the player exists; disposes it if already closed. */
         fun attach(playback: FxPlayback) {
+            // low-level-sync: native-callback - called on the FX thread; the session lock makes close() final: no listener event is delivered once it returns
             val open: Boolean = synchronized(lock) {
                 if (active) this.playback = playback
                 active
@@ -261,6 +267,7 @@ internal class JavaFxVideoEngine(
 
         /** Closes this session if still open: no event from it is delivered after this returns. */
         fun close() {
+            // low-level-sync: native-callback - close races with FX-thread callbacks; the session lock makes close() final: no listener event is delivered once it returns
             val toDispose: FxPlayback? = synchronized(lock) {
                 if (!active) return
                 active = false
@@ -275,6 +282,7 @@ internal class JavaFxVideoEngine(
         }
 
         private inline fun deliver(block: (VideoPlaybackEngineListener) -> Unit) {
+            // low-level-sync: native-callback - FX-thread callback delivery under the session lock, so close() is final
             synchronized(lock) {
                 if (active) listener?.let(block)
             }
@@ -283,6 +291,7 @@ internal class JavaFxVideoEngine(
         override fun onTimes(durationMs: Long, positionMs: Long, bufferedMs: Long) {
             this.durationMs = durationMs
             this.bufferedMs = bufferedMs
+            // low-level-sync: native-callback - FX-thread callback; published under the session lock like every other event
             synchronized(lock) {
                 // Read before a seek still queued behind it: the target stands until that seek runs.
                 if (seeksInFlight == 0) this.positionMs = positionMs
@@ -290,6 +299,7 @@ internal class JavaFxVideoEngine(
         }
 
         override fun onSeekApplied() {
+            // low-level-sync: native-callback - FX-thread callback; the in-flight seek count is guarded by the session lock
             synchronized(lock) { seeksInFlight-- }
         }
 
@@ -302,6 +312,7 @@ internal class JavaFxVideoEngine(
         override fun onFailed(cause: Throwable) = deliver { it.onFailed(cause) }
 
         override fun onFrame(frame: VideoFrame) {
+            // low-level-sync: native-callback - FX-thread frame callback; delivered under the session lock, so close() is final
             synchronized(lock) {
                 if (active) mutableFrames.value = frame
             }

@@ -40,6 +40,7 @@ internal object FxThread {
     private class Probe {
         val issuedAtNanos: Long = System.nanoTime()
         // A latch: [hasExited] is plain synchronous code and must be able to wait for it (D-21).
+        // low-level-sync: blocking-thread - hasExited is plain synchronous code and has to block on the probe's answer
         val answered: CountDownLatch = CountDownLatch(1)
     }
 
@@ -169,6 +170,7 @@ internal object FxThread {
     fun startToolkit() {
         // A latch, not a CompletableDeferred: this is reached from the non-suspending isAvailable() and
         // must block its caller (never the FX thread, see the early return) (D-21).
+        // low-level-sync: blocking-thread - isAvailable is non-suspending and must block its caller until the toolkit has started
         val started = CountDownLatch(1)
         try {
             startup(Runnable {
