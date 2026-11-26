@@ -39,6 +39,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.runner.RunWith
 
 /**
@@ -136,7 +137,7 @@ class UploaderConcurrencyStormRound3AdversarialTest {
         override val retryPolicy: RetryPolicy get() = retry
         val delivered = AtomicInteger(0)
         val settled = AtomicInteger(0)
-        @Volatile var rowProbe: (String) -> UploaderItem? = { null }
+        val rowProbe: MutableStateFlow<(String) -> UploaderItem?> = MutableStateFlow<(String) -> UploaderItem?>({ null })
         val rowAtDelivered = java.util.Collections.synchronizedList(mutableListOf<UploaderItem?>())
         val rowAtSettled = java.util.Collections.synchronizedList(mutableListOf<UploaderItem?>())
         val settledResults = java.util.Collections.synchronizedList(mutableListOf<SettleResult>())
@@ -156,12 +157,12 @@ class UploaderConcurrencyStormRound3AdversarialTest {
 
         override suspend fun onUploadProgress(payload: String, fraction: Float) = onProgress(fraction)
         override suspend fun onDelivered(payload: String, response: UploadResponse?) {
-            rowAtDelivered += rowProbe(payload.removePrefix("payload-"))
+            rowAtDelivered += rowProbe.value(payload.removePrefix("payload-"))
             delivered.incrementAndGet()
         }
 
         override suspend fun onSettled(payload: String, attempts: Int, result: SettleResult) {
-            rowAtSettled += rowProbe(payload.removePrefix("payload-"))
+            rowAtSettled += rowProbe.value(payload.removePrefix("payload-"))
             settledResults += result
             settled.incrementAndGet()
         }
@@ -576,11 +577,11 @@ class UploaderConcurrencyStormRound3AdversarialTest {
     }
 
     private class FlakyStore(val inner: TestUploaderStore, private val random: Random) : UploaderStore by inner {
-        @Volatile private var calm = false
-        fun calm() { calm = true }
+        private val calm = MutableStateFlow(false)
+        fun calm() { calm.value = true }
         override suspend fun deleteById(id: String) {
             kotlinx.coroutines.yield()
-            if (!calm) {
+            if (!calm.value) {
                 when (random.nextInt(4)) {
                     0 -> throw IllegalStateException("database is locked")
                     1 -> throw kotlin.coroutines.cancellation.CancellationException("the store's own scope")
@@ -643,7 +644,7 @@ class UploaderConcurrencyStormRound3AdversarialTest {
         serve()
         val store = TestUploaderStore()
         val handler = StormHandler()
-        handler.rowProbe = { store.find(it) }
+        handler.rowProbe.value = { store.find(it) }
         startEngine(store, handler, listOf("item-1", "item-2", "item-3"))
         // item-1: a live upload, journaled. item-2: a replayed delivery. item-3: a replayed 500.
         File(outcomesDir, "item-2").writeBytes(OutcomeCodec.encode(UploadResponse(201, emptyMap(), ByteArray(0), false), System.currentTimeMillis(), 0))

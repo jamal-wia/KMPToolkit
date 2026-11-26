@@ -6,7 +6,6 @@ import io.github.jamal_wia.kmptoolkit.logging.NoopLogger
 import io.github.jamal_wia.kmptoolkit.logging.e
 import io.github.jamal_wia.kmptoolkit.logging.i
 import io.github.jamal_wia.kmptoolkit.logging.w
-import kotlin.concurrent.Volatile
 import kotlin.time.Duration
 import kotlin.time.DurationUnit
 import kotlin.time.Duration.Companion.days
@@ -355,8 +354,8 @@ internal class BackgroundSessionUploadTransport(
     )
 
     /** One live session per item in this process; the delegate removes its own entry when it completes. */
-    // NSLock, not a coroutine Mutex: taken from NSURLSession delegate callbacks and the non-suspending
-    // launch()/cancel(), around Objective-C session calls that must be atomic with these maps.
+    // low-level-sync: blocking-thread - NSLock, not a Mutex: taken from NSURLSession delegate callbacks and the
+    // non-suspending launch()/cancel(), around Objective-C session calls that must be atomic with these maps.
     private val liveLock = NSLock()
     private val liveUploads: MutableMap<String, LiveUpload> = mutableMapOf()
 
@@ -1003,6 +1002,8 @@ internal class UploadSessionDelegate(
     private val scope: CoroutineScope,
     logger: Logger,
     private val journal: OutcomeJournal,
+    // low-level-sync: native-callback - the transport's NSLock handed to this delegate, taken in the completion
+    // callback so that no task is created on an invalidated session; a delegate callback cannot suspend.
     private val terminalLock: NSLock,
     private val onTerminal: (UploadSessionDelegate) -> Unit,
     private val onInvalidated: (UploadSessionDelegate) -> Unit = {},
@@ -1011,24 +1012,38 @@ internal class UploadSessionDelegate(
     /** A logger that throws is ignored: it never stops a settlement. */
     private val logger: Logger = logger.nonThrowing()
 
-    // @Volatile, not StateFlow: these flags only ever go false -> true, so no read-modify-write needs to be
-    // atomic and a plain volatile is enough. They are written from NSURLSession delegate callbacks
-    // (receivedAnyEvent on every progress event) and, for cancelled/terminalDelivered, from several writers,
-    // some without terminalLock (receivedAnyEvent, and failBeforeStart). The volatile is what makes every
-    // read, locked or not, see those writes; terminalLock only orders task creation against complete()/cancel(),
-    // it does not publish these fields.
+    // State cells used only as atomic cells (never collected), behind accessors so call sites keep their shape.
+    // The flags only ever go false -> true, so a write of an equal value publishing nothing loses nothing:
+    // no plain field relies on being published by re-writing a flag. They are written from NSURLSession
+    // delegate callbacks (receivedAnyEvent on every progress event) and, for cancelled/terminalDelivered,
+    // from several writers, some without terminalLock (receivedAnyEvent, and failBeforeStart). The cell is
+    // what makes every read, locked or not, see those writes; terminalLock only orders task creation against
+    // complete()/cancel(), it does not publish these fields.
+
+    private val receivedAnyEventCell: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    private val cancelledCell: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    private val terminalDeliveredCell: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
     /** Any event at all tells a re-hand's flush window not to start a fresh upload. */
-    @Volatile
-    var receivedAnyEvent: Boolean = false
+    var receivedAnyEvent: Boolean
+        get() = receivedAnyEventCell.value
+        set(value) {
+            receivedAnyEventCell.value = value
+        }
 
     /** Set when the session was cancelled on purpose: its completion settles nothing. */
-    @Volatile
-    var cancelled: Boolean = false
+    var cancelled: Boolean
+        get() = cancelledCell.value
+        set(value) {
+            cancelledCell.value = value
+        }
 
     /** Set synchronously by the completion callback, before its settlement runs. */
-    @Volatile
-    var terminalDelivered: Boolean = false
+    var terminalDelivered: Boolean
+        get() = terminalDeliveredCell.value
+        set(value) {
+            terminalDeliveredCell.value = value
+        }
 
     /**
      * Completed once the terminal event is settled. Permanent: a delegate that settled is never reused.
