@@ -13,6 +13,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
+    id("kmptoolkit.synchygiene") // the sync-hygiene scan reaches every module with Kotlin sources
 }
 
 kotlin {
