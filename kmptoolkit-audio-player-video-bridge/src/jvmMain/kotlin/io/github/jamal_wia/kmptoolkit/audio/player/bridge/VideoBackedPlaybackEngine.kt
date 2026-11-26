@@ -8,6 +8,8 @@ import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngine
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngineListener
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSize
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSource
+import java.util.Collections
+import java.util.IdentityHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -111,8 +113,18 @@ internal class VideoBackedPlaybackEngine(
     } catch (interrupted: CancellationException) {
         currentCoroutineContext().ensureActive()
         // withContext may wrap the conversion again (stack-trace recovery): look down the cause chain.
-        val own: Throwable? = generateSequence<Throwable>(interrupted) { it.cause }.firstOrNull { it is InterruptedException }
-        throw own ?: interrupted
+        throw findInterrupt(interrupted) ?: interrupted
+    }
+
+    // Bounded by identity like Throwable.printStackTrace: a hostile loader may hand over a cyclic cause chain.
+    private fun findInterrupt(start: Throwable): Throwable? {
+        val seen: MutableSet<Throwable> = Collections.newSetFromMap(IdentityHashMap())
+        var current: Throwable? = start
+        while (current != null && seen.add(current)) {
+            if (current is InterruptedException) return current
+            current = current.cause
+        }
+        return null
     }
 
     private fun resolveAsset(path: String): String {
