@@ -1,0 +1,200 @@
+package io.github.jamal_wia.kmptoolkit.audio.player.bridge
+
+import io.github.jamal_wia.kmptoolkit.audio.player.AudioSource
+import io.github.jamal_wia.kmptoolkit.audio.player.PlaybackEngine
+import io.github.jamal_wia.kmptoolkit.audio.player.PlaybackEngineListener
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngine
+import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngineListener
+import io.github.jamal_wia.kmptoolkit.video.player.VideoSize
+import io.github.jamal_wia.kmptoolkit.video.player.VideoSource
+import java.util.Collections
+import java.util.IdentityHashMap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
+
+/**
+ * A [PlaybackEngine] over a [VideoPlaybackEngine]: the audio adapters of the desktop video engines (JavaFX, vlcj)
+ * are this class plus a factory and a failure mapping. Not for consumers: the artifact carries no compatibility
+ * promise.
+ *
+ * The returned engine owns [video]: its `dispose()` forwards to [video] exactly once, however often it is called.
+ * Everything the contract of [PlaybackEngine] asks of the engine itself (never call the listener after `release()`
+ * returns, tolerate the wrong state, any thread) is inherited from [video], whose contract is the same; this
+ * adapter adds only the mapping below.
+ *
+ * - `load` resolves an [AudioSource.Asset] path on `Dispatchers.IO`: a leading `/` is stripped, then `path`, then
+ *   `"$dir/$path"` for each of [assetDirectories] in order are tried as classpath resources of [classLoader]; the
+ *   first that exists is opened, and when none does the stripped path is passed on so that the video engine reports
+ *   the missing file. A failure thrown by the video engine's `load` is rethrown as `mapFailure(it)`; a
+ *   [CancellationException] is rethrown as it is.
+ * - `seekTo` caps the target at `Long.MAX_VALUE / 1_000_000`, which the player does already.
+ * - A video-size report is ignored; completion, buffering and failure (through [mapFailure]) are forwarded.
+ *
+ * @param video the engine to adapt; the returned engine disposes it.
+ * @param classLoader resolves asset paths.
+ * @param assetDirectories directories tried, in order, in front of an asset path that is not found as given.
+ * @param supportedSpeedRange reported as `PlaybackEngine.supportedSpeedRange`.
+ * @param mapFailure maps any throwable the video engine produces to the exception the audio engine reports; it
+ *   must not throw (when it does, what it threw is reported instead, through the listener and from `load` alike,
+ *   so a video type never reaches the audio side).
+ * @return the adapting engine.
+ * @since 7.0.0
+ */
+@ToolkitInternalApi
+public fun videoBackedPlaybackEngine(
+    video: VideoPlaybackEngine,
+    classLoader: ClassLoader,
+    assetDirectories: List<String>,
+    supportedSpeedRange: ClosedFloatingPointRange<Float>,
+    mapFailure: (Throwable) -> Throwable,
+): PlaybackEngine = VideoBackedPlaybackEngine(
+    video = video,
+    classLoader = classLoader,
+    assetDirectories = assetDirectories.toList(),
+    supportedSpeedRange = supportedSpeedRange,
+    mapFailure = mapFailure,
+)
+
+internal class VideoBackedPlaybackEngine(
+    private val video: VideoPlaybackEngine,
+    private val classLoader: ClassLoader,
+    private val assetDirectories: List<String>,
+    override val supportedSpeedRange: ClosedFloatingPointRange<Float>,
+    private val mapFailure: (Throwable) -> Throwable,
+) : PlaybackEngine {
+
+    // State flows instead of @Volatile / AtomicBoolean (D-6): compareAndSet makes dispose once-only, and the
+    // listener callbacks arrive on foreign threads through a non-suspending API where only reads and writes are needed.
+    private val disposed: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
+    // The forwarder currently installed in the video engine. A detached forwarder drops callbacks that start after
+    // the swap; a call already running on another thread is the video engine's to fence (release() inherits that).
+    private val forwarder: MutableStateFlow<Forwarder?> = MutableStateFlow(null)
+
+    override fun setListener(listener: PlaybackEngineListener?) {
+        val replaced: Forwarder? = forwarder.value
+        replaced?.active?.value = false
+        if (listener == null) {
+            forwarder.value = null
+            video.setListener(null)
+        } else {
+            val installed = Forwarder(listener, mapFailure)
+            forwarder.value = installed
+            video.setListener(installed)
+        }
+    }
+
+    override suspend fun load(source: AudioSource) {
+        try {
+            val mapped: VideoSource = when (source) {
+                is AudioSource.Asset -> VideoSource.Asset(lookUpAsset(source.path))
+                is AudioSource.File -> VideoSource.File(source.path)
+                is AudioSource.Remote -> VideoSource.Remote(source.url)
+            }
+            video.load(mapped)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
+            throw mapFailure(failure)
+        }
+    }
+
+    // runInterruptible turns every InterruptedException of its block into a CancellationException. Only a real
+    // cancellation of the caller stays one; a loader's own InterruptedException becomes the failure it is and goes
+    // through the mapper in `load`. Kept out of load's catch: the video engine's own CancellationException passes.
+    private suspend fun lookUpAsset(path: String): String = try {
+        withContext(Dispatchers.IO) { runInterruptible { resolveAsset(path) } }
+    } catch (interrupted: CancellationException) {
+        currentCoroutineContext().ensureActive()
+        // withContext may wrap the conversion again (stack-trace recovery): look down the cause chain.
+        throw findInterrupt(interrupted) ?: interrupted
+    }
+
+    // Bounded by identity like Throwable.printStackTrace: a hostile loader may hand over a cyclic cause chain.
+    private fun findInterrupt(start: Throwable): Throwable? {
+        val seen: MutableSet<Throwable> = Collections.newSetFromMap(IdentityHashMap())
+        var current: Throwable? = start
+        while (current != null && seen.add(current)) {
+            if (current is InterruptedException) return current
+            current = current.cause
+        }
+        return null
+    }
+
+    private fun resolveAsset(path: String): String {
+        val stripped: String = path.trimStart('/')
+        // A blank name would match the root directory of a directory class loader: leave it to the video engine,
+        // which reports it.
+        if (stripped.isBlank()) return stripped
+        val candidates: Sequence<String> = sequenceOf(stripped) + assetDirectories.asSequence()
+            .map { directory: String -> directory.trim('/') }
+            .filter { directory: String -> directory.isNotEmpty() }
+            .map { directory: String -> "$directory/$stripped" }
+        return candidates.firstOrNull { candidate: String -> classLoader.getResource(candidate) != null } ?: stripped
+    }
+
+    override fun start(): Unit = video.start()
+
+    override fun pause(): Unit = video.pause()
+
+    override fun seekTo(positionMs: Long): Unit = video.seekTo(positionMs.coerceIn(0L, MAX_SEEK_MS))
+
+    override fun setSpeed(speed: Float): Unit = video.setSpeed(speed)
+
+    override fun setVolume(volume: Float): Unit = video.setVolume(volume)
+
+    override fun setLooping(looping: Boolean): Unit = video.setLooping(looping)
+
+    override fun durationMs(): Long = video.durationMs()
+
+    override fun positionMs(): Long = video.positionMs()
+
+    override fun release(): Unit = video.release()
+
+    override fun dispose() {
+        if (disposed.compareAndSet(false, true)) video.dispose()
+    }
+
+    private class Forwarder(
+        private val target: PlaybackEngineListener,
+        private val mapFailure: (Throwable) -> Throwable,
+    ) : VideoPlaybackEngineListener {
+
+        val active: MutableStateFlow<Boolean> = MutableStateFlow(true)
+
+        override fun onCompleted() {
+            if (active.value) target.onCompleted()
+        }
+
+        override fun onFailed(cause: Throwable) {
+            if (!active.value) return
+            val mapped: Throwable = try {
+                mapFailure(cause)
+            } catch (fault: Throwable) {
+                // Never the raw video cause: the consumer has no video type on its compile classpath. Same as
+                // `load`, which surfaces what the mapper threw. A CancellationException is only delivered, never
+                // rethrown onto the reporting thread.
+                fault
+            }
+            target.onFailed(mapped)
+        }
+
+        override fun onBufferingChanged(isBuffering: Boolean) {
+            if (active.value) target.onBufferingChanged(isBuffering)
+        }
+
+        override fun onVideoSizeChanged(size: VideoSize?) {
+            // An audio source has no picture.
+        }
+    }
+
+    private companion object {
+        const val MAX_SEEK_MS: Long = Long.MAX_VALUE / 1_000_000L
+    }
+}

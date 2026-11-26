@@ -1,0 +1,55 @@
+# kmptoolkit-audio-player-video-bridge — Overview
+
+An **internal artifact**. You do not add it to your build and nothing in it is a promise to you.
+It is the plumbing between the two desktop audio engines, `kmptoolkit-audio-player-javafx` and
+`kmptoolkit-audio-player-vlcj`, and the desktop video engines they run on. It is JVM-only.
+
+It holds one thing: `videoBackedPlaybackEngine(...)`, which wraps a `VideoPlaybackEngine` as a
+`PlaybackEngine`. Both audio engine artifacts call it with their own video engine, so the mapping
+between the two engine contracts exists once, with one test suite, instead of twice.
+
+## Why it exists
+
+A desktop audio engine does what the video engine already does for a video with no picture: open a
+file, an asset or a URL, start, pause, seek, change the rate and the volume, loop, and report the end,
+a stall or a failure. The video engines are hardened (their JVM suites are the largest in the
+repository), so the audio engines reuse them rather than fork them. Moving the shared code into a new
+module was rejected because it would break the video ABI or keep the dependency anyway.
+
+The adapter is a separate artifact, not code in the audio core and not a copy in each engine
+artifact: the core would carry desktop plumbing in its ABI, and two copies would drift.
+
+## What it means for you
+
+- **Do not depend on it directly.** It is pulled in by the two audio engine artifacts, which use it
+  as an `implementation` dependency, so it reaches your runtime classpath and not your compile
+  classpath.
+- **Every public symbol is `@ToolkitInternalApi`** and may change or disappear in any release,
+  including a patch release, without a changelog `Breaking` heading. If your code needs
+  `@OptIn(ToolkitInternalApi::class)` to call it, you depend on an implementation detail.
+- **No video type reaches your compile classpath through the audio engines.** The one function here
+  that takes a `VideoPlaybackEngine` is opt-in-gated and called only by the engine artifacts.
+- **It is on the BOM** like every artifact named `kmptoolkit-*`, so a classpath cannot hold two
+  releases of it.
+
+## What the adapter does
+
+| `PlaybackEngine` | Behaviour |
+|---|---|
+| `setListener` | Completion and buffering are forwarded, a failure goes through the engine artifact's failure mapping, a picture size is ignored. `null` detaches; a callback that arrives late from a detached or replaced listener is dropped. |
+| `load` | An asset path is resolved against the class loader on `Dispatchers.IO`: a leading `/` is stripped, then the path as given, then each configured asset directory in order. The first classpath resource that exists is opened; on a miss the path goes on unchanged and the video engine reports the missing file. A failure of the video engine's `load` is rethrown through the failure mapping; a `CancellationException` is rethrown as it is. |
+| `seekTo` | Capped at `Long.MAX_VALUE / 1_000_000` (the player caps it already). |
+| `dispose` | Forwarded to the video engine exactly once. |
+| everything else | Forwarded to the video engine unchanged. |
+
+## What it is not
+
+- Not a second state machine: it holds no player state. The state machine is the common
+  `createAudioPlayer`.
+- Not a place for a platform fix. A defect in playback belongs to the video engine, which the video
+  suites cover; the adapter only maps.
+
+## Read next
+
+- `docs/kmptoolkit-audio-player/` — the audio player this plumbing serves.
+- `docs/01-architecture.md` § "Desktop targets" — why the audio core has a `jvm` target and no engine.
