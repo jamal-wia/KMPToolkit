@@ -12,19 +12,19 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.runner.RunWith
 import org.robolectric.Shadows
 
 /** The Android engine plus the file the platform creates while it prepares, which the shadow does not. */
 private class FileMakingEngine(private val delegate: MediaRecorderEngine) : RecorderEngine by delegate {
-    @Volatile
-    var failAfterCreating: Boolean = false
+    val failAfterCreating: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
     override suspend fun prepare(outputPath: String, config: AudioRecorderConfig, maxFileSizeBytes: Long?) {
         delegate.prepare(outputPath, config, maxFileSizeBytes)
         File(outputPath).writeText("audio")
-        if (failAfterCreating) {
-            failAfterCreating = false
+        if (failAfterCreating.value) {
+            failAfterCreating.value = false
             delegate.release()
             throw IllegalStateException("the platform failed after creating the file")
         }
@@ -125,9 +125,9 @@ class RecorderSharedPathModelR7Test {
                                 val before: RecorderState = recorder.state.value
                                 val failing: Boolean = random.nextInt(4) == 0
                                 log += "r$index.prepare($path failing=$failing)"
-                                engines[index].failAfterCreating = failing
+                                engines[index].failAfterCreating.value = failing
                                 val result: RecorderResult<String> = recorder.prepare(path)
-                                engines[index].failAfterCreating = false
+                                engines[index].failAfterCreating.value = false
                                 val legal: Boolean = before is RecorderState.Idle || before is RecorderState.Ready ||
                                     before is RecorderState.Completed || before is RecorderState.Interrupted ||
                                     before is RecorderState.Failed

@@ -1,6 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.video.player.vlcj
 
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlayer
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlayerConfig
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlayerState
@@ -38,8 +39,8 @@ class VlcjMutationKillersR7AdversarialTest {
     private val gates: MutableMap<Long, CountDownLatch> = ConcurrentHashMap()
     private val entered: MutableMap<Long, CountDownLatch> = ConcurrentHashMap()
     private val calls: MutableList<String> = CopyOnWriteArrayList()
-    @Volatile private var clock: Long = -1L
-    @Volatile private var repeat: Boolean = false
+    private var clock: Long by stateCell(-1L)
+    private var repeatOn: Boolean by stateCell(false)
     private var callbacks: VlcPlayerCallbacks? = null
 
     @AfterTest
@@ -67,8 +68,8 @@ class VlcjMutationKillersR7AdversarialTest {
         override fun setVolume(percent: Int) = Unit
         override fun rate(): Float = 1f
         override fun volume(): Int = 100
-        override fun setRepeat(repeat: Boolean) { this@VlcjMutationKillersR7AdversarialTest.repeat = repeat }
-        override fun repeat(): Boolean = repeat
+        override fun setRepeat(repeat: Boolean) { this@VlcjMutationKillersR7AdversarialTest.repeatOn = repeat }
+        override fun repeat(): Boolean = repeatOn
         override fun submit(task: () -> Unit) { tasks.execute(task) }
         override fun stopParsing() = Unit
         override fun stop() = Unit

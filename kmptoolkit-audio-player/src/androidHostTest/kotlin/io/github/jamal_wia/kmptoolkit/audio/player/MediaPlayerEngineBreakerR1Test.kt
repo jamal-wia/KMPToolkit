@@ -21,6 +21,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -47,17 +48,33 @@ import org.robolectric.shadows.util.DataSource
 class BreakerR1ShadowMediaPlayer : ShadowMediaPlayer() {
     val releases: AtomicInteger = AtomicInteger()
 
-    @Volatile
-    var lastInfo: MediaPlayer.OnInfoListener? = null
+    private val lastInfoCell: MutableStateFlow<MediaPlayer.OnInfoListener?> = MutableStateFlow(null)
+    var lastInfo: MediaPlayer.OnInfoListener?
+        get() = lastInfoCell.value
+        set(value) {
+            lastInfoCell.value = value
+        }
 
-    @Volatile
-    var lastError: MediaPlayer.OnErrorListener? = null
+    private val lastErrorCell: MutableStateFlow<MediaPlayer.OnErrorListener?> = MutableStateFlow(null)
+    var lastError: MediaPlayer.OnErrorListener?
+        get() = lastErrorCell.value
+        set(value) {
+            lastErrorCell.value = value
+        }
 
-    @Volatile
-    var lastCompletion: MediaPlayer.OnCompletionListener? = null
+    private val lastCompletionCell: MutableStateFlow<MediaPlayer.OnCompletionListener?> = MutableStateFlow(null)
+    var lastCompletion: MediaPlayer.OnCompletionListener?
+        get() = lastCompletionCell.value
+        set(value) {
+            lastCompletionCell.value = value
+        }
 
-    @Volatile
-    var lastPrepared: MediaPlayer.OnPreparedListener? = null
+    private val lastPreparedCell: MutableStateFlow<MediaPlayer.OnPreparedListener?> = MutableStateFlow(null)
+    var lastPrepared: MediaPlayer.OnPreparedListener?
+        get() = lastPreparedCell.value
+        set(value) {
+            lastPreparedCell.value = value
+        }
 
     @Implementation(methodName = "release")
     override fun _release() {
