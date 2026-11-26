@@ -4,11 +4,14 @@ import android.content.Context
 import android.content.res.AssetFileDescriptor
 import android.media.MediaPlayer
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
 import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -22,15 +25,35 @@ import kotlin.coroutines.resumeWithException
  * their own [PlaybackEngine] — that is what the interface is public for.
  *
  * @param context application context, used only to open [AudioSource.Asset] file descriptors.
+ * @param opener the blocking step of a load, [SourceOpener]; tests replace it to park a load inside the platform call.
  */
 internal class MediaPlayerEngine(
-    private val context: Context,
+    context: Context,
+    private val opener: SourceOpener = ContextSourceOpener(context),
 ) : PlaybackEngine {
 
-    // The live handle: published from Dispatchers.IO during load, read by transport calls on the
-    // caller's thread, by the platform's callbacks (as the fence below) and cleared by release()
-    // wherever that runs. A state holder rather than a @Volatile field (D-21/D-24).
-    private val mediaPlayer: MutableStateFlow<MediaPlayer?> = MutableStateFlow(null)
+    /**
+     * The engine's one cell of state about a load: an installed open and, once its task has published it, the live
+     * handle. A class without `equals`, so [MutableStateFlow.compareAndSet] compares by identity: the instance a load
+     * installed is its token, and a task can publish only into that very instance's place.
+     */
+    private class Open(val player: MediaPlayer?)
+
+    // The live handle, and the token of a load still opening. One cell, so that "the load is still wanted and nothing
+    // is published yet" and the publish itself are one compare-and-set: release() and a cancelled load clear the cell
+    // first, and a task that finds it changed releases its own handle instead (PLAN 5.4). Written by the load, its IO
+    // task, and release() wherever that runs; read by transport calls and by the platform's callbacks (the fence
+    // below). A state holder rather than a @Volatile field (D-21/D-24).
+    private val slot: MutableStateFlow<Open?> = MutableStateFlow(null)
+
+    // Runs the blocking open of a source. Its tasks always finish by themselves (they release what they cannot
+    // publish), so nothing ever has to cancel this scope.
+    private val openScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** The live `MediaPlayer`, or `null` while nothing is loaded or a load has not published its handle yet. */
+    internal val livePlayer: MediaPlayer?
+        get() = slot.value?.player
+
     // Written by the player's thread, read by the platform's callbacks on the main looper and by whichever thread
     // reports from inside a call: a plain field would let a callback keep calling a listener that was cleared.
     @Volatile
@@ -48,21 +71,15 @@ internal class MediaPlayerEngine(
     override suspend fun load(source: AudioSource) {
         release()
 
-        // Created off the main thread deliberately: setDataSource does blocking I/O for a file or a
-        // URL. MediaPlayer delivers its callbacks on the main looper when the creating thread has
-        // no Looper of its own, which is exactly what happens here — so this needs no main-thread
-        // dispatcher and the module needs no kotlinx-coroutines-android dependency.
+        // Created and opened off the main thread deliberately: setDataSource does blocking I/O for a file or a
+        // URL. MediaPlayer delivers its callbacks on the main looper when the creating thread has no Looper of
+        // its own, which is exactly what happens on the IO pool - so this needs no main-thread dispatcher and the
+        // module needs no kotlinx-coroutines-android dependency.
+        val installed = Open(null)
+        slot.value = installed
         val player: MediaPlayer
         try {
-            player = withContext(Dispatchers.IO) {
-                // Published before setDataSource, so that a cancellation landing while this block is
-                // still running — withContext then discards its result — cannot orphan the handle:
-                // the catch below releases whatever is published.
-                MediaPlayer().also { created: MediaPlayer ->
-                    mediaPlayer.value = created
-                    created.attachSource(source)
-                }
-            }
+            player = openSource(source, installed)
 
             suspendCancellableCoroutine { continuation: CancellableContinuation<Unit> ->
                 // Guarded: MediaPlayer can report an error after it reported prepared, before the
@@ -82,7 +99,8 @@ internal class MediaPlayerEngine(
             }
         } catch (failure: Throwable) {
             // Covers a source that would not attach, a prepare error, and cancellation of the
-            // awaiting coroutine: whichever it was, the half-prepared player must not outlive this call.
+            // awaiting coroutine: whichever it was, the half-prepared player must not outlive this call. Clearing
+            // the cell first is also what makes a still-running open release its own handle instead of publishing.
             release()
             throw failure
         }
@@ -162,7 +180,8 @@ internal class MediaPlayerEngine(
     } ?: 0L
 
     override fun release() {
-        val player: MediaPlayer = mediaPlayer.getAndUpdate { null } ?: return
+        // The cell is cleared whole, token and handle together: an open still in flight loses its place first.
+        val player: MediaPlayer = slot.getAndUpdate { null }?.player ?: return
         player.setOnPreparedListener(null)
         player.setOnCompletionListener(null)
         player.setOnErrorListener(null)
@@ -184,19 +203,49 @@ internal class MediaPlayerEngine(
         }
     }
 
-    private fun MediaPlayer.attachSource(source: AudioSource) {
-        when (source) {
-            is AudioSource.Asset ->
-                context.assets.openFd(source.path).use { descriptor: AssetFileDescriptor ->
-                    setDataSource(
-                        descriptor.fileDescriptor,
-                        descriptor.startOffset,
-                        descriptor.length,
-                    )
+    /**
+     * Creates a `MediaPlayer`, opens [source] on it on the IO pool and returns it published as the live handle.
+     *
+     * The caller gets control back at once when it is cancelled, whatever the platform call is doing. The task is
+     * then an orphan: it finishes its blocking open, finds that [installed] is no longer the cell's value, releases
+     * its own `MediaPlayer` and ends. The handle is therefore never freed under a running `setDataSource`
+     * ([AudioPlayer.release]), and an orphan never touches the listener or any other state of the engine.
+     */
+    private suspend fun openSource(source: AudioSource, installed: Open): MediaPlayer =
+        suspendCancellableCoroutine { continuation: CancellableContinuation<MediaPlayer> ->
+            openScope.launch {
+                val created: MediaPlayer
+                try {
+                    created = MediaPlayer()
+                } catch (failure: Throwable) {
+                    continuation.resumeWithException(failure)
+                    return@launch
                 }
+                try {
+                    opener.open(created, source)
+                } catch (failure: Throwable) {
+                    releaseQuietly(created)
+                    continuation.resumeWithException(failure)
+                    return@launch
+                }
+                // The one publish: only into the place this load installed, and only while it is still there.
+                if (slot.compareAndSet(installed, Open(created))) {
+                    continuation.resume(created)
+                } else {
+                    // Cancelled, released or superseded while the platform call ran: nobody can reach this handle.
+                    // A load still waiting for it (release() from another thread) is told, so it cannot wait forever;
+                    // a cancelled one ignores this.
+                    releaseQuietly(created)
+                    continuation.resumeWithException(CancellationException("released while the source was opening"))
+                }
+            }
+        }
 
-            is AudioSource.File -> setDataSource(source.path)
-            is AudioSource.Remote -> setDataSource(source.url)
+    private fun releaseQuietly(player: MediaPlayer) {
+        try {
+            player.release()
+        } catch (_: RuntimeException) {
+            // The handle is gone either way, and there is nobody to tell.
         }
     }
 
@@ -208,7 +257,7 @@ internal class MediaPlayerEngine(
      * what lets the player above stay a pure state machine, as [PlaybackEngine] requires.
      */
     private inline fun <T> withPlayer(block: (MediaPlayer) -> T): T? {
-        val player: MediaPlayer = mediaPlayer.value ?: return null
+        val player: MediaPlayer = slot.value?.player ?: return null
         return try {
             block(player)
         } catch (_: IllegalStateException) {
@@ -217,12 +266,41 @@ internal class MediaPlayerEngine(
     }
 
     /** Whether [player] is still the engine's live handle, i.e. not replaced or released since. */
-    private fun isCurrent(player: MediaPlayer): Boolean = mediaPlayer.value === player
+    private fun isCurrent(player: MediaPlayer): Boolean = slot.value?.player === player
 
     private fun mediaPlayerError(what: Int, extra: Int): IOException =
         IOException("MediaPlayer failed: what=$what extra=$extra")
 
     private companion object {
         const val FULL_VOLUME: Float = 1.0f
+    }
+}
+
+/**
+ * The blocking step of an Android load: points a fresh `MediaPlayer` at a source. It may block for as long as the
+ * platform likes, which is why the engine runs it where cancellation cannot be waited for. Internal and replaceable
+ * so that a test can park a load inside the platform call.
+ */
+internal fun interface SourceOpener {
+    /** Attaches [source] to [player]; blocks until the platform has accepted or refused it. */
+    fun open(player: MediaPlayer, source: AudioSource)
+}
+
+/** The real [SourceOpener]: `setDataSource` of a file descriptor, a path or a URL. */
+internal class ContextSourceOpener(private val context: Context) : SourceOpener {
+    override fun open(player: MediaPlayer, source: AudioSource) {
+        when (source) {
+            is AudioSource.Asset ->
+                context.assets.openFd(source.path).use { descriptor: AssetFileDescriptor ->
+                    player.setDataSource(
+                        descriptor.fileDescriptor,
+                        descriptor.startOffset,
+                        descriptor.length,
+                    )
+                }
+
+            is AudioSource.File -> player.setDataSource(source.path)
+            is AudioSource.Remote -> player.setDataSource(source.url)
+        }
     }
 }
