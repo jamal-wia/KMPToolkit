@@ -52,10 +52,7 @@ class MediaPlayerEngineVolumeLoopingB3Test {
     private val context: Context = ApplicationProvider.getApplicationContext()
 
     private fun MediaPlayerEngine.heldPlayer(): MediaPlayer? =
-        MediaPlayerEngine::class.java.getDeclaredField("mediaPlayer")
-            .also { it.isAccessible = true }
-            .get(this)
-            .let { holder -> (holder as kotlinx.coroutines.flow.MutableStateFlow<*>).value as MediaPlayer? }
+        livePlayer
 
     private suspend fun MediaPlayerEngine.loadAndPump(url: String) = kotlinx.coroutines.coroutineScope {
         ShadowMediaPlayer.addMediaInfo(DataSource.toDataSource(url), ShadowMediaPlayer.MediaInfo(10_000, 0))

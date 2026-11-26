@@ -38,14 +38,16 @@ artifacts by coordinate.
   `kmptoolkit-systembars` (+ `-testing`), `kmptoolkit-language` (+ `-compose`),
   `kmptoolkit-storage` (+ `-testing`), `kmptoolkit-files` (+ `-testing`), `kmptoolkit-hardware-keys`,
   `kmptoolkit-hijri`, `kmptoolkit-logging`, `kmptoolkit-location` (+ `-testing`) and
-  `kmptoolkit-video-player` (+ `-testing`, `-compose`) also publish `jvm`, because their types belong
+  `kmptoolkit-video-player` (+ `-testing`, `-compose`) and `kmptoolkit-audio-player` (+ `-testing`) also publish `jvm`, because their types belong
   in code a consumer shares with desktop and omitting the target would stop that shared code
   compiling at all. So does the internal support artifact `kmptoolkit-core`, for a plainer reason:
-  `kmptoolkit-video-player`, `kmptoolkit-location`, `kmptoolkit-files`, the `jvm` source set of `kmptoolkit-storage`
-  and `kmptoolkit-storage-jna` depend on it and a module cannot depend on one missing its target.
+  `kmptoolkit-video-player`, `kmptoolkit-audio-player`, `kmptoolkit-location`, `kmptoolkit-files`, the `jvm` source set of
+  `kmptoolkit-storage` and `kmptoolkit-storage-jna` depend on it and a module cannot depend on one missing its target.
   The desktop video engines `kmptoolkit-video-player-vlcj` and `kmptoolkit-video-player-javafx` are
   JVM-only artifacts, kept out of the video-player core so their licences (GPL-3 / GPL-2 + Classpath
-  Exception) reach only an app that opts in. So is `kmptoolkit-storage-jna`, the optional JDK 21 bridge
+  Exception) reach only an app that opts in. So are the desktop audio engines `kmptoolkit-audio-player-javafx` and
+  `kmptoolkit-audio-player-vlcj`, and their internal adapter `kmptoolkit-audio-player-video-bridge`, for the same
+  reason. So is `kmptoolkit-storage-jna`, the optional JDK 21 bridge
   of the desktop secure store (JNA), kept out of `kmptoolkit-storage` so a consumer inherits no native
   library it did not ask for; on JDK 22 and newer `kmptoolkit-storage` calls the OS key stores itself
   through the Foreign Function and Memory API, a runtime-gated `ffm` compilation of its own `jvm` target.

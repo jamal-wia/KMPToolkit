@@ -111,3 +111,7 @@ may be credentials).
 The engine implements `kmptoolkit-video-player`'s `@ToolkitInternalApi` `VideoFrameSource`, which is how
 `kmptoolkit-video-player-compose` finds its frames through `VideoPlayer.frameSourceOrNull()`. That is
 not public API of either module; do not rely on it from app code.
+
+`createJavaFxVideoEngine` (in `io.github.jamal_wia.kmptoolkit.video.player.javafx`, `@ToolkitInternalApi`) returns the bare engine for
+`kmptoolkit-audio-player-javafx`. It is **not for consumers**: use the player factories above. It carries no compatibility
+promise.

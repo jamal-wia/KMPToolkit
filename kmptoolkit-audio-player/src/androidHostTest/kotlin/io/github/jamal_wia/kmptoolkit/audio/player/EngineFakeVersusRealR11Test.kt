@@ -187,10 +187,7 @@ class EngineFakeVersusRealR11Test {
         }
 
         private fun held(): MediaPlayer? =
-            MediaPlayerEngine::class.java.getDeclaredField("mediaPlayer")
-                .also { it.isAccessible = true }
-                .get(engine)
-                .let { holder -> (holder as MutableStateFlow<*>).value as MediaPlayer? }
+            engine.livePlayer
 
         private fun playing(): Boolean = try {
             held()?.isPlaying ?: false

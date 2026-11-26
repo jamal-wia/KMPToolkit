@@ -39,10 +39,7 @@ class MediaPlayerEngineChaosTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
 
     private fun MediaPlayerEngine.heldPlayer(): MediaPlayer? =
-        MediaPlayerEngine::class.java.getDeclaredField("mediaPlayer")
-            .also { it.isAccessible = true }
-            .get(this)
-            .let { holder -> (holder as MutableStateFlow<*>).value as MediaPlayer? }
+        livePlayer
 
     private class Listeners(
         val completion: MediaPlayer.OnCompletionListener,
