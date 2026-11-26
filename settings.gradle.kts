@@ -106,3 +106,7 @@ include(":smoke-storage-desktop:jna")
 project(":smoke-storage-desktop:ffm").buildFileName = "../variant.gradle.kts"
 project(":smoke-storage-desktop:jna").buildFileName = "../variant.gradle.kts"
 
+// Not published — JVM publication smoke of the desktop audio player (audio plan 5.9): runs both desktop engines through one
+// generated WAV, against project dependencies by default or, with -PusePublishedArtifacts, the released artifacts by coordinate.
+// Deliberately not named kmptoolkit-*, so the BOM does not list it.
+include(":smoke-audio-desktop")

@@ -1,6 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.video.player.vlcj
 
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngineListener
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSize
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSource
@@ -84,11 +85,11 @@ class VlcjStrictNativeStormR7AdversarialTest {
         val callbacks: VlcPlayerCallbacks,
     ) : VlcNativePlayer {
         private val inNative: AtomicInteger = AtomicInteger()
-        @Volatile private var tearingDown: Boolean = false
+        private var tearingDown: Boolean by stateCell(false)
         val stopCount: AtomicInteger = AtomicInteger()
         val releaseCount: AtomicInteger = AtomicInteger()
-        @Volatile private var playhead: Long = 0L
-        @Volatile private var repeat: Boolean = false
+        private var playhead: Long by stateCell(0L)
+        private var repeatOn: Boolean by stateCell(false)
 
         private inline fun <T> native(name: String, teardown: Boolean = false, block: () -> T): T {
             val caller: String = Thread.currentThread().name
@@ -141,10 +142,10 @@ class VlcjStrictNativeStormR7AdversarialTest {
         override fun volume(): Int = 100
 
         override fun setRepeat(repeat: Boolean) {
-            this.repeat = repeat
+            this.repeatOn = repeat
         }
 
-        override fun repeat(): Boolean = repeat
+        override fun repeat(): Boolean = repeatOn
 
         override fun submit(task: () -> Unit) {
             runtime.taskThread.execute(task)
