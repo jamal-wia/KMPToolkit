@@ -7,7 +7,7 @@ import android.hardware.camera2.CameraManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlin.concurrent.Volatile
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Android [Flashlight] driven by [CameraManager.setTorchMode].
@@ -39,7 +39,7 @@ internal class AndroidFlashlight(
     override fun start(pattern: FlashPattern) {
         val cameraId: String = torchCameraId ?: return
         val manager: CameraManager = cameraManager ?: return
-        ProcessTorch.target = TorchTarget(manager, cameraId)
+        ProcessTorch.target.value = TorchTarget(manager, cameraId)
         ProcessTorch.blinker.start(pattern)
     }
 
@@ -78,14 +78,14 @@ private object ProcessTorch {
     /**
      * What the loop switches — set by each [AndroidFlashlight.start] before it starts its pattern. A
      * `stop` keeps switching the one last set, which is the torch a running pattern lit.
-     * Volatile: written on the caller's thread, read by the blink loop on Dispatchers.Default.
+     * A state cell (a MutableStateFlow used only as an atomic cell): written on the caller's thread, read by the
+     * blink loop on Dispatchers.Default. Declared before [blinker], whose lambda reads it.
      */
-    @Volatile
-    var target: TorchTarget? = null
+    val target: MutableStateFlow<TorchTarget?> = MutableStateFlow(null)
 
     val blinker: TorchBlinker = TorchBlinker(
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-        setTorch = { on: Boolean -> target?.let { torch: TorchTarget -> setTorch(torch, on) } },
+        setTorch = { on: Boolean -> target.value?.let { torch: TorchTarget -> setTorch(torch, on) } },
     )
 
     private fun setTorch(torch: TorchTarget, on: Boolean) {

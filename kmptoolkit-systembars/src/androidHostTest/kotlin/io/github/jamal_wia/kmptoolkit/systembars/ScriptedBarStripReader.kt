@@ -4,6 +4,7 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
@@ -41,6 +42,7 @@ internal class ScriptedBarStripReader(
 
     private val steps: ConcurrentLinkedQueue<Step> = ConcurrentLinkedQueue()
 
+    // low-level-sync: hot-path - counters bumped from the draw/read path of the fake and read by many tests; kept as in 6.0.0 (D-7 scope)
     val reads: AtomicInteger = AtomicInteger()
     val inFlight: AtomicInteger = AtomicInteger()
     val maxInFlight: AtomicInteger = AtomicInteger()
@@ -54,9 +56,8 @@ internal class ScriptedBarStripReader(
     val events: CopyOnWriteArrayList<String> = CopyOnWriteArrayList()
 
     /** The continuation of the read currently parked by a [Step.Park], or the last one that was. */
-    @Volatile
-    var parked: CancellableContinuation<BarStripStyles?>? = null
-        private set
+    private val parkedCell: MutableStateFlow<CancellableContinuation<BarStripStyles?>?> = MutableStateFlow(null)
+    val parked: CancellableContinuation<BarStripStyles?>? get() = parkedCell.value
 
     fun enqueue(vararg step: Step) {
         steps.addAll(step)
@@ -98,7 +99,7 @@ internal class ScriptedBarStripReader(
         is Step.Styles -> step.styles
         Step.Null -> null
         is Step.Throw -> throw step.error
-        Step.Park -> suspendCancellableCoroutine { continuation -> parked = continuation }
+        Step.Park -> suspendCancellableCoroutine { continuation -> parkedCell.value = continuation }
         is Step.AfterFrames -> {
             repeat(step.frames) { withFrameMillis { } }
             run(step.then)

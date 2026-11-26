@@ -1,10 +1,10 @@
 package io.github.jamal_wia.kmptoolkit.flashlight
 
-import kotlin.concurrent.Volatile
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import platform.AVFoundation.AVCaptureDevice
 import platform.AVFoundation.AVCaptureDeviceDiscoverySession
 import platform.AVFoundation.AVCaptureDevicePositionBack
@@ -43,7 +43,7 @@ internal class IosFlashlight : Flashlight {
     override val isAvailable: Boolean get() = torchDevice != null
 
     override fun start(pattern: FlashPattern) {
-        ProcessTorch.blinkingDevice = torchDevice ?: return
+        ProcessTorch.blinkingDevice.value = torchDevice ?: return
         ProcessTorch.blinker.start(pattern)
     }
 
@@ -69,14 +69,14 @@ private object ProcessTorch {
      * The torch the blink loop switches, found once per [IosFlashlight.start] rather than on every
      * switch: a discovery session per toggle would run several times a second on a fast pattern. A
      * `stop` keeps switching the one last found, which is the torch a running pattern lit.
-     * Volatile: written on the caller's thread, read by the blink loop on Dispatchers.Default.
+     * A state cell (a MutableStateFlow used only as an atomic cell): written on the caller's thread, read by the
+     * blink loop on Dispatchers.Default. Declared before [blinker], whose lambda reads it.
      */
-    @Volatile
-    var blinkingDevice: AVCaptureDevice? = null
+    val blinkingDevice: MutableStateFlow<AVCaptureDevice?> = MutableStateFlow(null)
 
     val blinker: TorchBlinker = TorchBlinker(
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-        setTorch = { on: Boolean -> blinkingDevice?.let { device: AVCaptureDevice -> setTorch(device, on) } },
+        setTorch = { on: Boolean -> blinkingDevice.value?.let { device: AVCaptureDevice -> setTorch(device, on) } },
     )
 
     private fun setTorch(device: AVCaptureDevice, on: Boolean) {

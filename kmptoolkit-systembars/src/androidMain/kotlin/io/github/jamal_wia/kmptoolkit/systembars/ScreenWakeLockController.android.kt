@@ -8,6 +8,7 @@ import android.os.Looper
 import android.view.WindowManager
 import io.github.jamal_wia.kmptoolkit.activity.ActivityAccess
 import io.github.jamal_wia.kmptoolkit.activity.ActivitySubscription
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.lang.ref.WeakReference
 
 /**
@@ -93,8 +94,7 @@ internal class AndroidScreenWakeLockController(
 
     // What the caller asked for last. Written on the caller's thread, at the call, so that the order
     // of the calls decides it rather than the order in which their main-thread passes happen to run.
-    @Volatile
-    private var requested: Boolean = false
+    private val requested: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
     // What this controller has applied. Main thread only.
     private var enabled: Boolean = false
@@ -118,13 +118,13 @@ internal class AndroidScreenWakeLockController(
     private var subscription: ActivitySubscription? = null
 
     override fun setKeepScreenOn(enabled: Boolean) {
-        requested = enabled
+        requested.value = enabled
         onMainThread { applyRequested() }
     }
 
     /** Main thread only. Applies whatever was asked for last, not what one particular call asked. */
     private fun applyRequested() {
-        val target: Boolean = requested
+        val target: Boolean = requested.value
         if (enabled == target) return
         enabled = target
         if (target) KeepScreenOnHolders.register(this) else KeepScreenOnHolders.unregister(this)
