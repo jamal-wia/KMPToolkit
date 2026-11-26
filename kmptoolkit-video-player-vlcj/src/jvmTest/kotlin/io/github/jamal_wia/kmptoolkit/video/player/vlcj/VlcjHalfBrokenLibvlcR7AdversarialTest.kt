@@ -1,6 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.video.player.vlcj
 
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlayer
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlayerConfig
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlayerState
@@ -47,10 +48,10 @@ class VlcjHalfBrokenLibvlcR7AdversarialTest {
         // A budget decremented by loads on IO threads: an explicit cell with an atomic decrement, not a
         // volatile `--` that loses updates under contention.
         val failNewPlayer: MutableStateFlow<Int> = MutableStateFlow(0)
-        @Volatile var fail: String = ""
+        var fail: String by stateCell("")
         val failTimes: MutableStateFlow<Int> = MutableStateFlow(0)
-        @Volatile var trackCount: Int = 1
-        @Volatile var timeAnswers: () -> Long = { 0L }
+        var trackCount: Int by stateCell(1)
+        var timeAnswers: () -> Long by stateCell({ 0L })
 
         override fun newPlayer(callbacks: VlcPlayerCallbacks): VlcNativePlayer {
             if (failNewPlayer.getAndUpdate { (it - 1).coerceAtLeast(0) } > 0) {
@@ -73,7 +74,7 @@ class VlcjHalfBrokenLibvlcR7AdversarialTest {
         val stops: AtomicInteger = AtomicInteger()
         val releases: AtomicInteger = AtomicInteger()
         val calls: MutableList<String> = CopyOnWriteArrayList()
-        @Volatile private var repeat: Boolean = false
+        private var repeatOn: Boolean by stateCell(false)
 
         private fun op(name: String) {
             calls += name
@@ -110,10 +111,10 @@ class VlcjHalfBrokenLibvlcR7AdversarialTest {
         override fun rate(): Float = 1f
         override fun volume(): Int = 100
         override fun setRepeat(repeat: Boolean) {
-            this.repeat = repeat
+            this.repeatOn = repeat
         }
 
-        override fun repeat(): Boolean = repeat
+        override fun repeat(): Boolean = repeatOn
         override fun submit(task: () -> Unit) {
             m.tasks.execute(task)
         }
