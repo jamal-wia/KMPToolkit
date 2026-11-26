@@ -37,6 +37,8 @@ Source and binary breaking for `kmptoolkit-audio-player` and `kmptoolkit-audio-p
 - `kmptoolkit-audio-player-testing`: `FakePlaybackEngine.appliedVolume`, `isLooping`, `disposeCount`, `setBuffering` and the `supportedSpeedRange` parameter.
 - `kmptoolkit-core`: the public opt-in marker `ToolkitInheritanceApi`, which also covers `AudioPlayer`.
 - `kmptoolkit-video-player-javafx` and `kmptoolkit-video-player-vlcj`: the internal factories `createJavaFxVideoEngine` and `createVlcjVideoEngine` (`@ToolkitInternalApi`, not for consumers).
+- Build: the non-published `smoke-audio-desktop` module and its task `:smoke-audio-desktop:smokeAudioDesktop`, a JVM smoke of the desktop audio engines (project dependencies, or the released coordinates with `-PusePublishedArtifacts`; `-Pkmptoolkit.smoke.required=true` turns a skipped engine into a failure). `RELEASING.md` gains "Desktop audio checks" and "Audio playback on a device".
+- Build: `checkSyncHygiene`, registered by every module (and by the `smoke-*`, `sample`, `docs-samples` and `storage-ios-harness` hosts), keeps new `@Volatile`, read-modify-write on shared state cells (also across files) and undocumented low-level primitives out, ratcheted by `build-logic/sync-hygiene-baseline.txt`. See `CONTRIBUTING.md`, "Synchronisation in production and test code".
 
 ### Deprecated
 
@@ -45,6 +47,8 @@ Source and binary breaking for `kmptoolkit-audio-player` and `kmptoolkit-audio-p
 ### Changed
 
 - `kmptoolkit-audio-player`: `PlayerState.Preparing` no longer claims to cover buffering; a stall is `isBufferingFlow`.
+- Internal, no API change: shared mutable fields across the suite are now coroutine state cells (`MutableStateFlow`) instead of `@Volatile` fields, including the Media3, AVPlayer, JavaFX and VLCJ video engines, the desktop storage internals and the test fakes.
+- `kmptoolkit-audio-player`: on iOS `seekTo` is frame-accurate (zero tolerance instead of the nearest sync point), and a failure message carries the underlying `NSError` domain and code.
 - `kmptoolkit-audio-player`: docs: the iOS interruption behaviour is corrected (the system pauses session playback while the state may still read `Playing`; the app observes `AVAudioSession.interruptionNotification`), and the new desktop sections are added.
 
 ### Fixed
@@ -57,7 +61,10 @@ Source and binary breaking for `kmptoolkit-audio-player` and `kmptoolkit-audio-p
 - `kmptoolkit-audio-player`: iOS reports a playback failure after load (failed to play to the end, a late item failure).
 - `kmptoolkit-audio-player`: stalls are reported through `isBufferingFlow` on Android, iOS and desktop.
 - `kmptoolkit-audio-player`: iOS touches `AVPlayer` only on the main thread, and `release()` never blocks.
-- `kmptoolkit-audio-player`: the Android engine publishes its listener safely across threads.
+- `kmptoolkit-audio-player`: the Android engine publishes its listener safely across threads, and never calls it after `release()` returns.
+- `kmptoolkit-audio-player`: Android reports a stall through `isBufferingFlow` also while the source is still preparing; a load cancelled while `MediaPlayer` is blocked in `setDataSource` returns at once (the orphaned handle is released when the platform call returns), so `loadTimeout` bounds the open phase too; `release()` ends a load that waits for the platform to prepare.
+- `kmptoolkit-audio-player`: on iOS a `release()` during a load ends the load, a looping source restarts at the chosen speed without reporting a completion, and a paused looping source stays paused at its end.
+- `kmptoolkit-audio-recorder`: the Android and iOS recorder engines release their platform recorder once even when two releases race.
 
 ## [6.0.0] - 2026-11-18
 

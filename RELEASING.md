@@ -355,6 +355,17 @@ can run, plays a generated one-second WAV through prepare, play, `Completed` and
    `true` is required), which turns a skip into a failure. A hung step fails the run: each engine step is bounded at 30 s and the
    task itself at 3 minutes.
 
+## Audio playback on a device (a release that touches the Android or iOS engines of `kmptoolkit-audio-player`)
+
+No host test plays real audio through `MediaPlayer` or `AVPlayer`, so these rows are manual. Run them on the release branch with
+a small app of your own (`:sample` has no audio screen) on a device or emulator (Android) and on a booted simulator or device (iOS), and record the device, the OS version and
+the result of each row in the release notes. A row that was not run is "not observed", not a pass.
+
+1. **Android.** Play a bundled asset and a short remote file to `Completed`, with `RepeatMode.One` confirm that it loops, and
+   switch off the network during a remote play to see `isBufferingFlow` go `true`.
+2. **iOS.** Play a WAV and an M4A to `Completed` and confirm that `RepeatMode.One` loops. (A headless simulator under
+   `iosSimulatorArm64Test` cannot play items with an audio track: they fail with `-11800`.)
+
 ## Manual publish (fallback)
 
 If the CI workflow is unavailable, publish locally from a machine with the one-time setup above:
