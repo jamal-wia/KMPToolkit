@@ -5,9 +5,6 @@
 # A renamed or moved file moves its line in the same commit with the same count; that is the only allowed '+' line.
 # Target of ticket 7.0.0: no SH1 and no SH2 line left.
 kmptoolkit-activity/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/activity/LifecycleActivityTracker.kt:SH3:6
-kmptoolkit-audio-player-video-bridge/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/player/bridge/BridgeTestSupport.kt:SH1:6
-kmptoolkit-audio-player-video-bridge/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/player/bridge/BridgeTestSupport.kt:SH2:1
-kmptoolkit-audio-player-video-bridge/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/player/bridge/VideoBackedPlaybackEngineBreakerR1Test.kt:SH1:1
 kmptoolkit-audio-recorder/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/audio/recorder/AudioSessionHolders.kt:SH3:2
 kmptoolkit-core/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/core/StateMachineLock.android.kt:SH3:3
 kmptoolkit-core/src/commonMain/kotlin/io/github/jamal_wia/kmptoolkit/core/StateMachineLock.kt:SH3:4

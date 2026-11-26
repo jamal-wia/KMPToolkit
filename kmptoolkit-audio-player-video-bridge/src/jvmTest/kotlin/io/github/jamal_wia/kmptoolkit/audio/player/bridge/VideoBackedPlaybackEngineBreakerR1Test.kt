@@ -3,6 +3,7 @@ package io.github.jamal_wia.kmptoolkit.audio.player.bridge
 import io.github.jamal_wia.kmptoolkit.audio.player.AudioSource
 import io.github.jamal_wia.kmptoolkit.audio.player.PlaybackEngine
 import io.github.jamal_wia.kmptoolkit.audio.player.PlaybackEngineListener
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngine
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngineListener
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlayerReleasedException
@@ -420,8 +421,7 @@ class VideoBackedPlaybackEngineBreakerR1Test {
         val releaseCount: AtomicInteger = AtomicInteger()
         val disposeCount: AtomicInteger = AtomicInteger()
 
-        @Volatile
-        var installed: VideoPlaybackEngineListener? = null
+        var installed: VideoPlaybackEngineListener? by stateCell(null)
 
         fun reportFailure(cause: Throwable): Unit = lock.withLock { installed?.onFailed(cause) }
 

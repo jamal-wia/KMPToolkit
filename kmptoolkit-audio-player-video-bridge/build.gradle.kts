@@ -25,6 +25,8 @@ kotlin {
         jvmTest.dependencies {
             implementation(project(":kmptoolkit-video-player-testing"))
             implementation(libs.kotlinx.coroutines.test)
+            // Not published; the stateCell delegate behind the scripted engine's cross-thread knobs.
+            implementation(project(":test-support"))
         }
     }
 }
