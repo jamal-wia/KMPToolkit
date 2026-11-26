@@ -31,6 +31,9 @@ internal class MediaPlayerEngine(
     // caller's thread, by the platform's callbacks (as the fence below) and cleared by release()
     // wherever that runs. A state holder rather than a @Volatile field (D-21/D-24).
     private val mediaPlayer: MutableStateFlow<MediaPlayer?> = MutableStateFlow(null)
+    // Written by the player's thread, read by the platform's callbacks on the main looper and by whichever thread
+    // reports from inside a call: a plain field would let a callback keep calling a listener that was cleared.
+    @Volatile
     private var listener: PlaybackEngineListener? = null
 
     // The volume and looping the player last asked for. They outlive every load (a fresh MediaPlayer starts at
@@ -97,6 +100,17 @@ internal class MediaPlayerEngine(
             if (isCurrent(player)) listener?.onFailed(mediaPlayerError(what, extra))
             true
         }
+        // Rebuffering of a network source: the platform tells when it ran dry and when it recovered. Any other info
+        // code is not ours to report. Fenced like the callbacks above.
+        player.setOnInfoListener { _, what: Int, _ ->
+            if (isCurrent(player)) {
+                when (what) {
+                    MediaPlayer.MEDIA_INFO_BUFFERING_START -> listener?.onBufferingChanged(true)
+                    MediaPlayer.MEDIA_INFO_BUFFERING_END -> listener?.onBufferingChanged(false)
+                }
+            }
+            true
+        }
     }
 
     override fun start() {
@@ -152,6 +166,7 @@ internal class MediaPlayerEngine(
         player.setOnPreparedListener(null)
         player.setOnCompletionListener(null)
         player.setOnErrorListener(null)
+        player.setOnInfoListener(null)
         try {
             player.release()
         } catch (_: IllegalStateException) {
