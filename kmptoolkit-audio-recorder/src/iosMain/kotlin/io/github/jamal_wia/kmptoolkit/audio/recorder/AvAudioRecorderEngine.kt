@@ -97,9 +97,13 @@ internal class AvAudioRecorderEngine(
     private var holdsSession: Boolean = false
 
     // Read by delegate and notification callbacks on whichever thread they arrive on, written by
-    // setEventListener, stop and release. A cell keeps the OLD instance when an equal one is written (callable
-    // references compare by value), so setEventListener binds everything to the instance the cell holds.
-    private val listener: MutableStateFlow<((EngineEvent) -> Unit)?> = MutableStateFlow(null)
+    // setEventListener, stop and release. The cell holds a fresh [ListenerBinding] per setEventListener, never the
+    // consumer's function: an equal function (callable references compare by value) would leave the old value in
+    // the cell, so a late callback of an earlier attachment would pass the identity check of deliver().
+    private val listener: MutableStateFlow<ListenerBinding?> = MutableStateFlow(null)
+
+    /** One attachment of a listener. A plain class without `equals`, so every write to [listener] is a real store. */
+    private class ListenerBinding(val sink: (EngineEvent) -> Unit)
 
     // A strong reference: AVAudioRecorder.delegate is a weak property, so a delegate held only by
     // the recorder would be deallocated and the callbacks would silently never arrive. Replaced by
@@ -166,9 +170,8 @@ internal class AvAudioRecorderEngine(
         // What an earlier listener installed goes first, so a replacement starts clean and each
         // observer exists once.
         removeObservers()
-        this.listener.value = listener
-        // The instance the cell holds, not the parameter: deliver() compares against the cell by identity.
-        val installed: ((EngineEvent) -> Unit)? = this.listener.value
+        val installed: ListenerBinding? = listener?.let(::ListenerBinding)
+        this.listener.value = installed
         if (installed == null) {
             recorder.value?.delegate = null
             return
@@ -186,8 +189,8 @@ internal class AvAudioRecorderEngine(
     }
 
     /** Delivers [event] only while [attached] is still the engine's listener. */
-    private fun deliver(attached: (EngineEvent) -> Unit, event: EngineEvent) {
-        if (listener.value === attached) attached(event)
+    private fun deliver(attached: ListenerBinding, event: EngineEvent) {
+        if (listener.value === attached) attached.sink(event)
     }
 
     /** The recorder's current delegate, for the module's own tests to drive its callbacks directly. */
@@ -199,7 +202,7 @@ internal class AvAudioRecorderEngine(
     /** The platform recorder, for the module's own tests. */
     internal val activeRecorder: AVAudioRecorder? get() = recorder.value
 
-    private fun addObservers(attached: (EngineEvent) -> Unit) {
+    private fun addObservers(attached: ListenerBinding) {
         val center: NSNotificationCenter = NSNotificationCenter.defaultCenter
         val session: AVAudioSession = AVAudioSession.sharedInstance()
         // queue = null: the block runs on the posting thread, and the listener never blocks.

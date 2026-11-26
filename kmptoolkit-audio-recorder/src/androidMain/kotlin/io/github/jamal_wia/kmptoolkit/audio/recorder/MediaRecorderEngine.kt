@@ -39,10 +39,13 @@ internal class MediaRecorderEngine(
     private val recorder: MutableStateFlow<MediaRecorder?> = MutableStateFlow(null)
 
     // Read by platform callbacks on whichever thread they arrive on, written by setEventListener. A cell, so a
-    // callback sees a cleared listener. A cell keeps the OLD instance when an equal one is written: callable
-    // references compare by value, so the engine binds callbacks to the instance the cell holds (see
-    // setEventListener), never to the setter's parameter.
-    private val listener: MutableStateFlow<((EngineEvent) -> Unit)?> = MutableStateFlow(null)
+    // callback sees a cleared listener. The cell holds a fresh [ListenerBinding] per setEventListener, never the
+    // consumer's function: an equal function (callable references compare by value) would leave the old value in
+    // the cell, so a late callback of an earlier attachment would pass the identity check of deliver().
+    private val listener: MutableStateFlow<ListenerBinding?> = MutableStateFlow(null)
+
+    /** One attachment of a listener. A plain class without `equals`, so every write to [listener] is a real store. */
+    private class ListenerBinding(val sink: (EngineEvent) -> Unit)
 
     // A cell like [recorder]: set and cleared by whichever thread drives the engine (the caller under the
     // recorder's lock, or the worker finishing a session) - one at a time, but not always the same one.
@@ -86,11 +89,9 @@ internal class MediaRecorderEngine(
         // Whatever an earlier listener installed goes first: attaching again on top of it would
         // register a second silence monitor, and every change would then be reported twice.
         if (current != null) detachCallbacks(current)
-        this.listener.value = listener
-        // The instance the cell holds, not the parameter: an equal listener written over an older one leaves the
-        // older one in the cell, and deliver() below compares against the cell by identity.
-        val installed: ((EngineEvent) -> Unit)? = this.listener.value
-        if (current != null && installed != null) attachCallbacks(current, installed)
+        val binding: ListenerBinding? = listener?.let(::ListenerBinding)
+        this.listener.value = binding
+        if (current != null && binding != null) attachCallbacks(current, binding)
     }
 
     /**
@@ -99,9 +100,9 @@ internal class MediaRecorderEngine(
      * or removed — the platform can deliver one after `setOnErrorListener(null)` returned — finds
      * nobody to tell, instead of reaching whatever listener is set by then.
      */
-    private fun attachCallbacks(current: MediaRecorder, attached: (EngineEvent) -> Unit) {
+    private fun attachCallbacks(current: MediaRecorder, attached: ListenerBinding) {
         val deliver: (EngineEvent) -> Unit = { event: EngineEvent ->
-            if (listener.value === attached) attached(event)
+            if (listener.value === attached) attached.sink(event)
         }
         current.setOnErrorListener { _: MediaRecorder, what: Int, extra: Int ->
             deliver(EngineEvent.Interrupted(mapMediaRecorderError(what, extra)))
