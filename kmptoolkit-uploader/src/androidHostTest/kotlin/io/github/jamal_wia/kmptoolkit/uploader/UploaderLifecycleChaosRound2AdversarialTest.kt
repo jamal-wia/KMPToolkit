@@ -37,6 +37,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -173,10 +175,10 @@ class UploaderLifecycleChaosRound2AdversarialTest {
 
     /** A store whose first delete (the settlement of a delivery) fails, as a full disk or a locked database would. */
     private class RefusingStore(private val delegate: TestUploaderStore) : UploaderStore by delegate {
-        @Volatile var failDeletes: Int = 0
+        /** The remaining deletes to fail; concurrent workers each claim one budget unit atomically. */
+        val failDeletes = MutableStateFlow(0)
         override suspend fun deleteById(id: String) {
-            if (failDeletes > 0) {
-                failDeletes--
+            if (failDeletes.getAndUpdate { (it - 1).coerceAtLeast(0) } > 0) {
                 throw IllegalStateException("database is locked")
             }
             delegate.deleteById(id)
@@ -235,10 +237,10 @@ class UploaderLifecycleChaosRound2AdversarialTest {
 
     /** A store whose delete throws a cancellation of its own (a scope or timeout inside the store), the worker not being stopped. */
     private class CancellingStore(private val delegate: TestUploaderStore) : UploaderStore by delegate {
-        @Volatile var cancelDeletes: Int = 0
+        /** The remaining deletes to cancel; concurrent workers each claim one budget unit atomically. */
+        val cancelDeletes = MutableStateFlow(0)
         override suspend fun deleteById(id: String) {
-            if (cancelDeletes > 0) {
-                cancelDeletes--
+            if (cancelDeletes.getAndUpdate { (it - 1).coerceAtLeast(0) } > 0) {
                 throw kotlin.coroutines.cancellation.CancellationException("the store's own scope was cancelled")
             }
             delegate.deleteById(id)
@@ -248,9 +250,9 @@ class UploaderLifecycleChaosRound2AdversarialTest {
     /** A store whose delete never returns until [gate] opens: the commit a process dies in the middle of. */
     private class HangingStore(private val delegate: TestUploaderStore, private val gate: CompletableDeferred<Unit>, val entered: CountDownLatch) :
         UploaderStore by delegate {
-        @Volatile var hang: Boolean = true
+        val hang = MutableStateFlow(true)
         override suspend fun deleteById(id: String) {
-            if (hang) {
+            if (hang.value) {
                 entered.countDown()
                 gate.await()
                 return
@@ -364,7 +366,7 @@ class UploaderLifecycleChaosRound2AdversarialTest {
         val store = CancellingStore(backing)
         val handler = ChaosHandler()
         startEngine(store, handler)
-        store.cancelDeletes = 1
+        store.cancelDeletes.value = 1
         runCatching { runBlocking { withTimeout(15_000L) { worker().build().doWork() } } }
         val rerun: ListenableWorker.Result = runWorker()
         assertIs<ListenableWorker.Result.Success>(rerun)
