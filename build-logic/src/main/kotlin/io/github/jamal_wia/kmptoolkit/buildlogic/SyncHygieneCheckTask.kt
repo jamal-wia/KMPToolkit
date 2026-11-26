@@ -16,13 +16,14 @@ import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.kotlin.dsl.register
+import org.gradle.language.base.plugins.LifecycleBasePlugin
 
 /**
  * `checkSyncHygiene` — runs [SyncHygieneScanner] over every `.kt` file under a module's
  * `src/<set>/kotlin` folders (main and test source sets alike) and compares the per-file counts with
  * the ratchet baseline `build-logic/sync-hygiene-baseline.txt`; it fails the build with one line per
  * difference. Registered by `kmptoolkit.library` and `kmptoolkit.library.jvm` (through the
- * `kmptoolkit.synchygiene` plugin) and attached to `check`, so it runs inside `./gradlew build`.
+ * `kmptoolkit.synchygiene` plugin, which every module with Kotlin sources applies) and attached to `check`, so it runs inside `./gradlew build`.
  *
  * Cacheable: the inputs are the source text (relative-path sensitive: the first path segment is the
  * source set) and the baseline file; the output is a report file, written whether or not the check
@@ -96,7 +97,8 @@ internal fun Project.registerSyncHygieneCheck() {
         description = "Scans sources for @Volatile, volatile read-modify-write and undocumented low-level locks."
         sources.from(
             fileTree(layout.projectDirectory.dir("src")) {
-                include("*/kotlin/**/*.kt")
+                // `kotlin` folders, and `java` folders that hold .kt files (an Android application keeps them in src/main/java).
+                include("*/kotlin/**/*.kt", "*/java/**/*.kt")
             },
         )
         baseline.set(isolated.rootProject.projectDirectory.file("build-logic/sync-hygiene-baseline.txt"))
@@ -108,12 +110,15 @@ internal fun Project.registerSyncHygieneCheck() {
 }
 
 /**
- * `kmptoolkit.synchygiene` — registers `checkSyncHygiene` and nothing else. Both library convention
- * plugins apply it, and a module that applies neither (the `smoke-*` hosts) applies it by id, so the
- * rule reaches every Kotlin source tree and not only the published libraries.
+ * `kmptoolkit.synchygiene` — registers `checkSyncHygiene` and attaches it to `check`. Both library convention
+ * plugins apply it, and a module that applies neither (the `smoke-*` hosts, `sample`, `docs-samples`,
+ * `storage-ios-harness`) applies it by id, so the rule reaches every module with Kotlin sources and not only
+ * the published libraries. It also applies Gradle's lifecycle base plugin (a no-op where `check` exists),
+ * so a host with no other plugin still has `check` and `build` and `./gradlew build` runs the scan.
  */
 class SyncHygieneConventionPlugin : Plugin<Project> {
     override fun apply(target: Project) {
+        target.pluginManager.apply(LifecycleBasePlugin::class.java)
         target.registerSyncHygieneCheck()
     }
 }

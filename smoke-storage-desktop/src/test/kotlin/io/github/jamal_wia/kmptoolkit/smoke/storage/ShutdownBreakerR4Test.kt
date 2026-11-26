@@ -14,6 +14,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -160,21 +161,20 @@ class ShutdownBreakerR4Test {
         val putEntered: CountDownLatch = CountDownLatch(1)
         val putRelease: CountDownLatch = CountDownLatch(1)
         
-        @Volatile
-        private var itemWasMade: Boolean = false
+        private val itemWasMade: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
         override val protection: SecureStorageProtection = SecureStorageProtection.OS_KEY_STORE_USER_SCOPED
 
         override suspend fun ensureKey(): StorageResult<Unit> = StorageResult.Success(Unit)
 
         override suspend fun put(key: String, value: String): StorageResult<Unit> {
-            if (!itemWasMade) {
+            if (!itemWasMade.value) {
                 putEntered.countDown()
                 check(putRelease.await(HARD_BOUND_SECONDS, TimeUnit.SECONDS)) { "the put was never released" }
                 synchronized(keychain) { keychain.items[itemOfTheStore.service to itemOfTheStore.account] = ByteArray(32) { 1 } }
                 directory.mkdirs()
                 File(directory, "store.bin").writeText("ciphertext")
-                itemWasMade = true
+                itemWasMade.value = true
             }
             data[key] = value
             return StorageResult.Success(Unit)
