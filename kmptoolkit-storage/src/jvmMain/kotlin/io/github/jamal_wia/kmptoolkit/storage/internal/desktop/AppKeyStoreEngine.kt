@@ -9,6 +9,7 @@ import io.github.jamal_wia.kmptoolkit.storage.StorageResult
 import java.nio.CharBuffer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** The key-encryption key derived off the lock, and what it was derived for. */
 private class KekCarry(
@@ -119,9 +120,16 @@ internal class AppKeyStoreEngine(
     initialKey: AppEncryptionKey,
 ) : EncryptedStoreEngine(guard, dispatcher, cipher) {
 
-    /** The key this instance is bound to; changed only by `changeKey`, under the store locks. */
-    @Volatile
-    private var key: AppEncryptionKey = initialKey
+    /**
+     * The key this instance is bound to; changed only by `changeKey`, under the store locks, and read lock-free by [protection] and
+     * `newFileKind`. A state cell with an accessor: every key object compares by identity, so no write is ever dropped as "equal".
+     */
+    private val keyCell: MutableStateFlow<AppEncryptionKey> = MutableStateFlow(initialKey)
+    private var key: AppEncryptionKey
+        get() = keyCell.value
+        set(value) {
+            keyCell.value = value
+        }
 
     /** Touched only inside the store locks. */
     private var cached: CachedKey? = null
