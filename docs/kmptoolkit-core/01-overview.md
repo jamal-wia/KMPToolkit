@@ -41,13 +41,13 @@ other module wanting to mark something internal would have had to depend on a vi
 
 ## What it means for you
 
-- **Do not depend on it directly.** (To opt in to `@ToolkitInheritanceApi` on `VideoPlayer` you need
-  no build change either: `kmptoolkit-video-player` exposes this artifact as an `api` dependency, so the
-  import resolves.) It is pulled in
+- **Do not depend on it directly.** (To opt in to `@ToolkitInheritanceApi` on `AudioPlayer` or `VideoPlayer` you need
+  no build change either: `kmptoolkit-audio-player` and `kmptoolkit-video-player` expose this artifact as an `api`
+  dependency, so the import resolves.) It is pulled in
   transitively by the modules that use it:
-  `kmptoolkit-video-player`, `kmptoolkit-location`, `kmptoolkit-files`, `kmptoolkit-permission` and the
-  `jvm` source set of `kmptoolkit-storage` expose it as an `api` dependency (their `@ToolkitInternalApi`
-  declarations have to be resolvable from the modules that opt in), while `kmptoolkit-audio-player`,
+  `kmptoolkit-audio-player`, `kmptoolkit-video-player`, `kmptoolkit-location`, `kmptoolkit-files`, `kmptoolkit-permission` and the
+  `jvm` source set of `kmptoolkit-storage` expose it as an `api` dependency (their `@ToolkitInternalApi` and
+  `@ToolkitInheritanceApi` declarations have to be resolvable from the modules that opt in), while
   `kmptoolkit-audio-recorder`, `kmptoolkit-storage-jna` and `kmptoolkit-systembars` (on iOS) use it as an
   implementation detail.
 - **`@ToolkitInternalApi` means no compatibility promise.** Every `@ToolkitInternalApi` symbol in this
@@ -57,7 +57,7 @@ other module wanting to mark something internal would have had to depend on a vi
 - **It is on the BOM** like every other artifact, so a classpath cannot end up with two different
   releases of it.
 - **It publishes `jvm`** only because modules that publish `jvm` depend on it: `kmptoolkit-video-player`,
-  `kmptoolkit-location` and `kmptoolkit-files` (on every target), the `jvm` source set of `kmptoolkit-storage`
+  `kmptoolkit-audio-player`, `kmptoolkit-location` and `kmptoolkit-files` (on every target), the `jvm` source set of `kmptoolkit-storage`
   and `kmptoolkit-storage-jna` — a module cannot depend on one that lacks a target of its own. See
   `01-architecture.md` § "Desktop targets".
 
