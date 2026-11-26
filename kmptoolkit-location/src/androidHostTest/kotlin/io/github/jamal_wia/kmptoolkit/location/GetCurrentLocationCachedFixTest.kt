@@ -76,7 +76,7 @@ class GetCurrentLocationCachedFixTest {
         val call = async { provider.getCurrentLocation(CurrentLocationOptions(maxAge = Duration.ZERO)) }
         runCurrent()
         assertEquals(2, backend.registeredCount, "control: ZERO must register for a fresh fix, not use the cache")
-        backend.nowNanos += 50_000_000L
+        backend.advanceNanos(50_000_000L)
         backend.deliver(gps, backend.locationAt(gps, 10.0, ageMillis = 10))
 
         assertEquals(GeoCoordinates(10.0, 2.0), coordinates(call.await()))
@@ -133,7 +133,7 @@ class GetCurrentLocationCachedFixTest {
         val call = async { api30Provider.getCurrentLocation(CurrentLocationOptions(maxAge = Duration.ZERO, timeout = 30.seconds)) }
         runCurrent()
         assertEquals(2, api30.currentCalls().size, "control: the framework one-shot call is made for gps and network")
-        api30.nowNanos += 5_000_000_000L
+        api30.advanceNanos(5_000_000_000L)
         api30.answerCurrentCall(0, api30.locationAt(gps, 10.0, ageMillis = 20_000))
         runCurrent()
         assertTrue(call.isActive, "a 20 s old framework answer must not complete a maxAge ZERO call")
@@ -153,7 +153,7 @@ class GetCurrentLocationCachedFixTest {
 
         val call = async { api30Provider.getCurrentLocation(CurrentLocationOptions(maxAge = Duration.ZERO)) }
         runCurrent()
-        api30.nowNanos += 2_000_000_000L
+        api30.advanceNanos(2_000_000_000L)
         api30.answerCurrentCall(1, api30.locationAt(network, 12.0, ageMillis = 100))
 
         assertEquals(GeoCoordinates(12.0, 2.0), coordinates(call.await()))

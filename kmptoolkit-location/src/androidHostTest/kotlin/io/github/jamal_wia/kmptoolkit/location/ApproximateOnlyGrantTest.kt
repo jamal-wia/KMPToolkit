@@ -76,7 +76,7 @@ class ApproximateOnlyGrantTest {
         val call = async { newProvider(backend).getCurrentLocation(CurrentLocationOptions(maxAge = Duration.ZERO)) }
         runCurrent()
         assertEquals(1, backend.registeredCount, "control: only the network registration is live")
-        backend.nowNanos += 1_000_000L
+        backend.advanceNanos(1_000_000L)
         backend.deliver(network, backend.locationAt(network, 41.0))
 
         val reading: LocationReading = call.await()

@@ -169,7 +169,7 @@ class ObserveLocationModelFuzzTest {
                     }
                     else -> {
                         val advanceMs: Long = random.nextLong(1L, 20_000L)
-                        backend.nowNanos += advanceMs * 1_000_000L
+                        backend.advanceNanos(advanceMs * 1_000_000L)
                         model.nowMs += advanceMs
                         history.append("clock+${advanceMs}ms ")
                     }
