@@ -16,7 +16,7 @@ internal enum class SyncHygieneRule(val id: String, val advice: String) {
     ),
     SH3(
         "SH3",
-        "a low-level primitive (synchronized, ReentrantLock, Atomic*, CountDownLatch) in production code; use a " +
+        "a low-level primitive (synchronized, ReentrantLock, Atomic*, CountDownLatch, NSLock, Semaphore, ...) in production code; use a " +
             "high-level tool (Mutex, MutableStateFlow, Channel, StateMachineLock) or document why none fits with " +
             "'// low-level-sync: <category> - <reason>' on the same line or within the three lines above",
     ),
@@ -45,15 +45,23 @@ internal data class SyncHygieneViolation(
  *
  * Rules, one hit per occurrence:
  *  - SH1 (every source set): the annotation `@Volatile`, also `@kotlin.concurrent.Volatile`,
- *    `@kotlin.jvm.Volatile` and use-site forms (`@field:Volatile`), alone or next to `@JvmField`.
+ *    `@kotlin.jvm.Volatile`, use-site forms (`@field:Volatile`) and the bracketed form
+ *    (`@[JvmField Volatile]`), alone or next to `@JvmField`.
  *  - SH2 (every source set): `x++`, `x--`, `++x`, `--x`, `x += `, `x -= ` and the self-assignment
- *    `x = x <op> ...` (`+ - * / %`) on a name declared `@Volatile` (the declaration may start up to
- *    three lines below the annotation) or `by stateCell(` in the same file.
- *  - SH3 (non-test source sets only): `synchronized(`, `@Synchronized`, `ReentrantLock`,
- *    `newReentrantLock(`, `AtomicReference|Boolean|Integer|Long|Int`, `kotlin.concurrent.atomics`,
- *    `CountDownLatch`.
+ *    `x = x <op> ...` (`+ - * / %`), also `x *= `, `/=`, `%=` and the `this.x` forms, on a name declared
+ *    `@Volatile` (the declaration may start up to three lines below the annotation) or `by stateCell(`
+ *    / `by stateCell<T>(` (the `var` may be up to three lines above the delegate) in the same file.
+ *  - SH3 (non-test source sets only): `synchronized(`, `@Synchronized` (qualified and use-site forms),
+ *    `ReentrantLock`, `newReentrantLock(`, `ReentrantReadWriteLock`, `StampedLock`, `CyclicBarrier`,
+ *    `Phaser`, `AtomicReference|Boolean|Integer|Long|Int` and their `Array` / `FieldUpdater` forms,
+ *    `AtomicArray`, `kotlin.concurrent.atomics`, `CountDownLatch`, `java.util.concurrent.Semaphore` (a
+ *    bare `Semaphore` only in a file that imports it; kotlinx.coroutines' one is a high-level tool),
+ *    and the iOS `NSLock`, `NSRecursiveLock`, `NSCondition`, `pthread_mutex_*`, `os_unfair_lock*`,
+ *    `dispatch_semaphore_*` (decision D-8).
  *
- * Suppression, always with a reason (a malformed one is itself a violation, `SH-SUPPRESSION`):
+ * Suppression markers are read only from real `//` line comments (see [lineCommentsOnly]): a marker or
+ * a documentation of the format inside a string, a raw string, a block comment or KDoc is neither.
+ * Always with a reason (a malformed one is itself a violation, `SH-SUPPRESSION`):
  *  - SH1 and SH3: `// low-level-sync: <category> - <reason>` on the same line or in one of the three
  *    lines above the hit. Categories: [CATEGORIES].
  *  - SH2: `// sync-hygiene-ignore: SH2 guarded-by <lock>` on the same line or in one of the three
@@ -71,13 +79,25 @@ internal object SyncHygieneScanner {
     /** How many lines above a hit a suppression comment still covers it. */
     const val SUPPRESSION_WINDOW: Int = 3
 
-    private val volatileAnnotation: Regex = Regex("""@(?:\w+:)?(?:[\w.]+\.)?Volatile\b""")
-    private val lowLevelPrimitive: Regex = Regex(
-        """\bsynchronized\s*\(|@Synchronized\b|\bReentrantLock\b|\bnewReentrantLock\s*\(|""" +
-            """\bAtomic(?:Reference|Boolean|Integer|Long|Int)\b|\bkotlin\.concurrent\.atomics\b|\bCountDownLatch\b""",
+    private val volatileAnnotation: Regex = Regex(
+        """@(?:\w+:)?(?:[\w.]+\.)?Volatile\b|@(?:\w+:)?\[[^\]\n]*\b(?:[\w.]+\.)?Volatile\b[^\]\n]*\]""",
     )
+    private val lowLevelPrimitive: Regex = Regex(
+        """\bsynchronized\s*\(|@(?:\w+:)?(?:[\w.]+\.)?Synchronized\b|\bReentrantLock\b|\bnewReentrantLock\s*\(|""" +
+            """\bAtomic(?:Reference|Boolean|Integer|Long|Int)(?:Array|FieldUpdater)?\b|\bAtomicArray\b|""" +
+            """\bkotlin\.concurrent\.atomics\b|\bCountDownLatch\b|""" +
+            """\b(?:ReentrantReadWriteLock|StampedLock|CyclicBarrier|Phaser)\b|\bjava\.util\.concurrent\.Semaphore\b|""" +
+            """\bNS(?:Recursive)?Lock\b|\bNSCondition\b|\bpthread_mutex_\w+|\bos_unfair_lock\w*|\bdispatch_semaphore_\w+""",
+    )
+
+    /** A bare `Semaphore` counts only in a file that imports the JVM one (kotlinx.coroutines' is a high-level tool). */
+    private val bareSemaphore: Regex = Regex("""(?<![\w.])Semaphore\b""")
+    private val javaSemaphoreImport: Regex =
+        Regex("""^\s*import\s+java\.util\.concurrent\.(?:Semaphore|\*)\s*$""", RegexOption.MULTILINE)
+    private val coroutinesSemaphoreImport: Regex =
+        Regex("""^\s*import\s+kotlinx\.coroutines\.sync\.(?:Semaphore|\*)\s*$""", RegexOption.MULTILINE)
     private val declaration: Regex = Regex("""\b(?:var|val)\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?(\w+)""")
-    private val delegatedCell: Regex = Regex("""\b(?:var|val)\s+(\w+)\b[^=\n]*\bby\s+stateCell\s*\(""")
+    private val delegatedCell: Regex = Regex("""\bby\s+(?:[\w.]+\.)?stateCell\s*(?:<[^(\n]*>)?\s*\(""")
     private val lowLevelMarker: Regex = Regex("""//\s*low-level-sync:(.*)$""")
     private val lowLevelBody: Regex = Regex("""^\s*([\w-]+)\s+[-–—]\s+(\S.*)$""")
     private val ignoreMarker: Regex = Regex("""//\s*sync-hygiene-ignore:(.*)$""")
@@ -91,7 +111,16 @@ internal object SyncHygieneScanner {
      * Returns [text] with comments, string literals and character literals blanked to spaces. Line
      * breaks are kept, so the result has the same line count and column positions as the input.
      */
-    fun stripNonCode(text: String): String {
+    fun stripNonCode(text: String): String = lex(text, keepLineComments = false)
+
+    /**
+     * Returns [text] with everything blanked except the `//` line comments that sit in code context: the
+     * projection the suppression markers are read from, so a marker inside a string, a raw string, a block
+     * comment or KDoc is not a marker. Same line structure as [stripNonCode].
+     */
+    fun lineCommentsOnly(text: String): String = lex(text, keepLineComments = true)
+
+    private fun lex(text: String, keepLineComments: Boolean): String {
         val out: StringBuilder = StringBuilder(text.length)
         // The context stack: 'c' code (with its brace depth in [depths]), 's' plain string, 'r' raw string.
         val contexts: ArrayDeque<Char> = ArrayDeque()
@@ -99,6 +128,9 @@ internal object SyncHygieneScanner {
         contexts.addLast('c')
         depths.addLast(0)
         var i: Int = 0
+        fun copy(count: Int) {
+            repeat(count) { out.append(text[i]); i++ }
+        }
         fun blank(count: Int) {
             repeat(count) {
                 val c: Char = text[i]
@@ -106,12 +138,20 @@ internal object SyncHygieneScanner {
                 i++
             }
         }
+        // Code characters: kept in the code projection, blanked in the line-comment projection.
+        fun code(count: Int) { if (keepLineComments) blank(count) else copy(count) }
         while (i < text.length) {
             val c: Char = text[i]
             when (contexts.last()) {
                 'c' -> when {
                     text.startsWith("//", i) -> {
-                        while (i < text.length && text[i] != '\n') blank(1)
+                        while (i < text.length && text[i] != '\n') if (keepLineComments) copy(1) else blank(1)
+                    }
+                    c == '`' -> {
+                        // A backtick identifier (a test name may hold `/*` or a quote): code up to the closing backtick.
+                        val end: Int = text.indexOf('`', i + 1)
+                        val eol: Int = text.indexOf('\n', i + 1).let { if (it < 0) text.length else it }
+                        if (end in 0 until eol) code(end - i + 1) else code(1)
                     }
                     text.startsWith("/*", i) -> {
                         var depth: Int = 0
@@ -134,11 +174,11 @@ internal object SyncHygieneScanner {
                     c == '\'' -> {
                         // A character literal: 'x', '\n', 'ሴ'. Anything else is left alone.
                         val end: Int = if (text.startsWith("'\\", i)) text.indexOf('\'', i + 3) else i + 2
-                        if (end in (i + 2)..minOf(text.length - 1, i + 8) && text[end] == '\'') blank(end - i + 1) else { out.append(c); i++ }
+                        if (end in (i + 2)..minOf(text.length - 1, i + 8) && text[end] == '\'') blank(end - i + 1) else code(1)
                     }
                     c == '{' -> {
                         depths[depths.lastIndex] = depths.last() + 1
-                        out.append(c); i++
+                        code(1)
                     }
                     c == '}' -> {
                         if (depths.last() == 0 && contexts.size > 1) {
@@ -147,20 +187,26 @@ internal object SyncHygieneScanner {
                             blank(1)
                         } else {
                             depths[depths.lastIndex] = depths.last() - 1
-                            out.append(c); i++
+                            code(1)
                         }
                     }
-                    else -> { out.append(c); i++ }
+                    else -> code(1)
                 }
                 's' -> when {
                     c == '\\' -> blank(minOf(2, text.length - i))
                     c == '"' -> { blank(1); contexts.removeLast() }
                     text.startsWith("\${", i) -> { blank(2); contexts.addLast('c'); depths.addLast(0) }
-                    c == '\n' -> { out.append(c); i++; contexts.removeLast() } // unterminated: recover at the line end
+                    c == '\n' -> { copy(1); contexts.removeLast() } // unterminated: recover at the line end
                     else -> blank(1)
                 }
                 else -> when {
-                    text.startsWith("\"\"\"", i) -> { blank(3); contexts.removeLast() }
+                    text.startsWith("\"\"\"", i) -> {
+                        // A raw string ends at the LAST quote of a run: `"""say "hi""""` holds `say "hi"`.
+                        var run: Int = 0
+                        while (i + run < text.length && text[i + run] == '"') run++
+                        blank(run)
+                        contexts.removeLast()
+                    }
                     text.startsWith("\${", i) -> { blank(2); contexts.addLast('c'); depths.addLast(0) }
                     else -> blank(1)
                 }
@@ -176,13 +222,18 @@ internal object SyncHygieneScanner {
      */
     fun scan(relativePath: String, text: String): List<SyncHygieneViolation> {
         val test: Boolean = isTestSourceSet(relativePath.substringBefore('/'))
-        val rawLines: List<String> = text.lines()
-        val codeLines: List<String> = stripNonCode(text).lines().map { if (declarationOnly.containsMatchIn(it)) "" else it }
+        val markerLines: List<String> = lineCommentsOnly(text).lines()
+        val strippedLines: List<String> = stripNonCode(text).lines()
+        val codeLines: List<String> = strippedLines.map { if (declarationOnly.containsMatchIn(it)) "" else it }
+        // Declarations that bring the JVM Semaphore into scope are imports, which codeLines skip.
+        val strippedText: String = strippedLines.joinToString("\n")
+        val jvmSemaphore: Boolean =
+            javaSemaphoreImport.containsMatchIn(strippedText) && !coroutinesSemaphoreImport.containsMatchIn(strippedText)
         val found: MutableList<SyncHygieneViolation> = mutableListOf()
 
-        val lowLevel: BooleanArray = BooleanArray(rawLines.size)
-        val sh2Ignore: BooleanArray = BooleanArray(rawLines.size)
-        rawLines.forEachIndexed { index, line ->
+        val lowLevel: BooleanArray = BooleanArray(markerLines.size)
+        val sh2Ignore: BooleanArray = BooleanArray(markerLines.size)
+        markerLines.forEachIndexed { index, line ->
             lowLevelMarker.find(line)?.let { match ->
                 if (lowLevelBody.find(match.groupValues[1])?.groupValues?.get(1) in CATEGORIES) {
                     lowLevel[index] = true
@@ -227,9 +278,20 @@ internal object SyncHygieneScanner {
                 }
                 if (name != null) volatileNames += name
             }
-            delegatedCell.find(line)?.let { volatileNames += it.groupValues[1] }
+            delegatedCell.find(line)?.let { cell ->
+                // The name: `var|val <name>` before the delegate on this line, else on one of the three lines above.
+                var name: String? = lastDeclaredName(line.substring(0, cell.range.first))
+                var above: Int = index - 1
+                while (name == null && above >= maxOf(0, index - SUPPRESSION_WINDOW)) {
+                    name = lastDeclaredName(codeLines[above])
+                    above--
+                }
+                if (name != null) volatileNames += name
+            }
             if (!test) {
-                for (unused in lowLevelPrimitive.findAll(line)) {
+                val primitives: Int = lowLevelPrimitive.findAll(line).count() +
+                    (if (jvmSemaphore) bareSemaphore.findAll(line).count() else 0)
+                repeat(primitives) {
                     if (!covered(lowLevel, index)) hit(SyncHygieneRule.SH3, index)
                 }
             }
@@ -237,8 +299,8 @@ internal object SyncHygieneScanner {
         for (name in volatileNames) {
             val n: String = Regex.escape(name)
             val readModifyWrite: Regex = Regex(
-                """(?<![\w$])$n\s*(?:\+\+|--|\+=|-=)|(?:\+\+|--)\s*$n(?![\w$])|""" +
-                    """(?<![\w$])$n\s*=\s*$n(?![\w$])\s*[-+*/%](?!=)""",
+                """(?<![\w$])(?:this\.)?$n\s*(?:\+\+|--|[-+*/%]=)|(?:\+\+|--)\s*(?:this\.)?$n(?![\w$])|""" +
+                    """(?<![\w$])(?:this\.)?$n\s*=\s*(?:this\.)?$n(?![\w$])\s*[-+*/%](?!=)""",
             )
             codeLines.forEachIndexed { index, line ->
                 if (line.isNotEmpty() && readModifyWrite.containsMatchIn(line) && !covered(sh2Ignore, index)) {
@@ -248,6 +310,10 @@ internal object SyncHygieneScanner {
         }
         return found.sortedWith(compareBy({ it.line }, { it.rule }))
     }
+
+    /** The name of the LAST `var|val` declared in [code], or null. */
+    private fun lastDeclaredName(code: String): String? =
+        declaration.findAll(code).lastOrNull()?.groupValues?.get(1)
 
     /** The baseline key of one counted hit: `<path relative to the repository>:<rule>`. */
     fun key(modulePath: String, file: String, rule: String): String = "$modulePath/src/$file:$rule"

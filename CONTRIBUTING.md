@@ -175,7 +175,7 @@ every Kotlin source set, comments and string literals ignored:
 |---|---|---|
 | SH1 | the annotation `@Volatile` (also `@kotlin.concurrent.Volatile`, `@field:Volatile`), in main and test source sets | `// low-level-sync: <category> - <reason>` |
 | SH2 | `x++`, `x--`, `x += `, `x -= ` and `x = x <op> ...` on a name declared `@Volatile` or `by stateCell(` in the same file: a read-modify-write that loses updates | `// sync-hygiene-ignore: SH2 guarded-by <lock>` for an RMW inside a named lock |
-| SH3 | in production source sets only: `synchronized(`, `@Synchronized`, `ReentrantLock`, `newReentrantLock(`, `AtomicReference` / `AtomicBoolean` / `AtomicInteger` / `AtomicLong` / `AtomicInt`, `kotlin.concurrent.atomics`, `CountDownLatch` | `// low-level-sync: <category> - <reason>` |
+| SH3 | in production source sets only: `synchronized(`, `@Synchronized`, `ReentrantLock`, `newReentrantLock(`, `AtomicReference` / `AtomicBoolean` / `AtomicInteger` / `AtomicLong` / `AtomicInt` (and their `Array` / `FieldUpdater` forms), `AtomicArray`, `kotlin.concurrent.atomics`, `CountDownLatch`, `ReentrantReadWriteLock`, `StampedLock`, `CyclicBarrier`, `Phaser`, `java.util.concurrent.Semaphore`, and the iOS `NSLock`, `NSRecursiveLock`, `NSCondition`, `pthread_mutex_*`, `os_unfair_lock*`, `dispatch_semaphore_*` | `// low-level-sync: <category> - <reason>` |
 
 The hits that existed when the scan landed are recorded in `build-logic/sync-hygiene-baseline.txt`, one line
 `<module>/src/<path>:<rule>:<count>` per file and rule, and it is a ratchet exactly like the timing baseline: a
@@ -184,7 +184,7 @@ a line is never raised. A malformed suppression comment fails the task on its ow
 current counts to `<module>/build/reports/sync-hygiene/report.txt`. A test knob that several test files read
 may use `stateCell(initial)` from `:test-support` (a visibility cell only; a counter or a budget uses an
 explicit `MutableStateFlow` with `update` / `getAndUpdate`). The scanner's unit tests run through
-`./gradlew checkBuildLogic`. `smoke-*` hosts that apply no library plugin apply `kmptoolkit.synchygiene` by id.
+`./gradlew checkBuildLogic`. Hosts that apply no library plugin (`smoke-*`, `sample`, `docs-samples`, `storage-ios-harness`) apply `kmptoolkit.synchygiene` by id, which also gives them `check` and `build`; every module with Kotlin sources is scanned.
 
 ## Code style
 

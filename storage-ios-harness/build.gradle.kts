@@ -8,6 +8,7 @@
 // explicit-API surface and no ABI dump to maintain for a module nobody depends on.
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
+    id("kmptoolkit.synchygiene") // the sync-hygiene scan reaches every module with Kotlin sources
 }
 
 kotlin {
