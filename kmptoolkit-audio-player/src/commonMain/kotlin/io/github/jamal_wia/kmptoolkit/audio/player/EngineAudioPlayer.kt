@@ -180,6 +180,13 @@ private class EngineAudioPlayer(
     private val sourceEpoch: MutableStateFlow<Long> = MutableStateFlow(0L)
 
     /**
+     * Whether the engine may still hold a source this player handed it: set when a prepare begins, cleared by
+     * [freeEngineSource]. A prepare frees such a source before it starts, so the replaced source is gone (and its
+     * reports are stale) rather than racing the next load. Guarded.
+     */
+    private var engineHoldsSource: Boolean = false
+
+    /**
      * Bumped, after the engine call, by every transition that moves the playhead off the end (a seek away from the
      * end, [stop], the rewind of a play from the end). A completion stamps it on the reporting thread and is
      * handled as stale when it moved: it described a playhead the transition has since left. Written under the
@@ -214,11 +221,26 @@ private class EngineAudioPlayer(
             val started: Boolean = gate.exclusive {
                 if (!isCurrent(load)) return@exclusive false
                 stopPositionUpdates()
-                // A new source begins: whatever the previous one still reports is stale.
-                sourceEpoch.update { it + 1 }
+                // A new source begins: whatever the previous one still reports is stale. A source the engine still
+                // holds is freed first, so its reports made until the engine drops it carry the old epoch too.
+                if (engineHoldsSource) {
+                    try {
+                        freeEngineSource()
+                    } catch (@Suppress("TooGenericExceptionCaught") cause: Throwable) {
+                        // prepare never throws on failure: an engine that cannot drop its source settles on Error
+                        // (the epoch moved, so whatever it reports is stale).
+                        resetBuffering()
+                        _playbackPositionFlow.value = 0L
+                        _stateFlow.value = PlayerState.Error(cause)
+                        return@exclusive false
+                    }
+                } else {
+                    sourceEpoch.update { it + 1 }
+                }
                 resetBuffering()
                 _playbackPositionFlow.value = 0L
                 _stateFlow.value = PlayerState.Preparing
+                engineHoldsSource = true
                 true
             }
             if (!started) return
@@ -704,6 +726,7 @@ private class EngineAudioPlayer(
         try {
             engine.release()
         } finally {
+            engineHoldsSource = false
             sourceEpoch.update { it + 1 }
         }
     }
@@ -808,6 +831,9 @@ private fun resolveSpeedRange(
     require(!engineMin.isNaN() && !engineMax.isNaN()) { "PlaybackEngine.supportedSpeedRange has a NaN bound: $engineRange" }
     require(engineMin >= 0f && engineMax >= 0f) { "PlaybackEngine.supportedSpeedRange has a negative bound: $engineRange" }
     require(engineMin <= engineMax) { "PlaybackEngine.supportedSpeedRange is empty: $engineRange" }
+    // A rate of 0 is not "paused" and an infinite one is not a rate: neither may become the player's only speed.
+    require(engineMin.isFinite()) { "PlaybackEngine.supportedSpeedRange has an infinite lower bound: $engineRange" }
+    require(engineMax > 0f) { "PlaybackEngine.supportedSpeedRange allows no positive rate: $engineRange" }
     val low: Float = maxOf(configMin, engineMin)
     val high: Float = minOf(configMax, engineMax)
     if (low <= high) return low..high

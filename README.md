@@ -32,8 +32,10 @@ bundled DI framework, no hardcoded consumer identifiers, no user-facing text) an
 | `kmptoolkit-haptics-testing` | `RecordingHapticFeedback` double, for `testImplementation` | `haptics` | Available | [docs](docs/kmptoolkit-haptics/06-testing.md) |
 | `kmptoolkit-flashlight` | Camera-torch blink cue, with the outcome degraded to a no-op rather than thrown | — | Available | [docs](docs/kmptoolkit-flashlight/01-overview.md) |
 | `kmptoolkit-flashlight-testing` | `RecordingFlashlight` double, for `testImplementation` | `flashlight` | Available | [docs](docs/kmptoolkit-flashlight/06-testing.md) |
-| `kmptoolkit-audio-player` | Audio playback (`MediaPlayer` / `AVPlayer`) behind a pluggable engine | — | Available | [docs](docs/kmptoolkit-audio-player/01-overview.md) |
-| `kmptoolkit-audio-player-testing` | `FakePlaybackEngine`, for `testImplementation` | `audio-player` | Available | [docs](docs/kmptoolkit-audio-player/06-testing.md) |
+| `kmptoolkit-audio-player` | Audio playback (`MediaPlayer` / `AVPlayer`) behind a pluggable engine: state, position, volume, mute, repeat, buffering, observable speed and a load deadline. Also publishes `jvm`; the desktop engines are separate artifacts | `core` | Available | [docs](docs/kmptoolkit-audio-player/01-overview.md) |
+| `kmptoolkit-audio-player-testing` | `FakePlaybackEngine`, for `testImplementation`. Also publishes `jvm` | `audio-player` | Available | [docs](docs/kmptoolkit-audio-player/06-testing.md) |
+| `kmptoolkit-audio-player-javafx` | Desktop (JVM-only) audio engine on JavaFX Media — MP3, AAC/M4A, WAV, AIFF, HLS; nothing to install beyond OpenJFX. OpenJFX is GPL-2 + Classpath Exception; JDK 25 | `audio-player` | Available | [docs](docs/kmptoolkit-audio-player-javafx/01-overview.md) |
+| `kmptoolkit-audio-player-vlcj` | Desktop (JVM-only) audio engine on VLCJ — any format VLC plays. VLCJ is **GPL-3**; VLC 3.x matching the JVM's architecture must be installed | `audio-player` | Available | [docs](docs/kmptoolkit-audio-player-vlcj/01-overview.md) |
 | `kmptoolkit-video-player` | Headless video playback (Media3 ExoPlayer / `AVPlayer`) behind a pluggable engine: state, position, buffering, picture size, volume, mute, repeat. Also publishes `jvm`; the desktop engine is a separate artifact | — | Available | [docs](docs/kmptoolkit-video-player/01-overview.md) |
 | `kmptoolkit-video-player-testing` | `FakeVideoPlaybackEngine`, for `testImplementation`. Also publishes `jvm` | `video-player` | Available | [docs](docs/kmptoolkit-video-player/06-testing.md) |
 | `kmptoolkit-video-player-compose` | Compose surface (`VideoPlayerSurface`) and a `VideoPlayer` with ready-made controls whose every part can be replaced or restyled. Also publishes `jvm` | `video-player` | Available | [docs](docs/kmptoolkit-video-player-compose/01-overview.md) |
@@ -80,8 +82,14 @@ bundled DI framework, no hardcoded consumer identifiers, no user-facing text) an
 it is an internal support artifact holding what several modules share (`@ToolkitInternalApi`, the
 `StateMachineLock` the players and the recorder use, and the iOS `SharedIdleTimer` that the wake lock
 and the video surfaces share). Modules pull it in transitively — do not
-depend on it directly, and expect no compatibility promise from it. See
+depend on it directly, and expect no compatibility promise from it, with one exception: the public
+opt-in marker `@ToolkitInheritanceApi`, which a consumer references only to opt in to implementing
+`AudioPlayer`, `VideoPlayer` or `VideoControlsScope`. See
 [`docs/kmptoolkit-core/`](docs/kmptoolkit-core/01-overview.md).
+
+`kmptoolkit-audio-player-video-bridge` (`jvm` only) is the other internal artifact: the adapter that lets
+`kmptoolkit-audio-player-javafx` and `-vlcj` drive the desktop video engines. It is published so that the two
+engine artifacts resolve, is reached only through them, and carries no compatibility promise.
 
 See [`docs/README.md`](docs/README.md) for the full documentation index and the recommended reading
 order.

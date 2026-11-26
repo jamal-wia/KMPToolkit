@@ -1,6 +1,6 @@
 # kmptoolkit-audio-player — Platform notes
 
-What differs between Android and iOS, and what the consuming app has to declare.
+What differs between Android, iOS and the desktop engines, and what the consuming app has to declare.
 
 ## Permissions — the library declares none
 
@@ -9,7 +9,8 @@ permission is manifest-merged into your app by adding this dependency, deliberat
 that appears in a consumer's manifest without them asking is a permission they have to justify in a
 Play Store listing.
 
-Local playback (`Asset`, `File`) needs no permission at all on either platform.
+Local playback (`Asset`, `File`) needs no permission at all on either phone platform. On desktop no permission
+model exists for this library to declare; see [Desktop](#desktop) for the macOS prompts the OS itself shows.
 
 | What you want to do | Android | iOS |
 |---|---|---|
@@ -29,7 +30,7 @@ Nothing here records, so `RECORD_AUDIO` and `NSMicrophoneUsageDescription` are n
 
 ## Cleartext HTTP
 
-Both platforms block plain `http://` by default, and the failure looks like a load error rather than
+Android and iOS block plain `http://` by default (the desktop engines allow it, see [Desktop](#desktop)), and the failure looks like a load error rather than
 a policy message: `PlayerState.Error` with an `IOException` on Android, a failed `AVPlayerItem` on
 iOS.
 
@@ -78,7 +79,13 @@ same way with a generation counter.
 
 **Playback speed** is applied via `PlaybackParams`, available since API 23. The module's `minSdk` is
 24, so there is no fallback path. The rate is pushed only while playing: assigning `playbackParams`
-to a paused `MediaPlayer` starts playback on several API levels. A rate inside the configured range that the device's `PlaybackParams` refuses is ignored (playback keeps its previous rate) and `playbackSpeed` still reports the requested value.
+to a paused `MediaPlayer` starts playback on several API levels. A rate inside the configured range that the device's `PlaybackParams` refuses is ignored (playback keeps its previous rate) and `playbackSpeedFlow` still reports the requested value.
+
+**Buffering** is reported through `isBufferingFlow` from `MediaPlayer`'s `MEDIA_INFO_BUFFERING_START` and
+`MEDIA_INFO_BUFFERING_END` info events, only for the `MediaPlayer` that is current.
+
+**Volume and looping** use `MediaPlayer.setVolume(v, v)`, applied again after each load, and `isLooping`; while
+looping the platform reports no completion.
 
 **Audio focus is not requested.** Playing while another app plays music results in both being
 audible. Request focus with `AudioManager` in the app if you need ducking or pausing — it is a
@@ -128,13 +135,21 @@ breaks it:
 val player: AudioPlayer = createAudioPlayer(managesAudioSession = false)
 ```
 
-**Interruptions are not handled.** A phone call, a Siri invocation, or a route change (headphones
-unplugged) is not observed: the player does not pause, resume, or report anything. An app that cares
-observes `AVAudioSession.interruptionNotification` itself and calls `pause()`/`play()`.
+**Interruptions are not observed by the library, and the system acts on them.** A phone call or a Siri
+invocation makes the system pause playback of the audio session, while the player's state may still read
+`Playing`: the library does not see the interruption and reports nothing. A route change (headphones unplugged) is
+not observed either. An app that cares observes `AVAudioSession.interruptionNotification` itself, and calls
+`pause()` and `play()` to bring the state and the platform back in line.
 
 **Background playback** additionally needs the `audio` background mode in `Info.plist`. The library
 does not set it, and setting it without genuinely playing in the background is an App Store
 rejection.
+
+**`AVPlayer` is touched only on the main thread.** Every call that reaches it (`start`, `pause`, `seekTo`, the
+speed, volume and looping settings, and the teardown) is dispatched to main in order, getters answer from cached
+values, and `release()` never blocks. Before 7.0.0 some of them ran on the caller's thread, which AVFoundation does
+not document as safe. A `seekTo` is remembered as the playhead at once, so a position read right after it never
+shows the old one.
 
 **Threading.** The player's polling coroutine runs on `Dispatchers.Main` by default (4.0.0; it was
 `Dispatchers.Default`), because the engine creates the `AVPlayer` on the main thread and AVFoundation
@@ -149,16 +164,114 @@ unloaded or replaced is dropped instead of marking the new source `Completed`.
 that is safe against observing a deallocated object, and the loop runs only during loading — which
 also makes `prepare()`'s cancellation contract hold on iOS.
 
+**A failure after load** is reported: the engine observes `AVPlayerItemFailedToPlayToEndTime` and a late
+`AVPlayerItem.status == Failed` and turns each into `Error(IllegalStateException)` at most once per loaded source.
+Before 7.0.0 only the end-of-item notification was observed, so a stream that died mid-track left the state at
+`Playing`.
+
+**Buffering** is reported through `isBufferingFlow` from `AVPlayer.timeControlStatus`: waiting to play at the
+specified rate for a reason other than "evaluating buffering rate" counts as a stall.
+
+**Repeat** (`RepeatMode.One`) seeks to `0`, plays and re-applies the rate when the end-of-item notification arrives,
+so a short gap is possible.
+
 **Errors** are `IllegalStateException` carrying the `AVPlayerItem`'s `localizedDescription`, or
 `IllegalArgumentException` for an asset that is not in the bundle or a URL `NSURL` refuses.
 A load that fails or is cancelled releases its `AVPlayer`, item and end-of-item observer at once, as the
 Android engine does with its `MediaPlayer`, rather than holding them until the next load.
 
-## Behavior that is identical on both
+## Desktop
+
+Two engine artifacts, both thin adapters over the matching desktop video engine of this suite (so the audio player
+inherits engines that are already hardened). Pick one; see [`02-getting-started.md`](02-getting-started.md#desktop).
+
+| Aspect | JavaFX (`kmptoolkit-audio-player-javafx`) | vlcj (`kmptoolkit-audio-player-vlcj`) |
+|---|---|---|
+| Licence | OpenJFX: GPL-2 + Classpath Exception | vlcj: GPL-3 or commercial; VLC: LGPL-2.1+/GPL-2.0+ |
+| JDK / native | JDK 25; OpenJFX jars per OS and CPU; Linux needs the system `libavcodec` | JDK 21; an installed VLC 3.x of the **JVM's CPU architecture**; not Snap or Flatpak |
+| Display needed | yes (headless gives `RuntimeUnavailable`) | no |
+| Formats | MP3, AAC/M4A, WAV, AIFF, HLS (not Ogg, Opus, FLAC or raw ADTS `.aac`) | everything VLC plays |
+| Volume | `MediaPlayer.volume` `0..1` | VLC volume `0..100`; never amplifies |
+| `RepeatMode.One` | JavaFX `cycleCount = INDEFINITE` | VLC repeat; a short gap is possible |
+| Buffering source | `STALLED` | VLC buffering events |
+| Failure after load | `MediaException` from the engine | `VlcAudioPlayerException.Playback` |
+| Speed range (`supportedSpeedRange`) | `0f..8f` | `0.03125f..32f` (libVLC 3 rate limits) |
+| Pitch at speed other than 1 | not documented by OpenJFX and not measured by this library | kept (scaletempo) |
+| `AudioSource.Asset` | classpath, then `assetDirectories`; a jar entry plays through a `jar:` URL | classpath, then `assetDirectories`; a jar entry is copied to a temporary file |
+| Cleartext `http://` | allowed | allowed |
+| Callback thread | JavaFX application thread | VLC event thread |
+| JVM exit | `JavaFX-KeepAlive` keeps the JVM alive | daemon threads |
+| Output device | the default device when playback starts; no API | the default device; selection is out of scope |
+| Device change or loss | engine behaviour, not observed by this library; known OpenJFX history: JDK-8264737 (Windows default-device change) | engine behaviour |
+| Interruptions, media keys, now playing | none | none |
+| Load deadline | the common 30 s; the engine's own ready timer is disabled | the common 30 s; the engine's parse has no timer |
+
+What differs from the phones and is worth knowing before you ship:
+
+- **Seeking** on JavaFX snaps to the nearest key frame it chooses, and on macOS playback starts up to about a second
+  after `play()`. A speed change made at the wrap of a loop is applied late.
+- **A JavaFX `Media` keeps its file open until it is garbage collected**, so a played file stays open
+  for a while after `release()`.
+- **vlcj copies a jar asset to a temporary file** before it plays.
+- **macOS asks the user for access** to protected folders (Desktop, Documents, removable volumes) the first time a
+  file there is opened. The prompt comes from the OS, not from this library.
+- **Cleartext `http://` is allowed**; desktop has no such policy.
+- **Device change or loss** while playing is engine behaviour that this library does not observe; the player's state
+  does not change because of it.
+
+### JavaFX
+
+**Packaging.** Ship the OpenJFX `javafx-base`, `javafx-graphics` and `javafx-media` jars built for the target OS and
+CPU (a `jpackage` or Compose installer is built on its target OS anyway, so that host's classifier is the right one).
+The `jlink` and ProGuard details, and `--enable-native-access=ALL-UNNAMED` on JDK 24 and newer, are the same as for the
+video engine; see the [JavaFX video engine's notes](../kmptoolkit-video-player-javafx/05-platform-notes.md) and the
+packaging section of this artifact's own docs.
+
+**Threading.** Every `MediaPlayer` call runs on the JavaFX application thread, in call order. For remote sources
+`Media(uri)` runs `Locator.init()` on its own daemon thread; after a remote load that timed out or was cancelled,
+OpenJFX may keep that daemon thread and its HTTP connection for up to 5 minutes per attempt (its own `Locator`
+timeouts, up to 5 attempts). This does not keep the JVM alive or block the player. Starting the toolkit takes up to
+10 s the first time, which is why `prepare` does it off the calling thread and why `isJavaFxAudioPlayerAvailable()`
+blocks its caller. The toolkit stays up after `release()`; the player is not the toolkit's owner. While it runs, the
+non-daemon `JavaFX-KeepAlive` thread keeps the JVM alive, so end a program with `Platform.exit()` or
+`exitProcess(...)`.
+
+**`loadTimeout`.** The engine's own ready timer is disabled, and the common `loadTimeout` (30 s) is the only bound.
+Two sources are silent on macOS, so only this deadline turns them into an error: a file JavaFX starts to parse but
+cannot decode, and an `https` source whose TLS handshake fails; and a toolkit exit racing a load. All three end as
+`Error(AudioPlayerLoadTimeoutException)` after `loadTimeout`, and **never with `Duration.INFINITE`**. Do not pass
+`INFINITE` with this engine.
+
+**Errors.** `JavaFxAudioPlayerException.RuntimeUnavailable` (OpenJFX missing, the toolkit cannot start, or it has
+exited); `FileNotFoundException` for an asset or file that is not there; JavaFX's `MediaException` for a source it
+cannot open.
+
+### vlcj
+
+**Discovery.** The engine searches for a VLC whose architecture matches the JVM's. An Intel VLC does not load into
+an arm64 JVM and the reverse, which is reported as `VlcAudioPlayerException.Unavailable`. `isVlcAudioPlayerAvailable()`
+reports the same without playing anything and blocks its caller while it searches.
+
+**Packaging.** To bundle VLC you distribute VLC and its licences apply to your distribution in addition to vlcj's
+GPL-3; on macOS every bundled `.dylib`, plugins included, must be signed with your identity to pass notarization;
+set `VLC_PLUGIN_PATH` if the plugins are not in VLC's default place relative to the library. On JDK 24 and newer add
+`--enable-native-access=ALL-UNNAMED`. Under ProGuard keep `com.sun.jna.**` and `uk.co.caprica.vlcj.**`; the vlcj
+video engine's [notes](../kmptoolkit-video-player-vlcj/05-platform-notes.md) have the rest.
+
+**Errors.** `VlcAudioPlayerException.Unavailable` (libVLC not found or the wrong architecture) and `.Playback` (VLC
+could not open or play the source, without detail; VLC's own log has it).
+
+## The load deadline, everywhere
+
+`AudioPlayerConfig.loadTimeout` (30 s by default) bounds `prepare` on **every platform**, Android and iOS included,
+where it used to be unbounded. `Duration.INFINITE` disables it.
+
+## Behavior that is identical everywhere
 
 - The state machine, every transition, and the clamping rules — they live in `commonMain`.
 - The release contract, including double release and use-after-release.
 - Position polling cadence and the fact that it stops outside `Playing`.
+- Volume, mute and repeat as the player defines them, and the buffering flag's reset rules.
 - Playback-speed clamping, and applying the rate on every `play()` and immediately while playing. On
   iOS the rate is assigned right after `AVPlayer.play()` too, because a player that has not reached
   its rate yet would otherwise drop it.

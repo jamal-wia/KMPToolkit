@@ -239,12 +239,14 @@ The rules for a module that does this:
 
 ## Desktop targets
 
-Seventeen artifacts also publish `jvm`: `kmptoolkit-systembars`, `kmptoolkit-storage`,
+Nineteen artifacts also publish `jvm`: `kmptoolkit-systembars`, `kmptoolkit-storage`,
 `kmptoolkit-files` and `kmptoolkit-location`, each with its `-testing` fixtures, `kmptoolkit-language`
 with `kmptoolkit-language-compose`, `kmptoolkit-hardware-keys`, `kmptoolkit-hijri`, `kmptoolkit-logging`,
-`kmptoolkit-video-player` with its `-testing` and `-compose` companions, and the internal support
-artifact `kmptoolkit-core`. Three more are **JVM-only** — the desktop video engines
-`kmptoolkit-video-player-vlcj` and `kmptoolkit-video-player-javafx`, and the optional JDK 21 key-store bridge
+`kmptoolkit-video-player` with its `-testing` and `-compose` companions, `kmptoolkit-audio-player` with its
+`-testing` fixtures, and the internal support artifact `kmptoolkit-core`. Six more are **JVM-only** — the desktop
+video engines `kmptoolkit-video-player-vlcj` and `kmptoolkit-video-player-javafx`, the desktop audio engines
+`kmptoolkit-audio-player-javafx` and `kmptoolkit-audio-player-vlcj` with their internal adapter
+`kmptoolkit-audio-player-video-bridge`, and the optional JDK 21 key-store bridge
 `kmptoolkit-storage-jna`, built with the `kmptoolkit.library.jvm` convention. Every other module stays Android + iOS,
 and the exception is narrow and deliberate.
 
@@ -330,12 +332,22 @@ in **shared** code:
   publish `jvm` with no engine at all, each engine is a separate JVM-only artifact the app opts into,
   and the app picks one once at its root (`LocalVideoPlayerFactory`). The MIT video-player core never makes a
   consumer inherit a GPL dependency it did not ask for.
+- **Audio player.** Like the video player, an audio feature is shared code: a view model takes an `AudioPlayer`, and a
+  shared module that does cannot compile for desktop without the target. So `kmptoolkit-audio-player` and its
+  `-testing` fixtures publish `jvm` with no engine at all. The engines are opt-in artifacts for the same two reasons as
+  in video: each carries its own licence (OpenJFX GPL-2 + Classpath Exception, vlcj GPL-3) and its own runtime
+  requirement (the OpenJFX jars per OS, or an installed VLC). `kmptoolkit-audio-player-javafx` and
+  `kmptoolkit-audio-player-vlcj` are thin adapters over the released video engines, through one internal
+  `kmptoolkit-audio-player-video-bridge`, so the audio player inherits engines that are already hardened and the
+  suite keeps one native-player implementation per engine rather than two. The bridge is published only so the two
+  engine artifacts resolve; its public symbols are `@ToolkitInternalApi`.
 - **Core.** `kmptoolkit-core` is not a capability at all: it holds the cross-module internal API
   (`@ToolkitInternalApi`, `StateMachineLock`). It publishes `jvm` only because
-  `kmptoolkit-video-player`, `kmptoolkit-location`, `kmptoolkit-files`, the `jvm` source set of `kmptoolkit-storage` and
-  `kmptoolkit-storage-jna` do and depend on it — a Gradle module cannot depend on a
+  `kmptoolkit-video-player`, `kmptoolkit-audio-player`, `kmptoolkit-location`, `kmptoolkit-files`, the `jvm` source set of
+  `kmptoolkit-storage` and `kmptoolkit-storage-jna` do and depend on it — a Gradle module cannot depend on a
   module that lacks one of its own targets. Nothing in it is meant for a consumer to use on desktop or anywhere
-  else.
+  else, except `@ToolkitInheritanceApi`, the public opt-in marker a consumer references only to opt in to
+  implementing `AudioPlayer`, `VideoPlayer` or `VideoControlsScope`.
 - **Hijri.** `toHijriDate` is a pure date conversion a consumer calls from shared code; the JDK's
   `HijrahDate` is Umm al-Qura, so the JVM half is real.
 

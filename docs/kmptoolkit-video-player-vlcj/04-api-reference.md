@@ -107,3 +107,7 @@ For reference when reading the core module's contract — details in [`03-guide.
 | `RepeatMode.One` | VLCJ repeat; the input is re-opened at the end, possibly with a short gap. |
 | `bufferedPositionFlow` | Duration for local sources, playhead for remote ones. |
 | `videoSizeFlow` | First video track's displayed size after parsing (sample aspect ratio and rotation applied). The decoder's stored picture size is used only when parsing found no size (some network streams). |
+
+`createVlcjVideoEngine` (in `io.github.jamal_wia.kmptoolkit.video.player.vlcj`, `@ToolkitInternalApi`) returns the bare engine for
+`kmptoolkit-audio-player-vlcj`. It is **not for consumers**: use the player factories above. It carries no compatibility
+promise.
