@@ -10,6 +10,7 @@ import io.github.jamal_wia.kmptoolkit.permission.testing.FakePermissionControlle
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Duration
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
@@ -29,10 +30,10 @@ class NotifierRetainsOnlyApplicationContextAdversarialTest {
     private val app: Context = ApplicationProvider.getApplicationContext()
 
     private class DestroyedActivity(private val application: Context) : ContextWrapper(application) {
-        @Volatile var destroyed: Boolean = false
+        val destroyed: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
         private fun alive(what: String) {
-            check(!destroyed) { "the activity context was used after it was destroyed: $what" }
+            check(!destroyed.value) { "the activity context was used after it was destroyed: $what" }
         }
 
         override fun getApplicationContext(): Context = application
@@ -53,7 +54,7 @@ class NotifierRetainsOnlyApplicationContextAdversarialTest {
             NotificationConfig(minProgressInterval = Duration.ZERO),
             foregroundIds = setOf(ForegroundNotificationId(id = "playback", platformId = 1001)),
         )
-        activity.destroyed = true
+        activity.destroyed.value = true
         val channel = NotificationChannelSpec(id = "c", name = "C")
         val action = NotificationAction(id = "stop", label = "Stop")
         val manager: NotificationManager = app.getSystemService(NotificationManager::class.java)

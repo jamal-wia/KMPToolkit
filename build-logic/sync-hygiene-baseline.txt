@@ -43,8 +43,6 @@ kmptoolkit-location/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/location/I
 kmptoolkit-location/src/iosTest/kotlin/io/github/jamal_wia/kmptoolkit/location/HeadingIosSupport.kt:SH1:10
 kmptoolkit-logging/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/logging/LogSink.ios.kt:SH3:2
 kmptoolkit-logging/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/logging/LogSink.jvm.kt:SH3:1
-kmptoolkit-notification/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/notification/NotificationGateFlapStormAdversarialTest.kt:SH1:1
-kmptoolkit-notification/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/notification/NotifierRetainsOnlyApplicationContextAdversarialTest.kt:SH1:1
 kmptoolkit-notification/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/notification/NotifierLock.android.kt:SH3:1
 kmptoolkit-notification/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/notification/NotifierLock.ios.kt:SH3:1
 kmptoolkit-permission/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/permission/ControllerHostSoakTest.kt:SH1:1
