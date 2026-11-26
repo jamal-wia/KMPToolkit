@@ -354,8 +354,8 @@ internal class BackgroundSessionUploadTransport(
     )
 
     /** One live session per item in this process; the delegate removes its own entry when it completes. */
-    // NSLock, not a coroutine Mutex: taken from NSURLSession delegate callbacks and the non-suspending
-    // launch()/cancel(), around Objective-C session calls that must be atomic with these maps.
+    // low-level-sync: blocking-thread - NSLock, not a Mutex: taken from NSURLSession delegate callbacks and the
+    // non-suspending launch()/cancel(), around Objective-C session calls that must be atomic with these maps.
     private val liveLock = NSLock()
     private val liveUploads: MutableMap<String, LiveUpload> = mutableMapOf()
 
@@ -1002,6 +1002,8 @@ internal class UploadSessionDelegate(
     private val scope: CoroutineScope,
     logger: Logger,
     private val journal: OutcomeJournal,
+    // low-level-sync: native-callback - the transport's NSLock handed to this delegate, taken in the completion
+    // callback so that no task is created on an invalidated session; a delegate callback cannot suspend.
     private val terminalLock: NSLock,
     private val onTerminal: (UploadSessionDelegate) -> Unit,
     private val onInvalidated: (UploadSessionDelegate) -> Unit = {},
