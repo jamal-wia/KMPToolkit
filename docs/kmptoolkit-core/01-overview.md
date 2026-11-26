@@ -41,16 +41,17 @@ other module wanting to mark something internal would have had to depend on a vi
 
 ## What it means for you
 
-- **Do not depend on it directly.** (To opt in to `@ToolkitInheritanceApi` you need no build change
-  either: the modules that carry it expose this artifact as an `api` dependency.) It is pulled in
+- **Do not depend on it directly.** (To opt in to `@ToolkitInheritanceApi` on `VideoPlayer` you need
+  no build change either: `kmptoolkit-video-player` exposes this artifact as an `api` dependency, so the
+  import resolves.) It is pulled in
   transitively by the modules that use it:
   `kmptoolkit-video-player`, `kmptoolkit-location`, `kmptoolkit-files`, `kmptoolkit-permission` and the
   `jvm` source set of `kmptoolkit-storage` expose it as an `api` dependency (their `@ToolkitInternalApi`
   declarations have to be resolvable from the modules that opt in), while `kmptoolkit-audio-player`,
   `kmptoolkit-audio-recorder`, `kmptoolkit-storage-jna` and `kmptoolkit-systembars` (on iOS) use it as an
   implementation detail.
-- **`@ToolkitInternalApi` means no compatibility promise.** Every symbol in this artifact can change
-  or disappear in any release, including a patch release, without a changelog `Breaking` heading. If
+- **`@ToolkitInternalApi` means no compatibility promise.** Every `@ToolkitInternalApi` symbol in this
+  artifact can change or disappear in any release, including a patch release, without a changelog `Breaking` heading. If
   your code needs `@OptIn(ToolkitInternalApi::class)` to compile, you are depending on an
   implementation detail.
 - **It is on the BOM** like every other artifact, so a classpath cannot end up with two different
