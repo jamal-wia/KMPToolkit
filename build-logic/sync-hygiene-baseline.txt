@@ -33,7 +33,6 @@ kmptoolkit-files/src/jvmShared/kotlin/io/github/jamal_wia/kmptoolkit/files/inter
 kmptoolkit-flashlight/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/flashlight/AndroidFlashlight.kt:SH1:1
 kmptoolkit-flashlight/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/flashlight/IosFlashlight.kt:SH1:1
 kmptoolkit-language/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/language/LanguageLock.android.kt:SH3:1
-kmptoolkit-language/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/language/LocalizedApplicationResources.kt:SH1:2
 kmptoolkit-language/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/language/LanguageLock.jvm.kt:SH3:1
 kmptoolkit-location/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/location/AndroidLocationProviderBreakerR1Test.kt:SH1:4
 kmptoolkit-location/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/location/AndroidLocationProviderBreakerR2Test.kt:SH1:2
