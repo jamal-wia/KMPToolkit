@@ -120,7 +120,8 @@ public class FakePlaybackEngine(
      * How many times [PlaybackEngine.release] has been called.
      *
      * The player's release contract says it releases its engine exactly once no matter how often
-     * the consumer calls `release()`/`close()`, so this is the counter that proves it.
+     * the consumer calls `release()`/`close()`, so this is the counter that proves it. Every loaded source the player
+     * replaces or unloads adds one more, because the player frees a source before it loads the next.
      */
     public var releaseCount: Int = 0
         private set
