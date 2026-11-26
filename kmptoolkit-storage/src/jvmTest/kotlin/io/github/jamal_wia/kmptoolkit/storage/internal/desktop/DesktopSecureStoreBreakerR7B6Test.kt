@@ -40,6 +40,8 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
@@ -242,37 +244,46 @@ class DesktopSecureStoreBreakerR7B6Test {
     /** A file access that runs one-shot hooks at the two instants of a create that a race can hit. */
     private class HookedFiles(private val delegate: FileAccess, private val storeName: String) : FileAccess by delegate {
         /** Runs once, just after a read of the store file answered "not found" (between the read and the dangling-link check). */
-        var afterAbsentRead: (() -> Unit)? by stateCell(null)
+        private val afterAbsentReadCell: MutableStateFlow<(() -> Unit)?> = MutableStateFlow(null)
+        var afterAbsentRead: (() -> Unit)?
+            get() = afterAbsentReadCell.value
+            set(value) {
+                afterAbsentReadCell.value = value
+            }
 
         /** Runs once, just before the no-replace write of the store file (between the dangling-link check and the create). */
-        var beforeCreate: (() -> Unit)? by stateCell(null)
+        private val beforeCreateCell: MutableStateFlow<(() -> Unit)?> = MutableStateFlow(null)
+        var beforeCreate: (() -> Unit)?
+            get() = beforeCreateCell.value
+            set(value) {
+                beforeCreateCell.value = value
+            }
 
         /** Runs once, just before a read of the store file (between the path resolution under the locks and the read). */
-        var beforeRead: (() -> Unit)? by stateCell(null)
+        private val beforeReadCell: MutableStateFlow<(() -> Unit)?> = MutableStateFlow(null)
+        var beforeRead: (() -> Unit)?
+            get() = beforeReadCell.value
+            set(value) {
+                beforeReadCell.value = value
+            }
 
         override fun readBytes(path: String, maxBytes: Long): FileResult<ByteArray> {
             if (File(path).name == storeName) {
-                beforeRead?.let { hook: () -> Unit ->
-                    beforeRead = null
-                    hook()
-                }
+                // Taken atomically so the one-shot hook can never run twice, even from two concurrent operations.
+                beforeReadCell.getAndUpdate { null }?.invoke()
             }
             val result: FileResult<ByteArray> = delegate.readBytes(path, maxBytes)
             if (File(path).name == storeName && result is FileResult.Failure && result.error is FileError.NotFound) {
-                afterAbsentRead?.let { hook: () -> Unit ->
-                    afterAbsentRead = null
-                    hook()
-                }
+                // Taken atomically so the one-shot hook can never run twice, even from two concurrent operations.
+                afterAbsentReadCell.getAndUpdate { null }?.invoke()
             }
             return result
         }
 
         override fun writeAtomically(path: String, bytes: ByteArray, options: WriteOptions): FileResult<Unit> {
             if (File(path).name == storeName && options.existing == ExistingFile.Fail) {
-                beforeCreate?.let { hook: () -> Unit ->
-                    beforeCreate = null
-                    hook()
-                }
+                // Taken atomically so the one-shot hook can never run twice, even from two concurrent operations.
+                beforeCreateCell.getAndUpdate { null }?.invoke()
             }
             return delegate.writeAtomically(path, bytes, options)
         }

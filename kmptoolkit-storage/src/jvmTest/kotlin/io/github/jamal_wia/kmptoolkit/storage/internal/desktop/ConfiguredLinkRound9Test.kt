@@ -12,7 +12,6 @@ import io.github.jamal_wia.kmptoolkit.storage.StorageOperation
 import io.github.jamal_wia.kmptoolkit.storage.StorageResult
 import io.github.jamal_wia.kmptoolkit.storage.appKeyStoreId
 import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
-import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -24,6 +23,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
@@ -43,17 +44,20 @@ class ConfiguredLinkRound9Test {
      * An app-key store asks the app for its key between the first read and the create, so its create round is the second one.
      */
     private class HookedFiles(private val delegate: FileAccess, private val storeName: String, private val fireAtRead: Int = 1) : FileAccess by delegate {
-        var beforeRead: (() -> Unit)? by stateCell(null)
+        private val beforeReadCell: MutableStateFlow<(() -> Unit)?> = MutableStateFlow(null)
+        var beforeRead: (() -> Unit)?
+            get() = beforeReadCell.value
+            set(value) {
+                beforeReadCell.value = value
+            }
         private var reads: Int = 0
 
         override fun readBytes(path: String, maxBytes: Long): FileResult<ByteArray> {
             if (File(path).name == storeName) {
                 reads += 1
                 if (reads == fireAtRead) {
-                    beforeRead?.let { hook: () -> Unit ->
-                        beforeRead = null
-                        hook()
-                    }
+                    // Taken atomically so the one-shot hook can never run twice, even from two concurrent operations.
+                    beforeReadCell.getAndUpdate { null }?.invoke()
                 }
             }
             return delegate.readBytes(path, maxBytes)
