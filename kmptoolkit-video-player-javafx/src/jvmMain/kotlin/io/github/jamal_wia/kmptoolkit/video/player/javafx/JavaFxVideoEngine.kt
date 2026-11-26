@@ -60,12 +60,14 @@ internal class JavaFxVideoEngine(
     // State cells (listener, volume, speed, looping): set through the synchronous SPI from any thread and
     // read on the FX thread and by the getters (D-21).
     // The accessor setters carry @JvmName: their JVM names would clash with the SPI setters of the same name.
-    private val listenerCell: MutableStateFlow<VideoPlaybackEngineListener?> = MutableStateFlow(null)
+    // The listener cell holds a fresh [ListenerSlot] per set call, never the listener itself: a state flow drops a
+    // write equal to its value, so an equal-but-distinct listener would otherwise leave the replaced one in place.
+    private val listenerCell: MutableStateFlow<ListenerSlot> = MutableStateFlow(ListenerSlot(null))
     @set:JvmName("storeListener")
     private var listener: VideoPlaybackEngineListener?
-        get() = listenerCell.value
+        get() = listenerCell.value.listener
         set(value) {
-            listenerCell.value = value
+            listenerCell.value = ListenerSlot(value)
         }
 
     /** The current source; guarded by [lock]. */
@@ -191,6 +193,9 @@ internal class JavaFxVideoEngine(
     private fun currentSession(): Session? = synchronized(lock) { session }
 
     private fun activePlayback(): FxPlayback? = currentSession()?.playback
+
+    /** One set call's listener; deliberately without `equals`, so every write to the cell is a new value. */
+    private class ListenerSlot(val listener: VideoPlaybackEngineListener?)
 
     /** One source's lifetime, and the gate every event from it passes through. */
     private inner class Session : FxPlayback.Sink {
