@@ -234,6 +234,8 @@ class AudioPlayerLifecycleChaosTest {
         override fun pause() = Unit
         override fun seekTo(positionMs: Long) = Unit
         override fun setSpeed(speed: Float) = Unit
+        override fun setVolume(volume: Float) = Unit
+        override fun setLooping(looping: Boolean) = Unit
         override fun durationMs(): Long = 10_000L
         override fun positionMs(): Long = 0L
 

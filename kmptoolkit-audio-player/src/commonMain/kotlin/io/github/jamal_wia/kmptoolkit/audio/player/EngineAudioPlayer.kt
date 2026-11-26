@@ -1,6 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.player
 
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInheritanceApi
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlin.concurrent.Volatile
 import kotlin.coroutines.CoroutineContext
@@ -80,8 +81,15 @@ public fun createAudioPlayer(
  * on the main thread would write its stale `Playing` over `Completed`, and the player would claim to
  * be playing forever. Transport calls wait for the lock; engine callbacks and poll ticks never wait —
  * they are handed to the thread holding it. Everything marked "guarded" is touched only under it.
+ *
+ * ### Settings are the player's
+ *
+ * Speed, volume, mute and the repeat mode belong to the player, not to the engine: they are pushed to the
+ * engine before a loaded source is published as `Ready` and whenever they change while a source is loaded, so
+ * an engine that forgets them on a new load cannot lose them. Volume and mute reach the engine folded into one
+ * effective volume (`0f` while muted).
  */
-@OptIn(ToolkitInternalApi::class)
+@OptIn(ToolkitInheritanceApi::class, ToolkitInternalApi::class)
 private class EngineAudioPlayer(
     private val engine: PlaybackEngine,
     private val config: AudioPlayerConfig,
@@ -130,11 +138,42 @@ private class EngineAudioPlayer(
     private val _playbackPositionFlow: MutableStateFlow<Long> = MutableStateFlow(0L)
     override val playbackPositionFlow: StateFlow<Long> = _playbackPositionFlow.asStateFlow()
 
-    // Written under the gate; volatile so the public getter, read on any thread without the lock,
-    // sees the latest value.
-    @Volatile
-    override var playbackSpeed: Float = NORMAL_PLAYBACK_SPEED.coerceIn(config.minPlaybackSpeed, config.maxPlaybackSpeed)
-        private set
+    /**
+     * The rates this player accepts: the configured range intersected with the engine's (rule in `AudioPlayer`'s
+     * `playbackSpeedRange`). Computed once, here, so an engine with an invalid range fails `createAudioPlayer`
+     * before it is wired to the player.
+     */
+    override val playbackSpeedRange: ClosedFloatingPointRange<Float> =
+        resolveSpeedRange(config.minPlaybackSpeed, config.maxPlaybackSpeed, engine.supportedSpeedRange)
+
+    // Clamped like every later value: a range that excludes 1.0 must not start outside itself.
+    private val _playbackSpeedFlow: MutableStateFlow<Float> = MutableStateFlow(
+        NORMAL_PLAYBACK_SPEED.coerceIn(playbackSpeedRange.start, playbackSpeedRange.endInclusive),
+    )
+    override val playbackSpeedFlow: StateFlow<Float> = _playbackSpeedFlow.asStateFlow()
+
+    private val _volumeFlow: MutableStateFlow<Float> = MutableStateFlow(FULL_VOLUME)
+    override val volumeFlow: StateFlow<Float> = _volumeFlow.asStateFlow()
+
+    private val _isMutedFlow: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    override val isMutedFlow: StateFlow<Boolean> = _isMutedFlow.asStateFlow()
+
+    private val _repeatModeFlow: MutableStateFlow<RepeatMode> = MutableStateFlow(RepeatMode.Off)
+    override val repeatModeFlow: StateFlow<RepeatMode> = _repeatModeFlow.asStateFlow()
+
+    private val _isBufferingFlow: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    override val isBufferingFlow: StateFlow<Boolean> = _isBufferingFlow.asStateFlow()
+
+    /**
+     * A stall the engine reported while [prepare] was still publishing the load: kept for [prepare]'s last step,
+     * which publishes it with `Ready` (the engine reports each change once). Cleared with every source reset.
+     * Guarded.
+     */
+    private var preparingBuffering: Boolean = false
+
+    /** The volume the engine should output: [volumeFlow], or `0f` while muted. */
+    private val effectiveVolume: Float
+        get() = if (_isMutedFlow.value) MUTED_VOLUME else _volumeFlow.value
 
     init {
         engine.setListener(this)
@@ -159,6 +198,7 @@ private class EngineAudioPlayer(
             val started: Boolean = gate.exclusive {
                 if (!isCurrent(load)) return@exclusive false
                 stopPositionUpdates()
+                resetBuffering()
                 _playbackPositionFlow.value = 0L
                 _stateFlow.value = PlayerState.Preparing
                 true
@@ -176,6 +216,7 @@ private class EngineAudioPlayer(
                     // A timed-out load was cancelled, so the engine holds nothing; freeing it anyway keeps
                     // "a load that did not finish leaves nothing loaded" true whatever the engine does.
                     if (outcome.timedOut) engine.release()
+                    resetBuffering()
                     _stateFlow.value = PlayerState.Error(failure)
                 }
                 return
@@ -200,6 +241,7 @@ private class EngineAudioPlayer(
             gate.exclusive {
                 if (currentLoad.value === load) {
                     engine.release()
+                    resetBuffering()
                     if (!released) _stateFlow.value = PlayerState.Idle
                 }
             }
@@ -225,7 +267,12 @@ private class EngineAudioPlayer(
             // before this block (see onFailed) already moved the state to Error, and Ready must not
             // overwrite it.
             if (_stateFlow.value !is PlayerState.Preparing) return@exclusive
-            engine.setSpeed(playbackSpeed)
+            // Settings belong to the player and outlive every source; push them onto the fresh load before it is
+            // published, so an engine that forgets them on a new load cannot lose them.
+            engine.setSpeed(_playbackSpeedFlow.value)
+            engine.setVolume(effectiveVolume)
+            engine.setLooping(_repeatModeFlow.value == RepeatMode.One)
+            _isBufferingFlow.value = preparingBuffering
             _stateFlow.value = PlayerState.Ready(engine.durationMs())
         }
     }
@@ -288,15 +335,35 @@ private class EngineAudioPlayer(
         // NaN names no rate and coerceIn would pass it through, so it is ignored: the current rate
         // (always inside the range) stays. Infinities clamp to the range ends like any large value.
         if (speed.isNaN()) return@exclusive
-        playbackSpeed = speed.coerceIn(config.minPlaybackSpeed, config.maxPlaybackSpeed)
+        _playbackSpeedFlow.value = speed.coerceIn(playbackSpeedRange.start, playbackSpeedRange.endInclusive)
         if (released) return@exclusive
-        if (_stateFlow.value is PlayerState.Playing) engine.setSpeed(playbackSpeed)
+        if (_stateFlow.value is PlayerState.Playing) engine.setSpeed(_playbackSpeedFlow.value)
+    }
+
+    override fun setVolume(volume: Float): Unit = gate.exclusive {
+        // NaN names no volume and coerceIn would pass it through, so it is ignored.
+        if (volume.isNaN()) return@exclusive
+        // + 0f: a signed zero becomes 0f (IEEE 754), so -0f and 0f are one value to StateFlow's bitwise equals.
+        _volumeFlow.value = volume.coerceIn(MUTED_VOLUME, FULL_VOLUME) + 0f
+        pushVolumeLocked()
+    }
+
+    override fun setMuted(muted: Boolean): Unit = gate.exclusive {
+        _isMutedFlow.value = muted
+        pushVolumeLocked()
+    }
+
+    override fun setRepeatMode(mode: RepeatMode): Unit = gate.exclusive {
+        _repeatModeFlow.value = mode
+        if (released) return@exclusive
+        if (_stateFlow.value.isPlayable) engine.setLooping(mode == RepeatMode.One)
     }
 
     override fun unload(): Unit = gate.exclusive {
         if (released) return@exclusive
         abandonLoad()
         stopPositionUpdates()
+        resetBuffering()
 
         _stateFlow.value = PlayerState.Idle
         _playbackPositionFlow.value = 0L
@@ -310,6 +377,7 @@ private class EngineAudioPlayer(
         scope.cancel()
         engine.setListener(null)
         abandonLoad()
+        resetBuffering()
 
         _stateFlow.value = PlayerState.Idle
         _playbackPositionFlow.value = 0L
@@ -319,13 +387,39 @@ private class EngineAudioPlayer(
     // platform just before an unload or release detached it — is stale and must not resurrect state.
     // They arrive on the engine's thread and are submitted, never waited for.
 
-    override fun onCompleted(): Unit = gate.submit {
+    override fun onCompleted(): Unit = gate.submit { completedLocked() }
+
+    private fun completedLocked() {
         val current: PlayerState = _stateFlow.value
-        if (released || !current.isPlayable) return@submit
-        stopPositionUpdates()
+        if (released || !current.isPlayable) return
         val known: Long = freshDuration(current.duration ?: 0L)
+        if (_repeatModeFlow.value == RepeatMode.One) {
+            // An engine loops on its own and never reports this while looping, but the mode can change just as
+            // the platform posts the end. Completed is never reached under One: start over, which is what the
+            // platform would have done, but only a source that was playing. A paused one is rewound and stays
+            // paused (a looping platform would have wrapped to 0 just before the pause); a Ready or Completed one
+            // has nothing to restart.
+            when (current) {
+                is PlayerState.Playing -> {
+                    engine.seekTo(0L)
+                    engine.start()
+                    _playbackPositionFlow.value = 0L
+                    _stateFlow.value = PlayerState.Playing(duration = known, currentPosition = 0L)
+                    startPositionUpdates()
+                }
+                is PlayerState.Paused -> {
+                    engine.seekTo(0L)
+                    _playbackPositionFlow.value = 0L
+                    _stateFlow.value = PlayerState.Paused(duration = known, currentPosition = 0L)
+                }
+                else -> Unit
+            }
+            return
+        }
+        stopPositionUpdates()
         // A source of unknown length that played to its end has a length now: where it ended.
         val end: Long = if (known > 0L) known else engine.positionMs().takeIf { it > 0L } ?: _playbackPositionFlow.value
+        resetBuffering()
         _playbackPositionFlow.value = end
         _stateFlow.value = PlayerState.Completed(end)
     }
@@ -337,7 +431,22 @@ private class EngineAudioPlayer(
         val current: PlayerState = _stateFlow.value
         if (released || !(current.isPlayable || current is PlayerState.Preparing)) return@submit
         stopPositionUpdates()
+        resetBuffering()
         _stateFlow.value = PlayerState.Error(cause)
+    }
+
+    // A stall describes a loaded source. One that arrives while prepare still publishes the load is kept for its
+    // last step; one when nothing is loaded is stale and must not leave an idle player "buffering".
+    override fun onBufferingChanged(isBuffering: Boolean): Unit = gate.submit {
+        if (released) return@submit
+        val current: PlayerState = _stateFlow.value
+        if (current is PlayerState.Preparing) {
+            preparingBuffering = isBuffering
+            return@submit
+        }
+        // A stall after the end describes nothing the listener waits for: Completed is never buffering.
+        if (!current.isPlayable || current is PlayerState.Completed) return@submit
+        _isBufferingFlow.value = isBuffering
     }
 
     // --- Transitions shared by several entry points. Lock held. ---
@@ -359,7 +468,7 @@ private class EngineAudioPlayer(
             _playbackPositionFlow.value = 0L
         }
         engine.start()
-        engine.setSpeed(playbackSpeed)
+        engine.setSpeed(_playbackSpeedFlow.value)
         _stateFlow.value = PlayerState.Playing(
             duration = duration,
             currentPosition = engine.positionMs(),
@@ -376,10 +485,12 @@ private class EngineAudioPlayer(
         // A length of 0 means the platform has not reported one yet (a live stream, a header not parsed).
         // An absolute seek still clamps to 0..0 then, but a relative skip has no end to clamp to: moving
         // from 30 s by +/-5 s must not land on 0, so its target goes to the engine, which knows better.
+        // It is capped at MAX_ENGINE_POSITION_MS either way, because platforms convert to microseconds and add
+        // offsets of their own, and a larger value wraps.
         val target: Long = if (relative && duration <= 0L) {
-            positionMs.coerceAtLeast(0L)
+            positionMs.coerceIn(0L, MAX_ENGINE_POSITION_MS)
         } else {
-            positionMs.coerceIn(0L, maxOf(0L, duration))
+            positionMs.coerceIn(0L, minOf(maxOf(0L, duration), MAX_ENGINE_POSITION_MS))
         }
         engine.seekTo(target)
         _playbackPositionFlow.value = target
@@ -462,6 +573,18 @@ private class EngineAudioPlayer(
         }
     }
 
+    /** Lock held. Pushes the effective volume while a source is loaded; otherwise the next load picks it up. */
+    private fun pushVolumeLocked() {
+        if (released) return
+        if (_stateFlow.value.isPlayable) engine.setVolume(effectiveVolume)
+    }
+
+    /** Lock held. A stall describes a source, so it ends with the source (and a new one starts clean). */
+    private fun resetBuffering() {
+        preparingBuffering = false
+        _isBufferingFlow.value = false
+    }
+
     private fun isCurrent(load: Load): Boolean = !released && currentLoad.value === load
 
     /** Lock held. (Re)starts polling; each tick is submitted, so it is serialized like a callback. */
@@ -507,6 +630,8 @@ private class EngineAudioPlayer(
 
     private companion object {
         const val NORMAL_PLAYBACK_SPEED: Float = 1.0f
+        const val FULL_VOLUME: Float = 1.0f
+        const val MUTED_VOLUME: Float = 0.0f
     }
 }
 
@@ -519,4 +644,28 @@ private fun saturatingAdd(a: Long, b: Long): Long {
     } else {
         sum
     }
+}
+
+/**
+ * The speed range of a player: the configured range intersected with the engine's. If the two do not overlap, the
+ * configuration cannot be honoured and the range collapses to the single engine bound nearest the configured one.
+ *
+ * @throws IllegalArgumentException if [engineRange] has a `NaN` or negative bound, or is empty: an engine bug,
+ *   surfaced where the engine is wired.
+ */
+private fun resolveSpeedRange(
+    configMin: Float,
+    configMax: Float,
+    engineRange: ClosedFloatingPointRange<Float>,
+): ClosedFloatingPointRange<Float> {
+    val engineMin: Float = engineRange.start
+    val engineMax: Float = engineRange.endInclusive
+    require(!engineMin.isNaN() && !engineMax.isNaN()) { "PlaybackEngine.supportedSpeedRange has a NaN bound: $engineRange" }
+    require(engineMin >= 0f && engineMax >= 0f) { "PlaybackEngine.supportedSpeedRange has a negative bound: $engineRange" }
+    require(engineMin <= engineMax) { "PlaybackEngine.supportedSpeedRange is empty: $engineRange" }
+    val low: Float = maxOf(configMin, engineMin)
+    val high: Float = minOf(configMax, engineMax)
+    if (low <= high) return low..high
+    // Disjoint: the engine's range lies below the configured one, or above it.
+    return if (engineMax < configMin) engineMax..engineMax else engineMin..engineMin
 }

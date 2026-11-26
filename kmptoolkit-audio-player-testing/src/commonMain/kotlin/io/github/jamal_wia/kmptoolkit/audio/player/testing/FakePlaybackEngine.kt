@@ -129,6 +129,14 @@ public class FakePlaybackEngine(
         appliedSpeed = speed
     }
 
+    override fun setVolume(volume: Float) {
+        // Observable members arrive with the rest of the 7.0 seam; the call must not throw meanwhile.
+    }
+
+    override fun setLooping(looping: Boolean) {
+        // See setVolume.
+    }
+
     override fun durationMs(): Long = durationMs
 
     override fun positionMs(): Long = positionMs

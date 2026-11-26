@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
  */
 internal class RecordingPlaybackEngine(
     var duration: Long = DEFAULT_DURATION_MS,
+    override val supportedSpeedRange: ClosedFloatingPointRange<Float> = 0f..Float.POSITIVE_INFINITY,
 ) : PlaybackEngine {
 
     var listener: PlaybackEngineListener? = null
@@ -52,6 +53,15 @@ internal class RecordingPlaybackEngine(
     var started: Int = 0
     var paused: Int = 0
     var appliedSpeed: Float = 1.0f
+
+    /** The last effective volume pushed by the player (`0f` while muted); `1f` until the first push. */
+    var appliedVolume: Float = 1.0f
+
+    /** Every volume the player pushed, in order — "not pushed while idle" is an assertion about this list. */
+    val volumePushes: MutableList<Float> = mutableListOf()
+
+    /** The last looping flag pushed by the player. */
+    var appliedLooping: Boolean = false
     var releaseCount: Int = 0
 
     override fun setListener(listener: PlaybackEngineListener?) {
@@ -94,6 +104,20 @@ internal class RecordingPlaybackEngine(
 
     override fun setSpeed(speed: Float) {
         appliedSpeed = speed
+    }
+
+    override fun setVolume(volume: Float) {
+        appliedVolume = volume
+        volumePushes += volume
+    }
+
+    override fun setLooping(looping: Boolean) {
+        appliedLooping = looping
+    }
+
+    /** Reports a stall (`true`) or its end (`false`) to the player, as a platform would. */
+    fun setBuffering(isBuffering: Boolean) {
+        listener?.onBufferingChanged(isBuffering)
     }
 
     override fun durationMs(): Long = duration

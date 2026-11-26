@@ -1,8 +1,14 @@
 public abstract interface class io/github/jamal_wia/kmptoolkit/audio/player/AudioPlayer : java/lang/AutoCloseable {
 	public fun close ()V
 	public abstract fun getPlaybackPositionFlow ()Lkotlinx/coroutines/flow/StateFlow;
-	public abstract fun getPlaybackSpeed ()F
+	public fun getPlaybackSpeed ()F
+	public abstract fun getPlaybackSpeedFlow ()Lkotlinx/coroutines/flow/StateFlow;
+	public abstract fun getPlaybackSpeedRange ()Lkotlin/ranges/ClosedFloatingPointRange;
+	public abstract fun getRepeatModeFlow ()Lkotlinx/coroutines/flow/StateFlow;
 	public abstract fun getStateFlow ()Lkotlinx/coroutines/flow/StateFlow;
+	public abstract fun getVolumeFlow ()Lkotlinx/coroutines/flow/StateFlow;
+	public abstract fun isBufferingFlow ()Lkotlinx/coroutines/flow/StateFlow;
+	public abstract fun isMutedFlow ()Lkotlinx/coroutines/flow/StateFlow;
 	public abstract fun pause ()V
 	public abstract fun play ()V
 	public abstract fun prepare (Lio/github/jamal_wia/kmptoolkit/audio/player/AudioSource;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -13,13 +19,17 @@ public abstract interface class io/github/jamal_wia/kmptoolkit/audio/player/Audi
 	public abstract fun seekForward (J)V
 	public static synthetic fun seekForward$default (Lio/github/jamal_wia/kmptoolkit/audio/player/AudioPlayer;JILjava/lang/Object;)V
 	public abstract fun seekTo (J)V
+	public abstract fun setMuted (Z)V
 	public abstract fun setPlaybackSpeed (F)V
+	public abstract fun setRepeatMode (Lio/github/jamal_wia/kmptoolkit/audio/player/RepeatMode;)V
+	public abstract fun setVolume (F)V
 	public abstract fun stop ()V
 	public fun unload ()V
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/player/AudioPlayer$DefaultImpls {
 	public static fun close (Lio/github/jamal_wia/kmptoolkit/audio/player/AudioPlayer;)V
+	public static fun getPlaybackSpeed (Lio/github/jamal_wia/kmptoolkit/audio/player/AudioPlayer;)F
 	public static synthetic fun seekBackward$default (Lio/github/jamal_wia/kmptoolkit/audio/player/AudioPlayer;JILjava/lang/Object;)V
 	public static synthetic fun seekForward$default (Lio/github/jamal_wia/kmptoolkit/audio/player/AudioPlayer;JILjava/lang/Object;)V
 	public static fun unload (Lio/github/jamal_wia/kmptoolkit/audio/player/AudioPlayer;)V
@@ -97,18 +107,28 @@ public final class io/github/jamal_wia/kmptoolkit/audio/player/EngineAudioPlayer
 }
 
 public abstract interface class io/github/jamal_wia/kmptoolkit/audio/player/PlaybackEngine {
+	public fun dispose ()V
 	public abstract fun durationMs ()J
+	public fun getSupportedSpeedRange ()Lkotlin/ranges/ClosedFloatingPointRange;
 	public abstract fun load (Lio/github/jamal_wia/kmptoolkit/audio/player/AudioSource;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun pause ()V
 	public abstract fun positionMs ()J
 	public abstract fun release ()V
 	public abstract fun seekTo (J)V
 	public abstract fun setListener (Lio/github/jamal_wia/kmptoolkit/audio/player/PlaybackEngineListener;)V
+	public abstract fun setLooping (Z)V
 	public abstract fun setSpeed (F)V
+	public abstract fun setVolume (F)V
 	public abstract fun start ()V
 }
 
+public final class io/github/jamal_wia/kmptoolkit/audio/player/PlaybackEngine$DefaultImpls {
+	public static fun dispose (Lio/github/jamal_wia/kmptoolkit/audio/player/PlaybackEngine;)V
+	public static fun getSupportedSpeedRange (Lio/github/jamal_wia/kmptoolkit/audio/player/PlaybackEngine;)Lkotlin/ranges/ClosedFloatingPointRange;
+}
+
 public abstract interface class io/github/jamal_wia/kmptoolkit/audio/player/PlaybackEngineListener {
+	public abstract fun onBufferingChanged (Z)V
 	public abstract fun onCompleted ()V
 	public abstract fun onFailed (Ljava/lang/Throwable;)V
 }
@@ -195,5 +215,13 @@ public final class io/github/jamal_wia/kmptoolkit/audio/player/PlayerStateKt {
 	public static final fun getProgress (Lio/github/jamal_wia/kmptoolkit/audio/player/PlayerState;)F
 	public static final fun isPlayable (Lio/github/jamal_wia/kmptoolkit/audio/player/PlayerState;)Z
 	public static final fun isPlaying (Lio/github/jamal_wia/kmptoolkit/audio/player/PlayerState;)Z
+}
+
+public final class io/github/jamal_wia/kmptoolkit/audio/player/RepeatMode : java/lang/Enum {
+	public static final field Off Lio/github/jamal_wia/kmptoolkit/audio/player/RepeatMode;
+	public static final field One Lio/github/jamal_wia/kmptoolkit/audio/player/RepeatMode;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/audio/player/RepeatMode;
+	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/audio/player/RepeatMode;
 }
 

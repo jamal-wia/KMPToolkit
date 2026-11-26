@@ -5,6 +5,7 @@ public final class io/github/jamal_wia/kmptoolkit/audio/player/testing/FakePlayb
 	public final fun advancePositionBy (J)V
 	public final fun advancePositionTo (J)V
 	public final fun completePlayback ()V
+	public fun dispose ()V
 	public fun durationMs ()J
 	public final fun failPlayback (Ljava/lang/Throwable;)V
 	public final fun getAppliedSpeed ()F
@@ -15,6 +16,7 @@ public final class io/github/jamal_wia/kmptoolkit/audio/player/testing/FakePlayb
 	public final fun getLoadedSources ()Ljava/util/List;
 	public final fun getPositionMs ()J
 	public final fun getReleaseCount ()I
+	public fun getSupportedSpeedRange ()Lkotlin/ranges/ClosedFloatingPointRange;
 	public final fun isPlaying ()Z
 	public fun load (Lio/github/jamal_wia/kmptoolkit/audio/player/AudioSource;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun pause ()V
@@ -25,7 +27,9 @@ public final class io/github/jamal_wia/kmptoolkit/audio/player/testing/FakePlayb
 	public fun setListener (Lio/github/jamal_wia/kmptoolkit/audio/player/PlaybackEngineListener;)V
 	public final fun setLoadDelayMs (J)V
 	public final fun setLoadFailure (Ljava/lang/Throwable;)V
+	public fun setLooping (Z)V
 	public fun setSpeed (F)V
+	public fun setVolume (F)V
 	public fun start ()V
 }
 

@@ -1,6 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.player
 
 import io.github.jamal_wia.kmptoolkit.audio.player.testing.FakePlaybackEngine
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInheritanceApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -23,12 +24,22 @@ import kotlinx.coroutines.test.runTest
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlayerDocsGapsR11Test {
 
-    /** An implementation written against an older version of the interface: only the abstract members. */
+    /**
+     * An implementation that opts in through [ToolkitInheritanceApi] and writes only the abstract members: it
+     * does not override `unload()`, so the interface default applies. (Since 7.0.0 an implementation written
+     * against an older version of the interface no longer compiles; this one keeps asserting the default.)
+     */
+    @OptIn(ToolkitInheritanceApi::class)
     private class OldPlayer : AudioPlayer {
         var stops: Int = 0
         override val stateFlow: StateFlow<PlayerState> = MutableStateFlow(PlayerState.Idle)
         override val playbackPositionFlow: StateFlow<Long> = MutableStateFlow(0L)
-        override val playbackSpeed: Float = 1.0f
+        override val playbackSpeedFlow: StateFlow<Float> = MutableStateFlow(1.0f)
+        override val playbackSpeedRange: ClosedFloatingPointRange<Float> = 0.25f..3.0f
+        override val volumeFlow: StateFlow<Float> = MutableStateFlow(1.0f)
+        override val isMutedFlow: StateFlow<Boolean> = MutableStateFlow(false)
+        override val repeatModeFlow: StateFlow<RepeatMode> = MutableStateFlow(RepeatMode.Off)
+        override val isBufferingFlow: StateFlow<Boolean> = MutableStateFlow(false)
         override suspend fun prepare(source: AudioSource) = Unit
         override fun play() = Unit
         override fun pause() = Unit
@@ -38,11 +49,14 @@ class PlayerDocsGapsR11Test {
         override fun seekBackward(amountMs: Long) = Unit
         override fun replay() = Unit
         override fun setPlaybackSpeed(speed: Float) = Unit
+        override fun setVolume(volume: Float) = Unit
+        override fun setMuted(muted: Boolean) = Unit
+        override fun setRepeatMode(mode: RepeatMode) = Unit
         override fun release() = Unit
     }
 
     @Test
-    fun `the default unload only calls stop for an implementation written against an older interface`() {
+    fun `the default unload only calls stop for an implementation that does not override it`() {
         val old = OldPlayer()
         old.unload()
         old.unload()

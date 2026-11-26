@@ -18,7 +18,10 @@ public sealed interface PlayerState {
     /** Nothing is loaded. The state a player starts in, and the state it returns to on release. */
     public data object Idle : PlayerState
 
-    /** A source is being loaded or buffered. No position or duration is known yet. */
+    /**
+     * A source is being loaded. No position or duration is known yet. A stall while playing is not this state:
+     * see [AudioPlayer.isBufferingFlow].
+     */
     public data object Preparing : PlayerState
 
     /**

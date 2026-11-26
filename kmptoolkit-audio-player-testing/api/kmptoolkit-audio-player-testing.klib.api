@@ -42,7 +42,9 @@ final class io.github.jamal_wia.kmptoolkit.audio.player.testing/FakePlaybackEngi
     final fun release() // io.github.jamal_wia.kmptoolkit.audio.player.testing/FakePlaybackEngine.release|release(){}[0]
     final fun seekTo(kotlin/Long) // io.github.jamal_wia.kmptoolkit.audio.player.testing/FakePlaybackEngine.seekTo|seekTo(kotlin.Long){}[0]
     final fun setListener(io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngineListener?) // io.github.jamal_wia.kmptoolkit.audio.player.testing/FakePlaybackEngine.setListener|setListener(io.github.jamal_wia.kmptoolkit.audio.player.PlaybackEngineListener?){}[0]
+    final fun setLooping(kotlin/Boolean) // io.github.jamal_wia.kmptoolkit.audio.player.testing/FakePlaybackEngine.setLooping|setLooping(kotlin.Boolean){}[0]
     final fun setSpeed(kotlin/Float) // io.github.jamal_wia.kmptoolkit.audio.player.testing/FakePlaybackEngine.setSpeed|setSpeed(kotlin.Float){}[0]
+    final fun setVolume(kotlin/Float) // io.github.jamal_wia.kmptoolkit.audio.player.testing/FakePlaybackEngine.setVolume|setVolume(kotlin.Float){}[0]
     final fun start() // io.github.jamal_wia.kmptoolkit.audio.player.testing/FakePlaybackEngine.start|start(){}[0]
     final suspend fun load(io.github.jamal_wia.kmptoolkit.audio.player/AudioSource) // io.github.jamal_wia.kmptoolkit.audio.player.testing/FakePlaybackEngine.load|load(io.github.jamal_wia.kmptoolkit.audio.player.AudioSource){}[0]
 }

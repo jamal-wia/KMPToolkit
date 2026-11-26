@@ -6,13 +6,36 @@
 // - Show declarations: true
 
 // Library unique name: <io.github.jamal-wia:kmptoolkit-audio-player>
+final enum class io.github.jamal_wia.kmptoolkit.audio.player/RepeatMode : kotlin/Enum<io.github.jamal_wia.kmptoolkit.audio.player/RepeatMode> { // io.github.jamal_wia.kmptoolkit.audio.player/RepeatMode|null[0]
+    enum entry Off // io.github.jamal_wia.kmptoolkit.audio.player/RepeatMode.Off|null[0]
+    enum entry One // io.github.jamal_wia.kmptoolkit.audio.player/RepeatMode.One|null[0]
+
+    final val entries // io.github.jamal_wia.kmptoolkit.audio.player/RepeatMode.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.jamal_wia.kmptoolkit.audio.player/RepeatMode> // io.github.jamal_wia.kmptoolkit.audio.player/RepeatMode.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.jamal_wia.kmptoolkit.audio.player/RepeatMode // io.github.jamal_wia.kmptoolkit.audio.player/RepeatMode.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.audio.player/RepeatMode> // io.github.jamal_wia.kmptoolkit.audio.player/RepeatMode.values|values#static(){}[0]
+}
+
 abstract interface io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer : kotlin/AutoCloseable { // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer|null[0]
+    abstract val isBufferingFlow // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.isBufferingFlow|{}isBufferingFlow[0]
+        abstract fun <get-isBufferingFlow>(): kotlinx.coroutines.flow/StateFlow<kotlin/Boolean> // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.isBufferingFlow.<get-isBufferingFlow>|<get-isBufferingFlow>(){}[0]
+    abstract val isMutedFlow // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.isMutedFlow|{}isMutedFlow[0]
+        abstract fun <get-isMutedFlow>(): kotlinx.coroutines.flow/StateFlow<kotlin/Boolean> // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.isMutedFlow.<get-isMutedFlow>|<get-isMutedFlow>(){}[0]
     abstract val playbackPositionFlow // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.playbackPositionFlow|{}playbackPositionFlow[0]
         abstract fun <get-playbackPositionFlow>(): kotlinx.coroutines.flow/StateFlow<kotlin/Long> // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.playbackPositionFlow.<get-playbackPositionFlow>|<get-playbackPositionFlow>(){}[0]
-    abstract val playbackSpeed // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.playbackSpeed|{}playbackSpeed[0]
-        abstract fun <get-playbackSpeed>(): kotlin/Float // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.playbackSpeed.<get-playbackSpeed>|<get-playbackSpeed>(){}[0]
+    abstract val playbackSpeedFlow // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.playbackSpeedFlow|{}playbackSpeedFlow[0]
+        abstract fun <get-playbackSpeedFlow>(): kotlinx.coroutines.flow/StateFlow<kotlin/Float> // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.playbackSpeedFlow.<get-playbackSpeedFlow>|<get-playbackSpeedFlow>(){}[0]
+    abstract val playbackSpeedRange // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.playbackSpeedRange|{}playbackSpeedRange[0]
+        abstract fun <get-playbackSpeedRange>(): kotlin.ranges/ClosedFloatingPointRange<kotlin/Float> // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.playbackSpeedRange.<get-playbackSpeedRange>|<get-playbackSpeedRange>(){}[0]
+    abstract val repeatModeFlow // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.repeatModeFlow|{}repeatModeFlow[0]
+        abstract fun <get-repeatModeFlow>(): kotlinx.coroutines.flow/StateFlow<io.github.jamal_wia.kmptoolkit.audio.player/RepeatMode> // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.repeatModeFlow.<get-repeatModeFlow>|<get-repeatModeFlow>(){}[0]
     abstract val stateFlow // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.stateFlow|{}stateFlow[0]
         abstract fun <get-stateFlow>(): kotlinx.coroutines.flow/StateFlow<io.github.jamal_wia.kmptoolkit.audio.player/PlayerState> // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.stateFlow.<get-stateFlow>|<get-stateFlow>(){}[0]
+    abstract val volumeFlow // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.volumeFlow|{}volumeFlow[0]
+        abstract fun <get-volumeFlow>(): kotlinx.coroutines.flow/StateFlow<kotlin/Float> // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.volumeFlow.<get-volumeFlow>|<get-volumeFlow>(){}[0]
+    open val playbackSpeed // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.playbackSpeed|{}playbackSpeed[0]
+        open fun <get-playbackSpeed>(): kotlin/Float // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.playbackSpeed.<get-playbackSpeed>|<get-playbackSpeed>(){}[0]
 
     abstract fun pause() // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.pause|pause(){}[0]
     abstract fun play() // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.play|play(){}[0]
@@ -21,7 +44,10 @@ abstract interface io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer : kot
     abstract fun seekBackward(kotlin/Long = ...) // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.seekBackward|seekBackward(kotlin.Long){}[0]
     abstract fun seekForward(kotlin/Long = ...) // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.seekForward|seekForward(kotlin.Long){}[0]
     abstract fun seekTo(kotlin/Long) // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.seekTo|seekTo(kotlin.Long){}[0]
+    abstract fun setMuted(kotlin/Boolean) // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.setMuted|setMuted(kotlin.Boolean){}[0]
     abstract fun setPlaybackSpeed(kotlin/Float) // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.setPlaybackSpeed|setPlaybackSpeed(kotlin.Float){}[0]
+    abstract fun setRepeatMode(io.github.jamal_wia.kmptoolkit.audio.player/RepeatMode) // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.setRepeatMode|setRepeatMode(io.github.jamal_wia.kmptoolkit.audio.player.RepeatMode){}[0]
+    abstract fun setVolume(kotlin/Float) // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.setVolume|setVolume(kotlin.Float){}[0]
     abstract fun stop() // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.stop|stop(){}[0]
     abstract suspend fun prepare(io.github.jamal_wia.kmptoolkit.audio.player/AudioSource) // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.prepare|prepare(io.github.jamal_wia.kmptoolkit.audio.player.AudioSource){}[0]
     open fun close() // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.close|close(){}[0]
@@ -29,18 +55,25 @@ abstract interface io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer : kot
 }
 
 abstract interface io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngine { // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngine|null[0]
+    open val supportedSpeedRange // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngine.supportedSpeedRange|{}supportedSpeedRange[0]
+        open fun <get-supportedSpeedRange>(): kotlin.ranges/ClosedFloatingPointRange<kotlin/Float> // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngine.supportedSpeedRange.<get-supportedSpeedRange>|<get-supportedSpeedRange>(){}[0]
+
     abstract fun durationMs(): kotlin/Long // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngine.durationMs|durationMs(){}[0]
     abstract fun pause() // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngine.pause|pause(){}[0]
     abstract fun positionMs(): kotlin/Long // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngine.positionMs|positionMs(){}[0]
     abstract fun release() // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngine.release|release(){}[0]
     abstract fun seekTo(kotlin/Long) // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngine.seekTo|seekTo(kotlin.Long){}[0]
     abstract fun setListener(io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngineListener?) // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngine.setListener|setListener(io.github.jamal_wia.kmptoolkit.audio.player.PlaybackEngineListener?){}[0]
+    abstract fun setLooping(kotlin/Boolean) // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngine.setLooping|setLooping(kotlin.Boolean){}[0]
     abstract fun setSpeed(kotlin/Float) // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngine.setSpeed|setSpeed(kotlin.Float){}[0]
+    abstract fun setVolume(kotlin/Float) // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngine.setVolume|setVolume(kotlin.Float){}[0]
     abstract fun start() // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngine.start|start(){}[0]
     abstract suspend fun load(io.github.jamal_wia.kmptoolkit.audio.player/AudioSource) // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngine.load|load(io.github.jamal_wia.kmptoolkit.audio.player.AudioSource){}[0]
+    open fun dispose() // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngine.dispose|dispose(){}[0]
 }
 
 abstract interface io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngineListener { // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngineListener|null[0]
+    abstract fun onBufferingChanged(kotlin/Boolean) // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngineListener.onBufferingChanged|onBufferingChanged(kotlin.Boolean){}[0]
     abstract fun onCompleted() // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngineListener.onCompleted|onCompleted(){}[0]
     abstract fun onFailed(kotlin/Throwable) // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngineListener.onFailed|onFailed(kotlin.Throwable){}[0]
 }
