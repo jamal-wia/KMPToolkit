@@ -35,7 +35,8 @@ internal class ToolkitJavaFxRuntime(
 ) : JavaFxRuntime {
 
     // State cells (started, failure): read on the lock-free fast path (which the FX thread must take
-    // without the monitor), written under it.
+    // without the monitor). Written under the monitor by ensureStarted; the FX thread's own start callback
+    // also writes them without it (see the note at the writes).
     private val startedCell: MutableStateFlow<Boolean> = MutableStateFlow(false)
     private var started: Boolean
         get() = startedCell.value

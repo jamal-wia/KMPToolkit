@@ -53,8 +53,8 @@ internal class JavaFxVideoEngine(
     }
 
     // A monitor, not a Mutex: it is taken on the JavaFX application thread (every Sink callback) and by
-    // the synchronous SPI calls, none of which can suspend (D-21). State cells are written under it or
-    // on the FX thread, read without it by the getters.
+    // the synchronous SPI calls, none of which can suspend (D-21). The session state it guards is written
+    // under it; the cells listed below are written without it where noted.
     private val lock = Any()
 
     // State cells (listener, volume, speed, looping): set through the synchronous SPI from any thread and
@@ -115,7 +115,7 @@ internal class JavaFxVideoEngine(
         // A new source replaces the loaded one, which stops talking to the listener right here.
         currentSession()?.close()
         val session = Session()
-        // low-level-sync: non-suspending-spi - load is a non-suspending SPI method; the session lock makes close() final: no listener event is delivered once it returns
+        // low-level-sync: native-callback - the FX thread's Sink callbacks take this same lock and cannot suspend (D-21), so the session swap must use the monitor, not a Mutex
         synchronized(lock) { this.session = session }
 
         try {
@@ -130,7 +130,7 @@ internal class JavaFxVideoEngine(
             }
             throw e
         }
-        // low-level-sync: non-suspending-spi - a non-suspending SPI method reads and updates the session under the session lock
+        // low-level-sync: native-callback - short non-suspending section on the lock the FX thread's Sink callbacks also take (D-21); it cannot become a Mutex
         val playback: FxPlayback = synchronized(lock) {
             session.loading = false
             if (!session.active) null else session.playback
@@ -219,8 +219,9 @@ internal class JavaFxVideoEngine(
                 releasedWhileLoadingCell.value = value
             }
 
-        // State cells: read without [lock] by [activePlayback], [load] and the getters, written by
-        // [attach] and by the FX thread's reading callback.
+        // State cells: read without [lock] by [activePlayback] and the getters ([load] reads playback under
+        // it; its unlocked read is releasedWhileLoading). Written by [attach] and by the FX thread's reading
+        // callback; positionMs is also written by seekTo on the caller's thread.
         private val playbackCell: MutableStateFlow<FxPlayback?> = MutableStateFlow(null)
         var playback: FxPlayback?
             get() = playbackCell.value
@@ -267,7 +268,7 @@ internal class JavaFxVideoEngine(
 
         /** Closes this session if still open: no event from it is delivered after this returns. */
         fun close() {
-            // low-level-sync: native-callback - close races with FX-thread callbacks; the session lock makes close() final: no listener event is delivered once it returns
+            // low-level-sync: non-suspending-spi - close() runs on SPI threads (release, load) and races FX-thread callbacks; the session lock makes close() final: no listener event is delivered once it returns
             val toDispose: FxPlayback? = synchronized(lock) {
                 if (!active) return
                 active = false
