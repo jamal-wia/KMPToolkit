@@ -54,10 +54,10 @@ release's tests.**
 ## Load deadline and silent sources
 
 The engine's own ready timer is disabled (`readyTimeoutMs = Long.MAX_VALUE`), so `AudioPlayerConfig.loadTimeout` is the
-only bound. Two consequences, both ending as `AudioPlayerLoadTimeoutException` after `loadTimeout` and never with
-`Duration.INFINITE`: a source JavaFX neither opens nor rejects on macOS (a file it starts to parse but cannot decode; an
-`https` source whose TLS handshake fails), and a toolkit exit racing a load, which would otherwise be reported as
-`RuntimeUnavailable`. Do not pass `Duration.INFINITE` with this engine.
+bound for a source JavaFX neither opens nor rejects. That happens on macOS for a file JavaFX starts to parse but cannot
+decode and for an `https` source whose TLS handshake fails; such a load ends as `AudioPlayerLoadTimeoutException` after
+`loadTimeout`, and never with `Duration.INFINITE`. A toolkit exit during a load is different: the engine watches for it and
+reports `RuntimeUnavailable` at once. Do not pass `Duration.INFINITE` with this engine.
 
 ## Threading
 
