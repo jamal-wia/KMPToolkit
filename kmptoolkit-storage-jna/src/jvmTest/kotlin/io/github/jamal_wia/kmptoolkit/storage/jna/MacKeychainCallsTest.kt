@@ -18,6 +18,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** What a fake CoreFoundation object is. */
 internal sealed interface CfObject {
@@ -60,10 +61,22 @@ internal class FakeMacLibraries(private val missingSymbols: Set<String> = emptyS
     val security: AtomicInteger = AtomicInteger()
 
     /** What `SecItemCopyMatching` answers; `null` data means a failure status without a result. */
-    @Volatile var copyScript: (CfObject.Dict) -> Pair<Int, ByteArray?> = { 0 to ByteArray(32) { it.toByte() } }
-    @Volatile var addStatus: Int = 0
-    @Volatile var deleteStatus: Int = 0
-    @Volatile var throwFromSecurity: Throwable? = null
+    private val copyScriptCell: MutableStateFlow<(CfObject.Dict) -> Pair<Int, ByteArray?>> = MutableStateFlow { 0 to ByteArray(32) { it.toByte() } }
+    var copyScript: (CfObject.Dict) -> Pair<Int, ByteArray?>
+        get() = copyScriptCell.value
+        set(value) { copyScriptCell.value = value }
+    private val addStatusCell: MutableStateFlow<Int> = MutableStateFlow(0)
+    var addStatus: Int
+        get() = addStatusCell.value
+        set(value) { addStatusCell.value = value }
+    private val deleteStatusCell: MutableStateFlow<Int> = MutableStateFlow(0)
+    var deleteStatus: Int
+        get() = deleteStatusCell.value
+        set(value) { deleteStatusCell.value = value }
+    private val throwFromSecurityCell: MutableStateFlow<Throwable?> = MutableStateFlow(null)
+    var throwFromSecurity: Throwable?
+        get() = throwFromSecurityCell.value
+        set(value) { throwFromSecurityCell.value = value }
 
     private val constants: HashMap<String, Pointer> = HashMap()
     private val symbolMemory: ArrayList<Memory> = ArrayList()
@@ -425,6 +438,6 @@ class MacKeychainCallsTest {
         assertTrue(fake.returnedData.all { it.unchangedAtRelease }, "seed=$seed: a returned CFData was written to")
         assertEquals(0, fake.mutableAccessToReturnedData.get(), "seed=$seed")
         assertEquals(scratch.allocated, scratch.closed.get(), "seed=$seed: every scratch block was freed")
-        assertTrue(scratch.blocks.all { it.wipedAtClose }, "seed=$seed")
+        assertTrue(scratch.blocks.all { it.wipedAtClose.value }, "seed=$seed")
     }
 }

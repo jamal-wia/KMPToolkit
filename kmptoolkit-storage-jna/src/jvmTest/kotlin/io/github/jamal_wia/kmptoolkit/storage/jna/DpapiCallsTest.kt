@@ -19,6 +19,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** What one fake DPAPI call did, so a test can see the flags, the entropy and what was handed back to the OS. */
 internal class DpapiCall(val protect: Boolean, val input: ByteArray, val entropy: ByteArray?, val flags: Int, val description: Pointer?, val prompt: Pointer?)
@@ -35,25 +36,25 @@ internal class FakeWindowsLibraries {
     val liveAllocations: Int get() = allocations.size
 
     /** `null` runs the transformation; a number makes the call fail with that last error; see also [staleErrorButSucceeds]. */
-    @Volatile var failWith: Int? = null
-    @Volatile var failWithoutError: Boolean = false
-    @Volatile var staleErrorButSucceeds: Int? = null
-    @Volatile var allocateThenFail: Boolean = false
-    @Volatile var throwLinkage: Throwable? = null
+    val failWith: MutableStateFlow<Int?> = MutableStateFlow(null)
+    val failWithoutError: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    val staleErrorButSucceeds: MutableStateFlow<Int?> = MutableStateFlow(null)
+    val allocateThenFail: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    val throwLinkage: MutableStateFlow<Throwable?> = MutableStateFlow(null)
 
     private fun run(protect: Boolean, dataIn: Pointer, description: Pointer?, entropy: Pointer?, prompt: Pointer?, flags: Int, dataOut: Pointer): Boolean {
-        throwLinkage?.let { throw it }
+        throwLinkage.value?.let { throw it }
         calls.add(DpapiCall(protect, readBlob(dataIn)!!, readBlob(entropy), flags, description, prompt))
-        if (allocateThenFail) {
+        if (allocateThenFail.value) {
             allocate(dataOut, ByteArray(0))
             throw LastErrorException(13)
         }
-        failWith?.let { throw LastErrorException(it) }
-        if (failWithoutError) return false
+        failWith.value?.let { throw LastErrorException(it) }
+        if (failWithoutError.value) return false
         val input: ByteArray = readBlob(dataIn)!!
         val transformed = ByteArray(input.size) { (input[it].toInt() xor 0x5A).toByte() }
         allocate(dataOut, transformed)
-        staleErrorButSucceeds?.let { throw LastErrorException(it) }
+        staleErrorButSucceeds.value?.let { throw LastErrorException(it) }
         return true
     }
 
@@ -139,7 +140,7 @@ class DpapiCallsTest {
     fun `a failure reports GetLastError and frees nothing it never got`() {
         for (code: Int in listOf(13, 1312, 0x8009000B.toInt(), 5)) {
             val fake = FakeWindowsLibraries()
-            fake.failWith = code
+            fake.failWith.value = code
             val scratch = RecordingScratch()
             val result: RawResult<ByteArray> = calls(fake, scratch).unprotect(byteArrayOf(1, 2, 3), null)
             assertEquals(RawStatus(code), assertIs<RawResult.Failure>(result).status, "code $code")
@@ -152,7 +153,7 @@ class DpapiCallsTest {
     @Test
     fun `a failure that left an empty allocation behind still frees it`() {
         val fake = FakeWindowsLibraries()
-        fake.allocateThenFail = true
+        fake.allocateThenFail.value = true
         val scratch = RecordingScratch()
         val result = calls(fake, scratch).protect(key, null)
         assertEquals(RawStatus(13), assertIs<RawResult.Failure>(result).status)
@@ -165,7 +166,7 @@ class DpapiCallsTest {
     @Test
     fun `a failure with no recorded error is still a non-zero status`() {
         val fake = FakeWindowsLibraries()
-        fake.failWithoutError = true
+        fake.failWithoutError.value = true
         val status: RawStatus = assertIs<RawResult.Failure>(calls(fake, RecordingScratch()).protect(key, null)).status
         assertEquals(JnaDpapiCalls.ERROR_GEN_FAILURE, status.code)
         assertFalse(status.isSuccess, "a failure never looks like success")
@@ -174,7 +175,7 @@ class DpapiCallsTest {
     @Test
     fun `a stale last error next to a produced blob is a success, and the blob is freed`() {
         val fake = FakeWindowsLibraries()
-        fake.staleErrorButSucceeds = 183
+        fake.staleErrorButSucceeds.value = 183
         val result = calls(fake, RecordingScratch()).protect(key, null)
         assertContentEquals(transformed(key), assertIs<RawResult.Success<ByteArray>>(result).value)
         assertEquals(0, fake.liveAllocations)
@@ -193,7 +194,7 @@ class DpapiCallsTest {
     @Test
     fun `a link error from the DLL leaves no native block behind`() {
         val fake = FakeWindowsLibraries()
-        fake.throwLinkage = UnsatisfiedLinkError("crypt32")
+        fake.throwLinkage.value = UnsatisfiedLinkError("crypt32")
         val scratch = RecordingScratch()
         assertFailsWith<UnsatisfiedLinkError> { calls(fake, scratch).protect(key, "e".toByteArray()) }
         scratch.assertAllFreedAndWiped("link error")
@@ -235,6 +236,6 @@ class DpapiCallsTest {
         assertEquals(0, fake.liveAllocations, "seed=$seed")
         assertTrue(fake.freedWiped.all { it }, "seed=$seed")
         assertEquals(scratch.allocated, scratch.closed.get(), "seed=$seed")
-        assertTrue(scratch.blocks.all { it.wipedAtClose }, "seed=$seed")
+        assertTrue(scratch.blocks.all { it.wipedAtClose.value }, "seed=$seed")
     }
 }

@@ -43,10 +43,6 @@ kmptoolkit-logging/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/logging/Log
 kmptoolkit-notification/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/notification/NotifierLock.android.kt:SH3:1
 kmptoolkit-notification/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/notification/NotifierLock.ios.kt:SH3:1
 kmptoolkit-permission/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/permission/SharedActivityAccess.kt:SH3:1
-kmptoolkit-storage-jna/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/jna/DpapiCallsTest.kt:SH1:5
-kmptoolkit-storage-jna/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/jna/JnaTestSupport.kt:SH1:1
-kmptoolkit-storage-jna/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/jna/MacKeychainCallsTest.kt:SH1:4
-kmptoolkit-storage-jna/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/jna/SecretServiceCallsTest.kt:SH1:15
 kmptoolkit-storage/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/AndroidKeyLookupBreakerR2Test.kt:SH1:2
 kmptoolkit-storage/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/AndroidKeyStoreLookupBreakerR3Test.kt:SH1:1
 kmptoolkit-storage/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/AndroidKeyStoreLookupBreakerR4Test.kt:SH1:3
