@@ -148,6 +148,44 @@ it does not prove a test deterministic. Before committing a new or changed test,
 alone and under CPU load; a single failure means the test is not ready. The scanner's unit tests run
 through `./gradlew checkBuildLogic`, like those of the path-hygiene scan.
 
+## Synchronisation in production and test code
+
+Share mutable state between threads with the coroutine-level tools first: a `MutableStateFlow` used as an
+atomic cell (`value`, `update`, `getAndUpdate`, `compareAndSet`), `Mutex`, `Channel`, structured
+concurrency, `suspendCancellableCoroutine`, `callbackFlow`, and the suite's `StateMachineLock`. Test code
+follows the same rule as production code. Writing the same value to a `MutableStateFlow` publishes nothing
+(its equality check returns early), so a plain field that was "published" by re-writing an equal value loses
+its happens-before edge: check this for every field you convert.
+
+`@Volatile`, `synchronized` / `@Synchronized`, `ReentrantLock`, `Atomic*` and `CountDownLatch` stay only
+where no high-level tool fits: a caller that must block and cannot suspend (`blocking-thread`), a native or
+upcall thread that must not suspend or throw (`native-callback`), a JVM shutdown hook (`shutdown-hook`), a
+path where a measured cost rules out a cell (`hot-path`), or a lock-free structure behind a non-suspending
+SPI (`non-suspending-spi`). Each one carries a comment on the same line or within the three lines above:
+
+```kotlin
+// low-level-sync: blocking-thread - the synchronous player API must wait for the engine thread
+private val callbackLock: Any = Any()
+```
+
+`./gradlew build` enforces it: every module registers `checkSyncHygiene` (attached to `check`), a lexical scan of
+every Kotlin source set, comments and string literals ignored:
+
+| Rule | Flags | Suppression |
+|---|---|---|
+| SH1 | the annotation `@Volatile` (also `@kotlin.concurrent.Volatile`, `@field:Volatile`), in main and test source sets | `// low-level-sync: <category> - <reason>` |
+| SH2 | `x++`, `x--`, `x += `, `x -= ` and `x = x <op> ...` on a name declared `@Volatile` or `by stateCell(` in the same file: a read-modify-write that loses updates | `// sync-hygiene-ignore: SH2 guarded-by <lock>` for an RMW inside a named lock |
+| SH3 | in production source sets only: `synchronized(`, `@Synchronized`, `ReentrantLock`, `newReentrantLock(`, `AtomicReference` / `AtomicBoolean` / `AtomicInteger` / `AtomicLong` / `AtomicInt` (and their `Array` / `FieldUpdater` forms), `AtomicArray`, `kotlin.concurrent.atomics`, `CountDownLatch`, `ReentrantReadWriteLock`, `StampedLock`, `CyclicBarrier`, `Phaser`, `java.util.concurrent.Semaphore`, and the iOS `NSLock`, `NSRecursiveLock`, `NSCondition` / `NSConditionLock`, `pthread_(mutex|rwlock|cond|spin)_*`, `objc_sync_enter`, `os_unfair_lock*`, `dispatch_semaphore_*`, `AtomicMarkableReference`, `AtomicStampedReference`, `LongAdder`, `DoubleAdder`, `LongAccumulator`, `DoubleAccumulator`, also under an import alias | `// low-level-sync: <category> - <reason>` |
+
+The hits that existed when the scan landed are recorded in `build-logic/sync-hygiene-baseline.txt`, one line
+`<module>/src/<path>:<rule>:<count>` per file and rule, and it is a ratchet exactly like the timing baseline: a
+count above its line fails, a count below it fails until the line is lowered or removed in the same commit, and
+a line is never raised. A malformed suppression comment fails the task on its own. Each module writes its
+current counts to `<module>/build/reports/sync-hygiene/report.txt`. A test knob that several test files read
+may use `stateCell(initial)` from `:test-support` (a visibility cell only; a counter or a budget uses an
+explicit `MutableStateFlow` with `update` / `getAndUpdate`). The scanner's unit tests run through
+`./gradlew checkBuildLogic`. Hosts that apply no library plugin (`smoke-*`, `sample`, `docs-samples`, `storage-ios-harness`) apply `kmptoolkit.synchygiene` by id, which also gives them `check` and `build`; every module with Kotlin sources is scanned.
+
 ## Code style
 
 SOLID / KISS / YAGNI, composition over inheritance, immutability by default, explicit type
