@@ -87,8 +87,8 @@ class HolderInvariantExplorerR14ModelTest {
 
     private fun playbackOf(engine: JavaFxVideoEngine): FxPlayback? {
         val session: Any = sessionField.get(engine) ?: return null
-        val field: Field = session.javaClass.getDeclaredField("playback").apply { isAccessible = true }
-        return field.get(session) as FxPlayback?
+        val getter: java.lang.reflect.Method = session.javaClass.getDeclaredMethod("getPlayback").apply { isAccessible = true }
+        return getter.invoke(session) as FxPlayback?
     }
 
     private val holderFields: List<Field> =

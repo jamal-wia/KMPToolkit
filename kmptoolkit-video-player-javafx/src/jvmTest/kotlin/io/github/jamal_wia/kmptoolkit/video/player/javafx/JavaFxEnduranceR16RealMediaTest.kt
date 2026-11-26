@@ -341,8 +341,8 @@ class JavaFxEnduranceR16RealMediaTest {
     /** The private holders of the engine's playback, read ON the FX thread, where every engine task runs, so no task is half way through. */
     private fun fxSnapshot(engine: JavaFxVideoEngine): FxSnapshot? {
         val session: Any = sessionField.get(engine) ?: return null
-        val playbackField: Field = session.javaClass.getDeclaredField("playback").apply { isAccessible = true }
-        val playback: FxPlayback = playbackField.get(session) as FxPlayback? ?: return null
+        val playbackGetter: java.lang.reflect.Method = session.javaClass.getDeclaredMethod("getPlayback").apply { isAccessible = true }
+        val playback: FxPlayback = playbackGetter.invoke(session) as FxPlayback? ?: return null
         fun field(name: String): Field = FxPlayback::class.java.getDeclaredField(name).apply { isAccessible = true }
         var result: FxSnapshot? = null
         val latch = CountDownLatch(1)
