@@ -111,6 +111,7 @@ val realMediaClasses: List<String> = listOf(
     "JavaFxAudioChurnRealMediaTest",
     "JavaFxAudioLoadTimeoutRealMediaTest",
     "JavaFxAudioFakeVersusRealMediaTest",
+    "JavaFxAudioRealMediaBreakerR1Test",
 ).map { "$testPackage.$it" }
 
 /**
