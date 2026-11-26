@@ -76,8 +76,8 @@ class SettleIdleRealThreadsD1Boss2Test {
 
 
         private fun hold() {
-            // compareAndSet: exactly one caller holds, even if two threads pass the stack check together.
-            if (!held.value && Thread.currentThread().stackTrace.any { it.className.contains("EngineVideoPlayer") } && held.compareAndSet(false, true)) {
+            if (!held.value && Thread.currentThread().stackTrace.any { it.className.contains("EngineVideoPlayer") }) {
+                held.value = true
                 checked.countDown()
                 check(go.await(10, TimeUnit.SECONDS)) { "B was never let go" }
             }

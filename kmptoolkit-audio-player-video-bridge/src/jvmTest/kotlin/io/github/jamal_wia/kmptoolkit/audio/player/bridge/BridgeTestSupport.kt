@@ -64,10 +64,20 @@ internal class ScriptedVideoEngine : VideoPlaybackEngine {
     val disposeCount: AtomicInteger = AtomicInteger()
     val releaseCount: AtomicInteger = AtomicInteger()
 
-    var current: VideoPlaybackEngineListener? by stateCell(null)
+    // A fresh holder per write: an equal (equals()) listener must replace the old one, as the volatile field did.
+    private class CurrentSlot(val listener: VideoPlaybackEngineListener?)
+    private val currentCell: MutableStateFlow<CurrentSlot> = MutableStateFlow(CurrentSlot(null))
+    var current: VideoPlaybackEngineListener?
+        get() = currentCell.value.listener
+        set(value) { currentCell.value = CurrentSlot(value) }
 
     /** The last non-null listener ever installed, kept after a detach. */
-    var lastInstalled: VideoPlaybackEngineListener? by stateCell(null)
+    // A fresh holder per write: an equal (equals()) listener must replace the old one, as the volatile field did.
+    private class LastinstalledSlot(val listener: VideoPlaybackEngineListener?)
+    private val lastInstalledCell: MutableStateFlow<LastinstalledSlot> = MutableStateFlow(LastinstalledSlot(null))
+    var lastInstalled: VideoPlaybackEngineListener?
+        get() = lastInstalledCell.value.listener
+        set(value) { lastInstalledCell.value = LastinstalledSlot(value) }
 
     /** True from the moment a load reaches the engine until `release()`: the engine's handle on a source. */
     var holdsSource: Boolean by stateCell(false)

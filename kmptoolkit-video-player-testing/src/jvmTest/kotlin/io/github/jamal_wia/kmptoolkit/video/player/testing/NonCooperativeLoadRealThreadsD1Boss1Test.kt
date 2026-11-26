@@ -18,6 +18,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -30,7 +31,12 @@ import kotlinx.coroutines.runBlocking
 class NonCooperativeLoadRealThreadsD1Boss1Test {
 
     private class StubbornEngine : VideoPlaybackEngine {
-        var sink: VideoPlaybackEngineListener? by stateCell(null)
+        // A fresh holder per write: an equal (equals()) listener must replace the old one, as the volatile field did.
+        private class SinkSlot(val listener: VideoPlaybackEngineListener?)
+        private val sinkCell: MutableStateFlow<SinkSlot> = MutableStateFlow(SinkSlot(null))
+        var sink: VideoPlaybackEngineListener?
+            get() = sinkCell.value.listener
+            set(value) { sinkCell.value = SinkSlot(value) }
         val loading: AtomicInteger = AtomicInteger(0)
         val maxLoading: AtomicInteger = AtomicInteger(0)
         val violations: ConcurrentLinkedQueue<String> = ConcurrentLinkedQueue()

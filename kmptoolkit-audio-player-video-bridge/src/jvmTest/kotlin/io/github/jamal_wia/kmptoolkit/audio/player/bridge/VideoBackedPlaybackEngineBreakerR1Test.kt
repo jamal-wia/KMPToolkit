@@ -3,7 +3,6 @@ package io.github.jamal_wia.kmptoolkit.audio.player.bridge
 import io.github.jamal_wia.kmptoolkit.audio.player.AudioSource
 import io.github.jamal_wia.kmptoolkit.audio.player.PlaybackEngine
 import io.github.jamal_wia.kmptoolkit.audio.player.PlaybackEngineListener
-import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngine
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngineListener
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlayerReleasedException
@@ -29,6 +28,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -421,7 +421,12 @@ class VideoBackedPlaybackEngineBreakerR1Test {
         val releaseCount: AtomicInteger = AtomicInteger()
         val disposeCount: AtomicInteger = AtomicInteger()
 
-        var installed: VideoPlaybackEngineListener? by stateCell(null)
+        // A fresh holder per write: an equal (equals()) listener must replace the old one, as the volatile field did.
+        private class InstalledSlot(val listener: VideoPlaybackEngineListener?)
+        private val installedCell: MutableStateFlow<InstalledSlot> = MutableStateFlow(InstalledSlot(null))
+        var installed: VideoPlaybackEngineListener?
+            get() = installedCell.value.listener
+            set(value) { installedCell.value = InstalledSlot(value) }
 
         fun reportFailure(cause: Throwable): Unit = lock.withLock { installed?.onFailed(cause) }
 

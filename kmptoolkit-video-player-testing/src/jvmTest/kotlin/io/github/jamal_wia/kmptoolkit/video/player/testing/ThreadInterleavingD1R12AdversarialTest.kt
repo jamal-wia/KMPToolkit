@@ -27,6 +27,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -44,7 +45,12 @@ class ThreadInterleavingD1R12AdversarialTest {
 
     /** An engine that fails the test when two of its calls overlap, when it is called after dispose, or when it has no source and is started. */
     private class SerialEngine : VideoPlaybackEngine {
-        var sink: VideoPlaybackEngineListener? by stateCell(null)
+        // A fresh holder per write: an equal (equals()) listener must replace the old one, as the volatile field did.
+        private class SinkSlot(val listener: VideoPlaybackEngineListener?)
+        private val sinkCell: MutableStateFlow<SinkSlot> = MutableStateFlow(SinkSlot(null))
+        var sink: VideoPlaybackEngineListener?
+            get() = sinkCell.value.listener
+            set(value) { sinkCell.value = SinkSlot(value) }
         val inCall: AtomicInteger = AtomicInteger(0)
         val violations: ConcurrentLinkedQueue<String> = ConcurrentLinkedQueue()
         var disposed: Boolean by stateCell(false)
