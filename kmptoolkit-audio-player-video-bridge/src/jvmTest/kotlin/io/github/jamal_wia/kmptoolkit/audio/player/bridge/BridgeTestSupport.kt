@@ -4,6 +4,7 @@ import io.github.jamal_wia.kmptoolkit.audio.player.AudioSource
 import io.github.jamal_wia.kmptoolkit.audio.player.PlaybackEngine
 import io.github.jamal_wia.kmptoolkit.audio.player.PlaybackEngineListener
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngine
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngineListener
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSource
@@ -14,6 +15,8 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.jar.JarEntry
 import java.util.jar.JarOutputStream
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 
 /** Hard real-time bound for every test that waits on another thread. */
 internal const val HANG_BOUND_MS: Long = 10_000L
@@ -61,25 +64,32 @@ internal class ScriptedVideoEngine : VideoPlaybackEngine {
     val disposeCount: AtomicInteger = AtomicInteger()
     val releaseCount: AtomicInteger = AtomicInteger()
 
-    @Volatile
-    var current: VideoPlaybackEngineListener? = null
+    // A fresh holder per write: an equal (equals()) listener must replace the old one, as the volatile field did.
+    private class CurrentSlot(val listener: VideoPlaybackEngineListener?)
+    private val currentCell: MutableStateFlow<CurrentSlot> = MutableStateFlow(CurrentSlot(null))
+    var current: VideoPlaybackEngineListener?
+        get() = currentCell.value.listener
+        set(value) { currentCell.value = CurrentSlot(value) }
 
     /** The last non-null listener ever installed, kept after a detach. */
-    @Volatile
-    var lastInstalled: VideoPlaybackEngineListener? = null
+    // A fresh holder per write: an equal (equals()) listener must replace the old one, as the volatile field did.
+    private class LastinstalledSlot(val listener: VideoPlaybackEngineListener?)
+    private val lastInstalledCell: MutableStateFlow<LastinstalledSlot> = MutableStateFlow(LastinstalledSlot(null))
+    var lastInstalled: VideoPlaybackEngineListener?
+        get() = lastInstalledCell.value.listener
+        set(value) { lastInstalledCell.value = LastinstalledSlot(value) }
 
     /** True from the moment a load reaches the engine until `release()`: the engine's handle on a source. */
-    @Volatile
-    var holdsSource: Boolean = false
+    var holdsSource: Boolean by stateCell(false)
 
-    @Volatile
-    var onLoad: suspend (VideoSource) -> Unit = {}
+    var onLoad: suspend (VideoSource) -> Unit by stateCell({})
 
-    @Volatile
-    var onRelease: () -> Unit = {}
+    var onRelease: () -> Unit by stateCell({})
 
-    @Volatile
-    var seekTargets: List<Long> = emptyList()
+    private val seekTargetsCell: MutableStateFlow<List<Long>> = MutableStateFlow(emptyList())
+
+    /** Every seek target in call order. An accumulated list: the cell is appended to atomically, never read-then-set. */
+    val seekTargets: List<Long> get() = seekTargetsCell.value
 
     override fun setListener(listener: VideoPlaybackEngineListener?) {
         current = listener
@@ -102,7 +112,7 @@ internal class ScriptedVideoEngine : VideoPlaybackEngine {
 
     override fun seekTo(positionMs: Long) {
         calls += "seekTo($positionMs)"
-        seekTargets = seekTargets + positionMs
+        seekTargetsCell.update { it + positionMs }
     }
 
     override fun setSpeed(speed: Float) {

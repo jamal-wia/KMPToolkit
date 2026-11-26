@@ -5,16 +5,12 @@
 # A renamed or moved file moves its line in the same commit with the same count; that is the only allowed '+' line.
 # Target of ticket 7.0.0: no SH1 and no SH2 line left.
 kmptoolkit-activity/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/activity/LifecycleActivityTracker.kt:SH3:6
-kmptoolkit-audio-player-video-bridge/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/player/bridge/BridgeTestSupport.kt:SH1:6
-kmptoolkit-audio-player-video-bridge/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/player/bridge/BridgeTestSupport.kt:SH2:1
-kmptoolkit-audio-player-video-bridge/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/player/bridge/VideoBackedPlaybackEngineBreakerR1Test.kt:SH1:1
 kmptoolkit-audio-recorder/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/audio/recorder/AudioSessionHolders.kt:SH3:2
 kmptoolkit-core/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/core/StateMachineLock.android.kt:SH3:3
 kmptoolkit-core/src/commonMain/kotlin/io/github/jamal_wia/kmptoolkit/core/StateMachineLock.kt:SH3:4
 kmptoolkit-core/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/core/IdleTimerHolder.kt:SH3:4
 kmptoolkit-core/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/core/StateMachineLock.ios.kt:SH3:3
 kmptoolkit-core/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/core/StateMachineLock.jvm.kt:SH3:3
-kmptoolkit-downloader/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/downloader/AndroidCrashPointsRound8Test.kt:SH1:1
 kmptoolkit-files-testing/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/files/testing/Platform.ios.kt:SH3:2
 kmptoolkit-files-testing/src/jvmShared/kotlin/io/github/jamal_wia/kmptoolkit/files/testing/Platform.jvmShared.kt:SH3:2
 kmptoolkit-files/src/jvmShared/kotlin/io/github/jamal_wia/kmptoolkit/files/internal/PathAccessGate.kt:SH3:4
@@ -44,18 +40,9 @@ kmptoolkit-location/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/location/I
 kmptoolkit-location/src/iosTest/kotlin/io/github/jamal_wia/kmptoolkit/location/HeadingIosSupport.kt:SH1:10
 kmptoolkit-logging/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/logging/LogSink.ios.kt:SH3:2
 kmptoolkit-logging/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/logging/LogSink.jvm.kt:SH3:1
-kmptoolkit-notification/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/notification/NotificationGateFlapStormAdversarialTest.kt:SH1:1
-kmptoolkit-notification/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/notification/NotifierRetainsOnlyApplicationContextAdversarialTest.kt:SH1:1
 kmptoolkit-notification/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/notification/NotifierLock.android.kt:SH3:1
 kmptoolkit-notification/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/notification/NotifierLock.ios.kt:SH3:1
-kmptoolkit-permission/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/permission/ControllerHostSoakTest.kt:SH1:1
-kmptoolkit-permission/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/permission/ControllerHostSoakTest.kt:SH2:2
-kmptoolkit-permission/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/permission/FullStackWindowsSoakTest.kt:SH1:1
-kmptoolkit-permission/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/permission/FullStackWindowsSoakTest.kt:SH2:2
 kmptoolkit-permission/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/permission/SharedActivityAccess.kt:SH3:1
-kmptoolkit-scheduler/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/scheduler/AndroidAlarmSchedulerRepeatingReminderAdversarialTest.kt:SH1:2
-kmptoolkit-scheduler/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/scheduler/AndroidAlarmSchedulerSoakAdversarialTest.kt:SH1:1
-kmptoolkit-scheduler/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/scheduler/SchedulerRetainsOnlyApplicationContextAdversarialTest.kt:SH1:1
 kmptoolkit-storage/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/AndroidKeyLookupBreakerR2Test.kt:SH1:2
 kmptoolkit-storage/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/AndroidKeyStoreLookupBreakerR3Test.kt:SH1:1
 kmptoolkit-storage/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/AndroidKeyStoreLookupBreakerR4Test.kt:SH1:3
@@ -112,12 +99,6 @@ kmptoolkit-video-player-javafx/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit
 kmptoolkit-video-player-javafx/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/javafx/JavaFxNativePlayerConformanceTest.kt:SH1:2
 kmptoolkit-video-player-javafx/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/javafx/model/ScriptedBackend.kt:SH1:1
 kmptoolkit-video-player-javafx/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/javafx/model/VirtualFxHost.kt:SH1:3
-kmptoolkit-video-player-testing/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/testing/NonCooperativeLoadRealThreadsD1Boss1Test.kt:SH1:2
-kmptoolkit-video-player-testing/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/testing/ReleaseBetweenCheckAndInstallRealThreadsD1Boss1Test.kt:SH1:1
-kmptoolkit-video-player-testing/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/testing/SettleIdleRealThreadsD1Boss2Test.kt:SH1:1
-kmptoolkit-video-player-testing/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/testing/ThreadInterleavingD1R12AdversarialTest.kt:SH1:4
-kmptoolkit-video-player-testing/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/testing/VideoPlayerContractSentencesR9AdversarialTest.kt:SH1:3
-kmptoolkit-video-player-testing/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/testing/VideoPlayerEventOrderingR10AdversarialTest.kt:SH1:2
 kmptoolkit-video-player-vlcj/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcNativeDiscovery.kt:SH3:1
 sample/src/main/java/io/github/jamal_wia/kmptoolkit/sample/WebViewProbeActivity.kt:SH3:2
 storage-ios-harness/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/storageharness/HarnessCases.kt:SH3:6

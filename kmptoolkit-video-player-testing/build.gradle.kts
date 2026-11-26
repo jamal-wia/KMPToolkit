@@ -28,5 +28,9 @@ kotlin {
         commonTest.dependencies {
             implementation(libs.kotlinx.coroutines.test)
         }
+        jvmTest.dependencies {
+            // Not published; the stateCell delegate behind the cross-thread knobs of the real-thread test engines.
+            implementation(project(":test-support"))
+        }
     }
 }
