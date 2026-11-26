@@ -56,12 +56,12 @@ internal abstract class SyncHygieneCheckTask : DefaultTask() {
 
     @TaskAction
     fun scan() {
-        val violations: MutableList<SyncHygieneViolation> = mutableListOf()
+        val files: MutableList<Pair<String, String>> = mutableListOf()
         sources.asFileTree.visit {
-            if (!isDirectory && name.endsWith(".kt")) {
-                violations += SyncHygieneScanner.scan(relativePath.pathString, file.readText())
-            }
+            if (!isDirectory && name.endsWith(".kt")) files += relativePath.pathString to file.readText()
         }
+        // One call for the whole module: SH2 needs every file's cell-backed names (cross-file read-modify-write).
+        val violations: List<SyncHygieneViolation> = SyncHygieneScanner.scanModule(files)
         val module: String = modulePath.get()
         val counts: Map<String, Int> = SyncHygieneScanner.counts(module, violations)
         report.get().asFile.apply {
