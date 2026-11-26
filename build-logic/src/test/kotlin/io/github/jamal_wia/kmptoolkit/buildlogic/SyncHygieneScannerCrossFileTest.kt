@@ -212,6 +212,99 @@ class SyncHygieneScannerCrossFileTest {
         assertEquals(emptyList(), sh2(fakePath to text, otherPath to "x.plain++"))
     }
 
+    // ---- review round 1 (findings 1-6), ported from the reviewer's probes ----
+
+    private val twoCells: Pair<String, String> =
+        fakePath to "class Fake { var clock: Long by stateCell(0L)\n var count: Int by stateCell(0) }"
+
+    private fun hits(text: String, fake: Pair<String, String> = twoCells): Int = sh2(fake, use(text)).size
+
+    @Test
+    fun `finding 1 receivers ending in not-null assertion or a lambda block`() {
+        assertEquals(1, hits("fake!!.clock += 1"))
+        assertEquals(1, hits("fake!!.clock++"))
+        assertEquals(1, hits("++fake!!.clock"))
+        assertEquals(1, hits("run { fake }.clock += 1"))
+    }
+
+    @Test
+    fun `finding 2 self-assignment through a whole receiver chain`() {
+        assertEquals(1, hits("rig.fake.clock = rig.fake.clock + 1"))
+        assertEquals(1, hits("this.fake.clock = this.fake.clock + 1"))
+        assertEquals(1, hits("fakes[0].clock = fakes[0].clock + 1"))
+        assertEquals(1, hits("f().clock = f().clock + 1"))
+        assertEquals(1, hits("fake!!.clock = fake!!.clock - 1"))
+        // different receivers are not a self-assignment
+        assertEquals(0, hits("a.clock = b.clock + 1"))
+    }
+
+    @Test
+    fun `finding 3 a declaring file gets the qualified forms too`() {
+        assertEquals(
+            1,
+            sh2(fakePath to "class Fake { var clock: Long by stateCell(0L) }\nfun bump(f: Fake) { f.clock = f.clock + 1 }").size,
+        )
+        assertEquals(
+            1,
+            sh2(twoCells, use("class Local { var clock: Long by stateCell(0L) }\nfun t(shared: Fake) { shared.clock = shared.clock + 1 }")).size,
+        )
+    }
+
+    private fun accessor(vararg body: String): Pair<String, String> =
+        fakePath to (listOf("class A {", "    private val c = MutableStateFlow(0L)", "    var now: Long") +
+            body.map { "        $it" } + "}").joinToString("\n")
+
+    @Test
+    fun `finding 4 accessor getters with a declared type or parentheses, and a setter written first`() {
+        assertEquals(1, sh2(accessor("get(): Long = c.value", "set(v) { c.value = v }"), otherPath to "a.now += 1").size)
+        assertEquals(1, sh2(accessor("get() = (c.value)", "set(v) { c.value = v }"), otherPath to "a.now += 1").size)
+        assertEquals(1, sh2(accessor("get(): Long { return c.value }", "set(v) { c.value = v }"), otherPath to "a.now += 1").size)
+        assertEquals(1, sh2(accessor("set(v) { val t = v; c.value = t }", "get() = c.value"), otherPath to "a.now += 1").size)
+    }
+
+    @Test
+    fun `finding 5 not-a-cell covers only its own line or the next code line`() {
+        // a marker for one receiver does not hide a real cell three lines below
+        val text: String = "// sync-hygiene-ignore: SH2 not-a-cell OtherModel\nother.clock++\nprintln()\nfake.count += 1"
+        assertEquals(listOf("$usePath:4"), sh2(twoCells, use(text)))
+        // not the line after the next either
+        val far: String = "// sync-hygiene-ignore: SH2 not-a-cell OtherModel\nprintln()\nfake.count += 1"
+        assertEquals(listOf("$usePath:3"), sh2(twoCells, use(far)))
+        // a trailing marker covers its own line only
+        val trailing: String = "other.clock++ // sync-hygiene-ignore: SH2 not-a-cell OtherModel\nfake.count += 1"
+        assertEquals(listOf("$usePath:2"), sh2(twoCells, use(trailing)))
+    }
+
+    @Test
+    fun `finding 5 the type of a not-a-cell marker must be a type name`() {
+        val rules: List<String> = scan(twoCells, use("// sync-hygiene-ignore: SH2 not-a-cell -\nfake.clock += 1")).map { it.rule }.sorted()
+        assertEquals(listOf("SH-SUPPRESSION", "SH2"), rules)
+        val lower: List<String> = scan(twoCells, use("// sync-hygiene-ignore: SH2 not-a-cell other\nfake.clock += 1")).map { it.rule }.sorted()
+        assertEquals(listOf("SH-SUPPRESSION", "SH2"), lower)
+    }
+
+    @Test
+    fun `finding 5 a stale not-a-cell marker is reported`() {
+        val stale: List<SyncHygieneViolation> =
+            scan(twoCells, use("// sync-hygiene-ignore: SH2 not-a-cell Nothing\nprintln()"))
+        assertEquals(listOf("SH-SUPPRESSION"), stale.map { it.rule })
+        assertEquals(1, stale.single().line)
+    }
+
+    @Test
+    fun `finding 6 parenthesised, two-line and newline-chained read-modify-write`() {
+        assertEquals(1, hits("fake.clock = (fake.clock + 1)"))
+        assertEquals(1, hits("fake.clock =\n    fake.clock + 1"))
+        assertEquals(1, hits("fake\n    .clock += 1"))
+        assertEquals(1, hits("fake .clock += 1"))
+        assertEquals(1, hits("this@Outer.clock++"))
+        assertEquals(2, hits("fake.clock /= 2\nfake.clock %= 3"))
+        assertEquals(1, hits("fake.also { it.clock++ }"))
+        assertEquals(1, hits("val f = fake\nf.clock += 1"))
+        // the two-line form is one hit, not two, and a plain assignment followed by an unrelated line is none
+        assertEquals(0, hits("fake.clock =\n    5"))
+    }
+
     // ---- the task passes the whole module to one scan ----
 
     @Test

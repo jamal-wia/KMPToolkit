@@ -75,7 +75,9 @@ internal data class SyncHygieneViolation(
  *    lines above the hit. Categories: [CATEGORIES].
  *  - SH2: `// sync-hygiene-ignore: SH2 guarded-by <lock>` on the same line or in one of the three
  *    lines above, for a read-modify-write that sits inside the named lock; `// sync-hygiene-ignore: SH2
- *    not-a-cell <Type>` (the receiver's real type) for a same-named property that is not a cell.
+ *    not-a-cell <Type>` (the receiver's real type, a type name) for a same-named property that is not a cell: it
+ *    covers ONLY its own line (a trailing marker) or the next code line, and a marker that covers no hit is itself
+ *    a violation (stale).
  */
 internal object SyncHygieneScanner {
 
@@ -85,9 +87,6 @@ internal object SyncHygieneScanner {
     /** The reasons a low-level primitive may stay (plans/volatile-replacement.md section 1.2). */
     val CATEGORIES: Set<String> =
         setOf("blocking-thread", "native-callback", "shutdown-hook", "hot-path", "non-suspending-spi")
-
-    /** The SH2 suppression kinds: an RMW inside a named lock, or a same-named property that is not a cell. */
-    val IGNORE_KINDS: Set<String> = setOf("guarded-by", "not-a-cell")
 
     /** How many lines above a hit a suppression comment still covers it. */
     const val SUPPRESSION_WINDOW: Int = 3
@@ -114,10 +113,20 @@ internal object SyncHygieneScanner {
     private val declaration: Regex = Regex("""\b(?:var|val)\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?(\w+)""")
     private val delegatedCell: Regex = Regex("""\bby\s+(?:[\w.]+\.)?stateCell\s*(?:<[^(\n]*>)?\s*\(""")
     private val accessorVar: Regex = Regex("""\bvar\s""")
-    private val startsDeclaration: Regex = Regex("""\b(?:var|val|fun)\s""")
-    private val accessorGetter: Regex = Regex(
-        """\bget\s*\(\s*\)\s*=\s*[\w.]+\.value\b|\bget\s*\(\s*\)\s*\{\s*return\s+[\w.]+\.value\b""",
+    /** A line that STARTS a declaration (after modifiers and annotations), so a `val` inside a setter body does not. */
+    private val startsDeclaration: Regex = Regex(
+        """^\s*(?:(?:private|public|internal|protected|override|open|abstract|final|lateinit|const|inline|suspend|""" +
+            """operator|infix|tailrec|external|actual|expect|data|@[\w:.]+(?:\([^)]*\))?)\s+)*(?:var|val|fun)\s""",
     )
+    private val accessorGetter: Regex = Regex(
+        """\bget\s*\(\s*\)\s*(?::\s*[^={]+?)?\s*=\s*\(?\s*[\w.]+\.value\b|""" +
+            """\bget\s*\(\s*\)\s*(?::\s*[^={]+?)?\s*\{\s*return\s+\(?\s*[\w.]+\.value\b""",
+    )
+    /** The `<Type>` of a `not-a-cell` marker: a type name, not any token. */
+    private val typeName: Regex = Regex("""[A-Z][\w.]*""")
+    private const val SEG: String = """[\w$]+(?:\([^()]*\))?(?:\[[^\]]*\])*(?:!!)?"""
+    /** A whole receiver chain: `a`, `a.b`, `f().b`, `xs[0].b`, `a!!.b`; no capturing group inside. */
+    private const val CHAIN: String = """$SEG(?:\??\.$SEG)*"""
     private val lowLevelMarker: Regex = Regex("""//\s*low-level-sync:(.*)$""")
     private val lowLevelBody: Regex = Regex("""^\s*([\w-]+)\s+[-–—]\s+(\S.*)$""")
     private val ignoreMarker: Regex = Regex("""//\s*sync-hygiene-ignore:(.*)$""")
@@ -250,10 +259,12 @@ internal object SyncHygieneScanner {
      * in two passes. Pass 1 builds one registry of cell-backed names from all files: `@Volatile` fields, names
      * declared `by stateCell(` and the accessor form (`var x: T get() = xCell.value; set(v) { xCell.value = v }`).
      * Pass 2 checks every file against it: in a declaring file any use of the name counts, in any other file of the
-     * module only the qualified form (`receiver.name`) does, never a bare name or `this.name`. Limits a lexical scan
-     * cannot see: an implicit receiver (`with(fake) { clock++ }`) in another file, and a read-modify-write written as
-     * a call (`x = maxOf(x, y)`, `x = x.plus(1)`); the reviewer covers those (correction 16: no delegate or accessor
-     * on a counter). Modules are isolated: call this once per module.
+     * module only the qualified form (`receiver.name`, any receiver chain: `a.b`, `f()`, `xs[0]`, `a!!`, `run { a }`, a
+     * receiver on the previous line) does, never a bare name or `this.name`; a declaring file gets both forms.
+     * Limits a lexical scan cannot see: an implicit receiver (`with(fake) { clock++ }`, `apply`) in another file, a
+     * read-modify-write written as a call (`x = maxOf(x, y)`, `x = x.plus(1)`, `x = x.let { ... }`), a self-assignment
+     * with the name second (`x = 1 + x`), a backtick-quoted name (``fake.`clock` += 1``), and a wrong `<Type>` in a
+     * `not-a-cell` marker; the reviewer covers those (correction 16: no delegate or accessor on a counter). Modules are isolated: call this once per module.
      */
     fun scanModule(files: List<Pair<String, String>>): List<SyncHygieneViolation> {
         val scans: List<FileScan> = files.map { (path, text) -> analyze(path, text) }
@@ -262,24 +273,50 @@ internal object SyncHygieneScanner {
         val found: MutableList<SyncHygieneViolation> = mutableListOf()
         for (scan in scans) {
             found += scan.found
+            val usedMarkers: MutableSet<Int> = linkedSetOf()
+            val hitLines: MutableSet<Int> = linkedSetOf()
             for ((name, declaringFiles) in declaredIn) {
                 val n: String = Regex.escape(name)
-                val regex: Regex = if (scan.path in declaringFiles) {
-                    Regex(
-                        """(?<![\w$])(?:this\.)?$n\s*(?:\+\+|--|[-+*/%]=)|(?:\+\+|--)\s*(?:this\.)?$n(?![\w$])|""" +
-                            """(?<![\w$])(?:this\.)?$n\s*=\s*(?:this\.)?$n(?![\w$])\s*[-+*/%](?!=)""",
-                    )
-                } else {
-                    Regex(
-                        """(?:(?<![\w$])(?!this\.)[\w$]+|[)\]])\??\.$n\s*(?:\+\+|--|[-+*/%]=)|""" +
-                            """(?:\+\+|--)\s*(?:(?!this\.)[\w$]+|[)\]])\.$n(?![\w$])|""" +
-                            """(?<![\w$])(?!this\.)([\w$]+)\.$n\s*=\s*\1\.$n(?![\w$])\s*[-+*/%](?!=)""",
-                    )
-                }
+                val noThis: String = """(?!this\.$n(?![\w$]))"""
+                // Qualified forms: any receiver chain; `this.name` alone is a different class when outside the declaring file.
+                val qualifiedDirect: String =
+                    """(?:(?<![\w$])(?!this\.$n(?![\w$]))[\w$]+|[)\]}]|!!)\??\s*\.\s*$n\s*(?:\+\+|--|[-+*/%]=)|""" +
+                        """(?:\+\+|--)\s*$noThis(?:$CHAIN)\s*\.\s*$n(?![\w$])|""" +
+                        """^\s*\??\.\s*$n\s*(?:\+\+|--|[-+*/%]=)"""
+                val qualifiedSelf: String =
+                    """(?<![\w$])$noThis($CHAIN)\s*\.\s*$n\s*=\s*\(*\s*\1\s*\.\s*$n(?![\w$])\s*[-+*/%](?!=)"""
+                val bareDirect: String =
+                    """(?<![\w$])(?:this\.)?$n\s*(?:\+\+|--|[-+*/%]=)|(?:\+\+|--)\s*(?:this\.)?$n(?![\w$])"""
+                val bareSelf: String =
+                    """(?<![\w$])(?:this\.)?$n\s*=\s*\(*\s*(?:this\.)?$n(?![\w$])\s*[-+*/%](?!=)"""
+                // A declaring file gets the union of the bare and the qualified forms.
+                val direct: Regex = Regex(
+                    if (scan.path in declaringFiles) "$bareDirect|$qualifiedDirect" else qualifiedDirect,
+                )
+                val self: Regex = Regex(
+                    if (scan.path in declaringFiles) "$bareSelf|$qualifiedSelf" else qualifiedSelf,
+                )
                 scan.codeLines.forEachIndexed { index, line ->
-                    if (line.isNotEmpty() && regex.containsMatchIn(line) && !scan.covered(scan.sh2Ignore, index)) {
-                        found += SyncHygieneViolation(scan.path, index + 1, SyncHygieneRule.SH2.id, SyncHygieneRule.SH2.advice)
-                    }
+                    if (line.isEmpty()) return@forEachIndexed
+                    // A self-assignment may break after `=`: join with the next code line.
+                    val joined: String? = if (line.trimEnd().endsWith("=")) {
+                        scan.codeLines.drop(index + 1).firstOrNull { it.isNotBlank() }?.let { "$line $it" }
+                    } else null
+                    val matches: Boolean = direct.containsMatchIn(line) || self.containsMatchIn(line) ||
+                        (joined != null && self.containsMatchIn(joined))
+                    if (!matches || scan.covered(scan.sh2Ignore, index) || !hitLines.add(index)) return@forEachIndexed
+                    val marker: Pair<Int, Int>? = scan.notACell.firstOrNull { it.second == index }
+                    if (marker != null) usedMarkers += marker.first
+                    else found += SyncHygieneViolation(scan.path, index + 1, SyncHygieneRule.SH2.id, SyncHygieneRule.SH2.advice)
+                }
+            }
+            // A not-a-cell marker that covers no hit is stale: it would silently cover a real hit added later.
+            for ((markerLine, _) in scan.notACell) {
+                if (markerLine !in usedMarkers) {
+                    found += SyncHygieneViolation(
+                        scan.path, markerLine + 1, SUPPRESSION_RULE,
+                        "stale not-a-cell marker: the line it covers has no SH2 hit; remove it",
+                    )
                 }
             }
         }
@@ -293,6 +330,8 @@ internal object SyncHygieneScanner {
         val codeLines: List<String>,
         val sh2Ignore: BooleanArray,
         val names: Set<String>,
+        /** `not-a-cell` markers as (marker line index, the one line it covers). */
+        val notACell: List<Pair<Int, Int>>,
     ) {
         fun covered(flags: BooleanArray, index: Int): Boolean =
             (maxOf(0, index - SUPPRESSION_WINDOW)..index).any { flags[it] }
@@ -315,6 +354,7 @@ internal object SyncHygieneScanner {
 
         val lowLevel: BooleanArray = BooleanArray(markerLines.size)
         val sh2Ignore: BooleanArray = BooleanArray(markerLines.size)
+        val notACell: MutableList<Pair<Int, Int>> = mutableListOf()
         markerLines.forEachIndexed { index, line ->
             lowLevelMarker.find(line)?.let { match ->
                 if (lowLevelBody.find(match.groupValues[1])?.groupValues?.get(1) in CATEGORIES) {
@@ -329,13 +369,21 @@ internal object SyncHygieneScanner {
             }
             ignoreMarker.find(line)?.let { match ->
                 val parts: List<String> = match.groupValues[1].trim().split(whitespace)
-                if (parts.size >= 3 && parts[0] == "SH2" && parts[1] in IGNORE_KINDS) {
+                if (parts.size >= 3 && parts[0] == "SH2" && parts[1] == "guarded-by") {
                     sh2Ignore[index] = true
+                } else if (parts.size >= 3 && parts[0] == "SH2" && parts[1] == "not-a-cell" && typeName.matches(parts[2])) {
+                    // Narrow: only its own line (a trailing marker) or the next code line (a marker on its own line).
+                    var target: Int = index
+                    if (codeLines[index].isBlank()) {
+                        target = index + 1
+                        while (target < codeLines.size && codeLines[target].isBlank()) target++
+                    }
+                    notACell += index to target
                 } else {
                     found += SyncHygieneViolation(
                         relativePath, index + 1, SUPPRESSION_RULE,
                         "sync-hygiene-ignore must read '// sync-hygiene-ignore: SH2 guarded-by <lock>' or " +
-                            "'// sync-hygiene-ignore: SH2 not-a-cell <Type>'",
+                            "'// sync-hygiene-ignore: SH2 not-a-cell <Type>' (a type name such as ScriptedPlayer)",
                     )
                 }
             }
@@ -374,7 +422,9 @@ internal object SyncHygieneScanner {
             if (accessorVar.containsMatchIn(line)) {
                 // Accessor form: a `var` whose getter (this line or one of the next three) reads `<cell>.value`.
                 var end: Int = index
-                while (end < minOf(codeLines.size - 1, index + SUPPRESSION_WINDOW) && !startsDeclaration.containsMatchIn(codeLines[end + 1])) end++
+                while (end < minOf(codeLines.size - 1, index + SUPPRESSION_WINDOW) &&
+                    !startsDeclaration.containsMatchIn(codeLines[end + 1])
+                ) end++
                 val span: String = codeLines.subList(index, end + 1).joinToString(" ")
                 if (accessorGetter.containsMatchIn(span)) {
                     declaration.find(line, accessorVar.find(line)!!.range.first)?.groupValues?.get(1)?.let { volatileNames += it }
@@ -389,7 +439,7 @@ internal object SyncHygieneScanner {
                 }
             }
         }
-        return FileScan(relativePath, found, codeLines, sh2Ignore, volatileNames)
+        return FileScan(relativePath, found, codeLines, sh2Ignore, volatileNames, notACell)
     }
 
     /** The name of the LAST `var|val` declared in [code], or null. */
