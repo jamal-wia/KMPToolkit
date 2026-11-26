@@ -6,6 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import platform.AVFoundation.AVPlayer
 import platform.AVFoundation.AVPlayerItem
@@ -49,6 +50,7 @@ class AvPlayerEngineLoopingAndVolumeTest {
         engine.setSpeed(1.5f)
         engine.load(AudioSource.File(movie.path))
         val item: AVPlayerItem = engine.itemOnMain()
+        engine.start() // the realistic case: only a source the app is playing restarts
         engine.seekTo(1_500L)
         assertEquals(1_500L, engine.positionMs())
 
@@ -99,8 +101,8 @@ class AvPlayerEngineLoopingAndVolumeTest {
         engine.load(AudioSource.File(movie.path))
         engine.setVolume(0.5f)
         awaitCondition("the volume on the player") {
-            // Read on main through the dispatcher; the check itself is quick.
-            engine.loadedPlayer?.volume == 0.5f
+            // AVPlayer is read on the main thread only, so the Default-thread poll hops there for one read.
+            runBlocking(Dispatchers.Main) { engine.loadedPlayer?.volume == 0.5f }
         }
 
         engine.load(AudioSource.File(movie.path))

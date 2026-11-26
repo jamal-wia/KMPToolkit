@@ -24,6 +24,7 @@ import platform.AVFoundation.AVAssetWriterInputPixelBufferAdaptor
 import platform.AVFoundation.AVAssetWriterStatusCompleted
 import platform.AVFoundation.AVFileTypeQuickTimeMovie
 import platform.AVFoundation.AVMediaTypeVideo
+import platform.AVFoundation.AVPlayer
 import platform.AVFoundation.AVPlayerItem
 import platform.AVFoundation.AVPlayerItemDidPlayToEndTimeNotification
 import platform.AVFoundation.AVPlayerItemFailedToPlayToEndTimeErrorKey
@@ -129,6 +130,26 @@ internal suspend fun awaitCondition(message: String, condition: () -> Boolean) {
         }
     } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
         throw AssertionError("Timed out: $message")
+    }
+}
+
+/**
+ * Suspends until a second, live engine's monitor has ticked [intervals] times (it reads [AvPlayerEngine.stalledOf]
+ * once per 50 ms tick): real monitor intervals, counted instead of slept, for "nothing happened since" checks.
+ * The live engine plays [moviePath] and is released again.
+ */
+internal suspend fun awaitMonitorIntervals(moviePath: String, intervals: Int = 5) {
+    val live: AvPlayerEngine = newEngine()
+    live.load(AudioSource.File(moviePath))
+    val ticks = AtomicInt(0)
+    live.stalledOf = { _: AVPlayer ->
+        ticks.addAndGet(1)
+        false
+    }
+    try {
+        awaitCondition("$intervals monitor intervals of a live engine") { ticks.value >= intervals }
+    } finally {
+        live.release()
     }
 }
 

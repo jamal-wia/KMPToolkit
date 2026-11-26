@@ -109,6 +109,16 @@ internal class AvPlayerEngine(
         var monitor: Job? = null
         var isBuffering: Boolean = false
         var hasFailed: Boolean = false
+
+        /** Whether the load finished (the monitor runs); until then a failure is thrown by the load, not reported. */
+        var isLoaded: Boolean = false
+
+        /** A failure that arrived while the load was still running, thrown by [load] instead of reported. */
+        var loadFailed: Boolean = false
+        var loadFailure: NSError? = null
+
+        /** Whether the app last asked to play ([start] without a later [pause]); a looping restart honours it. */
+        var wantsToPlay: Boolean = false
     }
 
     // A cell (MutableStateFlow, nothing collects it): release() is non-suspending and may run on any thread;
@@ -128,6 +138,12 @@ internal class AvPlayerEngine(
      * main thread knows whether running inline would overtake an earlier one.
      */
     private val queued: AtomicInt = AtomicInt(0)
+
+    /**
+     * Counts every [release] call, also one that finds no session: a [load] still on its way to the main thread has
+     * no session to swap out yet, so it compares this count before and after the hop to learn it was released.
+     */
+    private val releases: AtomicInt = AtomicInt(0)
 
     /** The rate [start] plays at. Remembered because a paused AVPlayer cannot be told it yet. */
     @Volatile
@@ -166,6 +182,7 @@ internal class AvPlayerEngine(
 
     override suspend fun load(source: AudioSource) {
         release()
+        val epoch: Int = releases.load()
 
         val url: NSURL = resolveUrl(source)
 
@@ -178,10 +195,14 @@ internal class AvPlayerEngine(
             val loading = Session(created, item)
             session.value = loading
             try {
+                // A release() from another thread that ran before the session was visible swapped nothing out;
+                // the epoch tells this load it was released anyway.
+                check(releases.load() == epoch) { "The engine was released while loading" }
                 observeNotifications(loading)
                 awaitReadyToPlay(loading)
                 refresh(loading)
                 check(session.value === loading) { "The engine was released while loading" }
+                loading.isLoaded = true
                 loading.monitor = mainScope.launch {
                     while (isActive && session.value === loading) {
                         delay(MONITOR_INTERVAL_MS)
@@ -201,6 +222,7 @@ internal class AvPlayerEngine(
     override fun start() {
         onMain {
             val current: Session = session.value ?: return@onMain
+            current.wantsToPlay = true
             current.player.play()
             // Right after play() the player is usually still waiting to reach its rate rather than
             // playing, so a rate pushed only while "playing" would be lost here. Assigning it now is
@@ -213,6 +235,7 @@ internal class AvPlayerEngine(
     override fun pause() {
         onMain {
             val current: Session = session.value ?: return@onMain
+            current.wantsToPlay = false
             current.player.pause()
             refresh(current)
         }
@@ -275,6 +298,7 @@ internal class AvPlayerEngine(
     override fun release() {
         // The swap comes first and is atomic: from here on no callback of that session passes its
         // "still current" check, whichever thread release() was called from.
+        releases.incrementAndFetch()
         val released: Session = session.getAndUpdate { null } ?: return
         onMain { tearDown(released) }
     }
@@ -287,6 +311,7 @@ internal class AvPlayerEngine(
     private suspend fun awaitReadyToPlay(loading: Session) {
         while (true) {
             check(session.value === loading) { "The engine was released while loading" }
+            if (loading.loadFailed) throw itemFailure(loading.loadFailure)
             when (itemStatusOf(loading.item)) {
                 AVPlayerItemStatusReadyToPlay -> return
                 AVPlayerItemStatusFailed -> throw itemFailure(loading.item.error)
@@ -351,8 +376,11 @@ internal class AvPlayerEngine(
             val seek: PendingSeekSlot.Token = current.pendingSeek.begin(0L)
             current.positionMs.value = 0L
             seekPlayer(current, seek)
-            current.player.play()
-            current.player.rate = speed
+            // Only a source the app is playing restarts: a pause that ran before this notification stays a pause.
+            if (current.wantsToPlay) {
+                current.player.play()
+                current.player.rate = speed
+            }
         } else {
             refresh(current)
             ifCurrent(current) { onCompleted() }
@@ -363,6 +391,12 @@ internal class AvPlayerEngine(
     private fun reportFailure(current: Session, error: NSError?) {
         if (session.value !== current || current.hasFailed) return
         current.hasFailed = true
+        if (!current.isLoaded) {
+            // The load is still running: it throws this failure, the listener hears nothing (PlaybackEngineListener).
+            current.loadFailed = true
+            current.loadFailure = error
+            return
+        }
         ifCurrent(current) { onFailed(itemFailure(error)) }
     }
 

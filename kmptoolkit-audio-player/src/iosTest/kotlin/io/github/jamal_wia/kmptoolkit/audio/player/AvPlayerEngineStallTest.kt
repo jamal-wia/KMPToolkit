@@ -80,7 +80,7 @@ class AvPlayerEngineStallTest {
         drainMain()
         val afterTeardown: Int = consulted.value
         stalled.value = 1
-        drainMain()
+        awaitMonitorIntervals(movie.path) // five real monitor intervals, longer than any tick the released session could still make
 
         assertEquals(afterTeardown, consulted.value, "the dropped session's monitor still read the stall")
         assertEquals(emptyList(), log.all.drop(mark))

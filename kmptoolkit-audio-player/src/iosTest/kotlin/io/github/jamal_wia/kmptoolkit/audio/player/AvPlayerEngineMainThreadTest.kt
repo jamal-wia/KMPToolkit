@@ -102,14 +102,14 @@ class AvPlayerEngineMainThreadTest {
     }
 
     @Test
-    fun aMonitorTickAfterReleaseReportsNothing() {
+    fun aReleasedEngineStaysQuietAcrossSeveralMonitorIntervals() {
         val engine: AvPlayerEngine = newEngine()
         val log = EventLog()
         engine.setListener(log)
         runPumped { engine.load(AudioSource.File(movie.path)) }
         engine.release()
 
-        engine.refreshNow() // a tick of the dropped session: the session is gone, nothing is read or reported
+        // The pumped slices below span several 50 ms monitor intervals of the dropped session, had it kept running.
         pumpMainSlices(slices = 10) {
             assertEquals(emptyList(), log.all)
             assertEquals(0L, engine.positionMs())
