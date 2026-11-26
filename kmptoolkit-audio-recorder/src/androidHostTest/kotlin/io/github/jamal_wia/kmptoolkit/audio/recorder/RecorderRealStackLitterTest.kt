@@ -15,19 +15,19 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.runner.RunWith
 import org.robolectric.Shadows
 
 /** The Android engine, plus the file the platform creates (or truncates) while it prepares, which the shadow does not. */
 private class FileCreatingEngine(private val delegate: MediaRecorderEngine) : RecorderEngine by delegate {
-    @Volatile
-    var failAfterCreating: Boolean = false
+    val failAfterCreating: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
     override suspend fun prepare(outputPath: String, config: AudioRecorderConfig, maxFileSizeBytes: Long?) {
         delegate.prepare(outputPath, config, maxFileSizeBytes)
         File(outputPath).writeText("audio")
-        if (failAfterCreating) {
-            failAfterCreating = false
+        if (failAfterCreating.value) {
+            failAfterCreating.value = false
             delegate.release()
             throw IllegalStateException("the platform failed after creating the file")
         }
@@ -112,9 +112,9 @@ class RecorderRealStackLitterTest {
                             9 -> {
                                 val explicit = File(directory, "f${explicitCounter++}.m4a").path
                                 log += "prepare-engine-fails($explicit)"
-                                engine.failAfterCreating = true
+                                engine.failAfterCreating.value = true
                                 recorder.prepare(explicit)
-                                engine.failAfterCreating = false
+                                engine.failAfterCreating.value = false
                             }
                             3 -> { log += "start"; recorder.start() }
                             4 -> { log += "pause"; recorder.pause() }

@@ -1,7 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 // path-hygiene-file: logical-paths the recorder tests run on a fake RecorderFileSystem whose paths are logical '/'-separated names
 
-import kotlin.concurrent.Volatile
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.decrementAndFetch
@@ -16,6 +15,7 @@ import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -41,8 +41,7 @@ class RecorderThreadingTest {
         val overlaps: AtomicInt = AtomicInt(0)
         private val driving: AtomicInt = AtomicInt(0)
 
-        @Volatile
-        private var listener: ((EngineEvent) -> Unit)? = null
+        private val listener: MutableStateFlow<((EngineEvent) -> Unit)?> = MutableStateFlow(null)
 
         private inline fun <T> driven(block: () -> T): T {
             if (driving.incrementAndFetch() > 1) overlaps.incrementAndFetch()
@@ -54,7 +53,7 @@ class RecorderThreadingTest {
         }
 
         fun emit(event: EngineEvent) {
-            listener?.invoke(event)
+            listener.value?.invoke(event)
         }
 
         override fun hasRecordAudioPermission(): Boolean = true
@@ -69,7 +68,7 @@ class RecorderThreadingTest {
         // Driven like every other call: a recorder that detaches the listener while a finalizer is
         // inside stop()/release() is a second thread driving the engine.
         override fun setEventListener(listener: ((EngineEvent) -> Unit)?): Unit = driven {
-            this.listener = listener
+            this.listener.value = listener
         }
 
         override fun start(): Unit = driven { }

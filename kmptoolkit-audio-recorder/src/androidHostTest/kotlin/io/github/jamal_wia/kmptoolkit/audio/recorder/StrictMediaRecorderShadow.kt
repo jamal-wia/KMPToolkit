@@ -9,6 +9,7 @@ import java.io.RandomAccessFile
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.annotation.RealObject
@@ -40,8 +41,12 @@ internal object StrictRecorderWorld {
     val failures: java.util.concurrent.ConcurrentHashMap<String, Throwable> = java.util.concurrent.ConcurrentHashMap()
 
     /** What `getMaxAmplitude` answers (null = the real strict behaviour). */
-    @Volatile
-    var amplitude: Int = 0
+    private val amplitudeCell: MutableStateFlow<Int> = MutableStateFlow(0)
+    var amplitude: Int
+        get() = amplitudeCell.value
+        set(value) {
+            amplitudeCell.value = value
+        }
 
     fun reset() {
         calls.clear()
@@ -72,9 +77,12 @@ class StrictShadowMediaRecorder {
     @RealObject
     private lateinit var real: MediaRecorder
 
-    @Volatile
-    var state: State = State.INITIAL
-        private set
+    private val stateCell: MutableStateFlow<State> = MutableStateFlow(State.INITIAL)
+    var state: State
+        get() = stateCell.value
+        private set(value) {
+            stateCell.value = value
+        }
 
     val id: Int = StrictRecorderWorld.created.incrementAndGet()
 
