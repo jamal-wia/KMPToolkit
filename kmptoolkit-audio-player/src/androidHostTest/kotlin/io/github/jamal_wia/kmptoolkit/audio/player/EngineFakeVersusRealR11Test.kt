@@ -270,6 +270,10 @@ class EngineFakeVersusRealR11Test {
         override fun onFailed(cause: Throwable) {
             events += "failed(${cause::class.simpleName})"
         }
+
+        override fun onBufferingChanged(isBuffering: Boolean) {
+            events += "buffering($isBuffering)"
+        }
     }
 
     private val table: List<Pair<String, List<String>>> = listOf(

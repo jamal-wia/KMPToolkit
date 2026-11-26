@@ -33,6 +33,11 @@ internal class MediaPlayerEngine(
     private val mediaPlayer: MutableStateFlow<MediaPlayer?> = MutableStateFlow(null)
     private var listener: PlaybackEngineListener? = null
 
+    // The volume and looping the player last asked for. They outlive every load (a fresh MediaPlayer starts at
+    // full volume, without looping), so each load applies them again. Atomic cells, like mediaPlayer.
+    private val volume: MutableStateFlow<Float> = MutableStateFlow(FULL_VOLUME)
+    private val looping: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
     override fun setListener(listener: PlaybackEngineListener?) {
         this.listener = listener
     }
@@ -83,6 +88,7 @@ internal class MediaPlayerEngine(
         // than before prepareAsync() keeps a load failure out of onFailed(): the exception above is
         // the single, already-awaited report of it.
         player.setOnPreparedListener(null)
+        applyOutputSettings(player)
         // Fenced by handle: the platform reads a player's listener on the main looper while load()
         // or release() clears it on another thread, so a callback of a player the engine has already
         // replaced can still arrive. Unfenced it would complete or fail the source that replaced it.
@@ -123,6 +129,16 @@ internal class MediaPlayerEngine(
         }
     }
 
+    override fun setVolume(volume: Float) {
+        this.volume.value = volume
+        withPlayer { player -> player.setVolume(volume, volume) }
+    }
+
+    override fun setLooping(looping: Boolean) {
+        this.looping.value = looping
+        withPlayer { player -> player.isLooping = looping }
+    }
+
     override fun durationMs(): Long = withPlayer { player ->
         player.duration.toLong().coerceAtLeast(0L)
     } ?: 0L
@@ -140,6 +156,16 @@ internal class MediaPlayerEngine(
             player.release()
         } catch (_: IllegalStateException) {
             // Already torn down by the platform; the handle is gone either way.
+        }
+    }
+
+    /** Puts the player's volume and looping on a freshly prepared [player]. */
+    private fun applyOutputSettings(player: MediaPlayer) {
+        try {
+            player.setVolume(volume.value, volume.value)
+            player.isLooping = looping.value
+        } catch (_: IllegalStateException) {
+            // Released by the platform meanwhile; the load's own error path reports it.
         }
     }
 
@@ -180,4 +206,8 @@ internal class MediaPlayerEngine(
 
     private fun mediaPlayerError(what: Int, extra: Int): IOException =
         IOException("MediaPlayer failed: what=$what extra=$extra")
+
+    private companion object {
+        const val FULL_VOLUME: Float = 1.0f
+    }
 }

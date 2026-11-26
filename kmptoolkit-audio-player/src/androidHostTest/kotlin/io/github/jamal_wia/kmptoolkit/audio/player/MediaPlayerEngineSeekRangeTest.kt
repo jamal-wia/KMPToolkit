@@ -8,6 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlin.test.Test
 import kotlin.test.assertTrue
 import kotlin.test.fail
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.Dispatchers
@@ -61,7 +62,7 @@ class MediaPlayerEngineSeekRangeTest {
                 DataSource.toDataSource("https://example.test/live.mp3"),
                 ShadowMediaPlayer.MediaInfo(durationMs, 0),
             )
-            val player: AudioPlayer = createAudioPlayer(MediaPlayerEngine(context), AudioPlayerConfig(), Dispatchers.Default)
+            val player: AudioPlayer = createAudioPlayer(MediaPlayerEngine(context), AudioPlayerConfig(loadTimeout = Duration.INFINITE), Dispatchers.Default)
             try {
                 val deadline = TimeSource.Monotonic.markNow() + 10.seconds
                 val loading = launch { player.prepare(AudioSource.Remote("https://example.test/live.mp3")) }

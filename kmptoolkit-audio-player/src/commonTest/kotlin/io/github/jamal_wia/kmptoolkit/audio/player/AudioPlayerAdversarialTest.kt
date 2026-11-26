@@ -455,6 +455,8 @@ class AudioPlayerAdversarialTest {
         override fun seekTo(positionMs: Long) = call { position.store(positionMs) }
 
         override fun setSpeed(speed: Float) = call { }
+        override fun setVolume(volume: Float) = call { }
+        override fun setLooping(looping: Boolean) = call { }
 
         override fun durationMs(): Long = duration
 

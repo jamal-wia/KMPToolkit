@@ -109,6 +109,8 @@ class AudioPlayerStormTest {
         override fun pause() = Unit
         override fun seekTo(positionMs: Long) = Unit
         override fun setSpeed(speed: Float) = Unit
+        override fun setVolume(volume: Float) = Unit
+        override fun setLooping(looping: Boolean) = Unit
         override fun durationMs(): Long = 10_000L
         override fun positionMs(): Long = 1_234L
 
@@ -367,6 +369,8 @@ class AudioPlayerStormTest {
         override fun pause() = locked { playing.store(false) }
         override fun seekTo(positionMs: Long) = locked { repeat(50) { Unit } }
         override fun setSpeed(speed: Float) = locked { repeat(50) { Unit } }
+        override fun setVolume(volume: Float) = locked { }
+        override fun setLooping(looping: Boolean) = locked { }
         override fun durationMs(): Long = locked { 10_000L }
         override fun positionMs(): Long = locked { 1_234L }
         override fun release() = locked { playing.store(false) }

@@ -1,9 +1,11 @@
 package io.github.jamal_wia.kmptoolkit.audio.player
 
 import io.github.jamal_wia.kmptoolkit.audio.player.testing.FakePlaybackEngine
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInheritanceApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,18 +18,28 @@ import kotlinx.coroutines.test.runTest
 
 /**
  * Round 11, Q5: sentences of the player docs that no test pinned (found by mapping every normative sentence of
- * `docs/kmptoolkit-audio-player/` to a test): the interface default of `unload()`, the absence of a built-in load
- * deadline, and that `playbackPositionFlow` is not woken by what does not move the playhead.
+ * `docs/kmptoolkit-audio-player/` to a test): the interface default of `unload()`, the load deadline (disabled by
+ * `Duration.INFINITE` since 7.0.0), and that `playbackPositionFlow` is not woken by what does not move the playhead.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlayerDocsGapsR11Test {
 
-    /** An implementation written against an older version of the interface: only the abstract members. */
+    /**
+     * An implementation that opts in through [ToolkitInheritanceApi] and writes only the abstract members: it
+     * does not override `unload()`, so the interface default applies. (Since 7.0.0 an implementation written
+     * against an older version of the interface no longer compiles; this one keeps asserting the default.)
+     */
+    @OptIn(ToolkitInheritanceApi::class)
     private class OldPlayer : AudioPlayer {
         var stops: Int = 0
         override val stateFlow: StateFlow<PlayerState> = MutableStateFlow(PlayerState.Idle)
         override val playbackPositionFlow: StateFlow<Long> = MutableStateFlow(0L)
-        override val playbackSpeed: Float = 1.0f
+        override val playbackSpeedFlow: StateFlow<Float> = MutableStateFlow(1.0f)
+        override val playbackSpeedRange: ClosedFloatingPointRange<Float> = 0.25f..3.0f
+        override val volumeFlow: StateFlow<Float> = MutableStateFlow(1.0f)
+        override val isMutedFlow: StateFlow<Boolean> = MutableStateFlow(false)
+        override val repeatModeFlow: StateFlow<RepeatMode> = MutableStateFlow(RepeatMode.Off)
+        override val isBufferingFlow: StateFlow<Boolean> = MutableStateFlow(false)
         override suspend fun prepare(source: AudioSource) = Unit
         override fun play() = Unit
         override fun pause() = Unit
@@ -37,11 +49,14 @@ class PlayerDocsGapsR11Test {
         override fun seekBackward(amountMs: Long) = Unit
         override fun replay() = Unit
         override fun setPlaybackSpeed(speed: Float) = Unit
+        override fun setVolume(volume: Float) = Unit
+        override fun setMuted(muted: Boolean) = Unit
+        override fun setRepeatMode(mode: RepeatMode) = Unit
         override fun release() = Unit
     }
 
     @Test
-    fun `the default unload only calls stop for an implementation written against an older interface`() {
+    fun `the default unload only calls stop for an implementation that does not override it`() {
         val old = OldPlayer()
         old.unload()
         old.unload()
@@ -49,9 +64,13 @@ class PlayerDocsGapsR11Test {
     }
 
     @Test
-    fun `there is no built-in load deadline so a load that takes an hour of virtual time still succeeds`() = runTest {
+    fun `with an INFINITE loadTimeout a load that takes an hour of virtual time still succeeds`() = runTest {
         val engine = FakePlaybackEngine(durationMs = 9_000L).apply { loadDelayMs = 3_600_000L }
-        val player: AudioPlayer = createAudioPlayer(engine, AudioPlayerConfig(), StandardTestDispatcher(testScheduler))
+        val player: AudioPlayer = createAudioPlayer(
+            engine,
+            AudioPlayerConfig(loadTimeout = Duration.INFINITE),
+            StandardTestDispatcher(testScheduler),
+        )
         try {
             val loading = launch { player.prepare(AudioSource.Remote("https://example.test/slow.mp3")) }
             runCurrent()

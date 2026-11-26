@@ -22,6 +22,10 @@ kotlin {
     iosArm64()
     iosSimulatorArm64()
 
+    // The same desktop target as kmptoolkit-audio-player: FakePlaybackEngine implements its PlaybackEngine, so the
+    // fixtures must exist wherever the player does or a consumer's shared tests could not compile for desktop.
+    jvm()
+
     sourceSets {
         commonMain.dependencies {
             // api, not implementation: FakePlaybackEngine implements PlaybackEngine and its

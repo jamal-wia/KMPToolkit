@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.audio.player
 
+import kotlin.concurrent.Volatile
 import kotlinx.cinterop.CValue
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +23,7 @@ import platform.AVFoundation.pause
 import platform.AVFoundation.play
 import platform.AVFoundation.rate
 import platform.AVFoundation.seekToTime
+import platform.AVFoundation.volume
 import platform.CoreMedia.CMTime
 import platform.CoreMedia.CMTimeGetSeconds
 import platform.CoreMedia.CMTimeMakeWithSeconds
@@ -29,6 +31,8 @@ import platform.Foundation.NSBundle
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSURL
 import platform.darwin.NSObjectProtocol
+import platform.darwin.dispatch_async
+import platform.darwin.dispatch_get_main_queue
 
 /**
  * [PlaybackEngine] backed by `AVFoundation.AVPlayer`.
@@ -62,6 +66,13 @@ internal class AvPlayerEngine(
     /** The rate [start] plays at. Remembered because a paused AVPlayer cannot be told it yet. */
     private var speed: Float = NORMAL_SPEED
 
+    // The volume and looping the player last asked for; they outlive every load, so each load applies them again.
+    @Volatile
+    private var volume: Float = NORMAL_VOLUME
+
+    @Volatile
+    private var looping: Boolean = false
+
     override fun setListener(listener: PlaybackEngineListener?) {
         this.listener = listener
     }
@@ -79,7 +90,9 @@ internal class AvPlayerEngine(
                 if (managesAudioSession) activateAudioSession()
 
                 val item = AVPlayerItem(uRL = url)
-                player = AVPlayer(playerItem = item)
+                val created = AVPlayer(playerItem = item)
+                created.volume = volume
+                player = created
                 observeCompletion(item)
             }
 
@@ -122,6 +135,16 @@ internal class AvPlayerEngine(
         // the player is meant to be moving (a non-zero rate, whether or not it is buffering); a
         // paused one picks the remembered speed up in start().
         if (current.rate != 0f) current.rate = speed
+    }
+
+    override fun setVolume(volume: Float) {
+        this.volume = volume
+        // AVPlayer is touched on the main queue only.
+        dispatch_async(dispatch_get_main_queue()) { player?.volume = this.volume }
+    }
+
+    override fun setLooping(looping: Boolean) {
+        this.looping = looping
     }
 
     override fun durationMs(): Long = player?.currentItem?.duration.toMillis()
@@ -195,7 +218,20 @@ internal class AvPlayerEngine(
             `object` = item,
             queue = null,
         ) { _ ->
-            if (generation.value == captured) listener?.onCompleted()
+            if (generation.value == captured) {
+                if (looping) restartLooping(captured) else listener?.onCompleted()
+            }
+        }
+    }
+
+    /** The end of a looping source: back to 0 and on, on the main queue, unless the load is gone by then. */
+    private fun restartLooping(captured: Int) {
+        dispatch_async(dispatch_get_main_queue()) {
+            if (generation.value != captured) return@dispatch_async
+            val current: AVPlayer = player ?: return@dispatch_async
+            current.seekToTime(CMTimeMakeWithSeconds(seconds = 0.0, preferredTimescale = CM_TIME_TIMESCALE))
+            current.play()
+            current.rate = speed
         }
     }
 
@@ -214,5 +250,6 @@ internal class AvPlayerEngine(
         const val CM_TIME_TIMESCALE: Int = 1000
         const val STATUS_POLL_INTERVAL_MS: Long = 20L
         const val NORMAL_SPEED: Float = 1.0f
+        const val NORMAL_VOLUME: Float = 1.0f
     }
 }
