@@ -52,8 +52,6 @@ sealed interface io.github.jamal_wia.kmptoolkit.audio.player/AudioSource { // io
         final val path // io.github.jamal_wia.kmptoolkit.audio.player/AudioSource.Asset.path|{}path[0]
             final fun <get-path>(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player/AudioSource.Asset.path.<get-path>|<get-path>(){}[0]
 
-        final fun component1(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player/AudioSource.Asset.component1|component1(){}[0]
-        final fun copy(kotlin/String = ...): io.github.jamal_wia.kmptoolkit.audio.player/AudioSource.Asset // io.github.jamal_wia.kmptoolkit.audio.player/AudioSource.Asset.copy|copy(kotlin.String){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player/AudioSource.Asset.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player/AudioSource.Asset.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player/AudioSource.Asset.toString|toString(){}[0]
@@ -65,8 +63,6 @@ sealed interface io.github.jamal_wia.kmptoolkit.audio.player/AudioSource { // io
         final val path // io.github.jamal_wia.kmptoolkit.audio.player/AudioSource.File.path|{}path[0]
             final fun <get-path>(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player/AudioSource.File.path.<get-path>|<get-path>(){}[0]
 
-        final fun component1(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player/AudioSource.File.component1|component1(){}[0]
-        final fun copy(kotlin/String = ...): io.github.jamal_wia.kmptoolkit.audio.player/AudioSource.File // io.github.jamal_wia.kmptoolkit.audio.player/AudioSource.File.copy|copy(kotlin.String){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player/AudioSource.File.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player/AudioSource.File.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player/AudioSource.File.toString|toString(){}[0]
@@ -78,8 +74,6 @@ sealed interface io.github.jamal_wia.kmptoolkit.audio.player/AudioSource { // io
         final val url // io.github.jamal_wia.kmptoolkit.audio.player/AudioSource.Remote.url|{}url[0]
             final fun <get-url>(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player/AudioSource.Remote.url.<get-url>|<get-url>(){}[0]
 
-        final fun component1(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player/AudioSource.Remote.component1|component1(){}[0]
-        final fun copy(kotlin/String = ...): io.github.jamal_wia.kmptoolkit.audio.player/AudioSource.Remote // io.github.jamal_wia.kmptoolkit.audio.player/AudioSource.Remote.copy|copy(kotlin.String){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player/AudioSource.Remote.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player/AudioSource.Remote.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player/AudioSource.Remote.toString|toString(){}[0]
@@ -181,10 +175,6 @@ final class io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig { // i
     final val positionUpdateIntervalMs // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig.positionUpdateIntervalMs|{}positionUpdateIntervalMs[0]
         final fun <get-positionUpdateIntervalMs>(): kotlin/Long // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig.positionUpdateIntervalMs.<get-positionUpdateIntervalMs>|<get-positionUpdateIntervalMs>(){}[0]
 
-    final fun component1(): kotlin/Long // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig.component1|component1(){}[0]
-    final fun component2(): kotlin/Float // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig.component2|component2(){}[0]
-    final fun component3(): kotlin/Float // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig.component3|component3(){}[0]
-    final fun copy(kotlin/Long = ..., kotlin/Float = ..., kotlin/Float = ...): io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig.copy|copy(kotlin.Long;kotlin.Float;kotlin.Float){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig.toString|toString(){}[0]
