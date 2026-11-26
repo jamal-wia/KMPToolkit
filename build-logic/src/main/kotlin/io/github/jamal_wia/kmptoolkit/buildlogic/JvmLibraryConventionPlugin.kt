@@ -41,6 +41,7 @@ class JvmLibraryConventionPlugin : Plugin<Project> {
             forwardTestKnobs()
             registerPathHygieneCheck()
             registerTimingHygieneCheck()
+            pluginManager.apply(SyncHygieneConventionPlugin::class.java)
 
             extensions.configure<KotlinMultiplatformExtension> {
                 explicitApi()
