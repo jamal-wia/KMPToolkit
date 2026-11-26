@@ -11,6 +11,8 @@ import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngine
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlayerReleasedException
 import io.github.jamal_wia.kmptoolkit.video.player.javafx.JavaFxVideoPlayerException
 import io.github.jamal_wia.kmptoolkit.video.player.javafx.createJavaFxVideoEngine
+import java.util.Collections
+import java.util.IdentityHashMap
 import kotlin.time.Duration.Companion.milliseconds
 
 /** The ready timeout handed to the video engine: unbounded, so the common `loadTimeout` is the only deadline (plan 2.6). */
@@ -67,19 +69,42 @@ internal fun mapJavaFxFailure(failure: Throwable): Throwable = when (failure) {
 /**
  * Returns [failure] unchanged when no throwable of its cause chain is a video type. Otherwise a video throwable is
  * replaced by an [IllegalStateException] that keeps its message and stack trace, and its cause is cleaned the same way.
+ * A chain longer than [MAX_CAUSE_DEPTH] or one that loops back to a throwable already visited is cut there; whatever
+ * the cut leaves behind that still reaches a video type is itself replaced, so a video type never survives the cut.
  */
-internal fun withoutVideoTypes(failure: Throwable, depth: Int = 0): Throwable {
+internal fun withoutVideoTypes(failure: Throwable): Throwable =
+    clean(failure, Collections.newSetFromMap(IdentityHashMap()), 0)
+
+private fun clean(failure: Throwable, visited: MutableSet<Throwable>, depth: Int): Throwable {
+    if (depth >= MAX_CAUSE_DEPTH || !visited.add(failure)) {
+        // The cut: nothing below this link is followed, so a link that still reaches a video type is replaced here.
+        return if (reachesVideoType(failure)) plainCopy(failure, null, describe(failure)) else failure
+    }
     val cause: Throwable? = failure.cause
-    val isVideo: Boolean = failure.javaClass.name.startsWith(VIDEO_PACKAGE_ROOT)
-    if (depth >= MAX_CAUSE_DEPTH) return if (isVideo) plainCopy(failure, null) else failure
-    val cleanCause: Throwable? = cause?.let { withoutVideoTypes(it, depth + 1) }
+    val isVideo: Boolean = failure.isVideoType()
+    val cleanCause: Throwable? = cause?.let { clean(it, visited, depth + 1) }
     return when {
         isVideo -> plainCopy(failure, cleanCause)
         cleanCause === cause -> failure
         // A non-video throwable over a video cause cannot have its cause replaced; wrap it in a plain one.
-        else -> plainCopy(failure, cleanCause, "${failure.javaClass.name}: ${failure.message}")
+        else -> plainCopy(failure, cleanCause, describe(failure))
     }
 }
+
+private fun Throwable.isVideoType(): Boolean = javaClass.name.startsWith(VIDEO_PACKAGE_ROOT)
+
+/** Whether [start] or anything in its cause chain is a video type; the identity set makes a cyclic chain terminate. */
+private fun reachesVideoType(start: Throwable): Boolean {
+    val seen: MutableSet<Throwable> = Collections.newSetFromMap(IdentityHashMap())
+    var current: Throwable? = start
+    while (current != null && seen.add(current)) {
+        if (current.isVideoType()) return true
+        current = current.cause
+    }
+    return false
+}
+
+private fun describe(failure: Throwable): String = "${failure.javaClass.name}: ${failure.message}"
 
 private fun plainCopy(source: Throwable, cause: Throwable?, message: String? = source.message): Throwable {
     val copy = IllegalStateException(message ?: source.javaClass.simpleName, cause)
