@@ -170,7 +170,7 @@ class AudioPlayerLoadTimeoutTest {
     }
 
     @Test
-    fun `the engine's own CancellationException is still an Error carrying that exception, not a timeout`() = runTest {
+    fun `the engine's own CancellationException is still an Error carrying that exception and not a timeout`() = runTest {
         val own = CancellationException("engine gave up on its own")
         val engine = RecordingPlaybackEngine().apply { loadFailure = own }
         val player: AudioPlayer = newPlayer(engine, AudioPlayerConfig())
