@@ -250,9 +250,9 @@ class UploaderLifecycleChaosRound2AdversarialTest {
     /** A store whose delete never returns until [gate] opens: the commit a process dies in the middle of. */
     private class HangingStore(private val delegate: TestUploaderStore, private val gate: CompletableDeferred<Unit>, val entered: CountDownLatch) :
         UploaderStore by delegate {
-        @Volatile var hang: Boolean = true
+        val hang = MutableStateFlow(true)
         override suspend fun deleteById(id: String) {
-            if (hang) {
+            if (hang.value) {
                 entered.countDown()
                 gate.await()
                 return
