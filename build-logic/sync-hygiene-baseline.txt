@@ -154,8 +154,6 @@ kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/v
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjVideoEngineSessionTest.kt:SH2:2
 kmptoolkit-video-player/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/Media3ListenerAfterReleaseAdversarialTest.kt:SH1:1
 kmptoolkit-video-player/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/Media3RealLooperStormAdversarialTest.kt:SH1:1
-kmptoolkit-video-player/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/video/player/Media3VideoEngine.kt:SH1:3
-kmptoolkit-video-player/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/video/player/Media3VideoEngine.kt:SH3:4
 kmptoolkit-video-player/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/video/player/AvPlayerVideoEngine.kt:SH1:4
 kmptoolkit-video-player/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/video/player/AvPlayerVideoEngine.kt:SH3:2
 kmptoolkit-video-player/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/PendingSeekSlotContentionAdversarialTest.kt:SH1:1
