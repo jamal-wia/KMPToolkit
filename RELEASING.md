@@ -329,6 +329,32 @@ release notes.
    light within a few ticks of pressing "Photo"), which also shows that the guard stops skipping once the `WebView` is
    detached.
 
+## Desktop audio checks (a release that touches `kmptoolkit-audio-player`, `-javafx` or `-vlcj`)
+
+`smoke-audio-desktop` is a non-published JVM program (not in the BOM) that proves the desktop audio engines resolve and run. It
+creates both players (creation touches no native code), prints both availability probes, and for every engine whose probe says it
+can run, plays a generated one-second WAV through prepare, play, `Completed` and release. It runs on a JDK 25 launcher.
+
+1. **Before the release, against project dependencies:** `./gradlew :smoke-audio-desktop:smokeAudioDesktop`. It first runs the
+   module's own verdict-rule tests, then the program.
+2. **After the release, against Maven Central** (the only check that can see a broken POM or a publication that omits a
+   target; `~/.m2` is never used):
+
+   ```bash
+   ./gradlew :smoke-audio-desktop:smokeAudioDesktop -PusePublishedArtifacts
+   ```
+
+   This resolves `kmptoolkit-bom`, `kmptoolkit-audio-player`, `-javafx` and `-vlcj` by coordinate at `kmptoolkit.version`, the
+   same switch as the sample.
+3. **Read the verdict line.** `SMOKE-RESULT: PASS`: every engine played the file to `Completed`. `SMOKE-RESULT: PASS-WITH-SKIP
+   (<engines>)`: the named engines were unavailable on this machine (for example no VLC 3.x matching the JVM's CPU
+   architecture) and are **not** proven; at least one other engine did play the file. A run in which **no** engine played is
+   `SMOKE-RESULT: FAIL no engine played audio to Completed`, never a pass: it proves only that the jars resolved. On the release
+   Mac (no arm64 VLC) the expected verdict is `PASS-WITH-SKIP (vlcj)`; anything else needs a look. `SMOKE-RESULT: FAIL <reason>`
+   fails the task. For a release gate on a machine that has both runtimes, add `-Pkmptoolkit.smoke.required=true` (the value
+   `true` is required), which turns a skip into a failure. A hung step fails the run: each engine step is bounded at 30 s and the
+   task itself at 3 minutes.
+
 ## Manual publish (fallback)
 
 If the CI workflow is unavailable, publish locally from a machine with the one-time setup above:
