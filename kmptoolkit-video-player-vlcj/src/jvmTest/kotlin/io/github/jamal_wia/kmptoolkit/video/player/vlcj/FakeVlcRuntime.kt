@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.video.player.vlcj
 
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CopyOnWriteArrayList
@@ -25,9 +26,9 @@ internal class FakeVlcRuntime : VlcRuntime {
     val players: MutableList<FakeVlcPlayer> = CopyOnWriteArrayList()
 
     /** What each new player's parser reports; `null` leaves parsing pending until [FakeVlcPlayer.fire]. */
-    @Volatile var parseResult: VlcParseStatus? = VlcParseStatus.DONE
+    var parseResult: VlcParseStatus? by stateCell(VlcParseStatus.DONE)
 
-    @Volatile var parsedInfo: VlcParsedInfo = VlcParsedInfo(durationMs = 2_000L, trackCount = 1, videoSize = null)
+    var parsedInfo: VlcParsedInfo by stateCell(VlcParsedInfo(durationMs = 2_000L, trackCount = 1, videoSize = null))
 
     private val releaseCount: AtomicInteger = AtomicInteger()
 
@@ -76,15 +77,15 @@ internal class FakeVlcPlayer(
     val calls: MutableList<String> = CopyOnWriteArrayList()
     val callThreads: MutableList<String> = CopyOnWriteArrayList()
 
-    @Volatile var mrl: String? = null
-    @Volatile var playhead: Long = -1L
-    @Volatile private var repeat: Boolean = false
+    var mrl: String? by stateCell(null)
+    var playhead: Long by stateCell(-1L)
+    private var repeatOn: Boolean by stateCell(false)
 
     /** When set, [stop] blocks until it opens — a network input libvlc takes its time giving up on. */
-    @Volatile var stopGate: CountDownLatch? = null
+    var stopGate: CountDownLatch? by stateCell(null)
 
     /** Called from [release], on whatever thread releases this player. */
-    @Volatile var onRelease: () -> Unit = {}
+    var onRelease: () -> Unit by stateCell({})
 
     private fun call(name: String) {
         calls += name
@@ -132,28 +133,28 @@ internal class FakeVlcPlayer(
 
     override fun time(): Long = playhead
 
-    @Volatile private var rate: Float = 1f
-    @Volatile private var volume: Int = -1
+    private var rateValue: Float by stateCell(1f)
+    private var volumeValue: Int by stateCell(-1)
 
     override fun setRate(rate: Float) {
         call("setRate($rate)")
-        this.rate = rate
+        this.rateValue = rate
     }
 
     override fun setVolume(percent: Int) {
         call("setVolume($percent)")
-        volume = percent
+        volumeValue = percent
     }
 
-    override fun rate(): Float = rate
+    override fun rate(): Float = rateValue
 
-    override fun volume(): Int = volume
+    override fun volume(): Int = volumeValue
 
     override fun setRepeat(repeat: Boolean) {
-        this.repeat = repeat
+        this.repeatOn = repeat
     }
 
-    override fun repeat(): Boolean = repeat
+    override fun repeat(): Boolean = repeatOn
 
     override fun submit(task: () -> Unit) {
         runtime.taskThread.execute(task)
