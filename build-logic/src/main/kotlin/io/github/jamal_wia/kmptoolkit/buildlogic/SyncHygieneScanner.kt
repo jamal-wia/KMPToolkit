@@ -56,7 +56,11 @@ internal data class SyncHygieneViolation(
  *    `Phaser`, `AtomicReference|Boolean|Integer|Long|Int` and their `Array` / `FieldUpdater` forms,
  *    `AtomicArray`, `kotlin.concurrent.atomics`, `CountDownLatch`, `java.util.concurrent.Semaphore` (a
  *    bare `Semaphore` only in a file that imports it; kotlinx.coroutines' one is a high-level tool),
- *    and the iOS `NSLock`, `NSRecursiveLock`, `NSCondition`, `pthread_mutex_*`, `os_unfair_lock*`,
+ *    also a primitive imported under an alias (`import java.util.concurrent.locks.ReentrantLock as Guard`
+ *    counts every use of `Guard`),
+ *    `AtomicMarkableReference`, `AtomicStampedReference`, `LongAdder`, `DoubleAdder`, `LongAccumulator`,
+ *    `DoubleAccumulator`, and the iOS `NSLock`, `NSRecursiveLock`, `NSCondition(Lock)`,
+ *    `pthread_(mutex|rwlock|cond|spin)_*`, `objc_sync_enter`, `os_unfair_lock*`,
  *    `dispatch_semaphore_*` (decision D-8).
  *
  * Suppression markers are read only from real `//` line comments (see [lineCommentsOnly]): a marker or
@@ -87,7 +91,9 @@ internal object SyncHygieneScanner {
             """\bAtomic(?:Reference|Boolean|Integer|Long|Int)(?:Array|FieldUpdater)?\b|\bAtomicArray\b|""" +
             """\bkotlin\.concurrent\.atomics\b|\bCountDownLatch\b|""" +
             """\b(?:ReentrantReadWriteLock|StampedLock|CyclicBarrier|Phaser)\b|\bjava\.util\.concurrent\.Semaphore\b|""" +
-            """\bNS(?:Recursive)?Lock\b|\bNSCondition\b|\bpthread_mutex_\w+|\bos_unfair_lock\w*|\bdispatch_semaphore_\w+""",
+            """\bNS(?:Recursive)?Lock\b|\bNSCondition(?:Lock)?\b|\bpthread_(?:mutex|rwlock|cond|spin)_\w+|""" +
+            """\bos_unfair_lock\w*|\bdispatch_semaphore_\w+|\bobjc_sync_enter\b|""" +
+            """\bAtomic(?:Markable|Stamped)Reference\b|\b(?:Long|Double)(?:Adder|Accumulator)\b""",
     )
 
     /** A bare `Semaphore` counts only in a file that imports the JVM one (kotlinx.coroutines' is a high-level tool). */
@@ -101,6 +107,7 @@ internal object SyncHygieneScanner {
     private val lowLevelMarker: Regex = Regex("""//\s*low-level-sync:(.*)$""")
     private val lowLevelBody: Regex = Regex("""^\s*([\w-]+)\s+[-–—]\s+(\S.*)$""")
     private val ignoreMarker: Regex = Regex("""//\s*sync-hygiene-ignore:(.*)$""")
+    private val importAlias: Regex = Regex("""^\s*import\s+([\w.]+)\s+as\s+(\w+)\s*$""", RegexOption.MULTILINE)
     private val declarationOnly: Regex = Regex("""^\s*(import|package)\s""")
     private val whitespace: Regex = Regex("""\s+""")
 
@@ -148,10 +155,11 @@ internal object SyncHygieneScanner {
                         while (i < text.length && text[i] != '\n') if (keepLineComments) copy(1) else blank(1)
                     }
                     c == '`' -> {
-                        // A backtick identifier (a test name may hold `/*` or a quote): code up to the closing backtick.
+                        // A backtick identifier (a test name may hold `/*`, a quote or the name of a primitive): its text is a
+                        // name, never code, so it is blanked up to the closing backtick.
                         val end: Int = text.indexOf('`', i + 1)
                         val eol: Int = text.indexOf('\n', i + 1).let { if (it < 0) text.length else it }
-                        if (end in 0 until eol) code(end - i + 1) else code(1)
+                        if (end in 0 until eol) blank(end - i + 1) else code(1)
                     }
                     text.startsWith("/*", i) -> {
                         var depth: Int = 0
@@ -227,6 +235,10 @@ internal object SyncHygieneScanner {
         val codeLines: List<String> = strippedLines.map { if (declarationOnly.containsMatchIn(it)) "" else it }
         // Declarations that bring the JVM Semaphore into scope are imports, which codeLines skip.
         val strippedText: String = strippedLines.joinToString("\n")
+        // An alias of a low-level primitive (the qualified name is matched by the same vocabulary).
+        val primitiveAliases: List<Regex> = importAlias.findAll(strippedText)
+            .filter { lowLevelPrimitive.containsMatchIn(it.groupValues[1]) }
+            .map { Regex("""(?<![\w.])${Regex.escape(it.groupValues[2])}\b""") }.toList()
         val jvmSemaphore: Boolean =
             javaSemaphoreImport.containsMatchIn(strippedText) && !coroutinesSemaphoreImport.containsMatchIn(strippedText)
         val found: MutableList<SyncHygieneViolation> = mutableListOf()
@@ -290,7 +302,8 @@ internal object SyncHygieneScanner {
             }
             if (!test) {
                 val primitives: Int = lowLevelPrimitive.findAll(line).count() +
-                    (if (jvmSemaphore) bareSemaphore.findAll(line).count() else 0)
+                    (if (jvmSemaphore) bareSemaphore.findAll(line).count() else 0) +
+                    primitiveAliases.sumOf { it.findAll(line).count() }
                 repeat(primitives) {
                     if (!covered(lowLevel, index)) hit(SyncHygieneRule.SH3, index)
                 }
