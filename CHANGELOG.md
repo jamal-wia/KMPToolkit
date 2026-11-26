@@ -9,6 +9,56 @@ silently folded into `Changed`, since minor version bumps are not yet a compatib
 
 ## [Unreleased]
 
+## [7.0.0] - <date at release>
+
+Source and binary breaking for `kmptoolkit-audio-player` and `kmptoolkit-audio-player-testing`, and for implementers of `VideoPlayer` or `VideoControlsScope`. The audio player gains the desktop (`jvm`) target and two opt-in desktop engines, and is brought level with the video player. Migration recipe: [`docs/kmptoolkit-audio-player/07-migrating-to-7.md`](docs/kmptoolkit-audio-player/07-migrating-to-7.md).
+
+### Breaking
+
+- `kmptoolkit-audio-player`: `AudioPlayer` gains the abstract members `playbackSpeedFlow`, `playbackSpeedRange`, `volumeFlow`, `isMutedFlow`, `repeatModeFlow`, `isBufferingFlow`, `setVolume`, `setMuted` and `setRepeatMode`, and is `@SubclassOptInRequired(ToolkitInheritanceApi::class)`. A hand-written implementation opts in and implements them; a test double should become `createAudioPlayer(FakePlaybackEngine())`.
+- `kmptoolkit-audio-player`: `playbackSpeed` is deprecated (WARNING) in favour of `playbackSpeedFlow`. Its default body is `playbackSpeedFlow.value`, so an implementation that overrode `playbackSpeed` should delete the override.
+- `kmptoolkit-audio-player`: `PlaybackEngine` gains the abstract `setVolume(Float)` and `setLooping(Boolean)`, plus `supportedSpeedRange` (default: any rate) and `dispose()` (default: no-op). `PlaybackEngineListener` gains the abstract `onBufferingChanged(Boolean)`. An engine whose `supportedSpeedRange` has a `NaN` or negative bound, an infinite lower bound, no positive rate (`0f..0f`) or no rate at all now makes `createAudioPlayer` throw `IllegalArgumentException`.
+- `kmptoolkit-audio-player`: the written engine contract changes: threading (any thread, never two calls at once; the listener may be called from any thread and while the engine holds a lock), the bounded unwind of a cancelled `load`, and the rule that a method that throws no longer wedges the player. `seekTo` now receives at most `Long.MAX_VALUE / 1_000_000`, and a stale completion is followed by `start()` while the player is playing.
+- `kmptoolkit-audio-player`: `AudioSource.Asset`, `File` and `Remote`, and `AudioPlayerConfig`, are plain classes. `copy` and `componentN` are gone; `equals`, `hashCode` and `toString` are kept. `AudioPlayerConfig` gains `loadTimeout` as its last parameter (default 30 s), so the old three-argument constructor signature is gone for precompiled callers; Swift callers of its initializer pass the new argument.
+- `kmptoolkit-audio-player`: `prepare` ends in `Error(AudioPlayerLoadTimeoutException)` after `AudioPlayerConfig.loadTimeout` (30 s) on every platform. It used to wait without bound on Android and iOS. `Duration.INFINITE` restores that.
+- `kmptoolkit-audio-player`: a `prepare` over a source that is already loaded now frees it first through `PlaybackEngine.release()`, as the video player does, and what the replaced source's engine reports afterwards is dropped. A consumer test that does `prepare(a); prepare(b); release()` and asserts `FakePlaybackEngine.releaseCount == 1` now sees `2`.
+- `kmptoolkit-audio-player`: a completion reported before a seek away from the end is dropped, so a player that was `Playing` keeps playing from the seek target instead of ending `Completed`.
+- `kmptoolkit-audio-player`: `release()` and `unload()` rethrow an exception thrown by the engine, after the player has settled on `Idle` (and been disposed).
+- `kmptoolkit-audio-player`: the dependency on `kmptoolkit-core` is now `api`, because `AudioPlayer` carries `@SubclassOptInRequired(ToolkitInheritanceApi::class)`.
+- `kmptoolkit-audio-player-testing`: the `FakePlaybackEngine` constructor gains `supportedSpeedRange` (a binary break for precompiled callers), and `completePlayback()` while looping rewinds without reporting a completion.
+- `kmptoolkit-video-player`, `kmptoolkit-video-player-compose`: `ToolkitInheritanceApi` moved from `io.github.jamal_wia.kmptoolkit.video.player` to `io.github.jamal_wia.kmptoolkit.core` (`kmptoolkit-core`). A consumer that opted in to implement `VideoPlayer` or `VideoControlsScope` changes one import; nothing else changes. `kmptoolkit-video-player` already exposes core as `api`, so no build change is needed.
+
+### Added
+
+- `kmptoolkit-audio-player`, `kmptoolkit-audio-player-testing`: the `jvm` target, so a shared module that takes an `AudioPlayer` compiles for desktop.
+- New artifacts `kmptoolkit-audio-player-javafx` (`createJavaFxAudioPlayer`, `isJavaFxAudioPlayerAvailable`, `JavaFxAudioPlayerException`) and `kmptoolkit-audio-player-vlcj` (`createVlcjAudioPlayer`, `isVlcAudioPlayerAvailable`, `VlcAudioPlayerException`): JVM-only desktop engines, each a thin adapter over the matching desktop video engine. OpenJFX is GPL-2 + Classpath Exception (JDK 25); vlcj is GPL-3 (JDK 21, a VLC 3.x matching the JVM's architecture).
+- The internal artifact `kmptoolkit-audio-player-video-bridge` (JVM-only), reached only through the two engine artifacts; every public symbol is `@ToolkitInternalApi`.
+- `kmptoolkit-audio-player`: `RepeatMode`, `AudioPlayerLoadTimeoutException`, `AudioPlayerConfig.loadTimeout`, and on `AudioPlayer` the volume, mute, repeat, buffering and speed flows with `playbackSpeedRange`.
+- `kmptoolkit-audio-player-testing`: `FakePlaybackEngine.appliedVolume`, `isLooping`, `disposeCount`, `setBuffering` and the `supportedSpeedRange` parameter.
+- `kmptoolkit-core`: the public opt-in marker `ToolkitInheritanceApi`, which also covers `AudioPlayer`.
+- `kmptoolkit-video-player-javafx` and `kmptoolkit-video-player-vlcj`: the internal factories `createJavaFxVideoEngine` and `createVlcjVideoEngine` (`@ToolkitInternalApi`, not for consumers).
+
+### Deprecated
+
+- `kmptoolkit-audio-player`: `AudioPlayer.playbackSpeed`. Observe `playbackSpeedFlow`.
+
+### Changed
+
+- `kmptoolkit-audio-player`: `PlayerState.Preparing` no longer claims to cover buffering; a stall is `isBufferingFlow`.
+- `kmptoolkit-audio-player`: docs: the iOS interruption behaviour is corrected (the system pauses session playback while the state may still read `Playing`; the app observes `AVAudioSession.interruptionNotification`), and the new desktop sections are added.
+
+### Fixed
+
+- `kmptoolkit-audio-player`: an engine call that throws no longer breaks the player's lock or leaves `release()` half done.
+- `kmptoolkit-audio-player`: a late report of a dropped source (a completion, a failure or a stall) can no longer complete, fail or stall the source that replaced it, including a report made from inside the release that a new `prepare` triggers.
+- `kmptoolkit-audio-player`: a completion that raced a seek, stop or rewind no longer ends or stops playback.
+- `kmptoolkit-audio-player`: `PlaybackEngine.dispose()` is called once, last, from `release()`, after a deferred release too.
+- `kmptoolkit-audio-player`: every `prepare` is bounded by the load timeout, so one load that never unwinds no longer waits for ever.
+- `kmptoolkit-audio-player`: iOS reports a playback failure after load (failed to play to the end, a late item failure).
+- `kmptoolkit-audio-player`: stalls are reported through `isBufferingFlow` on Android, iOS and desktop.
+- `kmptoolkit-audio-player`: iOS touches `AVPlayer` only on the main thread, and `release()` never blocks.
+- `kmptoolkit-audio-player`: the Android engine publishes its listener safely across threads.
+
 ## [6.0.0] - 2026-11-18
 
 ### Breaking
