@@ -22,6 +22,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** A `GError` a fake call reports: its domain, code and the D-Bus error name of a remote error. */
 internal class FakeGError(val domain: String, val code: Int, val remoteName: String? = null)
@@ -51,7 +52,7 @@ internal class FakeLinuxLibraries {
     /** A private `GMainContext`: the answers queued on it are delivered only by an iteration on the thread that pushed it. */
     private class FakeContext(val memory: Memory) {
         val pending: ArrayList<Pending> = ArrayList()
-        @Volatile var pushedBy: Thread? = null
+        val pushedBy: MutableStateFlow<Thread?> = MutableStateFlow(null)
     }
 
     /** A queued `GAsyncReadyCallback` delivery: [noise] unrelated sources are dispatched first. */
@@ -74,28 +75,28 @@ internal class FakeLinuxLibraries {
     val created: AtomicInteger = AtomicInteger()
     val passwordsSeen: CopyOnWriteArrayList<ByteArray> = CopyOnWriteArrayList()
 
-    @Volatile var searchError: FakeGError? = null
-    @Volatile var searchResults: List<FakeRetrievable> = emptyList()
-    @Volatile var storeError: FakeGError? = null
-    @Volatile var clearError: FakeGError? = null
-    @Volatile var serviceError: FakeGError? = null
-    @Volatile var collectionError: FakeGError? = null
-    @Volatile var collectionExists: Boolean = true
-    @Volatile var collectionLocked: Boolean = false
-    @Volatile var backendTypeName: String = "SecretService"
+    val searchError: MutableStateFlow<FakeGError?> = MutableStateFlow(null)
+    val searchResults: MutableStateFlow<List<FakeRetrievable>> = MutableStateFlow(emptyList())
+    val storeError: MutableStateFlow<FakeGError?> = MutableStateFlow(null)
+    val clearError: MutableStateFlow<FakeGError?> = MutableStateFlow(null)
+    val serviceError: MutableStateFlow<FakeGError?> = MutableStateFlow(null)
+    val collectionError: MutableStateFlow<FakeGError?> = MutableStateFlow(null)
+    val collectionExists: MutableStateFlow<Boolean> = MutableStateFlow(true)
+    val collectionLocked: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    val backendTypeName: MutableStateFlow<String> = MutableStateFlow("SecretService")
 
     /** What `secret_backend_get_finish` reports: a `GError`, or (with [finishReturnsNull]) NULL without one. */
-    @Volatile var backendError: FakeGError? = null
-    @Volatile var finishReturnsNull: Boolean = false
+    val backendError: MutableStateFlow<FakeGError?> = MutableStateFlow(null)
+    val finishReturnsNull: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
     /** Whether the loaded libsecret exports `secret_backend_get` (0.20 or newer). */
-    @Volatile var backendApiPresent: Boolean = true
+    val backendApiPresent: MutableStateFlow<Boolean> = MutableStateFlow(true)
 
     /** How many unrelated sources a context dispatches before the answer of `secret_backend_get` arrives. */
-    @Volatile var noiseIterations: Int = 0
+    val noiseIterations: MutableStateFlow<Int> = MutableStateFlow(0)
 
     /** Deliver the callback inside `secret_backend_get` itself (never what libsecret does; the caller must cope). */
-    @Volatile var deliverInline: Boolean = false
+    val deliverInline: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
     val backendGets: AtomicInteger = AtomicInteger()
     val backendFinishes: AtomicInteger = AtomicInteger()
@@ -196,7 +197,7 @@ internal class FakeLinuxLibraries {
         override fun g_main_context_push_thread_default(context: Pointer) {
             val fake: FakeContext = contexts[Pointer.nativeValue(context)] ?: error("push of a context that does not exist")
             threadStack.get().add(Pointer.nativeValue(context))
-            fake.pushedBy = Thread.currentThread()
+            fake.pushedBy.value = Thread.currentThread()
             contextsPushed.incrementAndGet()
         }
 
@@ -226,7 +227,7 @@ internal class FakeLinuxLibraries {
                 return true
             }
             fake.pending.removeAt(0)
-            if (fake.pushedBy !== Thread.currentThread()) violations.add("the callback ran on a thread that did not push the context")
+            if (fake.pushedBy.value !== Thread.currentThread()) violations.add("the callback ran on a thread that did not push the context")
             try {
                 next.callback.invoke(null, next.task, null)
             } finally {
@@ -277,8 +278,8 @@ internal class FakeLinuxLibraries {
         override fun secret_password_search_sync(schema: Pointer, flags: Int, cancellable: Pointer?, error: PointerByReference, vararg attributes: Pointer?): Pointer? {
             val (name: String, names: List<String>) = readSchema(schema)
             calls.add(SecretCall("search", flags, name, names, readPairs(attributes), emptyMap()))
-            searchError?.let { newError(it, error); return null }
-            val results: List<FakeRetrievable> = searchResults
+            searchError.value?.let { newError(it, error); return null }
+            val results: List<FakeRetrievable> = searchResults.value
             if (results.isEmpty()) return null
             val nodes: List<Memory> = results.map { Memory(2L * Native.POINTER_SIZE) }
             for ((index: Int, retrievable: FakeRetrievable) in results.withIndex()) {
@@ -296,14 +297,14 @@ internal class FakeLinuxLibraries {
             while (password.getByte(length.toLong()) != 0.toByte()) length++
             passwordsSeen.add(password.getByteArray(0L, length))
             calls.add(SecretCall("store", 0, name, names, readPairs(attributes), mapOf("collection" to cString(collection), "label" to cString(label))))
-            storeError?.let { newError(it, error); return false }
+            storeError.value?.let { newError(it, error); return false }
             return true
         }
 
         override fun secret_password_clear_sync(schema: Pointer, cancellable: Pointer?, error: PointerByReference, vararg attributes: Pointer?): Boolean {
             val (name: String, names: List<String>) = readSchema(schema)
             calls.add(SecretCall("clear", 0, name, names, readPairs(attributes), emptyMap()))
-            clearError?.let { newError(it, error); return false }
+            clearError.value?.let { newError(it, error); return false }
             return false
         }
 
@@ -336,23 +337,23 @@ internal class FakeLinuxLibraries {
 
         override fun secret_service_get_sync(flags: Int, cancellable: Pointer?, error: PointerByReference): Pointer? {
             serviceGets.incrementAndGet()
-            serviceError?.let { newError(it, error); return null }
+            serviceError.value?.let { newError(it, error); return null }
             return newObject(null, "SecretService")
         }
 
         override fun secret_collection_for_alias_sync(service: Pointer, alias: Pointer, flags: Int, cancellable: Pointer?, error: PointerByReference): Pointer? {
             assertEquals("default", cString(alias), "the default collection")
             assertTrue(objects.containsKey(Pointer.nativeValue(service)), "the service is alive while its collection is read")
-            collectionError?.let { newError(it, error); return null }
-            return if (collectionExists) newObject(null, "SecretCollection") else null
+            collectionError.value?.let { newError(it, error); return null }
+            return if (collectionExists.value) newObject(null, "SecretCollection") else null
         }
 
-        override fun secret_collection_get_locked(collection: Pointer): Boolean = collectionLocked
+        override fun secret_collection_get_locked(collection: Pointer): Boolean = collectionLocked.value
 
         override fun secret_backend_get(flags: Int, cancellable: Pointer?, callback: GAsyncReadyCallback, userData: Pointer?) {
             backendGets.incrementAndGet()
             assertEquals(0, flags, "SECRET_BACKEND_NONE: the probe asks for nothing to be opened or loaded")
-            assertTrue(backendApiPresent, "secret_backend_get was called on a libsecret that does not export it")
+            assertTrue(backendApiPresent.value, "secret_backend_get was called on a libsecret that does not export it")
             val stack: ArrayList<Long> = threadStack.get()
             if (stack.isEmpty()) {
                 violations.add("secret_backend_get called with no private context pushed: the answer would go to the global default context")
@@ -360,28 +361,28 @@ internal class FakeLinuxLibraries {
             }
             val context: FakeContext = contexts[stack.last()] ?: error("the thread default context was already released")
             val task: Pointer = newObject(null, "GTask")
-            if (deliverInline) {
+            if (deliverInline.value) {
                 try {
                     callback.invoke(null, task, null)
                 } finally {
                     gobject.g_object_unref(task)
                 }
             } else {
-                context.pending.add(Pending(callback, task, noiseIterations))
+                context.pending.add(Pending(callback, task, noiseIterations.value))
             }
         }
 
         override fun secret_backend_get_finish(result: Pointer, error: PointerByReference): Pointer? {
             backendFinishes.incrementAndGet()
             assertTrue(objects.containsKey(Pointer.nativeValue(result)), "finish of a result that was already released")
-            backendError?.let { newError(it, error); return null }
-            if (finishReturnsNull) return null
+            backendError.value?.let { newError(it, error); return null }
+            if (finishReturnsNull.value) return null
             // libsecret's ownership: the backend it creates is cached WITHOUT a reference of its own, and the caller gets that very
             // pointer; later calls hand out a real extra reference. A caller that releases the first one frees the singleton.
             synchronized(cacheLock) {
                 val cached: GObj? = cachedBackend
                 if (cached == null) {
-                    val memory: Pointer = newObject(null, backendTypeName)
+                    val memory: Pointer = newObject(null, backendTypeName.value)
                     cachedBackend = objects[Pointer.nativeValue(memory)]
                     return memory
                 }
@@ -397,7 +398,7 @@ internal class FakeLinuxLibraries {
 
     private val secretLengths: ConcurrentHashMap<Long, Long> = ConcurrentHashMap()
 
-    val platform: LinuxPlatform get() = LinuxPlatform.Ready(LinuxLibraries(glib, gobject, gio, secret, hasBackendApi = backendApiPresent))
+    val platform: LinuxPlatform get() = LinuxPlatform.Ready(LinuxLibraries(glib, gobject, gio, secret, hasBackendApi = backendApiPresent.value))
 
     companion object {
         const val ITEM_TYPE: Long = 77L
@@ -416,7 +417,7 @@ class SecretServiceCallsTest {
     @Test
     fun `a lookup of one unlocked item returns its secret and gives every reference back`() {
         val fake = FakeLinuxLibraries()
-        fake.searchResults = listOf(FakeRetrievable(secret = secret))
+        fake.searchResults.value = listOf(FakeRetrievable(secret = secret))
         val scratch = RecordingScratch()
         val result: RawResult<SecretLookup> = calls(fake, scratch).lookup(attributes, allowUi = true)
 
@@ -446,7 +447,7 @@ class SecretServiceCallsTest {
         assertEquals("", none.leaks)
 
         val locked = FakeLinuxLibraries()
-        locked.searchResults = listOf(FakeRetrievable(locked = true))
+        locked.searchResults.value = listOf(FakeRetrievable(locked = true))
         assertSame(SecretLookup.LockedMatch, assertIs<RawResult.Success<SecretLookup>>(calls(locked).lookup(attributes, false)).value)
         assertEquals("", locked.leaks, "a locked match still releases the list and the object")
         assertEquals(0, locked.passwordsSeen.size)
@@ -455,20 +456,20 @@ class SecretServiceCallsTest {
     @Test
     fun `an unlocked match wins over a locked one, and a non-item retrievable is never treated as locked`() {
         val mixed = FakeLinuxLibraries()
-        mixed.searchResults = listOf(FakeRetrievable(locked = true), FakeRetrievable(secret = secret), FakeRetrievable(isItem = false, locked = true, secret = secret))
+        mixed.searchResults.value = listOf(FakeRetrievable(locked = true), FakeRetrievable(secret = secret), FakeRetrievable(isItem = false, locked = true, secret = secret))
         val found = assertIs<RawResult.Success<SecretLookup>>(calls(mixed).lookup(attributes, true)).value
         assertContentEquals(secret, assertIs<SecretLookup.Found>(found).secret)
         assertEquals("", mixed.leaks, "every element of the list is released, not only the one that matched")
 
         val file = FakeLinuxLibraries()
-        file.searchResults = listOf(FakeRetrievable(isItem = false, locked = true, secret = secret))
+        file.searchResults.value = listOf(FakeRetrievable(isItem = false, locked = true, secret = secret))
         assertIs<SecretLookup.Found>(assertIs<RawResult.Success<SecretLookup>>(calls(file).lookup(attributes, true)).value)
     }
 
     @Test
     fun `a search error carries the domain, code and D-Bus name and frees the error and the name`() {
         val fake = FakeLinuxLibraries()
-        fake.searchError = FakeGError("g-dbus-error-quark", 2, "org.freedesktop.DBus.Error.ServiceUnknown")
+        fake.searchError.value = FakeGError("g-dbus-error-quark", 2, "org.freedesktop.DBus.Error.ServiceUnknown")
         val result = calls(fake).lookup(attributes, true)
         val status: RawStatus = assertIs<RawResult.Failure>(result).status
         assertEquals(RawStatus(2, "g-dbus-error-quark", "org.freedesktop.DBus.Error.ServiceUnknown"), status)
@@ -479,7 +480,7 @@ class SecretServiceCallsTest {
     @Test
     fun `a local error has no D-Bus name`() {
         val fake = FakeLinuxLibraries()
-        fake.searchError = FakeGError("g-io-error-quark", 24)
+        fake.searchError.value = FakeGError("g-io-error-quark", 24)
         val status: RawStatus = assertIs<RawResult.Failure>(calls(fake).lookup(attributes, true)).status
         assertEquals(RawStatus(24, "g-io-error-quark", null), status)
         assertEquals("", fake.leaks)
@@ -488,12 +489,12 @@ class SecretServiceCallsTest {
     @Test
     fun `a retrieve error and a null secret are failures, and the list is still released`() {
         val failing = FakeLinuxLibraries()
-        failing.searchResults = listOf(FakeRetrievable(retrieveError = FakeGError("secret-error-quark", 2)))
+        failing.searchResults.value = listOf(FakeRetrievable(retrieveError = FakeGError("secret-error-quark", 2)))
         assertEquals(RawStatus(2, "secret-error-quark"), assertIs<RawResult.Failure>(calls(failing).lookup(attributes, true)).status)
         assertEquals("", failing.leaks)
 
         val empty = FakeLinuxLibraries()
-        empty.searchResults = listOf(FakeRetrievable(retrieveReturnsNull = true))
+        empty.searchResults.value = listOf(FakeRetrievable(retrieveReturnsNull = true))
         val status: RawStatus = assertIs<RawResult.Failure>(calls(empty).lookup(attributes, true)).status
         assertFalse(status.isSuccess)
         assertEquals("", empty.leaks)
@@ -519,7 +520,7 @@ class SecretServiceCallsTest {
     @Test
     fun `a failed store reports the error and still wipes the secret`() {
         val fake = FakeLinuxLibraries()
-        fake.storeError = FakeGError("g-io-error-quark", 1, "org.freedesktop.Secret.Error.IsLocked")
+        fake.storeError.value = FakeGError("g-io-error-quark", 1, "org.freedesktop.Secret.Error.IsLocked")
         val scratch = RecordingScratch()
         val status: RawStatus = calls(fake, scratch).store("l", attributes, secret)
         assertEquals(RawStatus(1, "g-io-error-quark", "org.freedesktop.Secret.Error.IsLocked"), status)
@@ -532,7 +533,7 @@ class SecretServiceCallsTest {
         val fake = FakeLinuxLibraries()
         assertEquals(RawStatus.SUCCESS, calls(fake).clear(attributes), "the boolean 'removed something' is not an error")
         assertEquals(attributes, fake.calls.single().attributes)
-        fake.clearError = FakeGError("g-io-error-quark", 5)
+        fake.clearError.value = FakeGError("g-io-error-quark", 5)
         assertEquals(RawStatus(5, "g-io-error-quark"), calls(fake).clear(attributes))
         assertEquals("", fake.leaks)
     }
@@ -540,9 +541,9 @@ class SecretServiceCallsTest {
     @Test
     fun `the default collection lock is read and the service and collection are released`() {
         val fake = FakeLinuxLibraries()
-        fake.collectionLocked = true
+        fake.collectionLocked.value = true
         assertEquals(true, assertIs<RawResult.Success<Boolean>>(calls(fake).defaultCollectionLocked()).value)
-        fake.collectionLocked = false
+        fake.collectionLocked.value = false
         assertEquals(false, assertIs<RawResult.Success<Boolean>>(calls(fake).defaultCollectionLocked()).value)
         assertEquals("", fake.leaks)
         assertEquals(2, fake.serviceGets.get(), "control: the service was connected once per call")
@@ -554,17 +555,17 @@ class SecretServiceCallsTest {
     @Test
     fun `an absent default collection counts as locked, and a service error is a failure with nothing leaked`() {
         val absent = FakeLinuxLibraries()
-        absent.collectionExists = false
+        absent.collectionExists.value = false
         assertEquals(true, assertIs<RawResult.Success<Boolean>>(calls(absent).defaultCollectionLocked()).value)
         assertEquals("", absent.leaks, "the service is released even though there is no collection")
 
         val noService = FakeLinuxLibraries()
-        noService.serviceError = FakeGError("g-io-error-quark", 1, "org.freedesktop.DBus.Error.ServiceUnknown")
+        noService.serviceError.value = FakeGError("g-io-error-quark", 1, "org.freedesktop.DBus.Error.ServiceUnknown")
         assertIs<RawResult.Failure>(calls(noService).defaultCollectionLocked())
         assertEquals("", noService.leaks)
 
         val badCollection = FakeLinuxLibraries()
-        badCollection.collectionError = FakeGError("secret-error-quark", 3)
+        badCollection.collectionError.value = FakeGError("secret-error-quark", 3)
         assertIs<RawResult.Failure>(calls(badCollection).defaultCollectionLocked())
         assertEquals("", badCollection.leaks, "the service is released when the collection lookup fails")
     }
@@ -581,7 +582,7 @@ class SecretServiceCallsTest {
     @Test
     fun `the portal is recognised by libsecret's file backend, nothing else, through a private main context`() {
         val portal = FakeLinuxLibraries()
-        portal.backendTypeName = "SecretFileBackend"
+        portal.backendTypeName.value = "SecretFileBackend"
         assertEquals(true, assertIs<RawResult.Success<Boolean>>(calls(portal).backendIsPortal()).value)
         assertEquals(1, portal.backendGets.get(), "control: libsecret was asked once")
         assertEquals(1, portal.contextsCreated.get(), "control: a private context carried the question")
@@ -596,7 +597,7 @@ class SecretServiceCallsTest {
     @Test
     fun `the backend libsecret returns is never released, so its cached singleton survives every probe and the next lookup`() {
         val fake = FakeLinuxLibraries()
-        fake.searchResults = listOf(FakeRetrievable(secret = secret))
+        fake.searchResults.value = listOf(FakeRetrievable(secret = secret))
         val calls: JnaSecretServiceCalls = calls(fake)
         assertFalse(fake.backendAlive, "control: no backend exists before the first question")
 
@@ -615,14 +616,14 @@ class SecretServiceCallsTest {
     @Test
     fun `the answer may arrive after unrelated main-context work, or before the first iteration, and is never waited for twice`() {
         val delayed = FakeLinuxLibraries()
-        delayed.backendTypeName = "SecretFileBackend"
-        delayed.noiseIterations = 3
+        delayed.backendTypeName.value = "SecretFileBackend"
+        delayed.noiseIterations.value = 3
         assertEquals(true, assertIs<RawResult.Success<Boolean>>(calls(delayed).backendIsPortal()).value)
         assertEquals(4, delayed.blockingIterations.get(), "three unrelated sources, then the answer")
         assertBackendQuestionClean(delayed, "delayed answer")
 
         val inline = FakeLinuxLibraries()
-        inline.deliverInline = true
+        inline.deliverInline.value = true
         assertEquals(false, assertIs<RawResult.Success<Boolean>>(calls(inline).backendIsPortal()).value)
         assertEquals(0, inline.blockingIterations.get(), "an answer that is already there is not waited for")
         assertBackendQuestionClean(inline, "inline answer")
@@ -631,7 +632,7 @@ class SecretServiceCallsTest {
     @Test
     fun `a libsecret that does not export secret_backend_get has no portal backend, and no native call is made for it`() {
         val fake = FakeLinuxLibraries()
-        fake.backendApiPresent = false
+        fake.backendApiPresent.value = false
         assertEquals(false, assertIs<RawResult.Success<Boolean>>(calls(fake).backendIsPortal()).value)
         assertEquals(0, fake.backendGets.get())
         assertEquals(0, fake.contextsCreated.get(), "no context is created for a question that cannot be asked")
@@ -640,7 +641,7 @@ class SecretServiceCallsTest {
 
     @Test
     fun `a failing or empty backend answer is a failure status, and the context, the result and the error are still given back`() {
-        val failing = fakeWith { it.backendError = FakeGError("g-dbus-error-quark", 2, "org.freedesktop.DBus.Error.ServiceUnknown") }
+        val failing = fakeWith { it.backendError.value = FakeGError("g-dbus-error-quark", 2, "org.freedesktop.DBus.Error.ServiceUnknown") }
         assertEquals(
             RawStatus(2, "g-dbus-error-quark", "org.freedesktop.DBus.Error.ServiceUnknown"),
             assertIs<RawResult.Failure>(calls(failing).backendIsPortal()).status,
@@ -648,7 +649,7 @@ class SecretServiceCallsTest {
         assertEquals(1, failing.backendFinishes.get(), "control: the failing answer was read")
         assertBackendQuestionClean(failing, "failing answer")
 
-        val empty = fakeWith { it.finishReturnsNull = true }
+        val empty = fakeWith { it.finishReturnsNull.value = true }
         val status: RawStatus = assertIs<RawResult.Failure>(calls(empty).backendIsPortal()).status
         assertFalse(status.isSuccess)
         assertBackendQuestionClean(empty, "answer without a backend")
@@ -668,24 +669,24 @@ class SecretServiceCallsTest {
 
     @Test
     fun `the default collection is not read on the portal backend, and a backend failure is this call's failure`() {
-        val portal = fakeWith { it.backendTypeName = "SecretFileBackend"; it.collectionLocked = true }
+        val portal = fakeWith { it.backendTypeName.value = "SecretFileBackend"; it.collectionLocked.value = true }
         assertEquals(false, assertIs<RawResult.Success<Boolean>>(calls(portal).defaultCollectionLocked()).value, "file-backend items are never locked")
         assertEquals(0, portal.serviceGets.get(), "no D-Bus Secret Service call on the portal backend")
         assertEquals(1, portal.backendGets.get(), "control: the backend was asked")
         assertBackendQuestionClean(portal, "portal collection")
 
-        val failing = fakeWith { it.backendError = FakeGError("g-io-error-quark", 1) }
+        val failing = fakeWith { it.backendError.value = FakeGError("g-io-error-quark", 1) }
         assertEquals(RawStatus(1, "g-io-error-quark"), assertIs<RawResult.Failure>(calls(failing).defaultCollectionLocked()).status)
         assertEquals(0, failing.serviceGets.get(), "a backend that cannot be selected is not worked around through D-Bus")
         assertBackendQuestionClean(failing, "failing portal question")
 
         val service = FakeLinuxLibraries()
-        service.collectionLocked = true
+        service.collectionLocked.value = true
         assertEquals(true, assertIs<RawResult.Success<Boolean>>(calls(service).defaultCollectionLocked()).value)
         assertEquals(1, service.serviceGets.get(), "the service backend keeps reading the collection")
 
         val old = FakeLinuxLibraries()
-        old.backendApiPresent = false
+        old.backendApiPresent.value = false
         assertEquals(false, assertIs<RawResult.Success<Boolean>>(calls(old).defaultCollectionLocked()).value)
         assertEquals(1, old.serviceGets.get(), "libsecret 0.19 has no portal: the collection is read as before")
         assertEquals("", old.leaks)
@@ -731,7 +732,7 @@ class SecretServiceCallsTest {
     fun `many threads and a thousand operations leave nothing alive (seed 5103)`() {
         val seed = 5103
         val fake = FakeLinuxLibraries()
-        fake.searchResults = listOf(FakeRetrievable(locked = true), FakeRetrievable(secret = secret))
+        fake.searchResults.value = listOf(FakeRetrievable(locked = true), FakeRetrievable(secret = secret))
         val scratch = RecordingScratch()
         val calls: JnaSecretServiceCalls = calls(fake, scratch)
         val problems: CopyOnWriteArrayList<String> = CopyOnWriteArrayList()
@@ -768,6 +769,6 @@ class SecretServiceCallsTest {
         assertTrue(fake.backendGets.get() > 100, "seed=$seed: control, the backend question was asked from many threads")
         assertTrue(fake.backendAlive, "seed=$seed: libsecret's cached backend survived the storm")
         assertEquals(scratch.allocated, scratch.closed.get(), "seed=$seed")
-        assertTrue(scratch.blocks.all { it.wipedAtClose }, "seed=$seed")
+        assertTrue(scratch.blocks.all { it.wipedAtClose.value }, "seed=$seed")
     }
 }
