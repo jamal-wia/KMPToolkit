@@ -116,10 +116,7 @@ kmptoolkit-storage/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/int
 kmptoolkit-storage/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/SecretWipeRound8Test.kt:SH1:3
 kmptoolkit-storage/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/SecretWipeRound8Test.kt:SH2:1
 kmptoolkit-storage/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/StoreDigestA7BreakerR7Test.kt:SH1:1
-kmptoolkit-systembars/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/systembars/ScriptedBarStripReader.kt:SH1:1
-kmptoolkit-systembars/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/systembars/ScreenWakeLockController.android.kt:SH1:1
 kmptoolkit-systembars/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/systembars/SharedActivityAccess.kt:SH3:1
-kmptoolkit-systembars/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/systembars/ScreenWakeLockController.ios.kt:SH1:1
 kmptoolkit-uploader/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/uploader/UploadHandlerWorkerChaosAdversarialTest.kt:SH1:1
 kmptoolkit-uploader/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/uploader/UploadHandlerWorkerChaosAdversarialTest.kt:SH2:1
 kmptoolkit-uploader/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/uploader/UploaderConcurrencyStormRound3AdversarialTest.kt:SH1:2
