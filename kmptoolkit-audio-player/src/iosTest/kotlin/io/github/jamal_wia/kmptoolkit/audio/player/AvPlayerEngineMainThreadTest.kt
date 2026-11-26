@@ -18,6 +18,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import platform.AVFoundation.AVPlayerItem
+import platform.AVFoundation.AVPlayerItemStatusUnknown
 import platform.Foundation.NSThread
 
 /**
@@ -28,25 +29,24 @@ import platform.Foundation.NSThread
  */
 class AvPlayerEngineMainThreadTest {
 
-    private lateinit var wav: WavFixture
+    private lateinit var movie: SilentMovieFixture
 
     @BeforeTest
     fun setUp() {
-        wav = WavFixture.create()
+        movie = SilentMovieFixture.create()
     }
 
     @AfterTest
     fun tearDown() {
-        wav.delete()
+        movie.delete()
     }
 
     @Test
     fun releaseFromABackgroundThreadReturnsAtOnceAndTearsDownOnMain() {
-        if (!mediaAvailable()) return
         val engine: AvPlayerEngine = newEngine()
         val tearDowns: MutableStateFlow<List<Boolean>> = MutableStateFlow(emptyList())
         engine.tearDownObserver = { tearDowns.update { it + NSThread.isMainThread } }
-        runPumped { engine.load(AudioSource.File(wav.path)) }
+        runPumped { engine.load(AudioSource.File(movie.path)) }
         assertTrue(engine.hasPlayer)
 
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -66,9 +66,8 @@ class AvPlayerEngineMainThreadTest {
 
     @Test
     fun theGettersAnswerWithoutTheMainThreadWhileItIsBusy() {
-        if (!mediaAvailable()) return
         val engine: AvPlayerEngine = newEngine()
-        runPumped { engine.load(AudioSource.File(wav.path)) }
+        runPumped { engine.load(AudioSource.File(movie.path)) }
 
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
@@ -83,16 +82,16 @@ class AvPlayerEngineMainThreadTest {
     }
 
     @Test
-    fun aCompletionAfterReleaseIsDropped() = runPumpedWithMedia {
+    fun aCompletionAfterReleaseIsDropped() = runPumped {
         val engine: AvPlayerEngine = newEngine()
         val log = EventLog()
         engine.setListener(log)
-        engine.load(AudioSource.File(wav.path))
+        engine.load(AudioSource.File(movie.path))
         val dropped: AVPlayerItem = withContext(Dispatchers.Main) { checkNotNull(engine.loadedItem) }
         engine.release()
         postPlayedToEnd(dropped)
 
-        engine.load(AudioSource.File(wav.path))
+        engine.load(AudioSource.File(movie.path))
         postFailure(withContext(Dispatchers.Main) { checkNotNull(engine.loadedItem) }, "GrpDTest", 9L) // the marker
         awaitCondition("the marker failure") { log.outcomes.isNotEmpty() }
 
@@ -104,11 +103,10 @@ class AvPlayerEngineMainThreadTest {
 
     @Test
     fun aMonitorTickAfterReleaseReportsNothing() {
-        if (!mediaAvailable()) return
         val engine: AvPlayerEngine = newEngine()
         val log = EventLog()
         engine.setListener(log)
-        runPumped { engine.load(AudioSource.File(wav.path)) }
+        runPumped { engine.load(AudioSource.File(movie.path)) }
         engine.release()
 
         engine.refreshNow() // a tick of the dropped session: the session is gone, nothing is read or reported
@@ -116,5 +114,24 @@ class AvPlayerEngineMainThreadTest {
             assertEquals(emptyList(), log.all)
             assertEquals(0L, engine.positionMs())
         }
+    }
+
+    @Test
+    fun releaseFromABackgroundThreadDuringALoadEndsTheLoadAndTearsDownOnceOnMain() = runPumped {
+        val engine: AvPlayerEngine = newEngine()
+        val tearDowns: MutableStateFlow<List<Boolean>> = MutableStateFlow(emptyList())
+        engine.tearDownObserver = { tearDowns.update { it + NSThread.isMainThread } }
+        engine.itemStatusOf = { AVPlayerItemStatusUnknown } // the item never becomes ready: the load stays in flight
+        val loading: Deferred<Result<Unit>> = async { runCatching { engine.load(AudioSource.File(movie.path)) } }
+        awaitCondition("the load to hold its session") { engine.hasPlayer }
+
+        withContext(Dispatchers.Default) { engine.release() }
+        val outcome: Result<Unit> = loading.await()
+
+        assertTrue(outcome.isFailure, "a load released while in flight must not succeed")
+        assertFalse(engine.hasPlayer, "the released load left its session behind")
+        awaitCondition("the teardown on the main queue") { tearDowns.value.isNotEmpty() }
+        repeat(5) { withContext(Dispatchers.Main) { } }
+        assertEquals(listOf(true), tearDowns.value, "the session must be torn down exactly once, on the main thread")
     }
 }

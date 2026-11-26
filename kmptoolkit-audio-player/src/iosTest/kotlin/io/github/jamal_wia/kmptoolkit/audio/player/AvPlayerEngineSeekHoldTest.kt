@@ -21,16 +21,16 @@ import kotlinx.coroutines.withTimeout
  */
 class AvPlayerEngineSeekHoldTest {
 
-    private lateinit var wav: WavFixture
+    private lateinit var movie: SilentMovieFixture
 
     @BeforeTest
     fun setUp() {
-        wav = WavFixture.create()
+        movie = SilentMovieFixture.create()
     }
 
     @AfterTest
     fun tearDown() {
-        wav.delete()
+        movie.delete()
     }
 
     private fun <T> onBackgroundWhileMainIsBlocked(block: () -> T): T {
@@ -45,9 +45,8 @@ class AvPlayerEngineSeekHoldTest {
 
     @Test
     fun theTargetIsTheNewPositionAtOnceAndSurvivesTicksBeforeTheSeekRuns() {
-        if (!mediaAvailable()) return
         val engine: AvPlayerEngine = newEngine()
-        runPumped { engine.load(AudioSource.File(wav.path)) }
+        runPumped { engine.load(AudioSource.File(movie.path)) }
 
         val right: Long = onBackgroundWhileMainIsBlocked {
             engine.seekTo(1_500L)
@@ -70,9 +69,8 @@ class AvPlayerEngineSeekHoldTest {
 
     @Test
     fun pauseRightAfterSeekToPublishesTheTarget() {
-        if (!mediaAvailable()) return
         val engine: AvPlayerEngine = newEngine()
-        runPumped { engine.load(AudioSource.File(wav.path)) }
+        runPumped { engine.load(AudioSource.File(movie.path)) }
 
         val afterPause: Long = onBackgroundWhileMainIsBlocked {
             engine.seekTo(1_000L)
@@ -90,9 +88,8 @@ class AvPlayerEngineSeekHoldTest {
 
     @Test
     fun theLaterOfTwoQuickSeeksWins() {
-        if (!mediaAvailable()) return
         val engine: AvPlayerEngine = newEngine()
-        runPumped { engine.load(AudioSource.File(wav.path)) }
+        runPumped { engine.load(AudioSource.File(movie.path)) }
 
         val right: Long = onBackgroundWhileMainIsBlocked {
             engine.seekTo(300L)
@@ -110,9 +107,8 @@ class AvPlayerEngineSeekHoldTest {
 
     @Test
     fun aSeekBeyondTheEndNeverGivesANegativeOrWrappedPosition() {
-        if (!mediaAvailable()) return
         val engine: AvPlayerEngine = newEngine()
-        runPumped { engine.load(AudioSource.File(wav.path)) }
+        runPumped { engine.load(AudioSource.File(movie.path)) }
 
         onBackgroundWhileMainIsBlocked { engine.seekTo(Long.MAX_VALUE) }
 

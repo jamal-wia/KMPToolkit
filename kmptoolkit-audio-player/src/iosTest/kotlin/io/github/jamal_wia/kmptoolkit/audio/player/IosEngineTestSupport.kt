@@ -1,9 +1,12 @@
 package io.github.jamal_wia.kmptoolkit.audio.player
 
-import kotlinx.cinterop.BetaInteropApi
+import kotlin.concurrent.AtomicInt
 import kotlinx.cinterop.ExperimentalForeignApi
-import kotlinx.cinterop.addressOf
-import kotlinx.cinterop.usePinned
+import kotlinx.cinterop.alloc
+import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.ptr
+import kotlinx.cinterop.readValue
+import kotlinx.cinterop.value
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -15,12 +18,28 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeout
+import platform.AVFoundation.AVAssetWriter
+import platform.AVFoundation.AVAssetWriterInput
+import platform.AVFoundation.AVAssetWriterInputPixelBufferAdaptor
+import platform.AVFoundation.AVAssetWriterStatusCompleted
+import platform.AVFoundation.AVFileTypeQuickTimeMovie
+import platform.AVFoundation.AVMediaTypeVideo
 import platform.AVFoundation.AVPlayerItem
 import platform.AVFoundation.AVPlayerItemDidPlayToEndTimeNotification
 import platform.AVFoundation.AVPlayerItemFailedToPlayToEndTimeErrorKey
 import platform.AVFoundation.AVPlayerItemFailedToPlayToEndTimeNotification
+import platform.AVFoundation.AVVideoCodecKey
+import platform.AVFoundation.AVVideoCodecTypeH264
+import platform.AVFoundation.AVVideoHeightKey
+import platform.AVFoundation.AVVideoWidthKey
+import platform.CoreMedia.CMTimeMake
+import platform.CoreMedia.kCMTimeZero
+import platform.CoreVideo.CVPixelBufferCreate
+import platform.CoreVideo.CVPixelBufferRef
+import platform.CoreVideo.CVPixelBufferRefVar
+import platform.CoreVideo.CVPixelBufferRelease
+import platform.CoreVideo.kCVPixelFormatType_32BGRA
 import platform.Foundation.NSBundle
-import platform.Foundation.NSData
 import platform.Foundation.NSDate
 import platform.Foundation.NSDefaultRunLoopMode
 import platform.Foundation.NSError
@@ -29,12 +48,11 @@ import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSRunLoop
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSTimeInterval
+import platform.Foundation.NSURL
 import platform.Foundation.NSUUID
-import platform.Foundation.create
 import platform.Foundation.dateWithTimeIntervalSinceNow
 import platform.Foundation.runMode
 import platform.Foundation.timeIntervalSince1970
-import platform.Foundation.writeToFile
 
 // Shared helpers of the iOS engine tests. The test runner's thread is the main thread and does not pump the main
 // queue by itself, while an AVPlayerItem only becomes ready and the engine only runs its main-thread steps when the
@@ -73,8 +91,12 @@ internal fun pumpMainSlices(slices: Int, check: () -> Unit) {
 }
 
 /** Pumps the main run loop until [condition] holds; fails after the bound. Main (test) thread only. */
-internal fun pumpMainUntil(message: String, condition: () -> Boolean) {
-    val deadline: NSTimeInterval = nowSeconds() + IOS_TEST_BOUND_SECONDS
+internal fun pumpMainUntil(
+    message: String,
+    boundSeconds: Double = IOS_TEST_BOUND_SECONDS,
+    condition: () -> Boolean,
+) {
+    val deadline: NSTimeInterval = nowSeconds() + boundSeconds
     while (!condition()) {
         check(nowSeconds() < deadline) { "Timed out: $message" }
         pumpMainOnce()
@@ -97,32 +119,6 @@ internal fun <T> runPumped(body: suspend CoroutineScope.() -> T): T {
     } finally {
         scope.cancel()
     }
-}
-
-private var mediaProbe: Boolean? = null
-
-/**
- * Whether this test environment can play any media at all. The Gradle-spawned iOS simulator of the first run (round 1,
- * tmp/grp-d/g1.log) failed EVERY item, even /System/Library/Sounds/Ping.aiff, with AVFoundation -11800 / OSStatus -12746,
- * so a test that needs a ready item cannot say anything there. Those tests call this first and, when media does not work,
- * return early after printing a MEDIA-UNAVAILABLE line: they are then vacuous and the report says so. Main (test) thread only.
- */
-internal fun mediaAvailable(): Boolean {
-    mediaProbe?.let { return it }
-    val wav: WavFixture = WavFixture.create(durationMs = 200)
-    val ok: Boolean = try {
-        runPumped { runCatching { newEngine().also { it.load(AudioSource.File(wav.path)) }.release() }.isSuccess }
-    } finally {
-        wav.delete()
-    }
-    mediaProbe = ok
-    if (!ok) println("MEDIA-UNAVAILABLE: this environment cannot load a local WAV; media-dependent iOS engine tests are vacuous")
-    return ok
-}
-
-/** [runPumped] for a body that needs a ready item; returns at once (vacuously) when [mediaAvailable] is false. */
-internal fun runPumpedWithMedia(body: suspend CoroutineScope.() -> Unit) {
-    if (mediaAvailable()) runPumped(body)
 }
 
 /** Suspends (real time, on the caller's dispatcher) until [condition] holds; fails after the bound. */
@@ -185,21 +181,38 @@ internal fun postPlayedToEnd(item: AVPlayerItem) {
 }
 
 /**
- * A silent mono 16-bit PCM WAV file in a directory this object created, which [delete] removes. A real, local,
- * instantly loadable source for the engine tests, with no committed binary.
+ * A silent video-only H.264 QuickTime movie in a directory this object created, which [delete] removes: a real, local,
+ * loadable source for the engine tests, with no committed binary. Ported from the video module's `writeTestMovie`.
+ *
+ * It is a VIDEO-only movie on purpose: the standalone iOS simulator Gradle starts cannot render an audio track (every
+ * audio item fails with AVFoundation -11800 / underlying OSStatus -12746, even a system AIFF; advice-1), while it loads,
+ * plays, seeks and completes a video item. What the engine tests prove (sessions, main-thread discipline, failure and
+ * stall reports, seek hold, looping) is item and player level and does not depend on the track type.
+ *
+ * Create it on the main (test) thread, outside [runPumped]: writing pumps the run loop itself.
  */
-@OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
-internal class WavFixture private constructor(private val directory: String, val path: String) {
+@OptIn(ExperimentalForeignApi::class)
+internal class SilentMovieFixture private constructor(
+    private val directory: String,
+    val path: String,
+    val durationMs: Long,
+) {
 
     fun delete() {
         NSFileManager.defaultManager.removeItemAtPath(directory, error = null)
     }
 
     companion object {
-        private const val SAMPLE_RATE: Int = 8_000
-        private const val HEADER_SIZE: Int = 44
+        private const val WIDTH: Int = 64
+        private const val HEIGHT: Int = 64
+        private const val FPS: Int = 30
+        private const val WRITER_BOUND_SECONDS: Double = 10.0
 
-        fun create(durationMs: Int = 2_000): WavFixture {
+        /** One frame of the fixture, the tolerance a duration read may differ by. */
+        const val FRAME_MS: Long = 1_000L / FPS
+
+        fun create(durationMs: Int = 2_000): SilentMovieFixture {
+            val frameCount: Int = FPS * durationMs / 1_000
             // timing-hygiene-ignore: TH4 create makes the test's own uniquely named directory and deletes it in delete()
             val directory: String = NSTemporaryDirectory() + "kmptoolkit-audio-" + NSUUID().UUIDString
             check(
@@ -210,30 +223,46 @@ internal class WavFixture private constructor(private val directory: String, val
                     error = null,
                 )
             ) { "could not create $directory" }
-            val path = "$directory/silence.wav"
-            val dataSize: Int = SAMPLE_RATE * 2 * durationMs / 1000
-            val bytes = ByteArray(HEADER_SIZE + dataSize)
-            fun putAscii(offset: Int, text: String) = text.forEachIndexed { i: Int, c: Char -> bytes[offset + i] = c.code.toByte() }
-            fun putInt(offset: Int, value: Int) = repeat(4) { i: Int -> bytes[offset + i] = (value shr (8 * i)).toByte() }
-            fun putShort(offset: Int, value: Int) = repeat(2) { i: Int -> bytes[offset + i] = (value shr (8 * i)).toByte() }
-            putAscii(0, "RIFF")
-            putInt(4, 36 + dataSize)
-            putAscii(8, "WAVE")
-            putAscii(12, "fmt ")
-            putInt(16, 16)
-            putShort(20, 1) // PCM
-            putShort(22, 1) // mono
-            putInt(24, SAMPLE_RATE)
-            putInt(28, SAMPLE_RATE * 2)
-            putShort(32, 2)
-            putShort(34, 16)
-            putAscii(36, "data")
-            putInt(40, dataSize)
-            val data: NSData = bytes.usePinned { pinned ->
-                NSData.create(bytes = pinned.addressOf(0), length = bytes.size.toULong())
+            val path = "$directory/silence.mov"
+            val writer = AVAssetWriter(
+                uRL = NSURL.fileURLWithPath(path),
+                fileType = checkNotNull(AVFileTypeQuickTimeMovie),
+                error = null,
+            )
+            val input = AVAssetWriterInput(
+                mediaType = checkNotNull(AVMediaTypeVideo),
+                outputSettings = mapOf<Any?, Any?>(
+                    AVVideoCodecKey to AVVideoCodecTypeH264,
+                    AVVideoWidthKey to WIDTH,
+                    AVVideoHeightKey to HEIGHT,
+                ),
+            )
+            input.expectsMediaDataInRealTime = false
+            val adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput = input, sourcePixelBufferAttributes = null)
+            writer.addInput(input)
+            check(writer.startWriting()) { "AVAssetWriter did not start: ${writer.error?.localizedDescription}" }
+            writer.startSessionAtSourceTime(kCMTimeZero.readValue())
+
+            repeat(frameCount) { frame: Int ->
+                pumpMainUntil("the writer input never became ready", WRITER_BOUND_SECONDS) { input.readyForMoreMediaData }
+                memScoped {
+                    val buffer = alloc<CVPixelBufferRefVar>()
+                    CVPixelBufferCreate(null, WIDTH.toULong(), HEIGHT.toULong(), kCVPixelFormatType_32BGRA, null, buffer.ptr)
+                    val pixels: CVPixelBufferRef = checkNotNull(buffer.value) { "CVPixelBufferCreate failed" }
+                    check(adaptor.appendPixelBuffer(pixels, withPresentationTime = CMTimeMake(frame.toLong(), FPS))) {
+                        "append failed: ${writer.error?.localizedDescription}"
+                    }
+                    CVPixelBufferRelease(pixels)
+                }
             }
-            check(data.writeToFile(path, atomically = true)) { "could not write $path" }
-            return WavFixture(directory, path)
+            input.markAsFinished()
+            val finished = AtomicInt(0)
+            writer.finishWritingWithCompletionHandler { finished.value = 1 }
+            pumpMainUntil("AVAssetWriter never finished", WRITER_BOUND_SECONDS) { finished.value == 1 }
+            check(writer.status == AVAssetWriterStatusCompleted) {
+                "AVAssetWriter failed: ${writer.error?.localizedDescription}"
+            }
+            return SilentMovieFixture(directory, path, frameCount * 1_000L / FPS)
         }
     }
 }

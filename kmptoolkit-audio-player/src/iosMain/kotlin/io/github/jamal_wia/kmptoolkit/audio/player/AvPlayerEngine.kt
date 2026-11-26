@@ -26,6 +26,7 @@ import platform.AVFoundation.AVPlayerItem
 import platform.AVFoundation.AVPlayerItemDidPlayToEndTimeNotification
 import platform.AVFoundation.AVPlayerItemFailedToPlayToEndTimeErrorKey
 import platform.AVFoundation.AVPlayerItemFailedToPlayToEndTimeNotification
+import platform.AVFoundation.AVPlayerItemStatus
 import platform.AVFoundation.AVPlayerItemStatusFailed
 import platform.AVFoundation.AVPlayerItemStatusReadyToPlay
 import platform.AVFoundation.cancelPendingSeeks
@@ -35,6 +36,7 @@ import platform.AVFoundation.pause
 import platform.AVFoundation.play
 import platform.AVFoundation.rate
 import platform.AVFoundation.reasonForWaitingToPlay
+import platform.AVFoundation.status
 import platform.AVFoundation.seekToTime
 import platform.AVFoundation.timeControlStatus
 import platform.AVFoundation.volume
@@ -144,6 +146,15 @@ internal class AvPlayerEngine(
     // Test hooks, read on the main thread only: the objects of the current session.
     internal val loadedPlayer: AVPlayer? get() = session.value?.player
     internal val loadedItem: AVPlayerItem? get() = session.value?.item
+
+    /** Test hook: how the engine reads an item's status (load poll and monitor). Real AVFoundation unless a test replaces it. */
+    @Volatile
+    internal var itemStatusOf: (AVPlayerItem) -> AVPlayerItemStatus = { item: AVPlayerItem -> item.status }
+
+    /** Test hook: how the monitor decides the player is stalled. Real AVFoundation unless a test replaces it. */
+    @Volatile
+    internal var stalledOf: (AVPlayer) -> Boolean =
+        { player: AVPlayer -> isStalled(player.timeControlStatus, player.reasonForWaitingToPlay) }
 
     /** Test hook: called on the main thread at the start of every teardown of a session. */
     @Volatile
@@ -276,7 +287,7 @@ internal class AvPlayerEngine(
     private suspend fun awaitReadyToPlay(loading: Session) {
         while (true) {
             check(session.value === loading) { "The engine was released while loading" }
-            when (loading.item.status) {
+            when (itemStatusOf(loading.item)) {
                 AVPlayerItemStatusReadyToPlay -> return
                 AVPlayerItemStatusFailed -> throw itemFailure(loading.item.error)
                 else -> delay(STATUS_POLL_INTERVAL_MS)
@@ -304,13 +315,13 @@ internal class AvPlayerEngine(
             if (target != positionMs) current.positionMs.value = target
         }
 
-        val buffering: Boolean = isStalled(current.player.timeControlStatus, current.player.reasonForWaitingToPlay)
+        val buffering: Boolean = stalledOf(current.player)
         if (buffering != current.isBuffering) {
             current.isBuffering = buffering
             ifCurrent(current) { onBufferingChanged(buffering) }
         }
 
-        if (item.status == AVPlayerItemStatusFailed) reportFailure(current, item.error)
+        if (itemStatusOf(item) == AVPlayerItemStatusFailed) reportFailure(current, item.error)
     }
 
     private fun observeNotifications(current: Session) {

@@ -19,16 +19,19 @@ import platform.AVFoundation.volume
  */
 class AvPlayerEngineLoopingAndVolumeTest {
 
-    private lateinit var wav: WavFixture
+    private lateinit var movie: SilentMovieFixture
+    private lateinit var shortMovie: SilentMovieFixture
 
     @BeforeTest
     fun setUp() {
-        wav = WavFixture.create()
+        movie = SilentMovieFixture.create()
+        shortMovie = SilentMovieFixture.create(durationMs = 500)
     }
 
     @AfterTest
     fun tearDown() {
-        wav.delete()
+        movie.delete()
+        shortMovie.delete()
     }
 
     private suspend fun AvPlayerEngine.itemOnMain(): AVPlayerItem =
@@ -38,13 +41,13 @@ class AvPlayerEngineLoopingAndVolumeTest {
         withContext(Dispatchers.Main) { checkNotNull(loadedPlayer) { "no player loaded" } }
 
     @Test
-    fun theEndOfALoopingSourceRestartsAtZeroAtTheRememberedSpeedAndReportsNothing() = runPumpedWithMedia {
+    fun theEndOfALoopingSourceRestartsAtZeroAtTheRememberedSpeedAndReportsNothing() = runPumped {
         val engine: AvPlayerEngine = newEngine()
         val log = EventLog()
         engine.setListener(log)
         engine.setLooping(true)
         engine.setSpeed(1.5f)
-        engine.load(AudioSource.File(wav.path))
+        engine.load(AudioSource.File(movie.path))
         val item: AVPlayerItem = engine.itemOnMain()
         engine.seekTo(1_500L)
         assertEquals(1_500L, engine.positionMs())
@@ -59,12 +62,12 @@ class AvPlayerEngineLoopingAndVolumeTest {
     }
 
     @Test
-    fun turningLoopingOffMakesTheNextEndComplete() = runPumpedWithMedia {
+    fun turningLoopingOffMakesTheNextEndComplete() = runPumped {
         val engine: AvPlayerEngine = newEngine()
         val log = EventLog()
         engine.setListener(log)
         engine.setLooping(true)
-        engine.load(AudioSource.File(wav.path))
+        engine.load(AudioSource.File(movie.path))
         val item: AVPlayerItem = engine.itemOnMain()
         engine.seekTo(1_500L)
 
@@ -79,10 +82,10 @@ class AvPlayerEngineLoopingAndVolumeTest {
     }
 
     @Test
-    fun theVolumeAskedForBeforeALoadIsAppliedByTheLoad() = runPumpedWithMedia {
+    fun theVolumeAskedForBeforeALoadIsAppliedByTheLoad() = runPumped {
         val engine: AvPlayerEngine = newEngine()
         engine.setVolume(0.25f)
-        engine.load(AudioSource.File(wav.path))
+        engine.load(AudioSource.File(movie.path))
 
         val volume: Float = withContext(Dispatchers.Main) { engine.playerOnMain().volume }
 
@@ -91,19 +94,55 @@ class AvPlayerEngineLoopingAndVolumeTest {
     }
 
     @Test
-    fun aVolumeSetWhileLoadedReachesThePlayerOnMainAndSurvivesTheNextLoad() = runPumpedWithMedia {
+    fun aVolumeSetWhileLoadedReachesThePlayerOnMainAndSurvivesTheNextLoad() = runPumped {
         val engine: AvPlayerEngine = newEngine()
-        engine.load(AudioSource.File(wav.path))
+        engine.load(AudioSource.File(movie.path))
         engine.setVolume(0.5f)
         awaitCondition("the volume on the player") {
             // Read on main through the dispatcher; the check itself is quick.
             engine.loadedPlayer?.volume == 0.5f
         }
 
-        engine.load(AudioSource.File(wav.path))
+        engine.load(AudioSource.File(movie.path))
         val volume: Float = withContext(Dispatchers.Main) { engine.playerOnMain().volume }
 
         assertTrue(volume == 0.5f, "the second load must start at the last volume, got $volume")
         engine.release()
+    }
+
+    @Test
+    fun aLoopingSourceWrapsAtTwoRealEndsWithoutCompletingAndTheNextRealEndCompletesOnceLoopingIsOff() = runPumped {
+        val engine: AvPlayerEngine = newEngine()
+        val log = EventLog()
+        engine.setListener(log)
+        engine.setLooping(true)
+        engine.load(AudioSource.File(shortMovie.path))
+        engine.start()
+
+        // A wrap: the playhead was past the high mark, then fell back below the low mark.
+        var high = false
+        var wraps = 0
+        awaitCondition("two wraps of the playhead over real ends") {
+            val position: Long = engine.positionMs()
+            if (position > WRAP_HIGH_MS) {
+                high = true
+            } else if (high && position < WRAP_LOW_MS) {
+                wraps++
+                high = false
+            }
+            wraps >= 2
+        }
+        assertEquals(emptyList(), log.outcomes, "a looping end must not complete the player")
+
+        engine.setLooping(false)
+        awaitCondition("the completion at the next real end") { "completed" in log.outcomes }
+        repeat(5) { withContext(Dispatchers.Main) { } }
+        assertEquals(listOf("completed"), log.outcomes, "exactly one completion, and no failure")
+        engine.release()
+    }
+
+    private companion object {
+        const val WRAP_HIGH_MS: Long = 300L
+        const val WRAP_LOW_MS: Long = 150L
     }
 }
