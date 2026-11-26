@@ -386,7 +386,8 @@ class PlayerDocsAsTestR7Test {
         player.release()
         player.setPlaybackSpeed(2.5f)
         assertEquals(2.5f, player.playbackSpeed, "the rate is recorded even after release")
-        assertEquals(1, engine.releaseCount)
+        // One for the source the second prepare replaced (it frees what the engine still holds), one for release().
+        assertEquals(2, engine.releaseCount)
     }
 
     @Test

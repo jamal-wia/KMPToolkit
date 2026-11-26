@@ -261,4 +261,23 @@ class AudioPlayerThrowingEngineTest {
         engine.releaseFailure = null
         player.release()
     }
+
+    @Test
+    fun `a prepare that cannot free the previous source settles on Error and a later prepare recovers`() = runTest {
+        val engine = RecordingPlaybackEngine()
+        val player: AudioPlayer = newPlayer(engine)
+        player.prepare(source)
+        val boom = IllegalStateException("release of the replaced source failed")
+        engine.releaseFailure = boom
+
+        player.prepare(source)
+
+        val state: PlayerState.Error = assertIs(player.stateFlow.value)
+        assertSame(boom, state.cause)
+        assertEquals(false, player.isBufferingFlow.value)
+        engine.releaseFailure = null
+        player.prepare(source)
+        assertIs<PlayerState.Ready>(player.stateFlow.value)
+        player.release()
+    }
 }

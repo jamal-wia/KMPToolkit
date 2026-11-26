@@ -57,6 +57,9 @@ class AudioPlayerSpeedFlowContractTest {
             -1f..2f,
             0f..-0.5f,
             2f..1f,
+            0f..0f,
+            -0f..0f,
+            Float.POSITIVE_INFINITY..Float.POSITIVE_INFINITY,
         )
         for (range: ClosedFloatingPointRange<Float> in invalid) {
             val engine = RecordingPlaybackEngine(supportedSpeedRange = range)
