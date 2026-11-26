@@ -29,15 +29,10 @@ kmptoolkit-core/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/core/IdleTimer
 kmptoolkit-core/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/core/StateMachineLock.ios.kt:SH3:3
 kmptoolkit-core/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/core/StateMachineLock.jvm.kt:SH3:3
 kmptoolkit-downloader/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/downloader/AndroidCrashPointsRound8Test.kt:SH1:1
-kmptoolkit-files-testing/src/commonMain/kotlin/io/github/jamal_wia/kmptoolkit/files/testing/InMemoryFileSystemOps.kt:SH1:3
 kmptoolkit-files-testing/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/files/testing/Platform.ios.kt:SH3:2
 kmptoolkit-files-testing/src/jvmShared/kotlin/io/github/jamal_wia/kmptoolkit/files/testing/Platform.jvmShared.kt:SH3:2
-kmptoolkit-files/src/jvmShared/kotlin/io/github/jamal_wia/kmptoolkit/files/internal/OwnerOnlyAttributes.kt:SH1:1
 kmptoolkit-files/src/jvmShared/kotlin/io/github/jamal_wia/kmptoolkit/files/internal/PathAccessGate.kt:SH3:4
-kmptoolkit-flashlight/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/flashlight/AndroidFlashlight.kt:SH1:1
-kmptoolkit-flashlight/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/flashlight/IosFlashlight.kt:SH1:1
 kmptoolkit-language/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/language/LanguageLock.android.kt:SH3:1
-kmptoolkit-language/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/language/LocalizedApplicationResources.kt:SH1:2
 kmptoolkit-language/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/language/LanguageLock.ios.kt:SH3:1
 kmptoolkit-language/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/language/LanguageLock.jvm.kt:SH3:1
 kmptoolkit-location/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/location/AndroidLocationProviderBreakerR1Test.kt:SH1:4
@@ -121,10 +116,7 @@ kmptoolkit-storage/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/int
 kmptoolkit-storage/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/SecretWipeRound8Test.kt:SH1:3
 kmptoolkit-storage/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/SecretWipeRound8Test.kt:SH2:1
 kmptoolkit-storage/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/StoreDigestA7BreakerR7Test.kt:SH1:1
-kmptoolkit-systembars/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/systembars/ScriptedBarStripReader.kt:SH1:1
-kmptoolkit-systembars/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/systembars/ScreenWakeLockController.android.kt:SH1:1
 kmptoolkit-systembars/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/systembars/SharedActivityAccess.kt:SH3:1
-kmptoolkit-systembars/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/systembars/ScreenWakeLockController.ios.kt:SH1:1
 kmptoolkit-uploader/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/uploader/UploadHandlerWorkerChaosAdversarialTest.kt:SH1:1
 kmptoolkit-uploader/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/uploader/UploadHandlerWorkerChaosAdversarialTest.kt:SH2:1
 kmptoolkit-uploader/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/uploader/UploaderConcurrencyStormRound3AdversarialTest.kt:SH1:2

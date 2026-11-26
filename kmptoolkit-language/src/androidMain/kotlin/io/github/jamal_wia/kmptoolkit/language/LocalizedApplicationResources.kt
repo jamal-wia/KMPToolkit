@@ -3,6 +3,7 @@ package io.github.jamal_wia.kmptoolkit.language
 import android.content.Context
 import android.content.res.Resources
 import java.util.Locale
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * The `Application` context's [Resources], resolved under the chosen in-app language.
@@ -48,13 +49,12 @@ public class LocalizedApplicationResources {
 
     private class Localized(val locale: Locale, val resources: Resources)
 
-    // Volatile, not locked: getResources() is called on any thread and must not block; each field is one
-    // reference, and a race at worst builds equivalent resources twice (see resourcesOf).
-    @Volatile
-    private var languageSource: (() -> AppLanguage)? = null
+    // State cells (a MutableStateFlow used only as an atomic cell), not a lock: getResources() is called on any thread
+    // and must not block; each cell holds one reference, and a race at worst builds equivalent resources twice (see
+    // resourcesOf).
+    private val languageSource: MutableStateFlow<(() -> AppLanguage)?> = MutableStateFlow(null)
 
-    @Volatile
-    private var localized: Localized? = null
+    private val localized: MutableStateFlow<Localized?> = MutableStateFlow(null)
 
     /**
      * Tells this object where to read the current language from.
@@ -69,7 +69,7 @@ public class LocalizedApplicationResources {
      * holds it. Until this runs, [resourcesOf] serves the base resources untouched.
      */
     public fun readLanguageFrom(source: () -> AppLanguage) {
-        languageSource = source
+        languageSource.value = source
     }
 
     /**
@@ -79,12 +79,12 @@ public class LocalizedApplicationResources {
      * both results are equivalent.
      */
     public fun resourcesOf(base: Context): Resources {
-        val language: AppLanguage = languageSource?.invoke() ?: return base.resources
+        val language: AppLanguage = languageSource.value?.invoke() ?: return base.resources
         val locale: Locale = language.resolveLocale()
-        val current: Localized? = localized
+        val current: Localized? = localized.value
         if (current != null && current.locale == locale) return current.resources
         return Localized(locale, localizedContext(base, locale).resources)
-            .also { localized = it }
+            .also { localized.value = it }
             .resources
     }
 }
