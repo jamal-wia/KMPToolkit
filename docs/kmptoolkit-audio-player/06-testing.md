@@ -1,6 +1,7 @@
 # kmptoolkit-audio-player — Testing
 
-Testing code that consumes an `AudioPlayer`, without a device, a simulator, or an audio file.
+Testing code that consumes an `AudioPlayer`, without a device, a simulator, or an audio file. The fixture publishes
+`android`, `ios` and `jvm` (since 7.0.0), so the same tests run in a shared module's desktop test source set.
 
 ## Why there is a fixture at all
 
@@ -8,6 +9,10 @@ Testing code that consumes an `AudioPlayer`, without a device, a simulator, or a
 tests want to exercise is a real player's behavior — that a failed load produces `Error`, that
 completion produces `Completed`, that a released player ignores a late tap — and a hand-rolled stub
 only reproduces what its author remembered.
+
+Since 7.0.0 a hand-written `AudioPlayer` has to opt in to `@ToolkitInheritanceApi` and implement every member the
+interface has, which now includes volume, mute, repeat, buffering and speed flows. Build the double from the real
+player instead: `createAudioPlayer(FakePlaybackEngine(), coroutineContext = testDispatcher)`.
 
 `kmptoolkit-audio-player-testing` ships `FakePlaybackEngine`, an in-memory implementation of the
 *platform seam* rather than of the player. Feeding it to `createAudioPlayer` gives you the same state
@@ -63,11 +68,39 @@ deterministic.
 | `var loadFailure: Throwable?` | Make the next `prepare` fail with exactly this cause. Set back to `null` to let the next one succeed. |
 | `var loadDelayMs: Long` | Give the test a window in which to cancel the coroutine that called `prepare`. |
 | `advancePositionTo(ms)` / `advancePositionBy(ms)` | Move the playhead, as playback would between two polls; `advancePositionBy` saturates, so a huge amount lands on `durationMs`. `0` = unknown: `advancePositionBy` is not clamped then; neither call produces a negative position. A load, failed or not, stops what was playing before it. |
-| `completePlayback()` | Play to the end: playhead to `durationMs`, then `onCompleted`. On an unknown length (`0`) the playhead stays where it is, as on the real engines, and the player completes there. |
+| `completePlayback()` | Play to the end: playhead to `durationMs`, then `onCompleted`. On an unknown length (`0`) the playhead stays where it is, as on the real engines, and the player completes there. While `isLooping` is `true` it rewinds the playhead to `0` and reports nothing, as a looping platform does (changed in 7.0.0). |
 | `failPlayback(cause)` | Fail *after* a successful load — a stream that dies mid-track, or right after `load` returned (the player then ends in `Error`, not `Ready`). Not meant to be called while a load is still running. |
+| `FakePlaybackEngine(supportedSpeedRange = ...)` | Give the fake the speed range of the engine it stands for (default: any rate), so a test of a speed menu sees the same `playbackSpeedRange` as production. Read once by `createAudioPlayer`. *Since 7.0.0.* |
+| `setBuffering(isBuffering)` | Report a stall (`true`) or its end (`false`) to the player, as a platform would; drives `isBufferingFlow`. *Since 7.0.0.* |
 | `val positionMs`, `val isPlaying`, `val appliedSpeed` | Assert what the player asked the platform to do. |
+| `val appliedVolume`, `val isLooping` | The effective volume last pushed (`0f` while the player is muted; `1f` initially) and whether looping was last requested. *Since 7.0.0.* |
+| `val disposeCount` | How often `dispose()` ran. The player calls it exactly once, from `release()`. *Since 7.0.0.* |
 | `val loadedSources` | Every source passed to `load`, in order, including ones that then failed. |
-| `val releaseCount`, `val hasListener` | Assert the release contract — see below. |
+| `val releaseCount`, `val hasListener` | Assert the release contract — see below. `releaseCount` also counts the release of a source that a later `prepare` or an `unload` replaced. |
+
+## Testing volume, repeat, buffering and speed
+
+```kotlin
+player.prepare(source)
+player.setVolume(0.4f)
+player.setMuted(true)
+assertEquals(0f, engine.appliedVolume)          // the engine gets the effective volume
+assertEquals(0.4f, player.volumeFlow.value)     // the player keeps what the user chose
+
+player.setRepeatMode(RepeatMode.One)
+assertTrue(engine.isLooping)
+
+engine.setBuffering(true)
+assertTrue(player.isBufferingFlow.value)
+```
+
+A `prepare` over a source that is already loaded releases the first through `PlaybackEngine.release()`, so a test
+that does `prepare(a); prepare(b); release()` sees `releaseCount == 2`, not `1`.
+
+The load deadline runs on virtual time here: a `loadDelayMs` longer than `AudioPlayerConfig.loadTimeout` makes
+`prepare` end in `Error(AudioPlayerLoadTimeoutException)` after `advanceTimeBy`, which is also how to test your
+handling of it. Pass `AudioPlayerConfig(loadTimeout = Duration.INFINITE)` for a test that loads through a real platform
+engine under `runTest`.
 
 ## Observing position updates
 
@@ -203,11 +236,22 @@ outcome of a load that succeeds, fails or is cancelled, `start`, `pause` and `se
 playing to the end, an error callback, every call after an error, releasing twice, loading after a
 release — agrees. The comparison is `EngineFakeVersusRealR11Test` in the player module's `androidHostTest`.
 
+## Testing your own engine
+
+A custom `PlaybackEngine` has a contract that a fake cannot check (idempotent `release()`, no listener call after
+`release()`, a cancelled `load` that leaves nothing behind, transport calls that tolerate the wrong state, constant
+`supportedSpeedRange`). This library's own engines are verified by one conformance suite, `PlaybackEngineContractTest`,
+an abstract class in the player module's tests whose clauses are the contract in the `PlaybackEngine` KDoc, and each
+engine's test class extends it and says how to build the engine. It is not published (a shared base class cannot cross
+modules), so copy the pattern: write one abstract clause set for your engine, build the subject per test, and override
+the "nothing is loaded" check with a real handle check, because the default one proves only that the playhead is `0`,
+which an engine that leaked its native handle also satisfies.
+
 ## What is not covered by these tests
 
-`FakePlaybackEngine` substitutes the platform, so nothing below it is exercised: `MediaPlayer`'s and
-`AVPlayer`'s own behavior, asset resolution inside a bundle, cleartext-HTTP policy, audio-session
-category effects, codec support. Those need a device or a simulator, and no fake can stand in for
+`FakePlaybackEngine` substitutes the platform, so nothing below it is exercised: `MediaPlayer`'s,
+`AVPlayer`'s, JavaFX's and VLC's own behavior, asset resolution inside a bundle or on the classpath, cleartext-HTTP
+policy, audio-session category effects, codec support. Those need a device, a simulator or a desktop with the runtime installed, and no fake can stand in for
 them — [`05-platform-notes.md`](05-platform-notes.md) lists what each platform actually does.
 
 The module's own tests take the same split: the state machine, the release contract, clamping and

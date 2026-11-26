@@ -47,7 +47,8 @@ player.prepare(AudioSource.Remote(url))
 when (val state: PlayerState = player.stateFlow.value) {
     is PlayerState.Ready -> player.play()
     is PlayerState.Error -> when (state.cause) {
-        is IOException -> showRetry()          // unreachable, timed out, decode failed
+        is AudioPlayerLoadTimeoutException -> showRetry()   // did not load within loadTimeout
+        is IOException -> showRetry()          // unreachable, decode failed
         is IllegalArgumentException -> showBroken()   // bad URL, asset not in the bundle
         else -> showGeneric()
     }
@@ -59,6 +60,9 @@ The `Throwable` is the platform's own, passed through untouched: an `IOException
 `MediaPlayer`, an `IllegalStateException` describing the `AVPlayerItem` failure on iOS. Match on
 types you care about and fall through on the rest — the exact types a platform produces are not part
 of this module's compatibility promise.
+
+A source that does not settle within `AudioPlayerConfig.loadTimeout` is a failure too, see
+[Load deadline](#load-deadline): `Error(AudioPlayerLoadTimeoutException)`.
 
 A failure *after* loading succeeded — a stream that dies mid-track — arrives the same way, as
 `PlayerState.Error`, at whatever moment the platform notices.
@@ -86,7 +90,9 @@ player.seekTo(500)   // no-op
 
 `release()` frees the native handle immediately, or as soon as a load still running on the platform
 has unwound: a blocking `setDataSource` on Android cannot be interrupted, and the handle is never freed
-under it.
+under it. If the engine itself throws while freeing, the player still ends `Idle` and the engine is disposed
+(`unload()` also ends `Idle`), and then the exception is rethrown, so a failing native `release` is visible
+without leaving the player half torn down.
 
 ```kotlin
 player.release()
@@ -115,7 +121,7 @@ override fun onDestroy() {
 player.prepare(AudioSource.File(path))   // works exactly as on a fresh player
 ```
 
-It keeps `playbackSpeed`, abandons a `prepare` still in flight (that call returns without touching
+It keeps the speed, volume, mute and repeat settings, abandons a `prepare` still in flight (that call returns without touching
 the state), and drops a completion or failure the platform had already posted. The player itself is
 still released exactly once, by whoever owns it — for a process-wide instance, usually never.
 
@@ -133,6 +139,11 @@ scope.launch { player.prepare(ayah2) }   // settles on Ready or Error for ayah2
 
 This is what makes "skip to the next track" safe to call from anywhere without first cancelling the
 coroutine that loaded the current one.
+
+A `prepare` over a source that is **already loaded** frees that source first, through
+`PlaybackEngine.release()`, before the new one loads — the same rule the video player follows. What the
+replaced source's engine reports from then on (a late completion, a failure, a stall) is dropped and can never
+complete, fail or stall the new one. `FakePlaybackEngine.releaseCount` counts that release too.
 
 **`use { }` works**, since `AudioPlayer` is `AutoCloseable` and `close()` is `release()`:
 
@@ -191,17 +202,114 @@ with the playhead at zero.
 
 ```kotlin
 player.setPlaybackSpeed(1.5f)
-player.playbackSpeed   // 1.5f — the clamped value actually in effect
+player.playbackSpeedFlow.value   // 1.5f — the clamped value actually in effect
+player.playbackSpeedRange        // the rates setPlaybackSpeed accepts, for a speed menu
 ```
 
 Out-of-range values are clamped rather than rejected, so a UI offering fixed speed buttons never has
-to know the platform's limits. The bounds come from `AudioPlayerConfig` (`0.25f..3.0f` by default),
-and the chosen rate survives `prepare`, so a podcast app that loads the next episode keeps the
-listener's speed.
+to know the platform's limits. `playbackSpeedRange` is the configured range (`AudioPlayerConfig`,
+`0.25f..3.0f` by default) intersected with what the engine can reproduce (`0f..8f` on JavaFX,
+`0.03125f..32f` on vlcj, any rate on the phones), so a menu can offer exactly the rates the player accepts. It is
+constant for the life of the player. If the two ranges do not overlap, it collapses to the single engine bound
+nearest the configured range. An engine that declares an invalid range (an empty one, one with a `NaN` or
+negative bound, an infinite lower bound, or no positive rate) makes `createAudioPlayer` throw
+`IllegalArgumentException`.
+
+The chosen rate survives `prepare` and `unload`, so a podcast app that loads the next episode keeps the
+listener's speed. Collect `playbackSpeedFlow` instead of mirroring the speed in your own state; the old
+`playbackSpeed` property still works but is deprecated.
 
 The rate is pushed to the platform only while playing and applied again on every `play()`. Both
 `MediaPlayer` and `AVPlayer` treat "set a non-zero rate" as "start playing", so applying it to a
 paused player would silently turn a speed change into playback.
+
+## Volume and mute
+
+```kotlin
+player.setVolume(0.5f)        // clamped to 0f..1f; NaN is ignored
+player.setMuted(true)         // silences output, keeps the volume
+player.setMuted(false)        // back to 0.5f
+player.volumeFlow.value       // 0.5f
+player.isMutedFlow.value      // false
+```
+
+`volumeFlow` is the volume you chose and `isMutedFlow` is separate: muting does not change `volumeFlow`, so a
+slider keeps its position and unmuting restores it. The engine receives one number, the effective volume (`0f`
+while muted). Both settings survive `prepare` and `unload`, are applied to a new source before it is `Ready`, and
+reach the engine at once while a source is loaded. Volume is linear and never above full scale: nothing amplifies.
+
+## Repeat
+
+```kotlin
+player.setRepeatMode(RepeatMode.One)   // loop the loaded source
+player.setRepeatMode(RepeatMode.Off)   // the default: end in Completed
+```
+
+Under `RepeatMode.One` a source that was playing starts over from `0` at its end and the state **never becomes
+`Completed`**. A source that was paused when the end was reported (a completion that raced a `pause()`) rewinds to
+`0` and stays paused. The restart is not gapless: a short gap is possible while the platform restarts. The mode
+survives `prepare` and `unload` and takes effect for the source already loaded.
+
+## Buffering
+
+`PlayerState.Preparing` means "loading, no duration yet". It no longer claims to cover a stall in the middle of
+playback; that is `isBufferingFlow`:
+
+```kotlin
+player.isBufferingFlow.collect { buffering: Boolean ->
+    spinner.isVisible = buffering
+}
+```
+
+A stall does not change `stateFlow`: a player waiting for data stays `Playing`. The flow is `false` whenever no
+source is loaded and is reset to `false` on `Completed`, `Error`, `unload`, `release` and every new `prepare`. A
+stall reported while the source is still loading is held and published when the load settles.
+
+Where the signal comes from: `MediaPlayer`'s buffering info events on Android, `AVPlayer`'s waiting-to-play
+status on iOS, JavaFX `STALLED` and VLC's buffering events on desktop.
+
+## Load deadline
+
+`prepare` is bounded by `AudioPlayerConfig.loadTimeout`, **30 seconds by default, on every platform and for every
+engine**. A source that has not settled by then is abandoned: the engine's load is cancelled, nothing stays loaded,
+and the state becomes `Error(AudioPlayerLoadTimeoutException)`; the call itself returns normally. It used to
+wait without bound on Android and iOS, so a wrapper that only added a deadline is now redundant:
+
+```kotlin
+val player: AudioPlayer = createAudioPlayer(
+    context = context,
+    config = AudioPlayerConfig(loadTimeout = 10.seconds),     // a stricter deadline for this player
+)
+
+// Before: withTimeoutOrNull(10.seconds) { player.prepare(source) }
+player.prepare(source)
+val state: PlayerState = player.stateFlow.value
+if (state is PlayerState.Error && state.cause is AudioPlayerLoadTimeoutException) showRetry()
+```
+
+`Duration.INFINITE` disables the bound and starts no timer; zero and negative values are rejected. A caller can
+still wrap one call in `withTimeoutOrNull(...)` for a shorter deadline: cancellation returns the player to `Idle`,
+exactly as before. Unit tests that run a real platform engine under `runTest` need `loadTimeout =
+Duration.INFINITE`, because the deadline runs on virtual time there.
+
+Do not pass `INFINITE` with the JavaFX engine: see [`05-platform-notes.md`](05-platform-notes.md#desktop).
+
+## Desktop assets
+
+On the JVM `AudioSource.Asset(path)` is a **classpath resource**, looked up on the class loader of the player
+(`classLoader` parameter; by default the calling thread's context class loader, else the library's). The factories'
+`assetDirectories` are classpath prefixes tried in order after the path itself, the counterpart of iOS's
+`assetSubdirectories`:
+
+```kotlin
+val player: AudioPlayer = createJavaFxAudioPlayer(assetDirectories = listOf("sounds", "composeResources/files"))
+
+player.prepare(AudioSource.Asset("chime.mp3"))   // tries chime.mp3, then sounds/chime.mp3, then composeResources/files/chime.mp3
+```
+
+A leading `/` is ignored. If no candidate exists the engine reports `FileNotFoundException` through
+`Error`. JavaFX plays a resource packed in a jar through a `jar:` URL; vlcj copies it to a temporary file first
+(see the platform notes).
 
 ## Tuning the position poll
 
@@ -239,19 +347,38 @@ state machine while changing the backend:
 class ExoPlaybackEngine(context: Context) : PlaybackEngine {
     override suspend fun load(source: AudioSource) { /* … */ }
     override fun start() { /* … */ }
+    override fun setVolume(volume: Float) { /* player.volume = volume */ }
+    override fun setLooping(looping: Boolean) { /* player.repeatMode = if (looping) REPEAT_MODE_ONE else REPEAT_MODE_OFF */ }
+    // report stalls with listener?.onBufferingChanged(true / false)
+    override fun dispose() { /* free what outlives a source: a thread, a pool, a native instance */ }
     // …
 }
 
 val player: AudioPlayer = createAudioPlayer(engine = ExoPlaybackEngine(context))
 ```
 
-Read `PlaybackEngine`'s KDoc before you start — four rules matter: `release()` must be idempotent,
-the listener must never fire after `release()`, the state-changing calls must tolerate arriving in
-the wrong platform state, and `load()` reports failure by throwing.
+Read `PlaybackEngine`'s KDoc before you start. The rules that matter most:
+
+- `release()` frees the loaded source, keeps the engine reusable, and must be idempotent; `dispose()` frees what the
+  engine keeps across sources and is called exactly once, last, from the player's `release()`.
+- The listener must never fire after `release()` returns, and may be called from any thread, including from inside
+  one of your own calls and while you hold a lock of your own.
+- Any method may be called from any thread, never two at once. An engine confined to one thread marshals onto it.
+- `load()` reports failure by throwing, honors cancellation and returns promptly after it. The player bounds every
+  load with `loadTimeout`, so the engine needs no timer of its own.
+- State-changing calls (`start`, `pause`, `seekTo`, `setSpeed`, `setVolume`, `setLooping`) tolerate arriving in the
+  wrong platform state and do not throw. If one throws anyway the player settles instead of wedging.
+- `seekTo` receives at most `Long.MAX_VALUE / 1_000_000` and is never negative.
+- `setLooping(true)` means the engine restarts at the end and never reports `onCompleted`.
+- A completion describes the playhead when it was reported: do not report it synchronously from inside `seekTo`
+  unless the seek lands on the end. When the player drops a stale completion while playing it calls `start()` again.
+
+Override `supportedSpeedRange` when your backend cannot do every rate; the default is any rate. The full contract is
+in [`04-api-reference.md`](04-api-reference.md#playbackengine).
 
 The player takes ownership of the engine you pass: it installs itself as the listener and releases
-the engine from its own `release()`. Do not release the engine yourself, and do not share one engine
-between two players.
+the engine from its own `release()`, then calls `dispose()`. Do not release the engine yourself, and do not share one
+engine between two players.
 
 ## Common mistakes
 
@@ -272,5 +399,6 @@ between two players.
 ## Read next
 
 - [`04-api-reference.md`](04-api-reference.md) — every public symbol
-- [`05-platform-notes.md`](05-platform-notes.md) — permissions, cleartext HTTP, audio sessions
+- [`05-platform-notes.md`](05-platform-notes.md) — permissions, cleartext HTTP, audio sessions, desktop
 - [`06-testing.md`](06-testing.md) — `FakePlaybackEngine`
+- [`07-migrating-to-7.md`](07-migrating-to-7.md) — coming from 6.x
