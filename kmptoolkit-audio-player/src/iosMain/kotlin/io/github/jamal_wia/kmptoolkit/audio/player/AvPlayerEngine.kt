@@ -215,6 +215,8 @@ internal class AvPlayerEngine(
                 observeNotifications(loading)
                 awaitReadyToPlay(loading)
                 refresh(loading)
+                // refresh reads the status too: a failure it saw (isLoaded is still false) is thrown here, not lost.
+                throwIfLoadFailed(loading)
                 check(session.value === loading) { "The engine was released while loading" }
                 loading.isLoaded = true
                 loading.monitor = mainScope.launch {
@@ -327,13 +329,18 @@ internal class AvPlayerEngine(
     private suspend fun awaitReadyToPlay(loading: Session) {
         while (true) {
             check(session.value === loading) { "The engine was released while loading" }
-            if (loading.loadFailed) throw itemFailure(loading.loadFailure)
+            throwIfLoadFailed(loading)
             when (itemStatusOf(loading.item)) {
                 AVPlayerItemStatusReadyToPlay -> return
                 AVPlayerItemStatusFailed -> throw itemFailure(loading.item.error)
                 else -> delay(STATUS_POLL_INTERVAL_MS)
             }
         }
+    }
+
+    /** Throws the failure recorded while [loading] was still loading, if any. Main thread. */
+    private fun throwIfLoadFailed(loading: Session) {
+        if (loading.loadFailed) throw itemFailure(loading.loadFailure)
     }
 
     /** Test hook: one monitor tick on the calling (main) thread. */
