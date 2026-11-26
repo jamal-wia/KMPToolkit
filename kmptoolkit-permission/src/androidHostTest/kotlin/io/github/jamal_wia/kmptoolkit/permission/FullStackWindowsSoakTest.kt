@@ -24,6 +24,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.runner.RunWith
@@ -58,21 +60,16 @@ class FullStackWindowsSoakTest {
     }
 
     private class CountingAccess(private val real: ActivityAccess) : ActivityAccess by real {
-        @Volatile var live: Int = 0
-        private val lock = Any()
+        val live: MutableStateFlow<Int> = MutableStateFlow(0)
 
         override fun addOnActivityResumedListener(listener: (Activity) -> Unit): ActivitySubscription {
-            synchronized(lock) { live++ }
+            live.update { it + 1 }
             val subscription: ActivitySubscription = real.addOnActivityResumedListener(listener)
-            var cancelled = false
+            val cancelled: MutableStateFlow<Boolean> = MutableStateFlow(false)
             return object : ActivitySubscription {
                 override fun cancel() {
-                    synchronized(lock) {
-                        if (!cancelled) {
-                            cancelled = true
-                            live--
-                        }
-                    }
+                    // Once-only decrement, as the old lock-guarded flag did.
+                    if (cancelled.compareAndSet(false, true)) live.update { it - 1 }
                     subscription.cancel()
                 }
             }
@@ -219,6 +216,6 @@ class FullStackWindowsSoakTest {
             assertEquals(0, sizes["launchedKeys"], "window $index: a key is still launched after every request ended: $sizes")
             assertEquals(observersBefore[index], (c.get().lifecycle as LifecycleRegistry).observerCount, "window $index: lifecycle observers were left")
         }
-        assertEquals(0, access.live, "resume listeners were left on the tracker")
+        assertEquals(0, access.live.value, "resume listeners were left on the tracker")
     }
 }
