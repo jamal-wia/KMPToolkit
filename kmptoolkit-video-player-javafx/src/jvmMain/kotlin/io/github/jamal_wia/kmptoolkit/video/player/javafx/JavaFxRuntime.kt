@@ -1,5 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.video.player.javafx
 
+import kotlinx.coroutines.flow.MutableStateFlow
+
 /**
  * Makes sure the JavaFX toolkit is running before the engine touches a JavaFX class. A seam so a
  * test can simulate a machine where it cannot run.
@@ -32,12 +34,20 @@ internal class ToolkitJavaFxRuntime(
     private val hasExited: () -> Boolean = { FxThread.hasExited() },
 ) : JavaFxRuntime {
 
-    // Volatile (started, failure): read on the lock-free fast path (which the FX thread must take
+    // State cells (started, failure): read on the lock-free fast path (which the FX thread must take
     // without the monitor), written under it.
-    @Volatile
-    private var started: Boolean = false
-    @Volatile
-    private var failure: Throwable? = null
+    private val startedCell: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    private var started: Boolean
+        get() = startedCell.value
+        set(value) {
+            startedCell.value = value
+        }
+    private val failureCell: MutableStateFlow<Throwable?> = MutableStateFlow(null)
+    private var failure: Throwable?
+        get() = failureCell.value
+        set(value) {
+            failureCell.value = value
+        }
 
     override fun ensureStarted() {
         if (started) {
@@ -52,7 +62,7 @@ internal class ToolkitJavaFxRuntime(
         if (isFxThread()) {
             // Being on the FX thread proves javafx.graphics runs, not that javafx.media is present.
             // `failure` is written here without the monitor (the FX thread must not take it): it is a
-            // volatile and every writer stores a permanent failure, so concurrent writes are equivalent
+            // state cell and every writer stores a permanent failure, so concurrent writes are equivalent
             // (D-17/D-21).
             try {
                 mediaClassesPresent()

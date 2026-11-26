@@ -57,17 +57,41 @@ internal class JavaFxVideoEngine(
     // under it or on the FX thread, read without it by the getters.
     private val lock = Any()
 
-    // Volatile (listener, volume, speed, looping): set through the synchronous SPI from any thread and
+    // State cells (listener, volume, speed, looping): set through the synchronous SPI from any thread and
     // read on the FX thread and by the getters (D-21).
-    @Volatile
-    private var listener: VideoPlaybackEngineListener? = null
+    // The accessor setters carry @JvmName: their JVM names would clash with the SPI setters of the same name.
+    private val listenerCell: MutableStateFlow<VideoPlaybackEngineListener?> = MutableStateFlow(null)
+    @set:JvmName("storeListener")
+    private var listener: VideoPlaybackEngineListener?
+        get() = listenerCell.value
+        set(value) {
+            listenerCell.value = value
+        }
 
     /** The current source; guarded by [lock]. */
     private var session: Session? = null
 
-    @Volatile private var volume: Float = 1f
-    @Volatile private var speed: Float = 1f
-    @Volatile private var looping: Boolean = false
+    private val volumeCell: MutableStateFlow<Float> = MutableStateFlow(1f)
+    @set:JvmName("storeVolume")
+    private var volume: Float
+        get() = volumeCell.value
+        set(value) {
+            volumeCell.value = value
+        }
+    private val speedCell: MutableStateFlow<Float> = MutableStateFlow(1f)
+    @set:JvmName("storeSpeed")
+    private var speed: Float
+        get() = speedCell.value
+        set(value) {
+            speedCell.value = value
+        }
+    private val loopingCell: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    @set:JvmName("storeLooping")
+    private var looping: Boolean
+        get() = loopingCell.value
+        set(value) {
+            loopingCell.value = value
+        }
 
     private val mutableFrames: MutableStateFlow<VideoFrame?> = MutableStateFlow(null)
     override val frames: StateFlow<VideoFrame?> = mutableFrames.asStateFlow()

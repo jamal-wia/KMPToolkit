@@ -142,11 +142,9 @@ kmptoolkit-uploader/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/uploader/B
 kmptoolkit-uploader/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/uploader/BackgroundUploadTransport.kt:SH3:2
 kmptoolkit-video-player-javafx/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/video/player/javafx/FxPlayback.kt:SH3:2
 kmptoolkit-video-player-javafx/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/video/player/javafx/FxQueue.kt:SH3:2
-kmptoolkit-video-player-javafx/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/video/player/javafx/FxThread.kt:SH1:3
 kmptoolkit-video-player-javafx/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/video/player/javafx/FxThread.kt:SH3:3
-kmptoolkit-video-player-javafx/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/video/player/javafx/JavaFxRuntime.kt:SH1:2
 kmptoolkit-video-player-javafx/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/video/player/javafx/JavaFxRuntime.kt:SH3:1
-kmptoolkit-video-player-javafx/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/video/player/javafx/JavaFxVideoEngine.kt:SH1:11
+kmptoolkit-video-player-javafx/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/video/player/javafx/JavaFxVideoEngine.kt:SH1:7
 kmptoolkit-video-player-javafx/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/video/player/javafx/JavaFxVideoEngine.kt:SH3:11
 kmptoolkit-video-player-javafx/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/javafx/JavaFxEnduranceR16RealMediaTest.kt:SH1:6
 kmptoolkit-video-player-javafx/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/javafx/JavaFxNativeHazardCharacterizationTest.kt:SH1:1
