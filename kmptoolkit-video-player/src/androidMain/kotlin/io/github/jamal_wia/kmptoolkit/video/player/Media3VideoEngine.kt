@@ -90,9 +90,18 @@ internal class Media3VideoEngine(
     private val playerDispatcher: CoroutineDispatcher = HandlerDispatcher(::post)
 
     // A cell (MutableStateFlow, nothing collects it): set through the non-suspending SPI from any thread,
-    // read in ExoPlayer callbacks on the looper (D-21, D-24). No accessor: a private `listener` property
-    // would clash with setListener on the JVM, so the two sites use the cell directly.
-    private val listener: MutableStateFlow<VideoPlaybackEngineListener?> = MutableStateFlow(null)
+    // read in ExoPlayer callbacks on the looper (D-21, D-24). Every write stores a fresh [Installed] without
+    // equals (D-9), so an equal listener installed second still replaces the first, as with a plain field.
+    private class Installed(val listener: VideoPlaybackEngineListener)
+
+    private val listenerCell: MutableStateFlow<Installed?> = MutableStateFlow(null)
+    private var listener: VideoPlaybackEngineListener?
+        get() = listenerCell.value?.listener
+        // JvmName: a private setter would otherwise clash with the SPI's setListener on the JVM.
+        @JvmName("storeListener")
+        set(value) {
+            listenerCell.value = value?.let(::Installed)
+        }
 
     /**
      * How many [release] calls have returned whose reset has not yet run on the looper. While it is
@@ -106,7 +115,7 @@ internal class Media3VideoEngine(
 
     /** The listener, or `null` once this engine was released or disposed: see [pendingReleases]. */
     private val sink: VideoPlaybackEngineListener?
-        get() = if (disposed || pendingReleases.value != 0) null else listener.value
+        get() = if (disposed || pendingReleases.value != 0) null else listener
 
     // Written only on the looper thread; a cell so playerForSurface() off that thread sees it.
     private val playerCell: MutableStateFlow<ExoPlayer?> = MutableStateFlow(null)
@@ -206,7 +215,7 @@ internal class Media3VideoEngine(
     }
 
     override fun setListener(listener: VideoPlaybackEngineListener?) {
-        this.listener.value = listener
+        this.listener = listener
     }
 
     override suspend fun load(source: VideoSource) {

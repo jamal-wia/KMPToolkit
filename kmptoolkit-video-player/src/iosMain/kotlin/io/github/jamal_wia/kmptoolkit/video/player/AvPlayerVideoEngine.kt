@@ -139,11 +139,15 @@ internal class AvPlayerVideoEngine(
     // Cells (listener, speed, volume, looping; MutableStateFlow, nothing collects them): set through the
     // synchronous SPI from any thread and read on the main thread by dispatched blocks and observers
     // (D-21, D-24).
-    private val listenerCell: MutableStateFlow<VideoPlaybackEngineListener?> = MutableStateFlow(null)
+    // Every listener write stores a fresh [Installed] without equals (D-9), so an equal listener installed
+    // second still replaces the first, as with a plain field.
+    private class Installed(val listener: VideoPlaybackEngineListener)
+
+    private val listenerCell: MutableStateFlow<Installed?> = MutableStateFlow(null)
     private var listener: VideoPlaybackEngineListener?
-        get() = listenerCell.value
+        get() = listenerCell.value?.listener
         set(value) {
-            listenerCell.value = value
+            listenerCell.value = value?.let(::Installed)
         }
 
     /**
