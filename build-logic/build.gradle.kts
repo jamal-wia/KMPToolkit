@@ -47,6 +47,10 @@ gradlePlugin {
             id = "kmptoolkit.ffm"
             implementationClass = "io.github.jamal_wia.kmptoolkit.buildlogic.FfmConventionPlugin"
         }
+        register("synchygiene") {
+            id = "kmptoolkit.synchygiene"
+            implementationClass = "io.github.jamal_wia.kmptoolkit.buildlogic.SyncHygieneConventionPlugin"
+        }
         register("androidtest") {
             id = "kmptoolkit.androidtest"
             implementationClass = "io.github.jamal_wia.kmptoolkit.buildlogic.AndroidTestConventionPlugin"

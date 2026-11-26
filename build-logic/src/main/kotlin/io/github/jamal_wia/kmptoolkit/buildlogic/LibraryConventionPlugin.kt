@@ -36,7 +36,9 @@ import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
  * Every module also gets `checkPathHygiene`, attached to `check`: a lexical scan of its sources for
  * file-separator and POSIX assumptions that break on Windows — see [registerPathHygieneCheck] and
  * [PathHygieneScanner]. Likewise `checkTimingHygiene` ([registerTimingHygieneCheck]) keeps new sleeps,
- * wall-clock reads and unseeded randomness out of test sources, against a ratchet baseline.
+ * wall-clock reads and unseeded randomness out of test sources, against a ratchet baseline, and
+ * `checkSyncHygiene` ([SyncHygieneConventionPlugin]) does the same for `@Volatile` fields and undocumented
+ * low-level locks in every source set.
  *
  * `namespace` also stays in each module's own build file (`kotlin { android { namespace = … } }`):
  * it is not mechanically derivable from the Gradle path, and guessing wrong produces a
@@ -54,6 +56,7 @@ class LibraryConventionPlugin : Plugin<Project> {
             forwardTestKnobs()
             registerPathHygieneCheck()
             registerTimingHygieneCheck()
+            pluginManager.apply(SyncHygieneConventionPlugin::class.java)
 
             extensions.configure<KotlinMultiplatformExtension> {
                 explicitApi()
