@@ -1,5 +1,8 @@
 package io.github.jamal_wia.kmptoolkit.audio.player
 
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+
 /**
  * Tunables shared by every [AudioPlayer] instance built from it.
  *
@@ -20,11 +23,15 @@ package io.github.jamal_wia.kmptoolkit.audio.player
  *   — `0f` is not "paused", it is a rate the platforms reject.
  * @property maxPlaybackSpeed upper bound [AudioPlayer.setPlaybackSpeed] clamps to. Must be finite and at
  *   least [minPlaybackSpeed].
+ * @property loadTimeout how long [AudioPlayer.prepare] waits for the engine to load a source before it ends in
+ *   [PlayerState.Error] holding an [AudioPlayerLoadTimeoutException]. Must be positive; [Duration.INFINITE] disables
+ *   the bound (no timer is started). One bound for every engine on every platform. Since 7.0.0.
  */
 public class AudioPlayerConfig(
     public val positionUpdateIntervalMs: Long = DEFAULT_POSITION_UPDATE_INTERVAL_MS,
     public val minPlaybackSpeed: Float = DEFAULT_MIN_PLAYBACK_SPEED,
     public val maxPlaybackSpeed: Float = DEFAULT_MAX_PLAYBACK_SPEED,
+    public val loadTimeout: Duration = DEFAULT_LOAD_TIMEOUT,
 ) {
     init {
         require(positionUpdateIntervalMs > 0L) {
@@ -40,22 +47,27 @@ public class AudioPlayerConfig(
             "maxPlaybackSpeed ($maxPlaybackSpeed) must be at least " +
                 "minPlaybackSpeed ($minPlaybackSpeed)"
         }
+        require(loadTimeout.isPositive()) {
+            "loadTimeout must be positive, was $loadTimeout"
+        }
     }
 
     override fun equals(other: Any?): Boolean = other is AudioPlayerConfig &&
         other.positionUpdateIntervalMs == positionUpdateIntervalMs &&
         other.minPlaybackSpeed == minPlaybackSpeed &&
-        other.maxPlaybackSpeed == maxPlaybackSpeed
+        other.maxPlaybackSpeed == maxPlaybackSpeed &&
+        other.loadTimeout == loadTimeout
 
     override fun hashCode(): Int {
         var result: Int = positionUpdateIntervalMs.hashCode()
         result = 31 * result + minPlaybackSpeed.hashCode()
         result = 31 * result + maxPlaybackSpeed.hashCode()
+        result = 31 * result + loadTimeout.hashCode()
         return result
     }
 
     override fun toString(): String = "AudioPlayerConfig(positionUpdateIntervalMs=$positionUpdateIntervalMs, " +
-        "minPlaybackSpeed=$minPlaybackSpeed, maxPlaybackSpeed=$maxPlaybackSpeed)"
+        "minPlaybackSpeed=$minPlaybackSpeed, maxPlaybackSpeed=$maxPlaybackSpeed, loadTimeout=$loadTimeout)"
 
     public companion object {
 
@@ -67,5 +79,8 @@ public class AudioPlayerConfig(
 
         /** Fastest rate both platforms reproduce intelligibly. */
         public const val DEFAULT_MAX_PLAYBACK_SPEED: Float = 3.0f
+
+        /** Thirty seconds: long enough for a slow mobile stream to buffer, short enough that a dead one reports. */
+        public val DEFAULT_LOAD_TIMEOUT: Duration = 30.seconds
     }
 }

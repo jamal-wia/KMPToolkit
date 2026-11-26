@@ -10,6 +10,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.test.fail
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.Dispatchers
@@ -56,7 +57,7 @@ class MediaPlayerEngineSpeedTest {
             ShadowMediaPlayer.MediaInfo(10_000, 0),
         )
         val engine = MediaPlayerEngine(context)
-        val player: AudioPlayer = createAudioPlayer(engine, AudioPlayerConfig(), Dispatchers.Default)
+        val player: AudioPlayer = createAudioPlayer(engine, AudioPlayerConfig(loadTimeout = Duration.INFINITE), Dispatchers.Default)
         try {
             player.setPlaybackSpeed(2f)
             val deadline = TimeSource.Monotonic.markNow() + 10.seconds

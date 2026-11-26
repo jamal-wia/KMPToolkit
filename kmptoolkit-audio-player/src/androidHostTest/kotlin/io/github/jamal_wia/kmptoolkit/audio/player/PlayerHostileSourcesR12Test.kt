@@ -13,6 +13,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.test.fail
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.Dispatchers
@@ -85,7 +86,7 @@ class PlayerHostileSourcesR12Test {
         )
         val ok = "https://example.test/r12-ok.mp3"
         ShadowMediaPlayer.addMediaInfo(DataSource.toDataSource(ok), ShadowMediaPlayer.MediaInfo(5_000, 0))
-        val player: AudioPlayer = createAudioPlayer(context, AudioPlayerConfig(), Dispatchers.Default)
+        val player: AudioPlayer = createAudioPlayer(context, AudioPlayerConfig(loadTimeout = Duration.INFINITE), Dispatchers.Default)
         try {
             runBlocking {
                 withTimeout(120_000) {
@@ -124,7 +125,7 @@ class PlayerHostileSourcesR12Test {
     fun `a live stream whose platform length is minus one is a known unknown and never a negative length`() {
         val live = "https://example.test/r12-live.mp3"
         ShadowMediaPlayer.addMediaInfo(DataSource.toDataSource(live), ShadowMediaPlayer.MediaInfo(-1, 0))
-        val player: AudioPlayer = createAudioPlayer(context, AudioPlayerConfig(), Dispatchers.Default)
+        val player: AudioPlayer = createAudioPlayer(context, AudioPlayerConfig(loadTimeout = Duration.INFINITE), Dispatchers.Default)
         try {
             runBlocking {
                 withTimeout(60_000) {

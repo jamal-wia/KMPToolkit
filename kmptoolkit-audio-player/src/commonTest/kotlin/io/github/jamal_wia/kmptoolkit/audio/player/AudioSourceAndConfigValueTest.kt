@@ -3,6 +3,7 @@ package io.github.jamal_wia.kmptoolkit.audio.player
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.time.Duration.Companion.seconds
 
 /** Value semantics of the plain classes: [AudioSource] kinds and [AudioPlayerConfig] (PLAN 3.2). */
 class AudioSourceAndConfigValueTest {
@@ -51,12 +52,13 @@ class AudioSourceAndConfigValueTest {
         assertNotEquals(base, AudioPlayerConfig(positionUpdateIntervalMs = 101L))
         assertNotEquals(base, AudioPlayerConfig(minPlaybackSpeed = 0.5f))
         assertNotEquals(base, AudioPlayerConfig(maxPlaybackSpeed = 4f))
+        assertNotEquals(base, AudioPlayerConfig(loadTimeout = 31.seconds))
     }
 
     @Test
     fun configToStringListsTheProperties() {
         assertEquals(
-            "AudioPlayerConfig(positionUpdateIntervalMs=100, minPlaybackSpeed=0.25, maxPlaybackSpeed=3.0)",
+            "AudioPlayerConfig(positionUpdateIntervalMs=100, minPlaybackSpeed=0.25, maxPlaybackSpeed=3.0, loadTimeout=30s)",
             AudioPlayerConfig().toString(),
         )
     }

@@ -4,6 +4,7 @@ import io.github.jamal_wia.kmptoolkit.audio.player.testing.FakePlaybackEngine
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,8 +17,8 @@ import kotlinx.coroutines.test.runTest
 
 /**
  * Round 11, Q5: sentences of the player docs that no test pinned (found by mapping every normative sentence of
- * `docs/kmptoolkit-audio-player/` to a test): the interface default of `unload()`, the absence of a built-in load
- * deadline, and that `playbackPositionFlow` is not woken by what does not move the playhead.
+ * `docs/kmptoolkit-audio-player/` to a test): the interface default of `unload()`, the load deadline (disabled by
+ * `Duration.INFINITE` since 7.0.0), and that `playbackPositionFlow` is not woken by what does not move the playhead.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlayerDocsGapsR11Test {
@@ -49,9 +50,13 @@ class PlayerDocsGapsR11Test {
     }
 
     @Test
-    fun `there is no built-in load deadline so a load that takes an hour of virtual time still succeeds`() = runTest {
+    fun `with an INFINITE loadTimeout a load that takes an hour of virtual time still succeeds`() = runTest {
         val engine = FakePlaybackEngine(durationMs = 9_000L).apply { loadDelayMs = 3_600_000L }
-        val player: AudioPlayer = createAudioPlayer(engine, AudioPlayerConfig(), StandardTestDispatcher(testScheduler))
+        val player: AudioPlayer = createAudioPlayer(
+            engine,
+            AudioPlayerConfig(loadTimeout = Duration.INFINITE),
+            StandardTestDispatcher(testScheduler),
+        )
         try {
             val loading = launch { player.prepare(AudioSource.Remote("https://example.test/slow.mp3")) }
             runCurrent()

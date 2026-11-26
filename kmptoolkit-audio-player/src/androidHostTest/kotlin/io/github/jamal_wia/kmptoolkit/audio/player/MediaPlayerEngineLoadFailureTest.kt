@@ -10,6 +10,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlin.time.Duration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -42,7 +43,7 @@ class MediaPlayerEngineLoadFailureTest {
     @Test
     fun `sources that fail to load leave no media player unreleased`() = runTest {
         val engine = MediaPlayerEngine(context)
-        val player: AudioPlayer = createAudioPlayer(engine, AudioPlayerConfig(), Dispatchers.Default)
+        val player: AudioPlayer = createAudioPlayer(engine, AudioPlayerConfig(loadTimeout = Duration.INFINITE), Dispatchers.Default)
         try {
             val sources: List<AudioSource> = listOf(
                 AudioSource.Asset(""),

@@ -166,8 +166,10 @@ sealed interface io.github.jamal_wia.kmptoolkit.audio.player/PlayerState { // io
 }
 
 final class io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig { // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig|null[0]
-    constructor <init>(kotlin/Long = ..., kotlin/Float = ..., kotlin/Float = ...) // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig.<init>|<init>(kotlin.Long;kotlin.Float;kotlin.Float){}[0]
+    constructor <init>(kotlin/Long = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin.time/Duration = ...) // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig.<init>|<init>(kotlin.Long;kotlin.Float;kotlin.Float;kotlin.time.Duration){}[0]
 
+    final val loadTimeout // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig.loadTimeout|{}loadTimeout[0]
+        final fun <get-loadTimeout>(): kotlin.time/Duration // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig.loadTimeout.<get-loadTimeout>|<get-loadTimeout>(){}[0]
     final val maxPlaybackSpeed // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig.maxPlaybackSpeed|{}maxPlaybackSpeed[0]
         final fun <get-maxPlaybackSpeed>(): kotlin/Float // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig.maxPlaybackSpeed.<get-maxPlaybackSpeed>|<get-maxPlaybackSpeed>(){}[0]
     final val minPlaybackSpeed // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig.minPlaybackSpeed|{}minPlaybackSpeed[0]
@@ -186,7 +188,17 @@ final class io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig { // i
             final fun <get-DEFAULT_MIN_PLAYBACK_SPEED>(): kotlin/Float // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig.Companion.DEFAULT_MIN_PLAYBACK_SPEED.<get-DEFAULT_MIN_PLAYBACK_SPEED>|<get-DEFAULT_MIN_PLAYBACK_SPEED>(){}[0]
         final const val DEFAULT_POSITION_UPDATE_INTERVAL_MS // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig.Companion.DEFAULT_POSITION_UPDATE_INTERVAL_MS|{}DEFAULT_POSITION_UPDATE_INTERVAL_MS[0]
             final fun <get-DEFAULT_POSITION_UPDATE_INTERVAL_MS>(): kotlin/Long // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig.Companion.DEFAULT_POSITION_UPDATE_INTERVAL_MS.<get-DEFAULT_POSITION_UPDATE_INTERVAL_MS>|<get-DEFAULT_POSITION_UPDATE_INTERVAL_MS>(){}[0]
+
+        final val DEFAULT_LOAD_TIMEOUT // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig.Companion.DEFAULT_LOAD_TIMEOUT|{}DEFAULT_LOAD_TIMEOUT[0]
+            final fun <get-DEFAULT_LOAD_TIMEOUT>(): kotlin.time/Duration // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerConfig.Companion.DEFAULT_LOAD_TIMEOUT.<get-DEFAULT_LOAD_TIMEOUT>|<get-DEFAULT_LOAD_TIMEOUT>(){}[0]
     }
+}
+
+final class io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerLoadTimeoutException : kotlin/Exception { // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerLoadTimeoutException|null[0]
+    constructor <init>(kotlin.time/Duration) // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerLoadTimeoutException.<init>|<init>(kotlin.time.Duration){}[0]
+
+    final val timeout // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerLoadTimeoutException.timeout|{}timeout[0]
+        final fun <get-timeout>(): kotlin.time/Duration // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerLoadTimeoutException.timeout.<get-timeout>|<get-timeout>(){}[0]
 }
 
 final class io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerReleasedException : kotlin/IllegalStateException { // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerReleasedException|null[0]

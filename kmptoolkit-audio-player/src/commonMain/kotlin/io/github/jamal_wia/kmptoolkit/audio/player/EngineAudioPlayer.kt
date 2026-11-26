@@ -4,6 +4,7 @@ import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlin.concurrent.Volatile
 import kotlin.coroutines.CoroutineContext
+import kotlin.time.Duration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.CoroutineScope
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Builds an [AudioPlayer] on top of an arbitrary [PlaybackEngine].
@@ -166,9 +168,16 @@ private class EngineAudioPlayer(
             // The failure comes back as a value rather than being thrown out of withContext: an
             // exception crossing that boundary may be replaced by a stack-trace-recovered copy, and
             // PlayerState.Error promises the engine's own Throwable.
-            val failure: Throwable? = withContext(load.job) { loadCatching(source) }
+            val outcome: LoadOutcome = withContext(load.job) { boundedLoad(source) }
+            val failure: Throwable? = outcome.failure
             if (failure != null) {
-                gate.exclusive { if (isCurrent(load)) _stateFlow.value = PlayerState.Error(failure) }
+                gate.exclusive {
+                    if (!isCurrent(load)) return@exclusive
+                    // A timed-out load was cancelled, so the engine holds nothing; freeing it anyway keeps
+                    // "a load that did not finish leaves nothing loaded" true whatever the engine does.
+                    if (outcome.timedOut) engine.release()
+                    _stateFlow.value = PlayerState.Error(failure)
+                }
                 return
             }
         } catch (cancellation: CancellationException) {
@@ -385,6 +394,23 @@ private class EngineAudioPlayer(
             is PlayerState.Ready -> PlayerState.Ready(duration)
             else -> current
         }
+    }
+
+    /** What [boundedLoad] settled on: [failure] is `null` for a successful load, [timedOut] marks the deadline. */
+    private class LoadOutcome(val failure: Throwable?, val timedOut: Boolean = false)
+
+    /**
+     * Runs [loadCatching] under [AudioPlayerConfig.loadTimeout]. Called inside `withContext(load.job)`, so the
+     * deadline cancels only this load. [Duration.INFINITE][kotlin.time.Duration.INFINITE] starts no timer.
+     *
+     * When the timer fires, the block's job is cancelled and [loadCatching] sees `isActive == false`, so it
+     * rethrows instead of reporting the cancellation as an engine failure; `withTimeoutOrNull` then returns
+     * `null`. A caller's or a newer load's cancellation arrives through the same parent and is not a timeout.
+     */
+    private suspend fun boundedLoad(source: AudioSource): LoadOutcome {
+        if (config.loadTimeout == Duration.INFINITE) return LoadOutcome(loadCatching(source))
+        return withTimeoutOrNull(config.loadTimeout) { LoadOutcome(loadCatching(source)) }
+            ?: LoadOutcome(AudioPlayerLoadTimeoutException(config.loadTimeout), timedOut = true)
     }
 
     /** Runs the engine's load, returning its failure instead of throwing it. Cancellation still throws. */
