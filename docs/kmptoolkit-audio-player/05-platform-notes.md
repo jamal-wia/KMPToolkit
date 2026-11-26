@@ -147,7 +147,7 @@ rejection.
 
 **`AVPlayer` is touched only on the main thread.** Every call that reaches it (`start`, `pause`, `seekTo`, the
 speed, volume and looping settings, and the teardown) is dispatched to main in order, getters answer from cached
-values, and `release()` never blocks. Before 7.0.0 some of them ran on the caller's thread, which AVFoundation does
+values, and `release()` never waits for the main thread (only for a listener call already running there, which returns at once). Before 7.0.0 some of them ran on the caller's thread, which AVFoundation does
 not document as safe. A `seekTo` is remembered as the playhead at once, so a position read right after it never
 shows the old one.
 

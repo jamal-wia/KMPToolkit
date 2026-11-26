@@ -157,6 +157,9 @@ public interface PlaybackEngine {
  *
  * Failures raised *while loading* are thrown from [PlaybackEngine.load] instead — a caller is
  * already waiting there, so a callback would only be a second way to say the same thing.
+ *
+ * Its methods must return without waiting for another thread: an engine may call them while holding a lock of its
+ * own, and its `release()` waits for a call already running.
  */
 public interface PlaybackEngineListener {
 
