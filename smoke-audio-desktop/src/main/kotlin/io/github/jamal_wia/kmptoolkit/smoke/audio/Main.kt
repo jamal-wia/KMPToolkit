@@ -15,6 +15,12 @@ import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.system.exitProcess
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -26,12 +32,13 @@ import kotlinx.coroutines.withTimeout
  * run, plays a generated one-second WAV through prepare, play, Completed and release.
  *
  *   SMOKE-RESULT: PASS                  every engine passed
- *   SMOKE-RESULT: PASS-WITH-SKIP (...)  the named engines were unavailable here, the others passed
- *   SMOKE-RESULT: FAIL <reason>         anything else (also a skip, with -Pkmptoolkit.smoke.required=true); exit code 1
+ *   SMOKE-RESULT: PASS-WITH-SKIP (...)  the named engines were unavailable here, at least one other passed
+ *   SMOKE-RESULT: FAIL <reason>         anything else (no engine played at all; also a skip, with -Pkmptoolkit.smoke.required=true); exit code 1
  */
 
 private const val SAMPLE_RATE: Int = 8_000
 private const val STEP_BOUND_SECONDS: Int = 30
+private const val BLOCKING_BOUND_SECONDS: Int = 30
 
 /** A one-second 16-bit mono 440 Hz tone as a WAV file image. */
 private fun oneSecondWav(): ByteArray {
@@ -46,45 +53,63 @@ private fun oneSecondWav(): ByteArray {
 }
 
 private suspend fun playToCompletion(player: AudioPlayer, file: File): EngineOutcome {
-    player.prepare(AudioSource.File(file.absolutePath))
-    player.play()
+    // One bound over the whole path, so a load whose own deadline stopped working ends as a FAIL line, not a hung task.
     val end: PlayerState = withTimeout(STEP_BOUND_SECONDS.seconds) {
+        player.prepare(AudioSource.File(file.absolutePath))
+        player.play()
         player.stateFlow.first { it is PlayerState.Completed || it is PlayerState.Error }
     }
     return if (end is PlayerState.Completed) EngineOutcome.Passed else EngineOutcome.Failed("ended in $end")
 }
 
-private fun runEngine(name: String, available: Boolean, player: AudioPlayer, directory: File): EngineOutcome {
-    println("probe $name: available=$available")
-    if (!available) return EngineOutcome.Unavailable
+/** Where blocking library calls (the probes, release) run, so that a bound can abandon them without waiting for them. */
+private val blockingScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+/**
+ * Runs a blocking [block] with a bound: a call that does not return in [BLOCKING_BOUND_SECONDS] is abandoned (its thread is left
+ * to the process exit) and counts as a failure of [what].
+ */
+private fun <T> bounded(what: String, block: () -> T): T = runBlocking {
+    val deferred: Deferred<T> = blockingScope.async { block() }
+    try {
+        withTimeout(BLOCKING_BOUND_SECONDS.seconds) { deferred.await() }
+    } catch (e: TimeoutCancellationException) {
+        throw IllegalStateException("$what did not return within $BLOCKING_BOUND_SECONDS s", e)
+    }
+}
+
+private fun runEngine(name: String, probe: () -> Boolean, player: AudioPlayer, directory: File): EngineOutcome {
     return try {
+        val available: Boolean = bounded("$name probe", probe)
+        println("probe $name: available=$available")
+        if (!available) return EngineOutcome.Unavailable
         val wav: File = File(directory, "$name.wav").also { it.writeBytes(oneSecondWav()) }
         runBlocking { playToCompletion(player, wav) }
     } catch (e: Throwable) {
         EngineOutcome.Failed("${e::class.java.name}: ${e.message}")
     } finally {
-        player.release()
+        runCatching { bounded("$name release") { player.release() } }
     }
 }
 
 fun main() {
     val required: Boolean = System.getProperty("kmptoolkit.smoke.required") == "true"
     val directory: File = Files.createTempDirectory("kmptoolkit-smoke-audio-").toFile()
+    val created: MutableList<AudioPlayer> = mutableListOf()
     val verdict: Verdict = try {
         // Creation must not touch native code: both players exist before either probe runs.
-        val javafx: AudioPlayer = createJavaFxAudioPlayer()
-        val vlcj: AudioPlayer = createVlcjAudioPlayer()
+        val javafx: AudioPlayer = createJavaFxAudioPlayer().also { created.add(it) }
+        val vlcj: AudioPlayer = createVlcjAudioPlayer().also { created.add(it) }
         val outcomes: Map<String, EngineOutcome> = linkedMapOf(
-            "javafx" to runEngine("javafx", isJavaFxAudioPlayerAvailable(), javafx, directory),
-            "vlcj" to runEngine("vlcj", isVlcAudioPlayerAvailable(), vlcj, directory),
+            "javafx" to runEngine("javafx", ::isJavaFxAudioPlayerAvailable, javafx, directory),
+            "vlcj" to runEngine("vlcj", ::isVlcAudioPlayerAvailable, vlcj, directory),
         )
-        // A player of an unavailable engine was never used; release is idempotent.
-        javafx.release()
-        vlcj.release()
         judge(outcomes, required)
     } catch (e: Throwable) {
         Verdict("SMOKE-RESULT: FAIL ${e::class.java.name}: ${e.message}", ok = false)
     } finally {
+        // Release is idempotent: this covers a player whose engine never ran and a creation that threw half-way.
+        created.forEach { player: AudioPlayer -> runCatching { bounded("release") { player.release() } } }
         directory.deleteRecursively()
     }
     println(verdict.line)

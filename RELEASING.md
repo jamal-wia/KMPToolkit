@@ -348,8 +348,12 @@ can run, plays a generated one-second WAV through prepare, play, `Completed` and
    same switch as the sample.
 3. **Read the verdict line.** `SMOKE-RESULT: PASS`: every engine played the file to `Completed`. `SMOKE-RESULT: PASS-WITH-SKIP
    (<engines>)`: the named engines were unavailable on this machine (for example no VLC 3.x matching the JVM's CPU
-   architecture) and are **not** proven; the others passed. `SMOKE-RESULT: FAIL <reason>` fails the task. For a release gate on a
-   machine that has both runtimes, add `-Pkmptoolkit.smoke.required=true`, which turns a skip into a failure.
+   architecture) and are **not** proven; at least one other engine did play the file. A run in which **no** engine played is
+   `SMOKE-RESULT: FAIL no engine played audio to Completed`, never a pass: it proves only that the jars resolved. On the release
+   Mac (no arm64 VLC) the expected verdict is `PASS-WITH-SKIP (vlcj)`; anything else needs a look. `SMOKE-RESULT: FAIL <reason>`
+   fails the task. For a release gate on a machine that has both runtimes, add `-Pkmptoolkit.smoke.required=true` (the value
+   `true` is required), which turns a skip into a failure. A hung step fails the run: each engine step is bounded at 30 s and the
+   task itself at 3 minutes.
 
 ## Manual publish (fallback)
 

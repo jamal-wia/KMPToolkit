@@ -1,3 +1,5 @@
+import java.time.Duration
+
 plugins {
     kotlin("jvm")
     // This host applies no library convention plugin, so it asks for the sync-hygiene scan by id (D-8): it scans src/main and src/test.
@@ -73,6 +75,8 @@ tasks.register<JavaExec>("smokeAudioDesktop") {
     javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) })
     jvmArgs("--enable-native-access=ALL-UNNAMED")
     systemProperty("kmptoolkit.smoke.required", required.toString())
+    // A hang of a library call must fail the gate, not block it: the smoke bounds its own steps, this is the backstop.
+    timeout.set(Duration.ofMinutes(3))
     // The verdict of an earlier run must never stand in for this one.
     outputs.upToDateWhen { false }
 }
