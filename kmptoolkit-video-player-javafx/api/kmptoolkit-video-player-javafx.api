@@ -1,3 +1,7 @@
+public final class io/github/jamal_wia/kmptoolkit/video/player/javafx/JavaFxVideoEngineFactoryKt {
+	public static final fun createJavaFxVideoEngine (Ljava/lang/ClassLoader;J)Lio/github/jamal_wia/kmptoolkit/video/player/VideoPlaybackEngine;
+}
+
 public abstract class io/github/jamal_wia/kmptoolkit/video/player/javafx/JavaFxVideoPlayerException : java/lang/Exception {
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 }
