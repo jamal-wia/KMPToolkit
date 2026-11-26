@@ -52,17 +52,17 @@ class ObserveLocationChurnTest {
 
     /** The fake with two test hooks: one before a registration is recorded, one after a service subscription. */
     private class HookedBackend(val fake: FakeLocationBackend) : LocationBackend by fake {
-        @Volatile var onBeforeRegister: (String, LocationListener) -> Unit = { _, _ -> }
-        @Volatile var onSubscribed: () -> Unit = {}
+        val onBeforeRegister: MutableStateFlow<(String, LocationListener) -> Unit> = MutableStateFlow({ _, _ -> })
+        val onSubscribed: MutableStateFlow<() -> Unit> = MutableStateFlow({})
 
         override fun requestUpdates(provider: String, request: UpdatesRequest, listener: LocationListener) {
-            onBeforeRegister(provider, listener)
+            onBeforeRegister.value(provider, listener)
             fake.requestUpdates(provider, request, listener)
         }
 
         override fun observeServiceChanges(onChange: () -> Unit): () -> Unit {
             val unsubscribe: () -> Unit = fake.observeServiceChanges(onChange)
-            onSubscribed()
+            onSubscribed.value()
             return unsubscribe
         }
     }
@@ -83,7 +83,7 @@ class ObserveLocationChurnTest {
             val provider: LocationProvider = providerOver(hooked)
             repeat(200) { cycle: Int ->
                 val subscribed = CountDownLatch(1)
-                hooked.onSubscribed = { subscribed.countDown() }
+                hooked.onSubscribed.value = { subscribed.countDown() }
                 val job = launch(Dispatchers.Default) { provider.observeLocation(twoProviders).collect { } }
                 withContext(Dispatchers.IO) {
                     assertTrue(subscribed.await(20, TimeUnit.SECONDS), "cycle $cycle: the collection never finished registering")
@@ -106,7 +106,7 @@ class ObserveLocationChurnTest {
                 val entered = CountDownLatch(1)
                 val proceed = CountDownLatch(1)
                 val hooked = HookedBackend(FakeLocationBackend())
-                hooked.onBeforeRegister = { provider: String, _: LocationListener ->
+                hooked.onBeforeRegister.value = { provider: String, _: LocationListener ->
                     if (provider == network) {
                         entered.countDown()
                         check(proceed.await(20, TimeUnit.SECONDS)) { "cycle $cycle: the test never released the registration" }
@@ -188,7 +188,7 @@ class ObserveLocationChurnTest {
                 val sentinel = hooked.fake.locationAt(gps, 3.0)
                 val gpsListener = CompletableDeferred<LocationListener>()
                 val delivered = CountDownLatch(1)
-                hooked.onBeforeRegister = { provider: String, listener: LocationListener ->
+                hooked.onBeforeRegister.value = { provider: String, listener: LocationListener ->
                     if (provider == gps) {
                         // The live fix arrives from another thread while the registration is in progress.
                         val platformThread: Thread = thread { listener.onLocationChanged(newer) }

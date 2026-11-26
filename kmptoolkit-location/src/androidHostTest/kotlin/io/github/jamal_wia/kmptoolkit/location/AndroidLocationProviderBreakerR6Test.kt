@@ -28,6 +28,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.runner.RunWith
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Breaker round 6 of group loc-android (ticket 5.1.0, LOC-7 / LOC-10, protocol BREAKER-REVIEW.md, D-23, D-30).
@@ -87,17 +88,17 @@ class AndroidLocationProviderBreakerR6Test {
     private class TornBackend(val fake: FakeLocationBackend, world: World) : LocationBackend by fake {
         private val on: MutableSet<String> = ConcurrentHashMap.newKeySet<String>().apply { addAll(world.on) }
 
-        @Volatile var deviceOn: Boolean = world.deviceOn
+        val deviceOn: MutableStateFlow<Boolean> = MutableStateFlow(world.deviceOn)
 
         private val reads = AtomicInteger(0)
 
-        @Volatile private var landAt: Int = Int.MAX_VALUE
+        private val landAt: MutableStateFlow<Int> = MutableStateFlow(Int.MAX_VALUE)
 
-        @Volatile private var pending: (() -> Unit)? = null
+        private val pending: MutableStateFlow<(() -> Unit)?> = MutableStateFlow(null)
 
-        @Volatile var throwOnRead: ((Int) -> Boolean)? = null
+        val throwOnRead: MutableStateFlow<((Int) -> Boolean)?> = MutableStateFlow(null)
 
-        @Volatile var grantReader: (() -> Boolean)? = null
+        val grantReader: MutableStateFlow<(() -> Boolean)?> = MutableStateFlow(null)
 
         val grantReads = AtomicInteger(0)
 
@@ -117,21 +118,21 @@ class AndroidLocationProviderBreakerR6Test {
         }
 
         fun arm(afterReads: Int, change: () -> Unit) {
-            pending = change
-            landAt = reads.get() + afterReads
+            pending.value = change
+            landAt.value = reads.get() + afterReads
         }
 
         /** Lands the armed change now if no read landed it; true when it was still pending. */
         fun landNow(): Boolean {
-            val change: () -> Unit = pending ?: return false
-            pending = null
-            landAt = Int.MAX_VALUE
+            val change: () -> Unit = pending.value ?: return false
+            pending.value = null
+            landAt.value = Int.MAX_VALUE
             change()
             return true
         }
 
         private fun <T> afterRead(value: T): T {
-            if (reads.incrementAndGet() >= landAt) landNow()
+            if (reads.incrementAndGet() >= landAt.value) landNow()
             return value
         }
 
@@ -146,14 +147,14 @@ class AndroidLocationProviderBreakerR6Test {
             broadcast()
         }
 
-        override fun isLocationEnabled(): Boolean = afterRead(deviceOn)
+        override fun isLocationEnabled(): Boolean = afterRead(deviceOn.value)
 
-        override fun isProviderEnabled(provider: String): Boolean = afterRead(deviceOn && provider in on)
+        override fun isProviderEnabled(provider: String): Boolean = afterRead(deviceOn.value && provider in on)
 
         override fun hasFinePermission(): Boolean {
             val index: Int = grantReads.incrementAndGet()
-            if (throwOnRead?.invoke(index) == true) throw IllegalStateException("breaker: package manager died at grant read $index")
-            return afterRead(grantReader?.invoke() ?: fake.hasFinePermission())
+            if (throwOnRead.value?.invoke(index) == true) throw IllegalStateException("breaker: package manager died at grant read $index")
+            return afterRead(grantReader.value?.invoke() ?: fake.hasFinePermission())
         }
 
         override fun requestUpdates(provider: String, request: UpdatesRequest, listener: LocationListener) {
@@ -236,7 +237,7 @@ class AndroidLocationProviderBreakerR6Test {
             }
             2 -> {
                 val deviceOn: Boolean = !world.deviceOn
-                Triple(world.copy(deviceOn = deviceOn), { backend.deviceOn = deviceOn }, { backend.broadcast() })
+                Triple(world.copy(deviceOn = deviceOn), { backend.deviceOn.value = deviceOn }, { backend.broadcast() })
             }
             3 -> if (world.grant != Grant.FINE) {
                 // A grant fires no broadcast; the next event of any kind is what the stream sees.
@@ -382,7 +383,7 @@ class AndroidLocationProviderBreakerR6Test {
                 val world = World(present, Grant.COARSE_API_24_30, present, deviceOn = false)
                 val backend: TornBackend = tornFor(world)
                 val flips = AtomicInteger(0)
-                backend.grantReader = { flips.incrementAndGet() % 2 == 0 }
+                backend.grantReader.value = { flips.incrementAndGet() % 2 == 0 }
                 val options: LocationUpdatesOptions =
                     if (auto) LocationUpdatesOptions(accuracy = LocationAccuracy.BALANCED) else explicitGps
                 val seen: MutableList<LocationReading> = mutableListOf()
@@ -395,7 +396,7 @@ class AndroidLocationProviderBreakerR6Test {
                     val before: Int = backend.attempts.get()
                     when (random.nextInt(3)) {
                         0 -> {
-                            backend.deviceOn = !backend.deviceOn
+                            backend.deviceOn.value = !backend.deviceOn.value
                             backend.broadcast()
                         }
                         else -> {
@@ -440,7 +441,7 @@ class AndroidLocationProviderBreakerR6Test {
             val backend: TornBackend = tornFor(world)
             val fake: FakeLocationBackend = backend.fake
             val failRandom = Random(seed * 31)
-            backend.throwOnRead = { _: Int -> failRandom.nextInt(5) == 0 }
+            backend.throwOnRead.value = { _: Int -> failRandom.nextInt(5) == 0 }
             val options = LocationUpdatesOptions(accuracy = accuracy, platform = AndroidLocationUpdatesOptions(source = source))
             val head = "seed=$seed source=$source accuracy=$accuracy"
             var seen: MutableList<LocationReading> = mutableListOf()
@@ -449,7 +450,7 @@ class AndroidLocationProviderBreakerR6Test {
             runCurrent()
             var thrownTotal = 0
             repeat(60) { step: Int ->
-                if (step == 40) backend.throwOnRead = null
+                if (step == 40) backend.throwOnRead.value = null
                 val where = "$head step=$step"
                 if (job.isCompleted) {
                     assertEquals(0, fake.registeredCount, "$where: a completed stream left a listener: $seen $thrown")
@@ -502,11 +503,11 @@ class AndroidLocationProviderBreakerR6Test {
         runCurrent()
         assertEquals(listOf(serviceDisabled), seen, "control: off")
         assertEquals(listOf(gps), providersOf(backend.fake), "control: gps registered")
-        backend.throwOnRead = { _: Int -> true }
-        backend.deviceOn = true
+        backend.throwOnRead.value = { _: Int -> true }
+        backend.deviceOn.value = true
         backend.broadcast()
         runCurrent()
-        backend.throwOnRead = null
+        backend.throwOnRead.value = null
         assertTrue(backend.grantReads.get() > 0, "control: the evaluation read the grant")
         backend.broadcast()
         runCurrent()
@@ -533,9 +534,9 @@ class AndroidLocationProviderBreakerR6Test {
         val job: Job = backgroundScope.launch { providerOver(backend).observeLocation(explicitGps).collect { seen += it } }
         runCurrent()
         assertEquals(listOf(gps), providersOf(fake), "control: gps registered")
-        backend.throwOnRead = { _: Int -> true }
+        backend.throwOnRead.value = { _: Int -> true }
         val escaped: Throwable? = runCatching { fake.deliver(gps, fake.locationAt(gps, latitude = 10.0)) }.exceptionOrNull()
-        backend.throwOnRead = null
+        backend.throwOnRead.value = null
         assertEquals(null, escaped, "a failing grant read escaped into the platform's listener callback")
         fake.deliver(gps, fake.locationAt(gps, latitude = 11.0))
         runCurrent()
@@ -665,7 +666,7 @@ class AndroidLocationProviderBreakerR6Test {
                 assertEquals(listOf(gps), providersOf(fake), "seed=$seed: gps is registered exactly once after the grant")
                 assertEquals(attempts + 1, backend.attempts.get(), "seed=$seed: one registration, the one the grant allows")
                 backend.setSilently(gps, true)
-                backend.deviceOn = true
+                backend.deviceOn.value = true
                 backend.broadcast()
                 runCurrent()
                 assertEquals(noFix, seen.last(), "seed=$seed: gps on and registered under fine: $seen")
@@ -699,7 +700,7 @@ class AndroidLocationProviderBreakerR6Test {
         run {
             val backend: TornBackend = tornFor(World(setOf(gps), Grant.COARSE_API_24_30, setOf(gps), deviceOn = true))
             val reads = AtomicInteger(0)
-            backend.grantReader = { reads.incrementAndGet() == 3 }
+            backend.grantReader.value = { reads.incrementAndGet() == 3 }
             val seen: MutableList<LocationReading> = mutableListOf()
             val job: Job = backgroundScope.launch { providerOver(backend).observeLocation(explicitGps).collect { seen += it } }
             runCurrent()

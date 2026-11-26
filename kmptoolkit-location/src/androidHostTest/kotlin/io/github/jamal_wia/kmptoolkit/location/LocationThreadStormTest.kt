@@ -61,14 +61,14 @@ class LocationThreadStormTest {
      * and every service subscription are recorded.
      */
     private class StormBackend(val fake: FakeLocationBackend, private val looper: ExecutorService) : LocationBackend by fake {
-        @Volatile var autoDeliver: Boolean = true
+        val autoDeliver: MutableStateFlow<Boolean> = MutableStateFlow(true)
         val peakRegistered = AtomicInteger(0)
         val subscriptions = Semaphore(0)
 
         override fun requestUpdates(provider: String, request: UpdatesRequest, listener: LocationListener) {
             fake.requestUpdates(provider, request, listener)
             peakRegistered.accumulateAndGet(fake.registeredCount) { current: Int, seen: Int -> maxOf(current, seen) }
-            if (autoDeliver) looper.execute { fake.deliver(provider, fake.locationAt(provider, STORM_LATITUDE)) }
+            if (autoDeliver.value) looper.execute { fake.deliver(provider, fake.locationAt(provider, STORM_LATITUDE)) }
         }
 
         override fun observeServiceChanges(onChange: () -> Unit): () -> Unit {
@@ -146,7 +146,7 @@ class LocationThreadStormTest {
             flapper?.join(60_000)
             assertTrue(flapper?.isAlive != true, "seed=$seed: the flapper thread hung")
 
-            storm.autoDeliver = false
+            storm.autoDeliver.value = false
             looper.shutdown()
             assertTrue(looper.awaitTermination(30, TimeUnit.SECONDS), "seed=$seed: the simulated looper did not drain")
             fake.setProviderEnabled(network, true)

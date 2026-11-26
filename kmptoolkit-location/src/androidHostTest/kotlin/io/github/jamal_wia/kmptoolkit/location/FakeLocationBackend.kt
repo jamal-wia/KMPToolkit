@@ -7,6 +7,9 @@ import android.location.LocationManager
 import androidx.test.core.app.ApplicationProvider
 import io.github.jamal_wia.kmptoolkit.activity.SystemScreenLauncher
 import io.github.jamal_wia.kmptoolkit.logging.NoopLogger
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
@@ -29,7 +32,7 @@ internal class FakeLocationBackend(
         LocationManager.PASSIVE_PROVIDER,
     ),
     /** Whether [requestCurrentLocation] exists (API 30 and later); `false` answers `null` like API 24-29. */
-    @Volatile var supportsCurrentLocation: Boolean = false,
+    supportsCurrentLocation: Boolean = false,
 ) : LocationBackend {
 
     /** One live `requestUpdates` registration. */
@@ -37,7 +40,7 @@ internal class FakeLocationBackend(
 
     /** One framework one-shot call. */
     class CurrentCall(val provider: String, val accuracy: LocationAccuracy, val onResult: (Location?) -> Unit) {
-        @Volatile var cancelled: Boolean = false
+        var cancelled: Boolean by stateCell(false)
     }
 
     private val lock = Any()
@@ -52,15 +55,23 @@ internal class FakeLocationBackend(
     private val registrationAttempts: AtomicInteger = AtomicInteger(0)
     private val removalCalls: AtomicInteger = AtomicInteger(0)
 
-    @Volatile var locationEnabled: Boolean = true
-    @Volatile var fine: Boolean = true
-    @Volatile var coarse: Boolean = true
+    /** Whether [requestCurrentLocation] exists (API 30 and later); a knob, flipped by tests. */
+    var supportsCurrentLocation: Boolean by stateCell(supportsCurrentLocation)
+    var locationEnabled: Boolean by stateCell(true)
+    var fine: Boolean by stateCell(true)
+    var coarse: Boolean by stateCell(true)
 
     /** The boot clock; tests advance it by hand. */
-    @Volatile var nowNanos: Long = 10_000_000_000_000L
+    private val nowNanosCell: MutableStateFlow<Long> = MutableStateFlow(10_000_000_000_000L)
+    val nowNanos: Long get() = nowNanosCell.value
+
+    /** Advances the boot clock by [nanos] as one atomic step (the only write path: [nowNanos] is read-only, so a non-atomic `nowNanos += x` does not compile). */
+    fun advanceNanos(nanos: Long) {
+        nowNanosCell.update { it + nanos }
+    }
 
     /** Throws from every `removeUpdates` when set (a dead system server). */
-    @Volatile var removalFailure: Throwable? = null
+    var removalFailure: Throwable? by stateCell(null)
 
     /** Registrations that are live now. */
     val registeredCount: Int get() = synchronized(lock) { registrations.size }

@@ -10,6 +10,7 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import io.github.jamal_wia.kmptoolkit.logging.LogLevel
 import io.github.jamal_wia.kmptoolkit.logging.Logger
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -172,16 +173,13 @@ internal class ScriptedSensors(private val sensors: Map<Int, Sensor>) : HeadingS
     private val live: AtomicReference<List<Pair<SensorEventListener, Sensor>>> = AtomicReference(emptyList())
 
     /** Runs at the start of each `register` (1-based call number); may throw, or block to hold a registration open. */
-    @Volatile
-    var beforeRegister: (call: Int, sensor: Sensor) -> Unit = { _, _ -> }
+    var beforeRegister: (call: Int, sensor: Sensor) -> Unit by stateCell({ _, _ -> })
 
     /** Runs after a registration was recorded (1-based call number), on the registering thread. */
-    @Volatile
-    var afterRegister: (call: Int) -> Unit = { }
+    var afterRegister: (call: Int) -> Unit by stateCell({ })
 
     /** Answers `false` for the sensor of this type (the platform refusing to enable it). */
-    @Volatile
-    var refuseType: Int? = null
+    var refuseType: Int? by stateCell(null)
 
     val liveListeners: List<SensorEventListener> get() = live.load().map { it.first }.distinct()
     val liveRegistrations: Int get() = live.load().size
@@ -218,15 +216,12 @@ internal class ScriptedSensors(private val sensors: Map<Int, Sensor>) : HeadingS
 /** A scripted [HeadingPositions]: a settable newest position, an optional registration failure, thread-safe counters. */
 internal class ScriptedPositions : HeadingPositions {
 
-    @Volatile
-    var newest: DeclinationPosition? = null
+    var newest: DeclinationPosition? by stateCell(null)
 
-    @Volatile
-    var registerFailure: Exception? = null
+    var registerFailure: Exception? by stateCell(null)
 
     /** Runs at the start of each `register` (1-based call number); may block to hold a registration open. */
-    @Volatile
-    var beforeRegister: (call: Int) -> Unit = { }
+    var beforeRegister: (call: Int) -> Unit by stateCell({ })
 
     val newestCalls: AtomicInt = AtomicInt(0)
     val registerCalls: AtomicInt = AtomicInt(0)

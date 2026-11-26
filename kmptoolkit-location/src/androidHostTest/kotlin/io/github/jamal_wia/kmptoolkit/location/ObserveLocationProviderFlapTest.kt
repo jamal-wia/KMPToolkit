@@ -207,7 +207,7 @@ class ObserveLocationProviderFlapTest {
 
         switchBoth(false)
         runCurrent()
-        backend.nowNanos += 5.minutes.inWholeNanoseconds
+        backend.advanceNanos(5.minutes.inWholeNanoseconds)
         switchBoth(true)
         runCurrent()
         assertEquals("none:NO_FIX", tag(seen.last()), "the cache went stale while the service was off: the reseed must be NO_FIX")

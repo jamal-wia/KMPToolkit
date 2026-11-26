@@ -32,6 +32,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.runner.RunWith
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Breaker round 5 of group loc-android (ticket 5.1.0, LOC-7 / LOC-10, protocol BREAKER-REVIEW.md, D-23, D-30).
@@ -83,11 +84,11 @@ class AndroidLocationProviderBreakerR5Test {
         private val echoes = ConcurrentLinkedQueue<Pair<FakeLocationBackend.Registration, String>>()
         val attempts = AtomicInteger(0)
 
-        @Volatile var beforeRegistration: ((String) -> Unit)? = null
+        val beforeRegistration: MutableStateFlow<((String) -> Unit)?> = MutableStateFlow(null)
 
-        @Volatile var afterRefusal: ((String) -> Unit)? = null
+        val afterRefusal: MutableStateFlow<((String) -> Unit)?> = MutableStateFlow(null)
 
-        @Volatile var beforeSubscription: (() -> Unit)? = null
+        val beforeSubscription: MutableStateFlow<(() -> Unit)?> = MutableStateFlow(null)
 
         fun fail(provider: String) {
             failures[provider] = IllegalArgumentException("oem: $provider registration failed")
@@ -105,12 +106,12 @@ class AndroidLocationProviderBreakerR5Test {
 
         override fun requestUpdates(provider: String, request: UpdatesRequest, listener: LocationListener) {
             attempts.incrementAndGet()
-            beforeRegistration?.invoke(provider)
+            beforeRegistration.value?.invoke(provider)
             failures[provider]?.let { failure: RuntimeException -> throw failure }
             try {
                 fake.requestUpdates(provider, request, listener)
             } catch (refusal: SecurityException) {
-                afterRefusal?.invoke(provider)
+                afterRefusal.value?.invoke(provider)
                 throw refusal
             }
             if (!fake.isProviderEnabled(provider)) {
@@ -122,8 +123,8 @@ class AndroidLocationProviderBreakerR5Test {
         }
 
         override fun observeServiceChanges(onChange: () -> Unit): () -> Unit {
-            beforeSubscription?.let { hook: () -> Unit ->
-                beforeSubscription = null
+            beforeSubscription.value?.let { hook: () -> Unit ->
+                beforeSubscription.value = null
                 hook()
             }
             return fake.observeServiceChanges(onChange)
@@ -160,15 +161,15 @@ class AndroidLocationProviderBreakerR5Test {
         }
         fake.setProviderEnabled(gps, false)
         val backend = ScriptedBackend(fake)
-        backend.afterRefusal = { provider: String ->
+        backend.afterRefusal.value = { provider: String ->
             if (provider == gps) {
-                backend.afterRefusal = null
+                backend.afterRefusal.value = null
                 fake.fine = true
                 fake.allow(gps)
             }
         }
         // No subscriber and no registration exist yet: this flips the flag and fires nothing anyone hears.
-        backend.beforeSubscription = { fake.setProviderEnabled(gps, true) }
+        backend.beforeSubscription.value = { fake.setProviderEnabled(gps, true) }
         val seen: MutableList<LocationReading> = mutableListOf()
         val job: Job = backgroundScope.launch { providerOver(backend).observeLocation(options).collect { seen += it } }
         runCurrent()
@@ -359,9 +360,9 @@ class AndroidLocationProviderBreakerR5Test {
             fake.allow(gps)
             val held = CountDownLatch(1)
             val go = CountDownLatch(1)
-            backend.beforeRegistration = { provider: String ->
+            backend.beforeRegistration.value = { provider: String ->
                 if (provider == gps) {
-                    backend.beforeRegistration = null
+                    backend.beforeRegistration.value = null
                     held.countDown()
                     if (!go.await(10, TimeUnit.SECONDS)) throw AssertionError("seed=$seed: go never came (hang bound)")
                 }
