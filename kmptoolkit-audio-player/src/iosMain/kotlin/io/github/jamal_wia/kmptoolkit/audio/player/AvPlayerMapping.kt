@@ -4,6 +4,7 @@ import platform.AVFoundation.AVPlayerTimeControlStatus
 import platform.AVFoundation.AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate
 import platform.AVFoundation.AVPlayerWaitingWhileEvaluatingBufferingRateReason
 import platform.Foundation.NSError
+import platform.Foundation.NSUnderlyingErrorKey
 
 // Pure translations from what AVFoundation reports to what PlaybackEngineListener promises, kept
 // apart from AvPlayerEngine so they are testable without media. An audio copy of the helpers of
@@ -25,6 +26,8 @@ internal fun itemFailure(error: NSError?): IllegalStateException = IllegalStateE
     if (error == null) {
         "AVPlayerItem failed: unknown error"
     } else {
-        "AVPlayerItem failed (${error.domain} ${error.code}): ${error.localizedDescription}"
+        val underlying: NSError? = error.userInfo[NSUnderlyingErrorKey] as? NSError
+        val cause: String = if (underlying == null) "" else " [underlying ${underlying.domain} ${underlying.code}: ${underlying.localizedDescription}]"
+        "AVPlayerItem failed (${error.domain} ${error.code}): ${error.localizedDescription}$cause"
     }
 )

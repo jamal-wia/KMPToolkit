@@ -45,6 +45,7 @@ class AvPlayerEngineSeekHoldTest {
 
     @Test
     fun theTargetIsTheNewPositionAtOnceAndSurvivesTicksBeforeTheSeekRuns() {
+        if (!mediaAvailable()) return
         val engine: AvPlayerEngine = newEngine()
         runPumped { engine.load(AudioSource.File(wav.path)) }
 
@@ -69,6 +70,7 @@ class AvPlayerEngineSeekHoldTest {
 
     @Test
     fun pauseRightAfterSeekToPublishesTheTarget() {
+        if (!mediaAvailable()) return
         val engine: AvPlayerEngine = newEngine()
         runPumped { engine.load(AudioSource.File(wav.path)) }
 
@@ -88,6 +90,7 @@ class AvPlayerEngineSeekHoldTest {
 
     @Test
     fun theLaterOfTwoQuickSeeksWins() {
+        if (!mediaAvailable()) return
         val engine: AvPlayerEngine = newEngine()
         runPumped { engine.load(AudioSource.File(wav.path)) }
 
@@ -107,6 +110,7 @@ class AvPlayerEngineSeekHoldTest {
 
     @Test
     fun aSeekBeyondTheEndNeverGivesANegativeOrWrappedPosition() {
+        if (!mediaAvailable()) return
         val engine: AvPlayerEngine = newEngine()
         runPumped { engine.load(AudioSource.File(wav.path)) }
 

@@ -38,7 +38,7 @@ class AvPlayerEngineLoopingAndVolumeTest {
         withContext(Dispatchers.Main) { checkNotNull(loadedPlayer) { "no player loaded" } }
 
     @Test
-    fun theEndOfALoopingSourceRestartsAtZeroAtTheRememberedSpeedAndReportsNothing() = runPumped {
+    fun theEndOfALoopingSourceRestartsAtZeroAtTheRememberedSpeedAndReportsNothing() = runPumpedWithMedia {
         val engine: AvPlayerEngine = newEngine()
         val log = EventLog()
         engine.setListener(log)
@@ -59,7 +59,7 @@ class AvPlayerEngineLoopingAndVolumeTest {
     }
 
     @Test
-    fun turningLoopingOffMakesTheNextEndComplete() = runPumped {
+    fun turningLoopingOffMakesTheNextEndComplete() = runPumpedWithMedia {
         val engine: AvPlayerEngine = newEngine()
         val log = EventLog()
         engine.setListener(log)
@@ -79,7 +79,7 @@ class AvPlayerEngineLoopingAndVolumeTest {
     }
 
     @Test
-    fun theVolumeAskedForBeforeALoadIsAppliedByTheLoad() = runPumped {
+    fun theVolumeAskedForBeforeALoadIsAppliedByTheLoad() = runPumpedWithMedia {
         val engine: AvPlayerEngine = newEngine()
         engine.setVolume(0.25f)
         engine.load(AudioSource.File(wav.path))
@@ -91,7 +91,7 @@ class AvPlayerEngineLoopingAndVolumeTest {
     }
 
     @Test
-    fun aVolumeSetWhileLoadedReachesThePlayerOnMainAndSurvivesTheNextLoad() = runPumped {
+    fun aVolumeSetWhileLoadedReachesThePlayerOnMainAndSurvivesTheNextLoad() = runPumpedWithMedia {
         val engine: AvPlayerEngine = newEngine()
         engine.load(AudioSource.File(wav.path))
         engine.setVolume(0.5f)

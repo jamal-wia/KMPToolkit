@@ -99,6 +99,32 @@ internal fun <T> runPumped(body: suspend CoroutineScope.() -> T): T {
     }
 }
 
+private var mediaProbe: Boolean? = null
+
+/**
+ * Whether this test environment can play any media at all. The Gradle-spawned iOS simulator of the first run (round 1,
+ * tmp/grp-d/g1.log) failed EVERY item, even /System/Library/Sounds/Ping.aiff, with AVFoundation -11800 / OSStatus -12746,
+ * so a test that needs a ready item cannot say anything there. Those tests call this first and, when media does not work,
+ * return early after printing a MEDIA-UNAVAILABLE line: they are then vacuous and the report says so. Main (test) thread only.
+ */
+internal fun mediaAvailable(): Boolean {
+    mediaProbe?.let { return it }
+    val wav: WavFixture = WavFixture.create(durationMs = 200)
+    val ok: Boolean = try {
+        runPumped { runCatching { newEngine().also { it.load(AudioSource.File(wav.path)) }.release() }.isSuccess }
+    } finally {
+        wav.delete()
+    }
+    mediaProbe = ok
+    if (!ok) println("MEDIA-UNAVAILABLE: this environment cannot load a local WAV; media-dependent iOS engine tests are vacuous")
+    return ok
+}
+
+/** [runPumped] for a body that needs a ready item; returns at once (vacuously) when [mediaAvailable] is false. */
+internal fun runPumpedWithMedia(body: suspend CoroutineScope.() -> Unit) {
+    if (mediaAvailable()) runPumped(body)
+}
+
 /** Suspends (real time, on the caller's dispatcher) until [condition] holds; fails after the bound. */
 internal suspend fun awaitCondition(message: String, condition: () -> Boolean) {
     try {

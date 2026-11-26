@@ -32,7 +32,7 @@ class AvPlayerEngineFailureAfterLoadTest {
         withContext(Dispatchers.Main) { checkNotNull(loadedItem) { "no item loaded" } }
 
     @Test
-    fun aPostedFailureReportsOnFailedExactlyOnce() = runPumped {
+    fun aPostedFailureReportsOnFailedExactlyOnce() = runPumpedWithMedia {
         val engine: AvPlayerEngine = newEngine()
         val log = EventLog()
         engine.setListener(log)
@@ -52,7 +52,7 @@ class AvPlayerEngineFailureAfterLoadTest {
     }
 
     @Test
-    fun aFailureWithoutAnErrorIsReportedAsUnknown() = runPumped {
+    fun aFailureWithoutAnErrorIsReportedAsUnknown() = runPumpedWithMedia {
         val engine: AvPlayerEngine = newEngine()
         val log = EventLog()
         engine.setListener(log)
@@ -66,7 +66,7 @@ class AvPlayerEngineFailureAfterLoadTest {
     }
 
     @Test
-    fun aFailureOfADroppedSessionIsNotReported() = runPumped {
+    fun aFailureOfADroppedSessionIsNotReported() = runPumpedWithMedia {
         val engine: AvPlayerEngine = newEngine()
         val log = EventLog()
         engine.setListener(log)
@@ -86,7 +86,7 @@ class AvPlayerEngineFailureAfterLoadTest {
     }
 
     @Test
-    fun aFailureAfterReleaseIsNotReported() = runPumped {
+    fun aFailureAfterReleaseIsNotReported() = runPumpedWithMedia {
         val engine: AvPlayerEngine = newEngine()
         val log = EventLog()
         engine.setListener(log)

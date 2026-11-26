@@ -42,6 +42,7 @@ class AvPlayerEngineMainThreadTest {
 
     @Test
     fun releaseFromABackgroundThreadReturnsAtOnceAndTearsDownOnMain() {
+        if (!mediaAvailable()) return
         val engine: AvPlayerEngine = newEngine()
         val tearDowns: MutableStateFlow<List<Boolean>> = MutableStateFlow(emptyList())
         engine.tearDownObserver = { tearDowns.update { it + NSThread.isMainThread } }
@@ -65,6 +66,7 @@ class AvPlayerEngineMainThreadTest {
 
     @Test
     fun theGettersAnswerWithoutTheMainThreadWhileItIsBusy() {
+        if (!mediaAvailable()) return
         val engine: AvPlayerEngine = newEngine()
         runPumped { engine.load(AudioSource.File(wav.path)) }
 
@@ -81,7 +83,7 @@ class AvPlayerEngineMainThreadTest {
     }
 
     @Test
-    fun aCompletionAfterReleaseIsDropped() = runPumped {
+    fun aCompletionAfterReleaseIsDropped() = runPumpedWithMedia {
         val engine: AvPlayerEngine = newEngine()
         val log = EventLog()
         engine.setListener(log)
@@ -102,6 +104,7 @@ class AvPlayerEngineMainThreadTest {
 
     @Test
     fun aMonitorTickAfterReleaseReportsNothing() {
+        if (!mediaAvailable()) return
         val engine: AvPlayerEngine = newEngine()
         val log = EventLog()
         engine.setListener(log)

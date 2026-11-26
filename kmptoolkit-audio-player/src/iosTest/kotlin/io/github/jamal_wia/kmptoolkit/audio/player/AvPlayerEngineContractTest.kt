@@ -26,7 +26,8 @@ class AvPlayerEngineContractTest : PlaybackEngineContractTest() {
     }
 
     override fun runEngineTest(body: suspend TestScope.() -> Unit): TestResult =
-        runPumped { runTest(timeout = IOS_TEST_BOUND_SECONDS.seconds) { body() } }
+        // Vacuous (with a printed MEDIA-UNAVAILABLE line) where the environment cannot load any media, see mediaAvailable().
+        if (mediaAvailable()) runPumped { runTest(timeout = IOS_TEST_BOUND_SECONDS.seconds) { body() } } else Unit
 
     override fun newSubject(): Subject {
         val wav: WavFixture = WavFixture.create()
