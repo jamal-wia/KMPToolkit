@@ -12,7 +12,7 @@ import kotlin.reflect.KProperty
  * It is a VISIBILITY cell only. Never use it for a counter, a budget or an accumulated collection:
  * `x++` or `x = x + 1` through a delegate is a non-atomic get-then-set that loses updates. Use an
  * explicit `MutableStateFlow` with `update` / `getAndUpdate` for those (the `checkSyncHygiene` scan
- * flags a read-modify-write on a `by stateCell(` name).
+ * flags a read-modify-write on a `by stateCell(` name in any file of the module).
  *
  * Writing a value equal to the current one publishes nothing, as for any [MutableStateFlow].
  */
