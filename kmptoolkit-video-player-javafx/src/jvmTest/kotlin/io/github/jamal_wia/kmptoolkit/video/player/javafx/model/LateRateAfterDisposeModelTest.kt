@@ -49,6 +49,7 @@ class LateRateAfterDisposeModelTest {
         val events: NativeEvents = checkNotNull(native.events) { "the player has no listener ($host)" }
         onFx { events.onCurrentTime() }
         advanceBy(MOVE_MS.toLong())
+        // sync-hygiene-ignore: SH2 not-a-cell ScriptedNativePlayer
         native.positionMs += MOVE_MS
         onFx { events.onCurrentTime() }
     }

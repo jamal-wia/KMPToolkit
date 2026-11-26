@@ -1,0 +1,61 @@
+diff --git a/kmptoolkit-storage/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/AndroidKeyLookupBreakerR2Test.kt b/kmptoolkit-storage/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/AndroidKeyLookupBreakerR2Test.kt
+index 0332fe6d..14e9277a 100644
+--- a/kmptoolkit-storage/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/AndroidKeyLookupBreakerR2Test.kt
++++ b/kmptoolkit-storage/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/AndroidKeyLookupBreakerR2Test.kt
+@@ -78,7 +78,7 @@ class AndroidKeyLookupBreakerR2Test {
+      */
+     private class PolicyKeyStore(initial: SecretKey, failing: Boolean, private val failure: () -> Exception) : AliasedKeyStore {
+         var entry: SecretKey? by stateCell(initial)
+-        var failing: Boolean by stateCell(failing)
++        var failing: Boolean by stateCell(false)
+         val lookups: AtomicInteger = AtomicInteger()
+         val deletions: AtomicInteger = AtomicInteger()
+         val generations: AtomicInteger = AtomicInteger()
+diff --git a/kmptoolkit-storage/src/jvmFfmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/ffm/FakeSecurityFramework.kt b/kmptoolkit-storage/src/jvmFfmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/ffm/FakeSecurityFramework.kt
+index e4ddeddc..1464903d 100644
+--- a/kmptoolkit-storage/src/jvmFfmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/ffm/FakeSecurityFramework.kt
++++ b/kmptoolkit-storage/src/jvmFfmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/ffm/FakeSecurityFramework.kt
+@@ -128,7 +128,7 @@ internal class FakeSecurityFramework : AutoCloseable {
+     private fun take(description: String): MemorySegment {
+         allocationCount.update { it + 1 }
+         // The n-th allocation fails: decrement a positive knob atomically and fail when it was 1 (it reaches 0 now).
+-        if (failAllocationAtCell.getAndUpdate { if (it > 0) it - 1 else it } == 1) return MemorySegment.NULL
++        if (failAllocationAtCell.getAndUpdate { if (it > 0) it - 1 else it } == 2) return MemorySegment.NULL
+         val object1: MemorySegment = arena.allocate(16)
+         live[object1.address()] = description
+         return object1
+diff --git a/kmptoolkit-storage/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/DesktopSecureStoreBreakerR7B6Test.kt b/kmptoolkit-storage/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/DesktopSecureStoreBreakerR7B6Test.kt
+index efaf660b..fa365b5d 100644
+--- a/kmptoolkit-storage/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/DesktopSecureStoreBreakerR7B6Test.kt
++++ b/kmptoolkit-storage/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/DesktopSecureStoreBreakerR7B6Test.kt
+@@ -253,7 +253,7 @@ class DesktopSecureStoreBreakerR7B6Test {
+         override fun readBytes(path: String, maxBytes: Long): FileResult<ByteArray> {
+             if (File(path).name == storeName) {
+                 beforeRead?.let { hook: () -> Unit ->
+-                    beforeRead = null
++                    Unit // mutation M4: run-once clear removed
+                     hook()
+                 }
+             }
+diff --git a/kmptoolkit-storage/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/SecretWipeRound8Test.kt b/kmptoolkit-storage/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/SecretWipeRound8Test.kt
+index 29be3d36..374a1230 100644
+--- a/kmptoolkit-storage/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/SecretWipeRound8Test.kt
++++ b/kmptoolkit-storage/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/SecretWipeRound8Test.kt
+@@ -25,7 +25,7 @@ import kotlinx.coroutines.CoroutineStart
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.async
+ import kotlinx.coroutines.flow.MutableStateFlow
+-import kotlinx.coroutines.flow.updateAndGet
++import kotlinx.coroutines.flow.getAndUpdate
+ import kotlinx.coroutines.runBlocking
+ import kotlinx.coroutines.withTimeout
+ 
+@@ -63,7 +63,7 @@ class SecretWipeRound8Test {
+ 
+         @Synchronized
+         override fun nextBytes(bytes: ByteArray) {
+-            val draw: Int = drawCount.updateAndGet { it + 1 }
++            val draw: Int = drawCount.getAndUpdate { it + 1 }
+             if (draw >= failFrom) throw ProviderException("the entropy source cannot be read (round 8 test)")
+             source.nextBytes(bytes)
+             if (bytes.size == SecureFileFormat.DATA_KEY_BYTES) dataKeys += bytes

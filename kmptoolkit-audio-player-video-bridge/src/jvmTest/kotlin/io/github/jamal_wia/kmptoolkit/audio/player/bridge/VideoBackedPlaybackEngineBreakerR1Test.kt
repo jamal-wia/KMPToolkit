@@ -28,6 +28,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -420,8 +421,12 @@ class VideoBackedPlaybackEngineBreakerR1Test {
         val releaseCount: AtomicInteger = AtomicInteger()
         val disposeCount: AtomicInteger = AtomicInteger()
 
-        @Volatile
-        var installed: VideoPlaybackEngineListener? = null
+        // A fresh holder per write: an equal (equals()) listener must replace the old one, as the volatile field did.
+        private class InstalledSlot(val listener: VideoPlaybackEngineListener?)
+        private val installedCell: MutableStateFlow<InstalledSlot> = MutableStateFlow(InstalledSlot(null))
+        var installed: VideoPlaybackEngineListener?
+            get() = installedCell.value.listener
+            set(value) { installedCell.value = InstalledSlot(value) }
 
         fun reportFailure(cause: Throwable): Unit = lock.withLock { installed?.onFailed(cause) }
 

@@ -26,7 +26,7 @@ class JavaFxAudioLoadTimeoutRealMediaTest {
 
     @Test
     fun `a server that never answers ends the load by the common time out`() {
-        // low-level-sync: the handler runs on the HttpServer's own blocking thread, which cannot suspend.
+        // low-level-sync: blocking-thread - the handler runs on the HttpServer's own blocking thread, which cannot suspend.
         val hold = CountDownLatch(1)
         val server: HttpServer = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
         // The handler never responds; the latch releases its thread at teardown.

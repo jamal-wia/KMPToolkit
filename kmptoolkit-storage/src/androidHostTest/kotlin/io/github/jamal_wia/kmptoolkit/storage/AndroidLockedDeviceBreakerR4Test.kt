@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.security.keystore.UserNotAuthenticatedException
 import androidx.test.core.app.ApplicationProvider
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.security.AlgorithmParameters
 import java.security.InvalidKeyException
 import java.security.Key
@@ -195,8 +196,7 @@ internal enum class LockShape {
 }
 
 internal class DeviceLock(val shape: LockShape) {
-    @Volatile
-    var locked: Boolean = false
+    var locked: Boolean by stateCell(false)
 
     fun refusal(): InvalidKeyException = when (shape) {
         LockShape.KEYSTORE1_LOCKED -> UserNotAuthenticatedException()

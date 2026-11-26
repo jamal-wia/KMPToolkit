@@ -8,6 +8,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 
 /**
  * An engine thread reports an event of the old source while the player is dropping it (the report
@@ -18,10 +20,9 @@ import kotlin.test.assertTrue
 class VideoPlayerStaleEventOnOtherThreadAdversarialTest {
 
     private class ThreadedEchoEngine(private val inner: RecordingVideoPlaybackEngine) : VideoPlaybackEngine by inner {
-        @Volatile var fire: ((VideoPlaybackEngineListener) -> Unit)? = null
+        val fire: MutableStateFlow<((VideoPlaybackEngineListener) -> Unit)?> = MutableStateFlow(null)
         override fun release() {
-            val action = fire
-            fire = null
+            val action = fire.getAndUpdate { null }
             if (action != null) {
                 val done = CountDownLatch(1)
                 val thread = Thread {
@@ -47,7 +48,7 @@ class VideoPlayerStaleEventOnOtherThreadAdversarialTest {
             withTimeout(10_000) {
                 player.prepare(VideoSource.Asset("a.mp4"))
                 player.play()
-                engine.fire = fire
+                engine.fire.value = fire
                 player.prepare(VideoSource.Asset("b.mp4"))
             }
             check(player)

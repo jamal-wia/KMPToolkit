@@ -165,6 +165,7 @@ class StaleFirstTickR11ModelTest {
             engine.start()
             advanceBy(120) // the first tick (anchor) came at +100
             onFx {
+                // sync-hygiene-ignore: SH2 not-a-cell ScriptedNativePlayer
                 native.positionMs = native.positionMs - 300.0
                 native.events?.onCurrentTime()
             }

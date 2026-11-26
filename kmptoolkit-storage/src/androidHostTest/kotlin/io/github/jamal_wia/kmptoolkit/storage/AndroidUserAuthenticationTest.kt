@@ -6,6 +6,7 @@ import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.security.keystore.UserNotAuthenticatedException
 import androidx.test.core.app.ApplicationProvider
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -65,14 +66,12 @@ class AndroidUserAuthenticationTest {
 
     /** The user's authentication state, shared by every key: the window is the user's, not a key's. */
     private class User(authenticated: Boolean = false) {
-        @Volatile
-        var authenticated: Boolean = authenticated
+        var authenticated: Boolean by stateCell(authenticated)
     }
 
     /** A handle the platform refuses without an authenticated user, and for ever once [dead] (an enrolment change). */
     private class AuthKey(private val real: SecretKey, private val user: User) : SecretKey {
-        @Volatile
-        var dead: Boolean = false
+        var dead: Boolean by stateCell(false)
 
         override fun getAlgorithm(): String = real.algorithm
         override fun getFormat(): String = real.format
@@ -86,11 +85,9 @@ class AndroidUserAuthenticationTest {
     /** A key store that generates [AuthKey]s, counting everything, and can behave as a device without a lock screen. */
     private class AuthKeyStore(val user: User, private val hold: CountDownLatch? = null, private val entered: CountDownLatch? = null) :
         AliasedKeyStore {
-        @Volatile
-        var entry: AuthKey? = null
+        var entry: AuthKey? by stateCell(null)
 
-        @Volatile
-        var lockScreenSet: Boolean = true
+        var lockScreenSet: Boolean by stateCell(true)
 
         val lookups: AtomicInteger = AtomicInteger()
         val generated: AtomicInteger = AtomicInteger()

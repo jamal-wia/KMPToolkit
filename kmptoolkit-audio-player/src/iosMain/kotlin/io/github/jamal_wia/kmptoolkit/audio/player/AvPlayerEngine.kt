@@ -1,6 +1,5 @@
 package io.github.jamal_wia.kmptoolkit.audio.player
 
-import kotlin.concurrent.Volatile
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.decrementAndFetch
@@ -133,21 +132,22 @@ internal class AvPlayerEngine(
     /** Hosts the per-session monitor; its jobs are cancelled per session, never the scope. */
     private val mainScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    // Volatile (listener, speed, volume, looping): set through the synchronous SPI from any thread and read on
-    // the main thread by dispatched blocks and observers.
-    @Volatile
-    private var listener: PlaybackEngineListener? = null
+    // Cells (listener, speed, volume, looping): set through the synchronous SPI from any thread and read on
+    // the main thread by dispatched blocks and observers. MutableStateFlows nothing collects.
+    private val listener: MutableStateFlow<PlaybackEngineListener?> = MutableStateFlow(null)
 
     /**
      * How many [onMain] blocks are dispatched to the main queue and not yet started, so a call already on the
      * main thread knows whether running inline would overtake an earlier one.
      */
+    // low-level-sync: non-suspending-spi - a lock-free counter behind the synchronous SPI, which must not block or suspend
     private val queued: AtomicInt = AtomicInt(0)
 
     /**
      * Counts every [release] call, also one that finds no session: a [load] still on its way to the main thread has
      * no session to swap out yet, so it compares this count before and after the hop to learn it was released.
      */
+    // low-level-sync: non-suspending-spi - a lock-free counter bumped by the non-suspending release()
     private val releases: AtomicInt = AtomicInt(0)
 
     // Makes "is this session still current" and the listener call that follows one step with respect to release():
@@ -157,18 +157,31 @@ internal class AvPlayerEngine(
     // from inside a callback. Held only for the check plus the call and for the swap, never across a wait for main or
     // any native work, so release() still never waits for the main thread; the listener's own calls only submit to
     // the player's non-blocking queue, so no lock cycle can form through it.
+    // low-level-sync: blocking-thread - main-queue callbacks and release() on any thread must wait for each other
     private val callbackLock: ReentrantLockHandle = newReentrantLock()
 
     /** The rate [start] plays at. Remembered because a paused AVPlayer cannot be told it yet. */
-    @Volatile
-    private var speed: Float = NORMAL_SPEED
+    private val speedCell: MutableStateFlow<Float> = MutableStateFlow(NORMAL_SPEED)
+    private var speed: Float
+        get() = speedCell.value
+        set(value) {
+            speedCell.value = value
+        }
 
     // The volume and looping the player last asked for; they outlive every load, so each load applies them again.
-    @Volatile
-    private var volume: Float = NORMAL_VOLUME
+    private val volumeCell: MutableStateFlow<Float> = MutableStateFlow(NORMAL_VOLUME)
+    private var volume: Float
+        get() = volumeCell.value
+        set(value) {
+            volumeCell.value = value
+        }
 
-    @Volatile
-    private var looping: Boolean = false
+    private val loopingCell: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    private var looping: Boolean
+        get() = loopingCell.value
+        set(value) {
+            loopingCell.value = value
+        }
 
     /** Whether a session is held; a test hook for "a failed or cancelled load leaves nothing". */
     internal val hasPlayer: Boolean get() = session.value != null
@@ -178,20 +191,33 @@ internal class AvPlayerEngine(
     internal val loadedItem: AVPlayerItem? get() = session.value?.item
 
     /** Test hook: how the engine reads an item's status (load poll and monitor). Real AVFoundation unless a test replaces it. */
-    @Volatile
-    internal var itemStatusOf: (AVPlayerItem) -> AVPlayerItemStatus = { item: AVPlayerItem -> item.status }
+    private val itemStatusOfCell: MutableStateFlow<(AVPlayerItem) -> AVPlayerItemStatus> =
+        MutableStateFlow { item: AVPlayerItem -> item.status }
+    internal var itemStatusOf: (AVPlayerItem) -> AVPlayerItemStatus
+        get() = itemStatusOfCell.value
+        set(value) {
+            itemStatusOfCell.value = value
+        }
 
     /** Test hook: how the monitor decides the player is stalled. Real AVFoundation unless a test replaces it. */
-    @Volatile
-    internal var stalledOf: (AVPlayer) -> Boolean =
-        { player: AVPlayer -> isStalled(player.timeControlStatus, player.reasonForWaitingToPlay) }
+    private val stalledOfCell: MutableStateFlow<(AVPlayer) -> Boolean> =
+        MutableStateFlow { player: AVPlayer -> isStalled(player.timeControlStatus, player.reasonForWaitingToPlay) }
+    internal var stalledOf: (AVPlayer) -> Boolean
+        get() = stalledOfCell.value
+        set(value) {
+            stalledOfCell.value = value
+        }
 
     /** Test hook: called on the main thread at the start of every teardown of a session. */
-    @Volatile
-    internal var tearDownObserver: (() -> Unit)? = null
+    private val tearDownObserverCell: MutableStateFlow<(() -> Unit)?> = MutableStateFlow(null)
+    internal var tearDownObserver: (() -> Unit)?
+        get() = tearDownObserverCell.value
+        set(value) {
+            tearDownObserverCell.value = value
+        }
 
     override fun setListener(listener: PlaybackEngineListener?) {
-        this.listener = listener
+        this.listener.value = listener
     }
 
     override suspend fun load(source: AudioSource) {
@@ -441,7 +467,7 @@ internal class AvPlayerEngine(
      * call, because a listener reacting to an earlier callback may have released the engine.
      */
     private inline fun ifCurrent(current: Session, call: PlaybackEngineListener.() -> Unit) {
-        withCallbackLock { if (session.value === current) listener?.call() }
+        withCallbackLock { if (session.value === current) listener.value?.call() }
     }
 
     private inline fun <T> withCallbackLock(block: () -> T): T {

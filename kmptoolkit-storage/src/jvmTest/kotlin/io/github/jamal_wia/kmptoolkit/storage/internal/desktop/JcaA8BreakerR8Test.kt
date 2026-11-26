@@ -6,6 +6,7 @@ import io.github.jamal_wia.kmptoolkit.storage.JvmAppKeyEncryptedKeyValueStorage
 import io.github.jamal_wia.kmptoolkit.storage.StorageError
 import io.github.jamal_wia.kmptoolkit.storage.StorageResult
 import io.github.jamal_wia.kmptoolkit.storage.appKeyStoreId
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -591,8 +592,8 @@ class A8ShapeRandomProvider : Provider("KmpToolkitBreakerA8Random", "1.0", "brea
 
 /** Writes 0x5A into the buffer, then throws [shape]. */
 class A8ShapeRandomSpi : SecureRandomSpi() {
-    @Volatile var shape: (() -> Throwable)? = null
-    @Volatile var lastBuffer: ByteArray? = null
+    var shape: (() -> Throwable)? by stateCell(null)
+    var lastBuffer: ByteArray? by stateCell(null)
 
     override fun engineSetSeed(seed: ByteArray?) = Unit
 

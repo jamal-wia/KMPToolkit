@@ -4,7 +4,7 @@ package io.github.jamal_wia.kmptoolkit.location
 
 import io.github.jamal_wia.kmptoolkit.logging.LogLevel
 import io.github.jamal_wia.kmptoolkit.logging.Logger
-import kotlin.concurrent.Volatile
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicReference
@@ -58,44 +58,34 @@ internal class DeferredConfine {
 internal class FakeHeadingDevice(override val isHeadingAvailable: Boolean = true) : IosHeadingDevice {
 
     /** Whether managers opened from now on start authorized. */
-    @Volatile
-    var authorizedAtOpen: Boolean = false
+    var authorizedAtOpen: Boolean by stateCell(false)
 
     /** Thrown by the next and every later `openManager` when set. */
-    @Volatile
-    var openFailure: Exception? = null
+    var openFailure: Exception? by stateCell(null)
 
     /** Thrown by `startHeading` of managers opened from now on when set. */
-    @Volatile
-    var startHeadingFailure: Throwable? = null
+    var startHeadingFailure: Throwable? by stateCell(null)
 
     /** Thrown by `release` of managers opened from now on when set, after the manager was released. */
-    @Volatile
-    var releaseFailure: Throwable? = null
+    var releaseFailure: Throwable? by stateCell(null)
 
     /** Runs inside every manager's `startHeading`, after it took effect: a manager that delivers in place. */
-    @Volatile
-    var afterStartHeading: (FakeManager) -> Unit = { }
+    var afterStartHeading: (FakeManager) -> Unit by stateCell({ })
 
     /** Runs inside every manager's `startLocation`, after it took effect: a manager that delivers in place. */
-    @Volatile
-    var afterStartLocation: (FakeManager) -> Unit = { }
+    var afterStartLocation: (FakeManager) -> Unit by stateCell({ })
 
     /** Runs inside every manager's `stopLocation`, after it took effect: a manager that delivers in place. */
-    @Volatile
-    var afterStopLocation: (FakeManager) -> Unit = { }
+    var afterStopLocation: (FakeManager) -> Unit by stateCell({ })
 
     /** Thrown by `startLocation` of every manager, before it takes effect, while set. */
-    @Volatile
-    var startLocationFailure: Throwable? = null
+    var startLocationFailure: Throwable? by stateCell(null)
 
     /** Thrown by `stopLocation` of every manager, before it takes effect, while set. */
-    @Volatile
-    var stopLocationFailure: Throwable? = null
+    var stopLocationFailure: Throwable? by stateCell(null)
 
     /** Runs after a manager was recorded (1-based count), on the opening thread. */
-    @Volatile
-    var afterOpen: (count: Int) -> Unit = { }
+    var afterOpen: (count: Int) -> Unit by stateCell({ })
 
     val openCalls: AtomicInt = AtomicInt(0)
     private val live: AtomicReference<List<FakeManager>> = AtomicReference(emptyList())

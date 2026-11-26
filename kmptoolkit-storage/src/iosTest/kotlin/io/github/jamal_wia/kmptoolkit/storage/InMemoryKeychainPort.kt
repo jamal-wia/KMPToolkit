@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.storage
 
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.CoreFoundation.CFDictionaryRef
 import platform.Foundation.NSData
@@ -7,7 +8,6 @@ import platform.Security.errSecDuplicateItem
 import platform.Security.errSecItemNotFound
 import platform.Security.errSecSuccess
 import platform.darwin.NSObject
-import kotlin.concurrent.Volatile
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -60,8 +60,7 @@ internal class InMemoryKeychainPort(
     private val state: AtomicReference<State> = AtomicReference(State(emptyList(), emptyList()))
 
     /** A test's own answer for a call; return a status to force it, or `null` to let the model decide. May block. */
-    @Volatile
-    var script: ((operation: String, query: Map<String, String>) -> Int?)? = null
+    var script: ((operation: String, query: Map<String, String>) -> Int?)? by stateCell(null)
 
     val items: List<Item> get() = state.load().items
 
@@ -218,8 +217,7 @@ internal class CountingAuthenticationSessions : AuthenticationSessions {
     private val invalidatedCount: AtomicInt = AtomicInt(0)
     private val promptList: AtomicReference<List<String>> = AtomicReference(emptyList())
 
-    @Volatile
-    var onInvalidate: () -> Unit = {}
+    var onInvalidate: () -> Unit by stateCell({})
 
     val opened: Int get() = openedCount.load()
 

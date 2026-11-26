@@ -27,6 +27,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.runner.RunWith
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Defect class: collectors of one provider interfering with each other. Every collection owns its own
@@ -48,11 +49,11 @@ class ObserveLocationManyCollectorsTest {
 
     /** The fake plus a hook that fires after every service subscription (the last step of a registration). */
     private class CountingBackend(val fake: FakeLocationBackend) : LocationBackend by fake {
-        @Volatile var onSubscribed: () -> Unit = {}
+        val onSubscribed: MutableStateFlow<() -> Unit> = MutableStateFlow({})
 
         override fun observeServiceChanges(onChange: () -> Unit): () -> Unit {
             val unsubscribe: () -> Unit = fake.observeServiceChanges(onChange)
-            onSubscribed()
+            onSubscribed.value()
             return unsubscribe
         }
     }
@@ -72,7 +73,7 @@ class ObserveLocationManyCollectorsTest {
             val counting = CountingBackend(FakeLocationBackend())
             val backend: FakeLocationBackend = counting.fake
             val allSubscribed = CountDownLatch(COLLECTORS)
-            counting.onSubscribed = { allSubscribed.countDown() }
+            counting.onSubscribed.value = { allSubscribed.countDown() }
             val provider: LocationProvider = providerOver(counting)
             val last: List<AtomicReference<Double?>> = List(COLLECTORS) { AtomicReference<Double?>(null) }
             val servedFirst: List<CompletableDeferred<Unit>> = List(COLLECTORS) { CompletableDeferred<Unit>() }

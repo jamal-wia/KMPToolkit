@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.video.player.testing
 
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import io.github.jamal_wia.kmptoolkit.video.player.RepeatMode
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngineListener
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlayer
@@ -21,6 +22,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -45,8 +47,13 @@ class VideoPlayerEventOrderingR10AdversarialTest {
     /** A fake engine that remembers the listener the player gave it, as an engine thread would. */
     private class Spy(val inner: FakeVideoPlaybackEngine = FakeVideoPlaybackEngine(durationMs = 4_000L)) :
         io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngine by inner {
-        @Volatile var kept: VideoPlaybackEngineListener? = null
-        @Volatile var onRelease: (() -> Unit)? = null
+        // A fresh holder per write: an equal (equals()) listener must replace the old one, as the volatile field did.
+        private class KeptSlot(val listener: VideoPlaybackEngineListener?)
+        private val keptCell: MutableStateFlow<KeptSlot> = MutableStateFlow(KeptSlot(null))
+        var kept: VideoPlaybackEngineListener?
+            get() = keptCell.value.listener
+            set(value) { keptCell.value = KeptSlot(value) }
+        var onRelease: (() -> Unit)? by stateCell(null)
         override fun release() {
             onRelease?.invoke()
             inner.release()

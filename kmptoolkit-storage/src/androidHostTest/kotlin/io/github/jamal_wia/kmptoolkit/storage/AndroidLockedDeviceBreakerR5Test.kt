@@ -6,6 +6,7 @@ import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.UserNotAuthenticatedException
 import android.util.Base64
 import androidx.test.core.app.ApplicationProvider
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.security.AlgorithmParameters
 import java.security.InvalidKeyException
 import java.security.Key
@@ -88,8 +89,7 @@ class AndroidLockedDeviceBreakerR5Test {
 
     /** A key store that files one key, deletes it on request and generates a working replacement; counts every call. */
     private class ReplaceableKeyStore(initial: SecretKey) : AliasedKeyStore {
-        @Volatile
-        var filed: SecretKey? = initial
+        var filed: SecretKey? by stateCell(initial)
         val lookups: AtomicInteger = AtomicInteger()
         val deletions: AtomicInteger = AtomicInteger()
         val generations: AtomicInteger = AtomicInteger()
@@ -442,8 +442,7 @@ private object ForeignEcKeyR5 : PrivateKey {
 
 /** A key handle whose `Cipher.init` is refused with what [refusal] produces (nothing: accepted). */
 internal class ShapedKeyR5(val material: SecretKey) : SecretKey {
-    @Volatile
-    var refusal: (() -> InvalidKeyException?)? = null
+    var refusal: (() -> InvalidKeyException?)? by stateCell(null)
 
     override fun getAlgorithm(): String = "AES"
     override fun getFormat(): String? = null

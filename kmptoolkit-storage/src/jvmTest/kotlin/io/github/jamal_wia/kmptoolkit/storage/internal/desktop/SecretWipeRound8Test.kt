@@ -7,6 +7,7 @@ import io.github.jamal_wia.kmptoolkit.storage.StorageError
 import io.github.jamal_wia.kmptoolkit.storage.StorageOperation
 import io.github.jamal_wia.kmptoolkit.storage.StorageResult
 import io.github.jamal_wia.kmptoolkit.storage.appKeyStoreId
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.io.File
 import java.security.ProviderException
 import java.security.SecureRandom as JcaSecureRandom
@@ -23,6 +24,8 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
@@ -53,16 +56,15 @@ class SecretWipeRound8Test {
         private val source: Random = Random(SEED)
         val dataKeys: CopyOnWriteArrayList<ByteArray> = CopyOnWriteArrayList()
 
-        @Volatile
-        var draws: Int = 0
+        private val drawCount: MutableStateFlow<Int> = MutableStateFlow(0)
+        val draws: Int get() = drawCount.value
 
-        @Volatile
-        var failFrom: Int = Int.MAX_VALUE
+        var failFrom: Int by stateCell(Int.MAX_VALUE)
 
         @Synchronized
         override fun nextBytes(bytes: ByteArray) {
-            draws += 1
-            if (draws >= failFrom) throw ProviderException("the entropy source cannot be read (round 8 test)")
+            val draw: Int = drawCount.updateAndGet { it + 1 }
+            if (draw >= failFrom) throw ProviderException("the entropy source cannot be read (round 8 test)")
             source.nextBytes(bytes)
             if (bytes.size == SecureFileFormat.DATA_KEY_BYTES) dataKeys += bytes
         }
@@ -148,8 +150,7 @@ class SecretWipeRound8Test {
         val unwrapped: CopyOnWriteArrayList<ByteArray> = CopyOnWriteArrayList()
         val live: CopyOnWriteArrayList<ByteArray> = CopyOnWriteArrayList()
 
-        @Volatile
-        var failCheck: Boolean = false
+        var failCheck: Boolean by stateCell(false)
 
         override fun unwrapDataKey(kek: ByteArray, wrapped: ByteArray, aad: ByteArray): ByteArray? {
             val key: ByteArray? = super.unwrapDataKey(kek, wrapped, aad)

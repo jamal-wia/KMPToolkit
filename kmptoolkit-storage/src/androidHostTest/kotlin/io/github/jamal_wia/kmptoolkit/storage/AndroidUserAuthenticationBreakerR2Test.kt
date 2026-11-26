@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.security.keystore.UserNotAuthenticatedException
 import android.util.Base64
 import androidx.test.core.app.ApplicationProvider
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
@@ -47,12 +48,10 @@ class AndroidUserAuthenticationBreakerR2Test {
     }
 
     private class Window {
-        @Volatile
-        var open: Boolean = true
+        var open: Boolean by stateCell(true)
         val uses: AtomicInteger = AtomicInteger()
 
-        @Volatile
-        var onUse: (Int) -> Unit = {}
+        var onUse: (Int) -> Unit by stateCell({})
     }
 
     /** The platform's key handle for a time-bound key: refuses with `UserNotAuthenticatedException` outside the window. */

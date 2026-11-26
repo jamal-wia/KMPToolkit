@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.UserNotAuthenticatedException
 import androidx.test.core.app.ApplicationProvider
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.security.InvalidKeyException
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
@@ -80,8 +81,7 @@ class KeystoreKeySourceBreakerR1Test {
         val generations: ConcurrentHashMap<String, AtomicInteger> = ConcurrentHashMap()
         val locked: AtomicBoolean = AtomicBoolean(false)
 
-        @Volatile
-        var onDelete: () -> Unit = {}
+        var onDelete: () -> Unit by stateCell({})
 
         private fun entry(alias: String): Entry? {
             if (initialised.add(alias) && startDead) entries.putIfAbsent(alias, Entry(TestKeys.generate(), dead = true))

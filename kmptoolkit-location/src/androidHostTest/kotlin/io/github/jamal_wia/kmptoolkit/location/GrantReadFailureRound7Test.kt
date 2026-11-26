@@ -27,6 +27,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.runner.RunWith
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Group loc-android (ticket 5.1.0), correction round 7, findings m1 and m2 of breaker round 6: a permission (grant)
@@ -56,30 +57,30 @@ class GrantReadFailureRound7Test {
      * throws (the fine read answers), the second read of a coarse-only check.
      */
     private class FlakyGrantBackend(val fake: FakeLocationBackend) : LocationBackend by fake {
-        @Volatile var armed: Boolean = false
-        @Volatile var failFromRead: Int = 1
-        @Volatile var coarseOnlyFails: Boolean = false
-        @Volatile var failure: Throwable = IllegalStateException("round7: package manager died")
+        val armed: MutableStateFlow<Boolean> = MutableStateFlow(false)
+        val failFromRead: MutableStateFlow<Int> = MutableStateFlow(1)
+        val coarseOnlyFails: MutableStateFlow<Boolean> = MutableStateFlow(false)
+        val failure: MutableStateFlow<Throwable> = MutableStateFlow(IllegalStateException("round7: package manager died"))
         private val readsSinceArm = AtomicInteger(0)
         val thrown = AtomicInteger(0)
 
         fun arm(fromRead: Int = 1) {
             readsSinceArm.set(0)
-            failFromRead = fromRead
-            armed = true
+            failFromRead.value = fromRead
+            armed.value = true
         }
 
         fun heal() {
-            armed = false
+            armed.value = false
         }
 
         private fun check(coarse: Boolean) {
-            if (!armed) return
+            if (!armed.value) return
             val index: Int = readsSinceArm.incrementAndGet()
-            if (coarseOnlyFails && !coarse) return
-            if (index >= failFromRead) {
+            if (coarseOnlyFails.value && !coarse) return
+            if (index >= failFromRead.value) {
                 thrown.incrementAndGet()
-                throw failure
+                throw failure.value
             }
         }
 
@@ -303,8 +304,8 @@ class GrantReadFailureRound7Test {
                 coarse = true
             }
             val backend = FlakyGrantBackend(fake).apply {
-                this.failure = failure
-                coarseOnlyFails = coarseOnly
+                this.failure.value = failure
+                coarseOnlyFails.value = coarseOnly
             }
             val seen: MutableList<LocationReading> = mutableListOf()
             val job: Job = backgroundScope.launch { providerOver(backend).observeLocation(explicitNetwork).collect { seen += it } }
@@ -336,7 +337,7 @@ class GrantReadFailureRound7Test {
     @Test
     fun `an Error from the grant read is not swallowed and does not wedge the stream`() = runTest(timeout = 60.seconds) {
         val fake = FakeLocationBackend(providers = setOf(gps))
-        val backend = FlakyGrantBackend(fake).apply { failure = StackOverflowError("round7") }
+        val backend = FlakyGrantBackend(fake).apply { failure.value = StackOverflowError("round7") }
         val seen: MutableList<LocationReading> = mutableListOf()
         val job: Job = backgroundScope.launch { providerOver(backend).observeLocation(explicitGps).collect { seen += it } }
         runCurrent()

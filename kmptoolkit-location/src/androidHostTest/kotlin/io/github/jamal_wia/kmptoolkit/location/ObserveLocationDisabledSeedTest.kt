@@ -161,7 +161,7 @@ class ObserveLocationDisabledSeedTest {
         runCurrent()
         assertEquals(listOf("none:SERVICE_DISABLED"), tags(values))
 
-        backend.nowNanos += 5.minutes.inWholeNanoseconds
+        backend.advanceNanos(5.minutes.inWholeNanoseconds)
         backend.setDeviceLocationEnabled(true)
         runCurrent()
 

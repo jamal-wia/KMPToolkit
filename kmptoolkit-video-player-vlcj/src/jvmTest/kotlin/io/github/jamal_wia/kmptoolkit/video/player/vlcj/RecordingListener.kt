@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.video.player.vlcj
 
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngineListener
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSize
 import java.util.concurrent.CopyOnWriteArrayList
@@ -14,7 +15,7 @@ internal class RecordingListener : VideoPlaybackEngineListener {
     val completions: Int get() = events.count { it == "completed" }
 
     /** Runs after each recorded event, on the thread that delivered it — to react like an app would. */
-    @Volatile var reaction: (event: String) -> Unit = {}
+    var reaction: (event: String) -> Unit by stateCell({})
 
     private fun record(event: String) {
         events += event

@@ -6,6 +6,8 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
@@ -14,7 +16,7 @@ class VlcjPendingSeekStaleReadingAdversarialTest {
 
     private val runtime = FakeVlcRuntime()
 
-    @Volatile private var clock: Long = 1_000_000_000L
+    private val clock: MutableStateFlow<Long> = MutableStateFlow(1_000_000_000L)
 
     @AfterTest
     fun tearDown() {
@@ -25,7 +27,7 @@ class VlcjPendingSeekStaleReadingAdversarialTest {
         vlcArgs = emptyList(),
         discover = { true },
         createRuntime = { runtime },
-        nanoTime = { clock },
+        nanoTime = { clock.value },
     )
 
     private suspend fun loadClip(engine: VlcjVideoEngine) {
@@ -51,7 +53,7 @@ class VlcjPendingSeekStaleReadingAdversarialTest {
         assertEquals(1_500L, engine.positionMs(), "the target stands until libvlc reports a time near it")
 
         // The hold expires after 500 ms and does not freeze the playhead.
-        clock += 600_000_000L
+        clock.update { it + 600_000_000L }
         player.playhead = 1_620L
         assertEquals(1_620L, engine.positionMs(), "the hold expired, the clock reading counts again")
         engine.dispose()
