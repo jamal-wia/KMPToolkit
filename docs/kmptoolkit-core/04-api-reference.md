@@ -1,8 +1,30 @@
 # kmptoolkit-core — API reference
 
 Every symbol here is `@ToolkitInternalApi`: public because Kotlin has no visibility between "same
-module" and "everyone", **not** part of the compatibility promise. Package
-`io.github.jamal_wia.kmptoolkit.core`; targets Android, iOS, `jvm`.
+module" and "everyone", **not** part of the compatibility promise — except `@ToolkitInheritanceApi`,
+which is public API. Package `io.github.jamal_wia.kmptoolkit.core`; targets Android, iOS, `jvm`.
+
+## `@ToolkitInheritanceApi`
+
+```kotlin
+@RequiresOptIn(level = RequiresOptIn.Level.ERROR, message = "Implemented by KMPToolkit only: ...")
+@Retention(AnnotationRetention.BINARY)
+@Target(AnnotationTarget.CLASS)
+public annotation class ToolkitInheritanceApi
+```
+
+*Since 7.0.0. Public API, not `@ToolkitInternalApi`.* Marks, through `@SubclassOptInRequired`, a
+public interface that only KMPToolkit implements: `AudioPlayer`, `VideoPlayer` and
+`VideoControlsScope`. Using such a type needs nothing. Implementing one outside the library is a
+compile error unless the implementing class opts in with `@OptIn(ToolkitInheritanceApi::class)`,
+which accepts that a new abstract member in any release may break it.
+
+For a test double, do not implement the interface: build the real player over the module's
+scriptable engine — `createAudioPlayer(FakePlaybackEngine())` or
+`createVideoPlayer(FakeVideoPlaybackEngine())`.
+
+Before 7.0.0 the marker was `io.github.jamal_wia.kmptoolkit.video.player.ToolkitInheritanceApi`
+in `kmptoolkit-video-player`; a consumer that opted in changes that one import.
 
 ## `@ToolkitInternalApi`
 

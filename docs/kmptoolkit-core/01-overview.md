@@ -1,10 +1,17 @@
 # kmptoolkit-core — Overview
 
-An **internal support artifact**. You do not add it to your build, and nothing in it is a promise to
-you. It exists so that two modules can share a piece of code without either one publishing it as
-its own API.
+An **internal support artifact**. You do not add it to your build, and almost nothing in it is a
+promise to you. It exists so that two modules can share a piece of code without either one
+publishing it as its own API. The one exception is the public opt-in marker `@ToolkitInheritanceApi`
+(below), which is a promise.
 
-It holds three things:
+It holds four things:
+
+- **`@ToolkitInheritanceApi`** — the public opt-in marker for interfaces only KMPToolkit implements
+  (`AudioPlayer`, `VideoPlayer`, `VideoControlsScope`). One marker means one suite-wide meaning, and
+  a file touching two players imports one class. It lives here because every module that carries it
+  already depends on this artifact. Unlike everything else here it is public API, covered by the
+  compatibility promise; implementing a marked interface is the consumer's opt-in risk.
 
 - **`@ToolkitInternalApi`** — the opt-in marker for API that crosses a module boundary inside the
   suite without being part of anyone's public contract (the platform player behind a video surface,
@@ -34,7 +41,9 @@ other module wanting to mark something internal would have had to depend on a vi
 
 ## What it means for you
 
-- **Do not depend on it directly.** It is pulled in transitively by the modules that use it:
+- **Do not depend on it directly.** (To opt in to `@ToolkitInheritanceApi` you need no build change
+  either: the modules that carry it expose this artifact as an `api` dependency.) It is pulled in
+  transitively by the modules that use it:
   `kmptoolkit-video-player`, `kmptoolkit-location`, `kmptoolkit-files`, `kmptoolkit-permission` and the
   `jvm` source set of `kmptoolkit-storage` expose it as an `api` dependency (their `@ToolkitInternalApi`
   declarations have to be resolvable from the modules that opt in), while `kmptoolkit-audio-player`,
@@ -56,7 +65,8 @@ other module wanting to mark something internal would have had to depend on a vi
 - **Not a utilities module.** Code does not move here because two modules *might* want it; it moves
   when a second module demonstrably needs the same implementation.
 - **Not a place for public API.** Anything a consumer is meant to call lives in the module that
-  owns the capability.
+  owns the capability. The inheritance marker is the single exception, because it is a suite-wide
+  rule rather than a capability: no one module owns "only KMPToolkit implements this".
 
 ## Read next
 

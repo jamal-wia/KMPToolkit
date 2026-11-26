@@ -5,7 +5,7 @@ Testing code that consumes a `VideoPlayer`, without a device, a simulator, or a 
 ## Why there is a fixture at all
 
 `VideoPlayer` is an interface, but it is implemented by the library only: new members may be added
-in any release, so implementing it needs an explicit `@OptIn(ToolkitInheritanceApi::class)` — and a
+in any release, so implementing it needs an explicit `@OptIn(ToolkitInheritanceApi::class)` (from `kmptoolkit-core`) — and a
 hand-rolled stub would reproduce only what its author remembered about the contract anyway. `kmptoolkit-video-player-testing` ships
 `FakeVideoPlaybackEngine`, an in-memory implementation of the *platform seam* rather than of the
 player. Feeding it to `createVideoPlayer(engine = …)` gives you the same state machine that ships to

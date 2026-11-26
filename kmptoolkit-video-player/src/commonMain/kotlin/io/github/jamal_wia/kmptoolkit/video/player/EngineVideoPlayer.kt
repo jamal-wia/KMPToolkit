@@ -1,6 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.video.player
 
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInheritanceApi
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
