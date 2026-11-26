@@ -145,11 +145,6 @@ kmptoolkit-video-player-javafx/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit
 kmptoolkit-video-player-javafx/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/video/player/javafx/FxThread.kt:SH3:3
 kmptoolkit-video-player-javafx/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/video/player/javafx/JavaFxRuntime.kt:SH3:1
 kmptoolkit-video-player-javafx/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/video/player/javafx/JavaFxVideoEngine.kt:SH3:11
-kmptoolkit-video-player-javafx/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/javafx/JavaFxEnduranceR16RealMediaTest.kt:SH1:6
-kmptoolkit-video-player-javafx/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/javafx/JavaFxNativeHazardCharacterizationTest.kt:SH1:1
-kmptoolkit-video-player-javafx/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/javafx/JavaFxNativePlayerConformanceTest.kt:SH1:2
-kmptoolkit-video-player-javafx/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/javafx/model/ScriptedBackend.kt:SH1:1
-kmptoolkit-video-player-javafx/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/javafx/model/VirtualFxHost.kt:SH1:3
 kmptoolkit-video-player-testing/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/testing/NonCooperativeLoadRealThreadsD1Boss1Test.kt:SH1:2
 kmptoolkit-video-player-testing/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/testing/ReleaseBetweenCheckAndInstallRealThreadsD1Boss1Test.kt:SH1:1
 kmptoolkit-video-player-testing/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/testing/SettleIdleRealThreadsD1Boss2Test.kt:SH1:1

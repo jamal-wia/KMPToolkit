@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.video.player.javafx.model
 
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import io.github.jamal_wia.kmptoolkit.video.player.javafx.FxHost
 import io.github.jamal_wia.kmptoolkit.video.player.javafx.FxQueue
 import java.util.PriorityQueue
@@ -62,16 +63,13 @@ internal class VirtualFxHost(
     private var nextSequence: Long = 0L
 
     /** Virtual nanoseconds elapsed since construction. Written only by the driving thread. */
-    @Volatile
-    private var elapsed: Long = 0L
+    private var elapsed: Long by stateCell(0L)
 
     /** The thread that is "the FX thread" right now, or null. */
-    @Volatile
-    private var fxThread: Thread? = null
+    private var fxThread: Thread? by stateCell(null)
 
     /** The thread that is driving the queue, or null. Guards against driving from inside a block. */
-    @Volatile
-    private var driver: Thread? = null
+    private var driver: Thread? by stateCell(null)
 
     private var beforeEachTask: ((taskIndex: Int) -> Unit)? = null
 

@@ -1,6 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.video.player.javafx
 
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import io.github.jamal_wia.kmptoolkit.video.player.RepeatMode
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlayer
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlayerConfig
@@ -78,12 +79,12 @@ class JavaFxEnduranceR16RealMediaTest {
         val violations: MutableList<String> = CopyOnWriteArrayList()
         val trace: MutableList<String> = CopyOnWriteArrayList()
 
-        @Volatile var lastOpNanos: Long = nanos()
-        @Volatile var lastPositionChangeNanos: Long = nanos()
-        @Volatile var stateSinceNanos: Long = nanos()
-        @Volatile var looping: Boolean = false
-        @Volatile private var lastPosition: Long = 0L
-        @Volatile private var stateName: String = "Idle"
+        var lastOpNanos: Long by stateCell(nanos())
+        var lastPositionChangeNanos: Long by stateCell(nanos())
+        var stateSinceNanos: Long by stateCell(nanos())
+        var looping: Boolean by stateCell(false)
+        private var lastPosition: Long by stateCell(0L)
+        private var stateName: String by stateCell("Idle")
         val wraps: java.util.concurrent.atomic.AtomicInteger = java.util.concurrent.atomic.AtomicInteger()
 
         private fun nanos(): Long {

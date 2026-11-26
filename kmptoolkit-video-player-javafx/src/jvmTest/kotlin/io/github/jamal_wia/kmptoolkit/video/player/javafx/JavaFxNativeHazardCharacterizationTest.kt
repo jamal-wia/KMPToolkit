@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.video.player.javafx
 
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -95,8 +96,7 @@ class JavaFxNativeHazardCharacterizationTest {
     private class WrapDetector(private val player: MediaPlayer) {
         private val sawWrap = AtomicBoolean(false)
 
-        @Volatile
-        var posAtArmMs: Double = -1.0
+        var posAtArmMs: Double by stateCell(-1.0)
             private set
         private var last: Double = -1.0
         private val listener: ChangeListener<Duration> = object : ChangeListener<Duration> {
