@@ -8,6 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.util.Collections
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
 import kotlin.time.Duration.Companion.seconds
@@ -23,6 +24,8 @@ import org.junit.After
 import org.junit.Before
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowMediaPlayer
 import org.robolectric.shadows.util.DataSource
 
@@ -31,6 +34,7 @@ import org.robolectric.shadows.util.DataSource
  * engine's live player, and never after `release()`.
  */
 @RunWith(AndroidJUnit4::class)
+@Config(shadows = [BreakerR1ShadowMediaPlayer::class])
 class MediaPlayerEngineBufferingTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
@@ -108,10 +112,14 @@ class MediaPlayerEngineBufferingTest {
         engine.loadAndPump("https://example.test/buf-3.mp3")
         val player: ShadowMediaPlayer = shadowOf(created.single())
         player.invokeInfoListener(MediaPlayer.MEDIA_INFO_BUFFERING_START, 0)
+        // The callback the platform had already dequeued when release() cleared the listener: delivering it
+        // after the release is what the isCurrent fence exists for (the shadow's own, cleared, listener would not).
+        val dequeued: MediaPlayer.OnInfoListener = assertNotNull(Shadow.extract<BreakerR1ShadowMediaPlayer>(created.single()).lastInfo)
 
         engine.release()
         player.invokeInfoListener(MediaPlayer.MEDIA_INFO_BUFFERING_END, 0)
-        player.invokeInfoListener(MediaPlayer.MEDIA_INFO_BUFFERING_START, 0)
+        dequeued.onInfo(created.single(), MediaPlayer.MEDIA_INFO_BUFFERING_END, 0)
+        dequeued.onInfo(created.single(), MediaPlayer.MEDIA_INFO_BUFFERING_START, 0)
 
         assertEquals(listOf(true), events.buffering.toList())
     }
@@ -122,11 +130,12 @@ class MediaPlayerEngineBufferingTest {
         val events = Events()
         engine.setListener(events)
         engine.loadAndPump("https://example.test/buf-4a.mp3")
-        val first: ShadowMediaPlayer = shadowOf(created.single())
+        val firstPlayer: MediaPlayer = created.single()
+        val dequeued: MediaPlayer.OnInfoListener = assertNotNull(Shadow.extract<BreakerR1ShadowMediaPlayer>(firstPlayer).lastInfo)
         engine.loadAndPump("https://example.test/buf-4b.mp3")
         val second: ShadowMediaPlayer = shadowOf(created.last())
 
-        first.invokeInfoListener(MediaPlayer.MEDIA_INFO_BUFFERING_START, 0)
+        dequeued.onInfo(firstPlayer, MediaPlayer.MEDIA_INFO_BUFFERING_START, 0)
         assertTrue(events.buffering.isEmpty(), "the replaced player reported ${events.buffering}")
         second.invokeInfoListener(MediaPlayer.MEDIA_INFO_BUFFERING_START, 0)
 
@@ -147,5 +156,30 @@ class MediaPlayerEngineBufferingTest {
 
         assertTrue(events.buffering.isEmpty())
         engine.release()
+    }
+
+    @Test
+    fun `buffering reported while the source is still preparing reaches the listener`() = runTest(timeout = 120.seconds) {
+        val url = "https://example.test/buf-6.mp3"
+        // A preparation delay of -1: prepareAsync never reports prepared by itself, the load stays parked in it.
+        ShadowMediaPlayer.addMediaInfo(DataSource.toDataSource(url), ShadowMediaPlayer.MediaInfo(10_000, -1))
+        val engine = MediaPlayerEngine(context)
+        val events = Events()
+        engine.setListener(events)
+        val loading: Job = launch { engine.load(AudioSource.Remote(url)) }
+        // timing-hygiene-ignore: TH2 bound hang deadline of a wait for the platform looper, never asserted as a time
+        val deadline = TimeSource.Monotonic.markNow() + 10.seconds
+        while (created.isEmpty() || Shadow.extract<BreakerR1ShadowMediaPlayer>(created.single()).lastInfo == null) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (deadline.hasPassedNow()) fail("the load never reached prepareAsync")
+            withContext(Dispatchers.Default) { delay(1L) }
+        }
+
+        shadowOf(created.single()).invokeInfoListener(MediaPlayer.MEDIA_INFO_BUFFERING_START, 0)
+
+        assertEquals(listOf(true), events.buffering.toList())
+        assertTrue(loading.isActive)
+        engine.release()
+        loading.cancel()
     }
 }

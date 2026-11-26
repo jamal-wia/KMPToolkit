@@ -56,6 +56,9 @@ internal class MediaPlayerEngine(
     internal val livePlayer: MediaPlayer?
         get() = slot.value?.player
 
+    // The load's wait for prepareAsync, while there is one, so that release() can end it.
+    private val preparing: MutableStateFlow<CancellableContinuation<Unit>?> = MutableStateFlow(null)
+
     // Makes "is this player still current" and the listener call that follows one step with respect to release():
     // a platform callback runs both under it, release() takes the engine out of service under it. A callback then
     // either has returned before release() returns, or enters afterwards and fails the fence - the clause of
@@ -93,21 +96,32 @@ internal class MediaPlayerEngine(
             player = openSource(source, installed)
 
             suspendCancellableCoroutine { continuation: CancellableContinuation<Unit> ->
-                // Guarded: MediaPlayer can report an error after it reported prepared, before the
-                // steady-state listeners below replace these, and resuming twice would crash.
-                player.setOnPreparedListener { if (continuation.isActive) continuation.resume(Unit) }
+                // Reachable by release(), which ends a load parked here just as it ends one parked in the open.
+                preparing.value = continuation
+                continuation.invokeOnCancellation { preparing.compareAndSet(continuation, null) }
+                // Every resume happens under callbackLock, where release() also resumes: prepared, error and
+                // release() race, and exactly one of them finds the continuation active.
+                player.setOnPreparedListener {
+                    callbackLock.withLock { if (continuation.isActive) continuation.resume(Unit) }
+                }
                 player.setOnErrorListener { _, what: Int, extra: Int ->
                     val error: IOException = mediaPlayerError(what, extra)
                     // Awaited: the load fails. Resumed by prepared: report it as a playback failure -
                     // the player honours that until it publishes Ready - rather than keep it for a
                     // later check that could miss it. Cancelled (superseded, caller cancelled,
                     // unloaded): drop it, nobody failed and the cancel path reports Idle.
-                    if (continuation.isActive) continuation.resumeWithException(error)
-                    else if (!continuation.isCancelled) reportIfCurrent(player) { it.onFailed(error) }
+                    callbackLock.withLock {
+                        if (continuation.isActive) continuation.resumeWithException(error)
+                        else if (!continuation.isCancelled) reportIfCurrent(player) { it.onFailed(error) }
+                    }
                     true
                 }
+                // Installed before prepareAsync so that buffering during the preparation reaches the player, which
+                // holds it until it publishes Ready. Fenced like the steady callbacks.
+                player.setOnInfoListener(infoListener(player))
                 player.prepareAsync()
             }
+            preparing.value = null
         } catch (failure: Throwable) {
             // Covers a source that would not attach, a prepare error, and cancellation of the
             // awaiting coroutine: whichever it was, the half-prepared player must not outlive this call. Clearing
@@ -127,15 +141,6 @@ internal class MediaPlayerEngine(
         player.setOnCompletionListener { reportIfCurrent(player) { it.onCompleted() } }
         player.setOnErrorListener { _, what: Int, extra: Int ->
             reportIfCurrent(player) { it.onFailed(mediaPlayerError(what, extra)) }
-            true
-        }
-        // Rebuffering of a network source: the platform tells when it ran dry and when it recovered. Any other info
-        // code is not ours to report. Fenced like the callbacks above.
-        player.setOnInfoListener { _, what: Int, _ ->
-            when (what) {
-                MediaPlayer.MEDIA_INFO_BUFFERING_START -> reportIfCurrent(player) { it.onBufferingChanged(true) }
-                MediaPlayer.MEDIA_INFO_BUFFERING_END -> reportIfCurrent(player) { it.onBufferingChanged(false) }
-            }
             true
         }
     }
@@ -189,8 +194,16 @@ internal class MediaPlayerEngine(
     } ?: 0L
 
     override fun release() {
-        // The cell is cleared whole, token and handle together: an open still in flight loses its place first.
-        val player: MediaPlayer = callbackLock.withLock { slot.getAndUpdate { null } }?.player ?: return
+        // The cell is cleared whole, token and handle together: an open still in flight loses its place first. A
+        // load parked in prepareAsync is woken here, under the lock its callbacks resume under.
+        val taken: Open? = callbackLock.withLock {
+            val previous: Open? = slot.getAndUpdate { null }
+            preparing.getAndUpdate { null }?.let { waiting: CancellableContinuation<Unit> ->
+                if (waiting.isActive) waiting.resumeWithException(CancellationException("released while preparing"))
+            }
+            previous
+        }
+        val player: MediaPlayer = taken?.player ?: return
         player.setOnPreparedListener(null)
         player.setOnCompletionListener(null)
         player.setOnErrorListener(null)
@@ -273,6 +286,16 @@ internal class MediaPlayerEngine(
             null
         }
     }
+
+    /** The fenced buffering callback of [player]: 701 and 702 only, anything else is not ours to report. */
+    private fun infoListener(player: MediaPlayer): MediaPlayer.OnInfoListener =
+        MediaPlayer.OnInfoListener { _, what: Int, _ ->
+            when (what) {
+                MediaPlayer.MEDIA_INFO_BUFFERING_START -> reportIfCurrent(player) { it.onBufferingChanged(true) }
+                MediaPlayer.MEDIA_INFO_BUFFERING_END -> reportIfCurrent(player) { it.onBufferingChanged(false) }
+            }
+            true
+        }
 
     /** Calls the listener with [report] if [player] is still the live handle, under [callbackLock] (see there). */
     private inline fun reportIfCurrent(player: MediaPlayer, report: (PlaybackEngineListener) -> Unit) {
