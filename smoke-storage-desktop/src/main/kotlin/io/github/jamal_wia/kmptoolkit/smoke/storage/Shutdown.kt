@@ -7,6 +7,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantLock
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /*
  * The cleanup of a run that is KILLED. `main`'s `finally` and `guarded`'s cleanup do not run when the JVM is stopped from outside: Gradle
@@ -63,11 +64,14 @@ internal class OnceRemoval(
     private val waitMillis: Long = SHUTDOWN_BOUND_MILLIS,
     private val onFinished: () -> Unit = {},
 ) : KeyItemRemoval {
+    // low-level-sync: shutdown-hook - the once-flag is raced by the run's thread and a JVM shutdown-hook thread, neither inside a coroutine
     private val started: AtomicBoolean = AtomicBoolean(false)
     private val outcome: CompletableFuture<Unit> = CompletableFuture()
+
+    // low-level-sync: shutdown-hook - `tryLock(timeout)` on a JVM shutdown-hook thread, which must block with a bound and cannot suspend
     private val binding: ReentrantLock = ReentrantLock()
 
-    @Volatile
+    /** Guarded by [binding]: written and read only inside [inTurn]. */
     private var removedByHook: Boolean = false
 
     override fun remove(expectPresent: Boolean) {
@@ -148,23 +152,23 @@ internal class ShutdownCleanup(
     private val endsWithMain: Boolean = false,
     private val report: (String) -> Unit = { line: String -> System.err.println(line) },
 ) {
-    @Volatile
-    private var removal: OnceRemoval? = null
+    /** Set by [arm] on the run's thread, read by the shutdown hook: a state cell, so the hook's lock-free read sees it. */
+    private val removal: MutableStateFlow<OnceRemoval?> = MutableStateFlow(null)
 
-    @Volatile
-    private var closing: Boolean = false
+    /** Set by the hook, read by every step of the run on its own threads. */
+    private val closing: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
     /** Completed when the run is over: `main` says so ([markRunFinished]), or, without a `main`, its key item removal ended. */
     private val runEnded: CompletableFuture<Unit> = CompletableFuture()
 
     /** The signal every step of the run checks before it starts: it throws once the hook has begun. */
-    val stop: StopSignal = StopSignal { if (closing) throw SmokeFailure(STOPPED_FROM_OUTSIDE) }
+    val stop: StopSignal = StopSignal { if (closing.value) throw SmokeFailure(STOPPED_FROM_OUTSIDE) }
 
     /**
      * Arms the hook with [item]'s removal and returns the removal the run itself must use: the same, serialised and run-once. Called
      * BEFORE anything can make the key item, so a kill at any later moment finds it armed.
      */
-    fun arm(item: KeyItemRemoval): KeyItemRemoval = OnceRemoval(item, boundMillis, onFinished = { if (!endsWithMain) runEnded.complete(Unit) }).also { removal = it }
+    fun arm(item: KeyItemRemoval): KeyItemRemoval = OnceRemoval(item, boundMillis, onFinished = { if (!endsWithMain) runEnded.complete(Unit) }).also { removal.value = it }
 
     /** `main` calls this when the run is over and its directory is dealt with, on every way out; the hook then finds nothing to wait for. */
     fun markRunFinished() {
@@ -182,10 +186,10 @@ internal class ShutdownCleanup(
      * deleted in every case (a run that ended has already done it, deleting again is harmless). Never throws.
      */
     fun runNow() {
-        closing = true
+        closing.value = true
         val ended: Boolean = awaitRunEnd()
         if (!ended) {
-            removal?.let { armed: OnceRemoval ->
+            removal.value?.let { armed: OnceRemoval ->
                 try {
                     runBounded("shutdown key item removal", boundMillis) { armed.removeFromHook() }
                 } catch (failure: Throwable) {

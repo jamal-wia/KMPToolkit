@@ -177,8 +177,3 @@ kmptoolkit-video-player/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/video/
 kmptoolkit-video-player/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/video/player/AvPlayerVideoEngine.kt:SH3:2
 kmptoolkit-video-player/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/PendingSeekSlotContentionAdversarialTest.kt:SH1:1
 kmptoolkit-video-player/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/VideoPlayerStaleEventOnOtherThreadAdversarialTest.kt:SH1:1
-smoke-storage-desktop/src/main/kotlin/io/github/jamal_wia/kmptoolkit/smoke/storage/Shutdown.kt:SH1:3
-smoke-storage-desktop/src/main/kotlin/io/github/jamal_wia/kmptoolkit/smoke/storage/Shutdown.kt:SH3:4
-smoke-storage-desktop/src/test/kotlin/io/github/jamal_wia/kmptoolkit/smoke/storage/ShutdownBreakerR3Test.kt:SH1:2
-smoke-storage-desktop/src/test/kotlin/io/github/jamal_wia/kmptoolkit/smoke/storage/ShutdownBreakerR4Test.kt:SH1:1
-smoke-storage-desktop/src/test/kotlin/io/github/jamal_wia/kmptoolkit/smoke/storage/ShutdownRaceTest.kt:SH1:2
