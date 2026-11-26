@@ -131,7 +131,7 @@ public interface PlaybackEngine {
     /**
      * The playback rates this engine can reproduce. The player reads it once, when it is created, so it must be
      * constant; the player's speed range is this intersected with the configured range. Default: any rate. A
-     * range with a `NaN` or negative bound, or an empty one, is an engine bug and makes `createAudioPlayer`
+     * range with a `NaN` or negative bound, an infinite lower bound, no positive rate (`0f..0f`), or an empty one, is an engine bug and makes `createAudioPlayer`
      * throw `IllegalArgumentException`.
      *
      * @since 7.0.0

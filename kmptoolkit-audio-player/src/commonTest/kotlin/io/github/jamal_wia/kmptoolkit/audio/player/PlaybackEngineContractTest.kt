@@ -46,6 +46,9 @@ abstract class PlaybackEngineContractTest {
      * express, the playhead; a platform engine that knows more (its handle, its length) overrides it. The scripted
      * doubles report their configured length whatever is loaded (see `06-testing.md`, "Where the fake differs"), so the
      * length is not part of the default.
+     *
+     * A platform subclass (the Android, iOS and desktop engines) MUST override this with a handle check: the default
+     * proves only that the playhead is `0`, which an engine that leaked its native handle also satisfies.
      */
     protected open fun assertNothingLoaded(subject: Subject) {
         assertEquals(0L, subject.engine.positionMs(), "the playhead survived the abandoned load")
