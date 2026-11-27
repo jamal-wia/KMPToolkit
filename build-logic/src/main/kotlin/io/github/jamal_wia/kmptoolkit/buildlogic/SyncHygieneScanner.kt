@@ -702,7 +702,9 @@ internal object SyncHygieneScanner {
             if (!t[j].isOp("=")) continue
             val target: Qualified = syntax.qualified(j + 1) ?: continue
             val targetText: String = target.text
-            if (targetText == "Volatile" || kotlinVolatileTarget.matches(targetText)) hit(SyncHygieneRule.SH1, t[k].line)
+            if (targetText == "Volatile" || targetText in volatileAliases || kotlinVolatileTarget.matches(targetText)) {
+                hit(SyncHygieneRule.SH1, t[k].line)
+            }
             if (!test && (targetText == "Synchronized" || kotlinSynchronizedAnnotationTarget.matches(targetText))) {
                 hit(SyncHygieneRule.SH3, t[k].line)
             }
