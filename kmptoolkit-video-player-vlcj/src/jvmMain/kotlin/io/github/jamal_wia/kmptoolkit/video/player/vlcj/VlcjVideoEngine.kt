@@ -25,6 +25,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -32,7 +33,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withContext
 
 /**
@@ -118,14 +120,18 @@ internal class VlcjVideoEngine(
     // [Session.nativeCalls] orders and guards the native calls themselves.
     // Owns the source resolutions so that a caller can abandon one (see resolveMedia). SupervisorJob: a failed
     // resolution is reported through its own handoff only. Never cancelled: an abandoned resolution still has to
-    // finish and free its temporary copy. Two-level bound (D-24): a share of RESOLUTIONS_PER_ENGINE threads taken from a
-    // process-wide family view of RESOLUTIONS_PER_PROCESS threads (all vlcj engines together, disposed ones included while
-    // their resolutions are stuck), on views that are not Dispatchers.IO's own limit. Resolutions stuck in a stream that
-    // never ends pin at most 16 threads of one engine and 64 of the process, and never starve the application's use of
-    // Dispatchers.IO. Four engines stuck at their share exhaust the process bound; after that loads of every vlcj engine
-    // queue until the caller cancels (stuck work of a disposed engine counts until it returns). Past the bound a resolution waits in the queue; its caller still ends the load by cancelling, and a
-    // queued resolution that was cancelled never starts.
-    private val resolutions: CoroutineScope = CoroutineScope(SupervisorJob() + RESOLUTION_FAMILY.limitedParallelism(RESOLUTIONS_PER_ENGINE))
+    // finish and free its temporary copy. Two-level bound (D-24): an engine holds at most RESOLUTIONS_PER_ENGINE of the
+    // RESOLUTIONS_PER_PROCESS permits that all vlcj engines share (disposed ones included while their resolutions are
+    // stuck); work runs on a view of Dispatchers.IO of its own only while it holds both, so it never waits for a thread.
+    // Resolutions stuck in a stream that never ends pin at most 16 threads of one engine and 64 of the process, and never
+    // starve the application's use of Dispatchers.IO. Four engines stuck at their share exhaust the process bound; after
+    // that loads of every vlcj engine queue until the caller cancels (stuck work of a disposed engine counts until it
+    // returns). The queue is the permits' waiting list, held by the callers: a caller cancelled while it waits leaves the
+    // list with everything it captured, so a queued resolution that was cancelled never starts and is not retained.
+    // The libvlc discovery and the native open of a load take their permits from the same shares (see abandonable).
+    private val resolutions: CoroutineScope = CoroutineScope(SupervisorJob() + RESOLUTION_FAMILY)
+
+    private val engineShare: Semaphore = Semaphore(RESOLUTIONS_PER_ENGINE)
 
     private val lock = Any()
     private val listenerLock = Any()
@@ -193,7 +199,7 @@ internal class VlcjVideoEngine(
         // No suspension point between here and the try: from now on the session owns the media.
         val opened = Session(media)
         try {
-            val found: Boolean = withContext(Dispatchers.IO) { discover() }
+            val found: Boolean = abandonable(discover)
             if (!found) {
                 throw VlcUnavailableException(
                     "libvlc was not found, or does not match this JVM's CPU architecture. " +
@@ -201,7 +207,7 @@ internal class VlcjVideoEngine(
                 )
             }
             session = opened
-            withContext(Dispatchers.IO) { opened.open() }
+            abandonable { opened.open() }
             when (opened.parsed.await()) {
                 VlcParseStatus.DONE, VlcParseStatus.SKIPPED -> Unit
                 VlcParseStatus.FAILED -> throw VlcPlaybackException("VLC could not open the source")
@@ -404,12 +410,12 @@ internal class VlcjVideoEngine(
     private suspend fun resolveMedia(source: VideoSource, loader: ClassLoader): ResolvedMedia {
         val resolver: (VideoSource, ClassLoader) -> ResolvedMedia = resolve // the job must not capture the engine
         val handoff: CompletableDeferred<ResolvedMedia> = CompletableDeferred()
-        val job: Job = resolutions.launch {
+        val job: Job = startGated {
             val media: ResolvedMedia = try {
                 resolver(source, loader)
             } catch (@Suppress("TooGenericExceptionCaught") error: Throwable) {
                 handoff.completeExceptionally(error)
-                return@launch
+                return@startGated
             }
             // The caller gave up first (its completeExceptionally won): nobody else will free the copy.
             if (!handoff.complete(media)) media.discard()
@@ -426,6 +432,46 @@ internal class VlcjVideoEngine(
             }
             throw error
         }
+    }
+
+    /**
+     * Runs [block], which blocks and may ignore cancellation (libvlc discovery, the native open that creates libvlc), on a
+     * resolution thread, which the caller only awaits: a `withContext` block cannot be left before it returns, an
+     * awaiting caller can, so a cancelled load (skip, unload, release, the player's load deadline) returns at once. The
+     * abandoned block finishes on its own thread and its result is dropped; it publishes nothing, because the caller's
+     * unwinding closes the session first (see [Session.open], which then throws before it touches the native side).
+     */
+    private suspend fun <T> abandonable(block: () -> T): T {
+        val work: Deferred<T> = startGated(block)
+        try {
+            return work.await()
+        } catch (error: Throwable) {
+            work.cancel()
+            throw error
+        }
+    }
+
+    /**
+     * Takes a permit of this engine's share, then one of the process family, waiting (cancellably) for each, and starts
+     * [block] in the engine-owned scope. The permits go back when the job completes: when [block] returns, or at once if
+     * the job was cancelled before it ran. Nothing suspends between the second acquire and the handler's registration.
+     * A resolution's [block] must not capture the engine (see resolveMedia); the open's does, for as long as it runs.
+     */
+    private suspend fun <T> startGated(block: () -> T): Deferred<T> {
+        val engine: Semaphore = engineShare
+        engine.acquire()
+        try {
+            PROCESS_SHARE.acquire()
+        } catch (failure: Throwable) {
+            engine.release()
+            throw failure
+        }
+        val work: Deferred<T> = resolutions.async { block() }
+        work.invokeOnCompletion {
+            PROCESS_SHARE.release()
+            engine.release()
+        }
+        return work
     }
 
     /** Runs [block] under [lock] with the current session, if there is one and it is still open. */
@@ -1031,6 +1077,8 @@ internal class VlcjVideoEngine(
 
         /** The most threads the source resolutions of all vlcj engines of the process can hold together. */
         internal const val RESOLUTIONS_PER_PROCESS: Int = 64
+
+        private val PROCESS_SHARE: Semaphore = Semaphore(RESOLUTIONS_PER_PROCESS)
 
         private val RESOLUTION_FAMILY: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(RESOLUTIONS_PER_PROCESS)
 
