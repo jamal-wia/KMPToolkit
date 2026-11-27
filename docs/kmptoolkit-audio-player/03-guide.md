@@ -277,7 +277,8 @@ status on iOS, JavaFX `STALLED` and VLC's buffering events on desktop.
 ## Load deadline
 
 `prepare` is bounded by `AudioPlayerConfig.loadTimeout`, **30 seconds by default, on every platform and for every
-engine**. A source that has not settled by then is abandoned: the engine's load is cancelled, nothing stays loaded,
+engine** (a few desktop load steps cannot be cut short, see the
+[platform notes](05-platform-notes.md#the-load-deadline-everywhere)). A source that has not settled by then is abandoned: the engine's load is cancelled, nothing stays loaded,
 and the state becomes `Error(AudioPlayerLoadTimeoutException)`; the call itself returns normally. It used to
 wait without bound on Android and iOS, so a wrapper that only added a deadline is now redundant:
 

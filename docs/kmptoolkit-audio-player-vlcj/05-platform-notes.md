@@ -85,7 +85,7 @@ most for the one call already inside libVLC. Teardown of a loaded source runs on
   for asset lookups and for copies; stuck work of a disposed engine counts until it returns), on views that are not
   `Dispatchers.IO`'s own limit, so the application's `Dispatchers.IO` is not starved. Four engines stuck at their share
   exhaust the bound; after that loads queue until the caller cancels or the load timeout ends them.
-- A cancelled `prepare` still waits while the libvlc instance is being created (the first `prepare` of an engine, seconds on a cold start): this is the one exception to "`loadTimeout` bounds `prepare` on every platform". Disposing the engine would otherwise block on the creation; a fix is planned as a follow-up.
+- A cancelled `prepare` still waits while the libvlc instance is being created (the first `prepare` of an engine, seconds on a cold start): so `prepare` returns, and `loadTimeout` takes effect, only when the creation does. This is one of the two desktop exceptions to "`loadTimeout` bounds `prepare`"; the other is in the [JavaFX engine](../kmptoolkit-audio-player-javafx/05-platform-notes.md#known-issue-part-of-a-load-cannot-be-abandoned). Disposing the engine would otherwise block on the creation; a fix is planned as a follow-up.
 - The adapter ignores the picture. An audio player over a file that has video still lets VLC decode it; the cost is not
   measured by this library.
 - On macOS, a first access to Desktop or Documents files can raise the system's privacy (TCC) prompt.
