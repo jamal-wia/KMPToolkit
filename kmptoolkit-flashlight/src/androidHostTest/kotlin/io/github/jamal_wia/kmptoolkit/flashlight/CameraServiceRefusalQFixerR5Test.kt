@@ -10,6 +10,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -26,22 +27,22 @@ import org.robolectric.shadows.ShadowCameraManager
 class FailingCameraServiceShadow : ShadowCameraManager() {
     @Implementation
     override fun getCameraIdList(): Array<String> {
-        if (mode == "list-access") throw CameraAccessException(CameraAccessException.CAMERA_DISCONNECTED)
-        if (mode == "list-security") throw SecurityException("Lacking privileges to access camera service")
+        if (modeCell.value == "list-access") throw CameraAccessException(CameraAccessException.CAMERA_DISCONNECTED)
+        if (modeCell.value == "list-security") throw SecurityException("Lacking privileges to access camera service")
         return super.getCameraIdList()
     }
 
     @Implementation
     override fun getCameraCharacteristics(cameraId: String): CameraCharacteristics {
-        if (cameraId == "0" && mode == "char-security") throw SecurityException("Lacking privileges to access camera service")
-        if (cameraId == "0" && mode == "char-vanished") throw IllegalArgumentException("unknown device 0")
-        if (cameraId == "0" && mode == "char-access") throw CameraAccessException(CameraAccessException.CAMERA_ERROR)
+        if (cameraId == "0" && modeCell.value == "char-security") throw SecurityException("Lacking privileges to access camera service")
+        if (cameraId == "0" && modeCell.value == "char-vanished") throw IllegalArgumentException("unknown device 0")
+        if (cameraId == "0" && modeCell.value == "char-access") throw CameraAccessException(CameraAccessException.CAMERA_ERROR)
         return super.getCameraCharacteristics(cameraId)
     }
 
     companion object {
-        @Volatile
-        var mode: String = ""
+        /** A state cell (a MutableStateFlow used only as an atomic cell). */
+        val modeCell: MutableStateFlow<String> = MutableStateFlow("")
     }
 }
 
@@ -65,7 +66,7 @@ class CameraServiceRefusalQFixerR5Test {
     }
 
     private fun create(mode: String): AndroidFlashlight {
-        FailingCameraServiceShadow.mode = mode
+        FailingCameraServiceShadow.modeCell.value = mode
         val created: Result<AndroidFlashlight> = runCatching { AndroidFlashlight(context) }
         assertNull(created.exceptionOrNull(), "creating the flashlight threw in mode $mode: ${created.exceptionOrNull()}")
         return created.getOrThrow()

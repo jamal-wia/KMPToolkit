@@ -8,6 +8,9 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
+/** A refusal of a type no adapter lists (stands in for the platform's own exception types). */
+private class PlatformRefusal(message: String) : Exception(message)
+
 /**
  * Unit Q round 5 fixer: the [Flashlight] contract says neither `start` nor `stop` throws, whatever exception the platform
  * switch raises (not only the ones one adapter knows). The blink loop is shared by every platform, so the guarantee is
@@ -17,7 +20,7 @@ import kotlinx.coroutines.test.runTest
 class TorchRefusalEveryPlatformQFixerR5Test {
 
     private val refusals: List<Exception> = listOf(
-        SecurityException("refused"),
+        PlatformRefusal("refused"),
         IllegalStateException("refused"),
         UnsupportedOperationException("refused"),
         IllegalArgumentException("refused"),
@@ -56,7 +59,7 @@ class TorchRefusalEveryPlatformQFixerR5Test {
         var refuse = true
         val switches: MutableList<Boolean> = mutableListOf()
         val blinker = TorchBlinker(backgroundScope) { on: Boolean ->
-            if (refuse) throw SecurityException("refused")
+            if (refuse) throw PlatformRefusal("refused")
             switches += on
         }
         blinker.start(FlashPattern.Blink)
