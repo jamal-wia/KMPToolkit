@@ -28,6 +28,10 @@ player.prepare(AudioSource.Asset("chime.mp3")) // sounds/chime.mp3, then audio/u
 `classLoader` selects the loader that resolves them; `null` is the calling thread's context class loader, else this
 library's. The list is copied when the player is created.
 
+Each name is asked of the class loader once per load, in a lookup that a cancelled `prepare` or `loadTimeout` abandons:
+a class loader that stalls does not hold the player. The JavaFX engine behind the player is given that answer instead
+of asking again.
+
 ## The load deadline
 
 Every `prepare` is bounded by `AudioPlayerConfig.loadTimeout` (30 s by default), on every platform. This engine has
@@ -35,6 +39,9 @@ no ready timer of its own, so the common one is the only deadline. Sources JavaF
 a file it starts to parse but cannot decode, or an `https` source whose TLS handshake fails) therefore end as
 `AudioPlayerLoadTimeoutException` after `loadTimeout`. **Never pass `Duration.INFINITE` with this engine**: such a
 source would then wait forever.
+
+Not covered by the deadline: see "Known issue: part of a load cannot be abandoned" in
+[`05-platform-notes.md`](05-platform-notes.md).
 
 ## Volume, mute, repeat, speed
 
