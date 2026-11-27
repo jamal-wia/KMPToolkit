@@ -72,7 +72,13 @@ internal class MediaPlayerEngine(
     // Written by the player's thread, read by the platform's callbacks on the main looper and by whichever thread
     // reports from inside a call: a plain field would let a callback keep calling a listener that was cleared. A cell
     // (nothing collects it), so the write is visible to the callback's next read.
-    private val listener: MutableStateFlow<PlaybackEngineListener?> = MutableStateFlow(null)
+    // Holds a fresh [ListenerSlot] per setListener call, never the listener itself (D-9): a cell compares by equals,
+    // so a second listener equal to the first would be dropped and the replaced one would keep receiving events, and
+    // a listener whose equals throws would break a plain detach.
+    private val listener: MutableStateFlow<ListenerSlot?> = MutableStateFlow(null)
+
+    /** One installation of a listener. A class without `equals`: the cell compares it by identity. */
+    private class ListenerSlot(val listener: PlaybackEngineListener)
 
     // The volume and looping the player last asked for. They outlive every load (a fresh MediaPlayer starts at
     // full volume, without looping), so each load applies them again. Atomic cells, like mediaPlayer.
@@ -80,7 +86,7 @@ internal class MediaPlayerEngine(
     private val looping: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
     override fun setListener(listener: PlaybackEngineListener?) {
-        this.listener.value = listener
+        this.listener.value = listener?.let(::ListenerSlot)
     }
 
     override suspend fun load(source: AudioSource) {
@@ -96,6 +102,10 @@ internal class MediaPlayerEngine(
         try {
             player = openSource(source, installed)
 
+            // Set under callbackLock by the error callback that failed the load: a later error is then part of the
+            // failing load, which throws it from load(), not a playback failure to report ("an engine must not call
+            // onFailed while load is still running").
+            var failedByError = false
             suspendCancellableCoroutine { continuation: CancellableContinuation<Unit> ->
                 // Reachable by release(), which ends a load parked here just as it ends one parked in the open.
                 preparing.value = continuation
@@ -112,8 +122,10 @@ internal class MediaPlayerEngine(
                     // later check that could miss it. Cancelled (superseded, caller cancelled,
                     // unloaded): drop it, nobody failed and the cancel path reports Idle.
                     callbackLock.withLock {
-                        if (continuation.isActive) continuation.resumeWithException(error)
-                        else if (!continuation.isCancelled) reportIfCurrent(player) { it.onFailed(error) }
+                        if (continuation.isActive) {
+                            failedByError = true
+                            continuation.resumeWithException(error)
+                        } else if (!continuation.isCancelled && !failedByError) reportIfCurrent(player) { it.onFailed(error) }
                     }
                     true
                 }
@@ -123,6 +135,12 @@ internal class MediaPlayerEngine(
                 player.prepareAsync()
             }
             preparing.value = null
+            // release() may have freed this source after the prepared callback resumed the wait but before this
+            // coroutine ran again (the resume is queued on the caller's dispatcher): release() then found nothing to
+            // wake. A returning load promises a loaded source, so end it like a release during the wait (D-4).
+            callbackLock.withLock {
+                if (!isCurrent(player)) throw CancellationException("released while the load was resuming")
+            }
         } catch (failure: Throwable) {
             // Covers a source that would not attach, a prepare error, and cancellation of the
             // awaiting coroutine: whichever it was, the half-prepared player must not outlive this call. Clearing
@@ -219,8 +237,20 @@ internal class MediaPlayerEngine(
     /** Puts the player's volume and looping on a freshly prepared [player]. */
     private fun applyOutputSettings(player: MediaPlayer) {
         try {
-            player.setVolume(volume.value, volume.value)
-            player.isLooping = looping.value
+            // setVolume()/setLooping() write their cell and then apply to the published player, so a request that
+            // lands while this runs is applied by that call too, possibly before our older value reaches the
+            // platform. Applying again until the cell is unchanged makes the newest request the last one applied.
+            // Compared by bits: NaN is never equal to itself.
+            var applied: Float
+            do {
+                applied = volume.value
+                player.setVolume(applied, applied)
+            } while (applied.toRawBits() != volume.value.toRawBits())
+            var appliedLooping: Boolean
+            do {
+                appliedLooping = looping.value
+                player.isLooping = appliedLooping
+            } while (appliedLooping != looping.value)
         } catch (_: IllegalStateException) {
             // Released by the platform meanwhile; the load's own error path reports it.
         }
@@ -301,7 +331,7 @@ internal class MediaPlayerEngine(
     /** Calls the listener with [report] if [player] is still the live handle, under [callbackLock] (see there). */
     private inline fun reportIfCurrent(player: MediaPlayer, report: (PlaybackEngineListener) -> Unit) {
         callbackLock.withLock {
-            if (isCurrent(player)) listener.value?.let(report)
+            if (isCurrent(player)) listener.value?.let { slot: ListenerSlot -> report(slot.listener) }
         }
     }
 

@@ -90,9 +90,10 @@ interrupted, so one IO-pool thread and the `MediaPlayer` stay alive until the pl
 released. The load itself returns at once, so `loadTimeout` bounds the open phase as well. A very large number of loads
 against an unroutable host can therefore pile up threads until the platform's own connect timeouts. `release()` also ends
 a load that is waiting for the platform to prepare, and the engine never calls the listener after `release()` returns.
+A `release()` that lands after the platform reported prepared but before the waiting `load` resumed also ends that load with a `CancellationException`: `load` never returns normally for a source `release()` already freed. A second platform error while a load is already failing is part of that failure (thrown from `load`) and is not reported to the listener.
 
 **Volume and looping** use `MediaPlayer.setVolume(v, v)`, applied again after each load, and `isLooping`; while
-looping the platform reports no completion.
+looping the platform reports no completion. A `setVolume` or `setLooping` call that lands while a load is applying the previous value wins: the engine applies again until the platform has the latest request. `setListener` replaces the previous listener even when the new one is `equals` to it, and never calls the listener's `equals` or `hashCode`.
 
 **Audio focus is not requested.** Playing while another app plays music results in both being
 audible. Request focus with `AudioManager` in the app if you need ducking or pausing — it is a
