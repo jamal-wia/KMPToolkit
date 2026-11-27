@@ -49,8 +49,13 @@ internal class MediaPlayerEngine(
     private val slot: MutableStateFlow<Open?> = MutableStateFlow(null)
 
     // Runs the blocking open of a source. Its tasks always finish by themselves (they release what they cannot
-    // publish), so nothing ever has to cancel this scope.
-    private val openScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // publish), so nothing ever has to cancel this scope. Not Dispatchers.IO itself: an abandoned open keeps its
+    // thread until the platform returns, and on the shared pool (64 threads) that many abandoned opens would stall the
+    // next load and every other IO job of the app. A view with its own, larger parallelism gets threads of its own
+    // (limitedParallelism of Dispatchers.IO is not capped by the pool's limit), so an abandoned open costs a thread and
+    // nothing else; only past OPEN_PARALLELISM parked opens would a new open wait.
+    private val openScope: CoroutineScope =
+        CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(OPEN_PARALLELISM))
 
     /** The live `MediaPlayer`, or `null` while nothing is loaded or a load has not published its handle yet. */
     internal val livePlayer: MediaPlayer?
@@ -162,6 +167,11 @@ internal class MediaPlayerEngine(
             reportIfCurrent(player) { it.onFailed(mediaPlayerError(what, extra)) }
             true
         }
+        // The last step: a release() that completed anywhere after the guard above has freed this source, and a
+        // returning load promises a live one. Past this check the release is ordered after the load, as for any call.
+        callbackLock.withLock {
+            if (!isCurrent(player)) throw CancellationException("released while the load was finishing")
+        }
     }
 
     override fun start() {
@@ -223,10 +233,14 @@ internal class MediaPlayerEngine(
             previous
         }
         val player: MediaPlayer = taken?.player ?: return
-        player.setOnPreparedListener(null)
-        player.setOnCompletionListener(null)
-        player.setOnErrorListener(null)
-        player.setOnInfoListener(null)
+        try {
+            player.setOnPreparedListener(null)
+            player.setOnCompletionListener(null)
+            player.setOnErrorListener(null)
+            player.setOnInfoListener(null)
+        } catch (_: IllegalStateException) {
+            // A platform that refuses to detach: the cell is already empty, so nothing else could free the handle.
+        }
         try {
             player.release()
         } catch (_: IllegalStateException) {
@@ -343,6 +357,9 @@ internal class MediaPlayerEngine(
 
     private companion object {
         const val FULL_VOLUME: Float = 1.0f
+
+        /** How many opens may be blocked in the platform at once before a new one waits (see `openScope`). */
+        const val OPEN_PARALLELISM: Int = 512
     }
 }
 

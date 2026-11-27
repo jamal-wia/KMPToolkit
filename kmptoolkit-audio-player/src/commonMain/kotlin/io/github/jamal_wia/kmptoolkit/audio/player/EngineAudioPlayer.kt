@@ -82,6 +82,16 @@ public fun createAudioPlayer(
  * be playing forever. Transport calls wait for the lock; engine callbacks and poll ticks never wait —
  * they are handed to the thread holding it. Everything marked "guarded" is touched only under it.
  *
+ * ### A collector that calls back
+ *
+ * A collector on an immediate dispatcher (`Dispatchers.Main.immediate`, `Unconfined`) runs inside the write that
+ * woke it and may call the player. Every transition therefore does its engine calls first, then publishes its flows
+ * and writes [stateFlow] last, and every write of the position, the stall or the state goes through [publish]. A call
+ * made from inside those writes acts on the state the running transition is establishing ([effectiveState]: inside the
+ * writes of [pause] it treats the player as `Paused`), and the transition stops at the first write inside which the call
+ * changed the player, so the call is never undone. [unload], [release] and a cancelled [prepare] are the exceptions:
+ * the reset is their point, so it goes on unless a [prepare] the collector started now owns the source.
+ *
  * ### Settings are the player's
  *
  * Speed, volume, mute and the repeat mode belong to the player, not to the engine: they are pushed to the
@@ -119,7 +129,7 @@ private class EngineAudioPlayer(
      *   completes at once — and a third prepare waiting on it would start while the first is still
      *   running on the engine.
      */
-    private class Load(val job: CompletableJob, val finished: CompletableJob = Job())
+    private class Load(val job: CompletableJob, val finished: CompletableJob = Job(), val isPlaceholder: Boolean = false)
 
     // Written under the lock; read unlocked by the fast-path check in prepare(), so it is an atomic cell
     // (a MutableStateFlow nothing collects) behind an accessor, the shape of EngineVideoPlayer.released.
@@ -202,6 +212,83 @@ private class EngineAudioPlayer(
     private val effectiveVolume: Float
         get() = if (_isMutedFlow.value) MUTED_VOLUME else _volumeFlow.value
 
+    /** Bumped by every [publish]: a transition compares it before and after a write to see whether a collector's call changed the player. Guarded. */
+    private var writes: Long = 0L
+
+    /**
+     * The state the running transition is about to publish, set by [establishing] while it publishes the flows and the
+     * state, `null` otherwise. [effectiveState] reads it, so a collector's call made from inside those writes acts on
+     * the truth rather than on the state being left. Guarded.
+     */
+    private var establishing: PlayerState? = null
+
+    /**
+     * Lock held. Publishes [value] for the running transition. False when a collector called the player from inside this
+     * write and that call changed something: the transition stops there (no later write, no engine call), so the
+     * collector's call is never undone. A call that writes nothing does not interrupt.
+     */
+    private fun <T> publish(flow: MutableStateFlow<T>, value: T): Boolean {
+        val mine: Long = ++writes
+        flow.value = value
+        return writes == mine
+    }
+
+    /** Lock held. What a transition's entry reads: the state a running transition is establishing, else [stateFlow]. */
+    private fun effectiveState(): PlayerState = establishing ?: _stateFlow.value
+
+    /**
+     * Lock held. Runs the publishing part of a transition whose engine calls are done and whose closing state is
+     * [target]. When the block published nothing the outer target, if any, is restored; when it published anything the
+     * target is cleared, since the published state has replaced what an outer transition was heading for.
+     */
+    private inline fun <T> establishing(target: PlayerState, block: () -> T): T {
+        val outer: PlayerState? = establishing
+        val before: Long = writes
+        establishing = target
+        try {
+            return block()
+        } finally {
+            establishing = if (writes == before) outer else null
+        }
+    }
+
+    /**
+     * Lock held. Settles on `Idle` after the engine's source was dropped ([unload], [release] and the cancel path of
+     * [prepare]). A call a collector makes from inside the reset sees `Idle`; a [prepare] such a call started owns the
+     * state from then on ([stillOwner] turns false): the reset stops there, and the state shows `Preparing` for that
+     * prepare unless it has already finished and published its own result.
+     *
+     * @param resetPosition whether the playhead goes back to `0` ([unload] and [release] do; a cancelled prepare keeps it).
+     */
+    private fun settleIdle(resetPosition: Boolean = true, stillOwner: () -> Boolean) {
+        establishing(PlayerState.Idle) {
+            preparingBuffering = false
+            if (stillOwner()) publish(_isBufferingFlow, false)
+            if (resetPosition && stillOwner()) publish(_playbackPositionFlow, 0L)
+            if (stillOwner()) {
+                publish(_stateFlow, PlayerState.Idle)
+            } else {
+                val replacing: Load? = currentLoad.value
+                if (!released && replacing != null && !replacing.isPlaceholder && !replacing.finished.isCompleted) {
+                    publish(_stateFlow, PlayerState.Preparing)
+                }
+            }
+        }
+    }
+
+    /**
+     * Lock held. A reading the engine makes after the transition already acted on it. A reading that throws breaks the
+     * engine contract: the player settles on `Error` (as a poll tick does) instead of keeping a state that disagrees
+     * with the engine, and the caller still hears the exception. The readings never suspend, so a
+     * [CancellationException] from one is the engine's failure.
+     */
+    private inline fun settledRead(read: () -> Long): Long = try {
+        read()
+    } catch (@Suppress("TooGenericExceptionCaught") cause: Throwable) {
+        failedLocked(cause)
+        throw cause
+    }
+
     init {
         engine.setListener(this)
     }
@@ -233,18 +320,31 @@ private class EngineAudioPlayer(
                     } catch (@Suppress("TooGenericExceptionCaught") cause: Throwable) {
                         // prepare never throws on failure: an engine that cannot drop its source settles on Error
                         // (the epoch moved, so whatever it reports is stale).
-                        resetBuffering()
-                        _playbackPositionFlow.value = 0L
-                        _stateFlow.value = PlayerState.Error(cause)
+                        val closing: PlayerState = PlayerState.Error(cause)
+                        establishing(closing) {
+                            if (resetSourceFlows()) publish(_stateFlow, closing)
+                        }
                         return@exclusive false
                     }
                 } else {
                     sourceEpoch.update { it + 1 }
                 }
-                resetBuffering()
-                _playbackPositionFlow.value = 0L
-                _stateFlow.value = PlayerState.Preparing
-                engineHoldsSource = true
+                // Not stopped by the write guard: a collector of one of these flows may have called the player, but this
+                // prepare is a request of its own and goes on unless it was replaced or the player released.
+                establishing(PlayerState.Preparing) {
+                    preparingBuffering = false
+                    publish(_isBufferingFlow, false)
+                    publish(_playbackPositionFlow, 0L)
+                    if (!isCurrent(load)) {
+                        // Replaced from inside this reset by a prepare that waits for this one to unwind: show the state
+                        // of the load that replaced it. An unload or release that replaced it has published Idle itself.
+                        val replacing: Load? = currentLoad.value
+                        if (!released && replacing != null && !replacing.isPlaceholder) publish(_stateFlow, PlayerState.Preparing)
+                        return@exclusive false
+                    }
+                    engineHoldsSource = true
+                    publish(_stateFlow, PlayerState.Preparing)
+                }
                 true
             }
             if (!started) return
@@ -267,8 +367,10 @@ private class EngineAudioPlayer(
                             failure.addSuppressed(releaseFailure)
                         }
                     }
-                    resetBuffering()
-                    _stateFlow.value = PlayerState.Error(failure)
+                    val closing: PlayerState = PlayerState.Error(failure)
+                    establishing(closing) {
+                        if (resetBuffering()) publish(_stateFlow, closing)
+                    }
                 }
                 return
             }
@@ -298,8 +400,7 @@ private class EngineAudioPlayer(
                         // still gets its cancellation, with the engine's exception attached.
                         if (releaseFailure !== cancellation) cancellation.addSuppressed(releaseFailure)
                     }
-                    resetBuffering()
-                    if (!released) _stateFlow.value = PlayerState.Idle
+                    if (!released) settleIdle(resetPosition = false) { currentLoad.value === load && !released }
                 }
             }
             throw cancellation
@@ -323,7 +424,7 @@ private class EngineAudioPlayer(
             // Still Preparing: a platform error that arrived after the engine's load returned but
             // before this block (see onFailed) already moved the state to Error, and Ready must not
             // overwrite it.
-            if (_stateFlow.value !is PlayerState.Preparing) return@exclusive
+            if (effectiveState() !is PlayerState.Preparing) return@exclusive
             // Settings belong to the player and outlive every source; push them onto the fresh load before it is
             // published, so an engine that forgets them on a new load cannot lose them.
             val duration: Long
@@ -340,12 +441,22 @@ private class EngineAudioPlayer(
                 } catch (@Suppress("TooGenericExceptionCaught") releaseFailure: Throwable) {
                     cause.addSuppressed(releaseFailure)
                 }
-                resetBuffering()
-                _stateFlow.value = PlayerState.Error(cause)
+                val closing: PlayerState = PlayerState.Error(cause)
+                establishing(closing) {
+                    if (resetBuffering()) publish(_stateFlow, closing)
+                }
                 return@exclusive
             }
-            _isBufferingFlow.value = preparingBuffering
-            _stateFlow.value = PlayerState.Ready(duration)
+            val ready: PlayerState = PlayerState.Ready(duration)
+            establishing(ready) {
+                // The stall is a fact about the source: it stops only when the source was dropped (this load replaced,
+                // released, or a new source begun). The state is a transport write and keeps the publish guard, so a
+                // collector's play, seek or stop stands.
+                val epoch: Long = sourceEpoch.value
+                val bufferingStood: Boolean = publish(_isBufferingFlow, preparingBuffering)
+                if (!bufferingStood || !isCurrent(load) || sourceEpoch.value != epoch) return@exclusive
+                publish(_stateFlow, ready)
+            }
         }
     }
 
@@ -353,43 +464,49 @@ private class EngineAudioPlayer(
 
     override fun pause(): Unit = gate.exclusive {
         if (released) return@exclusive
-        val current: PlayerState = _stateFlow.value
+        val current: PlayerState = effectiveState()
         if (current !is PlayerState.Playing) return@exclusive
 
         engine.pause()
         stopPositionUpdates()
-        val position: Long = engine.positionMs()
-        _playbackPositionFlow.value = position
-        _stateFlow.value = PlayerState.Paused(
-            duration = freshDuration(current.duration),
+        val position: Long = settledRead { engine.positionMs() }
+        val closing: PlayerState = PlayerState.Paused(
+            duration = settledRead { freshDuration(current.duration) },
             currentPosition = position,
         )
+        establishing(closing) {
+            if (!publish(_playbackPositionFlow, position)) return@exclusive
+            publish(_stateFlow, closing)
+        }
     }
 
     override fun stop(): Unit = gate.exclusive {
         if (released) return@exclusive
-        val current: PlayerState = _stateFlow.value
+        val current: PlayerState = effectiveState()
         if (!current.isPlayable) return@exclusive
 
         engine.pause()
         stopPositionUpdates()
         engine.seekTo(0L)
         transportEpoch.update { it + 1 }
-        _playbackPositionFlow.value = 0L
-        _stateFlow.value = PlayerState.Ready(freshDuration(current.duration ?: 0L))
+        val closing: PlayerState = PlayerState.Ready(settledRead { freshDuration(current.duration ?: 0L) })
+        establishing(closing) {
+            if (!publish(_playbackPositionFlow, 0L)) return@exclusive
+            publish(_stateFlow, closing)
+        }
     }
 
     override fun seekTo(positionMs: Long): Unit = gate.exclusive { seekToLocked(positionMs) }
 
     override fun seekForward(amountMs: Long): Unit = gate.exclusive {
         if (released) return@exclusive
-        if (!_stateFlow.value.isPlayable) return@exclusive
+        if (!effectiveState().isPlayable) return@exclusive
         seekToLocked(saturatingAdd(engine.positionMs(), amountMs), relative = true)
     }
 
     override fun seekBackward(amountMs: Long): Unit = gate.exclusive {
         if (released) return@exclusive
-        if (!_stateFlow.value.isPlayable) return@exclusive
+        if (!effectiveState().isPlayable) return@exclusive
         // -Long.MIN_VALUE does not exist as a Long, so the largest amount stands in for it.
         seekToLocked(
             saturatingAdd(engine.positionMs(), if (amountMs == Long.MIN_VALUE) Long.MAX_VALUE else -amountMs),
@@ -399,9 +516,11 @@ private class EngineAudioPlayer(
 
     override fun replay(): Unit = gate.exclusive {
         if (released) return@exclusive
-        if (!_stateFlow.value.isPlayable) return@exclusive
-        seekToLocked(0L)
-        playLocked()
+        if (!effectiveState().isPlayable) return@exclusive
+        // The seek and the play are one transition: a collector that changed the player during the seek ends it.
+        if (!seekToLocked(0L)) return@exclusive
+        // The play starts from what the seek published, also when replay runs inside another transition's writes.
+        establishing(_stateFlow.value) { playLocked() }
     }
 
     override fun setPlaybackSpeed(speed: Float): Unit = gate.exclusive {
@@ -410,7 +529,7 @@ private class EngineAudioPlayer(
         if (speed.isNaN()) return@exclusive
         _playbackSpeedFlow.value = speed.coerceIn(playbackSpeedRange.start, playbackSpeedRange.endInclusive)
         if (released) return@exclusive
-        if (_stateFlow.value is PlayerState.Playing) engine.setSpeed(_playbackSpeedFlow.value)
+        if (effectiveState() is PlayerState.Playing) engine.setSpeed(_playbackSpeedFlow.value)
     }
 
     override fun setVolume(volume: Float): Unit = gate.exclusive {
@@ -429,7 +548,8 @@ private class EngineAudioPlayer(
     override fun setRepeatMode(mode: RepeatMode): Unit = gate.exclusive {
         _repeatModeFlow.value = mode
         if (released) return@exclusive
-        if (_stateFlow.value.isPlayable) engine.setLooping(mode == RepeatMode.One)
+        // The flow's value, not the parameter: a collector of repeatModeFlow may have set another mode inside the write.
+        if (effectiveState().isPlayable) engine.setLooping(_repeatModeFlow.value == RepeatMode.One)
     }
 
     override fun unload(): Unit = gate.exclusive {
@@ -437,12 +557,13 @@ private class EngineAudioPlayer(
         stopPositionUpdates()
         // Idle however the engine's release goes: an engine that throws is rethrown after the reset, and
         // abandonLoad has already completed the placeholder, so the next prepare is not left waiting.
+        val placeholder: Load = newPlaceholder()
         try {
-            abandonLoad(dispose = false)
+            abandonLoad(placeholder, dispose = false)
         } finally {
-            resetBuffering()
-            _stateFlow.value = PlayerState.Idle
-            _playbackPositionFlow.value = 0L
+            // A prepare a collector called from inside the reset replaced the placeholder and owns the source and the
+            // state now: the reset stops there, or it would overwrite what that prepare published for its own source.
+            settleIdle { currentLoad.value === placeholder }
         }
     }
 
@@ -457,12 +578,11 @@ private class EngineAudioPlayer(
             try {
                 engine.setListener(null)
             } finally {
-                abandonLoad(dispose = true)
+                abandonLoad(newPlaceholder(), dispose = true)
             }
         } finally {
-            resetBuffering()
-            _stateFlow.value = PlayerState.Idle
-            _playbackPositionFlow.value = 0L
+            // A nested prepare is refused, so nothing replaces this reset.
+            settleIdle { true }
         }
     }
 
@@ -497,13 +617,13 @@ private class EngineAudioPlayer(
      * playing. A player that is not Playing is left alone: a paused one must not start.
      */
     private fun staleCompletionLocked() {
-        if (released || _stateFlow.value !is PlayerState.Playing) return
+        if (released || effectiveState() !is PlayerState.Playing) return
         engine.start()
         engine.setSpeed(_playbackSpeedFlow.value)
     }
 
     private fun completedLocked() {
-        val current: PlayerState = _stateFlow.value
+        val current: PlayerState = effectiveState()
         if (released || !current.isPlayable) return
         val known: Long = freshDuration(current.duration ?: 0L)
         if (_repeatModeFlow.value == RepeatMode.One) {
@@ -516,14 +636,20 @@ private class EngineAudioPlayer(
                 is PlayerState.Playing -> {
                     engine.seekTo(0L)
                     engine.start()
-                    _playbackPositionFlow.value = 0L
-                    _stateFlow.value = PlayerState.Playing(duration = known, currentPosition = 0L)
                     startPositionUpdates()
+                    val closing: PlayerState = PlayerState.Playing(duration = known, currentPosition = 0L)
+                    establishing(closing) {
+                        if (!publish(_playbackPositionFlow, 0L)) return
+                        publish(_stateFlow, closing)
+                    }
                 }
                 is PlayerState.Paused -> {
                     engine.seekTo(0L)
-                    _playbackPositionFlow.value = 0L
-                    _stateFlow.value = PlayerState.Paused(duration = known, currentPosition = 0L)
+                    val closing: PlayerState = PlayerState.Paused(duration = known, currentPosition = 0L)
+                    establishing(closing) {
+                        if (!publish(_playbackPositionFlow, 0L)) return
+                        publish(_stateFlow, closing)
+                    }
                 }
                 else -> Unit
             }
@@ -532,9 +658,12 @@ private class EngineAudioPlayer(
         stopPositionUpdates()
         // A source of unknown length that played to its end has a length now: where it ended.
         val end: Long = if (known > 0L) known else engine.positionMs().takeIf { it > 0L } ?: _playbackPositionFlow.value
-        resetBuffering()
-        _playbackPositionFlow.value = end
-        _stateFlow.value = PlayerState.Completed(end)
+        val closing: PlayerState = PlayerState.Completed(end)
+        establishing(closing) {
+            if (!resetBuffering()) return
+            if (!publish(_playbackPositionFlow, end)) return
+            publish(_stateFlow, closing)
+        }
     }
 
     // Preparing counts as well: the engine installs its steady-state error callback when its load
@@ -547,11 +676,13 @@ private class EngineAudioPlayer(
 
     /** Lock held. Settles on Error for a loaded (or still publishing) source; a report with nothing loaded is stale. */
     private fun failedLocked(cause: Throwable) {
-        val current: PlayerState = _stateFlow.value
+        val current: PlayerState = effectiveState()
         if (released || !(current.isPlayable || current is PlayerState.Preparing)) return
         stopPositionUpdates()
-        resetBuffering()
-        _stateFlow.value = PlayerState.Error(cause)
+        val closing: PlayerState = PlayerState.Error(cause)
+        establishing(closing) {
+            if (resetBuffering()) publish(_stateFlow, closing)
+        }
     }
 
     // A stall describes a loaded source. One that arrives while prepare still publishes the load is kept for its
@@ -563,48 +694,56 @@ private class EngineAudioPlayer(
 
     private fun bufferingChangedLocked(isBuffering: Boolean) {
         if (released) return
-        val current: PlayerState = _stateFlow.value
+        val current: PlayerState = effectiveState()
         if (current is PlayerState.Preparing) {
             preparingBuffering = isBuffering
             return
         }
         // A stall after the end describes nothing the listener waits for: Completed is never buffering.
         if (!current.isPlayable || current is PlayerState.Completed) return
-        _isBufferingFlow.value = isBuffering
+        publish(_isBufferingFlow, isBuffering)
     }
 
     // --- Transitions shared by several entry points. Lock held. ---
 
     private fun playLocked() {
         if (released) return
-        val current: PlayerState = _stateFlow.value
+        val current: PlayerState = effectiveState()
         if (!current.isPlayable || current is PlayerState.Playing) return
 
         val duration: Long = freshDuration(current.duration ?: 0L)
         // A seek onto the end of a completed source leaves Paused with the playhead at the end, which
         // is the end just the same.
         val atEnd: Boolean = duration > 0L && engine.positionMs() >= duration
-        if (current is PlayerState.Completed || atEnd) {
+        val rewind: Boolean = current is PlayerState.Completed || atEnd
+        if (rewind) {
             // From the end there is nothing left to resume. MediaPlayer restarts from 0 on its own
             // while AVPlayer sits at the end without completing again, so rewind explicitly and make
             // both platforms mean the same thing.
             engine.seekTo(0L)
             transportEpoch.update { it + 1 }
-            _playbackPositionFlow.value = 0L
         }
         engine.start()
         engine.setSpeed(_playbackSpeedFlow.value)
-        _stateFlow.value = PlayerState.Playing(
-            duration = duration,
-            currentPosition = engine.positionMs(),
-        )
+        val position: Long = settledRead { engine.positionMs() }
+        // Every engine call and the poll come before the first write, so a collector's call from inside a write
+        // finds the player playing, as the state it sees says.
         startPositionUpdates()
+        val closing: PlayerState = PlayerState.Playing(duration = duration, currentPosition = position)
+        establishing(closing) {
+            if (rewind && !publish(_playbackPositionFlow, 0L)) return
+            publish(_stateFlow, closing)
+        }
     }
 
-    private fun seekToLocked(positionMs: Long, relative: Boolean = false) {
-        if (released) return
-        val current: PlayerState = _stateFlow.value
-        if (!current.isPlayable) return
+    /**
+     * Lock held. Returns whether the seek ran to its end without a collector's call changing the player; a seek that
+     * has nothing to do (released, not playable) also returns true: there was nothing to interrupt.
+     */
+    private fun seekToLocked(positionMs: Long, relative: Boolean = false): Boolean {
+        if (released) return true
+        val current: PlayerState = effectiveState()
+        if (!current.isPlayable) return true
 
         val duration: Long = freshDuration(current.duration ?: 0L)
         // A length of 0 means the platform has not reported one yet (a live stream, a header not parsed).
@@ -617,12 +756,7 @@ private class EngineAudioPlayer(
         } else {
             positionMs.coerceIn(0L, minOf(maxOf(0L, duration), MAX_ENGINE_POSITION_MS))
         }
-        engine.seekTo(target)
-        // A seek onto the end does not make an earlier completion stale; a seek anywhere else does.
-        if (duration <= 0L || target < duration) transportEpoch.update { it + 1 }
-        _playbackPositionFlow.value = target
-
-        _stateFlow.value = when (current) {
+        val next: PlayerState = when (current) {
             is PlayerState.Playing -> current.copy(duration = duration, currentPosition = target)
             is PlayerState.Paused -> current.copy(duration = duration, currentPosition = target)
             // Once the playhead has moved off the end, "completed" is no longer a true description
@@ -631,6 +765,12 @@ private class EngineAudioPlayer(
             // A Ready player picks up a length the platform learned since the load.
             is PlayerState.Ready -> PlayerState.Ready(duration)
             else -> current
+        }
+        engine.seekTo(target)
+        // A seek onto the end does not make an earlier completion stale; a seek anywhere else does.
+        if (duration <= 0L || target < duration) transportEpoch.update { it + 1 }
+        return establishing(next) {
+            if (!publish(_playbackPositionFlow, target)) false else publish(_stateFlow, next)
         }
     }
 
@@ -651,14 +791,24 @@ private class EngineAudioPlayer(
             ?: LoadOutcome(AudioPlayerLoadTimeoutException(config.loadTimeout), timedOut = true)
     }
 
+    /**
+     * NSURL.fileURLWithPath("") raises an Objective-C exception Kotlin/Native cannot catch, so a blank path never
+     * reaches an engine. release() keeps "a failed load leaves nothing loaded"; an engine whose release throws does not
+     * change the reason the caller hears (the `IllegalArgumentException`), it rides along as suppressed.
+     */
+    private fun refuseBlankPath(): Throwable {
+        val refusal = IllegalArgumentException("AudioSource.File path is blank")
+        try {
+            freeEngineSource()
+        } catch (@Suppress("TooGenericExceptionCaught") releaseFailure: Throwable) {
+            refusal.addSuppressed(releaseFailure)
+        }
+        return refusal
+    }
+
     /** Runs the engine's load, returning its failure instead of throwing it. Cancellation still throws. */
     private suspend fun loadCatching(source: AudioSource): Throwable? = try {
-        if (source is AudioSource.File && source.path.isBlank()) {
-            // NSURL.fileURLWithPath("") raises an Objective-C exception Kotlin/Native cannot catch, so a
-            // blank path never reaches an engine. release() keeps "a failed load leaves nothing loaded".
-            freeEngineSource()
-            return IllegalArgumentException("AudioSource.File path is blank")
-        }
+        if (source is AudioSource.File && source.path.isBlank()) return refuseBlankPath()
         engine.load(source)
         null
     } catch (cancellation: CancellationException) {
@@ -682,12 +832,13 @@ private class EngineAudioPlayer(
      * the engine is freed, so a [prepare] arriving in the meantime still waits for all of it. Swapping
      * in `null` instead would let that prepare start while the abandoned load was still unwinding.
      *
+     * @param placeholder the [newPlaceholder] that replaces the load; the caller keeps it, so it can tell afterwards
+     *   whether a [prepare] a collector called meanwhile replaced it.
      * @param dispose also [PlaybackEngine.dispose] the engine, after the source is freed: only on the final
      *   [release]. The engine is disposed (when asked) and the placeholder completes whatever the engine throws,
      *   whether this runs now or deferred until the abandoned load has unwound; it is never done from [unload].
      */
-    private fun abandonLoad(dispose: Boolean) {
-        val placeholder = Load(Job().apply { cancel() })
+    private fun abandonLoad(placeholder: Load, dispose: Boolean) {
         val abandoned: Load? = currentLoad.getAndUpdate { placeholder }
         abandoned?.job?.cancel()
         val freeEngine: () -> Unit = {
@@ -720,6 +871,8 @@ private class EngineAudioPlayer(
         }
     }
 
+    private fun newPlaceholder(): Load = Load(Job().apply { cancel() }, isPlaceholder = true)
+
     /**
      * The only way the player frees the engine's source. Every report the engine made before this returns belongs
      * to a dropped source and is stale, so the epoch moves — also when the engine's release throws, and also for a
@@ -738,13 +891,19 @@ private class EngineAudioPlayer(
     /** Lock held. Pushes the effective volume while a source is loaded; otherwise the next load picks it up. */
     private fun pushVolumeLocked() {
         if (released) return
-        if (_stateFlow.value.isPlayable) engine.setVolume(effectiveVolume)
+        if (effectiveState().isPlayable) engine.setVolume(effectiveVolume)
     }
 
-    /** Lock held. A stall describes a source, so it ends with the source (and a new one starts clean). */
-    private fun resetBuffering() {
+    /** Lock held. A stall describes a source, so it ends with the source (and a new one starts clean). False when a collector's call changed the player in the middle (see [publish]). */
+    private fun resetBuffering(): Boolean {
         preparingBuffering = false
-        _isBufferingFlow.value = false
+        return publish(_isBufferingFlow, false)
+    }
+
+    /** Lock held. Resets everything that describes a source, never the settings. False as [resetBuffering]. */
+    private fun resetSourceFlows(): Boolean {
+        if (!resetBuffering()) return false
+        return publish(_playbackPositionFlow, 0L)
     }
 
     private fun isCurrent(load: Load): Boolean = !released && currentLoad.value === load
@@ -781,8 +940,11 @@ private class EngineAudioPlayer(
         // Compare-and-set as well as the lock: the tick must only ever refine the Playing state it
         // read, never replace a state another transition wrote.
         val refreshed: PlayerState.Playing = current.copy(duration = duration, currentPosition = position)
+        val mine: Long = ++writes
         if (!_stateFlow.compareAndSet(current, refreshed)) return
-        _playbackPositionFlow.value = position
+        // A collector of the state that changed the player published its own position: it stands.
+        if (writes != mine) return
+        publish(_playbackPositionFlow, position)
     }
 
     /**
