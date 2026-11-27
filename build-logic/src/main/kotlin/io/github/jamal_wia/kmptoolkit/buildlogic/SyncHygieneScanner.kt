@@ -63,7 +63,7 @@ internal data class SyncHygieneViolation(
  *    (`x = x union y`), `x = x ?: y` and a comparison are not counted), also `x *= `, `/=`, `%=`, the `this.x` forms and a
  *    parenthesised target (`(x)++`, `(this.x) += 1`; the compiler warns about it, KT-70507, but compiles it). The receivers
  *    of `x = x <op>` are compared token by token after dropping a leading `this.`, parentheses and `!!` (and reading `?.`
- *    as `.`); any other spelling of the same object (an alias `val b = a`, a call that returns it) is not seen. Counted on a
+ *    as `.`), literals by what is written in them (`m.get("a")` is not `m.get("b")`); any other spelling of the same object (an alias `val b = a`, a call that returns it) is not seen. Counted on a
  *    name declared
  *    `@Volatile` (the declaration may start up to three lines below the annotation) or `by stateCell(`
  *    / `by stateCell<T>(` (any type argument) or an import alias of `stateCell` (the `var` may be up to three lines
@@ -109,8 +109,8 @@ internal data class SyncHygieneViolation(
  *  - SH2: `// sync-hygiene-ignore: SH2 guarded-by <lock>` on the same line or in one of the three
  *    lines above, for a read-modify-write that sits inside the named lock; `// sync-hygiene-ignore: SH2
  *    not-a-cell <Type>` (the receiver's real type, a type name) for a same-named property that is not a cell: it
- *    covers ONLY its own line (a trailing marker) or the next code line, and a marker that covers no hit is itself
- *    a violation (stale).
+ *    covers ONLY its own line (a trailing marker) or the next code line (a line of a string or character literal is
+ *    code), and a marker that covers no hit is itself a violation (stale).
  */
 internal object SyncHygieneScanner {
 
@@ -709,16 +709,11 @@ internal object SyncHygieneScanner {
         val starKotlinx: Boolean = imports.any { it.alias == null && it.star && it.target == "kotlinx.coroutines.sync" }
         val jvmSemaphore: Boolean = if (explicitJvm) !explicitKotlinx else starJvm && !explicitKotlinx && !starKotlinx
 
-        // Lines that hold code: a marker on its own line covers the next one.
+        // Lines that hold code (any token, every line of a string literal): a marker on its own line covers the next one.
         val hasCode: BooleanArray = BooleanArray(tokenized.lineCount)
         for ((k, token) in t.withIndex()) {
             if (header[k]) continue
-            val code: Boolean = when (token.kind) {
-                TokenKind.IDENT -> !token.backticked || SyncHygieneTokenizer.isPlainIdentifier(token.text)
-                TokenKind.AT, TokenKind.NUMBER, TokenKind.OP -> true
-                else -> false
-            }
-            if (code) hasCode[token.line] = true
+            for (line in token.line..token.endLine) hasCode[line] = true
         }
 
         val found: MutableList<SyncHygieneViolation> = mutableListOf()

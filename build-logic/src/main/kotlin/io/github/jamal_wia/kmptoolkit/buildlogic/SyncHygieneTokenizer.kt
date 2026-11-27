@@ -12,7 +12,7 @@ internal enum class TokenKind {
     /** An operator or any other punctuation character, one token each (never `>>` or `<<`: generics need a single `>`). */
     OP,
 
-    /** A string literal: one opaque token at its opening quote; the expressions of its templates are ordinary tokens. */
+    /** A string literal: one token at its opening quote; the expressions of its templates are ordinary tokens after it. */
     STRING,
     CHAR,
 
@@ -24,8 +24,12 @@ internal enum class TokenKind {
 }
 
 /**
- * One token of a Kotlin source file. [text] is the identifier's content (without the backticks), the operator or the number;
- * a string, character or template token carries only its delimiter. [start] and [end] are offsets into the text, [line] is
+ * One token of a Kotlin source file. [text] is the identifier's content (without the backticks), the operator, the number
+ * or the character literal as written. A string token's text is its literal as written (dollar prefix and quotes included)
+ * without the code inside its `${...}` templates, which are tokens of their own (an unterminated string carries its opening
+ * quote only); a template token carries its delimiter.
+ * [start] and [end] are offsets into the text (those of a string token span its opening quotes only), [endLine] is the line
+ * a string literal closes on (otherwise [line]), [line] is
  * 0-based and follows `String.lines()` (a lone CR is a line break too). [newlineBefore] is true when Kotlin would see a
  * statement-ending line break between the previous token and this one, and for the very first token: a line break in
  * whitespace or in a `//` comment counts, a line break inside a block comment does not (a block comment is whitespace to the
@@ -40,6 +44,7 @@ internal class Token(
     val line: Int,
     val newlineBefore: Boolean,
     val backticked: Boolean,
+    val endLine: Int = line,
 ) {
     fun isOp(value: String): Boolean = kind == TokenKind.OP && text == value
 
@@ -47,6 +52,11 @@ internal class Token(
     fun isWord(word: String): Boolean = kind == TokenKind.IDENT && !backticked && text == word
 
     override fun toString(): String = "$kind($text)@${line + 1}"
+}
+
+/** An open string literal: the index of its token, its text so far and the offset where the next literal part starts. */
+private class OpenString(val token: Int, var from: Int) {
+    val literal: StringBuilder = StringBuilder()
 }
 
 /**
@@ -198,6 +208,21 @@ internal object SyncHygieneTokenizer {
             tokens += Token(kind, content, start, end, lineOf(start), breakBefore, backticked)
             lastEnd = end
         }
+        // The open string literals, innermost last: each collects its text up to a template and again after it.
+        val strings: ArrayDeque<OpenString> = ArrayDeque()
+        fun literalPart(to: Int) {
+            val open: OpenString = strings.last()
+            open.literal.append(text, open.from, to)
+        }
+        fun closeString(to: Int) {
+            literalPart(to)
+            val open: OpenString = strings.removeLast()
+            val token: Token = tokens[open.token]
+            tokens[open.token] = Token(
+                token.kind, open.literal.toString(), token.start, token.end, token.line, token.newlineBefore,
+                token.backticked, endLine = lineOf(maxOf(token.start, to - 1)),
+            )
+        }
         fun dollarPrefix(at: Int): Int {
             var n: Int = 0
             while (at - n - 1 >= 0 && text[at - n - 1] == '$') n++
@@ -237,6 +262,7 @@ internal object SyncHygieneTokenizer {
             while (i + run < text.length && text[i + run] == '$') run++
             val n: Int = maxOf(1, dollars.last())
             if (run >= n && i + run < text.length && text[i + run] == '{') {
+                literalPart(i + run + 1)
                 emit(TokenKind.TPL_OPEN, "\${", i, i + run + 1)
                 blank(run + 1)
                 nest.addLast('{')
@@ -292,12 +318,14 @@ internal object SyncHygieneTokenizer {
                     text.startsWith("\"\"\"", i) -> {
                         val n: Int = dollarPrefix(i)
                         emit(TokenKind.STRING, "\"\"\"", i, i + 3)
+                        strings.addLast(OpenString(tokens.lastIndex, i - n))
                         blank(3)
                         contexts.addLast('r'); dollars.addLast(n)
                     }
                     c == '"' -> {
                         val n: Int = dollarPrefix(i)
                         emit(TokenKind.STRING, "\"", i, i + 1)
+                        strings.addLast(OpenString(tokens.lastIndex, i - n))
                         blank(1)
                         contexts.addLast('s'); dollars.addLast(n)
                     }
@@ -305,7 +333,7 @@ internal object SyncHygieneTokenizer {
                         // A character literal: 'x', '\n', 'ሴ'. Anything else is a lone quote, left alone.
                         val end: Int = if (text.startsWith("'\\", i)) text.indexOf('\'', i + 3) else i + 2
                         if (end in (i + 2)..minOf(text.length - 1, i + 8) && text[end] == '\'') {
-                            emit(TokenKind.CHAR, "'", i, end + 1)
+                            emit(TokenKind.CHAR, text.substring(i, end + 1), i, end + 1)
                             blank(end - i + 1)
                         } else {
                             emit(TokenKind.OP, "'", i, i + 1)
@@ -322,6 +350,7 @@ internal object SyncHygieneTokenizer {
                         if (depths.last() == 0 && contexts.size > 1) {
                             // The end of a `${ ... }` template: back to the string that opened it.
                             contexts.removeLast(); depths.removeLast(); dollars.removeLast()
+                            strings.last().from = i
                             emit(TokenKind.TPL_CLOSE, "}", i, i + 1)
                             while (nest.isNotEmpty() && nest.removeLast() != '{') { /* drop the unclosed brackets of the template */ }
                             blank(1)
@@ -384,10 +413,11 @@ internal object SyncHygieneTokenizer {
                 }
                 's' -> when {
                     c == '\\' -> blank(minOf(2, text.length - i))
-                    c == '"' -> { blank(1); contexts.removeLast(); dollars.removeLast(); lastEnd = i }
+                    c == '"' -> { closeString(i + 1); blank(1); contexts.removeLast(); dollars.removeLast(); lastEnd = i }
                     c == '$' -> stringDollar()
                     c == '\n' || c == '\r' -> {
                         // Unterminated: recover at the line end.
+                        strings.removeLast() // its token keeps the opening quote only
                         lastEnd = i
                         blank(1); contexts.removeLast(); dollars.removeLast()
                     }
@@ -398,6 +428,7 @@ internal object SyncHygieneTokenizer {
                         // A raw string ends at the LAST quote of a run: `"""say "hi""""` holds `say "hi"`.
                         var run: Int = 0
                         while (i + run < text.length && text[i + run] == '"') run++
+                        closeString(i + run)
                         blank(run)
                         contexts.removeLast(); dollars.removeLast()
                         lastEnd = i
