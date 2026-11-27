@@ -30,15 +30,18 @@ import kotlinx.coroutines.flow.StateFlow
  *    also works with `use { }`.
  * 2. **[release] is idempotent.** Calling it a second (or tenth) time does nothing at all and never
  *    touches the already-freed handle.
- * 3. **A released player is inert, not fatal.** [play], [pause], [stop], [seekTo], [seekForward],
- *    [seekBackward], [replay], [setPlaybackSpeed], [setVolume], [setMuted] and [setRepeatMode] become
- *    no-ops. Nothing throws, so a stray click arriving after teardown cannot crash the app.
+ * 3. **A released player is inert, not fatal.** Nothing reaches the engine and nothing throws, so a stray
+ *    click arriving after teardown cannot crash the app. [play], [pause], [stop], [seekTo], [seekForward],
+ *    [seekBackward] and [replay] are no-ops. The settings calls [setPlaybackSpeed], [setVolume], [setMuted] and
+ *    [setRepeatMode] still record their value in their flow, exactly as before the first [prepare] or after
+ *    [unload] (settings belong to the player, not to a source), and never reach the engine.
  * 4. **[prepare] after release reports [PlayerState.Error] holding an
  *    [AudioPlayerReleasedException]** rather than silently doing nothing — loading a source is the
  *    one call where a caller genuinely waits for a result, and a silent no-op there is
  *    indistinguishable from a hang.
- * 5. After [release] the state is [PlayerState.Idle] and [playbackPositionFlow] is `0`. The flows
- *    stay readable; they simply stop changing (apart from rule 4).
+ * 5. After [release] the state is [PlayerState.Idle] and [playbackPositionFlow] is `0`. Every flow stays
+ *    readable. [stateFlow], [playbackPositionFlow] and [isBufferingFlow] stop changing (apart from rule 4); a
+ *    settings flow changes only when its own setter is called (rule 3).
  * 6. Late callbacks from the platform — a completion or failure that was already in flight when
  *    [release] ran — are dropped instead of resurrecting a dead player's state.
  *
@@ -247,7 +250,8 @@ public interface AudioPlayer : AutoCloseable {
      * Sets the playback rate, clamped into [playbackSpeedRange] and readable back from
      * [playbackSpeedFlow].
      *
-     * Takes effect immediately while playing and is applied on the next [play] otherwise. It is
+     * Takes effect immediately while playing and is applied on the next [play] otherwise. After [release] the
+     * clamped rate is still recorded in [playbackSpeedFlow] and reaches no engine. It is
      * never an error to ask for a rate outside the range — the value is clamped, because a UI
      * offering a fixed set of speed buttons should not have to know the platform's limits.
      * Infinities clamp to the range ends. `Float.NaN` names no rate and is ignored: the current
@@ -260,7 +264,8 @@ public interface AudioPlayer : AutoCloseable {
     /**
      * Sets the output volume, clamped into `0f..1f` (`Float.NaN` is ignored, `-0f` becomes `0f`) and readable
      * back from [volumeFlow]. Does not change [isMutedFlow]. While a source is loaded the new volume reaches the
-     * engine at once (`0f` if muted); otherwise it is applied to the next source.
+     * engine at once (`0f` if muted); otherwise it is applied to the next source. After [release] it is still recorded and reaches no
+     * engine.
      *
      * @param volume linear volume: `1f` is full, `0f` silent.
      * @since 7.0.0
@@ -268,7 +273,8 @@ public interface AudioPlayer : AutoCloseable {
     public fun setVolume(volume: Float)
 
     /**
-     * Mutes or unmutes output. [volumeFlow] is kept, so unmuting restores it.
+     * Mutes or unmutes output. [volumeFlow] is kept, so unmuting restores it. After [release] it is still recorded and reaches no
+     * engine.
      *
      * @param muted `true` to silence output.
      * @since 7.0.0
@@ -277,7 +283,8 @@ public interface AudioPlayer : AutoCloseable {
 
     /**
      * Sets what happens at the end of the source; takes effect for the source already loaded and for later ones.
-     * Under [RepeatMode.One] the state never becomes [PlayerState.Completed].
+     * Under [RepeatMode.One] the state never becomes [PlayerState.Completed]. After [release] it is still
+     * recorded and reaches no engine.
      *
      * @param mode the end-of-source behaviour.
      * @since 7.0.0

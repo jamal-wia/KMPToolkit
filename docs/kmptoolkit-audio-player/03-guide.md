@@ -86,7 +86,11 @@ player.release()
 player.release()     // no-op — the engine is freed exactly once
 player.play()        // no-op — a stray tap after teardown does nothing
 player.seekTo(500)   // no-op
+player.setVolume(0.5f) // recorded in volumeFlow, reaches no engine
 ```
+
+Settings calls are the one difference: settings belong to the player, so their flows still record what you set, but
+nothing reaches the platform.
 
 `release()` frees the native handle immediately, or as soon as a load still running on the platform
 has unwound: a blocking `setDataSource` on Android cannot be interrupted, and the handle is never freed

@@ -127,7 +127,7 @@ override fun onDestroy() {
 }
 ```
 
-Releasing twice is harmless, and a stray tap arriving after release does nothing. Full contract in
+Releasing twice is harmless, and a stray tap arriving after release reaches nothing (a settings call only records its value in its flow). Full contract in
 [`03-guide.md`](03-guide.md#the-release-contract).
 
 ## Desktop
