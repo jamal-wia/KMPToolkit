@@ -108,16 +108,15 @@ and a `prepare` whose caller was cancelled still end in `Idle` (unless a `prepar
 source), and a `prepare` that has not been replaced resets the source flows and loads. `setRepeatMode` pushes the
 mode the flow holds afterwards, not its parameter, to the engine.
 
-**An engine that calls back.** The same answer holds for an engine that calls the player from inside one of its own
-calls (an app callback it forwards synchronously, an error handler that releases the player). While a transport call
-drives the engine, such a call sees the state that transport is heading for (inside the `pause` of `stop()` the player
-is `Ready`; once `play()` has started the engine it is `Playing`); when the call changed the player, the interrupted
-transport stops before its next engine call or write, so the call is never undone. What the interrupted transport had
-already done stays consistent with the state the call left: a `play()` interrupted by a seek still sets the rate and
-polls; a completion interrupted the same way restarts the engine that stopped at its end. After `release()` the engine
-is never called again, whichever of its own calls made the release (a length read, a start, a poll tick's reads): `dispose`
-is the last call it receives. A new `prepare` frees the old
-source with the player already `Preparing`, so a call made from inside that release finds no source to act on.
+**An engine that calls back.** An engine may call the player from inside one of its own methods (an app callback it
+forwards synchronously, a `play()` for instance, or an error handler that releases the player). Such a call takes effect
+right after the player call that was driving the engine, before that call returns, the same way the engine's own event
+reports do. Until then the call has done nothing: it returns to the engine at once, the state and the flows are
+unchanged, and anything it throws is dropped. It then acts on what the driving call published, so it cannot be undone and
+cannot leave the player half-way between two states (a `pause()` made from inside the engine's `start()` leaves the
+player `Paused` once `play()` returns). After `release()` the engine is never called again: `dispose` is the last call
+it receives. `prepare`, a `suspend` function, is not delayed this way: one an engine starts synchronously in a coroutine
+from inside one of its methods runs at once, and the interrupted transition stops there.
 
 **An engine call that throws halfway.** A transport call whose first engine call succeeded and whose next one throws
 (`stop()` pausing and then refusing the seek, `play()` starting and then refusing the rate, `replay()`) settles the
@@ -370,6 +369,13 @@ What the player relies on, written down since 7.0.0 so that an engine can be bui
 - **Threading.** Any method may be called from any thread (the app's, the poller's, the thread an event was reported
   on), never two at once. An engine confined to one thread marshals onto it. The listener may be called from any
   thread, including from inside one of the engine's own methods and while the engine holds a lock of its own.
+- **Calling the player from inside a method.** A call to the `AudioPlayer` made from inside one of the engine's methods
+  (an app callback forwarded synchronously, an error handler that releases the player) runs after the player's current
+  transition, the same way a listener report made from there does, and returns before it has taken effect; what it
+  throws is dropped. `load` is the exception (it runs outside the player's transitions), and so is `prepare`, which is
+  not delayed. Each such call runs after the one before it, so none deepens the stack; a method that makes the player
+  call that same method again every time (a `seekTo` that calls `seekTo`) loops forever, and only the engine can end
+  that loop.
 - **After `release()` returns, the listener is never called**, including callbacks queued on a platform thread; a call
   already running on another thread has returned by then.
 - **No blocking.** Every method except `load` returns without waiting for native work (no blocking I/O, no wait for a
@@ -383,7 +389,11 @@ What the player relies on, written down since 7.0.0 so that an engine can be bui
   `Idle`, then rethrows (when the teardown waits for an abandoned load to unwind, it finishes after `release()` has returned and what the engine throws then is dropped); a throwing position or completion read ends in `Error`, also one made inside `play()`,
   `pause()` or `stop()` after the engine was already driven (the caller still gets the engine's exception, and the
   player never stays `Playing` or `Ready` over an engine doing the opposite of what the state says).
-- **A completion describes the playhead when it was reported.** Do not report it synchronously from inside `seekTo`
+- **A completion describes the playhead when it was reported.** While the engine is not started (after `load`, after
+  `pause`, after it stopped at its end) its playhead moves only by `seekTo`, and an end is reported only for a playhead
+  at the end: one that played there while started, or that a `seekTo` onto the end put there. An end reported while the
+  engine is not started is therefore one it reached before (its platform posted it before the pause), and
+  `positionMs()` reads the end until the next `seekTo`. Do not report it synchronously from inside `seekTo`
   unless the seek lands on the end. The player can drop a completion as stale only when it hears it before the superseding call returns, so an engine
   that hands its calls or its events to another thread must not report an end that a `seekTo` away from the end,
   already called, has superseded (even if that seek has not been applied yet). A completion reported before a seek away from the end is dropped by the player;
@@ -392,7 +402,12 @@ What the player relies on, written down since 7.0.0 so that an engine can be bui
   from inside `seekTo` is taken as the engine's word that the seek landed on the end and is kept: a relative skip past the
   real end of such a source completes. The position a seek publishes follows the same reading: with no length the player
   cannot clamp, so it publishes what `positionMs()` reports after the `seekTo` (the clamped end, or the unmoved playhead of an
-  engine that ignored the seek); with a known length the player's own clamp is the published position.
+  engine that ignored the seek); with a known length the player's own clamp is the published position. With no length
+  known, only a skip that does not move the playhead back can land on the real end: a seek that moves it back
+  (`seekBackward`, an absolute seek, which is clamped to `0` then, `replay()`) supersedes any end reported meanwhile, also
+  one reported on another thread while the seek ran. With no length known the player cannot see that a paused playhead
+  sits at the end, so `play()` starts the engine where it is, without rewinding; an end the engine reports for that
+  playhead then ends the playback in `Completed`, also one raised before that `play()` and heard after it.
 - **Settings stick.** `setVolume` and `setLooping` apply to every later source until changed; the player also pushes
   them again before it publishes `Ready`, so an engine that forgets them on a new load does not lose them.
 - **Reusable after `release()`.** `unload()` releases the engine and a later `prepare` loads into the same one.
