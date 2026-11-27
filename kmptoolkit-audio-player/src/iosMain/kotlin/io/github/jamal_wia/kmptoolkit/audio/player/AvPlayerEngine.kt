@@ -38,6 +38,7 @@ import platform.AVFoundation.duration
 import platform.AVFoundation.pause
 import platform.AVFoundation.play
 import platform.AVFoundation.rate
+import platform.AVFoundation.replaceCurrentItemWithPlayerItem
 import platform.AVFoundation.reasonForWaitingToPlay
 import platform.AVFoundation.status
 import platform.AVFoundation.seekToTime
@@ -100,6 +101,17 @@ internal class AvPlayerEngine(
      */
     private class Slot<out T>(val value: T)
 
+    /**
+     * The stages of one load. [Done] is the window between the main-thread body finishing and the caller of [load]
+     * resuming; a failure arriving in [Loading] or [Done] is recorded as [Failed] and thrown by [load].
+     */
+    private sealed class HandOver {
+        data object Loading : HandOver()
+        data object Done : HandOver()
+        data object Delivered : HandOver()
+        class Failed(val error: NSError?) : HandOver()
+    }
+
     /** One loaded source: its AVFoundation objects, observers, and the values the getters return. */
     private class Session(val player: AVPlayer, val item: AVPlayerItem) {
         // Cells (MutableStateFlow, nothing collects them): written on the main thread (seekTo also on the
@@ -121,12 +133,12 @@ internal class AvPlayerEngine(
         var isBuffering: Boolean = false
         var hasFailed: Boolean = false
 
-        /** Whether the load finished (the monitor runs); until then a failure is thrown by the load, not reported. */
-        var isLoaded: Boolean = false
-
-        /** A failure that arrived while the load was still running, thrown by [load] instead of reported. */
-        var loadFailed: Boolean = false
-        var loadFailure: NSError? = null
+        /**
+         * Where this session's load stands (a cell: the main-thread body, a failure notification and the caller
+         * thread resuming from [load] all move it). Until the load handed the source over to its caller a failure is
+         * thrown by that load, not reported ([PlaybackEngineListener]); nothing is reported for the session either.
+         */
+        val handOver: MutableStateFlow<HandOver> = MutableStateFlow(HandOver.Loading)
 
         /** Whether the app last asked to play ([start] without a later [pause]); a looping restart honours it. */
         var wantsToPlay: Boolean = false
@@ -259,7 +271,7 @@ internal class AvPlayerEngine(
                     // refresh reads the status too: a failure it saw (isLoaded is still false) is thrown here, not lost.
                     throwIfLoadFailed(loading)
                     check(session.value === loading) { "The engine was released while loading" }
-                    loading.isLoaded = true
+                    loading.handOver.compareAndSet(HandOver.Loading, HandOver.Done)
                     loading.monitor = mainScope.launch {
                         while (isActive && session.value === loading) {
                             delay(MONITOR_INTERVAL_MS)
@@ -281,6 +293,16 @@ internal class AvPlayerEngine(
                 if (session.compareAndSet(finished, null)) onMain { tearDown(finished) }
             }
             throw cancellation
+        }
+        // The caller has the source now. A failure that arrived between the body's end and this point is thrown
+        // here (the listener never heard it); from now on failures are reported.
+        val finished: Session = checkNotNull(installed)
+        val before: HandOver = finished.handOver.getAndUpdate { stage: HandOver ->
+            if (stage is HandOver.Done) HandOver.Delivered else stage
+        }
+        if (before is HandOver.Failed) {
+            if (session.compareAndSet(finished, null)) onMain { tearDown(finished) }
+            throw itemFailure(before.error)
         }
     }
 
@@ -389,7 +411,8 @@ internal class AvPlayerEngine(
 
     /** Throws the failure recorded while [loading] was still loading, if any. Main thread. */
     private fun throwIfLoadFailed(loading: Session) {
-        if (loading.loadFailed) throw itemFailure(loading.loadFailure)
+        val stage: HandOver = loading.handOver.value
+        if (stage is HandOver.Failed) throw itemFailure(stage.error)
     }
 
     /** Test hook: one monitor tick on the calling (main) thread. */
@@ -444,6 +467,8 @@ internal class AvPlayerEngine(
     /** Main thread. The end of a looping source restarts it without a report; otherwise it completes. */
     private fun onPlayedToEnd(current: Session) {
         if (session.value !== current) return
+        // Nothing has been played before load handed the source over (and nothing is reported for it before).
+        if (current.handOver.value !is HandOver.Delivered) return
         if (looping) {
             val seek: PendingSeekSlot.Token = current.pendingSeek.begin(0L)
             current.positionMs.value = 0L
@@ -463,12 +488,12 @@ internal class AvPlayerEngine(
     private fun reportFailure(current: Session, error: NSError?) {
         if (session.value !== current || current.hasFailed) return
         current.hasFailed = true
-        if (!current.isLoaded) {
-            // The load is still running: it throws this failure, the listener hears nothing (PlaybackEngineListener).
-            current.loadFailed = true
-            current.loadFailure = error
-            return
+        // Until load handed the source over to its caller it throws this failure and the listener hears nothing
+        // (PlaybackEngineListener); the move to Failed and the hand-over are one atomic step each, so exactly one wins.
+        val before: HandOver = current.handOver.getAndUpdate { stage: HandOver ->
+            if (stage is HandOver.Delivered) stage else HandOver.Failed(error)
         }
+        if (before !is HandOver.Delivered) return
         ifCurrent(current) { onFailed(itemFailure(error)) }
     }
 
@@ -483,6 +508,8 @@ internal class AvPlayerEngine(
         released.observers.clear()
         released.item.cancelPendingSeeks()
         released.player.pause()
+        // Detach the item: whatever it is doing (buffering a stream, decoding) ends now, not when the GC frees the wrappers.
+        released.player.replaceCurrentItemWithPlayerItem(null)
     }
 
     /**
