@@ -23,6 +23,8 @@ class AdvA10ShadowMediaPlayer : ShadowMediaPlayer() {
     val rateBits: AtomicInteger = AtomicInteger(1.0f.toRawBits())
     val completion: AtomicReference<MediaPlayer.OnCompletionListener?> = AtomicReference(null)
 
+    val seekComplete: AtomicReference<MediaPlayer.OnSeekCompleteListener?> = AtomicReference(null)
+
     val rate: Float get() = Float.fromBits(rateBits.get())
 
     /** Whether the platform is playing, read without going through the [trace]. */
@@ -59,6 +61,12 @@ class AdvA10ShadowMediaPlayer : ShadowMediaPlayer() {
     override fun setOnCompletionListener(listener: MediaPlayer.OnCompletionListener?) {
         if (listener != null) completion.set(listener)
         super.setOnCompletionListener(listener)
+    }
+
+    @Implementation
+    override fun setOnSeekCompleteListener(listener: MediaPlayer.OnSeekCompleteListener?) {
+        if (listener != null) seekComplete.set(listener)
+        super.setOnSeekCompleteListener(listener)
     }
 
     private fun traced(name: String) {

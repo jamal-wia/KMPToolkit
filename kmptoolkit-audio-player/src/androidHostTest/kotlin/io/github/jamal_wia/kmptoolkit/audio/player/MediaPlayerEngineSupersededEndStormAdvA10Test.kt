@@ -2,6 +2,7 @@ package io.github.jamal_wia.kmptoolkit.audio.player
 
 import android.content.Context
 import android.media.MediaPlayer
+import android.os.Handler
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -268,6 +269,73 @@ class MediaPlayerEngineSupersededEndStormAdvA10Test {
             }
             assertTrue(heardInAll > 0, "control: ends did reach the listener, seed $seed")
         }
+
+    @Test
+    fun `an end queued behind an earlier seek confirmation is not confirmed away by it`(): Unit = runBlocking {
+        val l: Loaded = loaded()
+        l.engine.start()
+        // The earlier seek stays unconfirmed by the platform shadow; its confirmation is delivered by hand, queued
+        // before the later seek is called, and the end is queued behind it.
+        l.shadow.setSeekDelay(-1)
+        l.engine.seekTo(1_000L)
+        idle()
+        val confirm: MediaPlayer.OnSeekCompleteListener =
+            assertNotNull(l.shadow.seekComplete.get(), "control: the engine listens for seek completions")
+        Handler(Looper.getMainLooper()).post { confirm.onSeekComplete(l.player) }
+        advA10NativeEnd(l.player)
+        l.engine.seekTo(2_000L)
+        idle()
+        assertEquals(0, l.recorder.completions.get(), "the later seek superseded the end")
+        finish(l)
+    }
+
+    @Test
+    fun `a seek the platform never confirms costs one end and not the one after it`(): Unit = runBlocking {
+        val l: Loaded = loaded()
+        l.engine.start()
+        l.shadow.setSeekDelay(-1)
+        advA10NativeEnd(l.player)
+        l.engine.seekTo(2_000L)
+        idle()
+        assertEquals(0, l.recorder.completions.get(), "the superseded end")
+        advA10NativeEnd(l.player)
+        idle()
+        assertEquals(1, l.recorder.completions.get(), "the next end is a real one")
+        finish(l)
+    }
+
+    @Test
+    fun `a paused source whose seek lands exactly on the end reports the queued end`(): Unit = runBlocking {
+        val l: Loaded = loaded()
+        l.engine.start()
+        advA10NativeEnd(l.player)
+        l.engine.pause()
+        l.engine.seekTo(2_000L)
+        l.engine.seekTo(DURATION_MS.toLong())
+        idle()
+        assertEquals(1, l.recorder.completions.get())
+        finish(l)
+    }
+
+    @Test
+    fun `an end after a refused seek is reported`(): Unit = runBlocking {
+        val l: Loaded = loaded()
+        l.engine.start()
+        advA10NativeEnd(l.player)
+        val refusals = AtomicInteger()
+        AdvA10ShadowMediaPlayer.trace.set { name: String ->
+            if (name == "seekTo") {
+                refusals.incrementAndGet()
+                throw IllegalStateException("refused")
+            }
+        }
+        l.engine.seekTo(2_000L)
+        AdvA10ShadowMediaPlayer.trace.set(null)
+        idle()
+        assertEquals(1, refusals.get(), "control: the seek was refused")
+        assertEquals(1, l.recorder.completions.get(), "a seek that moved nothing supersedes nothing")
+        finish(l)
+    }
 
     private fun throughPlayer(
         between: (AudioPlayer) -> Unit,
