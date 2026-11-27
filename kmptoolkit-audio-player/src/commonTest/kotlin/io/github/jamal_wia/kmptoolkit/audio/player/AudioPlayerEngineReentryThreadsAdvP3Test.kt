@@ -62,17 +62,17 @@ class AudioPlayerEngineReentryThreadsAdvP3Test {
                     fun startPrepare(random: Random) {
                         val kind: String = listOf("ok", "slow", "quick")[random.nextInt(3)]
                         val source = AudioSource.File("/m/$kind-${random.nextInt(1000)}.mp3")
-                        prepares.update {
-                            it + scope.launch {
-                                try {
-                                    player.prepare(source)
-                                } catch (cancellation: CancellationException) {
-                                    throw cancellation
-                                } catch (@Suppress("TooGenericExceptionCaught") cause: Throwable) {
-                                    record("prepare", cause)
-                                }
+                        // Launched once, outside the update block, which runs again when another update wins the race.
+                        val job: Job = scope.launch {
+                            try {
+                                player.prepare(source)
+                            } catch (cancellation: CancellationException) {
+                                throw cancellation
+                            } catch (@Suppress("TooGenericExceptionCaught") cause: Throwable) {
+                                record("prepare", cause)
                             }
                         }
+                        prepares.update { it + job }
                     }
 
                     // Runs on whichever thread holds the player's lock, inside an engine call.
