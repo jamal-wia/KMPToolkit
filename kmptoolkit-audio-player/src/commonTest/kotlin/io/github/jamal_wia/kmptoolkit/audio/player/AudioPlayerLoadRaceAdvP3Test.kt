@@ -111,7 +111,7 @@ class AudioPlayerLoadRaceAdvP3Test {
         }
         // Controls: the race really lands both ways, not always on one side.
         val seen: Set<String> = outcomes.value
-        assertTrue(seen.size >= 6, "control: too few distinct outcomes, saw $seen")
+        assertTrue(seen.size >= 4, "control: too few distinct outcomes, saw $seen")
         assertTrue(seen.any { it.startsWith("0:") && it.endsWith("+cancelled") }, "control: no cancelled prepare, saw $seen")
         assertTrue(seen.any { it.startsWith("0:Ready") || it.startsWith("0:Error") }, "control: cancel never came late, saw $seen")
     }

@@ -110,7 +110,8 @@ class AudioPlayerOrderAndRepeatStormAdvP3Test {
                         while (!stop.value) {
                             engine.reportCompleted()
                             delivered.update { it + 1L }
-                            yield()
+                            // Paced like a platform: an unpaced flood from two threads made this test take over a minute on iOS.
+                            delay(1L)
                         }
                     }
                 }
@@ -144,7 +145,7 @@ class AudioPlayerOrderAndRepeatStormAdvP3Test {
                 assertEquals(0, completedSeen.value, "Completed was published under repeat one; $label")
                 assertEquals(emptyList(), engine.violations.value, label)
                 assertTrue(playingSeen.value > 5, "control: the player played, saw ${playingSeen.value}")
-                assertTrue(delivered.value > 1_000L, "control: completions were reported, saw ${delivered.value}")
+                assertTrue(delivered.value > 100L, "control: completions were reported, saw ${delivered.value}")
                 stop.value = true
                 reporters.joinAll()
                 collector.cancel()
