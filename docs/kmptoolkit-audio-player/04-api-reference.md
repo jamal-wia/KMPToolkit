@@ -235,7 +235,7 @@ public enum class RepeatMode { Off, One }
 | Case | Meaning |
 |---|---|
 | `Off` | Stop at the end: the state becomes `Completed`. The default. |
-| `One` | Start the same source over from `0` without passing through `Completed`. Only a source that was playing restarts; a completion reported while paused rewinds to `0` and stays paused. Not gapless: a short gap is possible while the platform restarts. |
+| `One` | Start the same source over from `0` without passing through `Completed`. Only a source that was playing restarts; a completion reported while paused rewinds to `0` and stays paused. The restarted source plays at the chosen speed, also on a platform that resets the rate when it starts. Not gapless: a short gap is possible while the platform restarts. |
 
 More modes may be added in a minor release, so a `when` over it needs an `else` branch. *Since 7.0.0.*
 

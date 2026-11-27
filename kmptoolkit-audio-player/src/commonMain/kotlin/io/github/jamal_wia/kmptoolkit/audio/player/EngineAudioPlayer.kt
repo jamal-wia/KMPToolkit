@@ -682,12 +682,29 @@ private class EngineAudioPlayer(
      */
     private fun staleCompletionLocked() {
         if (released || effectiveState() !is PlayerState.Playing) return
-        val entry: Long = writes
+        startAtChosenRate(writes)
+    }
+
+    /**
+     * Lock held. Starts the engine and asserts the chosen rate: a platform may reset the rate when it starts (`AVPlayer.play()`),
+     * and the rate is the one setting that start touches, so every path that starts a playing engine again ends with this pair
+     * (the same one [playLocked] makes). False when a call the engine made from inside the start changed the player: the engine
+     * is not called again, and a player left `Playing` still gets what it owes ([settleInterruptedPlay]).
+     */
+    private fun startAtChosenRate(entry: Long): Boolean {
         engine.start()
         // An engine that releases or unloads the player from inside the start is not called again (a seek it makes
         // leaves a Playing player that still owes the rate and the poll).
-        if (interrupted(entry)) return settleInterruptedPlay()
-        engine.setSpeed(_playbackSpeedFlow.value)
+        if (interrupted(entry)) {
+            settleInterruptedPlay()
+            return false
+        }
+        settled { engine.setSpeed(_playbackSpeedFlow.value) }
+        if (interrupted(entry)) {
+            settleInterruptedPlay()
+            return false
+        }
+        return true
     }
 
     private fun completedLocked() {
@@ -708,8 +725,7 @@ private class EngineAudioPlayer(
                     establishing(closing) {
                         engine.seekTo(0L)
                         if (interrupted(entry)) return
-                        engine.start()
-                        if (interrupted(entry)) return
+                        if (!startAtChosenRate(entry)) return
                     }
                     startPositionUpdates()
                     establishing(closing) {
@@ -750,11 +766,7 @@ private class EngineAudioPlayer(
     private fun resumeAfterInterruptedEnd() {
         if (released || effectiveState() !is PlayerState.Playing) return
         val entry: Long = writes
-        settled {
-            engine.start()
-            if (interrupted(entry)) return settleInterruptedPlay()
-            engine.setSpeed(_playbackSpeedFlow.value)
-        }
+        if (!settled { startAtChosenRate(entry) }) return
         startPositionUpdates()
     }
 
