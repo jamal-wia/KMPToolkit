@@ -76,8 +76,10 @@ the player lets `Error` win over a `Ready` that was about to be published.
 looper while a new `load` or `release` clears it on another thread, so a completion or error of the
 previous source's `MediaPlayer` can still arrive after the engine let go of it. The engine fences every
 steady-state callback by the handle that raised it and drops one from a player that is no longer its
-current one, so it can neither complete nor fail the source that replaced it. The iOS engine fences the
-same way with a generation counter.
+current one, so it can neither complete nor fail the source that replaced it. The iOS engine fences by
+session identity instead: every load builds a session of its own, `release()` swaps the current session out first, and
+every callback (a monitor tick or a notification) checks on the main thread, under the engine's callback lock, that its
+session is still the current one before it calls the listener.
 
 **Playback speed** is applied via `PlaybackParams`, available since API 23. The module's `minSdk` is
 24, so there is no fallback path. The rate is pushed only while playing: assigning `playbackParams`
@@ -171,7 +173,7 @@ shows the old one.
 documents no thread safety for it. Drive the transport calls from the main thread as well. Position updates need a free main thread
 (a running main run loop, so not a host that blocks main); `createAudioPlayer(coroutineContext =
 Dispatchers.Default)` restores the 3.0 behavior. The
-end-of-item notification carries a per-load generation, so one already in flight when the source is
+end-of-item notification is bound to the session of the item that posted it, so one already in flight when the source is
 unloaded or replaced is dropped instead of marking the new source `Completed`.
 
 **Loading progress** is detected by polling `AVPlayerItem.status` every 20 ms until it is
@@ -204,10 +206,14 @@ the engine loaded.
 Every teardown (`release()`, a failed or a cancelled load) also detaches the item from its `AVPlayer`, so a stream the item was
 buffering stops at once rather than when the garbage collector frees it, and the asset's own loading is cancelled, so an
 abandoned load of a stalled stream does not keep its `AVPlayer` and item alive until the connection attempt ends.
+A `release()` that lands while a load is in flight ends that `load` at once with an `IllegalStateException`, also while the
+main thread is busy and also after the load's main-thread work finished but before its caller resumed: `load` never returns
+normally for a source `release()` already freed (a `release()` after that check is ordered after the load, like any later call).
 A cancelled `load` returns to its caller at once, even while the main thread is busy: the main-thread work runs as its own
 coroutine and its cleanup happens when the main queue next turns (a load cancelled before that never creates a session).
-Notifications are attributed to the load they belong to: nothing is reported for a source until `load` has returned it (an
-end-of-item notification of a still-loading item is ignored), and a failure that arrives after the load's main-thread work
+Notifications are attributed to the load they belong to: no completion and no failure is reported for a source until `load` has
+returned it (an end-of-item notification of a still-loading item is ignored; a stall is reported, and the player holds it
+until the load settles, as `PlaybackEngineListener.onBufferingChanged` says), and a failure that arrives after the load's main-thread work
 finished but before `load` returned to its caller is thrown by that `load` (the session is torn down), never delivered through
 `onFailed`.
 

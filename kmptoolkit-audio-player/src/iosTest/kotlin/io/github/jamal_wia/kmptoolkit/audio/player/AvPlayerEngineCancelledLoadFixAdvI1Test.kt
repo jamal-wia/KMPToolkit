@@ -91,7 +91,9 @@ class AvPlayerEngineCancelledLoadFixAdvI1Test {
             assertEquals(0, heard.value, "a cancelled load must not reach the listener")
 
             // Control: the same engine loads again, so the counter above can tell a second teardown from none.
-            scope.launch { engine.load(AudioSource.File(movie.path)) }
+            // The cleanup below may release while this load's caller has not resumed yet; `load` then throws (it never
+            // returns normally for a source release() freed), which is expected and must not escape the launch.
+            scope.launch { runCatching { engine.load(AudioSource.File(movie.path)) } }
             pumpMainUntil("the second load") { engine.hasPlayer && engine.durationMs() > 0L }
             assertTrue(engine.hasPlayer, "control: the engine must load after a cancelled load")
         } finally {
