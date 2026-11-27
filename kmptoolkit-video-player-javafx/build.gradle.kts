@@ -83,6 +83,8 @@ tasks.withType<Test>().configureEach {
     // docs/kmptoolkit-video-player-javafx/05-platform-notes.md, "Known issue") must end the worker without
     // the macOS crash dialog: OnError runs after hs_err is written and before abort(), and SIGKILL is
     // not reported by ReportCrash. The hs_err file goes to build/hs_err, not the module directory.
+    // OnError covers only the SIGSEGV form (CVHWTime::reset, exit 137). The SIGTRAP form (CVDisplayLinkStart,
+    // exit 133) bypasses HotSpot's handler: no hs_err file, and ReportCrash writes a .ips report.
     val hsErrDir: String = File(layout.buildDirectory.get().asFile, "hs_err").absolutePath
     systemProperty("kmptoolkit.test.hsErrDir", hsErrDir)
     // A private temporary directory per task: the tests that count files in java.io.tmpdir (temp files,

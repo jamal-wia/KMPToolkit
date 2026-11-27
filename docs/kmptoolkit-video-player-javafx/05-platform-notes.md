@@ -274,7 +274,10 @@ OpenJFX's macOS media backend (`AVFMediaPlayer`) gives every player that has a v
 CoreVideo display link. The display link is started from a media callback without any guard against
 the player being disposed, while `dispose()` stops and frees it. When a player is released at the
 moment its display link starts, the JVM can die with a native crash inside `CoreVideo`
-(`CVHWTime::reset`, `CVDisplayLink::runIOThread`). The fault is inside OpenJFX, not in this library,
+(`CVHWTime::reset`, `CVDisplayLink::runIOThread`; the JVM writes an `hs_err` file and exits with status 137 in
+the test build), or, when a media callback starts the display link after the player was disposed, as an
+`EXC_BREAKPOINT` (SIGTRAP) in `CVDisplayLinkStart` (`CFGetTypeID`): the JVM then exits with status 133 and
+writes no `hs_err` file, only a macOS crash report. The fault is inside OpenJFX, not in this library,
 and it cannot be caught from Java.
 
 `VideoPlayer.release()`, and `prepare()` with a new source, dispose the JavaFX player straight away, so an

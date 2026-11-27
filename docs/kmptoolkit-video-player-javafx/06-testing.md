@@ -95,7 +95,7 @@ The real-media classes (tiers C, K and R) run the real engine against real JavaF
   speed, looping off, a second resume, a release between the wrap and the next play).
   `JavaFxResumeAtWrapD2Boss1B6RealMediaTest` plays the same on the real decoder, 60 trials, at most 1 held, with no pause, with a
   pause of 0.6 s and with a pause of 3 s between the pause at the wrap and the start (the old seek path held in 6 to 11 of 60, and
-  at the 500 ms window's edge in 5 of 60 at 0.6 s and 5 of 30 at 3 s; each of the three tests takes about 3 to 5 minutes);
+  at the 500 ms window's edge in 5 of 60 at 0.6 s and 5 of 30 at 3 s; the three tests take about 3, 3.5 and 6 minutes, see "The real-media soak" below);
   knobs `-Pkmptoolkit.test.b6.b6Trials` and `-Pkmptoolkit.test.b6.b6MaxHeld`.
 - **Repeat mode switched at the end of a clip (tier F, tier K, tier C)** — `CycleDecisionD2Boss3FixModelTest`: JavaFX decides
   loop-or-end in one FX task and runs the engine's end handler in a later one, and the model delivers the same two steps
@@ -163,7 +163,10 @@ run (it is the flag to use for every gate run; `jvmRealMediaTest` never reuses a
 The real-media soak (R), the classes of `realMediaSoakClasses`. It plays real media and is timing-sensitive, so
 run it alone on an idle machine, and split it with `--tests` when one command would take longer than about ten minutes
 (the fourteen classes of J16 together took about twelve minutes on an Apple-silicon Mac, and the 60-trial pin of the loop
-wrap, `JavaFxResumeAtWrapD2Boss1B6RealMediaTest`, adds about three, so it is split in practice):
+wrap, `JavaFxResumeAtWrapD2Boss1B6RealMediaTest`, has three tests of about 3, 3.5 and 6 minutes, about twelve minutes in all, and is
+run one test per command with `--tests`, each under `timeout 600`). Gradle prints nothing while a test class runs, and CoreMedia
+prints its seek warning only ten times per process, so a log that stays silent for minutes is not a hang: judge by the test
+JVM's CPU and by the known duration of the class:
 
 ```sh
 ./gradlew :kmptoolkit-video-player-javafx:jvmRealMediaTest -Pjavafx.required=true
@@ -174,6 +177,12 @@ One soak class, for example after a change that touches its twin:
 ```sh
 ./gradlew :kmptoolkit-video-player-javafx:jvmRealMediaTest -Pjavafx.required=true --tests 'io.github.jamal_wia.kmptoolkit.video.player.javafx.JavaFxLoopSpeedR5AdversarialTest'
 ```
+
+Gate rule for a crashed test JVM: an exit status of 133 or 137 whose crash report (`~/Library/Logs/DiagnosticReports/java-*.ips`)
+or `build/hs_err/hs_err_pid*.log` shows one of the two known stacks is the known environment crash of OpenJFX's macOS media
+backend (see `05-platform-notes.md`, "Known issue"): `CFGetTypeID` under `CVDisplayLinkStart` (exit 133, no `hs_err` file) or
+`CVHWTime::reset` under `CVDisplayLink::runIOThread` (exit 137). Rerun the command once and record the crash. Any other stack
+is a finding.
 
 The hazard probes (H), about ten minutes, alone on an idle machine:
 
