@@ -137,6 +137,11 @@ internal class MediaPlayerEngine(
     private val volume: MutableStateFlow<Float> = MutableStateFlow(FULL_VOLUME)
     private val looping: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
+    // The rate setSpeed last asked for, `null` until one is asked for. Remembered because the platform cannot be told a
+    // rate while it is not playing (see setSpeed), and the engine's own restart after a superseded end must play at it.
+    // Kept across loads, like the iOS engine's (the player pushes the rate on every load anyway).
+    private val speed: MutableStateFlow<Float?> = MutableStateFlow(null)
+
     /**
      * A seek away from the end that the platform has not confirmed yet, on [player]. While it is in the cell, an end of
      * that player is one the seek superseded. [confirmable] turns `true` on the main looper once everything that was
@@ -147,8 +152,9 @@ internal class MediaPlayerEngine(
         val confirmable: MutableStateFlow<Boolean> = MutableStateFlow(false)
     }
 
-    // Written by seekTo on the caller's thread, read and cleared by the platform's callbacks on the main looper. The
-    // latest seek wins: one to the end (or in a source of unknown length) empties the cell.
+    // Written by seekTo on the caller's thread (and put back there when the platform refuses the seek), read and cleared
+    // by the platform's callbacks on the main looper. The latest seek wins: one to the end (or in a source of unknown
+    // length) empties the cell.
     private val pendingSeek: MutableStateFlow<PendingSeek?> = MutableStateFlow(null)
 
     // The handle start() was last called on and pause() has not been called since: whether a dropped, superseded end
@@ -318,30 +324,52 @@ internal class MediaPlayerEngine(
             val pending: PendingSeek? = if (target < duration) PendingSeek(player) else null
             // Recorded, and its marker queued, before the platform hears of the seek: an end delivered from now on is
             // already superseded, and the platform's confirmation cannot be queued ahead of the marker.
-            pendingSeek.value = pending
+            val previous: PendingSeek? = pendingSeek.getAndUpdate { pending }
             if (pending != null) callbackHandler.post { pending.confirmable.value = true }
             try {
                 player.seekTo(target)
-            } catch (refused: IllegalStateException) {
-                // A refused seek moves nothing, so it supersedes nothing.
-                pendingSeek.compareAndSet(pending, null)
+            } catch (refused: Throwable) {
+                // A refused seek moves nothing: it supersedes nothing and leaves an earlier accepted seek in effect.
+                pendingSeek.compareAndSet(pending, previous)
                 throw refused
             }
         }
     }
 
     override fun setSpeed(speed: Float) {
+        this.speed.value = speed
         // Only while playing: assigning playbackParams to a paused MediaPlayer starts playback on
         // several API levels, which would turn "choose a speed" into "start playing".
         withPlayer { player ->
-            if (player.isPlaying) {
-                try {
-                    player.playbackParams = player.playbackParams.setSpeed(speed)
-                } catch (_: IllegalArgumentException) {
-                    // The device refuses this rate. Playback goes on at the previous one: a crash, or a
-                    // player state out of step with audio that is already playing, would be worse.
-                }
-            }
+            if (player.isPlaying) applyRate(player, speed)
+        }
+    }
+
+    /** Gives a playing [player] the rate [rate]. */
+    private fun applyRate(player: MediaPlayer, rate: Float) {
+        try {
+            player.playbackParams = player.playbackParams.setSpeed(rate)
+        } catch (_: IllegalArgumentException) {
+            // The device refuses this rate. Playback goes on at the previous one: a crash, or a
+            // player state out of step with audio that is already playing, would be worse.
+        }
+    }
+
+    /**
+     * Puts the rate setSpeed last asked for on [player], only while it is playing (see setSpeed). Applied again until the
+     * cell is unchanged, so a setSpeed from another thread during this call is the last rate the platform hears (as in
+     * applyOutputSettings). A platform state error here is swallowed, so the caller's loop still re-checks a pause.
+     */
+    private fun applyRememberedSpeed(player: MediaPlayer) {
+        try {
+            var rate: Float
+            do {
+                rate = speed.value ?: return
+                if (!player.isPlaying) return
+                applyRate(player, rate)
+            } while (rate.toRawBits() != speed.value?.toRawBits())
+        } catch (_: IllegalStateException) {
+            // Released or failed meanwhile: the restart loop's re-check (and the release's own path) decide what follows.
         }
     }
 
@@ -608,12 +636,21 @@ internal class MediaPlayerEngine(
         }
     }
 
-    /** Starts [player] again after a dropped end. start() and pause() run without a lock: the latest of them wins. */
+    /**
+     * Starts [player] again after a dropped end, at the rate setSpeed last asked for: the engine is the one starting the
+     * platform here, so it asserts the rate, as the player does after every start it makes. start() and pause() run
+     * without a lock: the latest of them wins.
+     */
     private fun resumeAfterSupersededEnd(player: MediaPlayer) {
         try {
             do {
                 val wanted: Boolean = playRequested.value === player
-                if (wanted) player.start() else if (player.isPlaying) player.pause()
+                if (wanted) {
+                    player.start()
+                    applyRememberedSpeed(player)
+                } else if (player.isPlaying) {
+                    player.pause()
+                }
             } while (wanted != (playRequested.value === player))
         } catch (_: IllegalStateException) {
             // Released or failed meanwhile; its own path reports it.
