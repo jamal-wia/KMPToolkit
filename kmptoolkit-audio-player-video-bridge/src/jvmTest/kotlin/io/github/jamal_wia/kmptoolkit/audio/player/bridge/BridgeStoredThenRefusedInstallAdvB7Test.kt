@@ -1,5 +1,3 @@
-// Command: cd /Users/admin/Projects/KMPToolkit/.claude/worktrees/adv-b-r7 && cp /Users/admin/Projects/KMPToolkit/.claude/specs/release-7-0-0/adversarial/B/suspects/r7-S3.kt kmptoolkit-audio-player-video-bridge/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/player/bridge/BridgeStoredThenRefusedInstallAdvB7Test.kt && ANDROID_HOME=$HOME/Library/Android/sdk timeout 300 ./gradlew --console=plain :kmptoolkit-audio-player-video-bridge:jvmTest --rerun --tests '*BridgeStoredThenRefusedInstallAdvB7Test'
-// Observed on adv-b-r7 (base 99001e571): 1 of 2 fails (the control passes), 3 of 3 runs, deterministic. Remove the copied file afterwards (never commit it).
 package io.github.jamal_wia.kmptoolkit.audio.player.bridge
 
 import io.github.jamal_wia.kmptoolkit.audio.player.PlaybackEngine
