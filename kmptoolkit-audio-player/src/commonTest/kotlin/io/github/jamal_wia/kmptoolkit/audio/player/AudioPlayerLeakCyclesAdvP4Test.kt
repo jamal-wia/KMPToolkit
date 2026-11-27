@@ -135,7 +135,7 @@ class AudioPlayerLeakCyclesAdvP4Test {
 
         for (i in 0 until 1_000) {
             val random = Random(seed + i)
-            val kind: Int = i % 8
+            val kind: Int = i % 10
             kinds.update { it + kind }
             val label = "seed $seed cycle $i kind $kind"
             engine.loadFailure = null
@@ -248,6 +248,34 @@ class AudioPlayerLeakCyclesAdvP4Test {
                     player.pause()
                     assertQuiet(rig, "$label repeat one paused")
                 }
+                8 -> {
+                    val job: Job = rig.callers.launch { player.prepare(source) }
+                    runCurrent()
+                    assertTrue(job.isCompleted, label)
+                    player.play()
+                    advanceTimeBy(250L)
+                    assertIs<PlayerState.Playing>(player.stateFlow.value, label)
+                    // unload straight from Playing: the poller must go with the source
+                    player.unload()
+                    assertQuiet(rig, "$label unloaded while playing")
+                }
+                9 -> {
+                    val job: Job = rig.callers.launch { player.prepare(source) }
+                    runCurrent()
+                    player.play()
+                    advanceTimeBy(150L)
+                    assertIs<PlayerState.Playing>(player.stateFlow.value, label)
+                    // a new prepare straight from Playing: the poller must stop with the old source
+                    engine.loadDelayMs = 200L
+                    val again: Job = rig.callers.launch { player.prepare(source) }
+                    runCurrent()
+                    assertEquals(PlayerState.Preparing, player.stateFlow.value, label)
+                    advanceTimeBy(300L)
+                    runCurrent()
+                    assertTrue(job.isCompleted && again.isCompleted, label)
+                    assertIs<PlayerState.Ready>(player.stateFlow.value, label)
+                    assertQuiet(rig, "$label prepared over a playing source")
+                }
                 else -> {
                     engine.loadDelayMs = 1_000L
                     engine.unwindDelayMs = 300L
@@ -270,8 +298,8 @@ class AudioPlayerLeakCyclesAdvP4Test {
             assertEquals(0L, player.playbackPositionFlow.value, label)
         }
 
-        assertEquals((0 until 8).toSet(), kinds.value, "control: every cycle kind ran")
-        assertEquals(125, timeouts.value, "control: every timeout cycle ended in the timeout error")
+        assertEquals((0 until 10).toSet(), kinds.value, "control: every cycle kind ran")
+        assertEquals(100, timeouts.value, "control: every timeout cycle ended in the timeout error")
         assertTrue(controlsLoad.value && rig.callerTimers.maxLiveTimeouts.value >= 1, "control: a deadline timer was seen alive")
         assertTrue(rig.playerTimers.armed.value > 1_000, "control: pollers ticked (${rig.playerTimers.armed.value} timers armed)")
         assertEquals(1, engine.maxConcurrentLoads, "never two loads on one engine")
