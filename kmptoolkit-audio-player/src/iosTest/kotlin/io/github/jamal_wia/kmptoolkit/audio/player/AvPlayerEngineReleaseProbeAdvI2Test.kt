@@ -96,7 +96,12 @@ class AvPlayerEngineReleaseProbeAdvI2Test {
         val gate = AtomicInt(0)
         val blockerRunning = AtomicInt(0)
         try {
-            val loading: kotlinx.coroutines.Job = scope.launch { engine.load(AudioSource.File(movie.path)) }
+            // The cleanup below opens the gate and releases while the caller may already resume, and then `load` throws
+            // the very failure this test posted; that outcome is expected and is recorded here instead of escaping the launch.
+            val loadOutcome: kotlinx.coroutines.flow.MutableStateFlow<Result<Unit>?> = kotlinx.coroutines.flow.MutableStateFlow(null)
+            val loading: kotlinx.coroutines.Job = scope.launch {
+                loadOutcome.value = runCatching { engine.load(AudioSource.File(movie.path)) }
+            }
             val blocker: kotlinx.coroutines.Job = scope.launch {
                 blockerRunning.value = 1
                 var waits = 0
