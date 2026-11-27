@@ -114,6 +114,9 @@ internal object SyncHygieneTokenizer {
     )
 
     /** A backtick token whose content is a plain identifier is code (a keyword-named property); a test name is not. */
+    /** The words that take a `@label` right after them (`this@Fake`, `return@run`): the only place `ident@ident` is one token. */
+    private val labelledWords: Set<String> = setOf("this", "super", "return", "break", "continue")
+
     private val plainIdentifier: Regex = Regex("""[\p{L}_][\p{L}\p{N}_$]*""")
 
     fun isPlainIdentifier(text: String): Boolean = plainIdentifier.matches(text)
@@ -205,16 +208,19 @@ internal object SyncHygieneTokenizer {
             when (contexts.last()) {
                 'c' -> when {
                     text.startsWith("//", i) -> {
-                        while (i < text.length && text[i] != '\n') commentChars(1)
+                        // A line comment ends at ANY line break (LF, CR, CRLF), as `String.lines()` and the compiler have it.
+                        while (i < text.length && text[i] != '\n' && text[i] != '\r') commentChars(1)
                     }
                     c == '`' -> {
                         // A backtick identifier. A test name (it holds a space, `/*`, a quote or the name of a primitive) is a
                         // name, never code, so it is blanked up to the closing backtick in the projection. One whose content
                         // is a plain identifier (`object`, `in`: the only spelling of a keyword-named property) is code: only
                         // the two backticks are blanked. Either way it is one IDENT token carrying its content.
-                        val end: Int = text.indexOf('`', i + 1)
-                        val eol: Int = text.indexOf('\n', i + 1).let { if (it < 0) text.length else it }
-                        if (end in 0 until eol) {
+                        // One scan, from the opening backtick to the closing one or the first line break of THAT line, so the
+                        // cost of a backtick is the length of its own name and a long line of them stays linear.
+                        var end: Int = i + 1
+                        while (end < text.length && text[end] != '`' && text[end] != '\n' && text[end] != '\r') end++
+                        if (end < text.length && text[end] == '`') {
                             val content: String = text.substring(i + 1, end)
                             if (content.isNotEmpty()) emit(TokenKind.IDENT, content, i, end + 1, backticked = true)
                             if (plainIdentifier.matches(content)) {
@@ -286,12 +292,15 @@ internal object SyncHygieneTokenizer {
                         if (j < text.length && text[j] == '"') while (nameEnd > i && text[nameEnd - 1] == '$') nameEnd--
                         var tokenEnd: Int = nameEnd
                         var content: String = text.substring(i, nameEnd)
-                        // A label: `this@Fake`, `return@forEach` is one token; `loop@ for` too.
+                        // A label: `this@Fake`, `return@forEach` is one token; `loop@ for` too. Only the words that take a label
+                        // fuse with a following name: in `private@Volatile` or `@JvmField@Volatile` the `@` starts an annotation.
                         if (nameEnd == j && j < text.length && text[j] == '@') {
                             var k: Int = j + 1
                             if (k < text.length && isIdentStart(text[k])) {
-                                while (k < text.length && isIdentPart(text[k])) k++
-                                tokenEnd = k
+                                if (content in labelledWords) {
+                                    while (k < text.length && isIdentPart(text[k])) k++
+                                    tokenEnd = k
+                                }
                             } else if (k >= text.length || isBlankChar(text[k])) {
                                 tokenEnd = j + 1
                             }
@@ -302,10 +311,13 @@ internal object SyncHygieneTokenizer {
                     }
                     c.isDigit() -> {
                         var j: Int = i
+                        // Only a decimal literal has an exponent; in `0xE+x` the `E` is a hex digit and `+` an operator.
+                        val prefixed: Boolean = c == '0' && i + 1 < text.length && text[i + 1].let { it == 'x' || it == 'X' || it == 'b' || it == 'B' }
                         while (j < text.length) {
                             val ch: Char = text[j]
                             val digitAfterDot: Boolean = ch == '.' && j + 1 < text.length && text[j + 1].isDigit()
-                            val exponentSign: Boolean = (ch == '+' || ch == '-') && j > i && (text[j - 1] == 'e' || text[j - 1] == 'E')
+                            val exponentSign: Boolean = !prefixed && (ch == '+' || ch == '-') && j > i &&
+                                (text[j - 1] == 'e' || text[j - 1] == 'E') && j + 1 < text.length && text[j + 1].isDigit()
                             if (ch.isLetterOrDigit() || ch == '_' || digitAfterDot || exponentSign) j++ else break
                         }
                         emit(TokenKind.NUMBER, text.substring(i, j), i, j)
@@ -325,7 +337,7 @@ internal object SyncHygieneTokenizer {
                     c == '\\' -> blank(minOf(2, text.length - i))
                     c == '"' -> { blank(1); contexts.removeLast(); dollars.removeLast(); lastEnd = i }
                     c == '$' -> stringDollar()
-                    c == '\n' -> {
+                    c == '\n' || c == '\r' -> {
                         // Unterminated: recover at the line end.
                         lastEnd = i
                         blank(1); contexts.removeLast(); dollars.removeLast()
