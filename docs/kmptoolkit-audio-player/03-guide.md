@@ -371,8 +371,15 @@ Read `PlaybackEngine`'s KDoc before you start. The rules that matter most:
 - The listener must never fire after `release()` returns, and may be called from any thread, including from inside
   one of your own calls and while you hold a lock of your own.
 - Any method may be called from any thread, never two at once. An engine confined to one thread marshals onto it.
+- A call to the `AudioPlayer` made from inside one of your methods (other than `load`) runs after the player's current
+  transition, like a listener report made from there: it returns before it has taken effect, and what it throws is
+  dropped. `prepare` is not delayed. Each such call runs after the one before it, so none deepens the stack; a method
+  that makes the player call that same method again every time (a `seekTo` that calls `seekTo`) loops forever, and only
+  the engine can end that loop.
 - `load()` reports failure by throwing, honors cancellation and returns promptly after it, however long the platform takes to open, prepare or tear down the source (calls the platform documents as returning at once may run in place). The player bounds every
   load with `loadTimeout`, so the engine needs no timer of its own.
+- While you are not started (after `load`, `pause`, or your own end) your playhead moves only by `seekTo`; report an end
+  only for a playhead at the end.
 - State-changing calls (`start`, `pause`, `seekTo`, `setSpeed`, `setVolume`, `setLooping`) tolerate arriving in the
   wrong platform state and do not throw. If one throws anyway the player settles instead of wedging.
 - `seekTo` receives at most `Long.MAX_VALUE / 1_000_000` and is never negative.
