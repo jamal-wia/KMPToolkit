@@ -55,7 +55,10 @@ import kotlinx.coroutines.sync.Semaphore
  *   asset lookup is rethrown as it is.
  * - `seekTo` caps the target at `Long.MAX_VALUE / 1_000_000`, which the player does already.
  * - `durationMs` and `positionMs` never answer a negative value: one the video engine reports is `0`.
- * - `setListener` switches the replaced forwarder off even when the video engine throws from the install; the
+ * - A `load` that fails or is cancelled before it reaches the video engine (a refused blank path, a failed or
+ *   cancelled asset lookup) releases the video engine first, so the source loaded before does not survive it.
+ * - `setListener` switches the replaced forwarder off even when the video engine throws from the install, and
+ *   switches off the forwarder of the call that threw too, whatever the video engine stored before it threw; the
  *   exception propagates and the engine holds no live forwarder until a later call installs one.
  * - A video-size report is ignored; completion, buffering and failure (through [mapFailure]) are forwarded.
  *
@@ -127,6 +130,7 @@ internal class VideoBackedPlaybackEngine(
     override fun setListener(listener: PlaybackEngineListener?) {
         val published: Forwarder? = listener?.let { target: PlaybackEngineListener -> Forwarder(target, mapFailure) }
         val replaced: Forwarder? = forwarder.getAndUpdate { published }
+        var returned = false
         try {
             var wanted: Forwarder? = published
             while (true) {
@@ -135,10 +139,15 @@ internal class VideoBackedPlaybackEngine(
                 if (current === wanted) break
                 wanted = current
             }
+            returned = true
         } finally {
             // Also when the video engine refused the install: the replaced forwarder has left the cell, so no later call
             // could find it to switch it off, and it may still be the one the video engine holds.
             replaced?.active?.value = false
+            // A call that does not return normally leaves no live forwarder of its own behind, whatever the video engine
+            // stored before it threw (the install is not required to be atomic). Only this call's own forwarder: one that
+            // another call published is that call's to answer for, and it installs it itself.
+            if (!returned) published?.active?.value = false
         }
     }
 
@@ -150,8 +159,10 @@ internal class VideoBackedPlaybackEngine(
                 is AudioSource.Remote -> VideoSource.Remote(source.url)
             }
         } catch (cancelled: CancellationException) {
+            discardEarlierSource()
             throw cancelled
         } catch (failure: Throwable) {
+            discardEarlierSource()
             throw mapFailure(failure)
         }
         try {
@@ -162,6 +173,18 @@ internal class VideoBackedPlaybackEngine(
             // (PlaybackEngine.load): it goes through the mapper, so no video type survives in its cause chain.
             if (failure is CancellationException && !currentCoroutineContext().isActive) throw failure
             throw mapFailure(failure)
+        }
+    }
+
+    // A load that ends before it reaches the video engine (a refused path, a failed or cancelled lookup) must still
+    // discard the source loaded before, like one that fails inside the engine (PlaybackEngine.load: "discarding anything
+    // loaded before", "leave nothing playable behind", "Cancelled, it leaves nothing loaded"). What release() itself
+    // throws is dropped: the failure of the load is what the caller needs to see.
+    private fun discardEarlierSource() {
+        try {
+            video.release()
+        } catch (ignored: Throwable) {
+            // see above
         }
     }
 

@@ -52,7 +52,7 @@ package io.github.jamal_wia.kmptoolkit.audio.player
  *   [setSpeed], [setVolume], [setLooping]): swallow the platform's "illegal state". If a method throws anyway,
  *   the player settles instead of wedging: a failing `prepare` step ends in [PlayerState.Error]; `release()`
  *   leaves the player [PlayerState.Idle] and disposed, then rethrows; `unload()` leaves it [PlayerState.Idle],
- *   then rethrows; a throwing position or completion read ends in [PlayerState.Error].
+ *   then rethrows (when the teardown waits for an abandoned load to unwind, it finishes after `release()` has returned and what the engine throws then is dropped); a throwing position or completion read ends in [PlayerState.Error].
  * - **[seekTo] receives `0..Long.MAX_VALUE / 1_000_000`.** While the length is known the target is also clamped to
  *   `0..`[durationMs]. While it is unknown, a relative skip can pass the real end, and the engine clamps or
  *   ignores it.
@@ -75,7 +75,8 @@ public interface PlaybackEngine {
 
     /**
      * Installs the callback sink for asynchronous events, replacing any previous one. Passing
-     * `null` detaches — the player does this before releasing.
+     * `null` detaches — the player does this when it is released, after any load it abandoned has returned and before it
+     * frees the source, so the detach never overlaps another call.
      *
      * @param listener the sink, or `null` to detach.
      */

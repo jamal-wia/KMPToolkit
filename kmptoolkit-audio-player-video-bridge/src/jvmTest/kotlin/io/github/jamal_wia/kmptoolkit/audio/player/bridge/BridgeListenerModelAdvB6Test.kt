@@ -24,6 +24,10 @@ import kotlin.test.assertTrue
  * Model: an event reported through a forwarder (including one captured long ago) reaches a listener only if that forwarder
  * belongs to the latest `setListener` call and the latest call was not a detach; it then reaches exactly that call's
  * listener, once.
+ *
+ * Round 7 (R7-S3) refined the model: a `setListener` call that threw (the video engine may have stored the forwarder
+ * first) leaves its forwarder dead, per the bridge KDoc "the engine holds no live forwarder until a later call installs
+ * one". Such a forwarder delivers nothing, and since it is the latest call's, no earlier forwarder delivers either.
  */
 class BridgeListenerModelAdvB6Test {
 
@@ -79,15 +83,18 @@ class BridgeListenerModelAdvB6Test {
             var latestStep = -1
             var latestListener: PlaybackEngineListener? = null
             var latestId: String? = null
+            var latestThrew = false
 
             for (step in 0 until STEPS) {
                 if (random.nextInt(3) < 2) {
                     val picked: PlaybackEngineListener? = pool[random.nextInt(pool.size)]
                     flaky.mode = if (random.nextInt(6) == 0) 1 + random.nextInt(2) else 0
+                    latestThrew = false
                     try {
                         engine.setListener(picked)
                     } catch (expected: IllegalStateException) {
                         assertTrue(flaky.mode != 0, "seed $seed step $step: an unexpected exception from setListener")
+                        latestThrew = true
                     }
                     latestStep = step
                     latestListener = picked
@@ -100,7 +107,7 @@ class BridgeListenerModelAdvB6Test {
                     val before: Int = log.size
                     chosen.onCompleted()
                     emissions++
-                    val expectedDelivery: Boolean = origin[chosen] == latestStep && latestListener != null
+                    val expectedDelivery: Boolean = origin[chosen] == latestStep && latestListener != null && !latestThrew
                     val got: List<String> = log.toList().drop(before)
                     if (expectedDelivery) {
                         deliveries++
