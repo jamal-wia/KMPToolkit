@@ -34,11 +34,12 @@ class PlayerReleaseDuringLoadAdvB7Test {
         val entered: CompletableDeferred<Unit> = CompletableDeferred()
         var loadInFlight: Boolean by stateCell(false)
         var detachedDuringLoad: Boolean by stateCell(false)
-        var detachCalls: Int by stateCell(0)
+        private val detachCounter: java.util.concurrent.atomic.AtomicInteger = java.util.concurrent.atomic.AtomicInteger()
+        val detachCalls: Int get() = detachCounter.get()
 
         override fun setListener(listener: VideoPlaybackEngineListener?) {
             if (listener == null) {
-                detachCalls += 1
+                detachCounter.incrementAndGet()
                 if (loadInFlight) detachedDuringLoad = true
             }
         }
