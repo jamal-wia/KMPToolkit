@@ -165,6 +165,7 @@ class MediaPlayerEngineChaosAdvA2Test {
                 assertEquals(ROUNDS, created.value.size, "control: one player per round")
                 created.value.forEachIndexed { index: Int, player: MediaPlayer ->
                     pumpLooperUntil("the engine's IO thread to free the handle") { player.shadow().releases.value >= 1 }
+                    letQueuedFreesRun(engine)
                     assertEquals(1, player.shadow().releases.value, "seed=$seed: player $index released exactly once")
                 }
             }
@@ -188,6 +189,7 @@ class MediaPlayerEngineChaosAdvA2Test {
 
                 val (loading: Deferred<Throwable?>, second: MediaPlayer) = startManualLoad(this)
                 pumpLooperUntil("the engine's IO thread to free the handle") { first.shadow().releases.value >= 1 }
+                letQueuedFreesRun(engine)
                 assertEquals(1, first.shadow().releases.value, "control: the first player was released by the second load")
                 stalePrepared.onPrepared(first)
                 staleError.onError(first, 1, 2)
@@ -224,6 +226,7 @@ class MediaPlayerEngineChaosAdvA2Test {
             assertNotNull(engine.livePlayer)
             engine.release()
             pumpLooperUntil("the engine's IO thread to free the handle") { created.value.single().shadow().releases.value >= 1 }
+            letQueuedFreesRun(engine)
             assertEquals(1, created.value.single().shadow().releases.value)
         }
 
@@ -251,6 +254,7 @@ class MediaPlayerEngineChaosAdvA2Test {
                 releaser.join(HANG_BOUND_MS)
                 assertEquals(Thread.State.TERMINATED, releaser.state, "the callback lock was left held by the inline resume")
                 pumpLooperUntil("the engine's IO thread to free the handle") { player.shadow().releases.value >= 1 }
+                letQueuedFreesRun(engine)
                 assertEquals(1, player.shadow().releases.value)
             }
         }
@@ -277,6 +281,7 @@ class MediaPlayerEngineChaosAdvA2Test {
                 assertTrue(loading.isCompleted, "the inline failure did not end the load")
                 assertIs<IOException>(loading.await())
                 pumpLooperUntil("the engine's IO thread to free the handle") { player.shadow().releases.value >= 1 }
+                letQueuedFreesRun(engine)
                 assertEquals(1, player.shadow().releases.value)
                 assertEquals(0, recorder.total())
                 assertNull(engine.livePlayer)

@@ -63,6 +63,7 @@ class MediaPlayerEngineHostileReleaseSuspectAdvA3Test {
         runCatching { engine.release() }
         assertNull(engine.livePlayer, "the cell is empty either way")
         pumpLooperUntil("the engine's IO thread to free the handle") { created.single().shadow().releases.get() >= 1 }
+        letQueuedFreesRun(engine)
         assertEquals(1, created.single().shadow().releases.get(), "the handle leaked: release() threw before freeing it")
     }
 
@@ -72,6 +73,7 @@ class MediaPlayerEngineHostileReleaseSuspectAdvA3Test {
         AdvA3ShadowMediaPlayer.releaseFailure.set(RuntimeException("release refused"))
         val failure: Throwable? = loadOnce()
         pumpLooperUntil("the engine's IO thread to free the handle") { created.single().shadow().releases.get() >= 1 }
+        letQueuedFreesRun(engine)
         assertEquals(1, created.single().shadow().releases.get(), "control: the handle was released once")
         assertTrue(
             failure is IllegalStateException && failure.message == "prepare refused",

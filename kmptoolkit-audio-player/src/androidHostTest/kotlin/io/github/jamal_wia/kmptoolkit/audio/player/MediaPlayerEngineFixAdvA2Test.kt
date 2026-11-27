@@ -89,6 +89,7 @@ class MediaPlayerEngineFixAdvA2Test {
             assertTrue(ended is kotlinx.coroutines.CancellationException, "ended with $ended")
             assertNull(engine.livePlayer, "nothing is reachable after the release")
             pumpLooperUntil("the engine's IO thread to free the handle") { created.value.single().shadow().releases.value >= 1 }
+            letQueuedFreesRun(engine)
             assertEquals(1, created.value.single().shadow().releases.value, "the freed handle is released once")
             assertTrue(failures.value.isEmpty(), "a load that ended by release reports no failure: ${failures.value}")
 
@@ -107,9 +108,10 @@ class MediaPlayerEngineFixAdvA2Test {
             engine.release()
             assertNull(engine.livePlayer)
             pumpLooperUntil("the engine's IO thread to free the handle") { created.value.single().shadow().releases.value >= 1 }
+            letQueuedFreesRun(engine)
             assertEquals(1, created.value.single().shadow().releases.value, "the handle is freed although detaching threw")
             engine.release()
-            letQueuedFreesRun()
+            letQueuedFreesRun(engine)
             assertEquals(1, created.value.single().shadow().releases.value, "a second release frees nothing again (control)")
             AdvA2ShadowMediaPlayer.infoDetachFailure.value = null
 
@@ -117,6 +119,7 @@ class MediaPlayerEngineFixAdvA2Test {
             assertNotNull(engine.livePlayer)
             engine.release()
             pumpLooperUntil("the engine's IO thread to free the handle") { created.value[1].shadow().releases.value >= 1 }
+            letQueuedFreesRun(engine)
             assertEquals(1, created.value[1].shadow().releases.value)
         }
 

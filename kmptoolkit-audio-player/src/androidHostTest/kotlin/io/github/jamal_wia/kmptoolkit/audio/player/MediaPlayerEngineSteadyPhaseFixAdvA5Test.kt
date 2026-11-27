@@ -103,6 +103,7 @@ class MediaPlayerEngineSteadyPhaseFixAdvA5Test {
         assertNull(engine.livePlayer, "$what: load threw $failure but its handle is still the live one")
         val shadow: AdvA5FixHostileShadowMediaPlayer = Shadow.extract(handle)
         pumpLooperUntil("the engine's IO thread to free the handle") { shadow.releases.get() >= 1 }
+        letQueuedFreesRun(engine)
         assertEquals(1, shadow.releases.get(), "$what: the handle of the failed load must be freed exactly once")
     }
 

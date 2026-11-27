@@ -109,11 +109,13 @@ class MediaPlayerEngineStormAdvA3Test {
         }
         check(releaser.state == Thread.State.TERMINATED) { "the releasing thread hung" }
         pumpLooperUntil("the engine's IO thread to free the handle") { first.shadow().releases.get() >= 1 }
+        letQueuedFreesRun(engine)
         assertEquals(1, first.shadow().releases.get(), "the older handle is freed once")
         val second: MediaPlayer = assertNotNull(engine.livePlayer, "the parked release must not have taken the new source")
         assertEquals(0, second.shadow().releases.get(), "the new source's handle must not be freed by the older release")
         engine.release()
         pumpLooperUntil("the engine's IO thread to free the handle") { second.shadow().releases.get() >= 1 }
+        letQueuedFreesRun(engine)
         assertEquals(1, second.shadow().releases.get())
     }
 
@@ -139,6 +141,7 @@ class MediaPlayerEngineStormAdvA3Test {
             assertEquals(Thread.State.TERMINATED, releaser.state, "release() waited for a platform call it does not own")
             assertTrue(reader.isAlive, "control: the position read is still parked in the platform")
             pumpLooperUntil("the engine's IO thread to free the handle") { player.shadow().releases.get() >= 1 }
+            letQueuedFreesRun(engine)
             assertEquals(1, player.shadow().releases.get())
             assertNull(engine.livePlayer)
         } finally {
@@ -179,6 +182,7 @@ class MediaPlayerEngineStormAdvA3Test {
             if (lastLooping) lastLoopingTrueSeen = true
             engine.release()
             pumpLooperUntil("the engine's IO thread to free the handle") { player.shadow().releases.get() >= 1 }
+            letQueuedFreesRun(engine)
             assertEquals(1, player.shadow().releases.get(), "round $round: the handle is released once")
         }
         assertTrue(lastLoopingTrueSeen, "control: the seeded writer did request looping at least once")
@@ -254,6 +258,7 @@ class MediaPlayerEngineStormAdvA3Test {
         assertTrue(created.isNotEmpty())
         created.forEachIndexed { index: Int, player: MediaPlayer ->
             pumpLooperUntil("the engine's IO thread to free the handle") { player.shadow().releases.get() >= 1 }
+            letQueuedFreesRun(engine)
             assertEquals(1, player.shadow().releases.get(), "handle #$index (seed $seed) must be released exactly once")
         }
     }

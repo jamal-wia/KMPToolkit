@@ -83,6 +83,7 @@ class MediaPlayerEngineWakeupStressAdvA5Test {
         assertEquals(ROUNDS, created.size, "control: one handle per round")
         created.forEachIndexed { index: Int, player: MediaPlayer ->
             pumpLooperUntil("the engine's IO thread to free the handle") { player.shadow().releases.get() >= 1 }
+            letQueuedFreesRun(engine)
             assertEquals(1, player.shadow().releases.get(), "handle #$index (seed $seed) freed exactly once")
         }
         assertTrue(ROUNDS > 0)

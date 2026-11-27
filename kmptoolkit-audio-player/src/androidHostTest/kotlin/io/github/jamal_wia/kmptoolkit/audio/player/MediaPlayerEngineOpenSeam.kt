@@ -108,16 +108,11 @@ internal suspend fun pumpLooperUntil(what: String, bound: Duration = 20.seconds,
 }
 
 /**
- * Lets a free that the engine queued on its own IO view run before a test asserts that a handle was NOT freed, so the
- * check cannot pass only because the deferred free had not started yet. Bounded: a fixed number of looper turns with
- * real yields in between.
+ * Waits until every native free that [engine] scheduled has finished. A barrier on the engine's own count of
+ * scheduled-and-unfinished frees, not on time: a "freed exactly once" check run after it sees any second free that was
+ * scheduled, and a "not freed" check run after it cannot pass because a wrong free is still queued. Bounded by
+ * [pumpLooperUntil]'s hang deadline.
  */
-internal suspend fun letQueuedFreesRun() {
-    repeat(SETTLE_TURNS) {
-        shadowOf(Looper.getMainLooper()).idle()
-        // timing-hygiene-ignore: TH1 inject yields real time to the engine's IO threads, bounded by SETTLE_TURNS
-        withContext(Dispatchers.Default) { delay(1L) }
-    }
+internal suspend fun letQueuedFreesRun(engine: MediaPlayerEngine) {
+    pumpLooperUntil("the engine's scheduled frees to finish") { engine.queuedFrees == 0 }
 }
-
-private const val SETTLE_TURNS: Int = 50

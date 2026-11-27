@@ -70,7 +70,7 @@ class MediaPlayerEngineRaceAdvA1Test {
                 workers.forEach { it.join(HANG_BOUND_MS) }
                 workers.forEach { assertEquals(Thread.State.TERMINATED, it.state, "round $round: ${it.name} hung") }
                 pumpLooperUntil("the engine's IO thread to free the handle") { player.shadow().releases.value >= 1 }
-                letQueuedFreesRun()
+                letQueuedFreesRun(engine)
                 assertEquals(1, player.shadow().releases.value, "round $round: released exactly once")
                 assertNull(engine.livePlayer, "round $round")
             }

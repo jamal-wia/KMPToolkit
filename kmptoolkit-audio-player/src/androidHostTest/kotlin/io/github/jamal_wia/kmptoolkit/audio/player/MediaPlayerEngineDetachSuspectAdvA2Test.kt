@@ -70,6 +70,7 @@ class MediaPlayerEngineDetachSuspectAdvA2Test {
             runCatching { engine.release() }
             AdvA2ShadowMediaPlayer.infoDetachFailure.value = null
             pumpLooperUntil("the engine's IO thread to free the handle") { player.shadow().releases.value >= 1 }
+            letQueuedFreesRun(engine)
             assertEquals(1, player.shadow().releases.value, "the handle leaked: release() threw before freeing it")
         }
     }
