@@ -104,6 +104,10 @@ Source and binary breaking for `kmptoolkit-audio-player` and `kmptoolkit-audio-p
 - `kmptoolkit-video-player-vlcj`, `kmptoolkit-audio-player-vlcj`: a seek made while earlier work waits on VLCJ's task thread (for example right after `play()`) is the reported playhead at once, so a `seekForward()` right after it steps from its target; an older seek still pending before output began was reported instead.
 - `kmptoolkit-video-player-javafx`, `kmptoolkit-audio-player-javafx`: a playback speed set at the moment a looping clip wraps is held back like any speed given right after a seek; it was written right next to JavaFX's restart of the clip, which on macOS can leave the playhead standing still for good.
 
+### Known issues
+
+- `kmptoolkit-video-player-javafx`, `kmptoolkit-audio-player-javafx`: the first toolkit start, file checks on a hung file system and the media probe of a load are not ended by cancellation or the load timeout.
+
 ## [6.0.0] - 2026-11-18
 
 ### Breaking
