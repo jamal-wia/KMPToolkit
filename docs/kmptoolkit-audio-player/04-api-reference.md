@@ -108,6 +108,21 @@ and a `prepare` whose caller was cancelled still end in `Idle` (unless a `prepar
 source), and a `prepare` that has not been replaced resets the source flows and loads. `setRepeatMode` pushes the
 mode the flow holds afterwards, not its parameter, to the engine.
 
+**An engine that calls back.** The same answer holds for an engine that calls the player from inside one of its own
+calls (an app callback it forwards synchronously, an error handler that releases the player). While a transport call
+drives the engine, such a call sees the state that transport is heading for (inside the `pause` of `stop()` the player
+is `Ready`; once `play()` has started the engine it is `Playing`); when the call changed the player, the interrupted
+transport stops before its next engine call or write, so the call is never undone. What the interrupted transport had
+already done stays consistent with the state the call left: a `play()` interrupted by a seek still sets the rate and
+polls; a completion interrupted the same way restarts the engine that stopped at its end. A new `prepare` frees the old
+source with the player already `Preparing`, so a call made from inside that release finds no source to act on.
+
+**An engine call that throws halfway.** A transport call whose first engine call succeeded and whose next one throws
+(`stop()` pausing and then refusing the seek, `play()` starting and then refusing the rate, `replay()`) settles the
+player on `Error(cause)` and stops the poll, and the caller still gets the exception, so the state never says `Playing`
+over a paused engine or `Ready` over a started one. The engine is not paused again: after such an `Error` it may be
+running, as after a failed poll.
+
 ---
 
 ## `PlayerState`
