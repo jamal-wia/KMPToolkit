@@ -67,8 +67,9 @@ internal data class SyncHygieneViolation(
  *    name declared
  *    `@Volatile` (the declaration may start up to three lines below the annotation) or `by stateCell(`
  *    / `by stateCell<T>(` (any type argument) or an import alias of `stateCell` (the `var` may be up to three lines
- *    above the delegate), or declared in the accessor form: a `var` at the top level or directly in a class, interface,
- *    object or enum entry body (a local variable has no getter) whose getter `get()` (not a call `x.get()`; within three
+ *    above the delegate), or declared in the accessor form: a `var` whose getter is written `get() =` or
+ *    `get(): T`, or, when the `var` has no initializer, `get() {` (a call `get() { }` after an initialised local is not a
+ *    getter). That getter `get()` (not a call `x.get()`; within three
  *    lines of the `var` and before the next declaration) reads `.value` of any receiver anywhere in its body, which ends
  *    where the setter or the next member starts (`get() = xCell.value`,
  *    `get() = if (on) a.value else b.value`, `get() { val v = a.value; return v }`); an extension property too. The scan is
@@ -454,70 +455,6 @@ internal object SyncHygieneScanner {
         /** Whether a named declaration (`val x`, `class A`, `fun <T>`) starts at [i]; an `object : T` expression is none. */
         fun declarationHead(i: Int): Boolean =
             wordIn(i, hardDeclarations) && i + 1 < n && (t[i + 1].kind == TokenKind.IDENT || t[i + 1].isOp("<"))
-
-        /**
-         * For each token, whether a property declared there can have a getter: it stands at the top level or directly in
-         * the body of a class, interface, object or enum entry. A local variable has none, so a call `get() { }` after it
-         * is not its getter.
-         */
-        val memberScope: BooleanArray by lazy(LazyThreadSafetyMode.NONE) {
-            val bodies: MutableSet<Int> = HashSet()
-            for (k in 0 until n) {
-                if (!wordIn(k, setOf("class", "interface", "object")) || (k > 0 && t[k - 1].isOp("::"))) continue
-                val body: Int = typeBody(k + 1)
-                if (body < 0) continue
-                bodies += body
-                if (k > 0 && t[k - 1].isWord("enum")) addEntryBodies(body, bodies)
-            }
-            val scope = BooleanArray(n)
-            val open: ArrayList<Int> = ArrayList()
-            for (k in 0 until n) {
-                if (t[k].isOp("}") && open.isNotEmpty() && match[k] == open.last()) open.removeAt(open.lastIndex)
-                scope[k] = open.isEmpty() || open.last() in bodies
-                if (t[k].isOp("{") && match[k] >= 0) open += k
-            }
-            scope
-        }
-
-        /** The `{` that opens the body of the type whose header goes on at [from], or -1 when it has none. */
-        private fun typeBody(from: Int): Int {
-            var j: Int = from
-            var delegated: Boolean = false
-            while (j < n) {
-                val token: Token = t[j]
-                if (token.isWord("by")) delegated = true
-                if (token.isOp("{")) {
-                    val close: Int = match[j]
-                    if (close < 0) return -1
-                    // A lambda of a delegate (`: B by lazy { b } {`) is part of the header.
-                    if (delegated && close + 1 < n && (t[close + 1].isOp("{") || t[close + 1].isOp(","))) {
-                        j = close + 1
-                        continue
-                    }
-                    return j
-                }
-                if (token.isOp("}") || token.isOp(";") || token.isOp(")") || token.isOp("=") || token.isWord("init") ||
-                    wordIn(j, hardDeclarations)
-                ) {
-                    return -1
-                }
-                if ((token.isOp("(") || token.isOp("[")) && match[j] >= 0) j = match[j]
-                j++
-            }
-            return -1
-        }
-
-        /** Adds the bodies of the entries of the enum class whose body opens at [body]: those before its first member. */
-        private fun addEntryBodies(body: Int, bodies: MutableSet<Int>) {
-            var j: Int = body + 1
-            while (j < match[body] && !t[j].isOp(";") && !wordIn(j, hardDeclarations)) {
-                if ((t[j].isOp("(") || t[j].isOp("[") || t[j].isOp("{")) && match[j] >= 0) {
-                    if (t[j].isOp("{")) bodies += j
-                    j = match[j]
-                }
-                j++
-            }
-        }
 
         /**
          * The name declared by the `var` or `val` at [keyword]: after optional type parameters, the LAST identifier of the
@@ -1013,16 +950,26 @@ internal object SyncHygieneScanner {
             nextValueRead[k] = if (read) k else nextValueRead[k + 1]
         }
         for (k in 0 until n) {
-            if (header[k] || !t[k].isWord("var") || !syntax.memberScope[k]) continue
+            if (header[k] || !t[k].isWord("var")) continue
             val name: String = nameOf(k) ?: continue
             val limit: Int = t[k].line + SUPPRESSION_WINDOW
             var j: Int = k + 1
+            // A top-level `=` before the first accessor keyword is an initializer (a bracketed one is skipped with its group).
+            var initialised = false
+            var accessorSeen = false
             while (j < n && t[j].line <= limit) {
                 val token: Token = t[j]
                 if (token.kind == TokenKind.TPL_CLOSE || syntax.startsOtherDeclaration(j)) break
                 if (token.isOp("}") || token.isOp(")") || token.isOp("]")) break
+                if (token.isWord("by")) break // a delegated `var` is registered by the `stateCell` rule or not at all
+                if (token.isWord("set") && !syntax.isConnector(j - 1)) accessorSeen = true
+                if (token.isOp("=") && !accessorSeen) initialised = true
                 if (token.isWord("get") && !syntax.isConnector(j - 1) && j + 2 < n && t[j + 1].isOp("(") && t[j + 2].isOp(")")) {
-                    if (getterReadsCell(syntax, j + 3, nextValueRead)) names += name
+                    // A call cannot be followed by `=` or `:`; `get() {` after an initialised `var` is a call with a lambda.
+                    val after: Int = j + 3
+                    val getter: Boolean = after < n &&
+                        (t[after].isOp("=") || t[after].isOp(":") || (t[after].isOp("{") && !initialised))
+                    if (getter && getterReadsCell(syntax, after, nextValueRead)) names += name
                     break
                 }
                 val after: Int = syntax.skipGroup(j)

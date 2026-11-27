@@ -68,6 +68,10 @@ class SyncHygieneScannerAdvS8Test {
         )) {
             assertEquals(listOf("SH2" to 5), scan("$head {\n$body"), head)
         }
-        assertEquals(emptyList(), scan("fun f() {\n$body"), "control: a local variable has no getter")
+        assertEquals(
+            emptyList(),
+            scan("fun get(b: () -> Unit) = b()\nfun f(cell: Box) {\n    var x = 0\n    get() { println(cell.value) }\n    x++\n}\n"),
+            "control: a local variable has no getter",
+        )
     }
 }
