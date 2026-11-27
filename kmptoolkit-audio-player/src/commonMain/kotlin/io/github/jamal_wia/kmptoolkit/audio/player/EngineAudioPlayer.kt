@@ -424,7 +424,10 @@ private class EngineAudioPlayer(
             // until its finally, so a prepare arriving meanwhile waits for all of it.
             withContext(NonCancellable) { previous?.finished?.join() }
             gate.exclusive {
-                if (currentLoad.value === load) {
+                // Not after a release(): one that ran between the unlocked `released` check and the registration of this load
+                // has already stopped the poll, freed the source, settled Idle and disposed the engine, and the load that
+                // replaced its placeholder is never read again (every later prepare returns at the `released` check).
+                if (isCurrent(load)) {
                     // A caller cancelled before its load began never reached the block that stops the poll and rewinds the
                     // playhead: a playing source it was about to replace is dropped here, so both happen here too.
                     stopPositionUpdates()
