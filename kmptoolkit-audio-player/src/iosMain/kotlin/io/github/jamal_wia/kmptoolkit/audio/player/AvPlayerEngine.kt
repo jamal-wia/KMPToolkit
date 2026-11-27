@@ -12,15 +12,17 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.readValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import platform.AVFAudio.AVAudioSession
 import platform.AVFAudio.AVAudioSessionCategoryPlayback
 import platform.AVFAudio.setActive
@@ -32,6 +34,8 @@ import platform.AVFoundation.AVPlayerItemFailedToPlayToEndTimeNotification
 import platform.AVFoundation.AVPlayerItemStatus
 import platform.AVFoundation.AVPlayerItemStatusFailed
 import platform.AVFoundation.AVPlayerItemStatusReadyToPlay
+import platform.AVFoundation.asset
+import platform.AVFoundation.cancelLoading
 import platform.AVFoundation.cancelPendingSeeks
 import platform.AVFoundation.currentTime
 import platform.AVFoundation.duration
@@ -88,7 +92,7 @@ import platform.darwin.dispatch_get_main_queue
  * @param assetSubdirectories bundle subdirectories searched after the bundle root.
  * @param managesAudioSession whether to switch the shared `AVAudioSession` to the playback category.
  */
-@OptIn(ExperimentalForeignApi::class, ExperimentalAtomicApi::class, ToolkitInternalApi::class)
+@OptIn(ExperimentalForeignApi::class, ExperimentalAtomicApi::class, ToolkitInternalApi::class, ExperimentalCoroutinesApi::class)
 internal class AvPlayerEngine(
     private val assetBundle: NSBundle,
     private val assetSubdirectories: List<String>,
@@ -247,56 +251,70 @@ internal class AvPlayerEngine(
 
         val url: NSURL = resolveUrl(source)
 
-        // Set by the main-thread body once the session is up. A cancellation can still arrive after the body finished
-        // and before the caller's dispatcher resumed it; withContext then throws although the body completed, and
-        // this is how the cancelled load finds the session it must not leave behind.
-        var installed: Session? = null
-        try {
-            withContext(Dispatchers.Main) {
-                if (managesAudioSession) activateAudioSession()
+        // The main-thread body runs as a coroutine of its own on mainScope and the caller only awaits it: a cancelled
+        // caller leaves at once (PlaybackEngine: load "returns promptly after" a cancellation, whatever main is doing),
+        // while the cleanup of the body runs on main whenever the queue turns. A body cancelled before it started never
+        // runs; one cancelled while suspended tears its own session down in its catch; one that already finished is torn
+        // down by the completion handler below.
+        // A cell (nothing collects it): the body publishes its session here, a cancelled caller on any thread reads it.
+        val installed: MutableStateFlow<Session?> = MutableStateFlow(null)
+        val body: Deferred<Session> = mainScope.async {
+            if (managesAudioSession) activateAudioSession()
 
-                val item = AVPlayerItem(uRL = url)
-                val created = AVPlayer(playerItem = item)
-                created.volume = volume
-                val loading = Session(created, item)
-                session.value = loading
-                installed = loading
-                try {
-                    // A release() from another thread that ran before the session was visible swapped nothing out;
-                    // the epoch tells this load it was released anyway.
-                    check(releases.load() == epoch) { "The engine was released while loading" }
-                    observeNotifications(loading)
-                    awaitReadyToPlay(loading)
-                    refresh(loading)
-                    // refresh reads the status too: a failure it saw (isLoaded is still false) is thrown here, not lost.
-                    throwIfLoadFailed(loading)
-                    check(session.value === loading) { "The engine was released while loading" }
-                    loading.handOver.compareAndSet(HandOver.Loading, HandOver.Done)
-                    loading.monitor = mainScope.launch {
-                        while (isActive && session.value === loading) {
-                            delay(MONITOR_INTERVAL_MS)
-                            refresh(loading)
-                        }
+            val item = AVPlayerItem(uRL = url)
+            val created = AVPlayer(playerItem = item)
+            created.volume = volume
+            val loading = Session(created, item)
+            session.value = loading
+            installed.value = loading
+            try {
+                // A release() from another thread that ran before the session was visible swapped nothing out;
+                // the epoch tells this load it was released anyway.
+                check(releases.load() == epoch) { "The engine was released while loading" }
+                observeNotifications(loading)
+                awaitReadyToPlay(loading)
+                refresh(loading)
+                // refresh reads the status too: a failure it saw (isLoaded is still false) is thrown here, not lost.
+                throwIfLoadFailed(loading)
+                check(session.value === loading) { "The engine was released while loading" }
+                loading.handOver.compareAndSet(HandOver.Loading, HandOver.Done)
+                loading.monitor = mainScope.launch {
+                    while (isActive && session.value === loading) {
+                        delay(MONITOR_INTERVAL_MS)
+                        refresh(loading)
                     }
-                } catch (failure: Throwable) {
-                    // A load that throws or is cancelled leaves nothing playable behind (see PlaybackEngine).
-                    // compareAndSet so a concurrent release() that already took the session tears it down
-                    // exactly once.
-                    if (session.compareAndSet(loading, null)) tearDown(loading)
-                    throw failure
                 }
+                loading
+            } catch (failure: Throwable) {
+                // A load that throws or is cancelled leaves nothing playable behind (see PlaybackEngine).
+                // compareAndSet so a concurrent release() that already took the session tears it down
+                // exactly once.
+                if (session.compareAndSet(loading, null)) tearDown(loading)
+                throw failure
             }
+        }
+        val finished: Session = try {
+            body.await()
         } catch (cancellation: CancellationException) {
-            // Cancelled "leaves nothing loaded" (PlaybackEngine): a session the body finished is swapped out here,
-            // unless release() or the body's own catch already took it (compareAndSet: torn down exactly once).
-            installed?.let { finished: Session ->
-                if (session.compareAndSet(finished, null)) onMain { tearDown(finished) }
+            // Cancelled "leaves nothing loaded" (PlaybackEngine). If the body is still running it is cancelled and cleans
+            // up itself; if it finished (before or after this point) its session is swapped out here, unless release() or
+            // the body's own catch already took it (compareAndSet: torn down exactly once). Nothing here waits for main.
+            body.cancel()
+            // The swap is atomic and needs no main thread, so the engine holds nothing the moment load returns; only the
+            // teardown of the native objects is posted to main.
+            installed.value?.let { started: Session ->
+                if (session.compareAndSet(started, null)) onMain { tearDown(started) }
+            }
+            body.invokeOnCompletion { cause: Throwable? ->
+                if (cause == null) {
+                    val orphan: Session = body.getCompleted()
+                    if (session.compareAndSet(orphan, null)) onMain { tearDown(orphan) }
+                }
             }
             throw cancellation
         }
         // The caller has the source now. A failure that arrived between the body's end and this point is thrown
         // here (the listener never heard it); from now on failures are reported.
-        val finished: Session = checkNotNull(installed)
         val before: HandOver = finished.handOver.getAndUpdate { stage: HandOver ->
             if (stage is HandOver.Done) HandOver.Delivered else stage
         }
@@ -507,6 +525,9 @@ internal class AvPlayerEngine(
         }
         released.observers.clear()
         released.item.cancelPendingSeeks()
+        // End the asset's own loading (a connection attempt to a stalled stream keeps the item and its player alive
+        // natively until it ends); a source already loaded is unaffected, the session is dead anyway.
+        released.item.asset.cancelLoading()
         released.player.pause()
         // Detach the item: whatever it is doing (buffering a stream, decoding) ends now, not when the GC frees the wrappers.
         released.player.replaceCurrentItemWithPlayerItem(null)
