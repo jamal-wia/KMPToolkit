@@ -180,7 +180,7 @@ One soak class, for example after a change that touches its twin:
 
 Gate rule for a crashed test JVM: an exit status of 133 or 137 whose crash report (`~/Library/Logs/DiagnosticReports/java-*.ips`)
 or `build/hs_err/hs_err_pid*.log` shows one of the two known stacks is the known environment crash of OpenJFX's macOS media
-backend (see `05-platform-notes.md`, "Known issue"): `CFGetTypeID` under `CVDisplayLinkStart` (exit 133, no `hs_err` file) or
+backend (see `05-platform-notes.md`, "Known issue: releasing a video player on macOS can crash the JVM"): `CFGetTypeID` under `CVDisplayLinkStart` (exit 133, no `hs_err` file) or
 `CVHWTime::reset` under `CVDisplayLink::runIOThread` (exit 137). Rerun the command once and record the crash. Any other stack
 is a finding.
 

@@ -80,7 +80,7 @@ tasks.withType<Test>().configureEach {
         providers.gradleProperty("javafx.required").getOrElse("false"),
     )
     // A native crash inside OpenJFX's macOS media backend (CoreVideo display link, see
-    // docs/kmptoolkit-video-player-javafx/05-platform-notes.md, "Known issue") must end the worker without
+    // docs/kmptoolkit-video-player-javafx/05-platform-notes.md, "Known issue: releasing a video player on macOS can crash the JVM") must end the worker without
     // the macOS crash dialog: OnError runs after hs_err is written and before abort(), and SIGKILL is
     // not reported by ReportCrash. The hs_err file goes to build/hs_err, not the module directory.
     // OnError covers only the SIGSEGV form (CVHWTime::reset, exit 137). The SIGTRAP form (CVDisplayLinkStart,

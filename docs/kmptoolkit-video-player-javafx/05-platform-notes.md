@@ -184,9 +184,10 @@ decoder writes straight into memory without a render-and-read-back step.
   property at `play()`, the away-and-back that gives a speed is a short dip to normal speed, and the first moments after
   a loop wrap play at normal speed although the decoder could keep the speed. A rate change right after a plain `play()` can freeze the playhead
   for good (about one resume in four in the measurements), while one right after a native seek followed by
-  `play()`, before the native player reports playing, froze it once in 120 probe rounds, once in 60 later trials of a
-  seek to the start followed by `play()` at speed 2, and once in a real-media soak run of a play from `Completed` at
-  speed 2 (a `seekTo` of the current position recovers it in about a second), one right after a native
+  `play()`, before the native player reports playing, can freeze it too: on the machine measured for 7.0.0, a speed set
+  while paused (or before load), then `seekTo(0)` and `play()`, left the player `Playing` with the playhead at 0 in
+  about one play in five (13 of 60 and 11 of 60 probe trials); a `seekTo` of the current position recovers it in about
+  a second (see "Known issue: a speed set while paused can leave the playhead at 0 on macOS"). One right after a native
   seek on a player that is already playing can freeze it too (both below), and one after the playhead had moved on
   for a while did not in any run. A native seek is no cure for a resume
   that was paused part-way through a key-frame interval, though: it lands on the key frame at or before
@@ -254,12 +255,14 @@ decoder writes straight into memory without a render-and-read-back step.
   On every platform the native player keeps its old speed until 300 ms after the seek and until the playhead has
   then moved about 200 ms of media (counted as for a resume: a reading that runs ahead of the clock or steps back
   restarts the count), and then takes the new one.
-  In probe runs on macOS, a speed written right after the engine's own seek to the start (the first play at a
+  In earlier probe runs on macOS, a speed written right after the engine's own seek to the start (the first play at a
   speed, or a resume within about 100 ms of the start, not a resume of a looping clip paused where its loop restarted, which takes no seek since 5.0.0) left the playhead standing still once in 120 rounds, and
   not in 40 first plays of a fresh clip or in 120 resumes after a seek; before the native player reports playing,
   the engine still gives that speed at once (a speed after that is held as described above),
   because holding it back would play the start of every such play at normal speed for half a second or more.
-  This is not changed by 5.0.0.
+  This is not changed by 5.0.0. The 7.0.0 measurement of a speed set while paused or before load, then `seekTo(0)` and
+  `play()`, found the hold about one play in five, not once in 120 (see "Known issue: a speed set while paused can
+  leave the playhead at 0 on macOS").
   A rate that is not finite and positive, or a NaN volume, is ignored at the engine (the player never
   passes one). Any other speed is handed to JavaFX unchanged; JavaFX documents playback rates from 0 to 8, and what the native
   decoder does above 8 has not been measured, so give the player a `playbackSpeedRange` within 8x if it plays through this engine.
@@ -289,3 +292,9 @@ have no display link and are not affected.
 Until OpenJFX fixes it (the report to OpenJFX is pending), avoid releasing or replacing video
 players in quick succession on macOS: let a started player run for a moment, and debounce rapid
 source switches before they reach the engine.
+
+## Known issue: a speed set while paused can leave the playhead at 0 on macOS
+
+On the machine measured for 7.0.0, a speed set while paused (or before load), then `seekTo(0)` and `play()`, left
+the player `Playing` with the playhead at 0 in about one play in five (13 of 60 and 11 of 60 probe trials); a
+`seekTo` of the current position recovers it in about a second.
