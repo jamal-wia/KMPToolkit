@@ -328,8 +328,11 @@ internal object SyncHygieneScanner {
      * Limits a lexical scan cannot see: an implicit receiver (`with(fake) { clock++ }`, `apply`) in another file, a
      * read-modify-write written as a call (`x = maxOf(x, y)`, `x = x.plus(1)`, `x = x.let { ... }`), a self-assignment
      * with the name second (`x = 1 + x`), a backtick-quoted name that is not a plain identifier, a receiver chain of
-     * more than [MAX_CHAIN_SEGMENTS] segments in the prefix or self-assignment forms, a cell reached from another
-     * module through a shared `-testing` fake, and a wrong `<Type>` in a `not-a-cell` marker; the reviewer covers those
+     * more than [MAX_CHAIN_SEGMENTS] segments in the prefix or self-assignment forms, a read-modify-write in another
+     * module (modules are scanned one at a time, so only a property of this module's main code can be reached that way:
+     * the accessor-form knobs of a published `-testing` fake, which are consumer test API driven from one test thread;
+     * a `stateCell` never leaves its module, because `test-support` is a test-only dependency and test source sets are
+     * invisible to other modules), and a wrong `<Type>` in a `not-a-cell` marker; the reviewer covers those
      * (correction 16: no delegate or accessor on a counter). Modules are isolated: call this once per module.
      */
     fun scanModule(files: List<Pair<String, String>>): List<SyncHygieneViolation> {
