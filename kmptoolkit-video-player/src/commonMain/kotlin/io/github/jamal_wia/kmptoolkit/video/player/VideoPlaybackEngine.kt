@@ -38,7 +38,10 @@ package io.github.jamal_wia.kmptoolkit.video.player
  * - **[setLooping]** makes the platform restart the source at its end without reporting completion.
  * - **A completion** describes the playhead when it was reported: one reported while a seek away from the
  *   end is being applied is dropped as stale. Do not report it synchronously from inside [seekTo]
- *   unless the seek lands on the end.
+ *   unless the seek lands on the end. The player can drop a completion as stale only when it hears it before the
+ *   superseding call returns, so an engine that hands its calls or its events to another thread must not report
+ *   an end that a [seekTo] away from the end, already called, has superseded (even if that seek has not been
+ *   applied yet).
  *   When the player drops such a completion while playing, it calls [start] again; an engine whose platform
  *   stops at its end must then resume output from the seek's target (not replay from the start, not ignore it).
  * - **Any method may be called from any thread** — the app's, the polling coroutine's, or the thread

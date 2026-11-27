@@ -57,7 +57,10 @@ package io.github.jamal_wia.kmptoolkit.audio.player
  *   `0..`[durationMs]. While it is unknown, a relative skip can pass the real end, and the engine clamps or
  *   ignores it.
  * - **A completion describes the playhead when it was reported.** Do not report it synchronously from inside
- *   [seekTo] unless the seek lands on the end. When the player drops a stale completion while playing it calls
+ *   [seekTo] unless the seek lands on the end. The player can drop a completion as stale only when it hears it
+ *   before the superseding call returns, so an engine that hands its calls or its events to another thread must
+ *   not report an end that a [seekTo] away from the end, already called, has superseded (even if that seek has not
+ *   been applied yet). When the player drops a stale completion while playing it calls
  *   [start] again; an engine that stops at its end resumes from the seek target.
  * - **[setLooping]`(true)`: the engine restarts at the end without [PlaybackEngineListener.onCompleted].**
  * - **[setVolume] and [setLooping] apply to the loaded source and to every later one until changed.** The player
