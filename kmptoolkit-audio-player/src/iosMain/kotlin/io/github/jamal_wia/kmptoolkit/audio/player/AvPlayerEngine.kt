@@ -522,23 +522,45 @@ internal class AvPlayerEngine(
         }
     }
 
-    /** Main thread. The end of a looping source restarts it without a report; otherwise it completes. */
+    /**
+     * Main thread. The end of a looping source restarts it without a report; otherwise it completes. An end that a
+     * seek away from the end, already accepted by [seekTo], has superseded is neither reported nor restarted
+     * ([PlaybackEngine]: a completion describes the playhead when it was reported): that seek is applied right
+     * after (or is under way), and the player AVFoundation paused at the end is set playing again if the app was
+     * playing. A seek to or past the end supersedes nothing, so its end is a real one.
+     */
     private fun onPlayedToEnd(current: Session) {
         if (session.value !== current) return
         // Nothing has been played before load handed the source over (and nothing is reported for it before).
         if (current.handOver.value !is HandOver.Delivered) return
+        val pendingTarget: Long? = current.pendingSeek.targetMs
+        if (pendingTarget != null && pendingTarget < current.item.duration.toMillis()) {
+            resumeIfPlaying(current)
+            return
+        }
         if (looping) {
             val seek: PendingSeekSlot.Token = current.pendingSeek.begin(0L)
             current.positionMs.value = 0L
             seekPlayer(current, seek)
             // Only a source the app is playing restarts: a pause that ran before this notification stays a pause.
-            if (current.wantsToPlay) {
-                current.player.play()
-                current.player.rate = speed
-            }
+            resumeIfPlaying(current)
         } else {
             refresh(current)
             ifCurrent(current) { onCompleted() }
+        }
+    }
+
+    /**
+     * Main thread. Plays [current] again at the remembered speed if the app last asked to play; run behind the
+     * calls already queued, so it comes after the seek block that moves the playhead off the end. A pause that ran
+     * in between stays a pause ([Session.wantsToPlay]).
+     */
+    private fun resumeIfPlaying(current: Session) {
+        onMain {
+            if (session.value === current && current.wantsToPlay) {
+                current.player.play()
+                current.player.rate = speed
+            }
         }
     }
 

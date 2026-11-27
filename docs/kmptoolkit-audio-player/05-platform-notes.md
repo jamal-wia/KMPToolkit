@@ -186,7 +186,10 @@ also makes `prepare()`'s cancellation contract hold on iOS.
 Before 7.0.0 only the end-of-item notification was observed, so a stream that died mid-track left the state at
 `Playing`.
 
-**Seeks are exact.** `seekTo` asks AVFoundation for the requested playhead with zero tolerance, not the nearest sync point.
+**Seeks are exact.** `seekTo` asks AVFoundation for the requested playhead with zero tolerance, not the nearest sync point. An end-of-item notification that was already queued on the main thread when another thread called `seekTo` away from
+the end is dropped, and the player is set playing again if it was: an accepted seek supersedes an end that has not been
+reported yet (the `PlaybackEngine` rule), so the player never ends `Completed` after a `seekTo` the user made last. A seek
+to or past the end does not supersede it, and its end is reported.
 
 **Buffering** is reported through `isBufferingFlow` from `AVPlayer.timeControlStatus`: waiting to play at the
 specified rate for a reason other than "evaluating buffering rate" counts as a stall.
