@@ -362,6 +362,7 @@ class MediaPlayerEngineBreakerR1Test {
             assertNotNull(secondShadow.lastError).onError(second, MediaPlayer.MEDIA_ERROR_SERVER_DIED, 0)
             assertNotNull(secondShadow.lastCompletion).onCompletion(second)
             assertTrue(events.calls.isEmpty(), "a callback reported after release(): ${events.calls}")
+            letQueuedFreesRun(engine)
             assertEquals(listOf(1, 1), created.map { it.releaseCount() })
         }
 
@@ -534,6 +535,7 @@ class MediaPlayerEngineBreakerR1Test {
             assertEquals(0.75f, c.leftVolume, "the last volume must reach the next loaded handle")
             assertEquals(0.75f, c.rightVolume)
             assertEquals(false, created.last().isLooping, "the last looping value must reach the next loaded handle")
+            letQueuedFreesRun(engine)
             assertEquals(listOf(1, 1, 0), created.map { it.releaseCount() })
         }
 

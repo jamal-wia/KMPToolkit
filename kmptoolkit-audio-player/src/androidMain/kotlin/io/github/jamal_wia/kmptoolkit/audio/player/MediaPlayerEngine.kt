@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.IOException
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlin.coroutines.resume
@@ -264,46 +265,78 @@ internal class MediaPlayerEngine(
      * Takes the engine out of service in place (the cell is cleared, a load waiting for prepare is woken, the
      * listeners are detached, so nothing is reported for the handle from here on), then runs the native
      * `MediaPlayer.release()` on the engine's own IO view: the real call can block (a network prepare or a stalled
-     * stream) and no method but `load` waits for native work. The handle is freed exactly once, by that task (in
-     * place only if the launch itself throws; a refused dispatch still runs the task, see `CoroutineStart.ATOMIC`). Only a view with 512 parked opens would delay the task.
+     * stream) and no method but `load` waits for native work. The handle is freed exactly once, whatever the view does:
+     * its task frees it, or, if the launch itself fails, the caller does in place; a refused dispatch still runs the
+     * task (see `CoroutineStart.ATOMIC`), and a task that was taken before the view failed finds the handle claimed.
+     * Only a view with 512 parked opens or frees would delay the task.
      */
-    @OptIn(DelicateCoroutinesApi::class)
     override fun release() {
-        val player: MediaPlayer = detach() ?: return
-        pendingFrees.update { it + 1 }
+        val free: Free = detach() ?: return
         try {
-            // ATOMIC: the body runs even if the dispatcher refuses the task (the coroutine library then cancels the
-            // job and hands the task to a fallback thread), so the handle is never dropped unfreed.
-            openScope.launch(start = CoroutineStart.ATOMIC) { freeScheduled(player) }
-        } catch (_: Exception) {
-            // The dispatcher threw out of the launch itself (the library reports it as a DispatchException, which is not
-            // a RuntimeException): free it in place rather than leak the handle.
-            freeScheduled(player)
+            detachListeners(free.player)
+        } finally {
+            // Even if the platform threw an Error out of a setter above: the handle left the cell, nothing else can
+            // reach it, so its free is scheduled before that Error leaves.
+            scheduleFree(free)
         }
     }
 
-    private fun freeScheduled(player: MediaPlayer) {
+    /** A handle that left the cell and is to be freed once: [claimed] is won by whichever of the task and the fallback runs first. */
+    private class Free(val player: MediaPlayer) {
+        val claimed: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    }
+
+    @OptIn(DelicateCoroutinesApi::class)
+    private fun scheduleFree(free: Free) {
         try {
-            freeHandle(player)
+            // ATOMIC: the body runs even if the dispatcher refuses the task (the coroutine library then cancels the
+            // job and hands the task to a fallback thread), so the handle is never dropped unfreed.
+            openScope.launch(start = CoroutineStart.ATOMIC) { runFree(free) }
+        } catch (failure: Throwable) {
+            // The dispatcher threw out of the launch itself (the library reports it as a DispatchException, which is not
+            // a RuntimeException). It may have taken the task before it threw, so the free is claimed: whichever of the
+            // task and this call runs first frees the handle, the other finds it claimed and does nothing.
+            runFree(free)
+            if (failure !is Exception) throw failure
+        }
+    }
+
+    private fun runFree(free: Free) {
+        if (!free.claimed.compareAndSet(false, true)) return
+        try {
+            freeHandle(free.player)
         } finally {
             pendingFrees.update { it - 1 }
         }
     }
 
     /**
-     * Takes the engine out of service for the live handle and returns it, or `null` if there is none. The cell is
-     * cleared whole, token and handle together: an open still in flight loses its place first. A load parked in
-     * prepareAsync is woken here, under the lock its callbacks resume under. The listeners are detached here too.
+     * Takes the engine out of service for the live handle and returns it as a [Free] to schedule, or `null` if there is
+     * none. The cell is cleared whole, token and handle together: an open still in flight loses its place first. A load
+     * parked in prepareAsync is woken here, under the lock its callbacks resume under. The free is counted before the
+     * cell is cleared, so a handle that is out of service is never missing from [queuedFrees]; whoever finds a [Free]
+     * returned owes it exactly one [runFree].
      */
-    private fun detach(): MediaPlayer? {
-        val taken: Open? = callbackLock.withLock {
-            val previous: Open? = slot.getAndUpdate { null }
-            preparing.getAndUpdate { null }?.let { waiting: CancellableContinuation<Unit> ->
-                if (waiting.isActive) waiting.resumeWithException(CancellationException("released while preparing"))
+    private fun detach(): Free? = callbackLock.withLock {
+        var taken: MediaPlayer? = null
+        while (true) {
+            val previous: Open = slot.value ?: break
+            val handle: MediaPlayer? = previous.player
+            if (handle != null) pendingFrees.update { it + 1 }
+            if (slot.compareAndSet(previous, null)) {
+                taken = handle
+                break
             }
-            previous
+            // The cell changed under us (an open published): look again, and take back the count made for the old value.
+            if (handle != null) pendingFrees.update { it - 1 }
         }
-        val player: MediaPlayer = taken?.player ?: return null
+        preparing.getAndUpdate { null }?.let { waiting: CancellableContinuation<Unit> ->
+            if (waiting.isActive) waiting.resumeWithException(CancellationException("released while preparing"))
+        }
+        taken?.let(::Free)
+    }
+
+    private fun detachListeners(player: MediaPlayer) {
         try {
             player.setOnPreparedListener(null)
             player.setOnCompletionListener(null)
@@ -312,7 +345,6 @@ internal class MediaPlayerEngine(
         } catch (_: RuntimeException) {
             // A platform that refuses to detach: the cell is already empty, so nothing else could free the handle.
         }
-        return player
     }
 
     private fun freeHandle(player: MediaPlayer) {
@@ -361,9 +393,19 @@ internal class MediaPlayerEngine(
      * its own `MediaPlayer` and ends. The handle is therefore never freed under a running `setDataSource`
      * ([AudioPlayer.release]), and an orphan never touches the listener or any other state of the engine.
      */
+    @OptIn(DelicateCoroutinesApi::class)
     private suspend fun openSource(source: AudioSource, installed: Open): MediaPlayer =
         suspendCancellableCoroutine { continuation: CancellableContinuation<MediaPlayer> ->
-            openScope.launch {
+            // ATOMIC, like the free in release(): a view that refuses the task (an executor that rejects) makes the
+            // coroutine library cancel the job and hand the task to a fallback thread, and a cancelled plain launch
+            // would never run its body, leaving this load waiting for ever.
+            openScope.launch(start = CoroutineStart.ATOMIC) {
+                // Run by the fallback thread of a refused dispatch (the job is already cancelled, and the scope itself
+                // is never cancelled): the load is told, and the blocking open is not run on a thread that is not ours.
+                if (!isActive) {
+                    continuation.resumeWithException(RejectedExecutionException("the engine's IO view refused the open"))
+                    return@launch
+                }
                 // Checked where the work starts, not where it was queued: the open scope runs a bounded number of
                 // opens at once, so a task can wait behind parked ones long after its load left. A load that was
                 // cancelled, released or superseded meanwhile gets no platform work (no handle, no setDataSource).
