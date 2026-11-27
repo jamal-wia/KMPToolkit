@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -52,8 +53,9 @@ class AvPlayerEngineStarvedMainAdvI3Test {
         engine.tearDownObserver = { tearDowns.addAndGet(1) }
         val scope = CoroutineScope(SupervisorJob())
         try {
-            val load: Deferred<Result<Unit>> = scope.async(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
-                runCatching { engine.load(AudioSource.File(movie.path)) }
+            val outcome: MutableStateFlow<Result<Unit>?> = MutableStateFlow(null)
+            val load: Deferred<Unit> = scope.async(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+                outcome.value = runCatching { engine.load(AudioSource.File(movie.path)) }
             }
             assertFalse(load.isCompleted, "control: the load is parked on its hop to main")
             assertFalse(engine.hasPlayer, "control: the main queue has not turned, so no session exists yet")
@@ -71,7 +73,7 @@ class AvPlayerEngineStarvedMainAdvI3Test {
             assertTrue(tearDowns.value <= 1, "more than one teardown for one session: ${tearDowns.value}")
             assertFalse(sessionWhileStarved, "control: no session existed while main was starved")
             assertTrue(returned, "a cancelled load did not return until the main queue turned (load.isCompleted was false for 2 s)")
-            assertEquals(true, load.getCompleted().isFailure)
+            assertEquals(true, outcome.value?.isFailure, "the cancelled load must not complete successfully: ${outcome.value}")
         } finally {
             engine.release()
             scope.cancel()
