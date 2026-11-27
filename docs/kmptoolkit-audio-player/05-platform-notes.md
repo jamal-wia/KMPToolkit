@@ -236,7 +236,9 @@ specified rate for a reason other than "evaluating buffering rate" counts as a s
 **Repeat** (`RepeatMode.One`) seeks to `0`, plays and re-applies the rate when the end-of-item notification arrives,
 so a short gap is possible; a source that was paused stays paused at its end. When such an end meets a `seekTo` to or
 past the end that is not applied yet, the seek comes first: a playing source then goes round, a paused one stays at the
-seek target. A `release()` or `unload()` during a load ends it
+seek target. `AVPlayer` can post the end of such a seek after the seek, or even a later one away from the end, has
+completed: a paused source stays where the latest seek put it then too, and a `play()` at the end goes round (the engine
+seeks to `0` itself, because `AVPlayer` does not post that end again). A `release()` or `unload()` during a load ends it
 at once and frees the `AVPlayer`; the player reports `Idle`.
 
 **Errors** are `IllegalStateException` carrying the `AVPlayerItem`'s `localizedDescription` together with the underlying

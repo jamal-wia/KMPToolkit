@@ -16,6 +16,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -158,6 +159,98 @@ class AvPlayerEngineAdvI6FixTest {
         pumpMainSlices(slices = 25) { }
         assertEquals(2_000L, engine.positionMs())
         assertEquals(0f, checkNotNull(engine.loadedPlayer).rate)
+        assertTrue(log.outcomes.isEmpty())
+        engine.release()
+    }
+
+    /**
+     * AVFoundation posts an end of its own for a seek onto the end, which can be delivered after that seek completed
+     * and after a pause called behind it: the paused source stays where the seek put it, and a later start goes round.
+     */
+    @Test
+    fun aLateEndOfASeekOntoTheEndLeavesAPausedLoopingSourceThere() {
+        val log = EventLog()
+        val engine: AvPlayerEngine = loadedLooping(log)
+        val item: AVPlayerItem = checkNotNull(engine.loadedItem)
+        engine.start()
+        pumpMainUntil("playback to advance") { engine.positionMs() in 100L..1_500L }
+        onBackgroundWhileMainIsBlocked {
+            engine.seekTo(2_000L)
+            engine.pause()
+        }
+        pumpMainUntil("the seek onto the end to complete") { !engine.hasPendingSeek }
+        postPlayedToEnd(item)
+        pumpMainSlices(slices = 25) { }
+        assertEquals(2_000L, engine.positionMs())
+        assertEquals(0f, checkNotNull(engine.loadedPlayer).rate)
+        engine.start()
+        pumpMainUntil("the source to go round") { engine.positionMs() in 100L..1_500L }
+        assertTrue(log.outcomes.isEmpty(), "a looping source reported an end: ${log.outcomes}")
+        engine.release()
+    }
+
+    /**
+     * AVPlayer does not post a second end for an item whose end it already posted with its clock past it, so a start
+     * on a looping source kept at the end goes round by itself: the playhead is back at the beginning as start returns.
+     */
+    @Test
+    fun aStartOnALoopingSourceKeptAtTheEndGoesRoundByItself() {
+        val log = EventLog()
+        val engine: AvPlayerEngine = loadedLooping(log)
+        engine.start()
+        pumpMainUntil("playback to advance") { engine.positionMs() in 100L..1_500L }
+        onBackgroundWhileMainIsBlocked {
+            engine.seekTo(2_000L)
+            engine.pause()
+        }
+        pumpMainUntil("the seek onto the end to complete") { !engine.hasPendingSeek }
+        pumpMainSlices(slices = 25) { }
+        assertEquals(2_000L, engine.positionMs())
+        engine.start()
+        assertEquals(0L, engine.positionMs())
+        pumpMainUntil("the source to go round") { engine.positionMs() in 100L..1_500L }
+        assertTrue(log.outcomes.isEmpty(), "a looping source reported an end: ${log.outcomes}")
+        engine.release()
+    }
+
+    /** The end of a seek onto the end that a later seek replaced can arrive after that later seek completed too. */
+    @Test
+    fun aLateEndOfASupersededSeekOntoTheEndDoesNotMoveAPausedLoopingSource() {
+        val log = EventLog()
+        val engine: AvPlayerEngine = loadedLooping(log)
+        val item: AVPlayerItem = checkNotNull(engine.loadedItem)
+        engine.start()
+        pumpMainUntil("playback to advance") { engine.positionMs() in 100L..1_500L }
+        onBackgroundWhileMainIsBlocked {
+            engine.seekTo(2_000L)
+            engine.seekTo(1_000L)
+            engine.pause()
+        }
+        pumpMainUntil("the seek away from the end to complete") { !engine.hasPendingSeek }
+        postPlayedToEnd(item)
+        pumpMainSlices(slices = 25) { }
+        assertEquals(1_000L, engine.positionMs())
+        assertEquals(0f, checkNotNull(engine.loadedPlayer).rate)
+        assertTrue(log.outcomes.isEmpty())
+        engine.release()
+    }
+
+    /** The restart a start makes at the end does not replace a seek accepted before that start was applied. */
+    @Test
+    fun aStartAtTheEndDoesNotReplaceASeekAcceptedBeforeItIsApplied() {
+        val log = EventLog()
+        val engine: AvPlayerEngine = loadedLooping(log)
+        engine.seekTo(2_000L)
+        pumpMainUntil("the seek onto the end to complete") { !engine.hasPendingSeek }
+        val seen: MutableStateFlow<Long?> = MutableStateFlow(null)
+        onBackgroundWhileMainIsBlocked {
+            engine.start()
+            // Queued between the start and the seek that follows it.
+            dispatch_async(dispatch_get_main_queue()) { seen.value = engine.positionMs() }
+            engine.seekTo(1_000L)
+        }
+        pumpMainUntil("the probe to run") { seen.value != null }
+        assertEquals(1_000L, seen.value)
         assertTrue(log.outcomes.isEmpty())
         engine.release()
     }

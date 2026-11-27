@@ -153,6 +153,15 @@ internal class AvPlayerEngine(
 
         /** Whether the app last asked to play ([start] without a later [pause]); a looping restart honours it. */
         var wantsToPlay: Boolean = false
+
+        /** The latest [seekTo] applied since the last [start] or looping restart (main thread only). */
+        var lastAppSeek: PendingSeekSlot.Token? = null
+
+        /**
+         * Whether any [seekTo] applied since the last [start] or looping restart went onto or past the end of a source
+         * of known length, whether or not a later one moved away again (main thread only).
+         */
+        var seekedOntoEnd: Boolean = false
     }
 
     // A cell (MutableStateFlow, nothing collects it): release() is non-suspending and may run on any thread;
@@ -376,11 +385,19 @@ internal class AvPlayerEngine(
         onMain {
             val current: Session = session.value ?: return@onMain
             current.wantsToPlay = true
-            current.player.play()
-            // Right after play() the player is usually still waiting to reach its rate rather than
-            // playing, so a rate pushed only while "playing" would be lost here. Assigning it now is
-            // what makes a chosen speed hold from the very first play and on every resume.
-            current.player.rate = speed
+            if (looping && restsAtEnd(current)) {
+                // The end of a looping source the app seeked onto: AVPlayer may have posted it already and does not
+                // post it again, so waiting for it could leave the source standing there. It goes round from here.
+                restartFromZero(current)
+            } else {
+                current.lastAppSeek = null
+                current.seekedOntoEnd = false
+                current.player.play()
+                // Right after play() the player is usually still waiting to reach its rate rather than
+                // playing, so a rate pushed only while "playing" would be lost here. Assigning it now is
+                // what makes a chosen speed hold from the very first play and on every resume.
+                current.player.rate = speed
+            }
             refresh(current)
         }
     }
@@ -404,6 +421,8 @@ internal class AvPlayerEngine(
         current.positionMs.value = targetMs
         onMain {
             if (session.value !== current) return@onMain
+            current.lastAppSeek = seek
+            if (isAtOrPastEnd(current, seek.targetMs)) current.seekedOntoEnd = true
             seekPlayer(current, seek)
         }
     }
@@ -541,7 +560,9 @@ internal class AvPlayerEngine(
      * after (or is under way), and the player AVFoundation paused at the end is set playing again if the app was
      * playing. A seek to or past the end supersedes nothing, so its end is a real one; on a looping source that seek is
      * still the later call, so the restart comes after it and only if the app is playing then: a paused source stays
-     * where the seek put it.
+     * where the seek put it. AVFoundation can post the end of a seek onto the end after that seek, and even a later one
+     * away from the end, has completed: a paused source stays where the app's latest seek put it then too
+     * ([Session.seekedOntoEnd]).
      */
     private fun onPlayedToEnd(current: Session) {
         if (session.value !== current) return
@@ -557,7 +578,10 @@ internal class AvPlayerEngine(
             refresh(current)
             ifCurrent(current) { onCompleted() }
         } else if (pendingTarget == null || ownRestart) {
-            restartFromZero(current)
+            // A paused source reaches no end by itself, so after a seek onto the end this one is AVFoundation's late
+            // report of that seek. The app's seeks are the later calls: the playhead stays; start() takes it from there.
+            val lateEndOfASeek: Boolean = !current.wantsToPlay && !ownRestart && current.seekedOntoEnd
+            if (!lateEndOfASeek) restartFromZero(current)
         } else {
             // A seek to or past the end is accepted and not applied yet: restarting here would put the restart's
             // playhead over the accepted one, and the seek block queued behind would then move the player back to the
@@ -570,11 +594,29 @@ internal class AvPlayerEngine(
         }
     }
 
+    /**
+     * Main thread. Whether the latest [seekTo] applied since the last [start] or looping restart went onto or past the
+     * end of a source of known length, and no other seek has been accepted since.
+     */
+    private fun restsAtEnd(current: Session): Boolean {
+        val seek: PendingSeekSlot.Token = current.lastAppSeek ?: return false
+        val isLatest: Boolean = current.pendingSeek.targetMs == null || current.pendingSeek.isLatest(seek)
+        return isLatest && isAtOrPastEnd(current, seek.targetMs)
+    }
+
+    /** Main thread. Whether [positionMs] is on or past the end of a source of known length. */
+    private fun isAtOrPastEnd(current: Session, positionMs: Long): Boolean {
+        val durationMs: Long = current.item.duration.toMillis()
+        return durationMs > 0L && positionMs >= durationMs
+    }
+
     /** Main thread. Takes a looping source back to its beginning. */
     private fun restartFromZero(current: Session) {
         val seek: PendingSeekSlot.Token = current.pendingSeek.begin(0L)
         current.positionMs.value = 0L
         current.restartSeek = seek
+        current.lastAppSeek = null
+        current.seekedOntoEnd = false
         seekPlayer(current, seek)
         // Only a source the app is playing restarts: a pause that ran before this notification stays a pause.
         resumeIfPlaying(current)
