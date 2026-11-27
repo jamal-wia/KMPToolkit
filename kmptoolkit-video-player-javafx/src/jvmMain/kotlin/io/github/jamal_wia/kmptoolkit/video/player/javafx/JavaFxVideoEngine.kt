@@ -103,8 +103,6 @@ internal class JavaFxVideoEngine(
     }
 
     override suspend fun load(source: VideoSource) {
-        // A new source replaces the loaded one, which stops talking to the listener right here.
-        currentSession()?.close()
         // Both may block: resolving touches the disk, and the first start of the toolkit waits up to
         // FxThread's start timeout for the FX thread. The player calls load() from whatever
         // dispatcher prepare() runs on — in a Compose app, the UI thread — so neither runs there.
@@ -114,6 +112,8 @@ internal class JavaFxVideoEngine(
         currentCoroutineContext().ensureActive()
         val nativeBackend: NativeBackend = backend()
 
+        // A new source replaces the loaded one, which stops talking to the listener right here.
+        currentSession()?.close()
         val session = Session()
         // low-level-sync: native-callback - the FX thread's Sink callbacks take this same lock and cannot suspend (D-21), so the session swap must use the monitor, not a Mutex
         synchronized(lock) { this.session = session }
