@@ -50,12 +50,13 @@ internal data class SyncHygieneViolation(
  *
  * Rules, one hit per occurrence:
  *  - SH1 (every source set): the annotation `@Volatile`, also `@kotlin.concurrent.Volatile`,
- *    `@kotlin.jvm.Volatile`, use-site forms with or without a space after the colon (`@field:Volatile`), a
+ *    `@kotlin.jvm.Volatile`, use-site forms with or without a space after the colon (`@field:Volatile`, `@all:Volatile`), a
  *    backtick-quoted `Volatile`, the bracketed form (`@[JvmField Volatile]`, which may span lines), alone or next to
  *    `@JvmField`, an import alias of it (`import kotlin.concurrent.Volatile as Vol` counts every `@Vol`), and a
  *    `typealias` of it, counted once at the `typealias` (its uses are not counted).
  *  - SH2 (every source set): `x++`, `x--`, `++x`, `--x`, `x += `, `x -= ` and the self-assignment
- *    `x = x <op> ...` (`+ - * / %`), also `x *= `, `/=`, `%=` and the `this.x` forms, on a name declared
+ *    `x = x <op> ...` (`+ - * / %`), also `x *= `, `/=`, `%=`, the `this.x` forms and a parenthesised target (`(x)++`,
+ *    `(this.x) += 1`; the compiler warns about it, KT-70507, but compiles it), on a name declared
  *    `@Volatile` (the declaration may start up to three lines below the annotation) or `by stateCell(`
  *    / `by stateCell<T>(` (any type argument) or an import alias of `stateCell` (the `var` may be up to three lines
  *    above the delegate), or declared in the accessor form (`var x: T get() = xCell.value`, a block getter
@@ -66,8 +67,8 @@ internal data class SyncHygieneViolation(
  *    `typealias` of it counts once at the `typealias`), `ReentrantLock`, `newReentrantLock(`, `ReentrantReadWriteLock`,
  *    `StampedLock`, `CyclicBarrier`, `Phaser`, `AtomicReference|Boolean|Integer|Long|Int` and their `Array` /
  *    `FieldUpdater` forms, `AtomicArray`, `kotlin.concurrent.atomics`, `CountDownLatch`,
- *    `java.util.concurrent.Semaphore` (a bare `Semaphore` only in a file that imports it; kotlinx.coroutines' one is a
- *    high-level tool; a qualified name may hold spaces or line breaks around its dots), also a primitive imported
+ *    `java.util.concurrent.Semaphore` (a bare `Semaphore` only in a file that imports it, an explicit import beating a
+ *    star import as in Kotlin; kotlinx.coroutines' one is a high-level tool; a qualified name may hold spaces or line breaks around its dots), also a primitive imported
  *    under an alias (`import java.util.concurrent.locks.ReentrantLock as Guard` counts every use of `Guard`; the
  *    kotlin `synchronized` and `Synchronized` too), `synchronized<T>(` with a type argument, and one hit for a
  *    qualified `kotlin.concurrent.atomics.AtomicInt`, `AtomicMarkableReference`, `AtomicStampedReference`,
@@ -132,7 +133,7 @@ internal object SyncHygieneScanner {
 
     /** The use-site targets of an annotation (`@field:Volatile`). */
     private val useSiteTargets: Set<String> =
-        setOf("field", "get", "set", "param", "property", "receiver", "setparam", "delegate", "file")
+        setOf("field", "get", "set", "param", "property", "receiver", "setparam", "delegate", "file", "all")
 
     /** Words that start another declaration: an accessor getter is searched only before the next one. */
     private val declarationStops: Set<String> = setOf(
@@ -192,7 +193,8 @@ internal object SyncHygieneScanner {
      * Limits a lexical scan cannot see: an implicit receiver (`with(fake) { clock++ }`, `apply`) in another file, a
      * read-modify-write written as a call (`x = maxOf(x, y)`, `x = x.plus(1)`, `x = x.let { ... }`), a self-assignment
      * with the name second (`x = 1 + x`), a receiver chain of more than [MAX_CHAIN_SEGMENTS] segments in the prefix or
-     * self-assignment forms, a field annotated through a `typealias` of `Volatile`, a read-modify-write in another
+     * self-assignment forms (the postfix and compound forms are found at any depth; a marker covers such a statement
+     * from the first token of the last [MAX_CHAIN_SEGMENTS] segments), a field annotated through a `typealias` of `Volatile`, a read-modify-write in another
      * module (modules are scanned one at a time, so only a property of this module's main code can be reached that way:
      * the accessor-form knobs of a published `-testing` fake, which are consumer test API driven from one test thread;
      * a `stateCell` never leaves its module, because `test-support` is a test-only dependency and test source sets are
@@ -380,6 +382,15 @@ internal object SyncHygieneScanner {
             return open > 0 && (t[open - 1].isWord("if") || t[open - 1].isWord("while") || t[open - 1].isWord("for") || t[open - 1].isWord("when"))
         }
 
+        /**
+         * Whether the `(` at [open] and the `)` at [close] are the parentheses of an assignment target (`(x)++`): they match
+         * each other, and are neither the argument list of a call (`f(x)++` assigns nothing) nor the header of an `if`,
+         * `while`, `for` or `when` (`if (x) ++y` increments `y`).
+         */
+        fun wrapsTarget(open: Int, close: Int): Boolean =
+            t[open].isOp("(") && t[close].isOp(")") && match[open] == close && !closesHeader(close) &&
+                !(open > 0 && !t[open].newlineBefore && endsOperand(open - 1))
+
         /** Whether the token at [i] can end an operand (so a following `++` is a postfix operator). */
         fun endsOperand(i: Int): Boolean {
             if (i < 0 || i >= n) return false
@@ -456,6 +467,10 @@ internal object SyncHygieneScanner {
                 if (start < 0) return null
                 if (isConnector(start - 1)) {
                     segments++
+                    // Every use only asks whether the chain is longer than the bound (the forms that read the receiver text
+                    // skip a longer one), so the walk ends there: a chain of n registered names costs n times the bound,
+                    // not n squared. [Chain.first] of a chain cut here is the start of its last segment read.
+                    if (segments > MAX_CHAIN_SEGMENTS) return Chain(start, segments)
                     end = start - 2
                     continue
                 }
@@ -598,12 +613,14 @@ internal object SyncHygieneScanner {
             .map { it.alias!! }.toSet()
         val stateCellNames: Set<String> = setOf("stateCell") +
             imports.filter { it.alias != null && it.target.substringAfterLast('.') == "stateCell" }.map { it.alias!! }
-        val jvmSemaphore: Boolean = imports.any {
-            it.alias == null && ((!it.star && it.target == "java.util.concurrent.Semaphore") || (it.star && it.target == "java.util.concurrent"))
-        } && imports.none {
-            it.alias == null &&
-                ((!it.star && it.target == "kotlinx.coroutines.sync.Semaphore") || (it.star && it.target == "kotlinx.coroutines.sync"))
-        }
+        // Which `Semaphore` a bare name is: Kotlin resolves an explicit import before a star import, so an explicit JVM
+        // import loses only to an explicit kotlinx one (a name clash), and a JVM star import to any kotlinx import (a star
+        // clash or an explicit import of the other); the scan then stays silent rather than guess.
+        val explicitJvm: Boolean = imports.any { it.alias == null && !it.star && it.target == "java.util.concurrent.Semaphore" }
+        val starJvm: Boolean = imports.any { it.alias == null && it.star && it.target == "java.util.concurrent" }
+        val explicitKotlinx: Boolean = imports.any { it.alias == null && !it.star && it.target == "kotlinx.coroutines.sync.Semaphore" }
+        val starKotlinx: Boolean = imports.any { it.alias == null && it.star && it.target == "kotlinx.coroutines.sync" }
+        val jvmSemaphore: Boolean = if (explicitJvm) !explicitKotlinx else starJvm && !explicitKotlinx && !starKotlinx
 
         // Lines that hold code: a marker on its own line covers the next one.
         val hasCode: BooleanArray = BooleanArray(tokenized.lineCount)
@@ -700,7 +717,9 @@ internal object SyncHygieneScanner {
             if (!t[j].isOp("=")) continue
             val target: Qualified = syntax.qualified(j + 1) ?: continue
             val targetText: String = target.text
-            if (targetText == "Volatile" || kotlinVolatileTarget.matches(targetText)) hit(SyncHygieneRule.SH1, t[k].line)
+            if (targetText == "Volatile" || targetText in volatileAliases || kotlinVolatileTarget.matches(targetText)) {
+                hit(SyncHygieneRule.SH1, t[k].line)
+            }
             if (!test && (targetText == "Synchronized" || kotlinSynchronizedAnnotationTarget.matches(targetText))) {
                 hit(SyncHygieneRule.SH3, t[k].line)
             }
@@ -843,17 +862,26 @@ internal object SyncHygieneScanner {
                 continue
             }
             val bounded: Boolean = (chain?.segments ?: 0) <= MAX_CHAIN_SEGMENTS
-            val next: Token? = t.getOrNull(k + 1)
+            // A parenthesised target, `(x)++`, `(this.x) += 1`, `((x)) = (x) + 1` (the compiler warns, KT-70507, but still
+            // compiles it), is the same assignment: the tokens before and after the target are read outside its parentheses.
+            var open: Int = first - 1
+            var close: Int = k + 1
+            while (open >= 0 && close < n && syntax.wrapsTarget(open, close)) {
+                open--
+                close++
+            }
+            val outer: Int = open + 1 // the first token of the target: its outermost `(`, or the receiver or name itself
+            val next: Token? = t.getOrNull(close) // the token after the target
             // Postfix and compound: `x++`, `x += 1`.
             if (next != null && !next.newlineBefore && next.kind == TokenKind.OP && next.text in compoundOperators) {
-                add(t[reportToken].line, t[first].line, next.line)
+                add(t[reportToken].line, t[outer].line, next.line)
                 continue
             }
             // Prefix: `++x`, `--a.b.x`; the name ends the chain, and the sign is not a postfix of the previous operand.
-            val sign: Int = first - 1
+            val sign: Int = outer - 1
             if (bounded && sign >= 0 && (t[sign].isOp("++") || t[sign].isOp("--")) &&
                 !(sign > 0 && !t[sign].newlineBefore && syntax.endsOperand(sign - 1)) &&
-                !syntax.isConnector(k + 1) &&
+                !syntax.isConnector(close) &&
                 !(next != null && !next.newlineBefore && (next.isOp("(") || next.isOp("[") || next.isOp("!!")))
             ) {
                 add(t[sign].line, t[sign].line, token.line)
@@ -861,26 +889,25 @@ internal object SyncHygieneScanner {
             }
             // Self-assignment: `x = x + 1`, `a.x = (a.x - 1)`.
             if (bounded && next != null && !next.newlineBefore && next.isOp("=")) {
-                val before: Token? = t.getOrNull(first - 1)
+                val before: Token? = t.getOrNull(outer - 1)
                 if (before != null && (before.isOp("(") || before.isOp(",") || before.isWord("val") || before.isWord("var"))) {
                     continue // a named argument or an initialiser assigns nothing
                 }
                 val receiverConnector: Int? = if (chain != null) connector else null
-                val operator: Int = selfAssignmentOperator(syntax, k, first, receiverConnector, token.text) ?: continue
-                add(t[reportToken].line, t[first].line, t[operator].line)
+                val operator: Int = selfAssignmentOperator(syntax, close + 1, first, receiverConnector, token.text) ?: continue
+                add(t[reportToken].line, t[outer].line, t[operator].line)
             }
         }
         return violations(scan, groups)
     }
 
     /**
-     * The index of the arithmetic operator of `<left> = <left> <op>` for the assignment whose name is token [name], or null.
+     * The index of the arithmetic operator of `<left> = <left> <op>` whose right side starts at token [start], or null.
      * The left receiver is the tokens [first] until [connector] (empty when [connector] is null).
      */
-    private fun selfAssignmentOperator(syntax: Syntax, name: Int, first: Int, connector: Int?, nameText: String): Int? {
+    private fun selfAssignmentOperator(syntax: Syntax, start: Int, first: Int, connector: Int?, nameText: String): Int? {
         val t: List<Token> = syntax.t
         val n: Int = syntax.n
-        val start: Int = name + 2
         var parentheses: Int = 0
         while (start + parentheses < n && t[start + parentheses].isOp("(")) parentheses++
         for (j in 0..parentheses) {

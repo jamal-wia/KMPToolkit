@@ -121,9 +121,22 @@ internal object SyncHygieneTokenizer {
 
     fun isPlainIdentifier(text: String): Boolean = plainIdentifier.matches(text)
 
-    private fun isIdentStart(c: Char): Boolean = c.isLetter() || c == '_' || c == '$'
+    // Identifier characters are classified by code point: a letter outside the Basic Multilingual Plane is a surrogate pair
+    // in the text, and two UTF-16 units that are each no letter would split the name into one-character operators.
+    private fun isIdentStart(cp: Int): Boolean = Character.isLetter(cp) || cp == '_'.code || cp == '$'.code
 
-    private fun isIdentPart(c: Char): Boolean = c.isLetterOrDigit() || c == '_' || c == '$'
+    private fun isIdentPart(cp: Int): Boolean = Character.isLetterOrDigit(cp) || cp == '_'.code || cp == '$'.code
+
+    /** The index after the identifier characters that start at [from] (a lone surrogate is no letter and ends it). */
+    private fun identEnd(text: String, from: Int): Int {
+        var j: Int = from
+        while (j < text.length) {
+            val cp: Int = text.codePointAt(j)
+            if (!isIdentPart(cp)) break
+            j += Character.charCount(cp)
+        }
+        return j
+    }
 
     private fun isBlankChar(c: Char): Boolean = c.isWhitespace() || c == '﻿'
 
@@ -284,9 +297,8 @@ internal object SyncHygieneTokenizer {
                         }
                     }
                     isBlankChar(c) -> codeChars(1)
-                    isIdentStart(c) -> {
-                        var j: Int = i
-                        while (j < text.length && isIdentPart(text[j])) j++
+                    isIdentStart(text.codePointAt(i)) -> {
+                        val j: Int = identEnd(text, i)
                         // A `$` run directly before a quote is the prefix of a multi-dollar string, not part of the name.
                         var nameEnd: Int = j
                         if (j < text.length && text[j] == '"') while (nameEnd > i && text[nameEnd - 1] == '$') nameEnd--
@@ -295,11 +307,10 @@ internal object SyncHygieneTokenizer {
                         // A label: `this@Fake`, `return@forEach` is one token; `loop@ for` too. Only the words that take a label
                         // fuse with a following name: in `private@Volatile` or `@JvmField@Volatile` the `@` starts an annotation.
                         if (nameEnd == j && j < text.length && text[j] == '@') {
-                            var k: Int = j + 1
-                            if (k < text.length && isIdentStart(text[k])) {
+                            val k: Int = j + 1
+                            if (k < text.length && isIdentStart(text.codePointAt(k))) {
                                 if (content in labelledWords) {
-                                    while (k < text.length && isIdentPart(text[k])) k++
-                                    tokenEnd = k
+                                    tokenEnd = identEnd(text, k)
                                 }
                             } else if (k >= text.length || isBlankChar(text[k])) {
                                 tokenEnd = j + 1
