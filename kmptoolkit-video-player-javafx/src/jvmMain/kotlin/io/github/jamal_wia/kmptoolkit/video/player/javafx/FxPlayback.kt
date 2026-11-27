@@ -92,7 +92,9 @@ internal class FxPlayback private constructor(
     /**
      * Whether a native seek has been posted since the last [start]'s play() (see [start]). A play that [start] delays
      * consumes a seek made during its wait, as a play issued at once consumes one made before it: the delayed play clears
-     * the mark, or a later resume would take the seek path with no native seek behind it.
+     * the mark, or a later resume would take the seek path with no native seek behind it. A seek posted while the native
+     * play ran has been played through by the time of a [pause] or the end of the clip, which clear the mark too (see
+     * [stopNativePlay]); a seek posted while a delayed play still waits was never played and stays pending.
      */
     private var seekedSincePlay: Boolean = false
 
@@ -472,6 +474,12 @@ internal class FxPlayback private constructor(
      * it is written on the paused player, stamped, and cleared. Called on the FX thread, on a player that is not disposed.
      */
     private fun stopNativePlay() {
+        // A seek posted while the native play ran is no longer pending: the decoder has played on from it. Left set, the next
+        // resume at a speed other than 1 would take the seek path with no seek of its own and give the speed right after a
+        // plain play() (W-PLAY; held the macOS playhead still in 24 of 40 such resumes in the 7.0.0 probe), and a speed given
+        // right after a plain resume would miss the fresh-play rule of [setSpeed]. A seek made while the delayed play of a
+        // start still waits was never played, and stays pending.
+        if (nativePlayIssued) seekedSincePlay = false
         playIssued = false
         playGeneration++
         delayedPlayPending = false
