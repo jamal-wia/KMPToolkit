@@ -361,7 +361,9 @@ public interface PlaybackEngineListener {
 For what an engine cannot report by returning. Failures raised *while loading* are thrown from `load` instead
 (`onFailed` is also honoured when it arrives after `load` returned but before the player published `Ready`; the player
 then ends in `Error`, never `Ready`). `onCompleted` is never reported while looping. `onBufferingChanged` feeds
-`isBufferingFlow`; a stall reported while the source is still loading is held until the load settles.
+`isBufferingFlow`; a stall reported while the source is still loading is held until the load settles. The listener's
+methods must return without waiting for another thread: an engine may call them while holding a lock of its own, and
+any of its methods may wait for a call already running (`release()` always does).
 
 ### The engine contract
 
@@ -373,7 +375,9 @@ What the player relies on, written down since 7.0.0 so that an engine can be bui
 - **After `release()` returns, the listener is never called**, including callbacks queued on a platform thread; a call
   already running on another thread has returned by then.
 - **No blocking.** Every method except `load` returns without waiting for native work (no blocking I/O, no wait for a
-  load, a release or another thread). A native teardown that can block (`release()`) runs on a thread of the engine's. The getters are cheap: a thread-confined engine answers from cached values, one
+  load, a release or another thread). Waiting for the engine's own lock while it calls the listener is not a wait for
+  another thread either: the listener's methods never wait, and an engine holds such a lock only across them and across
+  calls documented as returning at once. A native teardown that can block (`release()`) runs on a thread of the engine's. The getters are cheap: a thread-confined engine answers from cached values, one
   whose platform reads in place from any thread may read it.
 - **Bounded unwind.** `load` returns promptly when cancelled; it never waits for the platform's slow work (open, preparation, teardown), while a call the platform documents as returning at once may run in place; work it abandons frees its own resources when it
   finishes. The player never runs two loads on one engine and waits for a cancelled one to unwind, so an engine that

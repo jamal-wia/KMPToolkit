@@ -42,7 +42,10 @@ package io.github.jamal_wia.kmptoolkit.audio.player
  * - **Every method except [load] returns without waiting for native work**: no blocking I/O, no wait for a load,
  *   a release or another thread. A platform call documented as returning at once (a setter, a listener install, a
  *   call that only starts asynchronous work, such as Android's `prepareAsync`) is not native work: any method,
- *   [load] included, may make it in place, and an engine does not defend against such a call stalling. A native teardown that can block runs on a thread of the engine's ([release]).
+ *   [load] included, may make it in place, and an engine does not defend against such a call stalling. Waiting for the
+ *   engine's own lock while it calls the listener is not a wait for another thread either: the listener's methods never
+ *   wait, and an engine holds such a lock only across them and across calls documented as returning at once. A native
+ *   teardown that can block runs on a thread of the engine's ([release]).
  *   [durationMs], [positionMs] and [supportedSpeedRange] are cheap: the player polls
  *   the first two from its coroutine context every [AudioPlayerConfig.positionUpdateIntervalMs]. An engine whose
  *   platform object is confined to one thread answers from values it caches there; one whose platform answers
@@ -180,7 +183,7 @@ public interface PlaybackEngine {
  * already waiting there, so a callback would only be a second way to say the same thing.
  *
  * Its methods must return without waiting for another thread: an engine may call them while holding a lock of its
- * own, and its `release()` waits for a call already running.
+ * own, and any of its methods may wait for a call already running (`release()` always does).
  */
 public interface PlaybackEngineListener {
 

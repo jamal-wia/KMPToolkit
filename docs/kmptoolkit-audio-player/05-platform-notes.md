@@ -83,15 +83,33 @@ session is still the current one before it calls the listener.
 
 **An end superseded by a seek** — `MediaPlayer` delivers its completion on the main looper, so one raised just before
 a `seekTo` can arrive after the call returned. From a `seekTo` away from the end until the platform confirms it
-(`OnSeekCompleteListener`), the engine does not report a completion; if playback was asked for (`start` with no `pause`
-since), it starts the `MediaPlayer` again, which goes on from the seek target. A seek to or past the end, and any seek
-in a source of unknown length, supersede nothing. The order of native events behind this is the platform's documented
-behaviour; it has not been observed on a device. A seek that the platform accepts but never confirms would cost the
-next end once. `MediaPlayer` confirms every seek it accepts.
+(`OnSeekCompleteListener`), the engine does not report a completion. If playback was asked for (`start` with no
+`pause` since), the engine starts the `MediaPlayer` again at the last rate `setSpeed` asked for, and playback goes on
+from the seek target. The engine records a seek under the same lock it reports under. A `seekTo` from another thread
+therefore either comes before the engine decides about an end, or after the player has heard that end, and then the
+player drops it as stale. A `seekTo` may wait for a report already running, and a report never waits for anything.
+None of these supersede an end:
+- a seek to or past the end;
+- any seek in a source of unknown length;
+- a seek the platform refuses (it leaves an earlier accepted seek in effect).
+
+This rests on the platform's documented behaviour, which has not been observed on a device:
+- callbacks arrive on the main looper in the order they were posted;
+- the platform raises one completion each time it reaches the end;
+- it confirms every seek it accepts, once;
+- it refuses a seek by throwing.
+
+Against a platform that breaks one of these, the engine still never reports after `release()`, never frees a player
+twice and never stops reporting ends. Each such break costs at most one end, either lost or reported over a seek. Two
+such cases are known:
+- a seek the platform accepts but never confirms costs the next end once;
+- when two seeks overlap, the earlier seek's confirmation can arrive after the later seek was recorded, so an end the
+  later seek superseded can still be reported (a real end is never lost this way).
 
 **Playback speed** is applied via `PlaybackParams`, available since API 23. The module's `minSdk` is
 24, so there is no fallback path. The rate is pushed only while playing: assigning `playbackParams`
-to a paused `MediaPlayer` starts playback on several API levels. A rate inside the configured range that the device's `PlaybackParams` refuses is ignored (playback keeps its previous rate) and `playbackSpeedFlow` still reports the requested value.
+to a paused `MediaPlayer` starts playback on several API levels. A rate inside the configured range that the device's `PlaybackParams` refuses is ignored (playback keeps its previous rate) and `playbackSpeedFlow` still reports the requested value. The engine remembers the rate it was last asked for and applies it when it
+starts the `MediaPlayer` itself after a superseded end.
 
 **A load that throws publishes nothing.** Whatever makes `load` throw, including a platform that refuses one of the
 setters applied after the wait (listeners, volume, looping), frees the `MediaPlayer` it created and leaves no handle live. A cancellation
