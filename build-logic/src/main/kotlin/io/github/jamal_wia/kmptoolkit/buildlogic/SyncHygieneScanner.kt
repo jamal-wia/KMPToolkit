@@ -40,37 +40,39 @@ internal data class SyncHygieneViolation(
  * stated reason. The hits that already exist are recorded in `build-logic/sync-hygiene-baseline.txt`
  * and only a change in a file's count fails the build (see [ratchet]); the baseline can only shrink.
  *
- * Before matching, comments (line, block and KDoc, nested), string literals (plain, raw, with
- * `${...}` templates, also multi-dollar strings: in `$$"..."` only `$${` is a template) and character
- * literals are blanked, so a sentence that mentions `@Volatile` never counts. A backtick-quoted name is
- * blanked too (a test name such as ``fun `clock++ works`()``), except one whose content is a plain
- * identifier (``var `object` by stateCell(0)``, ``f.`object` += 1``): that is the only spelling of a keyword-named
- * property, so it is code. `import` and `package` lines are skipped. Every source set under `src/<set>/kotlin`
+ * Before matching, a small Kotlin tokenizer ([SyncHygieneTokenizer]) splits the text into tokens. Comments (line, block
+ * and KDoc, nested), string literals (plain, raw, multi-dollar: in `$$"..."` only `$${` is a template) and character
+ * literals are never code, while the expression inside a `${...}` template is. Spaces, line breaks and comments between
+ * tokens do not matter, except where Kotlin itself ends a statement at a line break. A backtick-quoted name is one
+ * identifier: never a keyword, matched by its content, never the name of a primitive. `import` and `package` headers (up
+ * to `;` or the line end) are skipped, and a byte order mark is whitespace. Every source set under `src/<set>/kotlin`
  * is scanned; a set is a TEST set when its folder name is `test` or ends in `Test`.
  *
  * Rules, one hit per occurrence:
  *  - SH1 (every source set): the annotation `@Volatile`, also `@kotlin.concurrent.Volatile`,
- *    `@kotlin.jvm.Volatile`, use-site forms (`@field:Volatile`), the bracketed form
- *    (`@[JvmField Volatile]`, which may span lines), alone or next to `@JvmField`, and an import alias of it
- *    (`import kotlin.concurrent.Volatile as Vol` counts every `@Vol`).
+ *    `@kotlin.jvm.Volatile`, use-site forms with or without a space after the colon (`@field:Volatile`), a
+ *    backtick-quoted `Volatile`, the bracketed form (`@[JvmField Volatile]`, which may span lines), alone or next to
+ *    `@JvmField`, an import alias of it (`import kotlin.concurrent.Volatile as Vol` counts every `@Vol`), and a
+ *    `typealias` of it, counted once at the `typealias` (its uses are not counted).
  *  - SH2 (every source set): `x++`, `x--`, `++x`, `--x`, `x += `, `x -= ` and the self-assignment
  *    `x = x <op> ...` (`+ - * / %`), also `x *= `, `/=`, `%=` and the `this.x` forms, on a name declared
  *    `@Volatile` (the declaration may start up to three lines below the annotation) or `by stateCell(`
- *    / `by stateCell<T>(` (the `var` may be up to three lines above the delegate), or declared in the accessor
- *    form (`var x: T get() = xCell.value`, a block getter `get() { return xCell.value }` too, within three
- *    lines of the `var`). The scan is module-wide ([scanModule]): in a file that does not declare the name only
- *    the qualified form `receiver.name` counts; see [scanModule] for the limits.
- *  - SH3 (non-test source sets only): `synchronized(`, `@Synchronized` (qualified and use-site forms),
- *    `ReentrantLock`, `newReentrantLock(`, `ReentrantReadWriteLock`, `StampedLock`, `CyclicBarrier`,
- *    `Phaser`, `AtomicReference|Boolean|Integer|Long|Int` and their `Array` / `FieldUpdater` forms,
- *    `AtomicArray`, `kotlin.concurrent.atomics`, `CountDownLatch`, `java.util.concurrent.Semaphore` (a
- *    bare `Semaphore` only in a file that imports it; kotlinx.coroutines' one is a high-level tool),
- *    also a primitive imported under an alias (`import java.util.concurrent.locks.ReentrantLock as Guard`
- *    counts every use of `Guard`; the kotlin `synchronized` and `Synchronized` too), `synchronized<T>(`
- *    with a type argument, and one hit for a qualified `kotlin.concurrent.atomics.AtomicInt`,
- *    `AtomicMarkableReference`, `AtomicStampedReference`, `LongAdder`, `DoubleAdder`, `LongAccumulator`,
- *    `DoubleAccumulator`, and the iOS `NSLock`, `NSRecursiveLock`, `NSCondition(Lock)`,
- *    `pthread_(mutex|rwlock|cond|spin)_*`, `objc_sync_enter`, `os_unfair_lock*`,
+ *    / `by stateCell<T>(` (any type argument) or an import alias of `stateCell` (the `var` may be up to three lines
+ *    above the delegate), or declared in the accessor form (`var x: T get() = xCell.value`, a block getter
+ *    `get() { return xCell.value }` too; an extension property too), whose getter lies within three lines of the
+ *    `var` and before the next declaration. The scan is module-wide ([scanModule]): in a file that does not declare
+ *    the name only the qualified form `receiver.name` counts; see [scanModule] for the limits.
+ *  - SH3 (non-test source sets only): `synchronized(`, `@Synchronized` (qualified, use-site and bracketed forms; a
+ *    `typealias` of it counts once at the `typealias`), `ReentrantLock`, `newReentrantLock(`, `ReentrantReadWriteLock`,
+ *    `StampedLock`, `CyclicBarrier`, `Phaser`, `AtomicReference|Boolean|Integer|Long|Int` and their `Array` /
+ *    `FieldUpdater` forms, `AtomicArray`, `kotlin.concurrent.atomics`, `CountDownLatch`,
+ *    `java.util.concurrent.Semaphore` (a bare `Semaphore` only in a file that imports it; kotlinx.coroutines' one is a
+ *    high-level tool; a qualified name may hold spaces or line breaks around its dots), also a primitive imported
+ *    under an alias (`import java.util.concurrent.locks.ReentrantLock as Guard` counts every use of `Guard`; the
+ *    kotlin `synchronized` and `Synchronized` too), `synchronized<T>(` with a type argument, and one hit for a
+ *    qualified `kotlin.concurrent.atomics.AtomicInt`, `AtomicMarkableReference`, `AtomicStampedReference`,
+ *    `LongAdder`, `DoubleAdder`, `LongAccumulator`, `DoubleAccumulator`, and the iOS `NSLock`, `NSRecursiveLock`,
+ *    `NSCondition(Lock)`, `pthread_(mutex|rwlock|cond|spin)_*`, `objc_sync_enter`, `os_unfair_lock*`,
  *    `dispatch_semaphore_*` (decision D-8).
  *
  * Suppression markers are read only from real `//` line comments (see [lineCommentsOnly]): a marker or
@@ -96,21 +98,18 @@ internal object SyncHygieneScanner {
     /** How many lines above a hit a suppression comment still covers it. */
     const val SUPPRESSION_WINDOW: Int = 3
 
+    /** A receiver chain is followed at most this many segments deep in the prefix and self-assignment forms. */
+    private const val MAX_CHAIN_SEGMENTS: Int = 128
+
+    /** A type-argument list is skipped over at most this many tokens; a longer one is not a type-argument list. */
+    private const val MAX_TYPE_ARGUMENT_TOKENS: Int = 512
+
     /**
-     * The annotation `@Volatile` for the names in [names] (`Volatile` plus any import alias of it): plain, qualified,
-     * use-site (`@field:Volatile`) and the bracketed form, which may span lines (`@[JvmField\n Volatile]`), so it is
-     * matched on the whole text of a file, not per line. `(?U)`: identifiers may hold non-ASCII letters.
+     * The primitives that are matched by name on a qualified run (`a.b.C`, its segments joined by dots). The `synchronized(`,
+     * `newReentrantLock(` and `@Synchronized` forms are matched on tokens, because they depend on what follows or precedes.
      */
-    private fun volatileAnnotationFor(names: List<String>): Regex {
-        val alt: String = names.joinToString("|") { Regex.escape(it) }
-        return Regex(
-            """(?U)@(?:\w+:)?(?:[\w.]+\.)?(?:$alt)\b|@(?:\w+:)?\[[^\]]*\b(?:[\w.]+\.)?(?:$alt)\b[^\]]*\]""",
-        )
-    }
-    private val volatileAnnotation: Regex = volatileAnnotationFor(listOf("Volatile"))
-    private val lowLevelPrimitive: Regex = Regex(
-        """(?U)\bsynchronized\s*(?:<[^()\n]*>\s*)?\(|@(?:\w+:)?(?:[\w.]+\.)?Synchronized\b|\bReentrantLock\b|""" +
-            """\bnewReentrantLock\s*\(|""" +
+    private val vocabulary: Regex = Regex(
+        """(?U)\bReentrantLock\b|""" +
             """\bAtomic(?:Reference|Boolean|Integer|Long|Int)(?:Array|FieldUpdater)?\b|\bAtomicArray\b|""" +
             """\bkotlin\.concurrent\.atomics(?:\.\w+)?\b|\bCountDownLatch\b|""" +
             """\b(?:ReentrantReadWriteLock|StampedLock|CyclicBarrier|Phaser)\b|\bjava\.util\.concurrent\.Semaphore\b|""" +
@@ -118,49 +117,33 @@ internal object SyncHygieneScanner {
             """\bos_unfair_lock\w*|\bdispatch_semaphore_\w+|\bobjc_sync_enter\b|""" +
             """\bAtomic(?:Markable|Stamped)Reference\b|\b(?:Long|Double)(?:Adder|Accumulator)\b""",
     )
-
-    /** A bare `Semaphore` counts only in a file that imports the JVM one (kotlinx.coroutines' is a high-level tool). */
-    private val bareSemaphore: Regex = Regex("""(?U)(?<![\w.])Semaphore\b""")
-    private val javaSemaphoreImport: Regex =
-        Regex("""^\s*import\s+java\.util\.concurrent\.(?:Semaphore|\*)\s*;?\s*$""", RegexOption.MULTILINE)
-    private val coroutinesSemaphoreImport: Regex =
-        Regex("""^\s*import\s+kotlinx\.coroutines\.sync\.(?:Semaphore|\*)\s*;?\s*$""", RegexOption.MULTILINE)
-    private val declaration: Regex = Regex("""(?U)\b(?:var|val)\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?(\w+)""")
-    private val declarationKeyword: Regex = Regex("""\b(?:var|val)\b""")
-    private val declarationKeywordAtEnd: Regex = Regex("""\b(?:val|var)$""")
-    /** `by` may be followed by a line break before `stateCell(`; matched on the whole text of a file. */
-    private val delegatedCell: Regex = Regex("""(?U)\bby\s+(?:[\w.]+\.)?stateCell\s*(?:<[^(\n]*>)?\s*\(""")
-    private val accessorVar: Regex = Regex("""\bvar\s""")
-    /** A line that STARTS a declaration (after modifiers and annotations), so a `val` inside a setter body does not. */
-    private val startsDeclaration: Regex = Regex(
-        """^\s*(?:(?:private|public|internal|protected|override|open|abstract|final|lateinit|const|inline|suspend|""" +
-            """operator|infix|tailrec|external|actual|expect|data|@[\w:.]+(?:\([^)]*\))?)\s+)*(?:var|val|fun)\s""",
-    )
-    private val accessorGetter: Regex = Regex(
-        """\bget\s*\(\s*\)\s*(?::\s*[^={]+?)?\s*=\s*\(?\s*[\w.]+\.value\b|""" +
-            """\bget\s*\(\s*\)\s*(?::\s*[^={]+?)?\s*\{\s*return\s+\(?\s*[\w.]+\.value\b""",
-    )
-    /** The `<Type>` of a `not-a-cell` marker: a type name, not any token. */
-    private val typeName: Regex = Regex("""[A-Z][\w.]*""")
-
-    /**
-     * A receiver chain is followed at most this many segments deep: the group loop of a regex recurses per
-     * iteration, so an unbounded chain (generated code, thousands of dots on one line) overflows the stack.
-     */
-    private const val MAX_CHAIN_SEGMENTS: Int = 128
-    private const val SEG: String = """[\w$]+(?:\([^()]*\))?(?:\[[^\]]*\]){0,32}(?:!!)?"""
-    /** A whole receiver chain: `a`, `a.b`, `f().b`, `xs[0].b`, `a!!.b`; no capturing group inside. */
-    private const val CHAIN: String = """$SEG(?:\??\.$SEG){0,$MAX_CHAIN_SEGMENTS}"""
-    /** A backtick token whose content is a plain identifier is code (a keyword-named property); a test name is not. */
-    private val plainIdentifier: Regex = Regex("""[\p{L}_][\p{L}\p{N}_$]*""")
     private val kotlinVolatileTarget: Regex = Regex("""^kotlin\.(?:[\w.]+\.)?Volatile$""")
+    private val kotlinSynchronizedAnnotationTarget: Regex = Regex("""^kotlin\.(?:[\w.]+\.)?Synchronized$""")
     private val kotlinSynchronizedTarget: Regex = Regex("""^kotlin\.(?:[\w.]+\.)?(?:synchronized|Synchronized)$""")
     private val lowLevelMarker: Regex = Regex("""//\s*low-level-sync:(.*)$""")
     private val lowLevelBody: Regex = Regex("""^\s*([\w-]+)\s+[-–—]\s+(\S.*)$""")
     private val ignoreMarker: Regex = Regex("""//\s*sync-hygiene-ignore:(.*)$""")
-    private val importAlias: Regex = Regex("""^\s*import\s+([\w.]+)\s+as\s+(\w+)\s*;?\s*$""", RegexOption.MULTILINE)
-    private val declarationOnly: Regex = Regex("""^\s*(import|package)\s""")
     private val whitespace: Regex = Regex("""\s+""")
+
+    /** The `<Type>` of a `not-a-cell` marker: a type name (optionally package-qualified), not any token. */
+    private val typeName: Regex = Regex("""(?U)(?:[\p{L}_][\p{L}\p{N}_]*\.)*\p{Lu}[\p{L}\p{N}_]*""")
+
+    /** The use-site targets of an annotation (`@field:Volatile`). */
+    private val useSiteTargets: Set<String> =
+        setOf("field", "get", "set", "param", "property", "receiver", "setparam", "delegate", "file")
+
+    /** Words that start another declaration: an accessor getter is searched only before the next one. */
+    private val declarationStops: Set<String> = setOf(
+        "var", "val", "fun", "class", "object", "interface", "typealias", "init", "constructor", "companion", "enum",
+    )
+
+    /** Words that are never the callee of a call: `if (a).x`, `return (a).x` hold a parenthesised expression. */
+    private val notCallee: Set<String> = setOf(
+        "if", "while", "for", "when", "return", "throw", "else", "in", "is", "as", "do", "try", "catch", "finally",
+    )
+
+    private val compoundOperators: Set<String> = setOf("++", "--", "+=", "-=", "*=", "/=", "%=")
+    private val arithmeticOperators: Set<String> = setOf("+", "-", "*", "/", "%")
 
     /** Whether a source set (a folder name under `src/`) is a test source set. */
     fun isTestSourceSet(sourceSet: String): Boolean = sourceSet == "test" || sourceSet.endsWith("Test")
@@ -169,141 +152,14 @@ internal object SyncHygieneScanner {
      * Returns [text] with comments, string literals and character literals blanked to spaces. Line
      * breaks are kept, so the result has the same line count and column positions as the input.
      */
-    fun stripNonCode(text: String): String = lex(text, keepLineComments = false)
+    fun stripNonCode(text: String): String = SyncHygieneTokenizer.tokenize(text).code
 
     /**
      * Returns [text] with everything blanked except the `//` line comments that sit in code context: the
      * projection the suppression markers are read from, so a marker inside a string, a raw string, a block
      * comment or KDoc is not a marker. Same line structure as [stripNonCode].
      */
-    fun lineCommentsOnly(text: String): String = lex(text, keepLineComments = true)
-
-    private fun lex(text: String, keepLineComments: Boolean): String {
-        val out: StringBuilder = StringBuilder(text.length)
-        // The context stack: 'c' code (with its brace depth in [depths]), 's' plain string, 'r' raw string.
-        val contexts: ArrayDeque<Char> = ArrayDeque()
-        val depths: ArrayDeque<Int> = ArrayDeque()
-        // Parallel to [contexts]: the `$` count of a string's multi-dollar prefix (`$$"..."` is 2), 0 for code.
-        val dollars: ArrayDeque<Int> = ArrayDeque()
-        contexts.addLast('c')
-        depths.addLast(0)
-        dollars.addLast(0)
-        fun dollarPrefix(at: Int): Int {
-            var n: Int = 0
-            while (at - n - 1 >= 0 && text[at - n - 1] == '$') n++
-            return n
-        }
-        var i: Int = 0
-        fun copy(count: Int) {
-            repeat(count) { out.append(text[i]); i++ }
-        }
-        fun blank(count: Int) {
-            repeat(count) {
-                val c: Char = text[i]
-                out.append(if (c == '\n' || c == '\r') c else ' ')
-                i++
-            }
-        }
-        // Code characters: kept in the code projection, blanked in the line-comment projection.
-        fun code(count: Int) { if (keepLineComments) blank(count) else copy(count) }
-        // A `$` run inside a string. In a string with an n-dollar prefix (n >= 1) a template starts with exactly the LAST n
-        // dollars of a run followed by `{`; any other `$` is literal text (`$$"..."` makes a lone `${` a literal).
-        fun stringDollar() {
-            var run: Int = 0
-            while (i + run < text.length && text[i + run] == '$') run++
-            val n: Int = maxOf(1, dollars.last())
-            if (run >= n && i + run < text.length && text[i + run] == '{') {
-                blank(run + 1)
-                contexts.addLast('c'); depths.addLast(0); dollars.addLast(0)
-            } else {
-                blank(run)
-            }
-        }
-        while (i < text.length) {
-            val c: Char = text[i]
-            when (contexts.last()) {
-                'c' -> when {
-                    text.startsWith("//", i) -> {
-                        while (i < text.length && text[i] != '\n') if (keepLineComments) copy(1) else blank(1)
-                    }
-                    c == '`' -> {
-                        // A backtick identifier. A test name (it holds a space, `/*`, a quote or the name of a primitive) is a
-                        // name, never code, so it is blanked up to the closing backtick. One whose content is a plain
-                        // identifier (`object`, `in`: the only spelling of a keyword-named property) is code: only the
-                        // two backticks are blanked, so a declaration or an RMW on it is seen.
-                        val end: Int = text.indexOf('`', i + 1)
-                        val eol: Int = text.indexOf('\n', i + 1).let { if (it < 0) text.length else it }
-                        if (end in 0 until eol) {
-                            if (plainIdentifier.matches(text.substring(i + 1, end))) {
-                                blank(1); code(end - i); blank(1)
-                            } else {
-                                blank(end - i + 1)
-                            }
-                        } else code(1)
-                    }
-                    text.startsWith("/*", i) -> {
-                        var depth: Int = 0
-                        do {
-                            when {
-                                text.startsWith("/*", i) -> { depth++; blank(2) }
-                                text.startsWith("*/", i) -> { depth--; blank(2) }
-                                else -> blank(1)
-                            }
-                        } while (depth > 0 && i < text.length)
-                    }
-                    text.startsWith("\"\"\"", i) -> {
-                        val n: Int = dollarPrefix(i)
-                        blank(3)
-                        contexts.addLast('r'); dollars.addLast(n)
-                    }
-                    c == '"' -> {
-                        val n: Int = dollarPrefix(i)
-                        blank(1)
-                        contexts.addLast('s'); dollars.addLast(n)
-                    }
-                    c == '\'' -> {
-                        // A character literal: 'x', '\n', 'ሴ'. Anything else is left alone.
-                        val end: Int = if (text.startsWith("'\\", i)) text.indexOf('\'', i + 3) else i + 2
-                        if (end in (i + 2)..minOf(text.length - 1, i + 8) && text[end] == '\'') blank(end - i + 1) else code(1)
-                    }
-                    c == '{' -> {
-                        depths[depths.lastIndex] = depths.last() + 1
-                        code(1)
-                    }
-                    c == '}' -> {
-                        if (depths.last() == 0 && contexts.size > 1) {
-                            // The end of a `${ ... }` template: back to the string that opened it.
-                            contexts.removeLast(); depths.removeLast(); dollars.removeLast()
-                            blank(1)
-                        } else {
-                            depths[depths.lastIndex] = depths.last() - 1
-                            code(1)
-                        }
-                    }
-                    else -> code(1)
-                }
-                's' -> when {
-                    c == '\\' -> blank(minOf(2, text.length - i))
-                    c == '"' -> { blank(1); contexts.removeLast(); dollars.removeLast() }
-                    c == '$' -> stringDollar()
-                    c == '\n' -> { copy(1); contexts.removeLast(); dollars.removeLast() } // unterminated: recover at the line end
-                    else -> blank(1)
-                }
-                else -> when {
-                    text.startsWith("\"\"\"", i) -> {
-                        // A raw string ends at the LAST quote of a run: `"""say "hi""""` holds `say "hi"`.
-                        var run: Int = 0
-                        while (i + run < text.length && text[i + run] == '"') run++
-                        blank(run)
-                        contexts.removeLast(); dollars.removeLast()
-                    }
-                    c == '$' -> stringDollar()
-                    else -> blank(1)
-                }
-            }
-        }
-        return out.toString()
-    }
+    fun lineCommentsOnly(text: String): String = SyncHygieneTokenizer.tokenize(text).comments
 
     /**
      * Scans one file and returns every hit that is not suppressed, plus malformed suppressions.
@@ -318,17 +174,18 @@ internal object SyncHygieneScanner {
      * in two passes. Pass 1 builds one registry of cell-backed names from all files: `@Volatile` fields, names
      * declared `by stateCell(` and the accessor form (`var x: T get() = xCell.value; set(v) { xCell.value = v }`).
      * Pass 2 checks every file against it: in a declaring file any use of the name counts, in any other file of the
-     * module only the qualified form (`receiver.name`, any receiver chain: `a.b`, `f()`, `xs[0]`, `a!!`, `run { a }`, a
-     * receiver on the previous line) does, never a bare name or `this.name`; a declaring file gets both forms.
-     * A statement broken over lines (a line ending in `=`, `(` or `.`, or the next one starting with `.` / `?.`, up to
-     * four lines) is read as one and reported on its first line. A named argument (`copy(count = count + 1)`) and
-     * an initialiser (`val count = count + 1`) assign nothing and are not self-assignments. A `not-a-cell` marker
-     * names ONE foreign type, so it covers a line that holds exactly one candidate statement; on a line with several
-     * the statements stay hits and the marker is reported as ambiguous.
+     * module only the qualified form (`receiver.name`, any receiver chain: `a.b`, `f()`, `xs[0]`, `a!!`, `(a as B)`,
+     * `run { a }`, a receiver on the previous line) does, never a bare name or `this.name`; a declaring file gets both
+     * forms. A statement may span any number of lines. It is reported on the line of its prefix operator (`++a.x`),
+     * otherwise on the line of the `.` or `?.` that selects the name (the name itself when bare), and a marker covers it
+     * from any of its lines, from the first token of its receiver to its operator. A named argument
+     * (`copy(count = count + 1)`) and an initialiser (`val count = count + 1`) assign nothing and are not
+     * self-assignments. A `not-a-cell` marker names ONE foreign type, so it covers a line that holds exactly one
+     * candidate statement; on a line with several the statements stay hits and the marker is reported as ambiguous.
      * Limits a lexical scan cannot see: an implicit receiver (`with(fake) { clock++ }`, `apply`) in another file, a
      * read-modify-write written as a call (`x = maxOf(x, y)`, `x = x.plus(1)`, `x = x.let { ... }`), a self-assignment
-     * with the name second (`x = 1 + x`), a backtick-quoted name that is not a plain identifier, a receiver chain of
-     * more than [MAX_CHAIN_SEGMENTS] segments in the prefix or self-assignment forms, a read-modify-write in another
+     * with the name second (`x = 1 + x`), a receiver chain of more than [MAX_CHAIN_SEGMENTS] segments in the prefix or
+     * self-assignment forms, a field annotated through a `typealias` of `Volatile`, a read-modify-write in another
      * module (modules are scanned one at a time, so only a property of this module's main code can be reached that way:
      * the accessor-form knobs of a published `-testing` fake, which are consumer test API driven from one test thread;
      * a `stateCell` never leaves its module, because `test-support` is a test-only dependency and test source sets are
@@ -342,192 +199,405 @@ internal object SyncHygieneScanner {
         val found: MutableList<SyncHygieneViolation> = mutableListOf()
         for (scan in scans) {
             found += scan.found
-            val usedMarkers: MutableSet<Int> = linkedSetOf()
-            // Statement starts per physical line (matches inside one line) and per continuation chain (matches that begin
-            // on the first line of a statement broken over several lines).
-            val single: Array<MutableSet<Int>?> = arrayOfNulls(scan.codeLines.size)
-            val chained: MutableMap<Int, MutableList<Pair<Int, Int>>> = sortedMapOf()
-            for ((name, declaringFiles) in declaredIn) {
-                val n: String = Regex.escape(name)
-                val noThis: String = """(?!this\.$n(?![\w$]))"""
-                // Qualified forms: any receiver chain; `this.name` alone is a different class when outside the declaring file.
-                val qualifiedDirect: String =
-                    """(?:(?<![\w$])(?!this\.$n(?![\w$]))[\w$]+|[)\]}]|!!)\??\s*\.\s*$n\s*(?:\+\+|--|[-+*/%]=)|""" +
-                        """(?:\+\+|--)\s*$noThis(?:$CHAIN)\s*\.\s*$n(?![\w$])|""" +
-                        """^\s*\??\.\s*$n\s*(?:\+\+|--|[-+*/%]=)"""
-                // The left boundary excludes `.`: the captured chain is the WHOLE left chain, never a suffix of it.
-                val qualifiedSelf: String =
-                    """(?<![\w$.])$noThis($CHAIN)\s*\.\s*$n\s*=\s*\(*\s*\1\s*\.\s*$n(?![\w$])\s*\)*\s*[-+*/%](?!=)"""
-                val bareDirect: String =
-                    """(?<![\w$])(?:this\.)?$n\s*(?:\+\+|--|[-+*/%]=)|(?:\+\+|--)\s*(?:this\.)?$n(?![\w$])"""
-                val bareSelf: String =
-                    """(?<![\w$])(?:this\.)?$n\s*=\s*\(*\s*(?:this\.)?$n(?![\w$])\s*\)*\s*[-+*/%](?!=)"""
-                // A declaring file gets the union of the bare and the qualified forms.
-                val direct: Regex = Regex(
-                    "(?U)" + if (scan.path in declaringFiles) "$bareDirect|$qualifiedDirect" else qualifiedDirect,
-                )
-                val self: Regex = Regex(
-                    "(?U)" + if (scan.path in declaringFiles) "$bareSelf|$qualifiedSelf" else qualifiedSelf,
-                )
-                scan.codeLines.forEachIndexed { index, line ->
-                    if (line.isEmpty()) return@forEachIndexed
-                    for (range in statementMatches(direct, self, line, scan.opensArguments[index])) {
-                        (single[index] ?: linkedSetOf<Int>().also { single[index] = it }) += range.first
-                    }
-                }
-                for (merged in scan.merged) {
-                    for (range in statementMatches(direct, self, merged.text, scan.opensArguments[merged.start])) {
-                        if (range.first >= merged.ends[0]) continue
-                        chained.getOrPut(merged.start) { mutableListOf() } += range.first to merged.lineOfOffset(range.last)
-                    }
-                }
-            }
-            // One hit per statement: a statement inside one line first; a continuation chain only when none of its lines
-            // already holds a hit (`a\n    .clock++` is reported on the `.clock++` line, as before).
-            val claimed: BooleanArray = BooleanArray(scan.codeLines.size)
-            val hits: MutableList<Triple<Int, Int, Int>> = mutableListOf() // first line, last line, statements on it
-            single.forEachIndexed { index, starts ->
-                if (starts != null) { claimed[index] = true; hits += Triple(index, index, starts.size) }
-            }
-            for ((start, list) in chained) {
-                val last: Int = list.maxOf { it.second }
-                if ((start..last).any { claimed[it] }) continue
-                for (k in start..last) claimed[k] = true
-                hits += Triple(start, last, list.map { it.first }.toSet().size)
-            }
-            for ((first, last, statements) in hits.sortedBy { it.first }) {
-                if ((first..last).any { scan.covered(scan.sh2Ignore, it) }) continue
-                val marker: Pair<Int, Int>? = scan.notACell.firstOrNull { it.second in first..last }
-                if (marker != null) usedMarkers += marker.first
-                if (marker == null || statements > 1) {
-                    found += SyncHygieneViolation(scan.path, first + 1, SyncHygieneRule.SH2.id, SyncHygieneRule.SH2.advice)
-                }
-                if (marker != null && statements > 1) {
-                    // A trailing marker names ONE foreign type, so it cannot vouch for a line that holds several statements.
-                    found += SyncHygieneViolation(
-                        scan.path, marker.first + 1, SUPPRESSION_RULE,
-                        "ambiguous not-a-cell marker: the line it covers holds $statements read-modify-write candidates; " +
-                            "put each on its own line and mark only the one that is not a cell",
-                    )
-                }
-            }
-            // A not-a-cell marker that covers no hit is stale: it would silently cover a real hit added later.
-            for ((markerLine, _) in scan.notACell) {
-                if (markerLine !in usedMarkers) {
-                    found += SyncHygieneViolation(
-                        scan.path, markerLine + 1, SUPPRESSION_RULE,
-                        "stale not-a-cell marker: the line it covers has no SH2 hit; remove it",
-                    )
-                }
-            }
+            found += readModifyWrites(scan, declaredIn)
         }
         return found.sortedWith(compareBy({ it.file }, { it.line }, { it.rule }))
     }
 
-    /**
-     * The read-modify-write statements of [text] for one cell name: every [direct] match and every [self] match that
-     * is not a named argument (`copy(count = count + 1)`) or a declaration initialiser (`val count = count + 1`), which
-     * assign nothing. [opensArguments]: the code line before [text] ends with `(` or `,`, so a statement that begins
-     * the line is an argument.
-     */
-    private fun statementMatches(direct: Regex, self: Regex, text: String, opensArguments: Boolean): List<IntRange> {
-        val out: MutableList<IntRange> = mutableListOf()
-        direct.findAll(text).forEach { out += it.range }
-        self.findAll(text).forEach { if (!isArgumentOrInitialiser(text, it.range.first, opensArguments)) out += it.range }
-        return out
+    // ---------------------------------------------------------------------------------------------------------------
+    // Syntax helpers on tokens. Every loop is iterative: no input can overflow the stack.
+    // ---------------------------------------------------------------------------------------------------------------
+
+    /** A qualified name `a.b.C` (identifiers joined by dots, spaces and line breaks allowed): its segments and token range. */
+    private class Qualified(val segments: List<String>, val first: Int, val last: Int) {
+        val text: String get() = segments.joinToString(".")
     }
 
-    private fun isArgumentOrInitialiser(text: String, start: Int, opensArguments: Boolean): Boolean {
-        var k: Int = start - 1
-        while (k >= 0 && text[k].isWhitespace()) k--
-        if (k < 0) return opensArguments
-        if (text[k] == '(' || text[k] == ',') return true
-        return declarationKeywordAtEnd.containsMatchIn(text.substring(0, k + 1))
+    /** An annotation: the qualified names it lists (one, or several in the bracketed form) and the index of its last token. */
+    private class Annotation(val entries: List<Qualified>, val end: Int)
+
+    /** A receiver chain read backwards: the index of its first token and its number of connectors. */
+    private class Chain(val first: Int, val segments: Int)
+
+    /** A receiver chain read forwards: the assigned [name] token, the connector before it (-1 when bare), the index after it. */
+    private class Forward(val start: Int, val connector: Int, val name: Int, val end: Int)
+
+    private class Syntax(val t: List<Token>, val match: IntArray) {
+        val n: Int = t.size
+
+        fun isConnector(i: Int): Boolean = i in 0 until n && (t[i].isOp(".") || t[i].isOp("?."))
+
+        /** A name token: an identifier, or a backtick name whose content is a plain identifier. */
+        private fun usable(i: Int): Boolean =
+            i in 0 until n && t[i].kind == TokenKind.IDENT &&
+                (!t[i].backticked || SyncHygieneTokenizer.isPlainIdentifier(t[i].text))
+
+        fun qualified(i: Int): Qualified? {
+            if (!usable(i)) return null
+            val segments: MutableList<String> = mutableListOf(t[i].text)
+            var j: Int = i
+            while (j + 2 < n && t[j + 1].isOp(".") && usable(j + 2)) {
+                segments += t[j + 2].text
+                j += 2
+            }
+            return Qualified(segments, i, j)
+        }
+
+        /** The index after the `>` that closes the type-argument list opened by the `<` at [open], or -1. */
+        fun skipTypeArgs(open: Int): Int {
+            if (open >= n || !t[open].isOp("<")) return -1
+            var depth: Int = 0
+            var j: Int = open
+            var steps: Int = 0
+            while (j < n && steps < MAX_TYPE_ARGUMENT_TOKENS) {
+                val token: Token = t[j]
+                if (token.kind == TokenKind.TPL_OPEN || token.kind == TokenKind.TPL_CLOSE) return -1
+                if (token.kind == TokenKind.OP) {
+                    when (token.text) {
+                        "<" -> depth++
+                        ">" -> { depth--; if (depth == 0) return j + 1 }
+                        "(", "[" -> { if (match[j] < 0) return -1; j = match[j] }
+                        ";", "{", "}", "=", ")", "]" -> return -1
+                    }
+                }
+                j++
+                steps++
+            }
+            return -1
+        }
+
+        /** The index of the `<` that opens the type-argument list closed by the `>` at [close], or -1. */
+        fun skipTypeArgsBack(close: Int): Int {
+            var depth: Int = 0
+            var j: Int = close
+            var steps: Int = 0
+            while (j >= 0 && steps < MAX_TYPE_ARGUMENT_TOKENS) {
+                val token: Token = t[j]
+                if (token.kind == TokenKind.TPL_OPEN || token.kind == TokenKind.TPL_CLOSE) return -1
+                if (token.kind == TokenKind.OP) {
+                    when (token.text) {
+                        ">" -> depth++
+                        "<" -> { depth--; if (depth == 0) return j }
+                        ")", "]" -> { if (match[j] < 0) return -1; j = match[j] }
+                        ";", "{", "}", "=", "(", "[" -> return -1
+                    }
+                }
+                j--
+                steps++
+            }
+            return -1
+        }
+
+        /** The annotation whose `@` is token [at], or null. */
+        fun annotation(at: Int): Annotation? {
+            var j: Int = at + 1
+            if (j >= n) return null
+            // A use-site target (`@field:`), with any spacing around the colon.
+            if (t[j].kind == TokenKind.IDENT && !t[j].backticked && t[j].text in useSiteTargets &&
+                j + 1 < n && t[j + 1].isOp(":")
+            ) {
+                j += 2
+            }
+            if (j >= n) return null
+            if (t[j].isOp("[")) {
+                val close: Int = match[j]
+                if (close < 0) return null
+                val entries: MutableList<Qualified> = mutableListOf()
+                var k: Int = j + 1
+                while (k < close) {
+                    val entry: Qualified? = qualified(k)
+                    if (entry == null) {
+                        k++
+                        continue
+                    }
+                    entries += entry
+                    k = entry.last + 1
+                    if (k < close && t[k].isOp("(") && match[k] >= 0) k = match[k] + 1
+                }
+                return Annotation(entries, close)
+            }
+            val entry: Qualified = qualified(j) ?: return null
+            var end: Int = entry.last
+            if (end + 1 < n && t[end + 1].isOp("(") && !t[end + 1].newlineBefore && match[end + 1] >= 0) end = match[end + 1]
+            return Annotation(listOf(entry), end)
+        }
+
+        /**
+         * The name declared by the `var` or `val` at [keyword]: after optional type parameters, the LAST identifier of the
+         * receiver-plus-name run (`var <T : Comparable<T>> T.clock` is `clock`, ``var Fake.`object` `` is `object`).
+         * A destructuring declaration has none.
+         */
+        fun declarationName(keyword: Int): String? {
+            var j: Int = keyword + 1
+            if (j < n && t[j].isOp("<")) {
+                j = skipTypeArgs(j)
+                if (j < 0) return null
+            }
+            if (j >= n || t[j].isOp("(")) return null
+            val first: Int = j
+            var name: String? = null
+            var afterIdent: Boolean = false
+            while (j < n) {
+                val token: Token = t[j]
+                if (j > first && token.newlineBefore) break
+                if (token.kind == TokenKind.IDENT) {
+                    if (token.isWord("by") || afterIdent) break
+                    name = token.text
+                    afterIdent = true
+                    j++
+                } else if (token.isOp(".") || token.isOp("?.") || token.isOp("?")) {
+                    afterIdent = false
+                    j++
+                } else if (token.isOp("<")) {
+                    val after: Int = skipTypeArgs(j)
+                    if (after < 0) break
+                    afterIdent = false
+                    j = after
+                } else if (token.isOp("(")) {
+                    if (match[j] < 0) break
+                    afterIdent = false
+                    j = match[j] + 1
+                } else {
+                    break
+                }
+            }
+            return name
+        }
+
+        /** Whether the token at [i] can end an operand (so a following `++` is a postfix operator). */
+        fun endsOperand(i: Int): Boolean {
+            if (i < 0 || i >= n) return false
+            val token: Token = t[i]
+            return when (token.kind) {
+                TokenKind.IDENT -> token.backticked || token.text !in notCallee
+                TokenKind.NUMBER, TokenKind.STRING, TokenKind.CHAR, TokenKind.TPL_CLOSE -> true
+                TokenKind.OP -> token.text == ")" || token.text == "]" || token.text == "}" || token.text == "!!"
+                else -> false
+            }
+        }
+
+        /**
+         * The index of the token that ends the callee of the `(`, `[` or `{` at [open] (an identifier, a type-argument
+         * `>`, or the closer of an earlier call, index or lambda), or -1 when nothing on the same line can be called.
+         */
+        private fun calleeBefore(open: Int, allowLambdaBase: Boolean): Int {
+            if (open <= 0 || t[open].newlineBefore) return -1
+            val before: Token = t[open - 1]
+            return when {
+                before.kind == TokenKind.IDENT && (before.backticked || before.text !in notCallee) -> open - 1
+                before.isOp(">") -> open - 1
+                before.isOp(")") || before.isOp("]") -> open - 1
+                allowLambdaBase && before.isOp("}") -> open - 1
+                else -> -1
+            }
+        }
+
+        /** The first token of the atom (operand with its calls, indexes and lambdas) that ends at [end], or -1. */
+        private fun atomStart(end: Int): Int {
+            var e: Int = end
+            while (true) {
+                if (e < 0) return -1
+                val token: Token = t[e]
+                when {
+                    token.kind == TokenKind.IDENT || token.kind == TokenKind.STRING || token.kind == TokenKind.CHAR ||
+                        token.kind == TokenKind.NUMBER -> return e
+                    token.isOp("!!") -> e--
+                    token.isOp(")") || token.isOp("]") || token.isOp("}") -> {
+                        val open: Int = match[e]
+                        if (open < 0) return -1
+                        val callee: Int = if (token.isOp("]")) {
+                            // An index needs a base on the same line, otherwise it is a collection literal.
+                            if (open > 0 && !t[open].newlineBefore && endsOperand(open - 1)) open - 1 else -1
+                        } else {
+                            calleeBefore(open, allowLambdaBase = true)
+                        }
+                        if (callee < 0) return open
+                        e = callee
+                    }
+                    token.isOp(">") -> {
+                        val open: Int = skipTypeArgsBack(e)
+                        if (open <= 0) return -1
+                        e = open - 1
+                    }
+                    else -> return -1
+                }
+            }
+        }
+
+        /**
+         * The receiver chain that ends right before the connector at [connector], or null when it is not a chain of
+         * names, calls and indexes. [Chain.segments] counts its connectors.
+         */
+        fun chainBack(connector: Int): Chain? {
+            var segments: Int = 0
+            var end: Int = connector - 1
+            while (true) {
+                val start: Int = atomStart(end)
+                if (start < 0) return null
+                if (isConnector(start - 1)) {
+                    segments++
+                    end = start - 2
+                    continue
+                }
+                return Chain(start, segments)
+            }
+        }
+
+        /**
+         * The receiver chain read left to right from [start], which must end at an identifier not followed by a
+         * connector, call, index or `!!`; at most [MAX_CHAIN_SEGMENTS] connectors.
+         */
+        fun chainForward(start: Int): Forward? {
+            var i: Int = start
+            var segments: Int = 0
+            var connector: Int = -1
+            var lastIdent: Int = -1
+            while (true) {
+                if (i >= n) return null
+                val token: Token = t[i]
+                lastIdent = -1
+                when {
+                    token.kind == TokenKind.IDENT -> { lastIdent = i; i++ }
+                    token.kind == TokenKind.STRING || token.kind == TokenKind.CHAR || token.kind == TokenKind.NUMBER -> i++
+                    token.isOp("(") || token.isOp("[") -> {
+                        if (match[i] < 0) return null
+                        i = match[i] + 1
+                    }
+                    else -> return null
+                }
+                while (i < n && !t[i].newlineBefore) {
+                    val next: Token = t[i]
+                    if ((next.isOp("(") || next.isOp("[") || next.isOp("{")) && match[i] >= 0) {
+                        i = match[i] + 1
+                        lastIdent = -1
+                    } else if (next.isOp("<")) {
+                        val after: Int = skipTypeArgs(i)
+                        if (after < 0 || after >= n || !t[after].isOp("(") || t[after].newlineBefore || match[after] < 0) break
+                        i = match[after] + 1
+                        lastIdent = -1
+                    } else if (next.isOp("!!")) {
+                        i++
+                        lastIdent = -1
+                    } else {
+                        break
+                    }
+                }
+                if (isConnector(i)) {
+                    segments++
+                    if (segments > MAX_CHAIN_SEGMENTS) return null
+                    connector = i
+                    i++
+                    continue
+                }
+                break
+            }
+            if (lastIdent < 0) return null
+            return Forward(start, connector, lastIdent, i)
+        }
+
+        /** Whether the tokens [from] until [to] read the same as the tokens from [otherFrom]. */
+        fun sameTokens(from: Int, to: Int, otherFrom: Int, otherTo: Int): Boolean {
+            if (to - from != otherTo - otherFrom) return false
+            for (k in 0 until to - from) if (t[from + k].text != t[otherFrom + k].text) return false
+            return true
+        }
     }
 
-    /** Pass 1 result of one file: its hits so far, the lines pass 2 reads and the cell-backed names it declares. */
+    // ---------------------------------------------------------------------------------------------------------------
+    // Pass 1: one file.
+    // ---------------------------------------------------------------------------------------------------------------
+
+    /** Pass 1 result of one file: its hits so far, its tokens and the cell-backed names it declares. */
     private class FileScan(
         val path: String,
         val found: List<SyncHygieneViolation>,
-        val codeLines: List<String>,
+        val syntax: Syntax,
+        val header: BooleanArray,
         val sh2Ignore: BooleanArray,
         val names: Set<String>,
         /** `not-a-cell` markers as (marker line index, the one line it covers). */
         val notACell: List<Pair<Int, Int>>,
-        /** Per line: the previous code line ends with `(` or `,`. */
-        val opensArguments: BooleanArray,
-        /** Statements broken over several lines, joined, one per starting line. */
-        val merged: List<MergedLines>,
     ) {
         fun covered(flags: BooleanArray, index: Int): Boolean =
             (maxOf(0, index - SUPPRESSION_WINDOW)..index).any { flags[it] }
     }
 
-    /** The code lines from [start] on that form one statement (a trailing `=`, `(`, `.` or a next line starting with `.`). */
-    private class MergedLines(val start: Int, val text: String, val lines: IntArray, val ends: IntArray) {
-        /** The physical line that holds the character at [offset] of [text]. */
-        fun lineOfOffset(offset: Int): Int = lines[ends.indexOfFirst { offset < it }.let { if (it < 0) lines.lastIndex else it }]
-    }
-
-    private const val MAX_MERGED_LINES: Int = 4
-
-    private fun mergeContinuations(codeLines: List<String>): List<MergedLines> {
-        val out: MutableList<MergedLines> = mutableListOf()
-        for (i in codeLines.indices) {
-            if (codeLines[i].isBlank()) continue
-            val text: StringBuilder = StringBuilder(codeLines[i])
-            val lines: MutableList<Int> = mutableListOf(i)
-            val ends: MutableList<Int> = mutableListOf(text.length)
-            var j: Int = i
-            while (lines.size < MAX_MERGED_LINES) {
-                val next: Int = (j + 1 until codeLines.size).firstOrNull { codeLines[it].isNotBlank() } ?: break
-                var e: Int = text.length - 1
-                while (e >= 0 && text[e].isWhitespace()) e--
-                val opens: Boolean = e >= 0 && (text[e] == '=' || text[e] == '(' || text[e] == '.')
-                val head: String = codeLines[next].trimStart()
-                if (!opens && !(head.startsWith(".") && !head.startsWith("..")) && !head.startsWith("?.")) break
-                text.append(' ').append(codeLines[next])
-                j = next
-                lines += next
-                ends += text.length
-            }
-            if (lines.size > 1) out += MergedLines(i, text.toString(), lines.toIntArray(), ends.toIntArray())
-        }
-        return out
-    }
+    /** An `import` of one file. */
+    private class Import(val target: String, val star: Boolean, val alias: String?)
 
     private fun analyze(relativePath: String, text: String): FileScan {
         val test: Boolean = isTestSourceSet(relativePath.substringBefore('/'))
-        val markerLines: List<String> = lineCommentsOnly(text).lines()
-        val strippedLines: List<String> = stripNonCode(text).lines()
-        val codeLines: List<String> = strippedLines.map { if (declarationOnly.containsMatchIn(it)) "" else it }
-        val codeText: String = codeLines.joinToString("\n")
-        val lineStarts: IntArray = IntArray(codeLines.size)
-        run {
-            var offset: Int = 0
-            codeLines.forEachIndexed { index, line -> lineStarts[index] = offset; offset += line.length + 1 }
-        }
-        fun lineOf(offset: Int): Int {
-            val at: Int = java.util.Arrays.binarySearch(lineStarts, offset)
-            return if (at >= 0) at else -at - 2
-        }
-        // Declarations that bring the JVM Semaphore into scope are imports, which codeLines skip.
-        val strippedText: String = strippedLines.joinToString("\n")
-        // An alias of a low-level primitive (the qualified name is matched by the same vocabulary; the `synchronized`
-        // function and the `Synchronized` annotation are only a name, so their kotlin.* targets count too).
-        val aliasImports: List<MatchResult> = importAlias.findAll(strippedText).toList()
-        val primitiveAliases: List<Regex> = aliasImports
-            .filter { lowLevelPrimitive.containsMatchIn(it.groupValues[1]) || kotlinSynchronizedTarget.matches(it.groupValues[1]) }
-            .map { Regex("""(?U)(?<![\w.])${Regex.escape(it.groupValues[2])}\b""") }
-        // An alias of the annotation `Volatile` is the annotation: SH1 and the declared name follow it.
-        val volatileAliases: List<String> =
-            aliasImports.filter { kotlinVolatileTarget.matches(it.groupValues[1]) }.map { it.groupValues[2] }
-        val volatileRegex: Regex =
-            if (volatileAliases.isEmpty()) volatileAnnotation else volatileAnnotationFor(listOf("Volatile") + volatileAliases)
-        val jvmSemaphore: Boolean =
-            javaSemaphoreImport.containsMatchIn(strippedText) && !coroutinesSemaphoreImport.containsMatchIn(strippedText)
-        val found: MutableList<SyncHygieneViolation> = mutableListOf()
+        val tokenized: TokenizedFile = SyncHygieneTokenizer.tokenize(text)
+        val t: List<Token> = tokenized.tokens
+        val n: Int = t.size
+        val syntax: Syntax = Syntax(t, tokenized.match)
+        val markerLines: List<String> = tokenized.comments.lines()
 
+        // Headers: an unquoted `import` or `package` at the start of a statement runs to `;` or the line end.
+        val header: BooleanArray = BooleanArray(n)
+        var h: Int = 0
+        while (h < n) {
+            val token: Token = t[h]
+            val starts: Boolean = (token.isWord("import") || token.isWord("package")) &&
+                (h == 0 || token.newlineBefore || t[h - 1].isOp(";"))
+            if (!starts) {
+                h++
+                continue
+            }
+            var j: Int = h
+            while (j < n) {
+                header[j] = true
+                if (t[j].isOp(";") || j + 1 >= n) break
+                val next: Token = t[j + 1]
+                // A line break ends the header, except before or after a dot (`a\n.b` is one name).
+                if (next.newlineBefore && !next.isOp(".") && !t[j].isOp(".")) break
+                j++
+            }
+            h = j + 1
+        }
+
+        // Imports: aliases of the counted names and the Semaphore flavour in scope.
+        val imports: MutableList<Import> = mutableListOf()
+        for (k in 0 until n) {
+            if (!header[k] || !t[k].isWord("import")) continue
+            val name: Qualified = syntax.qualified(k + 1) ?: continue
+            var after: Int = name.last + 1
+            var star: Boolean = false
+            if (after + 1 < n && t[after].isOp(".") && t[after + 1].isOp("*")) {
+                star = true
+                after += 2
+            }
+            val alias: String? =
+                if (after + 1 < n && t[after].isWord("as") && t[after + 1].kind == TokenKind.IDENT) t[after + 1].text else null
+            imports += Import(name.text, star, alias)
+        }
+        val volatileAliases: Set<String> =
+            imports.filter { it.alias != null && kotlinVolatileTarget.matches(it.target) }.map { it.alias!! }.toSet()
+        val syncAliases: Set<String> = imports
+            .filter { it.alias != null && (vocabulary.containsMatchIn(it.target) || kotlinSynchronizedTarget.matches(it.target)) }
+            .map { it.alias!! }.toSet()
+        val stateCellNames: Set<String> = setOf("stateCell") +
+            imports.filter { it.alias != null && it.target.substringAfterLast('.') == "stateCell" }.map { it.alias!! }
+        val jvmSemaphore: Boolean = imports.any {
+            it.alias == null && ((!it.star && it.target == "java.util.concurrent.Semaphore") || (it.star && it.target == "java.util.concurrent"))
+        } && imports.none {
+            it.alias == null &&
+                ((!it.star && it.target == "kotlinx.coroutines.sync.Semaphore") || (it.star && it.target == "kotlinx.coroutines.sync"))
+        }
+
+        // Lines that hold code: a marker on its own line covers the next one.
+        val hasCode: BooleanArray = BooleanArray(tokenized.lineCount)
+        for ((k, token) in t.withIndex()) {
+            if (header[k]) continue
+            val code: Boolean = when (token.kind) {
+                TokenKind.IDENT -> !token.backticked || SyncHygieneTokenizer.isPlainIdentifier(token.text)
+                TokenKind.AT, TokenKind.NUMBER, TokenKind.OP -> true
+                else -> false
+            }
+            if (code) hasCode[token.line] = true
+        }
+
+        val found: MutableList<SyncHygieneViolation> = mutableListOf()
         val lowLevel: BooleanArray = BooleanArray(markerLines.size)
         val sh2Ignore: BooleanArray = BooleanArray(markerLines.size)
         val notACell: MutableList<Pair<Int, Int>> = mutableListOf()
@@ -550,9 +620,9 @@ internal object SyncHygieneScanner {
                 } else if (parts.size >= 3 && parts[0] == "SH2" && parts[1] == "not-a-cell" && typeName.matches(parts[2])) {
                     // Narrow: only its own line (a trailing marker) or the next code line (a marker on its own line).
                     var target: Int = index
-                    if (codeLines[index].isBlank()) {
+                    if (!hasCode[index]) {
                         target = index + 1
-                        while (target < codeLines.size && codeLines[target].isBlank()) target++
+                        while (target < hasCode.size && !hasCode[target]) target++
                     }
                     notACell += index to target
                 } else {
@@ -564,89 +634,287 @@ internal object SyncHygieneScanner {
                 }
             }
         }
-        fun covered(flags: BooleanArray, index: Int): Boolean =
-            (maxOf(0, index - SUPPRESSION_WINDOW)..index).any { flags[it] }
 
-        fun hit(rule: SyncHygieneRule, index: Int) {
-            found += SyncHygieneViolation(relativePath, index + 1, rule.id, rule.advice)
+        fun hit(rule: SyncHygieneRule, line: Int) {
+            if (rule != SyncHygieneRule.SH2 && (maxOf(0, line - SUPPRESSION_WINDOW)..line).any { lowLevel[it] }) return
+            found += SyncHygieneViolation(relativePath, line + 1, rule.id, rule.advice)
         }
 
-        val volatileNames: MutableSet<String> = linkedSetOf()
-        // The annotation is matched on the whole text (the bracketed form may span lines); its hit is on the first line.
-        for (match in volatileRegex.findAll(codeText)) {
-            val first: Int = lineOf(match.range.first)
-            if (!covered(lowLevel, first)) hit(SyncHygieneRule.SH1, first)
-            val last: Int = lineOf(match.range.last)
-            declaredNameFrom(codeLines, last, match.range.last + 1 - lineStarts[last])?.let { volatileNames += it }
-        }
-        // `by` may be followed by a line break before `stateCell(`: matched on the whole text, on the line of `by`.
-        for (cell in delegatedCell.findAll(codeText)) {
-            // The name: `var|val <name>` before the delegate on this line, else on one of the three lines above.
-            val index: Int = lineOf(cell.range.first)
-            var name: String? = lastDeclaredName(codeLines[index].substring(0, cell.range.first - lineStarts[index]))
-            var above: Int = index - 1
-            while (name == null && above >= maxOf(0, index - SUPPRESSION_WINDOW)) {
-                name = lastDeclaredName(codeLines[above])
-                above--
-            }
-            if (name != null) volatileNames += name
-        }
-        codeLines.forEachIndexed { index, line ->
-            if (line.isEmpty()) return@forEachIndexed
-            if (accessorVar.containsMatchIn(line)) {
-                // Accessor form: a `var` whose getter (this line or one of the next three) reads `<cell>.value`.
-                var end: Int = index
-                while (end < minOf(codeLines.size - 1, index + SUPPRESSION_WINDOW) &&
-                    !startsDeclaration.containsMatchIn(codeLines[end + 1])
-                ) end++
-                val span: String = codeLines.subList(index, end + 1).joinToString(" ")
-                if (accessorGetter.containsMatchIn(span)) {
-                    declaration.find(line, accessorVar.find(line)!!.range.first)?.groupValues?.get(1)?.let { volatileNames += it }
+        val names: MutableSet<String> = linkedSetOf()
+
+        // Annotations: SH1 on `Volatile` (and the names it declares), SH3 on `Synchronized`.
+        for (k in 0 until n) {
+            if (header[k] || t[k].kind != TokenKind.AT) continue
+            val annotation: Annotation = syntax.annotation(k) ?: continue
+            val volatileEntries: Int = annotation.entries.count { it.segments.last() == "Volatile" || it.segments.last() in volatileAliases }
+            repeat(volatileEntries) { hit(SyncHygieneRule.SH1, t[k].line) }
+            if (volatileEntries > 0) {
+                val limit: Int = t[annotation.end].line + SUPPRESSION_WINDOW
+                var j: Int = annotation.end + 1
+                while (j < n && t[j].line <= limit) {
+                    if (t[j].isWord("var") || t[j].isWord("val")) {
+                        syntax.declarationName(j)?.let { names += it }
+                        break
+                    }
+                    j++
                 }
             }
-            if (!test) {
-                val primitives: Int = lowLevelPrimitive.findAll(line).count() +
-                    (if (jvmSemaphore) bareSemaphore.findAll(line).count() else 0) +
-                    primitiveAliases.sumOf { it.findAll(line).count() }
-                repeat(primitives) {
-                    if (!covered(lowLevel, index)) hit(SyncHygieneRule.SH3, index)
-                }
+            if (!test) repeat(annotation.entries.count { it.segments.last() == "Synchronized" }) { hit(SyncHygieneRule.SH3, t[k].line) }
+        }
+
+        // A typealias of Volatile or Synchronized: the declaration site is counted once (its uses are not).
+        for (k in 0 until n) {
+            if (header[k] || !t[k].isWord("typealias") || k + 2 >= n || t[k + 1].kind != TokenKind.IDENT) continue
+            var j: Int = k + 2
+            if (t[j].isOp("<")) {
+                j = syntax.skipTypeArgs(j)
+                if (j < 0 || j >= n) continue
+            }
+            if (!t[j].isOp("=")) continue
+            val target: Qualified = syntax.qualified(j + 1) ?: continue
+            val targetText: String = target.text
+            if (targetText == "Volatile" || kotlinVolatileTarget.matches(targetText)) hit(SyncHygieneRule.SH1, t[k].line)
+            if (!test && (targetText == "Synchronized" || kotlinSynchronizedAnnotationTarget.matches(targetText))) {
+                hit(SyncHygieneRule.SH3, t[k].line)
             }
         }
-        val opensArguments: BooleanArray = BooleanArray(codeLines.size)
-        var previous: String? = null
-        codeLines.forEachIndexed { index, line ->
-            if (line.isBlank()) return@forEachIndexed
-            opensArguments[index] = previous?.trimEnd()?.let { it.endsWith("(") || it.endsWith(",") } ?: false
-            previous = line
+
+        // SH3 on qualified runs, aliases and the JVM Semaphore.
+        if (!test) {
+            var k: Int = 0
+            while (k < n) {
+                if (header[k] || t[k].kind != TokenKind.IDENT) {
+                    k++
+                    continue
+                }
+                val run: Qualified? = syntax.qualified(k)
+                if (run == null) {
+                    k++
+                    continue
+                }
+                val line: Int = t[k].line
+                val last: String = run.segments.last()
+                if (last == "synchronized" || last == "newReentrantLock") {
+                    var j: Int = run.last + 1
+                    if (last == "synchronized" && j < n && !t[j].newlineBefore && t[j].isOp("<")) {
+                        j = syntax.skipTypeArgs(j)
+                    }
+                    if (j in 0 until n && !t[j].newlineBefore && t[j].isOp("(")) hit(SyncHygieneRule.SH3, line)
+                }
+                repeat(vocabulary.findAll(run.text).count()) { hit(SyncHygieneRule.SH3, line) }
+                val first: String = run.segments.first()
+                if (!syntax.isConnector(k - 1)) {
+                    if (jvmSemaphore && first == "Semaphore") hit(SyncHygieneRule.SH3, line)
+                    if (first in syncAliases) hit(SyncHygieneRule.SH3, line)
+                }
+                k = run.last + 1
+            }
         }
-        return FileScan(
-            relativePath, found, codeLines, sh2Ignore, volatileNames, notACell, opensArguments, mergeContinuations(codeLines),
-        )
+
+        // Registry: `by stateCell(` (also an import alias of it, any type argument).
+        for (k in 0 until n) {
+            if (header[k] || !t[k].isWord("by")) continue
+            val callee: Qualified = syntax.qualified(k + 1) ?: continue
+            if (callee.segments.last() !in stateCellNames) continue
+            var j: Int = callee.last + 1
+            if (j < n && t[j].isOp("<")) j = syntax.skipTypeArgs(j)
+            if (j !in 0 until n || !t[j].isOp("(")) continue
+            // The name: the nearest `var|val` before the delegate within the three lines above.
+            var m: Int = k - 1
+            while (m >= 0 && t[m].line >= t[k].line - SUPPRESSION_WINDOW) {
+                if (t[m].isWord("var") || t[m].isWord("val")) {
+                    syntax.declarationName(m)?.let { names += it }
+                    break
+                }
+                m--
+            }
+        }
+
+        // Registry: the accessor form, a `var` whose getter reads `<cell>.value`.
+        for (k in 0 until n) {
+            if (header[k] || !t[k].isWord("var")) continue
+            val name: String = syntax.declarationName(k) ?: continue
+            val limit: Int = t[k].line + SUPPRESSION_WINDOW
+            var j: Int = k + 1
+            while (j < n && t[j].line <= limit) {
+                val token: Token = t[j]
+                if (token.kind == TokenKind.TPL_OPEN || token.kind == TokenKind.TPL_CLOSE) break
+                if (token.kind == TokenKind.IDENT && !token.backticked && token.text in declarationStops) break
+                if (token.isOp("}") || token.isOp(")") || token.isOp("]")) break
+                if (token.isWord("get") && j + 2 < n && t[j + 1].isOp("(") && t[j + 2].isOp(")")) {
+                    if (getterReadsCell(syntax, j + 3)) names += name
+                    break
+                }
+                if ((token.isOp("(") || token.isOp("[") || token.isOp("{")) && syntax.match[j] >= 0) {
+                    j = syntax.match[j] + 1
+                    continue
+                }
+                j++
+            }
+        }
+        return FileScan(relativePath, found, syntax, header, sh2Ignore, names, notACell)
+    }
+
+    /** The tokens after `get()` read `= <cell>.value` or `{ return <cell>.value`, after an optional `: Type`. */
+    private fun getterReadsCell(syntax: Syntax, from: Int): Boolean {
+        val t: List<Token> = syntax.t
+        val n: Int = syntax.n
+        var k: Int = from
+        if (k < n && t[k].isOp(":")) {
+            k++
+            var steps: Int = 0
+            while (k < n && steps < 64 && !t[k].isOp("=") && !t[k].isOp("{")) {
+                if (t[k].kind == TokenKind.TPL_OPEN || t[k].isOp(";") || t[k].isOp("}")) return false
+                if ((t[k].isOp("(") || t[k].isOp("[")) && syntax.match[k] >= 0) k = syntax.match[k]
+                k++
+                steps++
+            }
+        }
+        if (k >= n) return false
+        if (t[k].isOp("{")) {
+            k++
+            if (k >= n || !t[k].isWord("return")) return false
+        } else if (!t[k].isOp("=")) {
+            return false
+        }
+        k++
+        while (k < n && t[k].isOp("(")) k++
+        val run: Qualified = syntax.qualified(k) ?: return false
+        return run.segments.drop(1).any { it == "value" }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Pass 2: SH2 on one file.
+    // ---------------------------------------------------------------------------------------------------------------
+
+    /** The statements that share one report line: how many, and the lines they span. */
+    private class Group(var count: Int = 0, var first: Int = Int.MAX_VALUE, var last: Int = -1)
+
+    private fun readModifyWrites(scan: FileScan, declaredIn: Map<String, Set<String>>): List<SyncHygieneViolation> {
+        val syntax: Syntax = scan.syntax
+        val t: List<Token> = syntax.t
+        val n: Int = syntax.n
+        val groups: MutableMap<Int, Group> = sortedMapOf()
+        fun add(report: Int, first: Int, last: Int) {
+            val group: Group = groups.getOrPut(report) { Group() }
+            group.count++
+            group.first = minOf(group.first, first, report)
+            group.last = maxOf(group.last, last, report)
+        }
+        if (declaredIn.isNotEmpty()) for (k in 0 until n) {
+            val token: Token = t[k]
+            if (token.kind != TokenKind.IDENT || scan.header[k]) continue
+            val declaringFiles: Set<String> = declaredIn[token.text] ?: continue
+            val declaring: Boolean = scan.path in declaringFiles
+            val connector: Int = k - 1
+            // The receiver: a qualified name has a chain in front of it; `this.name` is the bare name in a declaring file.
+            var first: Int = k
+            var reportToken: Int = k
+            var chain: Chain? = null
+            if (syntax.isConnector(connector)) {
+                chain = syntax.chainBack(connector) ?: continue
+                val exactlyThis: Boolean = chain.first == connector - 1 && t[connector - 1].isWord("this")
+                if (exactlyThis && !declaring) continue
+                first = chain.first
+                reportToken = connector
+                if (exactlyThis) chain = null
+            } else if (!declaring) {
+                continue
+            }
+            val bounded: Boolean = (chain?.segments ?: 0) <= MAX_CHAIN_SEGMENTS
+            val next: Token? = t.getOrNull(k + 1)
+            // Postfix and compound: `x++`, `x += 1`.
+            if (next != null && !next.newlineBefore && next.kind == TokenKind.OP && next.text in compoundOperators) {
+                add(t[reportToken].line, t[first].line, next.line)
+                continue
+            }
+            // Prefix: `++x`, `--a.b.x`; the name ends the chain, and the sign is not a postfix of the previous operand.
+            val sign: Int = first - 1
+            if (bounded && sign >= 0 && (t[sign].isOp("++") || t[sign].isOp("--")) &&
+                !(sign > 0 && !t[sign].newlineBefore && syntax.endsOperand(sign - 1)) &&
+                !syntax.isConnector(k + 1) &&
+                !(next != null && !next.newlineBefore && (next.isOp("(") || next.isOp("[") || next.isOp("!!")))
+            ) {
+                add(t[sign].line, t[sign].line, token.line)
+                continue
+            }
+            // Self-assignment: `x = x + 1`, `a.x = (a.x - 1)`.
+            if (bounded && next != null && !next.newlineBefore && next.isOp("=")) {
+                val before: Token? = t.getOrNull(first - 1)
+                if (before != null && (before.isOp("(") || before.isOp(",") || before.isWord("val") || before.isWord("var"))) {
+                    continue // a named argument or an initialiser assigns nothing
+                }
+                val receiverConnector: Int? = if (chain != null) connector else null
+                val operator: Int = selfAssignmentOperator(syntax, k, first, receiverConnector, token.text) ?: continue
+                add(t[reportToken].line, t[first].line, t[operator].line)
+            }
+        }
+        return violations(scan, groups)
     }
 
     /**
-     * The name declared right after an annotation that ends at column [col] of line [index]: the first `var|val` on the
-     * rest of that line or on one of the next three lines. A declaration whose name is blanked (a backtick name that is
-     * not a plain identifier) yields null; it never lends the annotation to a neighbouring declaration.
+     * The index of the arithmetic operator of `<left> = <left> <op>` for the assignment whose name is token [name], or null.
+     * The left receiver is the tokens [first] until [connector] (empty when [connector] is null).
      */
-    private fun declaredNameFrom(codeLines: List<String>, index: Int, col: Int): String? {
-        var k: Int = index
-        var from: Int = col
-        while (k < minOf(codeLines.size, index + 4)) {
-            val line: String = codeLines[k]
-            if (from <= line.length && declarationKeyword.containsMatchIn(line.substring(from))) {
-                return declaration.find(line, from)?.groupValues?.get(1)
+    private fun selfAssignmentOperator(syntax: Syntax, name: Int, first: Int, connector: Int?, nameText: String): Int? {
+        val t: List<Token> = syntax.t
+        val n: Int = syntax.n
+        val start: Int = name + 2
+        var parentheses: Int = 0
+        while (start + parentheses < n && t[start + parentheses].isOp("(")) parentheses++
+        for (j in 0..parentheses) {
+            val right: Forward = syntax.chainForward(start + j) ?: continue
+            if (t[right.name].text != nameText) continue
+            // The right receiver: the tokens before its last connector; a lone `this` is the same as no receiver.
+            val rightIsBare: Boolean = right.connector < 0 ||
+                (right.connector - 1 == right.start && t[right.start].isWord("this") && connector == null)
+            val equal: Boolean = if (connector == null) {
+                rightIsBare
+            } else {
+                right.connector >= 0 && syntax.sameTokens(first, connector, right.start, right.connector)
             }
-            k++
-            from = 0
+            if (!equal) continue
+            var p: Int = right.end
+            while (p < n && t[p].isOp(")")) p++
+            if (p >= n || t[p].kind != TokenKind.OP || t[p].text !in arithmeticOperators) continue
+            // A line break before the operator ends the statement, unless the right side sits in a `(` opened after `=`.
+            if (t[p].newlineBefore && j == 0) continue
+            return p
         }
         return null
     }
 
-    /** The name of the LAST `var|val` declared in [code], or null. */
-    private fun lastDeclaredName(code: String): String? =
-        declaration.findAll(code).lastOrNull()?.groupValues?.get(1)
+    /** Turns the statement groups of one file into violations, applying the `guarded-by` and `not-a-cell` markers. */
+    private fun violations(scan: FileScan, groups: Map<Int, Group>): List<SyncHygieneViolation> {
+        val found: MutableList<SyncHygieneViolation> = mutableListOf()
+        val usedMarkers: MutableSet<Int> = linkedSetOf()
+        for ((line, group) in groups) {
+            if ((group.first..group.last).any { scan.covered(scan.sh2Ignore, it) }) continue
+            val marker: Pair<Int, Int>? = scan.notACell.firstOrNull { it.second in group.first..group.last }
+            if (marker != null) usedMarkers += marker.first
+            if (marker == null || group.count > 1) {
+                found += SyncHygieneViolation(scan.path, line + 1, SyncHygieneRule.SH2.id, SyncHygieneRule.SH2.advice)
+            }
+            if (marker != null && group.count > 1) {
+                // A trailing marker names ONE foreign type, so it cannot vouch for a line that holds several statements.
+                found += SyncHygieneViolation(
+                    scan.path, marker.first + 1, SUPPRESSION_RULE,
+                    "ambiguous not-a-cell marker: the line it covers holds ${group.count} read-modify-write candidates; " +
+                        "put each on its own line and mark only the one that is not a cell",
+                )
+            }
+        }
+        // A not-a-cell marker that covers no hit is stale: it would silently cover a real hit added later.
+        for ((markerLine, _) in scan.notACell) {
+            if (markerLine !in usedMarkers) {
+                found += SyncHygieneViolation(
+                    scan.path, markerLine + 1, SUPPRESSION_RULE,
+                    "stale not-a-cell marker: the line it covers has no SH2 hit; remove it",
+                )
+            }
+        }
+        return found
+    }
 
     /** The baseline key of one counted hit: `<path relative to the repository>:<rule>`. */
     fun key(modulePath: String, file: String, rule: String): String = "$modulePath/src/$file:$rule"
