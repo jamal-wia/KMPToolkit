@@ -216,6 +216,14 @@ private class EngineAudioPlayer(
      */
     private val transportEpoch: MutableStateFlow<Long> = MutableStateFlow(0L)
 
+    /**
+     * Counts the completions the engine reported ([onCompleted]), bumped on the reporting thread. [seekToLocked] reads it
+     * around the engine's seek: with no length known, a completion reported from inside the seek is how the player learns
+     * that the seek landed on the real end (the engine contract allows that report only then). Like [sourceEpoch], an
+     * atomic cell.
+     */
+    private val completionsReported: MutableStateFlow<Long> = MutableStateFlow(0L)
+
     /** The volume the engine should output: [volumeFlow], or `0f` while muted. */
     private val effectiveVolume: Float
         get() = if (_isMutedFlow.value) MUTED_VOLUME else _volumeFlow.value
@@ -658,6 +666,7 @@ private class EngineAudioPlayer(
         // Stamped here, on the reporting thread, before the action is queued behind a running transition.
         val source: Long = sourceEpoch.value
         val transport: Long = transportEpoch.value
+        completionsReported.update { it + 1 }
         gate.submit { completedOrStaleLocked(source, transport) }
     }
 
@@ -897,9 +906,14 @@ private class EngineAudioPlayer(
             else -> current
         }
         // A call the engine makes from inside the seek sees the state the seek heads for.
+        val reportedBefore: Long = completionsReported.value
         establishing(next) { engine.seekTo(target) }
-        // A seek onto the end does not make an earlier completion stale; a seek anywhere else does.
-        if (duration <= 0L || target < duration) transportEpoch.update { it + 1 }
+        // A seek onto the end does not make an earlier completion stale; a seek anywhere else does. With no length known
+        // the end cannot be told from the target: a relative skip can pass the real end, and the engine, which clamps
+        // onto it, reports the completion from inside the seek (the only time the engine contract lets it). That report
+        // marks a seek that landed on the end, so it is kept like the known-length one.
+        val landedOnEnd: Boolean = if (duration > 0L) target >= duration else completionsReported.value != reportedBefore
+        if (!landedOnEnd) transportEpoch.update { it + 1 }
         if (interrupted(entry)) return false
         return establishing(next) {
             if (!publish(_playbackPositionFlow, target)) false else publish(_stateFlow, next)

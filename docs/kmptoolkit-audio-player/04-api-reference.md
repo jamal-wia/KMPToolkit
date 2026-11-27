@@ -386,7 +386,9 @@ What the player relies on, written down since 7.0.0 so that an engine can be bui
 - **A completion describes the playhead when it was reported.** Do not report it synchronously from inside `seekTo`
   unless the seek lands on the end. A completion reported before a seek away from the end is dropped by the player;
   if the player was `Playing` it calls `start()` and the speed again, so an engine that stops at its end resumes from
-  the seek target.
+  the seek target. While the length is unknown the player cannot tell the end from the target, so a completion reported
+  from inside `seekTo` is taken as the engine's word that the seek landed on the end and is kept: a relative skip past the
+  real end of such a source completes.
 - **Settings stick.** `setVolume` and `setLooping` apply to every later source until changed; the player also pushes
   them again before it publishes `Ready`, so an engine that forgets them on a new load does not lose them.
 - **Reusable after `release()`.** `unload()` releases the engine and a later `prepare` loads into the same one.
