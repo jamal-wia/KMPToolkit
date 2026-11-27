@@ -104,10 +104,11 @@ abstract class ZipSeededOracleRound12Contract {
 
     // runTest's default 60 s budget is real wall-clock time. Measured on the iOS simulator target: 5.0 s on an idle
     // Mac for 1,500 archives, 9.1 s beside seven busy CPU loops (so CPU load alone does not explain QA-1), and 43-45 s
-    // beside seven CPU loops plus four to ten processes fsyncing 32 MB files. Each commit runs on Dispatchers.IO and
-    // fsyncs what it writes, so the wall time is dominated by disk latency, which a parallel build saturates; QA-1
-    // crossed 60 s that way. Five minutes is sixty times the idle measurement; the loop has no wait of its own, so a
-    // hang still ends the test.
+    // beside seven CPU loops plus four to ten processes fsyncing 32 MB files. Each round writes and fsyncs the
+    // expected-hash record (beginTempFile) and performs a few dozen file-system metadata operations (extraction on
+    // Dispatchers.IO, renames, deletes), so wall time is bound by disk latency, which a parallel build saturates.
+    // That was reproduced up to 9x; QA-1's over-12x is attributed to the same mechanism but was not reproduced.
+    // Five minutes is sixty times the idle measurement; a hang still ends the test.
     @Test
     fun `fifteen hundred seeded archives extract as the independent oracle says`() = runTest(timeout = 5.minutes) {
         val seed = 12
