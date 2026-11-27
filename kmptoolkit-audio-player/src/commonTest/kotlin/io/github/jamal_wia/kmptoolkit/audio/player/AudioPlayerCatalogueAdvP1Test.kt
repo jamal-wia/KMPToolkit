@@ -928,4 +928,38 @@ class AudioPlayerCatalogueAdvP1Test {
         player.release()
         assertEquals(1, inner.disposeCount)
     }
+    /**
+     * `AudioPlayer.prepare` KDoc: "A caller that wants a shorter deadline for one call can still wrap it, for example in
+     * withTimeoutOrNull(10.seconds); cancellation returns the player to Idle", and "Duration.INFINITE disables the bound": a
+     * load that takes a virtual day is not timed out by the player, and a caller's shorter wrapper wins over a longer
+     * `loadTimeout`.
+     */
+    @Test
+    fun `an infinite load timeout starts no timer and a caller's shorter deadline still wins`() = runTest {
+        val slow = RecordingPlaybackEngine().apply { loadDelayMs = 24L * 60L * 60L * 1_000L }
+        val unbounded: AudioPlayer = newPlayer(slow, timeout = Duration.INFINITE)
+        val loading: Job = launch { unbounded.prepare(track) }
+        runCurrent()
+        advanceTimeBy(23L * 60L * 60L * 1_000L)
+        runCurrent()
+        assertEquals(PlayerState.Preparing, unbounded.stateFlow.value, "no player timer fired within a virtual day")
+        advanceTimeBy(2L * 60L * 60L * 1_000L)
+        runCurrent()
+        loading.join()
+        assertEquals(PlayerState.Ready(10_000L), unbounded.stateFlow.value)
+        unbounded.release()
+
+        val engine = RecordingPlaybackEngine().apply { loadDelayMs = 5_000L }
+        val bounded: AudioPlayer = newPlayer(engine, timeout = 60_000.milliseconds)
+        var result: Unit? = Unit
+        val wrapped: Job = launch { result = kotlinx.coroutines.withTimeoutOrNull(500L) { bounded.prepare(other) } }
+        runCurrent()
+        advanceTimeBy(501L)
+        runCurrent()
+        wrapped.join()
+        assertNull(result, "the caller's own deadline expired")
+        assertEquals(PlayerState.Idle, bounded.stateFlow.value, "cancellation returns the player to Idle")
+        assertEquals(0, engine.releasesDuringLoad)
+        bounded.release()
+    }
 }
