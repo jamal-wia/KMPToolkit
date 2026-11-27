@@ -45,7 +45,10 @@ internal fun resolveClassLoader(explicit: ClassLoader?): ClassLoader =
 /** The package root of every video-player type; none of them may reach a consumer, not even through a cause. */
 private const val VIDEO_PACKAGE_ROOT: String = "io.github.jamal_wia.kmptoolkit.video"
 
-/** Longest cause chain [withoutVideoTypes] follows; a longer or cyclic chain is cut there. */
+/**
+ * Depth at which [withoutVideoTypes] stops rebuilding the cause chain; below it the chain is only checked for a video
+ * type (see [withoutVideoTypes]).
+ */
 private const val MAX_CAUSE_DEPTH: Int = 16
 
 /**
@@ -67,8 +70,12 @@ internal fun mapVlcFailure(failure: Throwable): Throwable = when (failure) {
 /**
  * Returns [failure] unchanged when no throwable of its cause chain is a video type. Otherwise a video throwable is
  * replaced by an [IllegalStateException] that keeps its message and stack trace, and its cause is cleaned the same way.
- * A chain longer than [MAX_CAUSE_DEPTH] or one that loops back to a throwable already visited is cut there; whatever
- * the cut leaves behind that still reaches a video type is itself replaced, so a video type never survives the cut.
+ * A chain longer than [MAX_CAUSE_DEPTH] or one that loops back to a throwable already visited is no longer rebuilt
+ * there: the link at the cut is kept as it is when nothing below it is a video type, and replaced by a plain exception
+ * without a cause when something is, so a video type never survives the cut. That check follows the rest of the chain
+ * by identity, to its end or to the first throwable it has already seen, like `Throwable.printStackTrace`; a throwable
+ * whose cause chain never ends (a `cause` that builds a new throwable on every read) is outside this contract, as it
+ * is for the JDK's own printing.
  */
 internal fun withoutVideoTypes(failure: Throwable): Throwable =
     clean(failure, Collections.newSetFromMap(IdentityHashMap()), 0)
@@ -91,7 +98,10 @@ private fun clean(failure: Throwable, visited: MutableSet<Throwable>, depth: Int
 
 private fun Throwable.isVideoType(): Boolean = javaClass.name.startsWith(VIDEO_PACKAGE_ROOT)
 
-/** Whether [start] or anything in its cause chain is a video type; the identity set makes a cyclic chain terminate. */
+/**
+ * Whether [start] or anything in its cause chain is a video type; the identity set makes a cyclic chain terminate.
+ * Bounded by identity only, like `Throwable.printStackTrace`.
+ */
 private fun reachesVideoType(start: Throwable): Boolean {
     val seen: MutableSet<Throwable> = Collections.newSetFromMap(IdentityHashMap())
     var current: Throwable? = start

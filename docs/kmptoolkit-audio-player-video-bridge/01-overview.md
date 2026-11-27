@@ -36,8 +36,8 @@ artifact: the core would carry desktop plumbing in its ABI, and two copies would
 
 | `PlaybackEngine` | Behaviour |
 |---|---|
-| `setListener` | Completion and buffering are forwarded, a failure goes through the engine artifact's failure mapping, a picture size is ignored. `null` detaches; a callback that arrives late from a detached or replaced listener is dropped. |
-| `load` | An asset path is resolved against the class loader on `Dispatchers.IO`: a leading `/` is stripped, then the path as given, then each configured asset directory in order. The first classpath resource that exists is opened; on a miss the path goes on unchanged and the video engine reports the missing file. A failure of the video engine's `load` is rethrown through the failure mapping; a `CancellationException` is rethrown as it is. |
+| `setListener` | Completion and buffering are forwarded, a failure goes through the engine artifact's failure mapping, a picture size is ignored. `null` detaches; a callback that arrives late from a detached or replaced listener is dropped. Overlapping calls from several threads are safe: the engine ends up with the listener of the call that finished last, and an event reported while the same listener is being installed again is not lost. |
+| `load` | An asset path that is blank once its leading `/` are stripped is refused with `IllegalArgumentException` (through the failure mapping) without reaching the class path or the video engine. Any other asset path is resolved against the class loader on `Dispatchers.IO`: a leading `/` is stripped, then the path as given, then each configured asset directory in order. The first classpath resource that exists is opened; on a miss the stripped path goes on and the video engine reports the missing file. A failure of the video engine's `load` is rethrown through the failure mapping; a `CancellationException` is rethrown as it is. |
 | `seekTo` | Capped at `Long.MAX_VALUE / 1_000_000` (the player caps it already). |
 | `dispose` | Forwarded to the video engine exactly once. |
 | everything else | Forwarded to the video engine unchanged. |

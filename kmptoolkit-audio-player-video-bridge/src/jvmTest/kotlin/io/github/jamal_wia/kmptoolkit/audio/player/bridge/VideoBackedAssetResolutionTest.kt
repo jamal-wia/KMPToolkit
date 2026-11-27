@@ -8,6 +8,7 @@ import java.net.URL
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
@@ -129,13 +130,19 @@ class VideoBackedAssetResolutionTest {
     }
 
     @Test
-    fun `a blank path is never matched against the class path root`() {
+    fun `a blank path is refused before the class path and the video engine`() {
         val root: File = newDir().also { it.writeResource("x.mp3") }
         val loader = isolatedLoader(root)
+        // control: the root resource is findable, so the refusals below are not lookup misses
+        assertEquals("x.mp3", opened(loader, "x.mp3"))
 
-        assertEquals("", opened(loader, "", listOf("")))
-        assertEquals("", opened(loader, "/", emptyList()))
-        assertEquals("  ", opened(loader, "  ", emptyList()))
+        val cases: List<Pair<String, List<String>>> = listOf("" to listOf(""), "/" to emptyList(), "///" to emptyList(), "  " to emptyList())
+        for ((path: String, prefixes: List<String>) in cases) {
+            val video = FakeVideoPlaybackEngine()
+            val engine = bridgeOver(video, loader, prefixes, mapFailure = { cause: Throwable -> cause })
+            assertFailsWith<IllegalArgumentException>("path '$path'") { runBlocking { engine.load(AudioSource.Asset(path)) } }
+            assertEquals(emptyList(), video.loadedSources, "path '$path' reached the video engine")
+        }
     }
 
     @Test

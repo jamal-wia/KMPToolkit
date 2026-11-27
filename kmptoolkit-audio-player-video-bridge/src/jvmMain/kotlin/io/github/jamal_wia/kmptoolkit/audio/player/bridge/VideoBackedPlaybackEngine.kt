@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 
@@ -28,7 +29,9 @@ import kotlinx.coroutines.withContext
  * returns, tolerate the wrong state, any thread) is inherited from [video], whose contract is the same; this
  * adapter adds only the mapping below.
  *
- * - `load` resolves an [AudioSource.Asset] path on `Dispatchers.IO`: a leading `/` is stripped, then `path`, then
+ * - `load` refuses an [AudioSource.Asset] path that is blank once its leading `/` are stripped with an
+ *   [IllegalArgumentException] (through `mapFailure`), without reaching the class path or the video engine. Any other
+ *   path is resolved on `Dispatchers.IO`: a leading `/` is stripped, then `path`, then
  *   `"$dir/$path"` for each of [assetDirectories] in order are tried as classpath resources of [classLoader]; the
  *   first that exists is opened, and when none does the stripped path is passed on so that the video engine reports
  *   the missing file. A failure thrown by the video engine's `load` is rethrown as `mapFailure(it)`; a
@@ -77,17 +80,24 @@ internal class VideoBackedPlaybackEngine(
     // the swap; a call already running on another thread is the video engine's to fence (release() inherits that).
     private val forwarder: MutableStateFlow<Forwarder?> = MutableStateFlow(null)
 
+    // The cell is the single truth of "the current listener"; the video engine is made to hold what the cell holds.
+    // Each call publishes its forwarder (a fresh object per call, so an equal listener still replaces: D-9), then
+    // installs the cell's value in the video engine and repeats while another call changed the cell meanwhile. The
+    // last `video.setListener` of any interleaving is therefore followed by a check that it installed the current
+    // value, so the engine ends up holding the cell's value however the calls overlap. The replaced forwarder is
+    // switched off only after the new one is installed: an event the video engine reports on the old forwarder
+    // during the swap still reaches the listener instead of vanishing between the two.
     override fun setListener(listener: PlaybackEngineListener?) {
-        val replaced: Forwarder? = forwarder.value
-        replaced?.active?.value = false
-        if (listener == null) {
-            forwarder.value = null
-            video.setListener(null)
-        } else {
-            val installed = Forwarder(listener, mapFailure)
-            forwarder.value = installed
-            video.setListener(installed)
+        val published: Forwarder? = listener?.let { target: PlaybackEngineListener -> Forwarder(target, mapFailure) }
+        val replaced: Forwarder? = forwarder.getAndUpdate { published }
+        var wanted: Forwarder? = published
+        while (true) {
+            video.setListener(wanted)
+            val current: Forwarder? = forwarder.value
+            if (current === wanted) break
+            wanted = current
         }
+        replaced?.active?.value = false
     }
 
     override suspend fun load(source: AudioSource) {
@@ -108,7 +118,14 @@ internal class VideoBackedPlaybackEngine(
     // runInterruptible turns every InterruptedException of its block into a CancellationException. Only a real
     // cancellation of the caller stays one; a loader's own InterruptedException becomes the failure it is and goes
     // through the mapper in `load`. Kept out of load's catch: the video engine's own CancellationException passes.
-    private suspend fun lookUpAsset(path: String): String = try {
+    private suspend fun lookUpAsset(path: String): String {
+        // Blank is decided here, for every video engine alike: the engines answer it differently (JavaFX with an
+        // IllegalArgumentException, vlcj with a FileNotFoundException), the audio contract says IllegalArgumentException.
+        require(path.trimStart('/').isNotBlank()) { "AudioSource.Asset path is blank" }
+        return resolveOffCallingThread(path)
+    }
+
+    private suspend fun resolveOffCallingThread(path: String): String = try {
         withContext(Dispatchers.IO) { runInterruptible { resolveAsset(path) } }
     } catch (interrupted: CancellationException) {
         currentCoroutineContext().ensureActive()
@@ -129,9 +146,6 @@ internal class VideoBackedPlaybackEngine(
 
     private fun resolveAsset(path: String): String {
         val stripped: String = path.trimStart('/')
-        // A blank name would match the root directory of a directory class loader: leave it to the video engine,
-        // which reports it.
-        if (stripped.isBlank()) return stripped
         val candidates: Sequence<String> = sequenceOf(stripped) + assetDirectories.asSequence()
             .map { directory: String -> directory.trim('/') }
             .filter { directory: String -> directory.isNotEmpty() }
