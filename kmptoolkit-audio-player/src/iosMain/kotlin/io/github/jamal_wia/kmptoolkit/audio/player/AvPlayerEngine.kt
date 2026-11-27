@@ -139,6 +139,9 @@ internal class AvPlayerEngine(
         var isBuffering: Boolean = false
         var hasFailed: Boolean = false
 
+        /** The seek of the latest looping restart, which is the engine's own and supersedes no end (main thread only). */
+        var restartSeek: PendingSeekSlot.Token? = null
+
         /**
          * Where this session's load stands (a cell: the main-thread body, a failure notification and the caller
          * thread resuming from [load] all move it). Until the load handed the source over to its caller a failure is
@@ -224,6 +227,9 @@ internal class AvPlayerEngine(
     // Test hooks, read on the main thread only: the objects of the current session.
     internal val loadedPlayer: AVPlayer? get() = session.value?.player
     internal val loadedItem: AVPlayerItem? get() = session.value?.item
+
+    /** Test hook: whether a seek AVPlayer has not finished yet is still held as the playhead (any thread). */
+    internal val hasPendingSeek: Boolean get() = session.value?.pendingSeek?.targetMs != null
 
     /** Test hook: how the engine reads an item's status (load poll and monitor). Real AVFoundation unless a test replaces it. */
     private val itemStatusOfCell: MutableStateFlow<Slot<(AVPlayerItem) -> AVPlayerItemStatus>> =
@@ -522,23 +528,47 @@ internal class AvPlayerEngine(
         }
     }
 
-    /** Main thread. The end of a looping source restarts it without a report; otherwise it completes. */
+    /**
+     * Main thread. The end of a looping source restarts it without a report; otherwise it completes. An end that a
+     * seek away from the end, already accepted by [seekTo], has superseded is neither reported nor restarted
+     * ([PlaybackEngine]: a completion describes the playhead when it was reported): that seek is applied right
+     * after (or is under way), and the player AVFoundation paused at the end is set playing again if the app was
+     * playing. A seek to or past the end supersedes nothing, so its end is a real one.
+     */
     private fun onPlayedToEnd(current: Session) {
         if (session.value !== current) return
         // Nothing has been played before load handed the source over (and nothing is reported for it before).
         if (current.handOver.value !is HandOver.Delivered) return
+        val pendingTarget: Long? = current.pendingSeek.targetMs
+        val ownRestart: Boolean = current.restartSeek?.let(current.pendingSeek::isLatest) == true
+        if (pendingTarget != null && !ownRestart && pendingTarget < current.item.duration.toMillis()) {
+            resumeIfPlaying(current)
+            return
+        }
         if (looping) {
             val seek: PendingSeekSlot.Token = current.pendingSeek.begin(0L)
             current.positionMs.value = 0L
+            current.restartSeek = seek
             seekPlayer(current, seek)
             // Only a source the app is playing restarts: a pause that ran before this notification stays a pause.
-            if (current.wantsToPlay) {
-                current.player.play()
-                current.player.rate = speed
-            }
+            resumeIfPlaying(current)
         } else {
             refresh(current)
             ifCurrent(current) { onCompleted() }
+        }
+    }
+
+    /**
+     * Main thread. Plays [current] again at the remembered speed if the app last asked to play; run behind the
+     * calls already queued, so it comes after the seek block that moves the playhead off the end. A pause that ran
+     * in between stays a pause ([Session.wantsToPlay]).
+     */
+    private fun resumeIfPlaying(current: Session) {
+        onMain {
+            if (session.value === current && current.wantsToPlay) {
+                current.player.play()
+                current.player.rate = speed
+            }
         }
     }
 

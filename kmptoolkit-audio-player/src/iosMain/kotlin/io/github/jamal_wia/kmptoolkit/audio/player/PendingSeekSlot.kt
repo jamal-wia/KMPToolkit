@@ -30,6 +30,9 @@ internal class PendingSeekSlot {
     /** Makes [targetMs] the pending seek, replacing whatever was pending. */
     fun begin(targetMs: Long): Token = Token(targetMs).also { token -> latest.value = token }
 
+    /** Whether [token] is still the latest seek, not completed and not replaced. */
+    fun isLatest(token: Token): Boolean = latest.value === token
+
     /** The seek [token] stands for is over; clears the slot unless a newer seek replaced it. */
     fun complete(token: Token) {
         latest.compareAndSet(token, null)
