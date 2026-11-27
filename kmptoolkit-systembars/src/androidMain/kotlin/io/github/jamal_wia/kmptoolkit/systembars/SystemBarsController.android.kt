@@ -79,6 +79,10 @@ private class AndroidSystemBarsController(
     initialConfig: SystemBarsConfig,
 ) : LayeredSystemBarsController(initialConfig) {
 
+    // How many passes over the window have started. Main thread only. Declared before [subscription],
+    // whose replay already runs a pass.
+    private var passesStarted: Int = 0
+
     /**
      * Re-applies on every resume the tracker sees, and at construction if the tracker already holds
      * a resumed activity — which it does only when it existed before that activity resumed.
@@ -103,8 +107,22 @@ private class AndroidSystemBarsController(
             // controller no longer holds until the next resume.
             //
             // A release() that ran after the write was queued wins: the write is dropped.
-            activity.runOnUiThread { if (!isReleased) apply(activity, currentConfig) }
+            activity.runOnUiThread { applyLatest(activity) }
         }
+    }
+
+    /**
+     * Main thread only. A window write calls back into app code (`Activity.onWindowAttributesChanged`
+     * below API 30), which can change the configuration: that change is applied nested, and the rest
+     * of the older pass then writes over it. A pass during which another one started is therefore
+     * repeated with the newest configuration.
+     */
+    private fun applyLatest(activity: Activity) {
+        do {
+            if (isReleased) return
+            val pass: Int = ++passesStarted
+            apply(activity, currentConfig)
+        } while (pass != passesStarted)
     }
 
     override fun release() {

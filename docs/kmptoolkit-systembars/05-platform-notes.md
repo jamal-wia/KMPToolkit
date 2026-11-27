@@ -162,7 +162,8 @@ if it refused a release, the release is repeated when that window resumes.
 
 A window write calls `Activity.onWindowAttributesChanged` before it returns. `setKeepScreenOn` called
 from there is applied right after the pass over the windows that is running, so it wins as the last
-call; until that pass ends, the windows may still show the older value.
+call; until that pass ends, the windows may still show the older value. A system-bars change made from
+there (below API 30 the bar writes are window flags) wins in the same way.
 
 Insets themselves are Compose's job, not this module's: `WindowInsets.statusBars`,
 `WindowInsets.safeDrawing`, `Modifier.windowInsetsPadding`.
