@@ -89,7 +89,14 @@ internal data class SyncHygieneViolation(
  *    qualified `kotlin.concurrent.atomics.AtomicInt`, `AtomicMarkableReference`, `AtomicStampedReference`,
  *    `LongAdder`, `DoubleAdder`, `LongAccumulator`, `DoubleAccumulator`, and the iOS `NSLock`, `NSRecursiveLock`,
  *    `NSCondition(Lock)`, `pthread_(mutex|rwlock|cond|spin)_*`, `objc_sync_enter`, `os_unfair_lock*`,
- *    `dispatch_semaphore_*` (decision D-8).
+ *    `dispatch_semaphore_*` (decision D-8), `java.util.Collections.synchronized*`, `LockSupport`, and a function imported by
+ *    name from `kotlin.concurrent.atomics` or `java.util.Collections` (`import kotlin.concurrent.atomics.atomicArrayOfNulls`
+ *    counts every bare `atomicArrayOfNulls`). The list is closed. A primitive not named here is not counted: an interface
+ *    type such as `Lock`, `Condition` or `ReadWriteLock` (its implementation is counted where it is created),
+ *    `Object.wait`/`notify`, `Exchanger`, or a name reached through a star import. The reviewer covers those.
+ *    The forms above are the whole rule. Any other spelling (a temporary,
+ *    `val n = c; c = n + 1`; a call; a wrapper of `stateCell`; a delegate held in a `val`; reflection; a primitive not in
+ *    the list) is not seen and is left to review (correction 16).
  *
  * Suppression markers are read only from real `//` line comments (see [lineCommentsOnly]): a marker or
  * a documentation of the format inside a string, a raw string, a block comment or KDoc is neither. A marker opens its line
@@ -134,8 +141,12 @@ internal object SyncHygieneScanner {
             """\b(?:ReentrantReadWriteLock|StampedLock|CyclicBarrier|Phaser)\b|\bjava\.util\.concurrent\.Semaphore\b|""" +
             """\bNS(?:Recursive)?Lock\b|\bNSCondition(?:Lock)?\b|\bpthread_(?:mutex|rwlock|cond|spin)_\w+|""" +
             """\bos_unfair_lock\w*|\bdispatch_semaphore_\w+|\bobjc_sync_enter\b|""" +
-            """\bAtomic(?:Markable|Stamped)Reference\b|\b(?:Long|Double)(?:Adder|Accumulator)\b""",
+            """\bAtomic(?:Markable|Stamped)Reference\b|\b(?:Long|Double)(?:Adder|Accumulator)\b|""" +
+            """\bCollections\.synchronized\w+|\bLockSupport\b""",
     )
+    /** The imports whose last segment is counted at each bare use: a primitive function imported by name. */
+    private val primitiveFunctionImport: Regex =
+        Regex("""^kotlin\.concurrent\.atomics\.[a-z]\w*$|\bCollections\.synchronized\w+$""")
     private val kotlinVolatileTarget: Regex = Regex("""^kotlin\.(?:[\w.]+\.)?Volatile$""")
     private val kotlinSynchronizedAnnotationTarget: Regex = Regex("""^kotlin\.(?:[\w.]+\.)?Synchronized$""")
     private val kotlinSynchronizedTarget: Regex = Regex("""^kotlin\.(?:[\w.]+\.)?(?:synchronized|Synchronized)$""")
@@ -684,7 +695,9 @@ internal object SyncHygieneScanner {
             imports.filter { it.alias != null && kotlinVolatileTarget.matches(it.target) }.map { it.alias!! }.toSet()
         val syncAliases: Set<String> = imports
             .filter { it.alias != null && (vocabulary.containsMatchIn(it.target) || kotlinSynchronizedTarget.matches(it.target)) }
-            .map { it.alias!! }.toSet()
+            .map { it.alias!! }.toSet() +
+            imports.filter { it.alias == null && !it.star && primitiveFunctionImport.containsMatchIn(it.target) }
+                .map { it.target.substringAfterLast('.') }
         val stateCellNames: Set<String> = setOf("stateCell") +
             imports.filter { it.alias != null && it.target.substringAfterLast('.') == "stateCell" }.map { it.alias!! }
         // Which `Semaphore` a bare name is: Kotlin resolves an explicit import before a star import, so an explicit JVM
