@@ -396,7 +396,10 @@ What the player relies on, written down since 7.0.0 so that an engine can be bui
   `positionMs()` reads the end until the next `seekTo`. Do not report it synchronously from inside `seekTo`
   unless the seek lands on the end. The player can drop a completion as stale only when it hears it before the superseding call returns, so an engine
   that hands its calls or its events to another thread must not report an end that a `seekTo` away from the end,
-  already called, has superseded (even if that seek has not been applied yet). A completion reported before a seek away from the end is dropped by the player;
+  already called, has superseded (even if that seek has not been applied yet). A seek made on another thread while the
+  engine is already reporting an end (it has decided to and is calling the listener) does not supersede that end,
+  because no method but `release()` waits for a listener call; the player may then publish it. A seek made before that
+  decision, or on the thread the engine reports on, is never affected. A completion reported before a seek away from the end is dropped by the player;
   if the player was `Playing` it calls `start()` and the speed again, so an engine that stops at its end resumes from
   the seek target. While the length is unknown the player cannot tell the end from the target, so a completion reported
   from inside `seekTo` is taken as the engine's word that the seek landed on the end and is kept: a relative skip past the
