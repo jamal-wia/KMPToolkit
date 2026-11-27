@@ -9,6 +9,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -74,10 +75,13 @@ class BridgeQueueDropFixAdvB4Test {
                     launch(Dispatchers.Default) { engine.load(AudioSource.Asset("park-$i.mp3")) }
                 }
                 assertTrue(waitUntil { loader.holding.get() == perEngine }, "control: the engine never saturated")
+                // Undispatched: each load has reached its wait before the test goes on.
                 val cancelled: List<Job> = List(40) { i: Int ->
-                    launch(Dispatchers.Default) { engine.load(AudioSource.Asset("quick-cancelled-$i.mp3")) }
+                    launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) { engine.load(AudioSource.Asset("quick-cancelled-$i.mp3")) }
                 }
-                val live: Job = launch(Dispatchers.Default) { engine.load(AudioSource.Asset("quick-live.mp3")) }
+                val live: Job = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+                    engine.load(AudioSource.Asset("quick-live.mp3"))
+                }
                 val settle = CountDownLatch(1)
                 settle.await(100, TimeUnit.MILLISECONDS)
                 assertEquals(0, loader.quick.get(), "control: a lookup beyond the share started")

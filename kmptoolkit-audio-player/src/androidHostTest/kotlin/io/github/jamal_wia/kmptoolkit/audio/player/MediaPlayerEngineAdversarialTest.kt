@@ -69,6 +69,8 @@ class MediaPlayerEngineAdversarialTest {
                 shadowOf(Looper.getMainLooper()).idle()
 
                 assertNull(engine.heldPlayer(), "cycle $cycle: a player is still held")
+                // The handle is out of service at once; its native free runs on the engine's IO view a moment later.
+                letQueuedFreesRun(engine)
                 assertEquals(
                     MediaPlayer::class.java.name,
                     assertNotNull(player).javaClass.name,

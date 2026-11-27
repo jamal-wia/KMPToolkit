@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -75,7 +76,10 @@ class BridgeEngineShareReturnAdvB5Test {
                 }
                 assertTrue(waitUntil { loader.holding.get() == perProcess }, "control: the process family never filled (${loader.holding.get()})")
                 // the fifth engine queues a whole share of loads behind the exhausted process bound, then gives up on all of them
-                val queued: List<Job> = List(perEngine) { i: Int -> launch(Dispatchers.Default) { fifth.load(AudioSource.Asset("queued-$i.mp3")) } }
+                // Undispatched: each load has reached its wait before the test goes on.
+                val queued: List<Job> = List(perEngine) { i: Int ->
+                    launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) { fifth.load(AudioSource.Asset("queued-$i.mp3")) }
+                }
                 val settle = CountDownLatch(1)
                 settle.await(150, TimeUnit.MILLISECONDS)
                 assertEquals(0, loader.queuedEntered.get(), "control: a queued lookup ran while the family was exhausted")

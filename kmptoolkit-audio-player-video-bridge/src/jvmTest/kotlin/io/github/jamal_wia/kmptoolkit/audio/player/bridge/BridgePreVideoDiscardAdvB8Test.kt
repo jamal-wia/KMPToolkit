@@ -16,6 +16,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -138,7 +139,10 @@ class BridgePreVideoDiscardAdvB8Test {
                 }
             }
             withTimeout(BOUND_MS) { parked.first { it == VideoBackedPlaybackEngine.LOOKUPS_PER_PROCESS } }
-            val queued: Job = scope.launch { engine.load(AudioSource.Asset("queued.mp3")) }
+            // Undispatched: load is entered, up to its wait for a lookup permit, before the cancel below.
+            val queued: Job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                engine.load(AudioSource.Asset("queued.mp3"))
+            }
             // A File load needs no lookup, so a full pool never holds it: control that the pool does not block everything.
             withTimeout(BOUND_MS) { bridge(ScriptedVideoEngine()).load(AudioSource.File("/other")) }
             assertTrue(video.holdsSource, "control: the earlier source is still held while the next load is queued")

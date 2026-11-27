@@ -218,7 +218,12 @@ class RecorderSoakR11Test {
                     val live: Int = StrictRecorderWorld.live.get()
                     if (live > maxLive) maxLive = live
                     assertTrue(live <= 1, "seed ${SEED + 1} cycle $cycle: $live platform recorders are alive between cycles")
-                    if (cycle % 250 == 249) StrictRecorderWorld.instances.clear() // the stand-in's own bookkeeping, not the product's
+                    if (cycle % 250 == 249) { // the stand-in's own bookkeeping, not the product's
+                        StrictRecorderWorld.instances.clear()
+                        // Copy-on-write lists: left to grow, they make every later call of the soak slower.
+                        StrictRecorderWorld.calls.clear()
+                        StrictRecorderWorld.constructors.clear()
+                    }
                 }
             }
         }

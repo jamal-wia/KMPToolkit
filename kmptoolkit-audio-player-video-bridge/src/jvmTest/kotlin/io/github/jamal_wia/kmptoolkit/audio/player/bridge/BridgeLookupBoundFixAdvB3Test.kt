@@ -9,6 +9,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -67,8 +68,9 @@ class BridgeLookupBoundFixAdvB3Test {
         val engine: PlaybackEngine = bridgeOver(video, classLoader = loader)
         try {
             runBlocking {
+                // Undispatched: each load has reached its wait before the test goes on.
                 val jobs: List<Job> = List(limit + 16) { index: Int ->
-                    launch(Dispatchers.Default) { engine.load(AudioSource.Asset("a$index.mp3")) }
+                    launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) { engine.load(AudioSource.Asset("a$index.mp3")) }
                 }
                 assertTrue(waitUntil { loader.holding.get() == limit }, "control: the bound was never reached (${loader.holding.get()})")
                 jobs.forEach { it.cancel() }
@@ -97,8 +99,9 @@ class BridgeLookupBoundFixAdvB3Test {
         val engine: PlaybackEngine = bridgeOver(video, classLoader = loader)
         try {
             runBlocking {
+                // Undispatched: each load has reached its wait before the test goes on.
                 val jobs: List<Job> = List(limit + 4) { index: Int ->
-                    launch(Dispatchers.Default) { engine.load(AudioSource.Asset("q$index.mp3")) }
+                    launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) { engine.load(AudioSource.Asset("q$index.mp3")) }
                 }
                 assertTrue(waitUntil { loader.holding.get() == limit }, "control: the bound was never reached")
                 assertTrue(jobs.all { it.isActive }, "a load ended while its lookup could not run")
@@ -132,8 +135,11 @@ class BridgeLookupBoundFixAdvB3Test {
                 fun stuckEngine(round: Int) {
                     val engine: PlaybackEngine = bridgeOver(ScriptedVideoEngine(), classLoader = loader)
                     engines += engine
+                    // Undispatched: each load has reached its wait before the test goes on.
                     repeat(perEngine + 2) { index: Int ->
-                        jobs += launch(Dispatchers.Default) { engine.load(AudioSource.Asset("p$round-$index.mp3")) }
+                        jobs += launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+                            engine.load(AudioSource.Asset("p$round-$index.mp3"))
+                        }
                     }
                 }
                 repeat(perProcess / perEngine + 2) { round: Int -> stuckEngine(round) }
@@ -151,7 +157,10 @@ class BridgeLookupBoundFixAdvB3Test {
                 // refused nor run) and runs once a thread frees.
                 val video = ScriptedVideoEngine()
                 val healthy: PlaybackEngine = bridgeOver(video, classLoader = isolatedLoader(healthyDir))
-                val healthyLoad: Job = launch(Dispatchers.Default) { healthy.load(AudioSource.Asset("tone.mp3")) }
+                // Undispatched: the load has reached its wait before the test goes on.
+                val healthyLoad: Job = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+                    healthy.load(AudioSource.Asset("tone.mp3"))
+                }
                 settle.await(200, TimeUnit.MILLISECONDS)
                 assertTrue(healthyLoad.isActive, "the healthy load ended while the family was exhausted")
                 assertEquals(0, video.loaded.size, "the healthy load ran while the family was exhausted")

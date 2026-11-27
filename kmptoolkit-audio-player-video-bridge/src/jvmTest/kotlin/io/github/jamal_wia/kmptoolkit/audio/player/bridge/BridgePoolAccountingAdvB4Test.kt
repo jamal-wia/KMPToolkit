@@ -17,6 +17,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -113,6 +114,8 @@ class BridgePoolAccountingAdvB4Test {
                         if (cancelEarly) job.cancel()
                         jobs += job
                     }
+                    // Without this the cancels could beat every launched load to the loader, and nothing would be parked.
+                    if (round == 0) assertTrue(waitUntil { churnLoader.entered.get() > 0 }, "seed=$seed: no load reached the loader")
                     // abandon every parked one: cancel, the loader stays stuck until the gate opens
                     jobs.forEach { it.cancel() }
                     assertTrue(withTimeoutOrNull(HANG_BOUND_MS) { jobs.forEach { it.join() }; true } ?: false, "seed=$seed round $round: cancel hung")
@@ -131,7 +134,8 @@ class BridgePoolAccountingAdvB4Test {
                     "seed=$seed: only ${capacityLoader.holding.get()} of $perProcess lookups could park after the churn: a permit leaked",
                 )
                 val fifth = ScriptedVideoEngine()
-                val fifthLoad: Job = launch(Dispatchers.Default) {
+                // Undispatched: the load has reached its wait before the test goes on.
+                val fifthLoad: Job = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
                     bridgeOver(fifth, classLoader = capacityLoader).load(AudioSource.Asset("park-fifth.mp3"))
                 }
                 val settle = CountDownLatch(1)

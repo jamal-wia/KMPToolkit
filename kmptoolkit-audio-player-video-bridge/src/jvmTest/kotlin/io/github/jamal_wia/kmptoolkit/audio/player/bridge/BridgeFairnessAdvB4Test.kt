@@ -14,6 +14,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Duration
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -80,10 +81,15 @@ class BridgeFairnessAdvB4Test {
                 }
                 assertTrue(waitUntil { loader.holding.get() == perProcess }, "control: the family never filled (${loader.holding.get()})")
                 // The backlog of the engine whose thread will free: forty cancelled retries.
-                val backlog: List<Job> = List(40) { i: Int -> launch(Dispatchers.Default) { stuckEngines[0].load(AudioSource.Asset("park-retry-$i.mp3")) } }
+                // Undispatched: each load has reached its wait before the test goes on.
+                val backlog: List<Job> = List(40) { i: Int ->
+                    launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) { stuckEngines[0].load(AudioSource.Asset("park-retry-$i.mp3")) }
+                }
                 val settle = CountDownLatch(1)
                 settle.await(100, TimeUnit.MILLISECONDS)
-                val waiting: Job = launch(Dispatchers.Default) { healthy.load(AudioSource.Asset("healthy.mp3")) }
+                val waiting: Job = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+                    healthy.load(AudioSource.Asset("healthy.mp3"))
+                }
                 settle.await(100, TimeUnit.MILLISECONDS)
                 backlog.forEach { it.cancel() }
                 assertTrue(withTimeoutOrNull(HANG_BOUND_MS) { backlog.forEach { it.join() }; true } ?: false, "cancel hung")
