@@ -154,7 +154,9 @@ surface attaches an `AVPlayerLayer` to that one `AVPlayer` once and never has to
 
 **Assets** resolve through `NSBundle.URLForResource(name:withExtension:subdirectory:)`, exactly as
 in `kmptoolkit-audio-player`, so the extension in the path matters: `VideoSource.Asset("intro.mp4")`
-looks up `intro` with extension `mp4`. The lookup tries the bundle root first, then each entry of
+looks up `intro` with extension `mp4`. A path whose file name has no name or no extension (`""`,
+`".mp4"`, `"intro"`, `"intro.mp4."`, `"videos/"`) names no asset and is refused with an
+`IllegalArgumentException`. The lookup tries the bundle root first, then each entry of
 `assetSubdirectories` in order:
 
 ```kotlin

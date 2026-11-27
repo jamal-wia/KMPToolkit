@@ -438,7 +438,11 @@ internal class AvPlayerVideoEngine(
     }
 
     private fun resolveAssetUrl(path: String): NSURL? {
-        if (path.isBlank()) return null
+        // NSBundle reads an empty name or an empty extension as "any" and would hand back some other resource, so
+        // a path whose file name lacks either (the extension is required, see VideoSource.Asset) names nothing.
+        val fileName: String = path.substringAfterLast('/')
+        val dot: Int = fileName.lastIndexOf('.')
+        if (dot <= 0 || dot == fileName.lastIndex) return null
         val name: String = path.substringBeforeLast(".")
         val extension: String = path.substringAfterLast(".", "")
         val roots: List<String?> = listOf(null) + assetSubdirectories
