@@ -54,6 +54,7 @@ Source and binary breaking for `kmptoolkit-audio-player` and `kmptoolkit-audio-p
 
 ### Fixed
 
+- `kmptoolkit-permission` (Android): a request that waits for the user to come back from a system screen now removes its resume listener on every way out even when the `ActivitySubscription` handed out by a custom `ActivityAccess` has an `equals` or `hashCode` that throws; the handle is no longer compared.
 - `kmptoolkit-audio-player`: an engine call that throws no longer breaks the player's lock or leaves `release()` half done.
 - `kmptoolkit-audio-player`: a late report of a dropped source (a completion, a failure or a stall) can no longer complete, fail or stall the source that replaced it, including a report made from inside the release that a new `prepare` triggers.
 - `kmptoolkit-audio-player`: a completion that raced a seek, stop or rewind no longer ends or stops playback.
