@@ -87,6 +87,9 @@ class VlcjResolutionBoundFixAdvB3Test {
             }
             assertTrue(waitUntil { counters.holding.get() == limit }, "control: the bound was never reached (${counters.holding.get()})")
             loads.forEach { it.cancel() }
+            // Every caller has left (and so has cancelled its queued resolution) before a thread can free.
+            val left: Boolean = runBlocking { withTimeoutOrNull(BOUND_MS) { loads.forEach { it.join() }; true } } ?: false
+            assertTrue(left, "cancel hung")
             counters.gate.countDown()
             assertTrue(waitUntil { counters.exited.get() == limit }, "the abandoned resolutions did not finish (${counters.exited.get()})")
             assertEquals(limit, counters.highest.get(), "more resolutions held threads at once than the bound")
