@@ -188,7 +188,7 @@ player.prepare(source)
   `prepare; unload()` = 1, `prepare; prepare; release()` = 2 (it was 1), `prepare; unload(); release()` = 2. Change the
   expected count of a test that asserts the old one.
 - **`release()` and `unload()` rethrow what the engine throws**, after the player has settled on `Idle` and been
-  disposed. Before, an engine exception could leave the player half released.
+  disposed (when the teardown waits for an abandoned load to unwind, it finishes after `release()` has returned and what the engine throws then is dropped). Before, an engine exception could leave the player half released.
 - **`FakePlaybackEngine.completePlayback()` while looping rewinds without reporting.** A test that loops (`setRepeatMode(RepeatMode.One)`) and waits for
   `Completed` no longer sees it, which is what a looping platform does.
 - **Stalls are `isBufferingFlow`, not `Preparing`.** A player waiting for data mid-playback stays `Playing`.

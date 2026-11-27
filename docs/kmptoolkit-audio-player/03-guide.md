@@ -95,7 +95,7 @@ nothing reaches the platform.
 `release()` frees the native handle immediately, or as soon as a load still running on the platform
 has unwound: a blocking `setDataSource` on Android cannot be interrupted, and the handle is never freed
 under it. If the engine itself throws while freeing, the player still ends `Idle` and the engine is disposed
-(`unload()` also ends `Idle`), and then the exception is rethrown, so a failing native `release` is visible
+(`unload()` also ends `Idle`), and then the exception is rethrown (when the teardown waits for an abandoned load to unwind, it finishes after `release()` has returned and what the engine throws then is dropped), so a failing native `release` is visible
 without leaving the player half torn down.
 
 ```kotlin
