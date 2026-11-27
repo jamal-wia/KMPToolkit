@@ -292,14 +292,23 @@ internal class MediaPlayerEngine(
     /**
      * Creates a `MediaPlayer`, opens [source] on it on the IO pool and returns it published as the live handle.
      *
-     * The caller gets control back at once when it is cancelled, whatever the platform call is doing. The task is
-     * then an orphan: it finishes its blocking open, finds that [installed] is no longer the cell's value, releases
+     * The caller gets control back at once when it is cancelled, whatever the platform call is doing. A task that has
+     * not yet started its open when that happens (it is queued behind others) never starts it. Otherwise the task is
+     * an orphan: it finishes its blocking open, finds that [installed] is no longer the cell's value, releases
      * its own `MediaPlayer` and ends. The handle is therefore never freed under a running `setDataSource`
      * ([AudioPlayer.release]), and an orphan never touches the listener or any other state of the engine.
      */
     private suspend fun openSource(source: AudioSource, installed: Open): MediaPlayer =
         suspendCancellableCoroutine { continuation: CancellableContinuation<MediaPlayer> ->
             openScope.launch {
+                // Checked where the work starts, not where it was queued: the open scope runs a bounded number of
+                // opens at once, so a task can wait behind parked ones long after its load left. A load that was
+                // cancelled, released or superseded meanwhile gets no platform work (no handle, no setDataSource).
+                // An active continuation with a lost cell is a release() from another thread: told, so it cannot wait.
+                if (!continuation.isActive || slot.value !== installed) {
+                    continuation.resumeWithException(CancellationException("released before the source began opening"))
+                    return@launch
+                }
                 val created: MediaPlayer
                 try {
                     created = MediaPlayer()
