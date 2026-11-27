@@ -106,4 +106,30 @@ class RecorderPlatformLinkageErrorControlQBreakerR6Test {
         assertIs<RecorderState.Failed>(recorder.state.value)
         assertEquals(0, StrictRecorderWorld.live.get())
     }
+
+    @Test
+    fun `a missing platform call in the platform recorder release cannot break release or cancel`() {
+        // AudioRecorder.release(): "Idempotent, never throws, never fails"; RecorderEngine.release must not throw either.
+        StrictRecorderWorld.failures["release"] = linkage("release")
+        val ready: AudioRecorder = newRecorder("rel-ready")
+        assertTrue(blocking { ready.prepare() } is RecorderResult.Success)
+        val readyOutcome: Result<Unit> = runCatching { ready.release() }
+        assertTrue(readyOutcome.isSuccess, "release() of a prepared recorder threw ${readyOutcome.exceptionOrNull()}")
+        assertEquals(RecorderState.Released, ready.state.value)
+
+        val recording: AudioRecorder = newRecorder("rel-rec")
+        assertTrue(blocking { recording.prepare() } is RecorderResult.Success)
+        assertTrue(recording.start().isSuccess)
+        val recordingOutcome: Result<Unit> = runCatching { recording.release() }
+        assertTrue(recordingOutcome.isSuccess, "release() of a recording recorder threw ${recordingOutcome.exceptionOrNull()}")
+        assertEquals(RecorderState.Released, recording.state.value)
+
+        val cancelled: AudioRecorder = newRecorder("rel-cancel")
+        assertTrue(blocking { cancelled.prepare() } is RecorderResult.Success)
+        assertTrue(cancelled.start().isSuccess)
+        val cancelOutcome: Result<RecorderResult<Unit>> = runCatching { blocking { cancelled.cancel() } }
+        assertTrue(cancelOutcome.isSuccess, "cancel() threw ${cancelOutcome.exceptionOrNull()}")
+        assertEquals(0, StrictRecorderWorld.live.get(), "control: every platform recorder was released before its release raised")
+        assertEquals(3, StrictRecorderWorld.created.get(), "control: three platform recorders were really built")
+    }
 }
