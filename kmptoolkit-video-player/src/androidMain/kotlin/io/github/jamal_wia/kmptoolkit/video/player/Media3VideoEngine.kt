@@ -310,8 +310,7 @@ internal class Media3VideoEngine(
         // Counted before anything else and uncounted by the reset itself, so the listener is silent
         // from the moment this returns, not from the moment the posted reset gets its turn.
         pendingReleases.update { it + 1 }
-        snapshotCell.value = SnapshotCell(Snapshot.EMPTY)
-        onPlayerThread {
+        onPlayerThread(publish = { snapshotCell.value = SnapshotCell(Snapshot.EMPTY) }) {
             try {
                 pendingLoad?.cancel()
                 pendingLoad = null

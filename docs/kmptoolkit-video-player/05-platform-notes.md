@@ -131,6 +131,13 @@ surface does) before expecting `videoSizeFlow` to fill in.
 - **Errors are Media3's.** `PlaybackException.errorCode` distinguishes network, HTTP-status, parsing
   and decoder failures; the type is Media3's `ExoPlaybackException` in practice.
 
+**Known issue: a player driven from a background thread.** If `prepare`, `unload` or `release` is called on a thread other
+than the main thread at the very moment the previous source is reporting an event on the main thread (a failure, a
+buffering change, the picture size or the end of playback), that event can, in rare cases, be applied to the player after
+the call: a new source being prepared may end in `VideoPlayerState.Error` with the previous source's failure, or show
+buffering until ExoPlayer reports a change. A player driven from the main thread (the normal case for a screen) is not
+affected. A fix is planned for a later release.
+
 ## iOS
 
 **Engine:** `AVFoundation.AVPlayer`. One `AVPlayer` per player for its whole life; each `prepare`
