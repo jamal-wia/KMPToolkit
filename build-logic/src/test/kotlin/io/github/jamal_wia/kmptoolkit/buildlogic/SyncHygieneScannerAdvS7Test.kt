@@ -126,4 +126,29 @@ class SyncHygieneScannerAdvS7Test {
             assertEquals(1, hits("SH3", "$marker\n$body").size, "control: $marker")
         }
     }
+
+    /** KDoc SH2: the receivers are compared token by token: a receiver that only begins like the other one is another receiver. */
+    @Test
+    fun `a left receiver that is a prefix of the right one is another receiver`() {
+        assertEquals(emptyList(), hits("SH2", inFunction("a.value = a.b.value + 1")))
+        assertEquals(listOf(2), hits("SH2", inFunction("a.b.value = a.b.value + 1")), "control: the whole receiver")
+    }
+
+    /** KDoc SH2: the getter "reads `.value` of any receiver anywhere in its body": the body, not what stands around it. */
+    @Test
+    fun `the getter body ends at its own end and continues after a trailing dot`() {
+        fun declared(accessors: String): String = "class A {\n var x: Int\n  $accessors\n fun f() { x++ }\n fun g() = c.value\n}\n"
+        assertEquals(1, hits("SH2", declared("get() = c.\n   holder.value")).size, "a line break after the dot")
+        assertEquals(emptyList(), hits("SH2", declared("get() { return other }")), "control: a later read is outside the block body")
+        assertEquals(emptyList(), hits("SH2", declared("get() = other; set(v) { c.value = v }")), "control: the setter is no getter body")
+        assertEquals(1, hits("SH2", declared("get() { return c.value }")).size, "control: the block body")
+    }
+
+    /** KDoc SH3: a function imported by name counts every bare use; under an alias it is the alias that counts. */
+    @Test
+    fun `an aliased atomics function import counts the alias and not the original name`() {
+        val imported = "import kotlin.concurrent.atomics.atomicArrayOfNulls as make\n"
+        assertEquals(listOf(2), hits("SH3", imported + "val a = make<Int>(1)"))
+        assertEquals(emptyList(), hits("SH3", imported + "val a = atomicArrayOfNulls<Int>(1)"), "control: a function of the module with that name")
+    }
 }
