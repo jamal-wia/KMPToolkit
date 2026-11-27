@@ -202,7 +202,10 @@ This also holds when the caller is cancelled after the load's main-thread work f
 the `CancellationException` that `load` throws then takes the just-installed session with it, so a cancelled `load` never leaves
 the engine loaded.
 Every teardown (`release()`, a failed or a cancelled load) also detaches the item from its `AVPlayer`, so a stream the item was
-buffering stops at once rather than when the garbage collector frees it.
+buffering stops at once rather than when the garbage collector frees it, and the asset's own loading is cancelled, so an
+abandoned load of a stalled stream does not keep its `AVPlayer` and item alive until the connection attempt ends.
+A cancelled `load` returns to its caller at once, even while the main thread is busy: the main-thread work runs as its own
+coroutine and its cleanup happens when the main queue next turns (a load cancelled before that never creates a session).
 Notifications are attributed to the load they belong to: nothing is reported for a source until `load` has returned it (an
 end-of-item notification of a still-loading item is ignored), and a failure that arrives after the load's main-thread work
 finished but before `load` returned to its caller is thrown by that `load` (the session is torn down), never delivered through
