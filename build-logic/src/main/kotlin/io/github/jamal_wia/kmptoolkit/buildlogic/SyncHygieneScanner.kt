@@ -66,8 +66,8 @@ internal data class SyncHygieneViolation(
  *    `typealias` of it counts once at the `typealias`), `ReentrantLock`, `newReentrantLock(`, `ReentrantReadWriteLock`,
  *    `StampedLock`, `CyclicBarrier`, `Phaser`, `AtomicReference|Boolean|Integer|Long|Int` and their `Array` /
  *    `FieldUpdater` forms, `AtomicArray`, `kotlin.concurrent.atomics`, `CountDownLatch`,
- *    `java.util.concurrent.Semaphore` (a bare `Semaphore` only in a file that imports it; kotlinx.coroutines' one is a
- *    high-level tool; a qualified name may hold spaces or line breaks around its dots), also a primitive imported
+ *    `java.util.concurrent.Semaphore` (a bare `Semaphore` only in a file that imports it, an explicit import beating a
+ *    star import as in Kotlin; kotlinx.coroutines' one is a high-level tool; a qualified name may hold spaces or line breaks around its dots), also a primitive imported
  *    under an alias (`import java.util.concurrent.locks.ReentrantLock as Guard` counts every use of `Guard`; the
  *    kotlin `synchronized` and `Synchronized` too), `synchronized<T>(` with a type argument, and one hit for a
  *    qualified `kotlin.concurrent.atomics.AtomicInt`, `AtomicMarkableReference`, `AtomicStampedReference`,
@@ -598,12 +598,14 @@ internal object SyncHygieneScanner {
             .map { it.alias!! }.toSet()
         val stateCellNames: Set<String> = setOf("stateCell") +
             imports.filter { it.alias != null && it.target.substringAfterLast('.') == "stateCell" }.map { it.alias!! }
-        val jvmSemaphore: Boolean = imports.any {
-            it.alias == null && ((!it.star && it.target == "java.util.concurrent.Semaphore") || (it.star && it.target == "java.util.concurrent"))
-        } && imports.none {
-            it.alias == null &&
-                ((!it.star && it.target == "kotlinx.coroutines.sync.Semaphore") || (it.star && it.target == "kotlinx.coroutines.sync"))
-        }
+        // Which `Semaphore` a bare name is: Kotlin resolves an explicit import before a star import, so an explicit JVM
+        // import loses only to an explicit kotlinx one (a name clash), and a JVM star import to any kotlinx import (a star
+        // clash or an explicit import of the other); the scan then stays silent rather than guess.
+        val explicitJvm: Boolean = imports.any { it.alias == null && !it.star && it.target == "java.util.concurrent.Semaphore" }
+        val starJvm: Boolean = imports.any { it.alias == null && it.star && it.target == "java.util.concurrent" }
+        val explicitKotlinx: Boolean = imports.any { it.alias == null && !it.star && it.target == "kotlinx.coroutines.sync.Semaphore" }
+        val starKotlinx: Boolean = imports.any { it.alias == null && it.star && it.target == "kotlinx.coroutines.sync" }
+        val jvmSemaphore: Boolean = if (explicitJvm) !explicitKotlinx else starJvm && !explicitKotlinx && !starKotlinx
 
         // Lines that hold code: a marker on its own line covers the next one.
         val hasCode: BooleanArray = BooleanArray(tokenized.lineCount)
