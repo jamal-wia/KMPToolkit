@@ -18,6 +18,9 @@ import org.robolectric.shadows.ShadowMediaPlayer
 @Implements(MediaPlayer::class)
 class AdvA9ShadowMediaPlayer : ShadowMediaPlayer() {
     val releases: AtomicInteger = AtomicInteger()
+
+    /** The left volume the platform was last given. */
+    val leftVolumeBits: AtomicInteger = AtomicInteger(1.0f.toRawBits())
     val prepared: CopyOnWriteArrayList<MediaPlayer.OnPreparedListener> = CopyOnWriteArrayList()
     val errors: CopyOnWriteArrayList<MediaPlayer.OnErrorListener> = CopyOnWriteArrayList()
     val infos: CopyOnWriteArrayList<MediaPlayer.OnInfoListener> = CopyOnWriteArrayList()
@@ -79,6 +82,7 @@ class AdvA9ShadowMediaPlayer : ShadowMediaPlayer() {
     @Implementation
     override fun setVolume(left: Float, right: Float) {
         traced("volume")
+        leftVolumeBits.set(left.toRawBits())
         super.setVolume(left, right)
     }
 
