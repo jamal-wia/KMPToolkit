@@ -17,7 +17,7 @@ import kotlinx.coroutines.withTimeout
  * own) held in 0 of 60, and so did raw JavaFX and the engine at speed 1 (adversarial/D2/boss-1-b6-ab.md).
  *
  * TIER R (real-media soak, `jvmRealMediaTest`): it needs the exclusive real-media slot and `-Pjavafx.required=true`. Knobs
- * `-Pkmptoolkit.test.b6.b6Trials=<n>` (60, about three minutes) and `-Pkmptoolkit.test.b6.b6MaxHeld=<n>` (1, the bound of the ruling:
+ * `-Pkmptoolkit.test.b6.b6Trials=<n>` (60, about three minutes per test at no pause, about 3.5 and 6 at the 0.6 s and 3 s pauses) and `-Pkmptoolkit.test.b6.b6MaxHeld=<n>` (1, the bound of the ruling:
  * the platform may still hold now and then on its own, the engine must not add to it). Its exact F twin is
  * `model.ResumeAtWrapD2Boss1B6ModelTest`.
  *
