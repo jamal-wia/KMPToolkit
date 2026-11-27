@@ -45,9 +45,11 @@ class RegressSurvivorKills3RegistrySlotAdversarialTest {
     private fun heldBySlot(): UploaderEngine? {
         val field = UploaderEngineRegistry::class.java.getDeclaredField("slot")
         field.isAccessible = true
-        @Suppress("UNCHECKED_CAST")
-        val slot: MutableStateFlow<UploaderEngine?> = field.get(null) as MutableStateFlow<UploaderEngine?>
-        return slot.value
+        val slot: MutableStateFlow<*> = field.get(null) as MutableStateFlow<*>
+        // The slot holds a per-registration holder (D-9); the engine is its `engine` property.
+        val holder: Any = slot.value ?: return null
+        val engine = holder.javaClass.getDeclaredField("engine").apply { isAccessible = true }
+        return engine.get(holder) as UploaderEngine
     }
 
     @Test

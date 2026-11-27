@@ -11,7 +11,7 @@ silently folded into `Changed`, since minor version bumps are not yet a compatib
 
 ## [7.0.0] - <date at release>
 
-Source and binary breaking for `kmptoolkit-audio-player` and `kmptoolkit-audio-player-testing`, and for implementers of `VideoPlayer` or `VideoControlsScope`. The audio player gains the desktop (`jvm`) target and two opt-in desktop engines, and is brought level with the video player. Migration recipe: [`docs/kmptoolkit-audio-player/07-migrating-to-7.md`](docs/kmptoolkit-audio-player/07-migrating-to-7.md).
+Source and binary breaking for `kmptoolkit-audio-player` and `kmptoolkit-audio-player-testing`, for implementers of `VideoPlayer` or `VideoControlsScope`, and for `kmptoolkit-downloader` (`DownloaderRegistry.current`). The audio player gains the desktop (`jvm`) target and two opt-in desktop engines, and is brought level with the video player. Migration recipe: [`docs/kmptoolkit-audio-player/07-migrating-to-7.md`](docs/kmptoolkit-audio-player/07-migrating-to-7.md).
 
 ### Breaking
 
@@ -27,6 +27,7 @@ Source and binary breaking for `kmptoolkit-audio-player` and `kmptoolkit-audio-p
 - `kmptoolkit-audio-player`: the dependency on `kmptoolkit-core` is now `api`, because `AudioPlayer` carries `@SubclassOptInRequired(ToolkitInheritanceApi::class)`.
 - `kmptoolkit-audio-player-testing`: the `FakePlaybackEngine` constructor gains `supportedSpeedRange` (a binary break for precompiled callers), and `completePlayback()` while looping rewinds without reporting a completion.
 - `kmptoolkit-video-player`, `kmptoolkit-video-player-compose`: `ToolkitInheritanceApi` moved from `io.github.jamal_wia.kmptoolkit.video.player` to `io.github.jamal_wia.kmptoolkit.core` (`kmptoolkit-core`). A consumer that opted in to implement `VideoPlayer` or `VideoControlsScope` changes one import; nothing else changes. `kmptoolkit-video-player` already exposes core as `api`, so no build change is needed.
+- `kmptoolkit-downloader`: `DownloaderRegistry.current` is now a plain `Downloader?` (a peek, like `UploaderEngineRegistry.current`), no longer a `StateFlow<Downloader?>`. A `StateFlow` conflates by `equals`, so it could not publish a registration that is `equals()` to the previous one, and a hand-written `StateFlow` would break the conflation that `distinctUntilChanged` relies on. Replace `current.value` with `current`; to wait for a registration, use `await()`.
 
 ### Added
 
@@ -69,6 +70,9 @@ Source and binary breaking for `kmptoolkit-audio-player` and `kmptoolkit-audio-p
 - `kmptoolkit-audio-player`: on iOS a `release()` or `unload()` during a load ends it at once, a looping source restarts at the chosen speed without reporting a completion, and a paused looping source stays paused at its end.
 - `kmptoolkit-audio-player`: `AudioPlayer`'s lifecycle KDoc no longer calls the settings calls no-ops after `release()`. As the player always did, and as `VideoPlayer` documents, `setPlaybackSpeed`, `setVolume`, `setMuted` and `setRepeatMode` still record their value in their flow after `release()` and never reach the engine; the transport calls are the no-ops.
 - `kmptoolkit-audio-recorder`: the Android and iOS recorder engines release their platform recorder once even when two releases race.
+- `kmptoolkit-downloader`: `DownloaderRegistry.register` replaces the registered downloader also when the new one is `equals()` to it.
+- `kmptoolkit-uploader`: `UploaderEngineRegistry.register` replaces the registered engine also when the new one is `equals()` to it; `unregister` compares by identity as documented (it used `compareAndSet`, which compares by `equals`); an engine whose `equals` throws no longer breaks register, unregister or await.
+- `kmptoolkit-files-testing`, `kmptoolkit-language`: `FakeFileAccess.beforeOperation` and `LocalizedApplicationResources.readLanguageFrom` again take the most recent value when it is `equals()` to the previous one (a regression of the internal state-cell change in this release).
 
 ## [6.0.0] - 2026-11-18
 

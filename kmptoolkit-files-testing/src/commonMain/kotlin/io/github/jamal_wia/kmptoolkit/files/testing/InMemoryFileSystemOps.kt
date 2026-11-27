@@ -95,11 +95,15 @@ internal class InMemoryFileSystemOps(private val caseSensitive: Boolean) : FileS
             hardLinksSupportedCell.value = value
         }
 
-    private val beforeOperationCell: MutableStateFlow<((FakeOperation, String) -> Unit)?> = MutableStateFlow(null)
+    // A fresh holder per set, without equals (D-9): the cell compares holders by identity, so a hook that is equals() to
+    // the installed one still replaces it, and a hook whose equals throws can be replaced or cleared.
+    private class Hook(val run: (FakeOperation, String) -> Unit)
+
+    private val beforeOperationCell: MutableStateFlow<Hook?> = MutableStateFlow(null)
     var beforeOperation: ((FakeOperation, String) -> Unit)?
-        get() = beforeOperationCell.value
+        get() = beforeOperationCell.value?.run
         set(value) {
-            beforeOperationCell.value = value
+            beforeOperationCell.value = value?.let { Hook(it) }
         }
 
     /** Free bytes the volume reports; null = unknown. A write that does not fit fails with NoSpace. Guarded by [monitor]. */

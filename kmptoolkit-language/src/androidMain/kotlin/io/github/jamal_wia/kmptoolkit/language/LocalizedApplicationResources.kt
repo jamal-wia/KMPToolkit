@@ -49,10 +49,15 @@ public class LocalizedApplicationResources {
 
     private class Localized(val locale: Locale, val resources: Resources)
 
+    // A fresh holder per readLanguageFrom call, without equals: the cell compares holders by identity, so a source that
+    // is equals() to the installed one (a bound reference to a value-equal data class) still replaces it, and a source
+    // whose equals throws can neither break an install nor be called by one.
+    private class Source(val read: () -> AppLanguage)
+
     // State cells (a MutableStateFlow used only as an atomic cell), not a lock: getResources() is called on any thread
     // and must not block; each cell holds one reference, and a race at worst builds equivalent resources twice (see
     // resourcesOf).
-    private val languageSource: MutableStateFlow<(() -> AppLanguage)?> = MutableStateFlow(null)
+    private val languageSource: MutableStateFlow<Source?> = MutableStateFlow(null)
 
     private val localized: MutableStateFlow<Localized?> = MutableStateFlow(null)
 
@@ -69,7 +74,7 @@ public class LocalizedApplicationResources {
      * holds it. Until this runs, [resourcesOf] serves the base resources untouched.
      */
     public fun readLanguageFrom(source: () -> AppLanguage) {
-        languageSource.value = source
+        languageSource.value = Source(source)
     }
 
     /**
@@ -79,7 +84,7 @@ public class LocalizedApplicationResources {
      * both results are equivalent.
      */
     public fun resourcesOf(base: Context): Resources {
-        val language: AppLanguage = languageSource.value?.invoke() ?: return base.resources
+        val language: AppLanguage = languageSource.value?.read?.invoke() ?: return base.resources
         val locale: Locale = language.resolveLocale()
         val current: Localized? = localized.value
         if (current != null && current.locale == locale) return current.resources
