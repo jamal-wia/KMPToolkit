@@ -98,6 +98,7 @@ class MediaPlayerEngineQueuedOpenSuspectAdvA4Test {
                 returned.get() == opened.get() && created.isNotEmpty() && created.all { it.shadow().releases.get() >= 1 }
             }
             engine.release()
+            letQueuedFreesRun(engine)
             assertEquals(
                 PARKED,
                 opened.get(),
