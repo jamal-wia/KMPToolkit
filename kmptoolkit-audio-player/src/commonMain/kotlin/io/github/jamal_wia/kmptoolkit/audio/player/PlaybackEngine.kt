@@ -34,9 +34,12 @@ package io.github.jamal_wia.kmptoolkit.audio.player
  *   [PlaybackEngineListener.onFailed].
  * - **Never call the listener after [release] returns**, including callbacks queued on a platform thread. A call
  *   already running on another thread has returned before [release] returns.
- * - **Every method except [load] returns without waiting for native work.** [durationMs], [positionMs] and
- *   [supportedSpeedRange] answer from cached values and are cheap; they return `0` when unknown, never a negative
- *   or `NaN`-derived value.
+ * - **Every method except [load] returns without waiting for native work**: no blocking I/O, no wait for a load,
+ *   a release or another thread. [durationMs], [positionMs] and [supportedSpeedRange] are cheap: the player polls
+ *   the first two from its coroutine context every [AudioPlayerConfig.positionUpdateIntervalMs]. An engine whose
+ *   platform object is confined to one thread answers from values it caches there; one whose platform answers
+ *   these reads in place from any thread may read it directly. They return `0` when unknown, never a negative or
+ *   `NaN`-derived value.
  * - **Any method may be called from any thread** (the app's, the poller's, the thread an event was reported on),
  *   never two at once. An engine confined to one thread marshals onto it.
  * - **The listener may be called from any thread**, including from inside one of these calls and while the engine
