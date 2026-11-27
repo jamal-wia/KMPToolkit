@@ -233,6 +233,10 @@ internal class HazardModel(
     override fun onPause(player: ScriptedNativePlayer) {
         playPending = false
         if (!decoderRunning) return
+        // A seek made while the decoder ran has been played through by the time of this pause, so it does not make the
+        // next play a play after a seek: that play opens W-PLAY (measured on real macOS media: such a resume with a rate
+        // change right after its play() held the playhead still, the same resume with the rate later never did).
+        seekSinceLastPlay = false
         stopDecoder()
         if (frozen && config.recovery == FreezeRecovery.PAUSE_PLAY) recoverOnPlay = true
     }
