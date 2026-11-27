@@ -424,6 +424,10 @@ private class EngineAudioPlayer(
                         if (releaseFailure !== cancellation) cancellation.addSuppressed(releaseFailure)
                     }
                     if (!released) settleIdle(resetPosition = false) { currentLoad.value === load && !released }
+                    // The cancelled load stays current only until it has settled: a long-lived player must not keep the
+                    // caller (its job is the cause the load's own job ended with) reachable. A spent placeholder that
+                    // shares `finished` takes its place, so a prepare arriving later still waits for the whole unwind.
+                    currentLoad.compareAndSet(load, Load(Job().apply { cancel() }, load.finished, isPlaceholder = true))
                 }
             }
             throw cancellation
