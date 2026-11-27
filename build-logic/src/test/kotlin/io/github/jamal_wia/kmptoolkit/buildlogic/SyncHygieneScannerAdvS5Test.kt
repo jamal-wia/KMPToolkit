@@ -129,6 +129,36 @@ class SyncHygieneScannerAdvS5Test {
         assertEquals(listOf(3), lines("SH3", explicit), "an explicit JVM import beats a star import")
     }
 
+    @Test
+    fun `a self-assignment through a receiver with a trailing lambda is one statement`() {
+        // KDoc: the self-assignment `x = x <op> ...` also with a receiver chain of calls and lambdas ("`run { a }`").
+        assertEquals(listOf(3), lines("SH2", body("a { }.c = a { }.c + 1")))
+        assertEquals(listOf(3), lines("SH2", body("a.also { }.c = a.also { }.c * 2")))
+        assertEquals(emptyList(), lines("SH2", body("a { }.c = b { }.c + 1")), "control: another receiver is another cell")
+    }
+
+    @Test
+    fun `a prefix operator on an element or a call result is no increment of the cell`() {
+        // `++c[0]` writes an element of the array the cell holds, `++c()` is not an assignment: neither rewrites `c`.
+        assertEquals(emptyList(), lines("SH2", body("++c[0]")))
+        assertEquals(emptyList(), lines("SH2", body("--c[1]")))
+        assertEquals(emptyList(), lines("SH2", body("++c!!")), "an operand with a postfix `!!` is no variable")
+        assertEquals(listOf(3), lines("SH2", body("++c")), "control: the cell itself")
+        assertEquals(listOf(3), lines("SH2", body("--a.c")), "control: the qualified cell")
+    }
+
+    @Test
+    fun `an accessor-form cell with a nullable receiver is registered under its own name`() {
+        // CONTRIBUTING SH2 / KDoc: "an extension property too".
+        val text = "var Fake?.count: Int\n    get() = cell.value\n    set(v) { cell.value = v }\nfun g(a: Fake?) { a.count++ }\n"
+        assertEquals(listOf(4), lines("SH2", text))
+        val other = "var Fake?.count: Int\n    get() = cell.value\n    set(v) { cell.value = v }\nfun g(a: Fake?) { a.other++ }\n"
+        assertEquals(emptyList(), lines("SH2", other), "control: another name")
+        // A space between the question mark and the dot is legal (kotlinc 2.4.21): two tokens, not the safe-call operator.
+        val spaced = "var Fake? .count: Int\n    get() = cell.value\n    set(v) { cell.value = v }\nfun g(a: Fake?) { a.count++ }\n"
+        assertEquals(listOf(4), lines("SH2", spaced))
+    }
+
     // ---------------------------------------------------------------------------------------------------------------
     // Metamorphic: a decoration between tokens that holds no line break changes nothing
     // ---------------------------------------------------------------------------------------------------------------
