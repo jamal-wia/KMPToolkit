@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -86,6 +87,10 @@ class MediaRecorderEngineMeterStormQBreakerR7Test {
                             if (removedOn.value === Thread.currentThread()) stale.update { it + 1 }
                         }
                         engine.start()
+                        // The meters run on other threads: hold the first recorder they can read until one has read it.
+                        if (measured.value == 0 && !StrictRecorderWorld.failures.containsKey("getMaxAmplitude")) {
+                            withTimeout(10_000L) { measured.first { it > 0 } }
+                        }
                         val shadow: StrictShadowMediaRecorder = StrictRecorderWorld.instances.last()
                         val captured: MediaRecorder.OnErrorListener = checkNotNull(shadow.errorListener)
                         val real: MediaRecorder = checkNotNull(engine.activeRecorder)

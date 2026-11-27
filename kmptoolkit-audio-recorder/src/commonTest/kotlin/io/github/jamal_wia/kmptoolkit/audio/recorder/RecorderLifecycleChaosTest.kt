@@ -20,6 +20,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.ExperimentalTime
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -384,7 +385,10 @@ class RecorderLifecycleChaosTest {
                         val stopping: Job = launch(Dispatchers.Default) { recorder.stop() }
                         awaitTrue("round $round: stop reached the engine") { engine.inStop.load() }
 
-                        val waiting: Job = launch(Dispatchers.Default) { recorder.prepare("/data/next-$round.m4a") }
+                        // Undispatched: the call is waiting for the finalization before it is cancelled.
+                        val waiting: Job = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+                            recorder.prepare("/data/next-$round.m4a")
+                        }
                         delay(2L)
                         waiting.cancel()
                         waiting.join()
@@ -527,7 +531,8 @@ class RecorderLifecycleChaosTest {
                         engine.stopOpen.store(false)
                         val first: Job = launch(Dispatchers.Default) { recorder.stop() }
                         awaitTrue("round $round: stop reached the engine") { engine.inStop.load() }
-                        val waiting: Job = launch(Dispatchers.Default) { recorder.stop() }
+                        // Undispatched: the call is waiting for the finalization before it is cancelled.
+                        val waiting: Job = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) { recorder.stop() }
                         delay(2L)
                         waiting.cancel()
                         waiting.join()
