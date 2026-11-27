@@ -65,6 +65,7 @@ class AdvA3ShadowMediaPlayer : ShadowMediaPlayer() {
     override fun prepareAsync() {
         if (releases.get() > 0) throw IllegalStateException("prepareAsync called on a released MediaPlayer")
         prepareFailure.get()?.let { throw it }
+        prepareHook.get()?.run()
         if (manualPrepare.get()) return
         super.prepareAsync()
     }
@@ -78,12 +79,14 @@ class AdvA3ShadowMediaPlayer : ShadowMediaPlayer() {
     @Implementation
     override fun getDuration(): Int {
         durationHook.get()?.run()
+        durationAnswer.get()?.let { return it }
         return super.getDuration()
     }
 
     @Implementation
     override fun getCurrentPosition(): Int {
         positionHook.get()?.run()
+        positionAnswer.get()?.let { return it }
         return super.getCurrentPosition()
     }
 
@@ -93,6 +96,15 @@ class AdvA3ShadowMediaPlayer : ShadowMediaPlayer() {
 
         /** Runs once, inside the first `setOnPreparedListener(null)` of any instance. */
         val detachHook: AtomicReference<Runnable?> = AtomicReference(null)
+
+        /** Runs inside every live `prepareAsync`, before the platform starts preparing. */
+        val prepareHook: AtomicReference<Runnable?> = AtomicReference(null)
+
+        /** When set, `getDuration` answers this instead of the shadow's value. */
+        val durationAnswer: AtomicReference<Int?> = AtomicReference(null)
+
+        /** When set, `getCurrentPosition` answers this instead of the shadow's value. */
+        val positionAnswer: AtomicReference<Int?> = AtomicReference(null)
 
         /** Runs inside every `getDuration` while set. */
         val durationHook: AtomicReference<Runnable?> = AtomicReference(null)
@@ -114,6 +126,9 @@ class AdvA3ShadowMediaPlayer : ShadowMediaPlayer() {
             prepareFailure.set(null)
             releaseFailure.set(null)
             manualPrepare.set(false)
+            prepareHook.set(null)
+            durationAnswer.set(null)
+            positionAnswer.set(null)
             detachHook.set(null)
             durationHook.set(null)
             positionHook.set(null)
