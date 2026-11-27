@@ -138,9 +138,9 @@ class AvPlayerEngineSupersededEndAdvI5FixTest {
         engine.release()
     }
 
-    /** Looping: a seek to the end leaves the restart to happen (the end is real), reporting nothing. */
+    /** Looping and paused: the seek to the end is the later call, so the source stays there, reporting nothing. */
     @Test
-    fun aLoopingEndQueuedBeforeAnAcceptedSeekToTheEndStillRestarts() {
+    fun aLoopingEndQueuedBeforeAnAcceptedSeekToTheEndLeavesAPausedSourceAtTheEnd() {
         val log = EventLog()
         val engine: AvPlayerEngine = loadedEngine(log, looping = true)
         val item: AVPlayerItem = checkNotNull(engine.loadedItem)
@@ -148,6 +148,7 @@ class AvPlayerEngineSupersededEndAdvI5FixTest {
         onBackgroundWhileMainIsBlocked { engine.seekTo(2_000L) }
         pumpMainSlices(slices = 15) { }
         assertTrue(log.outcomes.isEmpty(), "a looping source reported an end: ${log.outcomes}")
+        assertEquals(2_000L, engine.positionMs())
         engine.release()
     }
 
