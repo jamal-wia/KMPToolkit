@@ -49,8 +49,8 @@ public fun createVlcjAudioPlayer(
 )
 
 /**
- * Whether a libVLC matching this JVM's CPU architecture can be found and loaded. Never throws (any failure of the
- * runtime, an `Error` included, is `false`), and remembers a success, so later calls are cheap.
+ * Whether a libVLC matching this JVM's CPU architecture can be found and loaded. Never throws for a failure of the
+ * runtime: any, an `Error` included, answers `false`; only an `OutOfMemoryError` or a `StackOverflowError` propagates. It remembers a success, so later calls are cheap.
  *
  * Blocks its caller while it searches for and loads libVLC: call it off the UI thread. `true` does not promise that
  * every source plays; a source VLC cannot open still fails in [AudioPlayer.prepare].
