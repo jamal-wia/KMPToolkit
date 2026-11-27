@@ -26,11 +26,11 @@ and let the lambda ask an application-scoped source whether it applies right now
 
 ```kotlin
 class KioskState {                     // application-scoped
-    @Volatile var locked: Boolean = false
+    val locked: MutableStateFlow<Boolean> = MutableStateFlow(false)
 }
 
 DialogWindowHardwareKeyPolicy.install { event ->
-    kioskState.locked && event.isVolumeKey()
+    kioskState.locked.value && event.isVolumeKey()
 }
 ```
 

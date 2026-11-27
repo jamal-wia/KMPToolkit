@@ -57,7 +57,8 @@ artifacts by coordinate.
   case: Android only, see § "One module is Android-only".
 - Build wiring: convention plugins in `build-logic/` (`kmptoolkit.library`, `kmptoolkit.library.jvm`
   for a JVM-only module, `kmptoolkit.compose`, `kmptoolkit.publish`, `kmptoolkit.androidtest`, `kmptoolkit.ffm`
-  for a runtime-gated FFM compilation inside a JDK 21 module) — see that module's own KDoc for what each does
+  for a runtime-gated FFM compilation inside a JDK 21 module, `kmptoolkit.synchygiene` for the `checkSyncHygiene` scan in a
+  host that applies no library convention) — see that module's own KDoc for what each does
   and why it's a `Plugin<Project>` class rather than a precompiled script plugin.
 - Full module list, dependency graph, and what's planned vs. published: root `README.md`.
 - Design principles: `docs/01-architecture.md`.
@@ -190,6 +191,11 @@ the four-file minimum (overview, getting-started, guide, API reference).
   hand side or from a constructor call — e.g. `val threshold: Double = computeThreshold()`, not
   `val threshold = computeThreshold()`. A literal (`val count = 0`) or a constructor call that names
   its own type (`val matcher = SlidingWindowMatcher(config)`) doesn't need one.
+- High-level synchronisation first: `MutableStateFlow` (`value`, `update`, `compareAndSet`), `Mutex`, `Channel`, structured
+  concurrency, `suspendCancellableCoroutine`, `callbackFlow`, `StateMachineLock`. `@Volatile`, `synchronized`, raw atomics,
+  `ReentrantLock` and latches only where those are impossible (a blocking or native callback thread, a shutdown hook, a
+  non-suspending SPI that must not block), each with a `// low-level-sync:` comment; `checkSyncHygiene` enforces it (see
+  `CONTRIBUTING.md`).
 
 ## 10. Working with the donor repositories
 
