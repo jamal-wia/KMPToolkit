@@ -51,7 +51,11 @@ internal object ClaimsInDoubt {
 
     // Release wake: the release of a claim belongs to rule P3, and so does telling the engine that replaced the releaser.
 
-    private val wakes: MutableStateFlow<List<() -> Unit>> = MutableStateFlow(emptyList())
+    // One holder per registration, without equals (D-9): a handle removes exactly its own entry, even when the same
+    // callback instance (or an equal one) was registered twice.
+    private class Wake(val call: () -> Unit)
+
+    private val wakes: MutableStateFlow<List<Wake>> = MutableStateFlow(emptyList())
 
     /** How many engines are registered for a release wake. For tests that pin the registrations do not leak. */
     internal val wakeCount: Int
@@ -63,8 +67,9 @@ internal object ClaimsInDoubt {
      * throw: an engine passes its `trigger()`, a send to a conflated channel.
      */
     fun onRelease(wake: () -> Unit): DisposableHandle {
-        wakes.update { it + wake }
-        return DisposableHandle { wakes.update { list -> list.filterNot { it === wake } } }
+        val entry: Wake = Wake(wake)
+        wakes.update { it + entry }
+        return DisposableHandle { wakes.update { list -> list.filterNot { it === entry } } }
     }
 
     /**
@@ -73,7 +78,7 @@ internal object ClaimsInDoubt {
      * A wake only causes a pass; nothing is written because of it.
      */
     fun announceRelease() {
-        val snapshot: List<() -> Unit> = wakes.value
-        snapshot.forEach { it() }
+        val snapshot: List<Wake> = wakes.value
+        snapshot.forEach { it.call() }
     }
 }
