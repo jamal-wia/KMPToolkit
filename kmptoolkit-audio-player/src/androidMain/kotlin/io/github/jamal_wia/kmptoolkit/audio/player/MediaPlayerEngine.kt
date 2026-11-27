@@ -355,10 +355,22 @@ internal class MediaPlayerEngine(
         }
     }
 
-    /** Puts the rate setSpeed last asked for on [player], only while it is playing (see setSpeed). */
+    /**
+     * Puts the rate setSpeed last asked for on [player], only while it is playing (see setSpeed). Applied again until the
+     * cell is unchanged, so a setSpeed from another thread during this call is the last rate the platform hears (as in
+     * applyOutputSettings). A platform state error here is swallowed, so the caller's loop still re-checks a pause.
+     */
     private fun applyRememberedSpeed(player: MediaPlayer) {
-        val rate: Float = speed.value ?: return
-        if (player.isPlaying) applyRate(player, rate)
+        try {
+            var rate: Float
+            do {
+                rate = speed.value ?: return
+                if (!player.isPlaying) return
+                applyRate(player, rate)
+            } while (rate.toRawBits() != speed.value?.toRawBits())
+        } catch (_: IllegalStateException) {
+            // Released or failed meanwhile: the restart loop's re-check (and the release's own path) decide what follows.
+        }
     }
 
     override fun setVolume(volume: Float) {

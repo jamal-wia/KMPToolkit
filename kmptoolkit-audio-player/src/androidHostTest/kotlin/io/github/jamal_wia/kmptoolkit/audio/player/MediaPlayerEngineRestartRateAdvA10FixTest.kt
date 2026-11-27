@@ -118,6 +118,52 @@ class MediaPlayerEngineRestartRateAdvA10FixTest {
         close(loaded)
     }
 
+    @Test
+    fun `a rate set from another thread during the restart wins`(): Unit = runBlocking {
+        val loaded: AdvA10FixLoaded = advA10FixLoad(context)
+        loaded.engine.setSpeed(2f)
+        loaded.engine.start()
+        loaded.nativeEnd()
+        loaded.engine.seekTo(0L)
+        idle()
+        assertEquals(2f, loaded.shadow.rate, "control: with nobody in between the restart plays at the remembered rate")
+        val set = AtomicBoolean(false)
+        loaded.nativeEnd()
+        loaded.engine.seekTo(0L)
+        AdvA10FixShadowMediaPlayer.atRateRead.set {
+            val other: Thread = thread(name = "adv-a10-fix-speed") { loaded.engine.setSpeed(3f) }
+            other.join(HANG_BOUND_MS)
+            set.set(!other.isAlive)
+        }
+        idle()
+        assertTrue(set.get(), "control: the other rate was set inside the restart")
+        assertEquals(3, loaded.shadow.starts.get(), "control: the engine restarted both times")
+        assertEquals(3f, loaded.shadow.rate, "the latest rate asked for is the one the platform plays at")
+        close(loaded)
+    }
+
+    @Test
+    fun `a pause during the restart survives a state error from the rate assignment`(): Unit = runBlocking {
+        val loaded: AdvA10FixLoaded = advA10FixLoad(context)
+        loaded.engine.setSpeed(2f)
+        loaded.engine.start()
+        loaded.nativeEnd()
+        loaded.engine.seekTo(0L)
+        val paused = AtomicBoolean(false)
+        AdvA10FixShadowMediaPlayer.failRateAssignments.set(true)
+        AdvA10FixShadowMediaPlayer.beforeStart.set {
+            val other: Thread = thread(name = "adv-a10-fix-pause-before-start") { loaded.engine.pause() }
+            other.join(HANG_BOUND_MS)
+            paused.set(!other.isAlive)
+        }
+        idle()
+        assertTrue(paused.get(), "control: the pause ran inside the restart")
+        assertEquals(1, loaded.shadow.rateAssignments.get(), "control: the rate assignment was attempted")
+        assertFalse(loaded.shadow.playingNow, "the pause is applied")
+        close(loaded)
+        assertEquals(1, loaded.shadow.releases.get(), "freed once")
+    }
+
     private companion object {
         /** A hang bound for a join, never asserted as a time. */
         const val HANG_BOUND_MS: Long = 10_000L

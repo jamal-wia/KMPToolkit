@@ -85,7 +85,10 @@ session is still the current one before it calls the listener.
 a `seekTo` can arrive after the call returned. From a `seekTo` away from the end until the platform confirms it
 (`OnSeekCompleteListener`), the engine does not report a completion. If playback was asked for (`start` with no
 `pause` since), the engine starts the `MediaPlayer` again at the last rate `setSpeed` asked for, and playback goes on
-from the seek target. None of these supersede an end:
+from the seek target. A `seekTo` made on another thread while the engine is already reporting an end, which runs on the
+main looper, does not supersede that end: the engine decides about an end and then calls the listener, and no method but
+`release()` waits for a listener call. A seek made on the main looper, or before that decision, is never affected.
+None of these supersede an end:
 - a seek to or past the end;
 - any seek in a source of unknown length;
 - a seek the platform refuses (it leaves an earlier accepted seek in effect).
@@ -97,16 +100,19 @@ This rests on the platform's documented behaviour, which has not been observed o
 - it refuses a seek by throwing.
 
 Against a platform that breaks one of these, the engine still never reports after `release()`, never frees a player
-twice and never stops reporting ends. Each such break costs at most one end, either lost or reported over a seek. Two
+twice and never stops reporting ends. Each such break costs at most one end, either lost or reported over a seek. Three
 such cases are known:
 - a seek the platform accepts but never confirms costs the next end once;
 - when two seeks overlap, the earlier seek's confirmation can arrive after the later seek was recorded, so an end the
-  later seek superseded can still be reported (a real end is never lost this way).
+  later seek superseded can still be reported (a real end is never lost this way);
+- a platform that delivers one end twice, both before a seek was recorded, can have the second reported over
+  that seek.
 
-**Playback speed** is applied via `PlaybackParams`, available since API 23. The module's `minSdk` is
-24, so there is no fallback path. The rate is pushed only while playing: assigning `playbackParams`
-to a paused `MediaPlayer` starts playback on several API levels. A rate inside the configured range that the device's `PlaybackParams` refuses is ignored (playback keeps its previous rate) and `playbackSpeedFlow` still reports the requested value. The engine remembers the rate it was last asked for and applies it when it
-starts the `MediaPlayer` itself after a superseded end.
+**Playback speed** is applied via `PlaybackParams`, available since API 23. The module's `minSdk` is 24, so there is no
+fallback path. The rate is pushed only while playing: assigning `playbackParams` to a paused `MediaPlayer` starts
+playback on several API levels. A rate inside the configured range that the device's `PlaybackParams` refuses is
+ignored (playback keeps its previous rate) and `playbackSpeedFlow` still reports the requested value. The engine
+remembers the rate it was last asked for and applies it when it starts the `MediaPlayer` itself after a superseded end.
 
 **A load that throws publishes nothing.** Whatever makes `load` throw, including a platform that refuses one of the
 setters applied after the wait (listeners, volume, looping), frees the `MediaPlayer` it created and leaves no handle live. A cancellation
@@ -216,10 +222,13 @@ also makes `prepare()`'s cancellation contract hold on iOS.
 Before 7.0.0 only the end-of-item notification was observed, so a stream that died mid-track left the state at
 `Playing`.
 
-**Seeks are exact.** `seekTo` asks AVFoundation for the requested playhead with zero tolerance, not the nearest sync point. An end-of-item notification that was already queued on the main thread when another thread called `seekTo` away from
-the end is dropped, and the player is set playing again if it was: an accepted seek supersedes an end that has not been
-reported yet (the `PlaybackEngine` rule), so the player never ends `Completed` after a `seekTo` the user made last. A seek
-to or past the end does not supersede it, and its end is reported (a looping source: see **Repeat**).
+**Seeks are exact.** `seekTo` asks AVFoundation for the requested playhead with zero tolerance, not the nearest sync
+point. An end-of-item notification that was already queued on the main thread when another thread called `seekTo` away
+from the end is dropped, and the player is set playing again if it was: an accepted seek supersedes an end that has not
+been reported yet (the `PlaybackEngine` rule), so the player never ends `Completed` after a `seekTo` the user made
+last. A `seekTo` made on another thread while the engine is already reporting an end on the main thread does not
+supersede that end (the `PlaybackEngine` rule). A seek to or past the end does not supersede it, and its end is
+reported (a looping source: see **Repeat**).
 
 **Buffering** is reported through `isBufferingFlow` from `AVPlayer.timeControlStatus`: waiting to play at the
 specified rate for a reason other than "evaluating buffering rate" counts as a stall.
