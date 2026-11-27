@@ -135,7 +135,8 @@ Objective-C exception that Kotlin/Native cannot catch, so the player refuses it 
 
 **Assets** resolve through `NSBundle.URLForResource(name:withExtension:subdirectory:)`, so the
 extension in the path matters — `AudioSource.Asset("chime.mp3")` looks up `chime` with extension
-`mp3`. The lookup tries the bundle root first, then each entry of `assetSubdirectories` in order:
+`mp3`. A path whose file name has no name or no extension (`""`, `".mp3"`, `"chime"`, `"chime.mp3."`, `"sounds/"`)
+names no asset and is refused with an `IllegalArgumentException`. The lookup tries the bundle root first, then each entry of `assetSubdirectories` in order:
 
 ```kotlin
 // Compose Multiplatform puts resources under compose-resources/
@@ -203,13 +204,15 @@ Before 7.0.0 only the end-of-item notification was observed, so a stream that di
 **Seeks are exact.** `seekTo` asks AVFoundation for the requested playhead with zero tolerance, not the nearest sync point. An end-of-item notification that was already queued on the main thread when another thread called `seekTo` away from
 the end is dropped, and the player is set playing again if it was: an accepted seek supersedes an end that has not been
 reported yet (the `PlaybackEngine` rule), so the player never ends `Completed` after a `seekTo` the user made last. A seek
-to or past the end does not supersede it, and its end is reported.
+to or past the end does not supersede it, and its end is reported (a looping source: see **Repeat**).
 
 **Buffering** is reported through `isBufferingFlow` from `AVPlayer.timeControlStatus`: waiting to play at the
 specified rate for a reason other than "evaluating buffering rate" counts as a stall.
 
 **Repeat** (`RepeatMode.One`) seeks to `0`, plays and re-applies the rate when the end-of-item notification arrives,
-so a short gap is possible; a source that was paused stays paused at its end. A `release()` or `unload()` during a load ends it
+so a short gap is possible; a source that was paused stays paused at its end. When such an end meets a `seekTo` to or
+past the end that is not applied yet, the seek comes first: a playing source then goes round, a paused one stays at the
+seek target. A `release()` or `unload()` during a load ends it
 at once and frees the `AVPlayer`; the player reports `Idle`.
 
 **Errors** are `IllegalStateException` carrying the `AVPlayerItem`'s `localizedDescription` together with the underlying
@@ -226,6 +229,7 @@ abandoned load of a stalled stream does not keep its `AVPlayer` and item alive u
 A `release()` that lands while a load is in flight ends that `load` at once with an `IllegalStateException`, also while the
 main thread is busy and also after the load's main-thread work finished but before its caller resumed: `load` never returns
 normally for a source `release()` already freed (a `release()` after that check is ordered after the load, like any later call).
+A `load` released or cancelled before the main thread starts its work does not switch or activate the audio session.
 A cancelled `load` returns to its caller at once, even while the main thread is busy: the main-thread work runs as its own
 coroutine and its cleanup happens when the main queue next turns (a load cancelled before that never creates a session).
 Notifications are attributed to the load they belong to: no completion and no failure is reported for a source until `load` has

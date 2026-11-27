@@ -19,6 +19,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
@@ -280,8 +281,13 @@ internal class AvPlayerEngine(
         val abortSlot: Slot<CompletableDeferred<Unit>?> = Slot(aborted)
         loadAbort.value = abortSlot
         if (releases.load() != epoch) aborted.complete(Unit)
+        val caller: Job? = currentCoroutineContext()[Job]
         val body: Deferred<Session> = mainScope.async {
-            if (managesAudioSession) activateAudioSession()
+            // Not for a load that is already dead when main gets to it: activating the audio session interrupts other
+            // apps' audio, and nothing would undo it. The caller's job is asked too, because a caller on the main
+            // thread that was cancelled resumes, and cancels this body, only after the body has run.
+            val wanted: Boolean = releases.load() == epoch && caller?.isActive != false
+            if (managesAudioSession && wanted) activateAudioSession()
 
             val item = AVPlayerItem(uRL = url)
             val created = AVPlayer(playerItem = item)
@@ -292,13 +298,13 @@ internal class AvPlayerEngine(
             try {
                 // A release() from another thread that ran before the session was visible swapped nothing out;
                 // the epoch tells this load it was released anyway.
-                check(releases.load() == epoch) { "The engine was released while loading" }
+                check(releases.load() == epoch) { RELEASED_WHILE_LOADING }
                 observeNotifications(loading)
                 awaitReadyToPlay(loading)
                 refresh(loading)
                 // refresh reads the status too: a failure it saw (isLoaded is still false) is thrown here, not lost.
                 throwIfLoadFailed(loading)
-                check(session.value === loading) { "The engine was released while loading" }
+                check(session.value === loading) { RELEASED_WHILE_LOADING }
                 loading.handOver.compareAndSet(HandOver.Loading, HandOver.Done)
                 loading.monitor = mainScope.launch {
                     while (isActive && session.value === loading) {
@@ -341,9 +347,9 @@ internal class AvPlayerEngine(
             } ?: run {
                 // A body that already published its session is cancelled so its polling ends now (release() swapped the
                 // session out and posted its teardown). One that has not started is left to run: when main turns it finds
-                // the engine released and tears down whatever it created exactly once, like a release landing while it runs.
+                // the engine released, leaves the audio session alone and tears down whatever it created exactly once.
                 abandon(cancelBody = installed.value != null)
-                throw IllegalStateException("The engine was released while loading")
+                throw IllegalStateException(RELEASED_WHILE_LOADING)
             }
         } catch (cancellation: CancellationException) {
             abandon(cancelBody = true)
@@ -354,7 +360,7 @@ internal class AvPlayerEngine(
         // The body finished, but a release() (or a listener's release from a monitor tick) may have taken the session
         // between the body's end and this resumption, a window the caller's dispatcher decides: that load never returns
         // normally for a source release() already freed (the release already tears the session down).
-        check(session.value === finished) { "The engine was released while loading" }
+        check(session.value === finished) { RELEASED_WHILE_LOADING }
         // The caller has the source now. A failure that arrived between the body's end and this point is thrown
         // here (the listener never heard it); from now on failures are reported.
         val before: HandOver = finished.handOver.getAndUpdate { stage: HandOver ->
@@ -463,7 +469,7 @@ internal class AvPlayerEngine(
      */
     private suspend fun awaitReadyToPlay(loading: Session) {
         while (true) {
-            check(session.value === loading) { "The engine was released while loading" }
+            check(session.value === loading) { RELEASED_WHILE_LOADING }
             throwIfLoadFailed(loading)
             when (itemStatusOf(loading.item)) {
                 AVPlayerItemStatusReadyToPlay -> return
@@ -533,7 +539,9 @@ internal class AvPlayerEngine(
      * seek away from the end, already accepted by [seekTo], has superseded is neither reported nor restarted
      * ([PlaybackEngine]: a completion describes the playhead when it was reported): that seek is applied right
      * after (or is under way), and the player AVFoundation paused at the end is set playing again if the app was
-     * playing. A seek to or past the end supersedes nothing, so its end is a real one.
+     * playing. A seek to or past the end supersedes nothing, so its end is a real one; on a looping source that seek is
+     * still the later call, so the restart comes after it and only if the app is playing then: a paused source stays
+     * where the seek put it.
      */
     private fun onPlayedToEnd(current: Session) {
         if (session.value !== current) return
@@ -545,17 +553,31 @@ internal class AvPlayerEngine(
             resumeIfPlaying(current)
             return
         }
-        if (looping) {
-            val seek: PendingSeekSlot.Token = current.pendingSeek.begin(0L)
-            current.positionMs.value = 0L
-            current.restartSeek = seek
-            seekPlayer(current, seek)
-            // Only a source the app is playing restarts: a pause that ran before this notification stays a pause.
-            resumeIfPlaying(current)
-        } else {
+        if (!looping) {
             refresh(current)
             ifCurrent(current) { onCompleted() }
+        } else if (pendingTarget == null || ownRestart) {
+            restartFromZero(current)
+        } else {
+            // A seek to or past the end is accepted and not applied yet: restarting here would put the restart's
+            // playhead over the accepted one, and the seek block queued behind would then move the player back to the
+            // end. Queued behind it instead, so the calls take effect in the order they were made.
+            onMain {
+                val later: Long? = current.pendingSeek.targetMs
+                val movedAway: Boolean = later != null && later < current.item.duration.toMillis()
+                if (session.value === current && current.wantsToPlay && !movedAway) restartFromZero(current)
+            }
         }
+    }
+
+    /** Main thread. Takes a looping source back to its beginning. */
+    private fun restartFromZero(current: Session) {
+        val seek: PendingSeekSlot.Token = current.pendingSeek.begin(0L)
+        current.positionMs.value = 0L
+        current.restartSeek = seek
+        seekPlayer(current, seek)
+        // Only a source the app is playing restarts: a pause that ran before this notification stays a pause.
+        resumeIfPlaying(current)
     }
 
     /**
@@ -649,6 +671,11 @@ internal class AvPlayerEngine(
     }
 
     private fun resolveAssetUrl(path: String): NSURL? {
+        // NSBundle reads an empty name or an empty extension as "any" and would hand back some other resource, so
+        // a path whose file name lacks either (the extension is required, see AudioSource.Asset) names nothing.
+        val fileName: String = path.substringAfterLast('/')
+        val dot: Int = fileName.lastIndexOf('.')
+        if (dot <= 0 || dot == fileName.lastIndex) return null
         val name: String = path.substringBeforeLast(".")
         val extension: String = path.substringAfterLast(".", "")
         val roots: List<String?> = listOf(null) + assetSubdirectories
@@ -675,6 +702,7 @@ internal class AvPlayerEngine(
     }
 
     private companion object {
+        const val RELEASED_WHILE_LOADING: String = "The engine was released while loading"
         const val MILLIS_PER_SECOND: Double = 1000.0
         const val MAX_SEEK_MS: Long = Int.MAX_VALUE.toLong()
 
