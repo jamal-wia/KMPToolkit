@@ -25,6 +25,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * S1/S2 is allowed to abandon work, not to take the host application's I/O threads with it).
  */
 class BridgeStarvationSuspectsAdvB3Test {
+    // Control re-pinned to the engine bound by advisor ruling round 3 (D-24): IO's size described the pre-fix mechanism.
+
 
     private fun ioLimit(): Int =
         System.getProperty("kotlinx.coroutines.io.parallelism")?.toIntOrNull()
@@ -34,6 +36,7 @@ class BridgeStarvationSuspectsAdvB3Test {
     @Test
     fun `abandoned lookups of a hung loader do not stop a healthy engine from loading`() {
         val limit: Int = ioLimit()
+        val expected: Int = VideoBackedPlaybackEngine.LOOKUPS_PER_ENGINE
         val gate = CountDownLatch(1)
         val parked = AtomicInteger()
         val hung = object : ClassLoader(null) {
@@ -63,11 +66,13 @@ class BridgeStarvationSuspectsAdvB3Test {
                 }
                 val settle = CountDownLatch(1)
                 var waited = 0L
-                while (parked.get() < limit && waited < HANG_BOUND_MS) {
+                while (parked.get() < expected && waited < HANG_BOUND_MS) {
                     settle.await(20, TimeUnit.MILLISECONDS)
                     waited += 20
                 }
-                assertEquals(limit, parked.get(), "control: the hung loader did not occupy $limit threads")
+                assertEquals(expected, parked.get(), "control: the hung loader did not occupy $expected threads")
+                settle.await(200, TimeUnit.MILLISECONDS)
+                assertEquals(expected, parked.get(), "control: the hung loader exceeded the engine bound $expected")
                 jobs.forEach { it.cancel() }
                 assertTrue(withTimeoutOrNull(HANG_BOUND_MS) { jobs.forEach { it.join() }; true } ?: false, "cancel hung")
                 val loaded: Boolean = withTimeoutOrNull(5_000L) {

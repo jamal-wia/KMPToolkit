@@ -29,6 +29,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 @OptIn(ToolkitInternalApi::class)
 class VlcjStarvationSuspectsAdvB3Test {
+    // Control re-pinned to the engine bound by advisor ruling round 3 (D-24): IO's size described the pre-fix mechanism.
+
 
     private val inline: Executor = Executor { it.run() }
 
@@ -55,6 +57,7 @@ class VlcjStarvationSuspectsAdvB3Test {
     fun `abandoned stuck resolutions do not stop a healthy engine from resolving`() {
         val limit: Int = System.getProperty("kotlinx.coroutines.io.parallelism")?.toIntOrNull()
             ?: maxOf(64, Runtime.getRuntime().availableProcessors())
+        val expected: Int = VlcjVideoEngine.RESOLUTIONS_PER_ENGINE
         val gate = CountDownLatch(1)
         val parked = AtomicInteger()
         val stuck: VlcjVideoEngine = engineWith { _, _ ->
@@ -78,8 +81,10 @@ class VlcjStarvationSuspectsAdvB3Test {
             }
             var tries = 0
             val settle = CountDownLatch(1)
-            while (parked.get() < limit && tries++ < SETTLE_TRIES) settle.await(10, TimeUnit.MILLISECONDS)
-            assertEquals(limit, parked.get(), "control: the stuck resolutions did not occupy $limit threads")
+            while (parked.get() < expected && tries++ < SETTLE_TRIES) settle.await(10, TimeUnit.MILLISECONDS)
+            assertEquals(expected, parked.get(), "control: the stuck resolutions did not occupy $expected threads")
+            settle.await(200, TimeUnit.MILLISECONDS)
+            assertEquals(expected, parked.get(), "control: the stuck resolutions exceeded the engine bound $expected")
             loads.forEach { it.cancel() }
             val outcome: Throwable? = runBlocking {
                 withTimeoutOrNull(5_000L) { runCatching { healthy.load(VideoSource.File("fine")) }.exceptionOrNull() }
