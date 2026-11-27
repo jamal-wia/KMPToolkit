@@ -81,9 +81,9 @@ most for the one call already inside libVLC. Teardown of a loaded source runs on
 
 - A temporary copy of a jar asset exists until its source is unloaded.
 - An asset copy that never finishes (a class loader stream that blocks for good) keeps its thread until it returns, also after
-  its load was cancelled. One engine pins at most as many threads as `Dispatchers.IO` itself has (64, or the processor count
-  when larger), on a view of its own, so other engines and the application's `Dispatchers.IO` are not starved; further copies
-  of that engine wait for a free thread.
+  its load was cancelled. One engine pins at most 4 threads and all vlcj and JavaFX audio engines of the process together at most 64 (separately
+  for asset lookups and for copies), on views that are not `Dispatchers.IO`'s own limit, so the application's
+  `Dispatchers.IO` is not starved. Past 64 stuck ones, loads queue until the caller cancels or the load timeout ends them.
 - The adapter ignores the picture. An audio player over a file that has video still lets VLC decode it; the cost is not
   measured by this library.
 - On macOS, a first access to Desktop or Documents files can raise the system's privacy (TCC) prompt.

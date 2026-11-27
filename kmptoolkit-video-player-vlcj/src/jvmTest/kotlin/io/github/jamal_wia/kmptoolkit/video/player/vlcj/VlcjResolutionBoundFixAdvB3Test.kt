@@ -19,7 +19,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Adjacent to round 3 suspect R3-S2 (the fix: the resolutions of an engine run on a bounded view of Dispatchers.IO).
+ * Adjacent to round 3 suspect R3-S2 (the fix, advisor ruling D-24: 4 resolution threads per engine, 64 per process for
+ * all vlcj engines, on views of Dispatchers.IO).
  * Sentences checked: the vlcj engine's resolution comment and docs, "an abandoned resolution still has to finish and
  * free its temporary copy" (so every resolution that started ends), and that a queued resolution that was cancelled
  * never starts (no copy is made for a load nobody waits for).
@@ -28,9 +29,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 class VlcjResolutionBoundFixAdvB3Test {
 
     private val inline: Executor = Executor { it.run() }
-
-    private fun bound(): Int =
-        System.getProperty("kotlinx.coroutines.io.parallelism")?.toIntOrNull() ?: maxOf(64, Runtime.getRuntime().availableProcessors())
 
     private fun waitUntil(condition: () -> Boolean): Boolean {
         val settle = CountDownLatch(1)
@@ -77,7 +75,7 @@ class VlcjResolutionBoundFixAdvB3Test {
     /** The bound is reached exactly and never exceeded; cancelled resolutions queued behind it never start. */
     @Test
     fun `one engine never holds more resolution threads than the bound and cancelled queued ones never start`() {
-        val limit: Int = bound()
+        val limit: Int = VlcjVideoEngine.RESOLUTIONS_PER_ENGINE
         val counters = Counters(CountDownLatch(1))
         val engine: VlcjVideoEngine = engineOver(counters)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -107,7 +105,7 @@ class VlcjResolutionBoundFixAdvB3Test {
     /** A resolution waiting for a free thread is not lost: once threads free, its load goes on (and ends at discover). */
     @Test
     fun `a resolution queued behind the bound runs when a thread frees`() {
-        val limit: Int = bound()
+        val limit: Int = VlcjVideoEngine.RESOLUTIONS_PER_ENGINE
         val counters = Counters(CountDownLatch(1))
         val engine: VlcjVideoEngine = engineOver(counters)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -126,6 +124,53 @@ class VlcjResolutionBoundFixAdvB3Test {
             counters.gate.countDown()
             scope.cancel()
             engine.dispose()
+        }
+    }
+
+    /**
+     * The bound holds for the process, not per engine: eighteen engines with stuck resolutions pin 64 threads together,
+     * engine churn does not buy new threads, cancelled queued resolutions never start, and once the streams return a
+     * healthy engine resolves (and reaches `discover`).
+     */
+    @Test
+    fun `stuck resolutions of many and of churned engines never hold more threads than the process bound`() {
+        val perProcess: Int = VlcjVideoEngine.RESOLUTIONS_PER_PROCESS
+        val perEngine: Int = VlcjVideoEngine.RESOLUTIONS_PER_ENGINE
+        val counters = Counters(CountDownLatch(1))
+        val engines: MutableList<VlcjVideoEngine> = mutableListOf()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val loads: MutableList<Deferred<Unit>> = mutableListOf()
+        fun stuckEngine(round: Int) {
+            val engine: VlcjVideoEngine = engineOver(counters)
+            engines += engine
+            repeat(perEngine + 2) { index: Int -> loads += scope.async { engine.load(VideoSource.File("p$round-$index")) } }
+        }
+        val healthy: VlcjVideoEngine = engineOver(Counters(CountDownLatch(0)))
+        try {
+            repeat(perProcess / perEngine + 2) { round: Int -> stuckEngine(round) }
+            assertTrue(waitUntil { counters.holding.get() >= perProcess }, "control: the process bound was never reached (${counters.holding.get()})")
+            val settle = CountDownLatch(1)
+            settle.await(200, TimeUnit.MILLISECONDS)
+            assertEquals(perProcess, counters.holding.get(), "stuck resolutions of many engines exceeded the process bound")
+            engines.forEach { it.dispose() }
+            repeat(4) { round: Int -> stuckEngine(100 + round) }
+            settle.await(200, TimeUnit.MILLISECONDS)
+            assertEquals(perProcess, counters.holding.get(), "engine churn bought new resolution threads")
+            assertEquals(perProcess, counters.entered.get(), "a resolution beyond the process bound entered")
+            loads.forEach { it.cancel() }
+            val left: Boolean = runBlocking { withTimeoutOrNull(BOUND_MS) { loads.forEach { it.join() }; true } } ?: false
+            assertTrue(left, "cancel hung")
+            counters.gate.countDown()
+            assertTrue(waitUntil { counters.exited.get() == perProcess }, "the abandoned resolutions did not finish (${counters.exited.get()})")
+            assertEquals(perProcess, counters.highest.get(), "more resolutions held threads at once than the process bound")
+            assertEquals(perProcess, counters.entered.get(), "a cancelled queued resolution started")
+            val outcome: Throwable? = runBlocking { withTimeoutOrNull(BOUND_MS) { runCatching { healthy.load(VideoSource.File("fine")) }.exceptionOrNull() } }
+            assertTrue(outcome is VlcUnavailableException, "a healthy engine did not resolve afterwards: $outcome")
+        } finally {
+            counters.gate.countDown()
+            scope.cancel()
+            engines.forEach { it.dispose() }
+            healthy.dispose()
         }
     }
 

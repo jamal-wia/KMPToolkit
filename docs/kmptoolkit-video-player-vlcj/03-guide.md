@@ -133,11 +133,12 @@ Nothing here differs from the shared contract, but it is worth knowing what happ
   source: its native media player, its last frame, and any temporary asset copy. Every callback from
   VLC's own threads is dropped from the moment the call starts, including callbacks already queued.
   A cancelled `prepare` returns at once even while an asset is still being copied from a slow class loader
-  stream; the copy finishes in the background and its temporary file is deleted. The resolutions of one engine
-  run on a view of `Dispatchers.IO` of their own, at most as wide as `Dispatchers.IO` itself (64, or the processor
-  count when larger, or `kotlinx.coroutines.io.parallelism`): resolutions stuck on streams that never end pin at
-  most that many threads and never starve another engine or the application's own use of `Dispatchers.IO`. A
-  resolution beyond the bound waits in the queue; a queued one whose load was cancelled never starts.
+  stream; the copy finishes in the background and its temporary file is deleted. Resolutions run on
+  views of `Dispatchers.IO` that are not its own limit: 4 threads per engine and 64 per process for all vlcj engines
+  together (stuck resolutions of disposed engines still count). Resolutions stuck on streams that never end therefore
+  cannot grow without bound however many engines come and go, and never starve the application's own use of
+  `Dispatchers.IO`. Past the bound a resolution waits in the queue until the caller cancels (or the player's load
+  timeout ends it); a queued one whose load was cancelled never starts.
 - **The libvlc instance** — the expensive part, whose creation scans VLC's plugins — is created by
   the first `prepare` and **kept** across all of the above, so switching sources or unloading never
   rebuilds it. `release()` frees it, on the player's background teardown thread after the last
