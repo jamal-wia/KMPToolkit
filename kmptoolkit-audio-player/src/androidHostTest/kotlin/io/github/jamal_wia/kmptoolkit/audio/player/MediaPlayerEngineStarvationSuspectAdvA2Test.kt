@@ -75,6 +75,8 @@ class MediaPlayerEngineStarvationSuspectAdvA2Test {
                 gates.update { it + gate }
                 opener.parkNextBefore(gate)
                 val loading: Job = launch(start = CoroutineStart.UNDISPATCHED) { engine.load(AudioSource.Remote(URL)) }
+                // the open must have entered the platform before its load leaves: an open still queued is skipped (A4-1)
+                pumpLooperUntil("the open entered the platform") { gate.entered.count == 0L }
                 loading.cancelAndJoin()
             }
             // control: the pool really is full of parked opens
