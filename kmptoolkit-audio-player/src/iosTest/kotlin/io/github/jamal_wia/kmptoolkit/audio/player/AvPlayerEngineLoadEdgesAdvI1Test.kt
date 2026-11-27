@@ -1,0 +1,94 @@
+package io.github.jamal_wia.kmptoolkit.audio.player
+
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import kotlin.concurrent.AtomicInt
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.newSingleThreadContext
+import kotlinx.coroutines.withTimeout
+import platform.Foundation.NSFileManager
+import platform.Foundation.NSString
+import platform.Foundation.NSThread
+import platform.Foundation.NSUTF8StringEncoding
+import platform.Foundation.create
+import platform.Foundation.writeToFile
+
+/**
+ * Unit I, round 1 (attack character catalogue): the edges of `load`. `PlaybackEngine`: "load honors cancellation ...
+ * Cancelled, it leaves nothing loaded" and "load reports failure by throwing, and must leave nothing playable behind".
+ */
+@OptIn(ToolkitInternalApi::class, DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class, ExperimentalForeignApi::class)
+class AvPlayerEngineLoadEdgesAdvI1Test {
+
+    private lateinit var movie: SilentMovieFixture
+
+    @BeforeTest
+    fun setUp() {
+        movie = SilentMovieFixture.create()
+    }
+
+    @AfterTest
+    fun tearDown() {
+        movie.delete()
+    }
+
+
+    /** `load` reports failure by throwing and leaves nothing: sources the platform cannot play settle with a failure. */
+    @Test
+    fun sourcesThatCannotPlayEndTheLoadWithAFailureAndLeaveNothing() = runPumped {
+        val directory: String = movie.path.substringBeforeLast("/")
+        val empty = "$directory/empty.mov"
+        check(NSFileManager.defaultManager.createFileAtPath(empty, contents = null, attributes = null)) { "no file" }
+        val garbage = "$directory/garbage.mov"
+        check(NSString.create(string = "this is not a movie").writeToFile(garbage, true, NSUTF8StringEncoding, null)) {
+            "no file"
+        }
+        val sources: List<AudioSource> = listOf(
+            AudioSource.File(empty),
+            AudioSource.File(garbage),
+            AudioSource.File("$directory/missing.mov"),
+            AudioSource.Remote(""),
+            AudioSource.Remote("no-scheme"),
+            AudioSource.Remote("file://$directory/missing.mov"),
+        )
+        val engine: AvPlayerEngine = newEngine()
+        val tearDowns = AtomicInt(0)
+        engine.tearDownObserver = { tearDowns.addAndGet(1) }
+        var failures = 0
+        sources.forEach { source: AudioSource ->
+            val outcome: Result<Unit> = try {
+                withTimeout(15_000L) { runCatching { engine.load(source) } }
+            } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
+                throw AssertionError("the load of $source neither returned nor threw within 15 s")
+            }
+            assertTrue(outcome.isFailure, "the load of $source succeeded")
+            assertFalse(engine.hasPlayer, "the failed load of $source left its session behind")
+            failures++
+        }
+        engine.release()
+        assertTrue(tearDowns.value <= failures, "more teardowns (${tearDowns.value}) than failed loads ($failures)")
+
+        // Control: a playable source still loads on the same engine afterwards.
+        engine.load(AudioSource.File(movie.path))
+        assertTrue(engine.durationMs() > 0L, "control: the engine must load a good source after the failures")
+        engine.release()
+    }
+
+    private companion object {
+        const val BLOCK_WAITS: Int = 5_000
+        const val BLOCK_WAIT_SECONDS: Double = 0.002
+    }
+}

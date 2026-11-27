@@ -10,6 +10,7 @@ import io.github.jamal_wia.kmptoolkit.core.newReentrantLock
 import kotlinx.cinterop.CValue
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.readValue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -93,6 +94,12 @@ internal class AvPlayerEngine(
     private val managesAudioSession: Boolean,
 ) : PlaybackEngine {
 
+    /**
+     * Holder of a value stored in a cell, without `equals`: every set creates a new one, so the cell always sees a
+     * change and a replacement that is `equals()`-equal to the old value still replaces it (D-9).
+     */
+    private class Slot<out T>(val value: T)
+
     /** One loaded source: its AVFoundation objects, observers, and the values the getters return. */
     private class Session(val player: AVPlayer, val item: AVPlayerItem) {
         // Cells (MutableStateFlow, nothing collects them): written on the main thread (seekTo also on the
@@ -134,7 +141,9 @@ internal class AvPlayerEngine(
 
     // Cells (listener, speed, volume, looping): set through the synchronous SPI from any thread and read on
     // the main thread by dispatched blocks and observers. MutableStateFlows nothing collects.
-    private val listener: MutableStateFlow<PlaybackEngineListener?> = MutableStateFlow(null)
+    // Every set stores a fresh [Slot] (D-9): a MutableStateFlow drops a write equal to its value, so storing the listener
+    // itself would keep the OLD listener when the new one is equals()-equal to it (a data class, a value-equal fake).
+    private val listener: MutableStateFlow<Slot<PlaybackEngineListener?>> = MutableStateFlow(Slot(null))
 
     /**
      * How many [onMain] blocks are dispatched to the main queue and not yet started, so a call already on the
@@ -191,33 +200,33 @@ internal class AvPlayerEngine(
     internal val loadedItem: AVPlayerItem? get() = session.value?.item
 
     /** Test hook: how the engine reads an item's status (load poll and monitor). Real AVFoundation unless a test replaces it. */
-    private val itemStatusOfCell: MutableStateFlow<(AVPlayerItem) -> AVPlayerItemStatus> =
-        MutableStateFlow { item: AVPlayerItem -> item.status }
+    private val itemStatusOfCell: MutableStateFlow<Slot<(AVPlayerItem) -> AVPlayerItemStatus>> =
+        MutableStateFlow(Slot { item: AVPlayerItem -> item.status })
     internal var itemStatusOf: (AVPlayerItem) -> AVPlayerItemStatus
-        get() = itemStatusOfCell.value
+        get() = itemStatusOfCell.value.value
         set(value) {
-            itemStatusOfCell.value = value
+            itemStatusOfCell.value = Slot(value)
         }
 
     /** Test hook: how the monitor decides the player is stalled. Real AVFoundation unless a test replaces it. */
-    private val stalledOfCell: MutableStateFlow<(AVPlayer) -> Boolean> =
-        MutableStateFlow { player: AVPlayer -> isStalled(player.timeControlStatus, player.reasonForWaitingToPlay) }
+    private val stalledOfCell: MutableStateFlow<Slot<(AVPlayer) -> Boolean>> =
+        MutableStateFlow(Slot { player: AVPlayer -> isStalled(player.timeControlStatus, player.reasonForWaitingToPlay) })
     internal var stalledOf: (AVPlayer) -> Boolean
-        get() = stalledOfCell.value
+        get() = stalledOfCell.value.value
         set(value) {
-            stalledOfCell.value = value
+            stalledOfCell.value = Slot(value)
         }
 
     /** Test hook: called on the main thread at the start of every teardown of a session. */
-    private val tearDownObserverCell: MutableStateFlow<(() -> Unit)?> = MutableStateFlow(null)
+    private val tearDownObserverCell: MutableStateFlow<Slot<(() -> Unit)?>> = MutableStateFlow(Slot(null))
     internal var tearDownObserver: (() -> Unit)?
-        get() = tearDownObserverCell.value
+        get() = tearDownObserverCell.value.value
         set(value) {
-            tearDownObserverCell.value = value
+            tearDownObserverCell.value = Slot(value)
         }
 
     override fun setListener(listener: PlaybackEngineListener?) {
-        this.listener.value = listener
+        this.listener.value = Slot(listener)
     }
 
     override suspend fun load(source: AudioSource) {
@@ -226,38 +235,52 @@ internal class AvPlayerEngine(
 
         val url: NSURL = resolveUrl(source)
 
-        withContext(Dispatchers.Main) {
-            if (managesAudioSession) activateAudioSession()
+        // Set by the main-thread body once the session is up. A cancellation can still arrive after the body finished
+        // and before the caller's dispatcher resumed it; withContext then throws although the body completed, and
+        // this is how the cancelled load finds the session it must not leave behind.
+        var installed: Session? = null
+        try {
+            withContext(Dispatchers.Main) {
+                if (managesAudioSession) activateAudioSession()
 
-            val item = AVPlayerItem(uRL = url)
-            val created = AVPlayer(playerItem = item)
-            created.volume = volume
-            val loading = Session(created, item)
-            session.value = loading
-            try {
-                // A release() from another thread that ran before the session was visible swapped nothing out;
-                // the epoch tells this load it was released anyway.
-                check(releases.load() == epoch) { "The engine was released while loading" }
-                observeNotifications(loading)
-                awaitReadyToPlay(loading)
-                refresh(loading)
-                // refresh reads the status too: a failure it saw (isLoaded is still false) is thrown here, not lost.
-                throwIfLoadFailed(loading)
-                check(session.value === loading) { "The engine was released while loading" }
-                loading.isLoaded = true
-                loading.monitor = mainScope.launch {
-                    while (isActive && session.value === loading) {
-                        delay(MONITOR_INTERVAL_MS)
-                        refresh(loading)
+                val item = AVPlayerItem(uRL = url)
+                val created = AVPlayer(playerItem = item)
+                created.volume = volume
+                val loading = Session(created, item)
+                session.value = loading
+                installed = loading
+                try {
+                    // A release() from another thread that ran before the session was visible swapped nothing out;
+                    // the epoch tells this load it was released anyway.
+                    check(releases.load() == epoch) { "The engine was released while loading" }
+                    observeNotifications(loading)
+                    awaitReadyToPlay(loading)
+                    refresh(loading)
+                    // refresh reads the status too: a failure it saw (isLoaded is still false) is thrown here, not lost.
+                    throwIfLoadFailed(loading)
+                    check(session.value === loading) { "The engine was released while loading" }
+                    loading.isLoaded = true
+                    loading.monitor = mainScope.launch {
+                        while (isActive && session.value === loading) {
+                            delay(MONITOR_INTERVAL_MS)
+                            refresh(loading)
+                        }
                     }
+                } catch (failure: Throwable) {
+                    // A load that throws or is cancelled leaves nothing playable behind (see PlaybackEngine).
+                    // compareAndSet so a concurrent release() that already took the session tears it down
+                    // exactly once.
+                    if (session.compareAndSet(loading, null)) tearDown(loading)
+                    throw failure
                 }
-            } catch (failure: Throwable) {
-                // A load that throws or is cancelled leaves nothing playable behind (see PlaybackEngine).
-                // compareAndSet so a concurrent release() that already took the session tears it down
-                // exactly once.
-                if (session.compareAndSet(loading, null)) tearDown(loading)
-                throw failure
             }
+        } catch (cancellation: CancellationException) {
+            // Cancelled "leaves nothing loaded" (PlaybackEngine): a session the body finished is swapped out here,
+            // unless release() or the body's own catch already took it (compareAndSet: torn down exactly once).
+            installed?.let { finished: Session ->
+                if (session.compareAndSet(finished, null)) onMain { tearDown(finished) }
+            }
+            throw cancellation
         }
     }
 
@@ -467,7 +490,7 @@ internal class AvPlayerEngine(
      * call, because a listener reacting to an earlier callback may have released the engine.
      */
     private inline fun ifCurrent(current: Session, call: PlaybackEngineListener.() -> Unit) {
-        withCallbackLock { if (session.value === current) listener.value?.call() }
+        withCallbackLock { if (session.value === current) listener.value.value?.call() }
     }
 
     private inline fun <T> withCallbackLock(block: () -> T): T {

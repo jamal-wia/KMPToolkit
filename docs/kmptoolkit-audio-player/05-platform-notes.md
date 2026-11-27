@@ -193,6 +193,9 @@ at once and frees the `AVPlayer`; the player reports `Idle`.
 `IllegalArgumentException` for an asset that is not in the bundle or a URL `NSURL` refuses.
 A load that fails or is cancelled releases its `AVPlayer`, item and end-of-item observer at once, as the
 Android engine does with its `MediaPlayer`, rather than holding them until the next load.
+This also holds when the caller is cancelled after the load's main-thread work finished but before its own dispatcher resumed it:
+the `CancellationException` that `load` throws then takes the just-installed session with it, so a cancelled `load` never leaves
+the engine loaded.
 
 **Headless simulators.** In a headless or standalone iOS simulator (for example Gradle's `iosSimulatorArm64Test`), items
 with an audio track fail with `-11800` (underlying `-12746`), so a consumer's tests should not rely on real audio playback
