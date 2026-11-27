@@ -11,6 +11,7 @@ import kotlinx.cinterop.CValue
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.readValue
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import platform.AVFAudio.AVAudioSession
 import platform.AVFAudio.AVAudioSessionCategoryPlayback
 import platform.AVFAudio.setActive
@@ -140,7 +142,8 @@ internal class AvPlayerEngine(
         /**
          * Where this session's load stands (a cell: the main-thread body, a failure notification and the caller
          * thread resuming from [load] all move it). Until the load handed the source over to its caller a failure is
-         * thrown by that load, not reported ([PlaybackEngineListener]); nothing is reported for the session either.
+         * thrown by that load, not reported ([PlaybackEngineListener]); no completion is reported for the session either (a stall is:
+         * the player holds it until the load settles).
          */
         val handOver: MutableStateFlow<HandOver> = MutableStateFlow(HandOver.Loading)
 
@@ -160,6 +163,13 @@ internal class AvPlayerEngine(
     // Every set stores a fresh [Slot] (D-9): a MutableStateFlow drops a write equal to its value, so storing the listener
     // itself would keep the OLD listener when the new one is equals()-equal to it (a data class, a value-equal fake).
     private val listener: MutableStateFlow<Slot<PlaybackEngineListener?>> = MutableStateFlow(Slot(null))
+
+    /**
+     * The load in flight, as the signal [release] completes to end it (a cell, nothing collects it; every set stores a
+     * fresh [Slot]). The caller of [load] waits for its main-thread body OR this signal, so a release ends the load
+     * at once even while the main queue is not turning; the body's own cleanup runs on main whenever it does.
+     */
+    private val loadAbort: MutableStateFlow<Slot<CompletableDeferred<Unit>?>> = MutableStateFlow(Slot(null))
 
     /**
      * How many [onMain] blocks are dispatched to the main queue and not yet started, so a call already on the
@@ -258,6 +268,12 @@ internal class AvPlayerEngine(
         // down by the completion handler below.
         // A cell (nothing collects it): the body publishes its session here, a cancelled caller on any thread reads it.
         val installed: MutableStateFlow<Session?> = MutableStateFlow(null)
+        // Published before the epoch is looked at again: a release() either sees this signal and completes it, or has
+        // already counted and is seen here, so no release can slip between the epoch read above and the publication.
+        val aborted: CompletableDeferred<Unit> = CompletableDeferred()
+        val abortSlot: Slot<CompletableDeferred<Unit>?> = Slot(aborted)
+        loadAbort.value = abortSlot
+        if (releases.load() != epoch) aborted.complete(Unit)
         val body: Deferred<Session> = mainScope.async {
             if (managesAudioSession) activateAudioSession()
 
@@ -293,12 +309,11 @@ internal class AvPlayerEngine(
                 throw failure
             }
         }
-        val finished: Session = try {
-            body.await()
-        } catch (cancellation: CancellationException) {
-            // Cancelled "leaves nothing loaded" (PlaybackEngine). If the body is still running it is cancelled and cleans
-            // up itself; if it finished (before or after this point) its session is swapped out here, unless release() or
-            // the body's own catch already took it (compareAndSet: torn down exactly once). Nothing here waits for main.
+        // What a load that ends without handing its source over leaves behind (PlaybackEngine: "leaves nothing loaded"):
+        // if the body is still running it is cancelled and cleans up itself; if it finished (before or after this point)
+        // its session is swapped out here, unless release() or the body's own catch already took it (compareAndSet:
+        // torn down exactly once). Nothing here waits for main.
+        fun abandon() {
             body.cancel()
             // The swap is atomic and needs no main thread, so the engine holds nothing the moment load returns; only the
             // teardown of the native objects is posted to main.
@@ -311,8 +326,26 @@ internal class AvPlayerEngine(
                     if (session.compareAndSet(orphan, null)) onMain { tearDown(orphan) }
                 }
             }
-            throw cancellation
         }
+        val finished: Session = try {
+            // The body's end or a release(), whichever comes first; a cancelled caller leaves at once either way.
+            select<Session?> {
+                body.onAwait { done: Session -> done }
+                aborted.onAwait { null }
+            } ?: run {
+                abandon()
+                throw IllegalStateException("The engine was released while loading")
+            }
+        } catch (cancellation: CancellationException) {
+            abandon()
+            throw cancellation
+        } finally {
+            loadAbort.compareAndSet(abortSlot, Slot(null))
+        }
+        // The body finished, but a release() (or a listener's release from a monitor tick) may have taken the session
+        // between the body's end and this resumption, a window the caller's dispatcher decides: that load never returns
+        // normally for a source release() already freed (the release already tears the session down).
+        check(session.value === finished) { "The engine was released while loading" }
         // The caller has the source now. A failure that arrived between the body's end and this point is thrown
         // here (the listener never heard it); from now on failures are reported.
         val before: HandOver = finished.handOver.getAndUpdate { stage: HandOver ->
@@ -403,10 +436,14 @@ internal class AvPlayerEngine(
     override fun release() {
         // The swap comes first and is atomic: from here on no callback of that session passes its
         // "still current" check, whichever thread release() was called from.
-        val released: Session = withCallbackLock {
+        val released: Session? = withCallbackLock {
             releases.incrementAndFetch()
             session.getAndUpdate { null }
-        } ?: return
+        }
+        // Ends a load still waiting for its body (the main queue may not be turning); after the count above, so a load
+        // publishing its signal later finds the count changed.
+        loadAbort.value.value?.complete(Unit)
+        if (released == null) return
         onMain { tearDown(released) }
     }
 

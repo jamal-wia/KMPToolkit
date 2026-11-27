@@ -204,6 +204,9 @@ the engine loaded.
 Every teardown (`release()`, a failed or a cancelled load) also detaches the item from its `AVPlayer`, so a stream the item was
 buffering stops at once rather than when the garbage collector frees it, and the asset's own loading is cancelled, so an
 abandoned load of a stalled stream does not keep its `AVPlayer` and item alive until the connection attempt ends.
+A `release()` that lands while a load is in flight ends that `load` at once with an `IllegalStateException`, also while the
+main thread is busy and also after the load's main-thread work finished but before its caller resumed: `load` never returns
+normally for a source `release()` already freed (a `release()` after that check is ordered after the load, like any later call).
 A cancelled `load` returns to its caller at once, even while the main thread is busy: the main-thread work runs as its own
 coroutine and its cleanup happens when the main queue next turns (a load cancelled before that never creates a session).
 Notifications are attributed to the load they belong to: nothing is reported for a source until `load` has returned it (an
