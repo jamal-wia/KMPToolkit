@@ -88,6 +88,7 @@ class DownloaderRegistryHolderQFixerR1Test {
         runCurrent()
 
         DownloaderRegistry.register(first)
+        runCurrent() // the awaiter resumes on the first registration before anything replaces it
         DownloaderRegistry.clear()
         DownloaderRegistry.register(second)
         waiter.join()
