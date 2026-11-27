@@ -95,7 +95,7 @@ The real-media classes (tiers C, K and R) run the real engine against real JavaF
   speed, looping off, a second resume, a release between the wrap and the next play).
   `JavaFxResumeAtWrapD2Boss1B6RealMediaTest` plays the same on the real decoder, 60 trials, at most 1 held, with no pause, with a
   pause of 0.6 s and with a pause of 3 s between the pause at the wrap and the start (the old seek path held in 6 to 11 of 60, and
-  at the 500 ms window's edge in 5 of 60 at 0.6 s and 5 of 30 at 3 s; each of the three tests takes about 3 to 5 minutes);
+  at the 500 ms window's edge in 5 of 60 at 0.6 s and 5 of 30 at 3 s; the three tests take about 3, 3.5 and 6 minutes, see "The real-media soak" below);
   knobs `-Pkmptoolkit.test.b6.b6Trials` and `-Pkmptoolkit.test.b6.b6MaxHeld`.
 - **Repeat mode switched at the end of a clip (tier F, tier K, tier C)** — `CycleDecisionD2Boss3FixModelTest`: JavaFX decides
   loop-or-end in one FX task and runs the engine's end handler in a later one, and the model delivers the same two steps
