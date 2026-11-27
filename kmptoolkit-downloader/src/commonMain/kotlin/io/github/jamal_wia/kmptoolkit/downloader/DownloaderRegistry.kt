@@ -3,9 +3,6 @@ package io.github.jamal_wia.kmptoolkit.downloader
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
-import kotlinx.coroutines.flow.FlowCollector
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -55,12 +52,13 @@ public object DownloaderRegistry {
     private val slot: MutableStateFlow<Registration?> = MutableStateFlow(null)
 
     /**
-     * The currently registered [Downloader], or `null` before any registration.
+     * The currently registered [Downloader], or `null` before any registration or after [clear]. A non-suspending peek;
+     * an entry point that may run before the host registers should use [await].
      *
-     * Every registration is published, also one whose downloader is `equals()` to the previous one: a collector sees
-     * the replacement, and [StateFlow.value] is the downloader registered last.
+     * Always the downloader passed to the most recent [register], also when it is `equals()` to the one it replaced.
      */
-    public val current: StateFlow<Downloader?> = CurrentView(slot)
+    public val current: Downloader?
+        get() = slot.value?.downloader
 
     /**
      * Publishes [downloader] for OS-created entry points to find. Called once by the host while it
@@ -88,18 +86,4 @@ public object DownloaderRegistry {
     }
 
     private val DEFAULT_AWAIT_TIMEOUT: Duration = 10.seconds
-
-    // The public view of the slot: a StateFlow of a plain MutableStateFlow<Downloader?> would drop (and keep the old
-    // value for) a registration equal to the current one, so the view maps the holders, which differ per register call.
-    @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
-    private class CurrentView(private val source: StateFlow<Registration?>) : StateFlow<Downloader?> {
-        override val value: Downloader?
-            get() = source.value?.downloader
-
-        override val replayCache: List<Downloader?>
-            get() = listOf(value)
-
-        override suspend fun collect(collector: FlowCollector<Downloader?>): Nothing =
-            source.collect { collector.emit(it?.downloader) }
-    }
 }

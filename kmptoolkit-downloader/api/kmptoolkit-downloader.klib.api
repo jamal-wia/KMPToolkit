@@ -497,7 +497,7 @@ sealed class io.github.jamal_wia.kmptoolkit.downloader/UnitDownloadState { // io
 
 final object io.github.jamal_wia.kmptoolkit.downloader/DownloaderRegistry { // io.github.jamal_wia.kmptoolkit.downloader/DownloaderRegistry|null[0]
     final val current // io.github.jamal_wia.kmptoolkit.downloader/DownloaderRegistry.current|{}current[0]
-        final fun <get-current>(): kotlinx.coroutines.flow/StateFlow<io.github.jamal_wia.kmptoolkit.downloader/Downloader?> // io.github.jamal_wia.kmptoolkit.downloader/DownloaderRegistry.current.<get-current>|<get-current>(){}[0]
+        final fun <get-current>(): io.github.jamal_wia.kmptoolkit.downloader/Downloader? // io.github.jamal_wia.kmptoolkit.downloader/DownloaderRegistry.current.<get-current>|<get-current>(){}[0]
 
     final fun clear() // io.github.jamal_wia.kmptoolkit.downloader/DownloaderRegistry.clear|clear(){}[0]
     final fun register(io.github.jamal_wia.kmptoolkit.downloader/Downloader) // io.github.jamal_wia.kmptoolkit.downloader/DownloaderRegistry.register|register(io.github.jamal_wia.kmptoolkit.downloader.Downloader){}[0]

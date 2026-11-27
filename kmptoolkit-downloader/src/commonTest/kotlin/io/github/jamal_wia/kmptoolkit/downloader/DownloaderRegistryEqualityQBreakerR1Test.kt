@@ -54,7 +54,7 @@ class DownloaderRegistryEqualityQBreakerR1Test {
 
         DownloaderRegistry.register(second)
 
-        assertSame(second, DownloaderRegistry.current.value, "Registering again replaces whatever was there (current)")
+        assertSame(second, DownloaderRegistry.current, "Registering again replaces whatever was there (current)")
         assertSame(second, DownloaderRegistry.await(), "Registering again replaces whatever was there (await)")
     }
 }

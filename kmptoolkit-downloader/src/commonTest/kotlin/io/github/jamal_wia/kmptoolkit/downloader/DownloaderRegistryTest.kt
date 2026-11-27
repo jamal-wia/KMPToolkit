@@ -81,7 +81,7 @@ class DownloaderRegistryTest {
         DownloaderRegistry.register(FakeManagerDownloader())
         DownloaderRegistry.clear()
 
-        assertEquals(null, DownloaderRegistry.current.value)
+        assertEquals(null, DownloaderRegistry.current)
     }
 
     private class FakeManagerDownloader : Downloader {

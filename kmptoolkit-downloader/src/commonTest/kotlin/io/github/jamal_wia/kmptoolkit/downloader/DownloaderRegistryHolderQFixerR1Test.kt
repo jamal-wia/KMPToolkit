@@ -4,11 +4,14 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertNull
 import kotlin.test.assertSame
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 /**
@@ -57,22 +60,39 @@ class DownloaderRegistryHolderQFixerR1Test {
 
         val replacement: Downloader = StubDownloader()
         DownloaderRegistry.register(replacement) // must not call the old downloader's equals
-        assertSame(replacement, DownloaderRegistry.current.value, "the replacement is current")
+        assertSame(replacement, DownloaderRegistry.current, "the replacement is current")
 
         DownloaderRegistry.register(hostile)
         DownloaderRegistry.clear() // must not call equals either
-        assertNull(DownloaderRegistry.current.value, "clear empties the slot")
+        assertNull(DownloaderRegistry.current, "clear empties the slot")
         hostile.armed = false
     }
 
     @Test
-    fun currentFlowDeliversTheReplacementByAnEqualDownloader() = runTest {
+    fun registeringAgainReplacesWhateverWasThereAlsoAnEqualDownloader() = runTest {
         val first: Downloader = EqualDownloader(StubDownloader())
         val second: Downloader = EqualDownloader(StubDownloader())
         DownloaderRegistry.register(first)
         DownloaderRegistry.register(second)
 
-        assertSame(second, DownloaderRegistry.current.first(), "a new collector starts from the downloader registered last")
-        assertSame(second, DownloaderRegistry.current.replayCache.single(), "the replay cache is the downloader registered last")
+        assertSame(second, DownloaderRegistry.current, "current is the downloader registered last")
+        assertSame(second, DownloaderRegistry.await(Duration.ZERO), "await finds the downloader registered last")
+    }
+
+    @Test
+    fun aPendingAwaitResumesOnTheFirstRegistrationNotTheEqualOneAfterClear() = runTest {
+        val first: Downloader = EqualDownloader(StubDownloader())
+        val second: Downloader = EqualDownloader(StubDownloader())
+        var awaited: Downloader? = null
+        val waiter = launch { awaited = DownloaderRegistry.await(10.seconds) }
+        runCurrent()
+
+        DownloaderRegistry.register(first)
+        DownloaderRegistry.clear()
+        DownloaderRegistry.register(second)
+        waiter.join()
+
+        assertSame(first, awaited, "the awaiter resumed on the first registration")
+        assertSame(second, DownloaderRegistry.current, "current is the equal downloader registered after clear")
     }
 }
