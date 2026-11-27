@@ -148,14 +148,10 @@ internal class MediaRecorderEngine(
         // Snapshotted once: release() on the caller's thread nulls the field, and the reference used
         // below must not change between the check and the call.
         val current: MediaRecorder = recorder.value ?: return null
-        return try {
-            amplitudeToDbfs(current.maxAmplitude)
-        } catch (@Suppress("TooGenericExceptionCaught", "SwallowedException") failure: RuntimeException) {
-            // getMaxAmplitude() throws IllegalStateException outside the recording state, which
-            // includes the moment between a pause()/stop()/release() and the metering coroutine
-            // noticing it. That is an ordinary answer ("nothing to measure"), not a failure.
-            null
-        }
+        // getMaxAmplitude() throws IllegalStateException outside the recording state, which includes
+        // the moment between a pause()/stop()/release() and the metering coroutine noticing it. That
+        // is an ordinary answer ("nothing to measure"), not a failure.
+        return bestEffort(fallback = null) { amplitudeToDbfs(current.maxAmplitude) }
     }
 
     override fun stop() {
@@ -280,6 +276,20 @@ internal interface InputSilenceMonitor {
 }
 
 /**
+ * Runs a platform call that the recorder can do without, answering [fallback] when the platform
+ * refuses it: with a `RuntimeException`, or with a [LinkageError] from a framework that lacks the
+ * method. Any other `Error` is not a refusal and propagates.
+ */
+private inline fun <R> bestEffort(fallback: R, call: () -> R): R =
+    try {
+        call()
+    } catch (@Suppress("TooGenericExceptionCaught", "SwallowedException") refusal: RuntimeException) {
+        fallback
+    } catch (@Suppress("SwallowedException") missing: LinkageError) {
+        fallback
+    }
+
+/**
  * Android 10+ glue (only ever constructed behind an `SDK_INT >= Q` check) between `MediaRecorder`'s
  * `AudioRecordingMonitor` and [EngineEvent.InputSilenced]. Kept to registration and one read.
  *
@@ -287,7 +297,8 @@ internal interface InputSilenceMonitor {
  * `HandlerThread` inside the platform (`AudioRecordingMonitorImpl`) — not on a binder thread and
  * not on an application Looper. That is fine, since the listener it reports to never blocks.
  * Registration is best effort: a platform that refuses it leaves a recorder that works and merely
- * cannot tell it was silenced, the same as on API 24 to 28.
+ * cannot tell it was silenced, the same as on API 24 to 28. A framework that lacks one of these
+ * methods (a [LinkageError]) is such a refusal too.
  */
 @TargetApi(Build.VERSION_CODES.Q)
 internal class RecordingSilenceMonitor(
@@ -304,26 +315,18 @@ internal class RecordingSilenceMonitor(
         }
 
     override fun register() {
-        try {
-            recorder.registerAudioRecordingCallback(DirectExecutor, callback)
-        } catch (@Suppress("TooGenericExceptionCaught", "SwallowedException") failure: RuntimeException) {
-            // See the class note: no silence detection, nothing else lost.
-        }
+        // Refused: see the class note, no silence detection, nothing else lost.
+        bestEffort(fallback = Unit) { recorder.registerAudioRecordingCallback(DirectExecutor, callback) }
     }
 
     override fun unregister() {
-        try {
-            recorder.unregisterAudioRecordingCallback(callback)
-        } catch (@Suppress("TooGenericExceptionCaught", "SwallowedException") failure: RuntimeException) {
-            // Already released or never registered; either way nothing will be delivered.
-        }
+        // Refused: already released or never registered; either way nothing will be delivered.
+        bestEffort(fallback = Unit) { recorder.unregisterAudioRecordingCallback(callback) }
     }
 
     override fun checkNow() {
-        val silenced: Boolean = try {
+        val silenced: Boolean = bestEffort(fallback = false) {
             recorder.activeRecordingConfiguration?.isClientSilenced == true
-        } catch (@Suppress("TooGenericExceptionCaught", "SwallowedException") failure: RuntimeException) {
-            false
         }
         if (silenced) onSilenced(true)
     }

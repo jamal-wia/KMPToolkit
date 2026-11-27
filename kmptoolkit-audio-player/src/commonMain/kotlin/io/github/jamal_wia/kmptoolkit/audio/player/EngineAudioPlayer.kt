@@ -635,7 +635,7 @@ private class EngineAudioPlayer(
         val placeholder: Load = newPlaceholder()
         try {
             // The source is being dropped: a call the engine makes from inside its release finds an idle player.
-            establishing(PlayerState.Idle) { abandonLoad(placeholder, dispose = false) }
+            establishing(PlayerState.Idle) { abandonLoad(placeholder, finalRelease = false) }
         } finally {
             // A prepare a collector called from inside the reset replaced the placeholder and owns the source and the
             // state now: the reset stops there, or it would overwrite what that prepare published for its own source.
@@ -649,13 +649,10 @@ private class EngineAudioPlayer(
 
         stopPositionUpdates()
         scope.cancel()
-        // Idle however the engine's own calls go; the engine's exception is rethrown after the reset.
+        // Idle however the engine's own calls go; the engine's exception is rethrown after the reset when the teardown runs
+        // now, and dropped when it is deferred until an abandoned load has unwound (nobody is waiting for it then).
         try {
-            try {
-                engine.setListener(null)
-            } finally {
-                abandonLoad(newPlaceholder(), dispose = true)
-            }
+            abandonLoad(newPlaceholder(), finalRelease = true)
         } finally {
             // A nested prepare is refused, so nothing replaces this reset.
             settleIdle { true }
@@ -899,16 +896,18 @@ private class EngineAudioPlayer(
         } else {
             positionMs.coerceIn(0L, minOf(maxOf(0L, duration), MAX_ENGINE_POSITION_MS))
         }
-        val next: PlayerState = when (current) {
-            is PlayerState.Playing -> current.copy(duration = duration, currentPosition = target)
-            is PlayerState.Paused -> current.copy(duration = duration, currentPosition = target)
+        // The state the seek heads for, for a playhead at [at].
+        fun stateAt(at: Long): PlayerState = when (current) {
+            is PlayerState.Playing -> current.copy(duration = duration, currentPosition = at)
+            is PlayerState.Paused -> current.copy(duration = duration, currentPosition = at)
             // Once the playhead has moved off the end, "completed" is no longer a true description
             // of the player — Paused is, and it is the state play() resumes from correctly.
-            is PlayerState.Completed -> PlayerState.Paused(duration, target)
+            is PlayerState.Completed -> PlayerState.Paused(duration, at)
             // A Ready player picks up a length the platform learned since the load.
             is PlayerState.Ready -> PlayerState.Ready(duration)
             else -> current
         }
+        val next: PlayerState = stateAt(target)
         // A call the engine makes from inside the seek sees the state the seek heads for.
         val reportedBefore: Long = completionsReported.value
         establishing(next) { engine.seekTo(target) }
@@ -919,8 +918,13 @@ private class EngineAudioPlayer(
         val landedOnEnd: Boolean = if (duration > 0L) target >= duration else completionsReported.value != reportedBefore
         if (!landedOnEnd) transportEpoch.update { it + 1 }
         if (interrupted(entry)) return false
-        return establishing(next) {
-            if (!publish(_playbackPositionFlow, target)) false else publish(_stateFlow, next)
+        // With no length known the player cannot clamp: the engine does, or ignores the seek (a live source), so what the
+        // seek published is what the engine reports. A known length is clamped here, and the target stands.
+        val landed: Long = if (duration > 0L) target else settled { engine.positionMs() }
+        if (interrupted(entry)) return false
+        val closing: PlayerState = stateAt(landed)
+        return establishing(closing) {
+            if (!publish(_playbackPositionFlow, landed)) false else publish(_stateFlow, closing)
         }
     }
 
@@ -984,21 +988,28 @@ private class EngineAudioPlayer(
      *
      * @param placeholder the [newPlaceholder] that replaces the load; the caller keeps it, so it can tell afterwards
      *   whether a [prepare] a collector called meanwhile replaced it.
-     * @param dispose also [PlaybackEngine.dispose] the engine, after the source is freed: only on the final
-     *   [release]. The engine is disposed (when asked) and the placeholder completes whatever the engine throws,
-     *   whether this runs now or deferred until the abandoned load has unwound; it is never done from [unload].
+     * @param finalRelease only from [release]: also detach the listener (first) and [PlaybackEngine.dispose] the engine
+     *   (after the source is freed). The detach waits with everything else for the abandoned load to unwind, so it never
+     *   overlaps the engine's `load` ("never two at once"). Whatever the engine throws, the source is freed, the engine is
+     *   disposed (when asked) and the placeholder completes, whether this runs now or deferred; it is never done from
+     *   [unload]. The synchronous path rethrows what the engine throws (pinned by AudioPlayerCatalogueAdvP1Test); the
+     *   deferred path drops it, as nobody is waiting.
      */
-    private fun abandonLoad(placeholder: Load, dispose: Boolean) {
+    private fun abandonLoad(placeholder: Load, finalRelease: Boolean) {
         val abandoned: Load? = currentLoad.getAndUpdate { placeholder }
         abandoned?.job?.cancel()
         val freeEngine: () -> Unit = {
             try {
-                freeEngineSource()
+                if (finalRelease) engine.setListener(null)
             } finally {
                 try {
-                    if (dispose) engine.dispose()
+                    freeEngineSource()
                 } finally {
-                    placeholder.finished.complete()
+                    try {
+                        if (finalRelease) engine.dispose()
+                    } finally {
+                        placeholder.finished.complete()
+                    }
                 }
             }
         }

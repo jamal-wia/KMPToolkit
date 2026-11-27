@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * An [AudioRecorder] that records nothing, touches no microphone, and needs no coroutine
@@ -362,7 +363,7 @@ public class FakeAudioRecorder(
     public fun advanceElapsed(duration: Duration) {
         require(duration >= Duration.ZERO) { "cannot rewind elapsed time, was $duration" }
         if (_state.value !is RecorderState.Recording) return
-        _elapsed.value += duration
+        _elapsed.update { it + duration }
     }
 
     /**

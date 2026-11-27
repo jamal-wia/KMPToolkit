@@ -7,7 +7,11 @@ package io.github.jamal_wia.kmptoolkit.files
  * @since 5.0.0
  */
 public interface AppDirectories {
-    /** The absolute path of [root]. Does not create it. */
+    /**
+     * The absolute path of [root]. Does not create it.
+     * @throws IllegalStateException when the platform names no directory for [root] (Android and iOS can,
+     *   on a device whose storage is in trouble). [directory] reports the same condition as a value.
+     */
     public fun rootPath(root: AppRoot): String
 
     /**
@@ -17,6 +21,7 @@ public interface AppDirectories {
      * replaced atomically inside it stay excluded. [AppRoot.NoBackup] is always excluded. [AppRoot.Cache] and
      * [AppRoot.Temporary] are never backed up, so Excluded is a no-op there. Android [AppRoot.Files] + Excluded is
      * [FileError.Unsupported] and creates nothing. The desktop JVM has no backup service: Excluded is a no-op.
+     * A root the platform names no directory for is [FileError.Io] with a `null` path.
      * @throws IllegalArgumentException when [name] is not [FileNames.isPlainName].
      */
     public fun directory(root: AppRoot, name: String, backup: Backup = Backup.Included): FileResult<String>

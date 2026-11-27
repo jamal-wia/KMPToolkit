@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 
 /**
  * Fixtures for the engine tests.
@@ -44,7 +45,7 @@ internal class TestUploaderStore(initial: List<UploaderItem> = emptyList()) : Up
             }
 
             null -> {
-                state.value = state.value + record
+                state.update { it + record }
                 KeepResult.Inserted(null)
             }
         }

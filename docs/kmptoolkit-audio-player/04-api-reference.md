@@ -90,7 +90,7 @@ they still record their (clamped) value in their flow but never reach the engine
 | Member | Contract |
 |---|---|
 | `fun unload()` | Abandons a load in flight, takes the loaded source's native handle out of service (its teardown never blocks the caller), stops polling, resets to `Idle`/`0` with `isBufferingFlow` `false`. Keeps the speed, volume, mute, repeat mode and the engine listener; the next `prepare` works. No effect after `release()`. If the engine throws while freeing, the player still ends `Idle` and the exception is rethrown. The interface default only calls `stop()` (for implementations that opt in) — a decorator must delegate it. *Since 1.5.0.* |
-| `fun release()` | Takes the native handle out of service (at once, or as soon as a blocking load still running on the platform has unwound; the platform's teardown of it never blocks the caller), cancels polling, detaches the engine listener, disposes the engine, resets to `Idle`/`0`. **Idempotent.** Not reversible. If the engine throws, the player still ends `Idle` and disposed, and the exception is rethrown. |
+| `fun release()` | Takes the native handle out of service (at once, or as soon as a blocking load still running on the platform has unwound; the platform's teardown of it never blocks the caller), cancels polling, detaches the engine listener, disposes the engine, resets to `Idle`/`0`. **Idempotent.** Not reversible. If the engine throws, the player still ends `Idle` and disposed, and the exception is rethrown (when the teardown waits for an abandoned load to unwind, it finishes after `release()` has returned and what the engine throws then is dropped). |
 | `override fun close()` | Alias for `release()`, so a player works with `use { }`. |
 
 **Threading.** Drive one player from one thread. Every transition is serialized inside the player —
@@ -380,7 +380,7 @@ What the player relies on, written down since 7.0.0 so that an engine can be bui
   ignores cancellation wedges its own player's next `prepare` (documented, not defended against).
 - **Throwing calls.** If a method throws despite the rules, the player settles instead of wedging: a failing `prepare`
   step ends in `Error`; `release()` leaves the player `Idle` and disposed, then rethrows; `unload()` leaves it
-  `Idle`, then rethrows; a throwing position or completion read ends in `Error`, also one made inside `play()`,
+  `Idle`, then rethrows (when the teardown waits for an abandoned load to unwind, it finishes after `release()` has returned and what the engine throws then is dropped); a throwing position or completion read ends in `Error`, also one made inside `play()`,
   `pause()` or `stop()` after the engine was already driven (the caller still gets the engine's exception, and the
   player never stays `Playing` or `Ready` over an engine doing the opposite of what the state says).
 - **A completion describes the playhead when it was reported.** Do not report it synchronously from inside `seekTo`
@@ -390,7 +390,9 @@ What the player relies on, written down since 7.0.0 so that an engine can be bui
   if the player was `Playing` it calls `start()` and the speed again, so an engine that stops at its end resumes from
   the seek target. While the length is unknown the player cannot tell the end from the target, so a completion reported
   from inside `seekTo` is taken as the engine's word that the seek landed on the end and is kept: a relative skip past the
-  real end of such a source completes.
+  real end of such a source completes. The position a seek publishes follows the same reading: with no length the player
+  cannot clamp, so it publishes what `positionMs()` reports after the `seekTo` (the clamped end, or the unmoved playhead of an
+  engine that ignored the seek); with a known length the player's own clamp is the published position.
 - **Settings stick.** `setVolume` and `setLooping` apply to every later source until changed; the player also pushes
   them again before it publishes `Ready`, so an engine that forgets them on a new load does not lose them.
 - **Reusable after `release()`.** `unload()` releases the engine and a later `prepare` loads into the same one.

@@ -10,7 +10,7 @@ internal enum class SyncHygieneRule(val id: String, val advice: String) {
     ),
     SH2(
         "SH2",
-        "a read-modify-write (++, --, +=, -=, x = x <op> ...) on a @Volatile, stateCell or accessor-backed cell, in any " +
+        "a read-modify-write (++, --, +=, -=, x = x <op> ...) on a @Volatile, stateCell or accessor-backed cell, or on `<receiver>.value` (a MutableStateFlow), in any " +
             "file of the module (qualified access outside the declaring file), loses updates " +
             "under contention; use a MutableStateFlow with update/getAndUpdate (a delegate hides a non-atomic " +
             "get-then-set), or mark an RMW inside a named lock with '// sync-hygiene-ignore: SH2 guarded-by <lock>', or " +
@@ -59,14 +59,25 @@ internal data class SyncHygieneViolation(
  *    `@JvmField`, an import alias of it (`import kotlin.concurrent.Volatile as Vol` counts every `@Vol`), and a
  *    `typealias` of it, counted once at the `typealias` (its uses are not counted).
  *  - SH2 (every source set): `x++`, `x--`, `++x`, `--x`, `x += `, `x -= ` and the self-assignment
- *    `x = x <op> ...` (`+ - * / %`), also `x *= `, `/=`, `%=`, the `this.x` forms and a parenthesised target (`(x)++`,
- *    `(this.x) += 1`; the compiler warns about it, KT-70507, but compiles it), on a name declared
+ *    `x = x <op> ...` (`+ - * / %`, `||`, `&&` and the infix `or and xor shl shr ushr`; any other infix function
+ *    (`x = x union y`), `x = x ?: y` and a comparison are not counted), also `x *= `, `/=`, `%=`, the `this.x` forms and a
+ *    parenthesised target (`(x)++`, `(this.x) += 1`; the compiler warns about it, KT-70507, but compiles it). The receivers
+ *    of `x = x <op>` are compared token by token after dropping a leading `this.`, parentheses and `!!` (and reading `?.`
+ *    as `.`); any other spelling of the same object (an alias `val b = a`, a call that returns it) is not seen. Counted on a
+ *    name declared
  *    `@Volatile` (the declaration may start up to three lines below the annotation) or `by stateCell(`
  *    / `by stateCell<T>(` (any type argument) or an import alias of `stateCell` (the `var` may be up to three lines
- *    above the delegate), or declared in the accessor form (`var x: T get() = xCell.value`, a block getter
- *    `get() { return xCell.value }` too; an extension property too), whose getter lies within three lines of the
- *    `var` and before the next declaration. The scan is module-wide ([scanModule]): in a file that does not declare
- *    the name only the qualified form `receiver.name` counts; see [scanModule] for the limits.
+ *    above the delegate), or declared in the accessor form: a `var` whose getter (within three lines of the `var` and
+ *    before the next declaration) reads `.value` of any receiver anywhere in its body (`get() = xCell.value`,
+ *    `get() = if (on) a.value else b.value`, `get() { val v = a.value; return v }`); an extension property too. The scan is
+ *    module-wide ([scanModule]): in a file that does not declare the name only the qualified form `receiver.name` counts;
+ *    see [scanModule] for the limits. Also, with no declaration needed and in every file, a read-modify-write on the
+ *    `value` of any receiver (`flow.value += 1`, `flow.value++`, `flow.value = flow.value + 1`, `a.b.value -= 1`).
+ *    `MutableStateFlow`, Compose `MutableState` and atomicfu's `value` are each a separate get and set, so use `update` /
+ *    `getAndUpdate`. A holder that is not shared gets a `not-a-cell <Type>` marker. A bare `value` counts only when `value`
+ *    is itself a registered cell. The forms above are the whole rule. Any other spelling (a temporary,
+ *    `val n = c; c = n + 1`; a call; a wrapper of `stateCell`; a delegate held in a `val`; reflection; a primitive not in
+ *    the list) is not seen and is left to review (correction 16).
  *  - SH3 (non-test source sets only): `synchronized(`, `@Synchronized` (qualified, use-site and bracketed forms; a
  *    `typealias` of it counts once at the `typealias`), `ReentrantLock`, `newReentrantLock(`, `ReentrantReadWriteLock`,
  *    `StampedLock`, `CyclicBarrier`, `Phaser`, `AtomicReference|Boolean|Integer|Long|Int` and their `Array` /
@@ -78,10 +89,20 @@ internal data class SyncHygieneViolation(
  *    qualified `kotlin.concurrent.atomics.AtomicInt`, `AtomicMarkableReference`, `AtomicStampedReference`,
  *    `LongAdder`, `DoubleAdder`, `LongAccumulator`, `DoubleAccumulator`, and the iOS `NSLock`, `NSRecursiveLock`,
  *    `NSCondition(Lock)`, `pthread_(mutex|rwlock|cond|spin)_*`, `objc_sync_enter`, `os_unfair_lock*`,
- *    `dispatch_semaphore_*` (decision D-8).
+ *    `dispatch_semaphore_*` (decision D-8), `java.util.Collections.synchronized*`, `LockSupport`, and a function imported by
+ *    name from `kotlin.concurrent.atomics` or `java.util.Collections` (`import kotlin.concurrent.atomics.atomicArrayOfNulls`
+ *    counts every bare `atomicArrayOfNulls`). The list is closed. A primitive not named here is not counted: an interface
+ *    type such as `Lock`, `Condition` or `ReadWriteLock` (its implementation is counted where it is created),
+ *    `Object.wait`/`notify`, `Exchanger`, or a name reached through a star import. The reviewer covers those.
+ *    The forms above are the whole rule. Any other spelling (a temporary,
+ *    `val n = c; c = n + 1`; a call; a wrapper of `stateCell`; a delegate held in a `val`; reflection; a primitive not in
+ *    the list) is not seen and is left to review (correction 16).
  *
  * Suppression markers are read only from real `//` line comments (see [lineCommentsOnly]): a marker or
- * a documentation of the format inside a string, a raw string, a block comment or KDoc is neither.
+ * a documentation of the format inside a string, a raw string, a block comment or KDoc is neither. A marker opens its line
+ * comment: `// low-level-sync:` or `// sync-hygiene-ignore:` must be the comment's first text (the `///` spelling of the
+ * opening counts too). So a marker quoted later in a comment (`// put '// low-level-sync: ...' above it`) or a
+ * commented-out one (`// // low-level-sync: ...`) is neither a marker nor a malformed marker.
  * Always with a reason (a malformed one is itself a violation, `SH-SUPPRESSION`):
  *  - SH1 and SH3: `// low-level-sync: <category> - <reason>` on the same line or in one of the three
  *    lines above the hit. Categories: [CATEGORIES].
@@ -120,16 +141,20 @@ internal object SyncHygieneScanner {
             """\b(?:ReentrantReadWriteLock|StampedLock|CyclicBarrier|Phaser)\b|\bjava\.util\.concurrent\.Semaphore\b|""" +
             """\bNS(?:Recursive)?Lock\b|\bNSCondition(?:Lock)?\b|\bpthread_(?:mutex|rwlock|cond|spin)_\w+|""" +
             """\bos_unfair_lock\w*|\bdispatch_semaphore_\w+|\bobjc_sync_enter\b|""" +
-            """\bAtomic(?:Markable|Stamped)Reference\b|\b(?:Long|Double)(?:Adder|Accumulator)\b""",
+            """\bAtomic(?:Markable|Stamped)Reference\b|\b(?:Long|Double)(?:Adder|Accumulator)\b|""" +
+            """\bCollections\.synchronized\w+|\bLockSupport\b""",
     )
+    /** The imports whose last segment is counted at each bare use: a primitive function imported by name. */
+    private val primitiveFunctionImport: Regex =
+        Regex("""^kotlin\.concurrent\.atomics\.[a-z]\w*$|\bCollections\.synchronized\w+$""")
     private val kotlinVolatileTarget: Regex = Regex("""^kotlin\.(?:[\w.]+\.)?Volatile$""")
     private val kotlinSynchronizedAnnotationTarget: Regex = Regex("""^kotlin\.(?:[\w.]+\.)?Synchronized$""")
     private val kotlinSynchronizedTarget: Regex = Regex("""^kotlin\.(?:[\w.]+\.)?(?:synchronized|Synchronized)$""")
     // `(?s)`: a marker line holds no LF or CR (it is one line of `String.lines()`), but it may hold U+2028, U+2029 or U+0085,
     // which `.` does not match and `$` does not accept mid-line; the text after the marker is the whole rest of the line.
-    private val lowLevelMarker: Regex = Regex("""(?s)//\s*low-level-sync:(.*)$""")
+    private val lowLevelMarker: Regex = Regex("""(?s)^\s*///?\s*low-level-sync:(.*)$""")
     private val lowLevelBody: Regex = Regex("""(?s)^\s*([\w-]+)\s+[-–—]\s+(\S.*)$""")
-    private val ignoreMarker: Regex = Regex("""(?s)//\s*sync-hygiene-ignore:(.*)$""")
+    private val ignoreMarker: Regex = Regex("""(?s)^\s*///?\s*sync-hygiene-ignore:(.*)$""")
     private val whitespace: Regex = Regex("""\s+""")
 
     /** The `<Type>` of a `not-a-cell` marker: a type name (optionally package-qualified), not any token. */
@@ -155,7 +180,10 @@ internal object SyncHygieneScanner {
     )
 
     private val compoundOperators: Set<String> = setOf("++", "--", "+=", "-=", "*=", "/=", "%=")
-    private val arithmeticOperators: Set<String> = setOf("+", "-", "*", "/", "%")
+    private val selfAssignmentOperators: Set<String> = setOf("+", "-", "*", "/", "%", "||", "&&")
+
+    /** The infix functions that count as the operator of a self-assignment (`flags = flags or MASK`). */
+    private val selfAssignmentInfixes: Set<String> = setOf("or", "and", "xor", "shl", "shr", "ushr")
 
     /** Whether a source set (a folder name under `src/`) is a test source set. */
     fun isTestSourceSet(sourceSet: String): Boolean = sourceSet == "test" || sourceSet.endsWith("Test")
@@ -187,13 +215,16 @@ internal object SyncHygieneScanner {
      * declared `by stateCell(` and the accessor form (`var x: T get() = xCell.value; set(v) { xCell.value = v }`).
      * Pass 2 checks every file against it: in a declaring file any use of the name counts, in any other file of the
      * module only the qualified form (`receiver.name`, any receiver chain: `a.b`, `f()`, `xs[0]`, `a!!`, `(a as B)`,
-     * `run { a }`, a receiver on the previous line) does, never a bare name or `this.name`; a declaring file gets both
-     * forms. A statement may span any number of lines. It is reported on the line of its prefix operator (`++a.x`),
+     * `run { a }`, a receiver on the previous line) does, never a bare name or `this.name`: not after an explicit import of
+     * the name (`import p.counter`, `import p.counter as c`), and not from another file of the same package. Lexically a
+     * bare name in another file cannot be told apart from a local of the same name (ruling § 2.2). Correction 16 and the
+     * reviewer cover a top-level or object cell used bare. A declaring file gets both forms. A statement may span any number of lines. It is reported on the line of its prefix operator (`++a.x`),
      * otherwise on the line of the `.` or `?.` that selects the name (the name itself when bare), and a marker covers it
      * from any of its lines, from the first token of its receiver to its operator. A named argument
      * (`copy(count = count + 1)`) and an initialiser (`val count = count + 1`) assign nothing and are not
      * self-assignments. A `not-a-cell` marker names ONE foreign type, so it covers a line that holds exactly one
-     * candidate statement; on a line with several the statements stay hits and the marker is reported as ambiguous.
+     * candidate statement (counting every statement whose span holds that line); on a line with several the statements stay
+     * hits and the marker is reported as ambiguous.
      * Limits a lexical scan cannot see: an implicit receiver (`with(fake) { clock++ }`, `apply`) in another file, a
      * read-modify-write written as a call (`x = maxOf(x, y)`, `x = x.plus(1)`, `x = x.let { ... }`), a self-assignment
      * with the name second (`x = 1 + x`), a receiver chain of more than [MAX_CHAIN_SEGMENTS] segments in the prefix or
@@ -550,11 +581,45 @@ internal object SyncHygieneScanner {
             return Forward(start, connector, lastIdent, i)
         }
 
-        /** Whether the tokens [from] until [to] read the same as the tokens from [otherFrom]. */
-        fun sameTokens(from: Int, to: Int, otherFrom: Int, otherTo: Int): Boolean {
-            if (to - from != otherTo - otherFrom) return false
-            for (k in 0 until to - from) if (t[from + k].text != t[otherFrom + k].text) return false
-            return true
+        /**
+         * For each token, the first index at or after it that is not `(`, `)` or `!!`. Computed once, so that comparing
+         * receivers behind a long run of parentheses does not walk the run again for every candidate.
+         */
+        private val nextKept: IntArray by lazy(LazyThreadSafetyMode.NONE) {
+            val next = IntArray(n + 1)
+            next[n] = n
+            for (k in n - 1 downTo 0) {
+                next[k] = if (t[k].isOp("(") || t[k].isOp(")") || t[k].isOp("!!")) next[k + 1] else k
+            }
+            next
+        }
+
+        /** The first token of the normalised receiver [from] until [to]: past a leading `this` and its connector. */
+        private fun receiverStart(from: Int, to: Int): Int {
+            val first: Int = nextKept[from]
+            if (first >= to || !t[first].isWord("this")) return first
+            val dot: Int = nextKept[first + 1]
+            return when {
+                dot >= to -> dot
+                isConnector(dot) -> nextKept[dot + 1]
+                else -> first
+            }
+        }
+
+        /**
+         * Whether the receivers [from] until [to] and [otherFrom] until [otherTo] (each without its last connector, and
+         * possibly empty) read the same after dropping parentheses, `!!` and one leading `this.`, with `?.` read as `.`.
+         */
+        fun sameReceiver(from: Int, to: Int, otherFrom: Int, otherTo: Int): Boolean {
+            var a: Int = receiverStart(from, to)
+            var b: Int = receiverStart(otherFrom, otherTo)
+            while (a < to && b < otherTo) {
+                val same: Boolean = (isConnector(a) && isConnector(b)) || t[a].text == t[b].text
+                if (!same) return false
+                a = nextKept[a + 1]
+                b = nextKept[b + 1]
+            }
+            return a >= to && b >= otherTo
         }
     }
 
@@ -630,7 +695,9 @@ internal object SyncHygieneScanner {
             imports.filter { it.alias != null && kotlinVolatileTarget.matches(it.target) }.map { it.alias!! }.toSet()
         val syncAliases: Set<String> = imports
             .filter { it.alias != null && (vocabulary.containsMatchIn(it.target) || kotlinSynchronizedTarget.matches(it.target)) }
-            .map { it.alias!! }.toSet()
+            .map { it.alias!! }.toSet() +
+            imports.filter { it.alias == null && !it.star && primitiveFunctionImport.containsMatchIn(it.target) }
+                .map { it.target.substringAfterLast('.') }
         val stateCellNames: Set<String> = setOf("stateCell") +
             imports.filter { it.alias != null && it.target.substringAfterLast('.') == "stateCell" }.map { it.alias!! }
         // Which `Semaphore` a bare name is: Kotlin resolves an explicit import before a star import, so an explicit JVM
@@ -790,7 +857,14 @@ internal object SyncHygieneScanner {
             if (m >= 0 && t[m].line >= t[k].line - SUPPRESSION_WINDOW) nameOf(m)?.let { names += it }
         }
 
-        // Registry: the accessor form, a `var` whose getter reads `<cell>.value`.
+        // Registry: the accessor form, a `var` whose getter reads `.value` of any receiver.
+        // The first `.value` read at or after each token, computed once, so that a getter body costs one lookup.
+        val nextValueRead = IntArray(n + 1)
+        nextValueRead[n] = n
+        for (k in n - 1 downTo 0) {
+            val read: Boolean = syntax.isConnector(k) && k + 1 < n && t[k + 1].kind == TokenKind.IDENT && t[k + 1].text == "value"
+            nextValueRead[k] = if (read) k else nextValueRead[k + 1]
+        }
         for (k in 0 until n) {
             if (header[k] || !t[k].isWord("var")) continue
             val name: String = nameOf(k) ?: continue
@@ -802,7 +876,7 @@ internal object SyncHygieneScanner {
                 if (token.kind == TokenKind.IDENT && !token.backticked && token.text in declarationStops) break
                 if (token.isOp("}") || token.isOp(")") || token.isOp("]")) break
                 if (token.isWord("get") && j + 2 < n && t[j + 1].isOp("(") && t[j + 2].isOp(")")) {
-                    if (getterReadsCell(syntax, j + 3)) names += name
+                    if (getterReadsCell(syntax, j + 3, nextValueRead)) names += name
                     break
                 }
                 if ((token.isOp("(") || token.isOp("[") || token.isOp("{")) && syntax.match[j] >= 0) {
@@ -815,8 +889,12 @@ internal object SyncHygieneScanner {
         return FileScan(relativePath, found, syntax, header, sh2Ignore, names, notACell)
     }
 
-    /** The tokens after `get()` read `= <cell>.value` or `{ return <cell>.value`, after an optional `: Type`. */
-    private fun getterReadsCell(syntax: Syntax, from: Int): Boolean {
+    /**
+     * Whether the body of the getter whose tokens after `get()` start at [from] (after an optional `: Type`) reads
+     * `.value` anywhere: a block body up to its closing brace, or an expression body up to the first token outside any
+     * bracket that ends it (a line break not at a `.` or `?.`, `;`, a closing bracket, `set` or a declaration word).
+     */
+    private fun getterReadsCell(syntax: Syntax, from: Int, nextValueRead: IntArray): Boolean {
         val t: List<Token> = syntax.t
         val n: Int = syntax.n
         var k: Int = from
@@ -832,15 +910,23 @@ internal object SyncHygieneScanner {
         }
         if (k >= n) return false
         if (t[k].isOp("{")) {
-            k++
-            if (k >= n || !t[k].isWord("return")) return false
-        } else if (!t[k].isOp("=")) {
-            return false
+            val close: Int = syntax.match[k]
+            return close >= 0 && nextValueRead[k + 1] < close
         }
-        k++
-        while (k < n && t[k].isOp("(")) k++
-        val run: Qualified = syntax.qualified(k) ?: return false
-        return run.segments.drop(1).any { it == "value" }
+        if (!t[k].isOp("=")) return false
+        val start: Int = k + 1
+        var end: Int = start
+        while (end < n) {
+            val token: Token = t[end]
+            // Kotlin does not end an expression at a line break before or after the dot of a chain.
+            if (end > start && token.newlineBefore && !syntax.isConnector(end) && !syntax.isConnector(end - 1)) break
+            if (token.isOp(";") || token.isOp("}") || token.isOp(")") || token.isOp("]")) break
+            if (token.kind == TokenKind.TPL_CLOSE) break
+            if (token.kind == TokenKind.IDENT && !token.backticked && (token.text == "set" || token.text in declarationStops)) break
+            val opens: Boolean = token.isOp("(") || token.isOp("[") || token.isOp("{")
+            end = if (opens && syntax.match[end] >= 0) syntax.match[end] + 1 else end + 1
+        }
+        return nextValueRead[start] < end
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -861,11 +947,13 @@ internal object SyncHygieneScanner {
             group.first = minOf(group.first, first, report)
             group.last = maxOf(group.last, last, report)
         }
-        if (declaredIn.isNotEmpty()) for (k in 0 until n) {
+        for (k in 0 until n) {
             val token: Token = t[k]
             if (token.kind != TokenKind.IDENT || scan.header[k]) continue
-            val declaringFiles: Set<String> = declaredIn[token.text] ?: continue
-            val declaring: Boolean = scan.path in declaringFiles
+            val declaringFiles: Set<String>? = declaredIn[token.text]
+            // `<receiver>.value` needs no declaration: it is a candidate in every file, in the qualified form only.
+            if (declaringFiles == null && !(token.text == "value" && syntax.isConnector(k - 1))) continue
+            val declaring: Boolean = declaringFiles != null && scan.path in declaringFiles
             val connector: Int = k - 1
             // The receiver: a qualified name has a chain in front of it; `this.name` is the bare name in a declaring file.
             var first: Int = k
@@ -922,8 +1010,9 @@ internal object SyncHygieneScanner {
     }
 
     /**
-     * The index of the arithmetic operator of `<left> = <left> <op>` whose right side starts at token [start], or null.
-     * The left receiver is the tokens [first] until [connector] (empty when [connector] is null).
+     * The index of the operator of `<left> = <left> <op>` (see [selfAssignmentOperators] and [selfAssignmentInfixes])
+     * whose right side starts at token [start], or null. The left receiver is the tokens [first] until [connector] (empty
+     * when [connector] is null).
      */
     private fun selfAssignmentOperator(syntax: Syntax, start: Int, first: Int, connector: Int?, nameText: String): Int? {
         val t: List<Token> = syntax.t
@@ -933,18 +1022,16 @@ internal object SyncHygieneScanner {
         for (j in 0..parentheses) {
             val right: Forward = syntax.chainForward(start + j) ?: continue
             if (t[right.name].text != nameText) continue
-            // The right receiver: the tokens before its last connector; a lone `this` is the same as no receiver.
-            val rightIsBare: Boolean = right.connector < 0 ||
-                (right.connector - 1 == right.start && t[right.start].isWord("this") && connector == null)
-            val equal: Boolean = if (connector == null) {
-                rightIsBare
-            } else {
-                right.connector >= 0 && syntax.sameTokens(first, connector, right.start, right.connector)
-            }
+            // The receivers are the tokens before the last connector of each side, compared after normalisation.
+            val rightEnd: Int = if (right.connector < 0) right.start else right.connector
+            val equal: Boolean = syntax.sameReceiver(first, connector ?: first, right.start, rightEnd)
             if (!equal) continue
             var p: Int = right.end
             while (p < n && t[p].isOp(")")) p++
-            if (p >= n || t[p].kind != TokenKind.OP || t[p].text !in arithmeticOperators) continue
+            if (p >= n) continue
+            val operator: Boolean = (t[p].kind == TokenKind.OP && t[p].text in selfAssignmentOperators) ||
+                (t[p].kind == TokenKind.IDENT && !t[p].backticked && t[p].text in selfAssignmentInfixes)
+            if (!operator) continue
             // A line break before the operator ends the statement, except inside brackets (the tokenizer has already ruled that:
             // `c = (c` + break + `- 1)` goes on, `c = (c)` + break + `- 1` is complete).
             if (t[p].newlineBefore) continue
@@ -953,29 +1040,59 @@ internal object SyncHygieneScanner {
         return null
     }
 
-    /** Turns the statement groups of one file into violations, applying the `guarded-by` and `not-a-cell` markers. */
+    /**
+     * Turns the statement groups of one file into violations, applying the `guarded-by` and `not-a-cell` markers. A
+     * `not-a-cell` marker is valid when the statements whose span holds its target line number exactly one, and ambiguous
+     * (it then suppresses nothing) when they number more; a group counts as suppressed only by a valid marker.
+     */
     private fun violations(scan: FileScan, groups: Map<Int, Group>): List<SyncHygieneViolation> {
         val found: MutableList<SyncHygieneViolation> = mutableListOf()
-        val usedMarkers: MutableSet<Int> = linkedSetOf()
+        // Candidates per line, from a difference array over the lines: one pass over the groups, whatever their spans.
+        val lines: Int = (groups.values.maxOfOrNull { it.last } ?: -1) + 1
+        val change = IntArray(lines + 1)
+        for (group in groups.values) {
+            change[group.first] += group.count
+            change[group.last + 1] -= group.count
+        }
+        val candidates = IntArray(lines)
+        var running = 0
+        for (line in 0 until lines) {
+            running += change[line]
+            candidates[line] = running
+        }
+        fun candidatesAt(line: Int): Int = if (line < lines) candidates[line] else 0
+        // How many lines before each line are the target of a valid marker: "does a valid one match this span" in O(1).
+        val validTarget = BooleanArray(lines)
+        for ((_, target) in scan.notACell) if (candidatesAt(target) == 1) validTarget[target] = true
+        val validBefore = IntArray(lines + 1)
+        for (line in 0 until lines) validBefore[line + 1] = validBefore[line] + if (validTarget[line]) 1 else 0
+        // The lines that lie in a statement no `guarded-by` marker covers: a marker that matches none of them is stale.
+        val openBefore = IntArray(lines + 1)
+        val openChange = IntArray(lines + 1)
         for ((line, group) in groups) {
             if ((group.first..group.last).any { scan.covered(scan.sh2Ignore, it) }) continue
-            val marker: Pair<Int, Int>? = scan.notACell.firstOrNull { it.second in group.first..group.last }
-            if (marker != null) usedMarkers += marker.first
-            if (marker == null || group.count > 1) {
+            openChange[group.first]++
+            openChange[group.last + 1]--
+            if (validBefore[group.last + 1] == validBefore[group.first]) {
                 found += SyncHygieneViolation(scan.path, line + 1, SyncHygieneRule.SH2.id, SyncHygieneRule.SH2.advice)
             }
-            if (marker != null && group.count > 1) {
-                // A trailing marker names ONE foreign type, so it cannot vouch for a line that holds several statements.
+        }
+        var open = 0
+        for (line in 0 until lines) {
+            open += openChange[line]
+            openBefore[line + 1] = openBefore[line] + if (open > 0) 1 else 0
+        }
+        for ((markerLine, target) in scan.notACell) {
+            val total: Int = candidatesAt(target)
+            if (total > 1) {
+                // A marker names ONE foreign type, so it cannot vouch for a line that holds several statements.
                 found += SyncHygieneViolation(
-                    scan.path, marker.first + 1, SUPPRESSION_RULE,
-                    "ambiguous not-a-cell marker: the line it covers holds ${group.count} read-modify-write candidates; " +
+                    scan.path, markerLine + 1, SUPPRESSION_RULE,
+                    "ambiguous not-a-cell marker: the line it covers holds $total read-modify-write candidates; " +
                         "put each on its own line and mark only the one that is not a cell",
                 )
-            }
-        }
-        // A not-a-cell marker that covers no hit is stale: it would silently cover a real hit added later.
-        for ((markerLine, _) in scan.notACell) {
-            if (markerLine !in usedMarkers) {
+            } else if (total == 0 || openBefore[target + 1] == openBefore[target]) {
+                // A not-a-cell marker that covers no hit is stale: it would silently cover a real hit added later.
                 found += SyncHygieneViolation(
                     scan.path, markerLine + 1, SUPPRESSION_RULE,
                     "stale not-a-cell marker: the line it covers has no SH2 hit; remove it",
