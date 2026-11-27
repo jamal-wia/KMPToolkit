@@ -57,6 +57,9 @@ Source and binary breaking for `kmptoolkit-audio-player` and `kmptoolkit-audio-p
 - `kmptoolkit-audio-player`: a late report of a dropped source (a completion, a failure or a stall) can no longer complete, fail or stall the source that replaced it, including a report made from inside the release that a new `prepare` triggers.
 - `kmptoolkit-audio-player`: a completion that raced a seek, stop or rewind no longer ends or stops playback.
 - `kmptoolkit-audio-player`: `PlaybackEngine.dispose()` is called once, last, from `release()`, after a deferred release too.
+- `kmptoolkit-audio-player`: a collector on an immediate dispatcher that calls the player from inside a flow write (a pause during a seek, a play during `stop()`, a rewind during a completion, an `unload()` or `release()` while a `prepare` begins or settles, a repeat mode answered from inside `setRepeatMode`) no longer has its call undone: `stateFlow` agrees with the engine and the position flow afterwards, and a released or unloaded player is `Idle`, not `Preparing` or `Ready` over a freed engine.
+- `kmptoolkit-audio-player`: a position or length read that throws inside `play()`, `pause()` or `stop()` settles the player on `Error` (the caller still gets the exception) instead of leaving a state that disagrees with the engine.
+- `kmptoolkit-audio-player`: a blank file path ends in `Error(IllegalArgumentException)` even when the engine's `release()` throws (the release failure is attached as suppressed).
 - `kmptoolkit-audio-player`: every `prepare` is bounded by the load timeout, so a load the platform never finishes (one that still honours cancellation) ends in `Error(AudioPlayerLoadTimeoutException)` instead of waiting for ever.
 - `kmptoolkit-audio-player`: iOS reports a playback failure after load (failed to play to the end, a late item failure).
 - `kmptoolkit-audio-player`: stalls are reported through `isBufferingFlow` on Android, iOS and desktop.

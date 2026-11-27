@@ -50,7 +50,8 @@ source, resets the playhead to `0`, and applies the speed, volume, mute and repe
   caller is still active (an engine's own timeout) is a load failure and arrives as `Error`; only the
   caller's own cancellation, or a newer `prepare`/`unload`/`release`, ends the call by cancellation.
 - **A blank `AudioSource.File` path is refused** — it ends in `Error(IllegalArgumentException)` and the
-  engine is never asked to load it.
+  engine is never asked to load it. The engine's `release()` still runs; if it throws, that failure
+  is attached as suppressed and the `IllegalArgumentException` stays the error.
 - **A load is bounded by `AudioPlayerConfig.loadTimeout`** (30 s by default, on every platform and engine). A source
   that has not settled by then is abandoned: the engine's load is cancelled, nothing stays loaded, the state becomes
   `Error(AudioPlayerLoadTimeoutException)` and the call returns normally. `Duration.INFINITE` disables the bound.
@@ -96,6 +97,16 @@ flow but never reach the engine.
 transport and settings calls, the position poll and the platform's events (end, failure, stall) — so none overwrites a
 state another just wrote. Every flow is safe to collect anywhere. `release()` cannot double-free, but
 a transport call racing a release may be applied or dropped.
+
+**A collector that calls back.** A collector of `stateFlow`, or of any other flow of the player, on an immediate
+dispatcher (`Dispatchers.Main.immediate`, `Unconfined`) may call the player from inside the update. Such a call acts on
+the state the running transition is establishing (inside the writes of `pause()` it treats the player as `Paused`, inside
+those of a failure as `Error`), even though `stateFlow`, written last, still holds the state being left until that final
+write; and the transition stops writing as soon as the call has changed the player and calls nothing more on the engine,
+so the call is never undone. The exceptions are the calls whose result is the point of the call: `unload()`, `release()`
+and a `prepare` whose caller was cancelled still end in `Idle` (unless a `prepare` called from inside them now owns the
+source), and a `prepare` that has not been replaced resets the source flows and loads. `setRepeatMode` pushes the
+mode the flow holds afterwards, not its parameter, to the engine.
 
 ---
 
@@ -351,7 +362,9 @@ What the player relies on, written down since 7.0.0 so that an engine can be bui
   ignores cancellation wedges its own player's next `prepare` (documented, not defended against).
 - **Throwing calls.** If a method throws despite the rules, the player settles instead of wedging: a failing `prepare`
   step ends in `Error`; `release()` leaves the player `Idle` and disposed, then rethrows; `unload()` leaves it
-  `Idle`, then rethrows; a throwing position or completion read ends in `Error`.
+  `Idle`, then rethrows; a throwing position or completion read ends in `Error`, also one made inside `play()`,
+  `pause()` or `stop()` after the engine was already driven (the caller still gets the engine's exception, and the
+  player never stays `Playing` or `Ready` over an engine doing the opposite of what the state says).
 - **A completion describes the playhead when it was reported.** Do not report it synchronously from inside `seekTo`
   unless the seek lands on the end. A completion reported before a seek away from the end is dropped by the player;
   if the player was `Playing` it calls `start()` and the speed again, so an engine that stops at its end resumes from
