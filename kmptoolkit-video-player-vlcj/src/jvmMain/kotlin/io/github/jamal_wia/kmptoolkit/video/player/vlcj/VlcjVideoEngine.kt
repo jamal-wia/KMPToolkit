@@ -23,10 +23,15 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -110,6 +115,11 @@ internal class VlcjVideoEngine(
     // written under them or on one VLC thread and read unlocked by the getters.
     // [lock] guards state and is never held across a native call; the per-session
     // [Session.nativeCalls] orders and guards the native calls themselves.
+    // Owns the source resolutions so that a caller can abandon one (see resolveMedia). SupervisorJob: a failed
+    // resolution is reported through its own handoff only. Never cancelled: an abandoned resolution still has to
+    // finish and free its temporary copy.
+    private val resolutions: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     private val lock = Any()
     private val listenerLock = Any()
     private val frameLock = Any()
@@ -378,21 +388,37 @@ internal class VlcjVideoEngine(
     // --- internals ---------------------------------------------------------------------------
 
     /**
-     * Resolves [source] on [Dispatchers.IO] without leaking what it produced: when cancellation
-     * lands after the resolution finished, `withContext` still throws, and the temporary asset copy
-     * it made would otherwise be orphaned until JVM exit.
+     * Resolves [source] on [Dispatchers.IO] in a coroutine the engine owns, which the caller only awaits. A resolution
+     * may block without honouring cancellation (an asset copy from a slow stream); a `withContext` block cannot be
+     * left before it returns, an awaiting caller can, so a cancelled load returns at once. Exactly one side owns what
+     * the resolution produced: this caller when it takes the result, otherwise the resolution itself, which then
+     * discards it, so a temporary asset copy is deleted whichever side lets go.
      */
     private suspend fun resolveMedia(source: VideoSource, loader: ClassLoader): ResolvedMedia {
-        // A plain local is enough: withContext resumes only after its block finished, and that
-        // completion happens-before the resumption, whether it returns or throws a late cancellation.
-        var resolved: ResolvedMedia? = null
+        val resolver: (VideoSource, ClassLoader) -> ResolvedMedia = resolve // the job must not capture the engine
+        val handoff: CompletableDeferred<ResolvedMedia> = CompletableDeferred()
+        val job: Job = resolutions.launch {
+            val media: ResolvedMedia = try {
+                resolver(source, loader)
+            } catch (@Suppress("TooGenericExceptionCaught") error: Throwable) {
+                handoff.completeExceptionally(error)
+                return@launch
+            }
+            // The caller gave up first (its completeExceptionally won): nobody else will free the copy.
+            if (!handoff.complete(media)) media.discard()
+        }
         try {
-            withContext(Dispatchers.IO) { resolved = resolve(source, loader) }
+            return handoff.await()
         } catch (error: Throwable) {
-            resolved?.discard()
+            job.cancel()
+            if (!handoff.completeExceptionally(error)) {
+                // The resolution handed its media over before this caller gave up (await throws on cancellation even
+                // when the value is there): this caller owns it and frees it. The deferred is complete, so this await
+                // does not suspend.
+                withContext(NonCancellable) { runCatching { handoff.await() } }.getOrNull()?.discard()
+            }
             throw error
         }
-        return checkNotNull(resolved)
     }
 
     /** Runs [block] under [lock] with the current session, if there is one and it is still open. */

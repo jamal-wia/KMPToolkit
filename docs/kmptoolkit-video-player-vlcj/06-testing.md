@@ -61,6 +61,10 @@ tested against `FakeVlcRuntime`, which keeps VLC's threading shape (events on an
   stop → release on the teardown thread; `release` from inside a callback; a new load silencing the
   old source; the temporary asset copy deleted after its player is released, and when a cancellation
   lands right after resolution or during discovery; nothing slow on the calling thread.
+- `VlcjAbandonedResolutionFixAdvB2Test` — the source resolution is owned by the engine and only awaited by the load: a
+  cancelled load returns while the resolution ignores interrupts, the abandoned resolution deletes its temporary copy
+  when it finishes (a load that is not cancelled keeps it until release), a late failure throws onto no thread and the
+  engine still loads, and a cancellation landing after the resolution completed still deletes the copy.
 - `VlcjSetTimeInputLockAdversarialTest` — a model of libvlc 3, whose `set_time` waits for the event callback
   that is running (measured against libvlc 3.0.21): a seek, and the pending seek applied at Playing,
   never wait for a callback that waits for the engine; `release` from inside a callback while another

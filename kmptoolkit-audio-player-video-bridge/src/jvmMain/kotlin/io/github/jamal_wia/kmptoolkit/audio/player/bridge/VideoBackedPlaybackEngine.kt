@@ -11,13 +11,16 @@ import io.github.jamal_wia.kmptoolkit.video.player.VideoSource
 import java.util.Collections
 import java.util.IdentityHashMap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.runInterruptible
-import kotlinx.coroutines.withContext
 
 /**
  * A [PlaybackEngine] over a [VideoPlaybackEngine]: the audio adapters of the desktop video engines (JavaFX, vlcj)
@@ -31,7 +34,9 @@ import kotlinx.coroutines.withContext
  *
  * - `load` refuses an [AudioSource.Asset] path that is blank once its leading `/` are stripped with an
  *   [IllegalArgumentException] (through `mapFailure`), without reaching the class path or the video engine. Any other
- *   path is resolved on `Dispatchers.IO`: a leading `/` is stripped, then `path`, then
+ *   path is resolved on `Dispatchers.IO`, in a lookup the caller can abandon: cancelling `load` (or the player's load timeout)
+ *   ends it promptly even when the class loader ignores interrupts; the abandoned lookup finishes on its own and
+ *   its result is dropped. A leading `/` is stripped, then `path`, then
  *   `"$dir/$path"` for each of [assetDirectories] in order are tried as classpath resources of [classLoader]; the
  *   first that exists is opened, and when none does the stripped path is passed on so that the video engine reports
  *   the missing file. A failure thrown by the video engine's `load` is rethrown as `mapFailure(it)`; a
@@ -74,6 +79,10 @@ internal class VideoBackedPlaybackEngine(
 
     // State flows instead of @Volatile / AtomicBoolean (D-6): compareAndSet makes dispose once-only, and the
     // listener callbacks arrive on foreign threads through a non-suspending API where only reads and writes are needed.
+    // Owns the asset lookups so that a caller can abandon one (see resolveOffCallingThread). SupervisorJob: a failed
+    // lookup is reported through its own deferred only.
+    private val lookups: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     private val disposed: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
     // The forwarder currently installed in the video engine. A detached forwarder drops callbacks that start after
@@ -125,12 +134,22 @@ internal class VideoBackedPlaybackEngine(
         return resolveOffCallingThread(path)
     }
 
-    private suspend fun resolveOffCallingThread(path: String): String = try {
-        withContext(Dispatchers.IO) { runInterruptible { resolveAsset(path) } }
-    } catch (interrupted: CancellationException) {
-        currentCoroutineContext().ensureActive()
-        // withContext may wrap the conversion again (stack-trace recovery): look down the cause chain.
-        throw findInterrupt(interrupted) ?: interrupted
+    // The lookup runs as a child of the engine's own scope, not of the caller, and the caller only awaits it. A class
+    // loader may block without honouring an interrupt (a network or file system call), and a `withContext` block
+    // cannot be left before it returns; an awaiting caller can. Cancelling the caller (a cancelled load, the load
+    // timeout) therefore ends `load` at once; the lookup is cancelled too (interrupted where the loader allows it) and
+    // abandoned otherwise. An abandoned lookup publishes nothing: its result goes to a deferred that nobody reads, it
+    // never reaches the video engine, and it frees its pool thread when the loader finally returns.
+    private suspend fun resolveOffCallingThread(path: String): String {
+        val lookup: Deferred<String> = lookups.async { runInterruptible { resolveAsset(path) } }
+        try {
+            return lookup.await()
+        } catch (interrupted: CancellationException) {
+            lookup.cancel()
+            currentCoroutineContext().ensureActive()
+            // await may wrap the conversion again (stack-trace recovery): look down the cause chain.
+            throw findInterrupt(interrupted) ?: interrupted
+        }
     }
 
     // Bounded by identity like Throwable.printStackTrace: a hostile loader may hand over a cyclic cause chain.
