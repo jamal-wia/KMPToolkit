@@ -201,8 +201,9 @@ asks the application's class loader before this, in a lookup it can abandon, so 
   that was paused part-way through a key-frame interval, though: it lands on the key frame at or before
   the position, so the clip would resume from there. So the engine gives the speed to a resume in one of
   two ways. When a native seek is already pending (the caller's own `seekTo`, or the restart after the
-  source ended), it issues `play()` and gives the speed right after it, as one away-and-back; the shared
-  player gives a speed it changed meanwhile only after `start()`, and a speed that follows `start()`
+  source ended), made since the clip last played: a `seekTo` the clip has played on from before a
+  `pause()` is no longer pending, it issues `play()` and gives the speed right after it, as one
+  away-and-back; the shared player gives a speed it changed meanwhile only after `start()`, and a speed that follows `start()`
   immediately replaces the one `start()` was about to give, whichever thread made the calls (on the FX
   thread, where `start()` runs at once and the next call queues, the pending speed is given two FX tasks
   later, so the speed that follows still gets in front of it and the native player sees one away-and-back,
