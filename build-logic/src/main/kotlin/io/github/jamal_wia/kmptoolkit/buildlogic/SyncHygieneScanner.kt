@@ -55,7 +55,8 @@ internal data class SyncHygieneViolation(
  *    `@JvmField`, an import alias of it (`import kotlin.concurrent.Volatile as Vol` counts every `@Vol`), and a
  *    `typealias` of it, counted once at the `typealias` (its uses are not counted).
  *  - SH2 (every source set): `x++`, `x--`, `++x`, `--x`, `x += `, `x -= ` and the self-assignment
- *    `x = x <op> ...` (`+ - * / %`), also `x *= `, `/=`, `%=` and the `this.x` forms, on a name declared
+ *    `x = x <op> ...` (`+ - * / %`), also `x *= `, `/=`, `%=`, the `this.x` forms and a parenthesised target (`(x)++`,
+ *    `(this.x) += 1`; the compiler warns about it, KT-70507, but compiles it), on a name declared
  *    `@Volatile` (the declaration may start up to three lines below the annotation) or `by stateCell(`
  *    / `by stateCell<T>(` (any type argument) or an import alias of `stateCell` (the `var` may be up to three lines
  *    above the delegate), or declared in the accessor form (`var x: T get() = xCell.value`, a block getter
@@ -381,6 +382,15 @@ internal object SyncHygieneScanner {
             return open > 0 && (t[open - 1].isWord("if") || t[open - 1].isWord("while") || t[open - 1].isWord("for") || t[open - 1].isWord("when"))
         }
 
+        /**
+         * Whether the `(` at [open] and the `)` at [close] are the parentheses of an assignment target (`(x)++`): they match
+         * each other, and are neither the argument list of a call (`f(x)++` assigns nothing) nor the header of an `if`,
+         * `while`, `for` or `when` (`if (x) ++y` increments `y`).
+         */
+        fun wrapsTarget(open: Int, close: Int): Boolean =
+            t[open].isOp("(") && t[close].isOp(")") && match[open] == close && !closesHeader(close) &&
+                !(open > 0 && !t[open].newlineBefore && endsOperand(open - 1))
+
         /** Whether the token at [i] can end an operand (so a following `++` is a postfix operator). */
         fun endsOperand(i: Int): Boolean {
             if (i < 0 || i >= n) return false
@@ -457,6 +467,10 @@ internal object SyncHygieneScanner {
                 if (start < 0) return null
                 if (isConnector(start - 1)) {
                     segments++
+                    // Every use only asks whether the chain is longer than the bound (the forms that read the receiver text
+                    // skip a longer one), so the walk ends there: a chain of n registered names costs n times the bound,
+                    // not n squared. [Chain.first] of a chain cut here is the start of its last segment read.
+                    if (segments > MAX_CHAIN_SEGMENTS) return Chain(start, segments)
                     end = start - 2
                     continue
                 }
@@ -467,10 +481,6 @@ internal object SyncHygieneScanner {
         /**
          * The receiver chain read left to right from [start], which must end at an identifier not followed by a
          * connector, call, index or `!!`; at most [MAX_CHAIN_SEGMENTS] connectors.
-                    // Every use only asks whether the chain is longer than the bound (the forms that read the receiver text
-                    // skip a longer one), so the walk ends there: a chain of n registered names costs n times the bound,
-                    // not n squared. [Chain.first] of a chain cut here is the start of its last segment read.
-                    if (segments > MAX_CHAIN_SEGMENTS) return Chain(start, segments)
          */
         fun chainForward(start: Int): Forward? {
             var i: Int = start
@@ -852,17 +862,26 @@ internal object SyncHygieneScanner {
                 continue
             }
             val bounded: Boolean = (chain?.segments ?: 0) <= MAX_CHAIN_SEGMENTS
-            val next: Token? = t.getOrNull(k + 1)
+            // A parenthesised target, `(x)++`, `(this.x) += 1`, `((x)) = (x) + 1` (the compiler warns, KT-70507, but still
+            // compiles it), is the same assignment: the tokens before and after the target are read outside its parentheses.
+            var open: Int = first - 1
+            var close: Int = k + 1
+            while (open >= 0 && close < n && syntax.wrapsTarget(open, close)) {
+                open--
+                close++
+            }
+            val outer: Int = open + 1 // the first token of the target: its outermost `(`, or the receiver or name itself
+            val next: Token? = t.getOrNull(close) // the token after the target
             // Postfix and compound: `x++`, `x += 1`.
             if (next != null && !next.newlineBefore && next.kind == TokenKind.OP && next.text in compoundOperators) {
-                add(t[reportToken].line, t[first].line, next.line)
+                add(t[reportToken].line, t[outer].line, next.line)
                 continue
             }
             // Prefix: `++x`, `--a.b.x`; the name ends the chain, and the sign is not a postfix of the previous operand.
-            val sign: Int = first - 1
+            val sign: Int = outer - 1
             if (bounded && sign >= 0 && (t[sign].isOp("++") || t[sign].isOp("--")) &&
                 !(sign > 0 && !t[sign].newlineBefore && syntax.endsOperand(sign - 1)) &&
-                !syntax.isConnector(k + 1) &&
+                !syntax.isConnector(close) &&
                 !(next != null && !next.newlineBefore && (next.isOp("(") || next.isOp("[") || next.isOp("!!")))
             ) {
                 add(t[sign].line, t[sign].line, token.line)
@@ -870,26 +889,25 @@ internal object SyncHygieneScanner {
             }
             // Self-assignment: `x = x + 1`, `a.x = (a.x - 1)`.
             if (bounded && next != null && !next.newlineBefore && next.isOp("=")) {
-                val before: Token? = t.getOrNull(first - 1)
+                val before: Token? = t.getOrNull(outer - 1)
                 if (before != null && (before.isOp("(") || before.isOp(",") || before.isWord("val") || before.isWord("var"))) {
                     continue // a named argument or an initialiser assigns nothing
                 }
                 val receiverConnector: Int? = if (chain != null) connector else null
-                val operator: Int = selfAssignmentOperator(syntax, k, first, receiverConnector, token.text) ?: continue
-                add(t[reportToken].line, t[first].line, t[operator].line)
+                val operator: Int = selfAssignmentOperator(syntax, close + 1, first, receiverConnector, token.text) ?: continue
+                add(t[reportToken].line, t[outer].line, t[operator].line)
             }
         }
         return violations(scan, groups)
     }
 
     /**
-     * The index of the arithmetic operator of `<left> = <left> <op>` for the assignment whose name is token [name], or null.
+     * The index of the arithmetic operator of `<left> = <left> <op>` whose right side starts at token [start], or null.
      * The left receiver is the tokens [first] until [connector] (empty when [connector] is null).
      */
-    private fun selfAssignmentOperator(syntax: Syntax, name: Int, first: Int, connector: Int?, nameText: String): Int? {
+    private fun selfAssignmentOperator(syntax: Syntax, start: Int, first: Int, connector: Int?, nameText: String): Int? {
         val t: List<Token> = syntax.t
         val n: Int = syntax.n
-        val start: Int = name + 2
         var parentheses: Int = 0
         while (start + parentheses < n && t[start + parentheses].isOp("(")) parentheses++
         for (j in 0..parentheses) {
