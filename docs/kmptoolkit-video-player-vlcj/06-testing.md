@@ -108,6 +108,11 @@ tested against `FakeVlcRuntime`, which keeps VLC's threading shape (events on an
   `setTime` blocks and then leaves the input ended): the player reads `Playing` at the seek's target, the
   engine restarts the ended input, and the parked seek is applied when `Playing` is reported again, for a
   target of 0 and of 1000 ms.
+- `VlcjQueuedSeekAdvVBoss2Test` — a seek queued on VLCJ's task thread is the reported playhead over an older pending
+  seek (tests 1-2, active); an end reported while a seek or stop still waits on that thread wins over it (tests 3-4,
+  ignored as the known issue in `05-platform-notes.md`).
+- `VlcjLoopWrapSeekAdvVBoss2Test` — a seek made as a looping source wraps is applied after the restart (ignored as the
+  loop-wrap known issue in `05-platform-notes.md`).
 - `VlcjVideoEngineWithoutVlcTest` — with a discovery that finds nothing, `load` fails with
   `VlcUnavailableException` without calling the listener; source errors are reported before VLC is
   looked for; transport, settings and getters before a load are no-ops; `release` is idempotent.

@@ -181,6 +181,14 @@ internal class Media3VideoEngine(
                     current.playWhenReady = false
                     reportBuffering(false)
                     refreshSnapshotUnlessSuperseded()
+                    if (queued.get() != 0) {
+                        // The refresh above was skipped, and a queued call may bring no player event to refresh
+                        // after it: stop the playhead now, as pause() does, and refresh once the queue has run.
+                        publishSnapshot { ended: Snapshot ->
+                            ended.copy(positionMs = ended.extrapolatedPosition(), atRealtimeMs = now(), advancing = false)
+                        }
+                        handler.post { refreshSnapshotUnlessSuperseded() }
+                    }
                     sink?.onCompleted()
                     return
                 }
@@ -394,7 +402,8 @@ internal class Media3VideoEngine(
      * The cell is read first, then [queued], then the player; the result is published only if the cell
      * is still the one read. A call that counted itself in [queued] before the check suppresses the
      * refresh; a call that published after the read makes the compare-and-set fail. Either way the
-     * call's snapshot survives, and the refresh that follows the call's own player events replaces it.
+     * call's snapshot survives, and the refresh that follows the call's own player events replaces it; the end of
+     * media, which may have only calls without events behind it, freezes the playhead and posts that refresh itself.
      * Writers must therefore keep the order count in [queued], then publish. Looper thread only.
      */
     private fun refreshSnapshotUnlessSuperseded() {
