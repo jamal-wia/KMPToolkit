@@ -43,7 +43,11 @@ internal data class SyncHygieneViolation(
  * Before matching, a small Kotlin tokenizer ([SyncHygieneTokenizer]) splits the text into tokens. Comments (line, block
  * and KDoc, nested), string literals (plain, raw, multi-dollar: in `$$"..."` only `$${` is a template) and character
  * literals are never code, while the expression inside a `${...}` template is. Spaces, line breaks and comments between
- * tokens do not matter, except where Kotlin itself ends a statement at a line break. A backtick-quoted name is one
+ * tokens do not matter, except where Kotlin itself ends a statement at a line break: one in whitespace or at the end of a
+ * `//` comment does, one inside a block comment does not (a block comment is whitespace), and none does inside `( )` or
+ * `[ ]` (a `{ }` block or a `${ }` template inside them restores the rule). A first line that starts with `#!` (a shebang)
+ * is a comment. An annotation or a label before an expression is a prefix of it: `@Suppress("x") ++c` is a prefix
+ * increment, and a parenthesis after it is no argument list. A backtick-quoted name is one
  * identifier: never a keyword, matched by its content, never the name of a primitive. `import` and `package` headers (up
  * to `;` or the line end) are skipped, and a byte order mark is whitespace. Every source set under `src/<set>/kotlin`
  * is scanned; a set is a TEST set when its folder name is `test` or ends in `Test`.
@@ -334,6 +338,20 @@ internal object SyncHygieneScanner {
         }
 
         /**
+         * The indexes of the last tokens of all annotations (name, closing parenthesis of its arguments, or closing bracket). An
+         * annotation is a prefix of what follows it, never an operand or a callee: in `@Suppress("x") ++c` the `++` is a prefix
+         * and in `@Suppress("x") (c)++` the parenthesis is no argument list.
+         */
+        private val annotationEnds: Set<Int> by lazy(LazyThreadSafetyMode.NONE) {
+            val ends: MutableSet<Int> = HashSet()
+            for (k in 0 until n) if (t[k].kind == TokenKind.AT) annotation(k)?.let { ends += it.end }
+            ends
+        }
+
+        /** Whether the token at [i] is the last token of an annotation (see [annotationEnds]). */
+        fun endsAnnotation(i: Int): Boolean = i in annotationEnds
+
+        /**
          * The name declared by the `var` or `val` at [keyword]: after optional type parameters, the LAST identifier of the
          * receiver-plus-name run (`var <T : Comparable<T>> T.clock` is `clock`, ``var Fake.`object` `` is `object`).
          * A destructuring declaration has none.
@@ -393,7 +411,7 @@ internal object SyncHygieneScanner {
 
         /** Whether the token at [i] can end an operand (so a following `++` is a postfix operator). */
         fun endsOperand(i: Int): Boolean {
-            if (i < 0 || i >= n) return false
+            if (i < 0 || i >= n || endsAnnotation(i)) return false
             val token: Token = t[i]
             return when (token.kind) {
                 // `return@run`, `break@loop` and a label definition `loop@` end no operand; `this@Fake` does.
@@ -409,9 +427,11 @@ internal object SyncHygieneScanner {
          * `>`, or the closer of an earlier call, index or lambda), or -1 when nothing on the same line can be called.
          */
         private fun calleeBefore(open: Int, allowLambdaBase: Boolean): Int {
-            if (open <= 0 || t[open].newlineBefore) return -1
+            if (open <= 0 || t[open].newlineBefore || endsAnnotation(open - 1)) return -1
             val before: Token = t[open - 1]
             return when {
+                // A label (`loop@ (x)`) is a prefix of the expression after it, not a callee.
+                before.kind == TokenKind.IDENT && !before.backticked && before.text.endsWith("@") -> -1
                 before.kind == TokenKind.IDENT && (before.backticked || before.text !in notCallee) -> open - 1
                 // A `>` ends a callee only as the close of type arguments (`f<T>(x)`); `a > (x as B)` is a comparison.
                 before.isOp(">") -> if (skipTypeArgsBack(open - 1) > 0) open - 1 else -1
@@ -925,8 +945,9 @@ internal object SyncHygieneScanner {
             var p: Int = right.end
             while (p < n && t[p].isOp(")")) p++
             if (p >= n || t[p].kind != TokenKind.OP || t[p].text !in arithmeticOperators) continue
-            // A line break before the operator ends the statement, unless the right side sits in a `(` opened after `=`.
-            if (t[p].newlineBefore && j == 0) continue
+            // A line break before the operator ends the statement, except inside brackets (the tokenizer has already ruled that:
+            // `c = (c` + break + `- 1)` goes on, `c = (c)` + break + `- 1` is complete).
+            if (t[p].newlineBefore) continue
             return p
         }
         return null
