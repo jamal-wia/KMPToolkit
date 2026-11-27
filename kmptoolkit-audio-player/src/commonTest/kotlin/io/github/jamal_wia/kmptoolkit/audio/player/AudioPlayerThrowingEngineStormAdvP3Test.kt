@@ -83,10 +83,12 @@ class AudioPlayerThrowingEngineStormAdvP3Test {
                                         9 -> player.setPlaybackSpeed(0.5f + random.nextFloat())
                                         10 -> player.setVolume(random.nextFloat())
                                         11 -> if (index % 20 == 0) player.unload() else player.setMuted(random.nextBoolean())
-                                        12 -> prepares.update {
-                                            it + scope.launch {
+                                        12 -> {
+                                            // Launched once, outside the update block, which runs again when another update wins the race.
+                                            val job: Job = scope.launch {
                                                 guarded { player.prepare(AudioSource.File("/m/quick-${random.nextInt(1000)}.mp3")) }
                                             }
+                                            prepares.update { it + job }
                                         }
                                         else -> player.setRepeatMode(RepeatMode.entries[random.nextInt(2)])
                                     }

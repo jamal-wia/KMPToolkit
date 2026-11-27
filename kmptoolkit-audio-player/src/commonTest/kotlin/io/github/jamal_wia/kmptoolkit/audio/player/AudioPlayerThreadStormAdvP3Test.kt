@@ -87,17 +87,17 @@ class AudioPlayerThreadStormAdvP3Test {
                             dice < 67 -> {
                                 val kind: String = listOf("ok", "bad", "slow", "quick")[random.nextInt(4)]
                                 val source = AudioSource.File("/m/$kind-${random.nextInt(1000)}.mp3")
-                                prepares.update {
-                                    it + jobScope.launch {
-                                        try {
-                                            player.prepare(source)
-                                        } catch (cancellation: CancellationException) {
-                                            throw cancellation
-                                        } catch (@Suppress("TooGenericExceptionCaught") cause: Throwable) {
-                                            record("prepare", cause)
-                                        }
+                                // Launched once, outside the update block, which runs again when another update wins the race.
+                                val job: Job = jobScope.launch {
+                                    try {
+                                        player.prepare(source)
+                                    } catch (cancellation: CancellationException) {
+                                        throw cancellation
+                                    } catch (@Suppress("TooGenericExceptionCaught") cause: Throwable) {
+                                        record("prepare", cause)
                                     }
                                 }
+                                prepares.update { it + job }
                             }
                             dice < 71 -> prepares.value.let { jobs: List<Job> -> if (jobs.isNotEmpty()) jobs[random.nextInt(jobs.size)].cancel() }
                             else -> yield()
