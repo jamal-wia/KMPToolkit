@@ -8,6 +8,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
+import kotlin.time.Duration.Companion.minutes
 
 /**
  * B round 12, Q4: a seeded differential of the layout of an archive from resolved segments against an INDEPENDENT oracle
@@ -101,8 +102,15 @@ abstract class ZipSeededOracleRound12Contract {
         }
     }
 
+    // runTest's default 60 s budget is real wall-clock time. Measured on the iOS simulator target: 5.0 s on an idle
+    // Mac for 1,500 archives, 9.1 s beside seven busy CPU loops (so CPU load alone does not explain QA-1), and 43-45 s
+    // beside seven CPU loops plus four to ten processes fsyncing 32 MB files. Each round writes and fsyncs the
+    // expected-hash record (beginTempFile) and performs a few dozen file-system metadata operations (extraction on
+    // Dispatchers.IO, renames, deletes), so wall time is bound by disk latency, which a parallel build saturates.
+    // That was reproduced up to 9x; QA-1's over-12x is attributed to the same mechanism but was not reproduced.
+    // Five minutes is sixty times the idle measurement; a hang still ends the test.
     @Test
-    fun `fifteen hundred seeded archives extract as the independent oracle says`() = runTest {
+    fun `fifteen hundred seeded archives extract as the independent oracle says`() = runTest(timeout = 5.minutes) {
         val seed = 12
         val random = Random(seed)
         val storage: DownloaderStorage = newStorage()
