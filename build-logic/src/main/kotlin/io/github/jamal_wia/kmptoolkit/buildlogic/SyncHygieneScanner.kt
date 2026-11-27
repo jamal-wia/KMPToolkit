@@ -46,8 +46,9 @@ internal data class SyncHygieneViolation(
  * tokens do not matter, except where Kotlin itself ends a statement at a line break: one in whitespace or at the end of a
  * `//` comment does (Kotlin goes on before a leading `||` or `&&`), one inside a block comment does not (a block comment is whitespace), and none does inside `( )` or
  * `[ ]` (a `{ }` block or a `${ }` template inside them restores the rule). A first line that starts with `#!` (a shebang)
- * is a comment. An annotation or a label before an expression is a prefix of it: `@Suppress("x") ++c` is a prefix
- * increment, and a parenthesis after it is no argument list. A backtick-quoted name is one
+ * is a comment. An annotation or a label before the target of `++`, `--` or a compound
+ * assignment is a prefix of it: `@Suppress("x") ++c` is a prefix increment, and a parenthesis after it is no argument
+ * list. A backtick-quoted name is one
  * identifier: never a keyword, matched by its content, never the name of a primitive. `import` and `package` headers (up
  * to `;` or the line end) are skipped, and a byte order mark is whitespace. Every source set under `src/<set>/kotlin`
  * is scanned; a set is a TEST set when its folder name is `test` or ends in `Test`.
@@ -80,7 +81,14 @@ internal data class SyncHygieneViolation(
  *    `getAndUpdate`. A holder that is not shared gets a `not-a-cell <Type>` marker. A bare `value` counts only when `value`
  *    is itself a registered cell. The forms above are the whole rule. Any other spelling (a temporary,
  *    `val n = c; c = n + 1`; a call; a wrapper of `stateCell`; a delegate held in a `val`; reflection; a primitive not in
- *    the list) is not seen and is left to review (correction 16).
+ *    the list) is not seen and is left to review (correction 16). The scan is lexical and is tuned to the repository's
+ *    ordinary style. Syntax it does not use may be misread in either direction and is left to review: for example a soft
+ *    keyword as a property name (`var by`), an annotated, parenthesised or line-wrapped extension receiver, an explicit
+ *    getter return type longer than 64 tokens, an anonymous function as a getter body, an annotation or label inside the
+ *    right operand of `x = x <op>`, or a callable reference as a receiver; an initialised `var` with a block getter is not
+ *    registered (its setter writes the backing field, not the cell). A local `var` declared without an initializer and
+ *    followed directly by a call named `get()` that reads `.value` is read as an accessor cell. That fails loudly, and a
+ *    `not-a-cell <Type>` marker settles it.
  *  - SH3 (non-test source sets only): `synchronized(`, `@Synchronized` (qualified, use-site and bracketed forms; a
  *    `typealias` of it counts once at the `typealias`), `ReentrantLock`, `newReentrantLock(`, `ReentrantReadWriteLock`,
  *    `StampedLock`, `CyclicBarrier`, `Phaser`, `AtomicReference|Boolean|Integer|Long|Int` and their `Array` /
@@ -263,7 +271,8 @@ internal object SyncHygieneScanner {
     }
 
     // ---------------------------------------------------------------------------------------------------------------
-    // Syntax helpers on tokens. Every loop is iterative: no input can overflow the stack.
+    // Syntax helpers on tokens. Every loop over tokens is iterative, so the length of a file or a statement cannot
+    // overflow the stack. The few regexes run on one marker's text.
     // ---------------------------------------------------------------------------------------------------------------
 
     /** A qualified name `a.b.C` (identifiers joined by dots, spaces and line breaks allowed): its segments and token range. */
