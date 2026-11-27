@@ -26,8 +26,11 @@ internal enum class TokenKind {
 /**
  * One token of a Kotlin source file. [text] is the identifier's content (without the backticks), the operator or the number;
  * a string, character or template token carries only its delimiter. [start] and [end] are offsets into the text, [line] is
- * 0-based and follows `String.lines()` (a lone CR is a line break too). [newlineBefore] is true when a line break lies
- * between the previous token and this one (inside whitespace or a skipped comment), and for the very first token.
+ * 0-based and follows `String.lines()` (a lone CR is a line break too). [newlineBefore] is true when Kotlin would see a
+ * statement-ending line break between the previous token and this one, and for the very first token: a line break in
+ * whitespace or in a `//` comment counts, a line break inside a block comment does not (a block comment is whitespace to the
+ * parser, whatever it holds), and none counts inside `( )` or `[ ]` (a `{ }` block or a `${ }` template inside them turns the
+ * rule back on).
  */
 internal class Token(
     val kind: TokenKind,
@@ -103,7 +106,9 @@ internal class TokenizedFile(
  * Decisions that matter to the scan: comments, string text and character literals are never code, while a `${...}`
  * template is (in an n-dollar string only the last n dollars of a run followed by `{` open one); a backtick name is one
  * identifier whatever its content, and is blanked in [TokenizedFile.code] unless its content is a plain identifier; an
- * unterminated plain string ends at the line end; a lone backtick or quote is punctuation; U+FEFF is whitespace.
+ * unterminated plain string ends at the line end; a lone backtick or quote is punctuation; U+FEFF is whitespace; a first
+ * line that starts with `#!` (behind an optional byte order mark) is a comment, as Kotlin lexes it, and is blank in both
+ * projections.
  */
 internal object SyncHygieneTokenizer {
 
@@ -161,12 +166,35 @@ internal object SyncHygieneTokenizer {
         // The offset where the previous token (or a closed string) ended: a line break after it makes the next token a
         // `newlineBefore` one.
         var lastEnd: Int = 0
+        // The open brackets: '(' for a `(` or `[` (no statement ends at a line break there), '{' for a `{` or a `${`.
+        val nest: ArrayDeque<Char> = ArrayDeque()
+        // Whether a line break between [from] and [to] (only whitespace and comments lie there) ends a statement: a `//`
+        // comment ends at its line break, which counts; a block comment is skipped whole, its line breaks do not count.
         fun hasBreak(from: Int, to: Int): Boolean {
-            for (k in from until to) if (text[k] == '\n' || text[k] == '\r') return true
+            var k: Int = from
+            while (k < to) {
+                val ch: Char = text[k]
+                when {
+                    text.startsWith("//", k) -> while (k < to && text[k] != '\n' && text[k] != '\r') k++
+                    text.startsWith("/*", k) -> {
+                        var depth: Int = 0
+                        do {
+                            when {
+                                text.startsWith("/*", k) -> { depth++; k += 2 }
+                                text.startsWith("*/", k) -> { depth--; k += 2 }
+                                else -> k++
+                            }
+                        } while (depth > 0 && k < to)
+                    }
+                    ch == '\n' || ch == '\r' -> return true
+                    else -> k++
+                }
+            }
             return false
         }
         fun emit(kind: TokenKind, content: String, start: Int, end: Int, backticked: Boolean = false) {
-            val breakBefore: Boolean = tokens.isEmpty() || hasBreak(lastEnd, start)
+            val insideBrackets: Boolean = nest.isNotEmpty() && nest.last() == '('
+            val breakBefore: Boolean = tokens.isEmpty() || (!insideBrackets && hasBreak(lastEnd, start))
             tokens += Token(kind, content, start, end, lineOf(start), breakBefore, backticked)
             lastEnd = end
         }
@@ -211,10 +239,15 @@ internal object SyncHygieneTokenizer {
             if (run >= n && i + run < text.length && text[i + run] == '{') {
                 emit(TokenKind.TPL_OPEN, "\${", i, i + run + 1)
                 blank(run + 1)
+                nest.addLast('{')
                 contexts.addLast('c'); depths.addLast(0); dollars.addLast(0)
             } else {
                 blank(run)
             }
+        }
+        // A shebang line is a comment to Kotlin: nothing on it opens a string or a block comment, and it holds no marker.
+        if (text.startsWith("#!") || text.startsWith("\uFEFF#!")) {
+            while (i < text.length && text[i] != '\n' && text[i] != '\r') blank(1)
         }
         while (i < text.length) {
             val c: Char = text[i]
@@ -282,6 +315,7 @@ internal object SyncHygieneTokenizer {
                     c == '{' -> {
                         depths[depths.lastIndex] = depths.last() + 1
                         emit(TokenKind.OP, "{", i, i + 1)
+                        nest.addLast('{')
                         codeChars(1)
                     }
                     c == '}' -> {
@@ -289,10 +323,12 @@ internal object SyncHygieneTokenizer {
                             // The end of a `${ ... }` template: back to the string that opened it.
                             contexts.removeLast(); depths.removeLast(); dollars.removeLast()
                             emit(TokenKind.TPL_CLOSE, "}", i, i + 1)
+                            while (nest.isNotEmpty() && nest.removeLast() != '{') { /* drop the unclosed brackets of the template */ }
                             blank(1)
                         } else {
                             depths[depths.lastIndex] = depths.last() - 1
                             emit(TokenKind.OP, "}", i, i + 1)
+                            while (nest.isNotEmpty() && nest.removeLast() != '{') { /* drop the unclosed brackets of the block */ }
                             codeChars(1)
                         }
                     }
@@ -341,6 +377,8 @@ internal object SyncHygieneTokenizer {
                     else -> {
                         val op: String = longOperators.firstOrNull { text.startsWith(it, i) } ?: c.toString()
                         emit(TokenKind.OP, op, i, i + op.length)
+                        if (op == "(" || op == "[") nest.addLast('(')
+                        else if ((op == ")" || op == "]") && nest.isNotEmpty() && nest.last() == '(') nest.removeLast()
                         codeChars(op.length)
                     }
                 }

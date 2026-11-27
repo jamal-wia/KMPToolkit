@@ -86,10 +86,26 @@ class SyncHygieneTokenizerTest {
     }
 
     @Test
-    fun `a line break inside a skipped comment still counts as a newline before the next token`() {
+    fun `a line break inside a block comment is no newline but one that ends a line comment is`() {
+        // Kotlin's parser sees a block comment as whitespace, whatever it holds; a line comment ends at its line break.
         val list: List<Token> = tokens("a /* one\ntwo */ b // c\nd e")
-        assertEquals(listOf(true, true, true, false), list.map { it.newlineBefore })
+        assertEquals(listOf(true, false, true, false), list.map { it.newlineBefore })
         assertEquals(listOf("a", "b", "d", "e"), list.map { it.text })
+    }
+
+    @Test
+    fun `a line break inside parentheses or brackets is no newline until a brace opens a block again`() {
+        val list: List<Token> = tokens("f(a\nb, [c\nd], { e\nf }\n)\ng")
+        assertEquals(
+            listOf("f", "(", "a", "b", ",", "[", "c", "d", "]", ",", "{", "e", "f", "}", ")", "g"),
+            list.map { it.text },
+        )
+        // The first token, `f` at the start, is a break; `e`/`f` sit in a block: the break before `f` counts there; `g` follows
+        // the closed parenthesis at statement level.
+        assertEquals(
+            listOf(true, false, false, false, false, false, false, false, false, false, false, false, true, false, false, true),
+            list.map { it.newlineBefore },
+        )
     }
 
     @Test
