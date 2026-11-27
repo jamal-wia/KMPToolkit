@@ -156,7 +156,9 @@ The same applies to `createScreenWakeLockController`, and to any `ActivityAccess
 yourself for either. `ControllerCreationOrderTest` pins this down, including the late-created case.
 
 With several windows of the app resumed (split screen, freeform, activity embedding), the wake-lock
-hold flags each of them, not only the newest one; the release takes the flag off each again.
+hold flags each of them, not only the newest one; the release takes the flag off each again. A window
+that refuses the write (a decor that was just removed) does not stop the others and nothing is thrown;
+if it refused a release, the release is repeated when that window resumes.
 
 Insets themselves are Compose's job, not this module's: `WindowInsets.statusBars`,
 `WindowInsets.safeDrawing`, `Modifier.windowInsetsPadding`.

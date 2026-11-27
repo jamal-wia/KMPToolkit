@@ -244,7 +244,9 @@ never backed up, so `Excluded` is a no-op there. On Android `AppRoot.Files` with
 definition). The desktop JVM has no backup service: `Excluded` is a no-op. `name` must be a plain file
 name or the call throws `IllegalArgumentException`.
 
-`rootPath(root)` returns a root's absolute path without creating it.
+`rootPath(root)` returns a root's absolute path without creating it. On a device whose storage is in trouble
+Android and iOS can name no directory at all: `directory` then answers `FileError.Io` with a `null` path, and
+`rootPath` throws `IllegalStateException`, so prefer `directory` where that has to be survived.
 
 ## Names and paths
 

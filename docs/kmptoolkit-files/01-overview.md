@@ -43,7 +43,8 @@ What follows from that shape, and why the module exists:
   [`03-guide.md`](03-guide.md#durable-small-records-and-choosing-a-durability).
 - **Every failure is a value.** No function throws except the documented `IllegalArgumentException`s
   for arguments a caller can avoid by construction (a negative size limit, a name that is not a
-  plain file name). A full disk, a missing directory, a name that is too long, a volume without
+  plain file name), and `AppDirectories.rootPath`, which returns a plain path and so throws
+  `IllegalStateException` when the platform names no directory for a root. A full disk, a missing directory, a name that is too long, a volume without
   hard links are `FileError` cases you branch on.
 - **Cleanup is safe.** Recursive delete and tree size never follow a symbolic link, are iterative
   (no depth limit), tolerate entries that vanish during the walk, and can be cancelled.
