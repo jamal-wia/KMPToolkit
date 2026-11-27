@@ -22,6 +22,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Semaphore
 
 /**
  * A [PlaybackEngine] over a [VideoPlaybackEngine]: the audio adapters of the desktop video engines (JavaFX, vlcj)
@@ -43,7 +44,8 @@ import kotlinx.coroutines.runInterruptible
  *   their share exhaust the process bound, after which loads of every such engine queue), so lookups stuck in a class loader that never
  *   returns cannot grow without bound however many engines come and go, and never starve the application's own use of
  *   `Dispatchers.IO`. Past the bound a lookup waits in the queue until a thread frees; its caller ends the load by
- *   cancelling or by the load timeout, and a queued lookup that was cancelled never starts. A leading `/` is stripped, then `path`, then
+ *   cancelling or by the load timeout, and a queued lookup that was cancelled never starts and is dropped from the queue at once, with
+ *   everything it captured. A leading `/` is stripped, then `path`, then
  *   `"$dir/$path"` for each of [assetDirectories] in order are tried as classpath resources of [classLoader]; the
  *   first that exists is opened, and when none does the stripped path is passed on so that the video engine reports
  *   the missing file. A failure thrown by the video engine's `load` is rethrown as `mapFailure(it)`; a
@@ -87,15 +89,19 @@ internal class VideoBackedPlaybackEngine(
     // State flows instead of @Volatile / AtomicBoolean (D-6): compareAndSet makes dispose once-only, and the
     // listener callbacks arrive on foreign threads through a non-suspending API where only reads and writes are needed.
     // Owns the asset lookups so that a caller can abandon one (see resolveOffCallingThread). SupervisorJob: a failed
-    // lookup is reported through its own deferred only. Two-level bound (D-24): the scope runs on a share of
-    // LOOKUPS_PER_ENGINE threads taken from a process-wide family view of LOOKUPS_PER_PROCESS threads, which all bridge
-    // engines (JavaFX and vlcj audio) share, disposed ones included while their lookups are stuck. Lookups stuck in a
-    // loader that never returns, abandoned by their callers, therefore pin at most 16 threads of one engine and 64 of the
-    // process however many engines come and go, on views that are not Dispatchers.IO's own limit, so they never starve
-    // the application's use of Dispatchers.IO. Four engines stuck at their share exhaust the process bound; after that
-    // loads of every bridge engine queue until the caller cancels or the load timeout ends them (stuck work of a disposed
-    // engine counts until it returns). A queued lookup that was cancelled never starts.
-    private val lookups: CoroutineScope = CoroutineScope(SupervisorJob() + LOOKUP_FAMILY.limitedParallelism(LOOKUPS_PER_ENGINE))
+    // lookup is reported through its own deferred only. Two-level bound (D-24): an engine holds at most
+    // LOOKUPS_PER_ENGINE of the LOOKUPS_PER_PROCESS permits that all bridge engines (JavaFX and vlcj audio) share, disposed
+    // ones included while their lookups are stuck; a lookup runs on a view of Dispatchers.IO of its own only while it holds
+    // both, so it never waits for a thread. Lookups stuck in a loader that never returns, abandoned by their callers,
+    // therefore pin at most 16 threads of one engine and 64 of the process however many engines come and go, on a view
+    // that is not Dispatchers.IO's own limit, so they never starve the application's use of Dispatchers.IO. Four engines
+    // stuck at their share exhaust the process bound; after that loads of every bridge engine queue until the caller
+    // cancels or the load timeout ends them (stuck work of a disposed engine counts until it returns). The queue is the
+    // permits' waiting list, held by the callers: a caller that is cancelled while it waits leaves the list, and with it
+    // everything it captured (the path, this engine), so a cancelled lookup never starts and is not retained.
+    private val lookups: CoroutineScope = CoroutineScope(SupervisorJob() + LOOKUP_FAMILY)
+
+    private val engineShare: Semaphore = Semaphore(LOOKUPS_PER_ENGINE)
 
     private val disposed: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
@@ -155,7 +161,7 @@ internal class VideoBackedPlaybackEngine(
     // abandoned otherwise. An abandoned lookup publishes nothing: its result goes to a deferred that nobody reads, it
     // never reaches the video engine, and it frees its pool thread when the loader finally returns.
     private suspend fun resolveOffCallingThread(path: String): String {
-        val lookup: Deferred<String> = lookups.async { runInterruptible { resolveAsset(path) } }
+        val lookup: Deferred<String> = startLookup(path)
         try {
             return lookup.await()
         } catch (interrupted: CancellationException) {
@@ -164,6 +170,26 @@ internal class VideoBackedPlaybackEngine(
             // await may wrap the conversion again (stack-trace recovery): look down the cause chain.
             throw findInterrupt(interrupted) ?: interrupted
         }
+    }
+
+    // Takes a permit of the engine's share, then one of the process family, waiting (cancellably) for each, and starts the
+    // lookup. The permits go back when the lookup's job completes: when the loader returns, or at once if the lookup was
+    // cancelled before it ran. Nothing suspends between the second acquire and the handler's registration.
+    private suspend fun startLookup(path: String): Deferred<String> {
+        val engine: Semaphore = engineShare
+        engine.acquire()
+        try {
+            PROCESS_SHARE.acquire()
+        } catch (failure: Throwable) {
+            engine.release()
+            throw failure
+        }
+        val lookup: Deferred<String> = lookups.async { runInterruptible { resolveAsset(path) } }
+        lookup.invokeOnCompletion {
+            PROCESS_SHARE.release()
+            engine.release()
+        }
+        return lookup
     }
 
     // Bounded by identity like Throwable.printStackTrace: a hostile loader may hand over a cyclic cause chain.
@@ -249,6 +275,8 @@ internal class VideoBackedPlaybackEngine(
 
         /** The most threads the lookups of all bridge engines of the process can hold together, abandoned ones included. */
         internal const val LOOKUPS_PER_PROCESS: Int = 64
+
+        private val PROCESS_SHARE: Semaphore = Semaphore(LOOKUPS_PER_PROCESS)
 
         private val LOOKUP_FAMILY: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(LOOKUPS_PER_PROCESS)
     }
