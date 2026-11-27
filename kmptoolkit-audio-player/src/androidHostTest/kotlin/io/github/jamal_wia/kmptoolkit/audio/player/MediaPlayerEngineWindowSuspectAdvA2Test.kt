@@ -72,6 +72,8 @@ class MediaPlayerEngineWindowSuspectAdvA2Test {
                 val loading: Deferred<Throwable?> = async { runCatching { engine.load(AudioSource.Remote(URL)) }.exceptionOrNull() }
                 pumpLooperUntil("the load") { loading.isCompleted }
                 val outcome: Throwable? = loading.await()
+                // D-32: the native free runs on the engine's IO view; wait for it before counting it (same expected values).
+                letQueuedFreesRun(engine)
                 val player: MediaPlayer = created.value.single()
                 assertEquals(1, player.shadow().releases.value, "control: the release of the window ran and freed the handle once")
                 assertTrue(
