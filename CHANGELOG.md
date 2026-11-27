@@ -54,6 +54,7 @@ Source and binary breaking for `kmptoolkit-audio-player` and `kmptoolkit-audio-p
 
 ### Fixed
 
+- `kmptoolkit-audio-player`: a seek (`seekTo`, `seekForward`, `seekBackward`) of a source whose platform reports no length now publishes the position the engine reports after the seek, so a skip past the real end of a paused, ready or playing player shows where the engine clamped to (or stayed, when it ignores the seek) instead of the requested target.
 - `kmptoolkit-flashlight`: `stop()` and a running blink loop no longer throw or crash when the system refuses a torch switch with any exception (on Android a `SecurityException` when the app may not use the camera right now); the refusal is a lost cue, the loop keeps asking each cycle, and `stop()` still cancels it.
 - `kmptoolkit-flashlight` (Android): `createFlashlight` no longer throws when a listed camera vanished before its characteristics were read or the camera service refuses to list or describe cameras: such a camera is skipped, and the flashlight is unavailable only when no camera has a flash.
 - `kmptoolkit-permission` (Android): a request that waits for the user to come back from a system screen now removes its resume listener on every way out even when the `ActivitySubscription` handed out by a custom `ActivityAccess` has an `equals` or `hashCode` that throws; the handle is no longer compared.

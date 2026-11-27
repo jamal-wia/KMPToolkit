@@ -103,7 +103,8 @@ public interface PlaybackEngine {
     /**
      * Moves the playhead. [positionMs] is never negative and never above `Long.MAX_VALUE / 1_000_000`. It is clamped
      * to `0..`[durationMs] while the length is known; while [durationMs] is `0` a relative skip passes its
-     * target unclamped by the length.
+     * target unclamped by the length, the engine clamps it or ignores it, and the player publishes
+     * what [positionMs] reports afterwards.
      *
      * @param positionMs target position in milliseconds.
      */

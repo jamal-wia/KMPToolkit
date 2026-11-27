@@ -896,16 +896,18 @@ private class EngineAudioPlayer(
         } else {
             positionMs.coerceIn(0L, minOf(maxOf(0L, duration), MAX_ENGINE_POSITION_MS))
         }
-        val next: PlayerState = when (current) {
-            is PlayerState.Playing -> current.copy(duration = duration, currentPosition = target)
-            is PlayerState.Paused -> current.copy(duration = duration, currentPosition = target)
+        // The state the seek heads for, for a playhead at [at].
+        fun stateAt(at: Long): PlayerState = when (current) {
+            is PlayerState.Playing -> current.copy(duration = duration, currentPosition = at)
+            is PlayerState.Paused -> current.copy(duration = duration, currentPosition = at)
             // Once the playhead has moved off the end, "completed" is no longer a true description
             // of the player — Paused is, and it is the state play() resumes from correctly.
-            is PlayerState.Completed -> PlayerState.Paused(duration, target)
+            is PlayerState.Completed -> PlayerState.Paused(duration, at)
             // A Ready player picks up a length the platform learned since the load.
             is PlayerState.Ready -> PlayerState.Ready(duration)
             else -> current
         }
+        val next: PlayerState = stateAt(target)
         // A call the engine makes from inside the seek sees the state the seek heads for.
         val reportedBefore: Long = completionsReported.value
         establishing(next) { engine.seekTo(target) }
@@ -916,8 +918,13 @@ private class EngineAudioPlayer(
         val landedOnEnd: Boolean = if (duration > 0L) target >= duration else completionsReported.value != reportedBefore
         if (!landedOnEnd) transportEpoch.update { it + 1 }
         if (interrupted(entry)) return false
-        return establishing(next) {
-            if (!publish(_playbackPositionFlow, target)) false else publish(_stateFlow, next)
+        // With no length known the player cannot clamp: the engine does, or ignores the seek (a live source), so what the
+        // seek published is what the engine reports. A known length is clamped here, and the target stands.
+        val landed: Long = if (duration > 0L) target else settled { engine.positionMs() }
+        if (interrupted(entry)) return false
+        val closing: PlayerState = stateAt(landed)
+        return establishing(closing) {
+            if (!publish(_playbackPositionFlow, landed)) false else publish(_stateFlow, closing)
         }
     }
 

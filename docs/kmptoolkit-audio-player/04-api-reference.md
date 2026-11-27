@@ -390,7 +390,9 @@ What the player relies on, written down since 7.0.0 so that an engine can be bui
   if the player was `Playing` it calls `start()` and the speed again, so an engine that stops at its end resumes from
   the seek target. While the length is unknown the player cannot tell the end from the target, so a completion reported
   from inside `seekTo` is taken as the engine's word that the seek landed on the end and is kept: a relative skip past the
-  real end of such a source completes.
+  real end of such a source completes. The position a seek publishes follows the same reading: with no length the player
+  cannot clamp, so it publishes what `positionMs()` reports after the `seekTo` (the clamped end, or the unmoved playhead of an
+  engine that ignored the seek); with a known length the player's own clamp is the published position.
 - **Settings stick.** `setVolume` and `setLooping` apply to every later source until changed; the player also pushes
   them again before it publishes `Ready`, so an engine that forgets them on a new load does not lose them.
 - **Reusable after `release()`.** `unload()` releases the engine and a later `prepare` loads into the same one.
