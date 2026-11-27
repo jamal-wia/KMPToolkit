@@ -151,6 +151,14 @@ decoder writes straight into memory without a render-and-read-back step.
 - **Where events come from.** State callbacks and frames are produced on the JavaFX application
   thread; the core module's flows make that invisible to collectors.
 
+## Known issue: part of a load cannot be abandoned
+
+`load` resolves the source (the class loader for an `Asset`, the file system for a `File`), starts the toolkit the first
+time and probes the media on `Dispatchers.IO`, in blocks that cancellation does not leave: a cancelled load, or the
+player's load timeout, ends only when they return. The toolkit start is bounded by its own start timeout (about 10 s); a
+class loader or file system that hangs has no bound and holds a thread of `Dispatchers.IO`. The JavaFX **audio** player
+asks the application's class loader before this, in a lookup it can abandon, so only the other steps apply there.
+
 ## Behaviour notes
 
 - **Start-up latency.** On macOS, JavaFX takes up to about a second after `play()` before the

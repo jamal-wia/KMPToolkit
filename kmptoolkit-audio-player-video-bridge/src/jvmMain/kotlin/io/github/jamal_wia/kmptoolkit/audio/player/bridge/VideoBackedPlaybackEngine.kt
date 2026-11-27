@@ -8,6 +8,7 @@ import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngine
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngineListener
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSize
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSource
+import java.net.URL
 import java.util.Collections
 import java.util.IdentityHashMap
 import kotlinx.coroutines.CancellationException
@@ -55,8 +56,10 @@ import kotlinx.coroutines.sync.Semaphore
  *   asset lookup is rethrown as it is.
  * - `seekTo` caps the target at `Long.MAX_VALUE / 1_000_000`, which the player does already.
  * - `durationMs` and `positionMs` never answer a negative value: one the video engine reports is `0`.
- * - A `load` that fails or is cancelled before it reaches the video engine (a refused blank path, a failed or
- *   cancelled asset lookup) releases the video engine first, so the source loaded before does not survive it.
+ * - A `load` that fails or is cancelled does not let the source loaded before survive it. Before it reaches the video
+ *   engine (a refused blank path, a failed or cancelled asset lookup) it releases the video engine first; when the
+ *   video engine's own `load` throws, it releases the video engine if an earlier load succeeded and was not released
+ *   since, because the video engine may give up before it drops that source.
  * - `setListener` switches the replaced forwarder off even when the video engine throws from the install, and
  *   switches off the forwarder of the call that threw too, whatever the video engine stored before it threw; the
  *   exception propagates and the engine holds no live forwarder until a later call installs one.
@@ -79,11 +82,41 @@ public fun videoBackedPlaybackEngine(
     assetDirectories: List<String>,
     supportedSpeedRange: ClosedFloatingPointRange<Float>,
     mapFailure: (Throwable) -> Throwable,
+): PlaybackEngine = videoBackedPlaybackEngine(
+    video = video,
+    classLoader = classLoader,
+    assetDirectories = assetDirectories,
+    supportedSpeedRange = supportedSpeedRange,
+    onAssetResolved = { _: String, _: URL? -> },
+    mapFailure = mapFailure,
+)
+
+/**
+ * [videoBackedPlaybackEngine] for a video engine that asks the class loader about the asset again: [onAssetResolved]
+ * hands it what the bridge's lookup was answered, so the caller can give the video engine a class loader that repeats
+ * that answer and never asks [classLoader] a second time, outside the abandonable lookup.
+ *
+ * @param onAssetResolved called once for every asset load whose lookup ended, on the loading coroutine, before the
+ *   video engine's `load`: `name` is the path the video engine is given, `url` is what [classLoader] answered for
+ *   exactly that name (`null` when no candidate exists). Never called for a refused, failed or cancelled lookup, nor
+ *   for a file or remote source. What it throws fails the load like a failed lookup.
+ * @return the adapting engine; every other parameter and behaviour is that of the overload without the hook.
+ * @since 7.0.0
+ */
+@ToolkitInternalApi
+public fun videoBackedPlaybackEngine(
+    video: VideoPlaybackEngine,
+    classLoader: ClassLoader,
+    assetDirectories: List<String>,
+    supportedSpeedRange: ClosedFloatingPointRange<Float>,
+    onAssetResolved: (name: String, url: URL?) -> Unit,
+    mapFailure: (Throwable) -> Throwable,
 ): PlaybackEngine = VideoBackedPlaybackEngine(
     video = video,
     classLoader = classLoader,
     assetDirectories = assetDirectories.toList(),
     supportedSpeedRange = supportedSpeedRange,
+    onAssetResolved = onAssetResolved,
     mapFailure = mapFailure,
 )
 
@@ -92,6 +125,7 @@ internal class VideoBackedPlaybackEngine(
     private val classLoader: ClassLoader,
     private val assetDirectories: List<String>,
     override val supportedSpeedRange: ClosedFloatingPointRange<Float>,
+    private val onAssetResolved: (name: String, url: URL?) -> Unit,
     private val mapFailure: (Throwable) -> Throwable,
 ) : PlaybackEngine {
 
@@ -113,6 +147,10 @@ internal class VideoBackedPlaybackEngine(
     private val engineShare: Semaphore = Semaphore(LOOKUPS_PER_ENGINE)
 
     private val disposed: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
+    // True from a video load that succeeded until the source is released: a later load that fails inside the video
+    // engine then has a source to drop.
+    private val holdsSource: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
     // The forwarder currently installed in the video engine. A detached forwarder drops callbacks that start after
     // the swap; a call already running on another thread is the video engine's to fence (release() inherits that).
@@ -167,7 +205,10 @@ internal class VideoBackedPlaybackEngine(
         }
         try {
             video.load(mapped)
+            holdsSource.value = true
         } catch (failure: Throwable) {
+            // The video engine may give up (a missing file, a cancel) before it replaces the source it holds.
+            if (holdsSource.value) discardEarlierSource()
             // Only the caller's own cancellation (a cancelled load, the load timeout) stays a CancellationException. One
             // the video engine throws while the caller is still active is the engine's own and a failure like any other
             // (PlaybackEngine.load): it goes through the mapper, so no video type survives in its cause chain.
@@ -176,11 +217,12 @@ internal class VideoBackedPlaybackEngine(
         }
     }
 
-    // A load that ends before it reaches the video engine (a refused path, a failed or cancelled lookup) must still
-    // discard the source loaded before, like one that fails inside the engine (PlaybackEngine.load: "discarding anything
-    // loaded before", "leave nothing playable behind", "Cancelled, it leaves nothing loaded"). What release() itself
-    // throws is dropped: the failure of the load is what the caller needs to see.
+    // A load that fails or is cancelled, before it reaches the video engine (a refused path, a failed or cancelled
+    // lookup) or inside the engine's own load, must discard the source loaded before (PlaybackEngine.load: "discarding
+    // anything loaded before", "leave nothing playable behind", "Cancelled, it leaves nothing loaded"). What release()
+    // itself throws is dropped: the failure of the load is what the caller needs to see.
     private fun discardEarlierSource() {
+        holdsSource.value = false
         try {
             video.release()
         } catch (ignored: Throwable) {
@@ -195,7 +237,10 @@ internal class VideoBackedPlaybackEngine(
         // Blank is decided here, for every video engine alike: the engines answer it differently (JavaFX with an
         // IllegalArgumentException, vlcj with a FileNotFoundException), the audio contract says IllegalArgumentException.
         require(path.trimStart('/').isNotBlank()) { "AudioSource.Asset path is blank" }
-        return resolveOffCallingThread(path)
+        val found: ResolvedAsset = resolveOffCallingThread(path)
+        // Here, not in the lookup: an abandoned lookup publishes nothing, however late it returns.
+        onAssetResolved(found.name, found.url)
+        return found.name
     }
 
     // The lookup runs as a child of the engine's own scope, not of the caller, and the caller only awaits it. A class
@@ -204,8 +249,8 @@ internal class VideoBackedPlaybackEngine(
     // timeout) therefore ends `load` at once; the lookup is cancelled too (interrupted where the loader allows it) and
     // abandoned otherwise. An abandoned lookup publishes nothing: its result goes to a deferred that nobody reads, it
     // never reaches the video engine, and it frees its pool thread when the loader finally returns.
-    private suspend fun resolveOffCallingThread(path: String): String {
-        val lookup: Deferred<String> = startLookup(path)
+    private suspend fun resolveOffCallingThread(path: String): ResolvedAsset {
+        val lookup: Deferred<ResolvedAsset> = startLookup(path)
         try {
             return lookup.await()
         } catch (interrupted: CancellationException) {
@@ -219,7 +264,7 @@ internal class VideoBackedPlaybackEngine(
     // Takes a permit of the engine's share, then one of the process family, waiting (cancellably) for each, and starts the
     // lookup. The permits go back when the lookup's job completes: when the loader returns, or at once if the lookup was
     // cancelled before it ran. Nothing suspends between the second acquire and the handler's registration.
-    private suspend fun startLookup(path: String): Deferred<String> {
+    private suspend fun startLookup(path: String): Deferred<ResolvedAsset> {
         val engine: Semaphore = engineShare
         engine.acquire()
         try {
@@ -228,7 +273,7 @@ internal class VideoBackedPlaybackEngine(
             engine.release()
             throw failure
         }
-        val lookup: Deferred<String> = lookups.async { runInterruptible { resolveAsset(path) } }
+        val lookup: Deferred<ResolvedAsset> = lookups.async { runInterruptible { resolveAsset(path) } }
         lookup.invokeOnCompletion {
             PROCESS_SHARE.release()
             engine.release()
@@ -247,13 +292,15 @@ internal class VideoBackedPlaybackEngine(
         return null
     }
 
-    private fun resolveAsset(path: String): String {
+    private fun resolveAsset(path: String): ResolvedAsset {
         val stripped: String = path.trimStart('/')
         val candidates: Sequence<String> = sequenceOf(stripped) + assetDirectories.asSequence()
             .map { directory: String -> directory.trim('/') }
             .filter { directory: String -> directory.isNotEmpty() }
             .map { directory: String -> "$directory/$stripped" }
-        return candidates.firstOrNull { candidate: String -> classLoader.getResource(candidate) != null } ?: stripped
+        return candidates.firstNotNullOfOrNull { candidate: String ->
+            classLoader.getResource(candidate)?.let { url: URL -> ResolvedAsset(candidate, url) }
+        } ?: ResolvedAsset(stripped, null)
     }
 
     override fun start(): Unit = video.start()
@@ -273,11 +320,16 @@ internal class VideoBackedPlaybackEngine(
 
     override fun positionMs(): Long = video.positionMs().coerceAtLeast(0L)
 
-    override fun release(): Unit = video.release()
+    override fun release() {
+        holdsSource.value = false
+        video.release()
+    }
 
     override fun dispose() {
         if (disposed.compareAndSet(false, true)) video.dispose()
     }
+
+    private class ResolvedAsset(val name: String, val url: URL?)
 
     private class Forwarder(
         private val target: PlaybackEngineListener,
