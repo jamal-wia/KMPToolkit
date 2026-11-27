@@ -292,7 +292,7 @@ class AudioPlayerReentrancyAdjacentFixAdvP1Test {
         val state: PlayerState = player.stateFlow.value
         assertIs<PlayerState.Error>(state)
         assertIs<IllegalArgumentException>(state.cause)
-        assertTrue(state.cause.suppressed.contains(failure), "the engine's release failure rides along")
+        assertTrue(state.cause.suppressedExceptions.contains(failure), "the engine's release failure rides along")
         inner.releaseFailure = null
     }
 }
