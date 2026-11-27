@@ -24,7 +24,7 @@ import kotlinx.coroutines.test.runTest
  * settled, the invariants the KDoc states must hold: `Playing` only over a started engine, `Ready`/`Paused` never over
  * a running one, `Idle` is position `0` without a stall, `Paused` and `Completed` carry the playhead the flow reports,
  * the settings reach a loaded engine, one load at a time, and the poll runs exactly while `Playing`.
- * The seed is in every failure message.
+ * The seed is in every failure message. End reports follow [PlaybackEngine]'s rule: only for a playhead at the end.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AudioPlayerEngineFuzzAdvP2FixTest {
@@ -37,7 +37,12 @@ class AudioPlayerEngineFuzzAdvP2FixTest {
 
         override fun positionMs(): Long = inner.positionMs().also { inside?.invoke() }
         override fun durationMs(): Long = inner.durationMs().also { inside?.invoke() }
-        override fun seekTo(positionMs: Long) { inner.seekTo(positionMs); inside?.invoke() }
+        private var inSeek: Boolean = false
+        override fun seekTo(positionMs: Long) {
+            inner.seekTo(positionMs)
+            inSeek = true
+            try { inside?.invoke() } finally { inSeek = false }
+        }
         override fun setSpeed(speed: Float) { inner.setSpeed(speed); inside?.invoke() }
         override fun setVolume(volume: Float) { inner.setVolume(volume); inside?.invoke() }
         override fun setLooping(looping: Boolean) { inner.setLooping(looping); inside?.invoke() }
@@ -60,10 +65,16 @@ class AudioPlayerEngineFuzzAdvP2FixTest {
             inside?.invoke()
         }
 
-        fun reportEnd() {
+        /** Reports an end if [PlaybackEngine]'s rule allows one now, and says whether it did. */
+        fun reportEnd(): Boolean {
+            // An end only for a playhead at the end: played there while started, a late one sitting at the end, or a seek
+            // that landed on it (reported from inside that seek).
+            val atEnd: Boolean = inner.duration > 0L && inner.position >= inner.duration
+            if (if (inSeek) !atEnd else !(running || atEnd)) return false
             inner.position = inner.duration
             running = false
             inner.listener?.onCompleted()
+            return true
         }
     }
 
@@ -74,6 +85,7 @@ class AudioPlayerEngineFuzzAdvP2FixTest {
         var nestedReleases: Int = 0
         var nestedCancels: Int = 0
         var reports: Int = 0
+        var ends: Int = 0
         val seen: MutableMap<String, Int> = mutableMapOf()
     }
 
@@ -155,7 +167,7 @@ class AudioPlayerEngineFuzzAdvP2FixTest {
                             jobs += backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { player.prepare(source) }
                         }
                         16 -> { tally.nestedCancels++; jobs.randomOrNull(random)?.cancel() }
-                        17 -> if (!inner.appliedLooping) { tally.reports++; engine.reportEnd() }
+                        17 -> if (!inner.appliedLooping) { tally.reports++; if (engine.reportEnd()) tally.ends++ }
                         18 -> { tally.reports++; inner.listener?.onFailed(IllegalStateException("from collector")) }
                         19, 20 -> { tally.reports++; inner.setBuffering(random.nextBoolean()) }
                         else -> Unit
@@ -209,7 +221,7 @@ class AudioPlayerEngineFuzzAdvP2FixTest {
                             12 -> { player.setMuted(random.nextBoolean()); "mute" }
                             13 -> { player.setRepeatMode(RepeatMode.entries[random.nextInt(2)]); "repeat" }
                             14 -> { player.unload(); "unload" }
-                            15 -> { if (!inner.appliedLooping) engine.reportEnd(); "reportEnd" }
+                            15 -> { if (!inner.appliedLooping && engine.reportEnd()) tally.ends++; "reportEnd" }
                             16 -> { inner.setBuffering(random.nextBoolean()); "reportBuffering" }
                             17 -> { inner.listener?.onFailed(IllegalStateException("late")); "reportFail" }
                             else -> { advanceTimeBy(random.nextLong(1L, 400L)); "advance" }
@@ -268,6 +280,7 @@ class AudioPlayerEngineFuzzAdvP2FixTest {
         }
         assertTrue(tally.reactions > 1_000, "control: collectors must re-enter, saw ${tally.reactions}")
         assertTrue(tally.nestedPrepares > 50 && tally.nestedUnloads > 30 && tally.nestedReleases > 3 && tally.reports > 100, "control: ${tally.nestedPrepares} ${tally.nestedUnloads} ${tally.nestedReleases} ${tally.reports}")
+        assertTrue(tally.ends > MIN_ENDS, "control: ends must be delivered, saw ${tally.ends}")
         for (name: String in listOf("Idle", "Ready", "Playing", "Paused", "Completed", "Error")) {
             assertTrue((tally.seen["@$name"] ?: 0) > 20, "control: the walk must visit $name, saw ${tally.seen}")
         }
@@ -276,5 +289,8 @@ class AudioPlayerEngineFuzzAdvP2FixTest {
     private companion object {
         const val SEEDS: Long = 1500L
         const val STEPS: Int = 50
+
+        /** About half of the ends the smaller of the two walks delivers. */
+        const val MIN_ENDS: Int = 60
     }
 }

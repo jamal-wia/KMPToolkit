@@ -52,6 +52,13 @@ package io.github.jamal_wia.kmptoolkit.audio.player
  *   never two at once. An engine confined to one thread marshals onto it.
  * - **The listener may be called from any thread**, including from inside one of these calls and while the engine
  *   holds a lock of its own.
+ * - **Calling the player from inside a method.** A call to the [AudioPlayer] made from inside one of these methods (an
+ *   app callback forwarded synchronously, an error handler that releases the player) runs after the player's current
+ *   transition, the same way a listener report made from there does, and returns before it has taken effect; what it
+ *   throws is dropped. [load] is the exception (it runs outside the player's transitions), and so is
+ *   [AudioPlayer.prepare], which is not delayed. Each such call runs after the one before it, so none deepens the
+ *   stack; a method that makes the player call that same method again every time (a [seekTo] that calls [seekTo])
+ *   loops forever, and only the engine can end that loop.
  * - **Transport and settings calls tolerate the wrong state and do not throw** ([start], [pause], [seekTo],
  *   [setSpeed], [setVolume], [setLooping]): swallow the platform's "illegal state". If a method throws anyway,
  *   the player settles instead of wedging: a failing `prepare` step ends in [PlayerState.Error]; `release()`
@@ -60,7 +67,11 @@ package io.github.jamal_wia.kmptoolkit.audio.player
  * - **[seekTo] receives `0..Long.MAX_VALUE / 1_000_000`.** While the length is known the target is also clamped to
  *   `0..`[durationMs]. While it is unknown, a relative skip can pass the real end, and the engine clamps or
  *   ignores it.
- * - **A completion describes the playhead when it was reported.** Do not report it synchronously from inside
+ * - **A completion describes the playhead when it was reported.** While the engine is not started (after [load],
+ *   after [pause], after it stopped at its end) its playhead moves only by [seekTo], and an end is reported only for a
+ *   playhead at the end: one that played there while started, or that a [seekTo] onto the end put there. An end
+ *   reported while the engine is not started is therefore one it reached before (its platform posted it before the
+ *   pause), and [positionMs] reads the end until the next [seekTo]. Do not report it synchronously from inside
  *   [seekTo] unless the seek lands on the end. The player can drop a completion as stale only when it hears it
  *   before the superseding call returns, so an engine that hands its calls or its events to another thread must
  *   not report an end that a [seekTo] away from the end, already called, has superseded (even if that seek has not
