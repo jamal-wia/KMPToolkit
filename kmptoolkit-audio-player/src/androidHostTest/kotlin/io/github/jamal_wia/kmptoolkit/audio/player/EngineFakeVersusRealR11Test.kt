@@ -348,6 +348,9 @@ class EngineFakeVersusRealR11Test {
             }
             real.engine.release()
             shadowOf(loops).idle()
+            // A load cancelled by its caller frees its handle on the engine's own IO thread (a native release may
+            // block), so the handles are awaited, bounded; the check below still fails for a handle never freed.
+            runBlocking { pumpLooperUntil("[$name] the real engine's media players to be freed") { real.openHandles().isEmpty() } }
             if (real.openHandles().isNotEmpty()) leaks += "[$name] media players ${real.openHandles()} were never released"
         }
         assertTrue(leaks.isEmpty(), leaks.joinToString("\n"))
