@@ -364,7 +364,8 @@ val player: AudioPlayer = createAudioPlayer(engine = ExoPlaybackEngine(context))
 
 Read `PlaybackEngine`'s KDoc before you start. The rules that matter most:
 
-- `release()` frees the loaded source, keeps the engine reusable, and must be idempotent; `dispose()` frees what the
+- `release()` takes the loaded source out of service before it returns and never runs a teardown that can block on the
+  caller's thread; it keeps the engine reusable and must be idempotent; `dispose()` frees what the
   engine keeps across sources and is called exactly once, last, from the player's `release()`.
 - The listener must never fire after `release()` returns, and may be called from any thread, including from inside
   one of your own calls and while you hold a lock of your own.

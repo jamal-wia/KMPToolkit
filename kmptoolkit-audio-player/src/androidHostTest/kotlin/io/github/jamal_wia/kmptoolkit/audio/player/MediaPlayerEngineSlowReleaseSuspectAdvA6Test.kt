@@ -26,9 +26,9 @@ import org.robolectric.shadows.util.DataSource
 
 /**
  * PlaybackEngine: "[load] honors cancellation and returns promptly after it, whatever the native side does. Work it
- * abandons frees its own resources when it finishes." The open phase follows that (the orphan frees itself on its own
- * thread); the prepare phase frees the handle on the cancelled caller's own thread, so a native `MediaPlayer.release()`
- * that blocks (it does while a network prepare is in flight) keeps the cancelled `load` from returning.
+ * abandons frees its own resources when it finishes", and "Every method except [load] returns without waiting for
+ * native work". A native `MediaPlayer.release()` that blocks (it does while a network prepare is in flight) neither
+ * keeps a cancelled `load` nor `release()` itself from returning.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(shadows = [AdvA6ShadowMediaPlayer::class])
@@ -76,6 +76,29 @@ class MediaPlayerEngineSlowReleaseSuspectAdvA6Test {
         }
         assertEquals(0L, gate.entered.count, "control: the native release was reached")
         assertEquals(1, created.single().shadow().releases.get(), "control: the handle is freed once in the end")
+    }
+
+    @Test
+    fun `release returns without waiting for a native release that blocks`() = runBlocking {
+        coroutineScope {
+            val loading = async(Dispatchers.Default) { runCatching { engine.load(AudioSource.Remote(URL)) }.exceptionOrNull() }
+            pumpLooperUntil("the load") { loading.isCompleted }
+            assertEquals(null, loading.await())
+        }
+        AdvA6ShadowMediaPlayer.releaseHook.set(Runnable { gate.park() })
+        val pool = Executors.newSingleThreadExecutor()
+        val returned = CountDownLatch(1)
+        try {
+            pool.execute { engine.release(); returned.countDown() }
+            assertTrue(gate.entered.await(10, TimeUnit.SECONDS), "control: the native release was reached")
+            val ok: Boolean = returned.await(5, TimeUnit.SECONDS)
+            gate.open()
+            assertTrue(returned.await(10, TimeUnit.SECONDS), "release never returned even after the gate opened")
+            assertTrue(ok, "PlaybackEngine: every method except load returns without waiting for native work; release() waited")
+        } finally {
+            gate.open()
+            pool.shutdownNow()
+        }
     }
 
     private companion object {

@@ -89,8 +89,8 @@ they still record their (clamped) value in their flow but never reach the engine
 
 | Member | Contract |
 |---|---|
-| `fun unload()` | Abandons a load in flight, frees the loaded source's native handle, stops polling, resets to `Idle`/`0` with `isBufferingFlow` `false`. Keeps the speed, volume, mute, repeat mode and the engine listener; the next `prepare` works. No effect after `release()`. If the engine throws while freeing, the player still ends `Idle` and the exception is rethrown. The interface default only calls `stop()` (for implementations that opt in) — a decorator must delegate it. *Since 1.5.0.* |
-| `fun release()` | Frees the native handle (at once, or as soon as a blocking load still running on the platform has unwound), cancels polling, detaches the engine listener, disposes the engine, resets to `Idle`/`0`. **Idempotent.** Not reversible. If the engine throws, the player still ends `Idle` and disposed, and the exception is rethrown. |
+| `fun unload()` | Abandons a load in flight, takes the loaded source's native handle out of service (its teardown never blocks the caller), stops polling, resets to `Idle`/`0` with `isBufferingFlow` `false`. Keeps the speed, volume, mute, repeat mode and the engine listener; the next `prepare` works. No effect after `release()`. If the engine throws while freeing, the player still ends `Idle` and the exception is rethrown. The interface default only calls `stop()` (for implementations that opt in) — a decorator must delegate it. *Since 1.5.0.* |
+| `fun release()` | Takes the native handle out of service (at once, or as soon as a blocking load still running on the platform has unwound; the platform's teardown of it never blocks the caller), cancels polling, detaches the engine listener, disposes the engine, resets to `Idle`/`0`. **Idempotent.** Not reversible. If the engine throws, the player still ends `Idle` and disposed, and the exception is rethrown. |
 | `override fun close()` | Alias for `release()`, so a player works with `use { }`. |
 
 **Threading.** Drive one player from one thread. Every transition is serialized inside the player —
@@ -347,7 +347,7 @@ The platform seam. Implement it to back `AudioPlayer` with something other than 
 | `fun setLooping(looping: Boolean)` | While `true` the engine restarts at the end and **never reports `onCompleted`**. Applies to the loaded source and every later one. Must not throw. **Abstract.** *Since 7.0.0.* |
 | `fun durationMs(): Long` / `fun positionMs(): Long` | Cheap and non-blocking (polled every `positionUpdateIntervalMs`): a thread-confined engine answers from cached values, one whose platform reads in place from any thread may read it. Return `0` when unknown, never negative. |
 | `val supportedSpeedRange: ClosedFloatingPointRange<Float>` | The rates the engine can reproduce; read once at `createAudioPlayer`, so it must be constant. Default: `0f..Float.POSITIVE_INFINITY` (any rate). A range with a `NaN` or negative bound, an infinite lower bound, no positive rate (`0f..0f`) or an empty one makes `createAudioPlayer` throw `IllegalArgumentException`. *Since 7.0.0.* |
-| `fun release()` | Free the loaded source; the engine stays reusable. **Must be idempotent**, and safe after a failed `load`. |
+| `fun release()` | Take the loaded source out of service before returning (no report for it afterwards); a native teardown that can block finishes on a thread the engine owns. The engine stays reusable. **Must be idempotent**, and safe after a failed `load`. |
 | `fun dispose()` | Free what the engine keeps across sources. Called exactly once, from `AudioPlayer.release()`, after the last `release()`; nothing is called afterwards. Default: no-op, truthful for an engine whose `release()` frees everything. *Since 7.0.0.* |
 
 ```kotlin
@@ -373,7 +373,7 @@ What the player relies on, written down since 7.0.0 so that an engine can be bui
 - **After `release()` returns, the listener is never called**, including callbacks queued on a platform thread; a call
   already running on another thread has returned by then.
 - **No blocking.** Every method except `load` returns without waiting for native work (no blocking I/O, no wait for a
-  load, a release or another thread). The getters are cheap: a thread-confined engine answers from cached values, one
+  load, a release or another thread). A native teardown that can block (`release()`) runs on a thread of the engine's. The getters are cheap: a thread-confined engine answers from cached values, one
   whose platform reads in place from any thread may read it.
 - **Bounded unwind.** `load` returns promptly when cancelled; work it abandons frees its own resources when it
   finishes. The player never runs two loads on one engine and waits for a cancelled one to unwind, so an engine that
