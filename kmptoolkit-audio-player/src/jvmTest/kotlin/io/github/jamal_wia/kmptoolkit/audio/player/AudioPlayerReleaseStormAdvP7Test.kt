@@ -84,7 +84,9 @@ class AudioPlayerReleaseStormAdvP7Test {
         var preparesBeforeRelease = 0
         var loadsRunningAtRelease = 0
         var lateCancelled = 0
-        for (seed: Int in 1..600) {
+        // Seeds 1..600 release after a random jitter. Seeds 601..700 release the moment a load is seen running, so "release while
+        // load runs" is exercised under any machine load and the control below does not depend on where the jitter lands.
+        for (seed: Int in 1..700) {
             val engine = StrictEngine()
             val player: AudioPlayer = createAudioPlayer(engine, AudioPlayerConfig(positionUpdateIntervalMs = 1L, loadTimeout = 20.milliseconds), Dispatchers.Default)
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -114,7 +116,13 @@ class AudioPlayerReleaseStormAdvP7Test {
                 }
             }
             go.countDown()
-            repeat(random.nextInt(400)) { Thread.yield() }
+            if (seed <= 600) {
+                repeat(random.nextInt(400)) { Thread.yield() }
+            } else {
+                // Bounded by the workers' lifetime and by a spin count; a hung worker still fails at the join below.
+                var spins = 0
+                while (engine.loads.get() == 0 && workers.any { it.isAlive } && spins++ < 5_000_000) Thread.yield()
+            }
             if (jobs.isNotEmpty()) preparesBeforeRelease++
             if (engine.loads.get() > 0) loadsRunningAtRelease++
             player.release()
