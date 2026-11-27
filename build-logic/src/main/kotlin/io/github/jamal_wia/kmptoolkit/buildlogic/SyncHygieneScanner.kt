@@ -50,7 +50,7 @@ internal data class SyncHygieneViolation(
  *
  * Rules, one hit per occurrence:
  *  - SH1 (every source set): the annotation `@Volatile`, also `@kotlin.concurrent.Volatile`,
- *    `@kotlin.jvm.Volatile`, use-site forms with or without a space after the colon (`@field:Volatile`), a
+ *    `@kotlin.jvm.Volatile`, use-site forms with or without a space after the colon (`@field:Volatile`, `@all:Volatile`), a
  *    backtick-quoted `Volatile`, the bracketed form (`@[JvmField Volatile]`, which may span lines), alone or next to
  *    `@JvmField`, an import alias of it (`import kotlin.concurrent.Volatile as Vol` counts every `@Vol`), and a
  *    `typealias` of it, counted once at the `typealias` (its uses are not counted).
@@ -132,7 +132,7 @@ internal object SyncHygieneScanner {
 
     /** The use-site targets of an annotation (`@field:Volatile`). */
     private val useSiteTargets: Set<String> =
-        setOf("field", "get", "set", "param", "property", "receiver", "setparam", "delegate", "file")
+        setOf("field", "get", "set", "param", "property", "receiver", "setparam", "delegate", "file", "all")
 
     /** Words that start another declaration: an accessor getter is searched only before the next one. */
     private val declarationStops: Set<String> = setOf(
