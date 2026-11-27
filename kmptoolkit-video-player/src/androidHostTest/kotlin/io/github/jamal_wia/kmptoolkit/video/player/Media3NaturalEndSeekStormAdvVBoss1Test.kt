@@ -13,8 +13,10 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.random.Random
+import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.test.fail
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +38,75 @@ import org.robolectric.shadows.ShadowSystemClock
 class Media3NaturalEndSeekStormAdvVBoss1Test {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
+
+    @Ignore("pre-existing in the Media3 engine, not yet fixed: an end of media already queued on the main thread wins over a seek or stop made from another thread")
+    @Test
+    fun `a seek made around the real end from another thread is never swallowed by the end`() {
+        val thread = HandlerThread("exo-advvb1-natural").also { it.start() }
+        val handler = Handler(thread.looper)
+        val ticking = MutableStateFlow(true)
+        val ticker: Thread = thread(isDaemon = true, name = "advvb1-natural-clock") {
+            while (ticking.value) {
+                ShadowSystemClock.advanceBy(Duration.ofMillis(1))
+                try {
+                    // timing-hygiene-ignore: TH1 inject the fake clock is advanced in real time for a looper that runs on its own thread
+                    Thread.sleep(1)
+                } catch (_: InterruptedException) {
+                    break
+                }
+            }
+        }
+        fun drain() {
+            val latch = CountDownLatch(1)
+            handler.post { latch.countDown() }
+            if (!latch.await(WAIT_S, TimeUnit.SECONDS)) fail("the looper did not drain")
+        }
+        val engine = Media3VideoEngine(
+            context = context,
+            looper = thread.looper,
+            playerFactory = { playerContext: Context, looper: Looper ->
+                TestExoPlayerBuilder(playerContext).setClock(Clock.DEFAULT).setLooper(looper).build()
+            },
+            mediaSourceFactory = { _, _ -> Media3TestSupport.fakeSource(durationMs = DURATION_MS) },
+        )
+        val player: VideoPlayer = createVideoPlayer(engine = engine, coroutineContext = Dispatchers.Default)
+        val random = Random(SEED)
+        var swallowed = 0
+        var sampled = 0
+        var example = ""
+        try {
+            repeat(ROUNDS) { round: Int ->
+                runBlocking(Dispatchers.Default) { withTimeout(WAIT_S * 1_000L) { player.prepare(VideoSource.Asset("clips/$round.mp4")) } }
+                player.play()
+                val lead: Long = random.nextLong(0L, LEAD_MS)
+                // timing-hygiene-ignore: TH2 bound hang bound of a spin observation, never a wait for the code under test
+                val deadline: Long = System.nanoTime() + WAIT_S * 1_000_000_000L
+                // timing-hygiene-ignore: TH2 bound hang bound of a spin observation, never a wait for the code under test
+                while (engine.positionMs() < DURATION_MS - lead && player.stateFlow.value is VideoPlayerState.Playing && System.nanoTime() < deadline) {
+                    Thread.onSpinWait()
+                }
+                val before: VideoPlayerState = player.stateFlow.value
+                player.seekTo(TARGET_MS)
+                drain()
+                drain()
+                val after: VideoPlayerState = player.stateFlow.value
+                if (before is VideoPlayerState.Playing) {
+                    sampled++
+                    if (after is VideoPlayerState.Completed) {
+                        swallowed++
+                        example = "round $round, lead $lead ms: Playing before the seek, $after after it (engine at ${engine.positionMs()})"
+                    }
+                }
+            }
+        } finally {
+            player.release()
+            ticking.value = false
+            ticker.interrupt()
+            thread.quitSafely()
+        }
+        assertTrue(sampled >= ROUNDS / 2, "control: only $sampled of $ROUNDS seeks were made while Playing (seed $SEED)")
+        assertEquals(0, swallowed, "$swallowed of $sampled seeks made while Playing ended Completed (seed $SEED); e.g. $example")
+    }
 
     /**
      * The natural form of the release case: `VideoPlaybackEngine` KDoc, "[durationMs] ... return `0` when unknown". The
@@ -105,6 +176,7 @@ class Media3NaturalEndSeekStormAdvVBoss1Test {
     private companion object {
         const val WAIT_S: Long = 20L
         const val DURATION_MS: Long = 400L
+        const val TARGET_MS: Long = 100L
         const val LEAD_MS: Long = 25L
         const val ROUNDS: Int = 150
         const val SEED: Long = 20261127L

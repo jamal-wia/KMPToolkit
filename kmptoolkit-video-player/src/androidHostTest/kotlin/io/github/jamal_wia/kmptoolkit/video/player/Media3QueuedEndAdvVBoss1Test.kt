@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
+import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -202,6 +203,45 @@ class Media3QueuedEndAdvVBoss1Test {
             )
             engine.release()
             engine.dispose()
+        } finally {
+            rig.close()
+        }
+    }
+
+    /**
+     * Sentence (04): a completion the platform reported before a seek away from the end is dropped as stale, so the seek
+     * wins. Through the shared player: Playing, then a seek from the app's thread (not the looper) while ExoPlayer's end of
+     * media is already queued on the looper. The player must end Playing; control: the engine's playhead reads the target.
+     */
+    @Ignore("pre-existing in the Media3 engine, not yet fixed: an end of media already queued on the main thread wins over a seek or stop made from another thread")
+    @Test
+    fun `a seek from another thread made as the source reached its end leaves the player playing`() {
+        val rig = Rig()
+        try {
+            val engine: Media3VideoEngine = newEngine(rig)
+            val player: VideoPlayer = createVideoPlayer(engine = engine, coroutineContext = Dispatchers.Default)
+            runBlocking(Dispatchers.Default) { withTimeout(WAIT_S * 1_000L) { player.prepare(source) } }
+            player.play()
+            rig.onLooper { }
+            assertTrue(player.stateFlow.value is VideoPlayerState.Playing, "control: playing, was ${player.stateFlow.value}")
+
+            val end = QueuedEnd(rig, platformListener(engine))
+            player.seekTo(TARGET_MS)
+            end.queuedBehind.countDown()
+            assertTrue(end.delivered.await(WAIT_S, TimeUnit.SECONDS), "control: the queued end was not delivered")
+            end.readDone.countDown()
+            rig.onLooper { }
+            rig.onLooper { }
+            val state: VideoPlayerState = player.stateFlow.value
+            val enginePosition: Long = engine.positionMs()
+            val playWhenReady: Boolean = rig.onLooper { requireNotNull(rig.exo.get()).playWhenReady }
+            player.release()
+            assertTrue(enginePosition in TARGET_MS..(TARGET_MS + 2_000L), "control: the engine reads $enginePosition after the seek")
+            assertTrue(
+                state is VideoPlayerState.Playing && playWhenReady,
+                "a seek to $TARGET_MS made as the source reached its end must win: the player reads $state " +
+                    "(ExoPlayer playWhenReady=$playWhenReady, engine at $enginePosition)",
+            )
         } finally {
             rig.close()
         }
