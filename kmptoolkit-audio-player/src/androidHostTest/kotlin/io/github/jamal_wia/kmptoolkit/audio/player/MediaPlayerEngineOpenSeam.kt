@@ -106,3 +106,18 @@ internal suspend fun pumpLooperUntil(what: String, bound: Duration = 20.seconds,
         withContext(Dispatchers.Default) { delay(1L) }
     }
 }
+
+/**
+ * Lets a free that the engine queued on its own IO view run before a test asserts that a handle was NOT freed, so the
+ * check cannot pass only because the deferred free had not started yet. Bounded: a fixed number of looper turns with
+ * real yields in between.
+ */
+internal suspend fun letQueuedFreesRun() {
+    repeat(SETTLE_TURNS) {
+        shadowOf(Looper.getMainLooper()).idle()
+        // timing-hygiene-ignore: TH1 inject yields real time to the engine's IO threads, bounded by SETTLE_TURNS
+        withContext(Dispatchers.Default) { delay(1L) }
+    }
+}
+
+private const val SETTLE_TURNS: Int = 50

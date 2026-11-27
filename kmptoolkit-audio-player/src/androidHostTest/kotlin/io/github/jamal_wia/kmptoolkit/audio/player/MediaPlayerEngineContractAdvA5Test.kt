@@ -155,6 +155,8 @@ class MediaPlayerEngineContractAdvA5Test {
         engine.release()
         engine.release()
         engine.dispose()
+        pumpLooperUntil("the engine's IO thread to free the handle") { player.shadow().releases.get() >= 1 }
+        letQueuedFreesRun()
         assertEquals(1, player.shadow().releases.get(), "the handle is freed exactly once however often release runs")
         // events of the freed handle reach nobody, a control event on a live handle does
         shadowOf(Looper.getMainLooper()).idle()

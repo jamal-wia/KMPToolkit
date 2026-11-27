@@ -136,6 +136,7 @@ class MediaPlayerEngineLifecycleAdvA1Test {
                 engine.setListener(sink)
                 val first: MediaPlayer = loadFully()
                 val second: MediaPlayer = loadFully()
+                pumpLooperUntil("the engine's IO thread to free the handle") { first.shadow().releases.value >= 1 }
                 assertEquals(1, first.shadow().releases.value, "control: the first player was released by the second load")
                 val firstShadow: AdvA1ShadowMediaPlayer = first.shadow()
                 val secondShadow: AdvA1ShadowMediaPlayer = second.shadow()
@@ -239,10 +240,12 @@ class MediaPlayerEngineLifecycleAdvA1Test {
                 val failure: Throwable? = loading.await()
                 assertTrue(failure is IllegalStateException, "the load failed with $failure")
                 val player: MediaPlayer = created.value.last()
+                pumpLooperUntil("the engine's IO thread to free the handle") { player.shadow().releases.value >= 1 }
                 assertEquals(1, player.shadow().releases.value, "the half-prepared player is released once")
                 assertNull(engine.livePlayer)
                 engine.release()
                 engine.release()
+                letQueuedFreesRun()
                 assertEquals(1, player.shadow().releases.value, "release() after a failed load frees nothing twice")
 
                 AdvA1ShadowMediaPlayer.prepareFailure.value = null
@@ -281,6 +284,8 @@ class MediaPlayerEngineLifecycleAdvA1Test {
                     b.join(HANG_BOUND_MS)
                     assertEquals(Thread.State.TERMINATED, a.state, "round $round: the callback thread hung")
                     assertEquals(Thread.State.TERMINATED, b.state, "round $round: the releasing thread hung")
+                    pumpLooperUntil("the engine's IO thread to free the handle") { player.shadow().releases.value >= 1 }
+                    letQueuedFreesRun()
                     assertEquals(1, player.shadow().releases.value, "round $round: the handle must be freed exactly once")
                     assertTrue(calls.value <= 1, "round $round: one callback, at most one report")
                     assertNull(engine.livePlayer)
@@ -306,6 +311,7 @@ class MediaPlayerEngineLifecycleAdvA1Test {
             assertTrue(thrown is IllegalStateException, "control: the listener did throw ($thrown)")
 
             onThread("adv-a1-release-after-throw") { engine.release() }
+            pumpLooperUntil("the engine's IO thread to free the handle") { player.shadow().releases.value >= 1 }
             assertEquals(1, player.shadow().releases.value)
             assertNull(engine.livePlayer)
         }

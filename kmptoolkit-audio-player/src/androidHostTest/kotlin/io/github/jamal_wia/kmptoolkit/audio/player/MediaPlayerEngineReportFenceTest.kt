@@ -99,6 +99,7 @@ class MediaPlayerEngineReportFenceTest {
             totalCalls += listener.total.get()
 
             assertEquals(0, listener.afterRelease.get(), "round $round: a listener call began after release() returned")
+            pumpLooperUntil("the engine's IO thread to free the handle") { shadow.releases.get() >= 1 }
             assertEquals(1, shadow.releases.get(), "round $round: the handle must be released exactly once")
         }
         // The attack is only meaningful if callbacks did reach the listener while the engine was live.
@@ -125,6 +126,7 @@ class MediaPlayerEngineReportFenceTest {
         shadowOf(android.os.Looper.getMainLooper()).idle()
 
         assertEquals(1, calls.get(), "the report after the in-callback release was not dropped")
+        pumpLooperUntil("the engine's IO thread to free the handle") { shadow.releases.get() >= 1 }
         assertEquals(1, shadow.releases.get())
     }
 

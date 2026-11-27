@@ -18,7 +18,10 @@ package io.github.jamal_wia.kmptoolkit.audio.player
  *
  * ### Contract for implementors
  *
- * - **[release] frees the loaded source and keeps the engine reusable**, and must be idempotent and safe after
+ * - **[release] takes the loaded source out of service before it returns and keeps the engine reusable**: from then
+ *   on nothing is reported for it and nothing reaches it. The platform's own teardown of the native object may
+ *   finish afterwards on a thread the engine owns, exactly once; an engine never runs a teardown that can block on
+ *   the caller's thread. It must be idempotent and safe after
  *   a failed [load]. The player may call it more than once and calls it during teardown regardless of what
  *   state the engine reached. [dispose] frees what the engine keeps across sources, exactly once, last.
  * - **[load] after [release] must work.** `AudioPlayer.unload` releases the engine and a later `prepare` loads
@@ -35,7 +38,8 @@ package io.github.jamal_wia.kmptoolkit.audio.player
  * - **Never call the listener after [release] returns**, including callbacks queued on a platform thread. A call
  *   already running on another thread has returned before [release] returns.
  * - **Every method except [load] returns without waiting for native work**: no blocking I/O, no wait for a load,
- *   a release or another thread. [durationMs], [positionMs] and [supportedSpeedRange] are cheap: the player polls
+ *   a release or another thread. A native teardown that can block runs on a thread of the engine's ([release]).
+ *   [durationMs], [positionMs] and [supportedSpeedRange] are cheap: the player polls
  *   the first two from its coroutine context every [AudioPlayerConfig.positionUpdateIntervalMs]. An engine whose
  *   platform object is confined to one thread answers from values it caches there; one whose platform answers
  *   these reads in place from any thread may read it directly. They return `0` when unknown, never a negative or
@@ -141,7 +145,10 @@ public interface PlaybackEngine {
      */
     public val supportedSpeedRange: ClosedFloatingPointRange<Float> get() = 0f..Float.POSITIVE_INFINITY
 
-    /** Frees the loaded source; the engine stays reusable. Idempotent. */
+    /**
+     * Takes the loaded source out of service; its native teardown may finish afterwards on an engine thread. The
+     * engine stays reusable. Idempotent.
+     */
     public fun release()
 
     /**

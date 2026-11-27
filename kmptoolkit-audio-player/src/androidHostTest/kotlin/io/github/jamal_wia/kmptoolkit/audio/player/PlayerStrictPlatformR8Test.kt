@@ -117,6 +117,12 @@ class PlayerStrictPlatformR8Test {
     }
 
     private fun assertNoLeak(label: String) {
+        // The engine frees its native players on its own IO thread, a moment after the call that released them.
+        blocking {
+            pumpUntil("$label: every media player freed by the engine's IO thread") {
+                created.all { (_, shadow: ShadowMediaPlayer) -> shadow.state == ShadowMediaPlayer.State.END }
+            }
+        }
         shadowOf(Looper.getMainLooper()).idle()
         val open: List<Int> = created.mapIndexedNotNull { index: Int, (_, shadow: ShadowMediaPlayer) ->
             if (shadow.state != ShadowMediaPlayer.State.END) index else null

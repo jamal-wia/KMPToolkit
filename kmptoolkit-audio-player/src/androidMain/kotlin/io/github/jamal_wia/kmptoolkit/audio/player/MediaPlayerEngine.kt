@@ -182,11 +182,11 @@ internal class MediaPlayerEngine(
             // Covers a source that would not attach, a prepare error, a platform that refuses one of the steady-state
             // setters above, and cancellation of the awaiting coroutine: whichever it was, the half-prepared player
             // must not outlive this call, and a load that throws publishes nothing. Clearing the cell first is also
-            // what makes a still-running open release its own handle instead of publishing. For a caller that has left
-            // the handle is freed off its path (see releaseOffPath): a cancelled load returns promptly whatever the
-            // native release does ("honors cancellation and returns promptly after it, whatever the native side
-            // does"). A load that fails for a live caller frees it in place: the caller is waiting for the answer.
-            if (currentCoroutineContext().isActive) release() else releaseOffPath()
+            // what makes a still-running open release its own handle instead of publishing. Whether the caller left or
+            // is waiting for the answer, the handle is out of service before load throws and its native free runs off
+            // the caller's path (see release): a failed or cancelled load returns promptly whatever the native
+            // release does.
+            release()
             throw failure
         }
 
@@ -245,19 +245,14 @@ internal class MediaPlayerEngine(
         player.currentPosition.toLong().coerceAtLeast(0L)
     } ?: 0L
 
-    override fun release() {
-        val player: MediaPlayer = detach() ?: return
-        freeHandle(player)
-    }
-
     /**
-     * [release] for the load's own teardown: the same engine state change, synchronously (the cell is cleared, a wait
-     * is woken, the listeners are detached, so nothing is reported for the handle from here on), but the native
-     * `MediaPlayer.release()` runs on the engine's own IO view. The real call blocks while a network prepare is in
-     * flight, and the cancelled or superseded `load` must return without waiting for it. The task always finishes by
-     * itself and the handle is freed exactly once; only a view with 512 parked opens would delay it.
+     * Takes the engine out of service in place (the cell is cleared, a load waiting for prepare is woken, the
+     * listeners are detached, so nothing is reported for the handle from here on), then runs the native
+     * `MediaPlayer.release()` on the engine's own IO view: the real call can block (a network prepare or a stalled
+     * stream) and no method but `load` waits for native work. The handle is freed exactly once, by that task (in
+     * place only if the dispatcher refuses it). Only a view with 512 parked opens would delay the task.
      */
-    private fun releaseOffPath() {
+    override fun release() {
         val player: MediaPlayer = detach() ?: return
         try {
             openScope.launch { freeHandle(player) }

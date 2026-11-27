@@ -97,6 +97,7 @@ class MediaPlayerEngineInFlightAdvA2Test {
             releaser.join(10_000L)
             assertTrue(releaseWaited, "control: release() did not wait for the running listener call")
             assertTrue(!blocked, "a setter, transport call or getter waited for a listener call that was still running")
+            pumpLooperUntil("the engine's IO thread to free the handle") { player.shadow().releases.value >= 1 }
             assertEquals(1, player.shadow().releases.value)
         }
     }

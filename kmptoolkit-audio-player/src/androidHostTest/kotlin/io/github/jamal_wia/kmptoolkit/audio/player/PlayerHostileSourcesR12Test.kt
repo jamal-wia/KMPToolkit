@@ -114,6 +114,11 @@ class PlayerHostileSourcesR12Test {
         } finally {
             player.release()
         }
+        runBlocking {
+            pump("every media player freed by the engine's IO thread") {
+                created.all { shadow: ShadowMediaPlayer -> shadow.state == ShadowMediaPlayer.State.END }
+            }
+        }
         shadowOf(Looper.getMainLooper()).idle()
         val open: List<Int> = created.mapIndexedNotNull { index: Int, shadow: ShadowMediaPlayer ->
             if (shadow.state != ShadowMediaPlayer.State.END) index else null

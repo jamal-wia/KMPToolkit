@@ -135,6 +135,9 @@ class MediaPlayerEngineStormTest {
                 player.release()
                 pumpUntil("seed $seed: engine freed") { engine.heldPlayer() == null }
                 assertNull(engine.heldPlayer(), "seed $seed")
+                pumpUntil("seed $seed: every media player freed by the engine's IO thread") {
+                    created.toList().all { p: MediaPlayer -> shadowOf(p).state == ShadowMediaPlayer.State.END }
+                }
                 val leaked: List<Int> = created.toList().mapIndexedNotNull { index: Int, p: MediaPlayer ->
                     if (shadowOf(p).state == ShadowMediaPlayer.State.END) null else index
                 }

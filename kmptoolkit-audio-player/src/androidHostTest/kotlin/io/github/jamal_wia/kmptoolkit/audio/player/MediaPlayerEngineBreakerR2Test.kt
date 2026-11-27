@@ -119,6 +119,7 @@ class MediaPlayerEngineBreakerR2Test {
             assertIs<IllegalStateException>(loading.await(), "control: prepareAsync threw and the load failed with it")
             assertEquals(1, afterLoad.get(), "the caller's code after load() ran more than once")
             assertTrue(internalErrors.isEmpty(), "the load's coroutine was resumed twice: $internalErrors")
+            pumpLooperUntil("the engine's IO thread to free the handle") { created.single().releaseCount() >= 1 }
             assertEquals(1, created.single().releaseCount())
             assertNull(engine.livePlayer)
         }
@@ -164,6 +165,7 @@ class MediaPlayerEngineBreakerR2Test {
             assertNotNull(loading.await(), "a load whose handle was released must not succeed")
             assertEquals(1, afterLoad.get(), "the caller's code after load() ran more than once")
             assertTrue(internalErrors.isEmpty(), "the load's coroutine was resumed twice: $internalErrors")
+            pumpLooperUntil("the engine's IO thread to free the handle") { published.releaseCount() >= 1 }
             assertEquals(1, published.releaseCount())
             assertNull(engine.livePlayer)
         }
@@ -217,6 +219,7 @@ class MediaPlayerEngineBreakerR2Test {
 
             assertEquals(1, afterLoad.get(), "seed=$seed round=$round: the caller's code after load() ran twice")
             assertTrue(internalErrors.isEmpty(), "seed=$seed round=$round: resumed twice: $internalErrors")
+            pumpLooperUntil("the engine's IO thread to free the handle") { player.releaseCount() >= 1 }
             assertEquals(1, player.releaseCount(), "seed=$seed round=$round: the handle must be freed exactly once")
             assertNull(engine.livePlayer, "seed=$seed round=$round")
         }
