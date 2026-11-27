@@ -62,7 +62,9 @@ package io.github.jamal_wia.kmptoolkit.audio.player
  *   not report an end that a [seekTo] away from the end, already called, has superseded (even if that seek has not
  *   been applied yet). When the player drops a stale completion while playing it calls
  *   [start] again; an engine that stops at its end resumes from the seek target.
- * - **[setLooping]`(true)`: the engine restarts at the end without [PlaybackEngineListener.onCompleted].**
+ * - **[setLooping]`(true)`: the engine restarts at the end without [PlaybackEngineListener.onCompleted].** An end
+ *   the platform had already posted when looping was switched on is a real end of the source, not a looped one: it
+ *   may still be reported, and the player (which owns the repeat mode and the chosen rate) restarts the source.
  * - **[setVolume] and [setLooping] apply to the loaded source and to every later one until changed.** The player
  *   also pushes them again before it publishes `Ready`, so an engine that forgets them on a new load does not
  *   lose them.
@@ -176,7 +178,10 @@ public interface PlaybackEngine {
  */
 public interface PlaybackEngineListener {
 
-    /** The loaded source played to its end. Never reported while looping. */
+    /**
+     * The loaded source played to its end. Never reported for an end reached while looping; an end the platform
+     * had already posted when looping was switched on may still arrive, and the player restarts the source then.
+     */
     public fun onCompleted()
 
     /**

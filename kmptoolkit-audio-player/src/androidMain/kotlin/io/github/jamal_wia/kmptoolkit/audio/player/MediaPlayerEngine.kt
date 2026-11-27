@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -23,6 +24,7 @@ import java.io.IOException
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
+import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -46,6 +48,30 @@ internal class MediaPlayerEngine(
 ) : PlaybackEngine {
 
     /**
+     * The view the engine's tasks run on. A dispatcher that throws instead of taking a task leaves the coroutine of that
+     * task unstarted and `Active` for ever, a leaked child of [openScope] (the coroutine library gives it no way to end).
+     * So the view is answered for here: a task its `dispatch` refuses is cancelled and run in place. The task body runs
+     * (the engine launches with `ATOMIC`), finds its job cancelled and ends the load without blocking, or just frees the
+     * handle (the documented fallback of a refused free), and the coroutine finishes.
+     */
+    private class GuardedView(private val view: CoroutineDispatcher) : CoroutineDispatcher() {
+        override fun isDispatchNeeded(context: CoroutineContext): Boolean = view.isDispatchNeeded(context)
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            // A view may take the task and still throw: the task runs at most once, by whoever gets there first.
+            val taken: MutableStateFlow<Boolean> = MutableStateFlow(false)
+            val once = Runnable { if (taken.compareAndSet(false, true)) block.run() }
+            try {
+                view.dispatch(context, once)
+            } catch (failure: Throwable) {
+                context[Job]?.cancel(CancellationException("the engine's IO view refused the task", failure))
+                once.run()
+                if (failure !is Exception) throw failure
+            }
+        }
+    }
+
+    /**
      * The engine's one cell of state about a load: an installed open and, once its task has published it, the live
      * handle. A class without `equals`, so [MutableStateFlow.compareAndSet] compares by identity: the instance a load
      * installed is its token, and a task can publish only into that very instance's place.
@@ -66,7 +92,7 @@ internal class MediaPlayerEngine(
     // (limitedParallelism of Dispatchers.IO is not capped by the pool's limit), so an abandoned open costs a thread and
     // nothing else; only past OPEN_PARALLELISM parked opens would a new open wait.
     private val openScope: CoroutineScope =
-        CoroutineScope(SupervisorJob() + ioView)
+        CoroutineScope(SupervisorJob() + GuardedView(ioView))
 
     // Native frees handed to openScope by release() and not finished yet: counted when scheduled, uncounted when the
     // free has returned. Read only by tests, as the barrier that tells "no free has run" from "no free is left".
@@ -126,53 +152,63 @@ internal class MediaPlayerEngine(
         val installed = Open(null)
         slot.value = installed
         val player: MediaPlayer
+        // The handle of this load once the open published it: what a failure below is read against.
+        var opened: MediaPlayer? = null
         try {
             player = openSource(source, installed)
+            opened = player
 
             // Set under callbackLock by the error callback that failed the load: a later error is then part of the
             // failing load, which throws it from load(), not a playback failure to report ("an engine must not call
             // onFailed while load is still running").
             var failedByError = false
             suspendCancellableCoroutine { continuation: CancellableContinuation<Unit> ->
-                // Reachable by release(), which ends a load parked here just as it ends one parked in the open.
-                // Registered and checked in one step under callbackLock, where release() clears the cell and wakes the
-                // wait: either release() ran first, and this sees the cleared cell and ends the load without touching
-                // the handle, or it runs after, and finds the registered wait. A release() that cleared the cell before
-                // the wait existed has nobody else to wake (decision D-4).
-                val released: Boolean = callbackLock.withLock {
-                    if (isCurrent(player)) {
-                        preparing.value = continuation
-                        false
-                    } else {
-                        continuation.resumeWithException(CancellationException("released before the load began waiting"))
-                        true
-                    }
+                // The wait is registered and checked in one step under callbackLock, where release() clears the cell and
+                // wakes it: either release() ran first and this sees the cleared cell, or it runs after and finds the
+                // registered wait. A release() that cleared the cell before the wait existed has nobody else to wake
+                // (decision D-4). Every platform call after that goes through whileCurrent, which checks the cell
+                // before the call: a release() that ran meanwhile (from another thread, or from inside the previous
+                // platform call) ends the load with a cancellation instead of another call on the freed handle.
+                val registered: Boolean = callbackLock.withLock {
+                    isCurrent(player).also { current: Boolean -> if (current) preparing.value = continuation }
                 }
-                if (released) return@suspendCancellableCoroutine
-                continuation.invokeOnCancellation { preparing.compareAndSet(continuation, null) }
+                if (registered) continuation.invokeOnCancellation { preparing.compareAndSet(continuation, null) }
                 // Every resume happens under callbackLock, where release() also resumes: prepared, error and
                 // release() race, and exactly one of them finds the continuation active.
-                player.setOnPreparedListener {
-                    callbackLock.withLock { if (continuation.isActive) continuation.resume(Unit) }
-                }
-                player.setOnErrorListener { _, what: Int, extra: Int ->
-                    val error: IOException = mediaPlayerError(what, extra)
-                    // Awaited: the load fails. Resumed by prepared: report it as a playback failure -
-                    // the player honours that until it publishes Ready - rather than keep it for a
-                    // later check that could miss it. Cancelled (superseded, caller cancelled,
-                    // unloaded): drop it, nobody failed and the cancel path reports Idle.
+                val started: Boolean = registered &&
+                    whileCurrent(player) {
+                        player.setOnPreparedListener {
+                            callbackLock.withLock { if (continuation.isActive) continuation.resume(Unit) }
+                        }
+                    } &&
+                    whileCurrent(player) {
+                        player.setOnErrorListener { _, what: Int, extra: Int ->
+                            val error: IOException = mediaPlayerError(what, extra)
+                            // Awaited: the load fails. Resumed by prepared: report it as a playback failure -
+                            // the player honours that until it publishes Ready - rather than keep it for a
+                            // later check that could miss it. Cancelled (superseded, caller cancelled,
+                            // unloaded): drop it, nobody failed and the cancel path reports Idle.
+                            callbackLock.withLock {
+                                if (continuation.isActive) {
+                                    failedByError = true
+                                    continuation.resumeWithException(error)
+                                } else if (!continuation.isCancelled && !failedByError) reportIfCurrent(player) { it.onFailed(error) }
+                            }
+                            true
+                        }
+                    } &&
+                    // Installed before prepareAsync so that buffering during the preparation reaches the player, which
+                    // holds it until it publishes Ready. Fenced like the steady callbacks.
+                    whileCurrent(player) { player.setOnInfoListener(infoListener(player)) } &&
+                    whileCurrent(player) { player.prepareAsync() }
+                if (!started) {
+                    // Under the lock every resumer holds, so this cannot be a second resume.
                     callbackLock.withLock {
                         if (continuation.isActive) {
-                            failedByError = true
-                            continuation.resumeWithException(error)
-                        } else if (!continuation.isCancelled && !failedByError) reportIfCurrent(player) { it.onFailed(error) }
+                            continuation.resumeWithException(CancellationException("released before the load began waiting"))
+                        }
                     }
-                    true
                 }
-                // Installed before prepareAsync so that buffering during the preparation reaches the player, which
-                // holds it until it publishes Ready. Fenced like the steady callbacks.
-                player.setOnInfoListener(infoListener(player))
-                player.prepareAsync()
             }
             preparing.value = null
             // release() may have freed this source after the prepared callback resumed the wait but before this
@@ -183,16 +219,21 @@ internal class MediaPlayerEngine(
             }
             // Swap the one-shot preparation callbacks for the steady-state ones. Doing it here rather
             // than before prepareAsync() keeps a load failure out of onFailed(): the exception above is
-            // the single, already-awaited report of it.
-            player.setOnPreparedListener(null)
-            applyOutputSettings(player)
+            // the single, already-awaited report of it. Each step is a whileCurrent one, like the calls before the wait:
+            // a release() that landed meanwhile ends the load without another call on the handle.
+            whileCurrentOrCancel(player) { player.setOnPreparedListener(null) }
+            whileCurrentOrCancel(player) { applyOutputSettings(player) }
             // Fenced by handle: the platform reads a player's listener on the main looper while load()
             // or release() clears it on another thread, so a callback of a player the engine has already
             // replaced can still arrive. Unfenced it would complete or fail the source that replaced it.
-            player.setOnCompletionListener { reportIfCurrent(player) { it.onCompleted() } }
-            player.setOnErrorListener { _, what: Int, extra: Int ->
-                reportIfCurrent(player) { it.onFailed(mediaPlayerError(what, extra)) }
-                true
+            whileCurrentOrCancel(player) {
+                player.setOnCompletionListener { reportIfCurrent(player) { it.onCompleted() } }
+            }
+            whileCurrentOrCancel(player) {
+                player.setOnErrorListener { _, what: Int, extra: Int ->
+                    reportIfCurrent(player) { it.onFailed(mediaPlayerError(what, extra)) }
+                    true
+                }
             }
         } catch (failure: Throwable) {
             // Covers a source that would not attach, a prepare error, a platform that refuses one of the steady-state
@@ -202,7 +243,14 @@ internal class MediaPlayerEngine(
             // is waiting for the answer, the handle is out of service before load throws and its native free runs off
             // the caller's path (see release): a failed or cancelled load returns promptly whatever the native
             // release does.
+            // A platform call that was already running when release() took the handle out of service (one that cannot
+            // be checked first) fails on a freed handle: that failure is the release's doing, so the load ends as a
+            // released load does, not with the platform's state error.
+            val releasedMeanwhile: Boolean = opened?.let { handle: MediaPlayer -> !isCurrent(handle) } ?: false
             release()
+            if (releasedMeanwhile && failure is Exception && failure !is CancellationException) {
+                throw CancellationException("released while the load was running").apply { initCause(failure) }
+            }
             throw failure
         }
 
@@ -424,8 +472,13 @@ internal class MediaPlayerEngine(
                 try {
                     opener.open(created, source)
                 } catch (failure: Throwable) {
-                    releaseQuietly(created)
-                    continuation.resumeWithException(failure)
+                    // The load is told even if the native free dies with an Error (which then goes on to the uncaught
+                    // path): a load that waits for this task must always end.
+                    try {
+                        releaseQuietly(created)
+                    } finally {
+                        continuation.resumeWithException(failure)
+                    }
                     return@launch
                 }
                 // The one publish: only into the place this load installed, and only while it is still there.
@@ -435,8 +488,11 @@ internal class MediaPlayerEngine(
                     // Cancelled, released or superseded while the platform call ran: nobody can reach this handle.
                     // A load still waiting for it (release() from another thread) is told, so it cannot wait forever;
                     // a cancelled one ignores this.
-                    releaseQuietly(created)
-                    continuation.resumeWithException(CancellationException("released while the source was opening"))
+                    try {
+                        releaseQuietly(created)
+                    } finally {
+                        continuation.resumeWithException(CancellationException("released while the source was opening"))
+                    }
                 }
             }
         }
@@ -484,6 +540,25 @@ internal class MediaPlayerEngine(
 
     /** Whether [player] is still the engine's live handle, i.e. not replaced or released since. */
     private fun isCurrent(player: MediaPlayer): Boolean = slot.value?.player === player
+
+    /**
+     * Runs [action], a platform call on [player], only if [player] is still the engine's live handle, and answers whether
+     * it did. Checked before every call a load makes, so a release() that already ran (also one made from inside the
+     * previous platform call) is seen and the handle is not touched again. Not held under [callbackLock] across the
+     * call: a platform call can wait for another thread that is itself in release(), which takes that lock. A release()
+     * that lands from another thread inside the call itself cannot be excluded; the platform's state error that call may
+     * get is read as that release's doing (see the catch in load).
+     */
+    private inline fun whileCurrent(player: MediaPlayer, action: () -> Unit): Boolean {
+        if (!isCurrent(player)) return false
+        action()
+        return true
+    }
+
+    /** [whileCurrent] for a step after the wait: a handle that is no longer current ends the load as a release does. */
+    private inline fun whileCurrentOrCancel(player: MediaPlayer, action: () -> Unit) {
+        if (!whileCurrent(player, action)) throw CancellationException("released while the load was finishing")
+    }
 
     private fun mediaPlayerError(what: Int, extra: Int): IOException =
         IOException("MediaPlayer failed: what=$what extra=$extra")
