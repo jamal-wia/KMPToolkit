@@ -847,7 +847,8 @@ private class EngineAudioPlayer(
         startPositionUpdates()
         val closing: PlayerState = PlayerState.Playing(duration = duration, currentPosition = position)
         establishing(closing) {
-            if (rewind && !publish(_playbackPositionFlow, 0L)) return
+            // The position the state carries, also when no rewind: an engine may land a seek elsewhere than requested.
+            if (!publish(_playbackPositionFlow, position)) return
             publish(_stateFlow, closing)
         }
     }
@@ -1074,11 +1075,11 @@ private class EngineAudioPlayer(
         // Compare-and-set as well as the lock: the tick must only ever refine the Playing state it
         // read, never replace a state another transition wrote.
         val refreshed: PlayerState.Playing = current.copy(duration = duration, currentPosition = position)
-        val mine: Long = ++writes
-        if (!_stateFlow.compareAndSet(current, refreshed)) return
-        // A collector of the state that changed the player published its own position: it stands.
-        if (writes != mine) return
-        publish(_playbackPositionFlow, position)
+        // The position first, the state last, like every transition: a collector of the state finds the position flow
+        // already agreeing. A collector of the position that changed the player published its own state and position:
+        // they stand, and the compare-and-set below fails.
+        if (!publish(_playbackPositionFlow, position)) return
+        _stateFlow.compareAndSet(current, refreshed)
     }
 
     /**
