@@ -115,4 +115,29 @@ class SyncHygieneScannerAdvS6Test {
         assertEquals(listOf("A.kt" to 6), sh2("commonMain/kotlin/p/A.kt" to text("get() = a.value")))
         assertEquals(emptyList(), sh2("commonMain/kotlin/p/A.kt" to text("get() = 3L")))
     }
+
+    /** KDoc: the accessor's getter lies "within three lines of the `var` and before the next declaration": a member function named `get` is no getter. */
+    @Test
+    fun `a function named get after a plain var is not the getter of the var`() {
+        fun text(second: String): String =
+            "class A {\n  private val a = MutableStateFlow(0L)\n  var plain = 0L\n  $second\n  fun f() { plain++ }\n}\n"
+        assertEquals(emptyList(), sh2("commonMain/kotlin/p/A.kt" to text("fun get() = a.value")))
+        assertEquals(listOf("A.kt" to 5), sh2("commonMain/kotlin/p/A.kt" to text("get() = a.value")), "control: a real getter")
+    }
+
+    /** KDoc: only "a receiver chain of more than 128 segments" is not seen in the self-assignment form, so 128 segments are seen. */
+    @Test
+    fun `a self-assignment through a receiver of 128 segments is a hit`() {
+        val receiver: String = List(128) { "a" }.joinToString(".")
+        val foo = "commonMain/kotlin/p/Foo.kt" to "class Foo { @Volatile var c = 0 }\n"
+        assertEquals(listOf("B.kt" to 1), sh2(foo, "commonMain/kotlin/p/B.kt" to "fun f() { $receiver.c = $receiver.c + 1 }\n"))
+        assertEquals(emptyList(), sh2(foo, "commonMain/kotlin/p/B.kt" to "fun f() { $receiver.c = $receiver.d + 1 }\n"), "control: another name")
+    }
+
+    /** KDoc: "`import` and `package` headers (up to `;` or the line end) are skipped": a package segment is no primitive. */
+    @Test
+    fun `a package header that holds a primitive name is no hit`() {
+        assertEquals(emptyList(), rules(main, "package demo.CountDownLatch\n\nval a = 1\n"))
+        assertEquals(listOf("SH3" to 3), rules(main, "package demo.latches\n\nval a = CountDownLatch(1)\n"), "control: the same name in code")
+    }
 }
