@@ -25,7 +25,7 @@ file goes to `build/hs_err`.
 - `VlcAudioFactoryTest`: the `1/32..32` rate range, `vlcArgs` copied, the class-loader rule, asset resolution through
   `assetDirectories`, `AudioPlayerConfig(maxPlaybackSpeed = 64f)` reporting an end of `32f`.
 - `VlcAudioNoVlcTest`: with a libVLC argument no libVLC accepts, `prepare` reports `Unavailable` on every machine,
-  whether or not a VLC is installed; the probe never throws; a missing file is a `FileNotFoundException`.
+  whether or not a VLC is installed; the probe answers `false` instead of throwing (only `OutOfMemoryError` and `StackOverflowError` propagate); a missing file is a `FileNotFoundException`.
 - `VlcAudioPublicSurfaceTest`: the public surface names no video type and no VLCJ type.
 
 ## The real-media tier
