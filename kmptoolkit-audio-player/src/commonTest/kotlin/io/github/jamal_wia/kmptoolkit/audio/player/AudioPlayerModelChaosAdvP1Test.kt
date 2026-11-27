@@ -160,7 +160,8 @@ class AudioPlayerModelChaosAdvP1Test {
                             else -> { advanceTimeBy(random.nextLong(1L, 400L)); runCurrent(); "advance" }
                         }
                         trace += name
-                        visited.merge(player.stateFlow.value::class.simpleName.toString(), 1, Int::plus)
+                        val visitedName: String = player.stateFlow.value::class.simpleName.toString()
+                        visited[visitedName] = (visited[visitedName] ?: 0) + 1
                         check(player, engine, "seed=$seed step=$step after $name; trace=${trace.takeLast(8)}")
                     }
                 } finally {
