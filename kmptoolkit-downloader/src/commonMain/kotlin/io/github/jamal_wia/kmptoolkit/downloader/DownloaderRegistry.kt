@@ -3,8 +3,9 @@ package io.github.jamal_wia.kmptoolkit.downloader
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -47,17 +48,26 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 public object DownloaderRegistry {
 
-    private val slot: MutableStateFlow<Downloader?> = MutableStateFlow(null)
+    // A fresh holder per register call, without equals (D-9): the cell compares holders by identity, so a downloader
+    // that is equals() to the registered one (a decorator with value equality) still replaces it.
+    private class Registration(val downloader: Downloader)
 
-    /** The currently registered [Downloader], or `null` before any registration. */
-    public val current: StateFlow<Downloader?> = slot.asStateFlow()
+    private val slot: MutableStateFlow<Registration?> = MutableStateFlow(null)
+
+    /**
+     * The currently registered [Downloader], or `null` before any registration.
+     *
+     * Every registration is published, also one whose downloader is `equals()` to the previous one: a collector sees
+     * the replacement, and [StateFlow.value] is the downloader registered last.
+     */
+    public val current: StateFlow<Downloader?> = CurrentView(slot)
 
     /**
      * Publishes [downloader] for OS-created entry points to find. Called once by the host while it
      * builds its object graph; calling it again replaces the reference.
      */
     public fun register(downloader: Downloader) {
-        slot.value = downloader
+        slot.value = Registration(downloader)
     }
 
     /**
@@ -70,7 +80,7 @@ public object DownloaderRegistry {
      * rather than hang holding a foreground notification.
      */
     public suspend fun await(timeout: Duration = DEFAULT_AWAIT_TIMEOUT): Downloader? =
-        slot.value ?: withTimeoutOrNull(timeout) { slot.filterNotNull().first() }
+        slot.value?.downloader ?: withTimeoutOrNull(timeout) { slot.filterNotNull().first() }?.downloader
 
     /** Drops the published downloader. For tests, and for a host tearing its graph down. */
     public fun clear() {
@@ -78,4 +88,18 @@ public object DownloaderRegistry {
     }
 
     private val DEFAULT_AWAIT_TIMEOUT: Duration = 10.seconds
+
+    // The public view of the slot: a StateFlow of a plain MutableStateFlow<Downloader?> would drop (and keep the old
+    // value for) a registration equal to the current one, so the view maps the holders, which differ per register call.
+    @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
+    private class CurrentView(private val source: StateFlow<Registration?>) : StateFlow<Downloader?> {
+        override val value: Downloader?
+            get() = source.value?.downloader
+
+        override val replayCache: List<Downloader?>
+            get() = listOf(value)
+
+        override suspend fun collect(collector: FlowCollector<Downloader?>): Nothing =
+            source.collect { collector.emit(it?.downloader) }
+    }
 }
