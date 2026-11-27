@@ -438,7 +438,11 @@ private class EngineAudioPlayer(
             if (predecessor == null || predecessor.isCompleted) {
                 load.finished.complete()
             } else {
-                predecessor.invokeOnCompletion { load.finished.complete() }
+                // Through the gate's queue, not inline: a handler that completed `finished` itself would fire the next
+                // cancelled caller's handler from inside its own call, one stack frame per caller, and thousands of
+                // callers cancelled behind one slow unwind would overflow the stack. A submitted action that runs
+                // another submit only queues it, so the chain unwinds in a loop.
+                predecessor.invokeOnCompletion { gate.submit { load.finished.complete() } }
             }
         }
 
