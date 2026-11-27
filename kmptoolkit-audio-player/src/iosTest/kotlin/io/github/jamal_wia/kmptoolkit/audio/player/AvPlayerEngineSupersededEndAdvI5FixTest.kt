@@ -167,4 +167,30 @@ class AvPlayerEngineSupersededEndAdvI5FixTest {
         assertTrue(log.outcomes.isEmpty())
         engine.release()
     }
+
+    /** A real completion survives a seek near the end: real playback, no posted notification (round-5 advice R3). */
+    @Test
+    fun aSeekNearTheEndOfAPlayingSourceStillEndsInExactlyOneCompletion() {
+        val log = EventLog()
+        val engine: AvPlayerEngine = loadedEngine(log)
+        engine.start()
+        onBackgroundWhileMainIsBlocked { engine.seekTo(1_950L) }
+        pumpMainUntil("the real completion") { log.outcomes.isNotEmpty() }
+        pumpMainSlices(slices = 15) { }
+        assertEquals(listOf("completed"), log.outcomes)
+        engine.release()
+    }
+
+    /** Control of the test above: the same real playback after a seek well before the end completes once too. */
+    @Test
+    fun aSeekEarlyInAPlayingSourceStillEndsInExactlyOneCompletion() {
+        val log = EventLog()
+        val engine: AvPlayerEngine = loadedEngine(log)
+        engine.start()
+        onBackgroundWhileMainIsBlocked { engine.seekTo(500L) }
+        pumpMainUntil("the real completion") { log.outcomes.isNotEmpty() }
+        pumpMainSlices(slices = 15) { }
+        assertEquals(listOf("completed"), log.outcomes)
+        engine.release()
+    }
 }
