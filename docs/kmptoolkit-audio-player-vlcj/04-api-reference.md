@@ -30,7 +30,7 @@ Creates a player in `PlayerState.Idle`. Touches no libVLC code.
 public fun isVlcAudioPlayerAvailable(): Boolean
 ```
 
-Whether a libVLC matching this JVM's CPU architecture can be found and loaded. Never throws; remembers a success.
+Whether a libVLC matching this JVM's CPU architecture can be found and loaded. Never throws (any failure of the runtime, an `Error` included, is `false`); remembers a success.
 Blocks its caller while it searches for and loads libVLC: call it off the UI thread.
 
 ## `VlcAudioPlayerException`

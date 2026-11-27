@@ -48,11 +48,13 @@ public fun createJavaFxAudioPlayer(
 
 /**
  * Whether JavaFX Media can play here: the OpenJFX `javafx.media` classes are on the classpath and the JavaFX toolkit is
- * running or could be started. Never throws, and remembers a permanent failure, so later calls are cheap.
+ * running or could be started. Never throws (any failure of the runtime, an `Error` included, is `false`), and
+ * remembers a permanent failure, so later calls are cheap (an `Error` the runtime does not recognise is answered `false`
+ * but not remembered).
  *
  * Blocks its caller, up to about 10 s while it starts the toolkit the first time: call it off the UI thread. `true`
  * does not promise that every source decodes; a source JavaFX cannot decode still fails in [AudioPlayer.prepare].
  *
  * @since 7.0.0
  */
-public fun isJavaFxAudioPlayerAvailable(): Boolean = isJavaFxMediaAvailable()
+public fun isJavaFxAudioPlayerAvailable(): Boolean = answerProbe(::isJavaFxMediaAvailable)

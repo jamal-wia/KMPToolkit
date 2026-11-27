@@ -21,6 +21,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Semaphore
 
@@ -49,8 +50,13 @@ import kotlinx.coroutines.sync.Semaphore
  *   `"$dir/$path"` for each of [assetDirectories] in order are tried as classpath resources of [classLoader]; the
  *   first that exists is opened, and when none does the stripped path is passed on so that the video engine reports
  *   the missing file. A failure thrown by the video engine's `load` is rethrown as `mapFailure(it)`; a
- *   [CancellationException] is rethrown as it is.
+ *   [CancellationException] of the video engine is rethrown as it is only when the caller itself was cancelled, and
+ *   is otherwise the engine's own and goes through `mapFailure` like any failure. A [CancellationException] from the
+ *   asset lookup is rethrown as it is.
  * - `seekTo` caps the target at `Long.MAX_VALUE / 1_000_000`, which the player does already.
+ * - `durationMs` and `positionMs` never answer a negative value: one the video engine reports is `0`.
+ * - `setListener` switches the replaced forwarder off even when the video engine throws from the install; the
+ *   exception propagates and the engine holds no live forwarder until a later call installs one.
  * - A video-size report is ignored; completion, buffering and failure (through [mapFailure]) are forwarded.
  *
  * @param video the engine to adapt; the returned engine disposes it.
@@ -115,31 +121,46 @@ internal class VideoBackedPlaybackEngine(
     // last `video.setListener` of any interleaving is therefore followed by a check that it installed the current
     // value, so the engine ends up holding the cell's value however the calls overlap. The replaced forwarder is
     // switched off only after the new one is installed: an event the video engine reports on the old forwarder
-    // during the swap still reaches the listener instead of vanishing between the two.
+    // during the swap still reaches the listener instead of vanishing between the two. When the video engine throws
+    // from `setListener`, the replaced forwarder is switched off all the same and the exception propagates: the engine
+    // then holds no live forwarder (the cell's one never reached it) until a later call installs one.
     override fun setListener(listener: PlaybackEngineListener?) {
         val published: Forwarder? = listener?.let { target: PlaybackEngineListener -> Forwarder(target, mapFailure) }
         val replaced: Forwarder? = forwarder.getAndUpdate { published }
-        var wanted: Forwarder? = published
-        while (true) {
-            video.setListener(wanted)
-            val current: Forwarder? = forwarder.value
-            if (current === wanted) break
-            wanted = current
+        try {
+            var wanted: Forwarder? = published
+            while (true) {
+                video.setListener(wanted)
+                val current: Forwarder? = forwarder.value
+                if (current === wanted) break
+                wanted = current
+            }
+        } finally {
+            // Also when the video engine refused the install: the replaced forwarder has left the cell, so no later call
+            // could find it to switch it off, and it may still be the one the video engine holds.
+            replaced?.active?.value = false
         }
-        replaced?.active?.value = false
     }
 
     override suspend fun load(source: AudioSource) {
-        try {
-            val mapped: VideoSource = when (source) {
+        val mapped: VideoSource = try {
+            when (source) {
                 is AudioSource.Asset -> VideoSource.Asset(lookUpAsset(source.path))
                 is AudioSource.File -> VideoSource.File(source.path)
                 is AudioSource.Remote -> VideoSource.Remote(source.url)
             }
-            video.load(mapped)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Throwable) {
+            throw mapFailure(failure)
+        }
+        try {
+            video.load(mapped)
+        } catch (failure: Throwable) {
+            // Only the caller's own cancellation (a cancelled load, the load timeout) stays a CancellationException. One
+            // the video engine throws while the caller is still active is the engine's own and a failure like any other
+            // (PlaybackEngine.load): it goes through the mapper, so no video type survives in its cause chain.
+            if (failure is CancellationException && !currentCoroutineContext().isActive) throw failure
             throw mapFailure(failure)
         }
     }
@@ -224,9 +245,10 @@ internal class VideoBackedPlaybackEngine(
 
     override fun setLooping(looping: Boolean): Unit = video.setLooping(looping)
 
-    override fun durationMs(): Long = video.durationMs()
+    // Never negative (PlaybackEngine: "0 when unknown"): a video engine may answer -1 for "unknown".
+    override fun durationMs(): Long = video.durationMs().coerceAtLeast(0L)
 
-    override fun positionMs(): Long = video.positionMs()
+    override fun positionMs(): Long = video.positionMs().coerceAtLeast(0L)
 
     override fun release(): Unit = video.release()
 
