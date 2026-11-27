@@ -173,6 +173,8 @@ class AvPlayerEngineBreakerR2Test {
         engine.seekTo(1_500L)
         engine.pause()
         assertEquals(0f, engine.rateOnMain(), "control: paused")
+        // The seek is over before the end arrives: an end behind a seek still under way is superseded (PlaybackEngine).
+        awaitCondition("the seek to finish") { !engine.hasPendingSeek }
 
         postPlayedToEnd(item)
         drainMainNotifications()

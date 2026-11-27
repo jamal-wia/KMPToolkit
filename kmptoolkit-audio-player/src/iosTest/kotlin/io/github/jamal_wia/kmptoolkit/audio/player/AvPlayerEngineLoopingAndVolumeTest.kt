@@ -72,6 +72,8 @@ class AvPlayerEngineLoopingAndVolumeTest {
         engine.load(AudioSource.File(movie.path))
         val item: AVPlayerItem = engine.itemOnMain()
         engine.seekTo(1_500L)
+        // The seek is over before the end arrives: an end behind a seek still under way is superseded (PlaybackEngine).
+        awaitCondition("the seek to finish") { !engine.hasPendingSeek }
 
         postPlayedToEnd(item)
         awaitCondition("the restart to 0") { engine.positionMs() < 1_000L }
