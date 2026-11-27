@@ -95,7 +95,9 @@ both platforms, record `M4A` and transcode, or use `AudioRecord` directly.
 - **System events are reported.** `setOnErrorListener` and `setOnInfoListener` are installed once
   `prepare()` succeeds and removed before `stop()` and in `release()`; on Android 10+ an
   `AudioRecordingMonitor` callback reports a silenced input too. See "When the system ends a
-  recording" below.
+  recording" below. The silencing monitor and the level reading are best effort: a framework that
+  refuses them, or lacks one of their methods (a `LinkageError`), leaves a recorder that works without
+  silence detection or with a level that does not move.
 - **Free space** comes from `kmptoolkit-files` (`FileAccess.freeSpaceBytes`) on the output directory, asked only
   after the path is confirmed to be an existing directory; it respects per-user quotas. A path that is not an
   existing directory, or one the platform cannot answer for, is reported as unknown, and an unknown skips the

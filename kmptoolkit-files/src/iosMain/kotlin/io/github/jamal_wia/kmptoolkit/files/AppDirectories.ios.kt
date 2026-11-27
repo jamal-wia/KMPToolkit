@@ -34,9 +34,8 @@ public fun createAppDirectories(files: FileAccess = createFileAccess()): AppDire
         exclude = { path: String -> excludePathFromBackup(files, path) },
     )
 
-private fun searchPath(directory: ULong): String =
-    (NSSearchPathForDirectoriesInDomains(directory, NSUserDomainMask, true).firstOrNull() as? String)
-        ?: error("The system returned no directory of kind $directory")
+private fun searchPath(directory: ULong): String? =
+    NSSearchPathForDirectoriesInDomains(directory, NSUserDomainMask, true).firstOrNull() as? String
 
 @OptIn(ExperimentalForeignApi::class)
 private fun excludePathFromBackup(files: FileAccess, path: String): FileResult<Unit> {

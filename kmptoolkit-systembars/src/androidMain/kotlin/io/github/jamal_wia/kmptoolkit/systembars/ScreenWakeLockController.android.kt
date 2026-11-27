@@ -72,6 +72,9 @@ public fun createScreenWakeLockController(activityAccess: ActivityAccess): Scree
  * other live controller still holds that window ([KeepScreenOnHolders]), so per-screen controllers
  * whose lifetimes overlap (a navigation transition) do not undo each other.
  *
+ * A window that refuses a write does not affect the others: the pass goes on, nothing is thrown, and a
+ * refused release is retried when that window resumes.
+ *
  * Hence: the resume callback acts only when this controller either wants the flag on, or previously
  * put it on a window and has not managed to take it off yet — and in the second case only for such a
  * window, since a different one never carried this controller's flag.
@@ -186,17 +189,34 @@ internal class AndroidScreenWakeLockController(
     internal fun keepsOn(activity: Activity): Boolean = enabled && pushedTo.any { it.get() === activity }
 
     private fun applyFlag(activity: Activity, keepOn: Boolean) {
+        var releaseRefused = false
         if (keepOn) {
-            activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            writeWindow { activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
         } else if (!KeepScreenOnHolders.heldByAnother(activity, except = this)) {
             // Several controllers are one owner of the flag per window: it is taken off only when no
             // other live controller still holds that window. The other one owns the window now and
             // clears it on its own release, so it is no longer owed by this controller either way.
-            activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            releaseRefused = !writeWindow { activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
         }
+        val pushed: Boolean = pushedTo.any { it.get() === activity }
         pushedTo.removeAll { it.get() == null || it.get() === activity }
-        if (keepOn) pushedTo.add(WeakReference(activity))
+        // A refused hold stays listed: the window's attributes may carry the flag all the same, so the
+        // release has to take it off. A refused release of a listed window leaves it owed.
+        if (keepOn || (releaseRefused && pushed)) pushedTo.add(WeakReference(activity))
     }
+
+    /**
+     * Runs one window write; `false` when the platform refused it (a decor just removed from its
+     * window manager throws `IllegalArgumentException`). A refusal stays with that window: it must not
+     * end the pass over the others, and nobody could act on it from [setKeepScreenOn].
+     */
+    private inline fun writeWindow(write: () -> Unit): Boolean =
+        try {
+            write()
+            true
+        } catch (@Suppress("TooGenericExceptionCaught", "SwallowedException") refusal: RuntimeException) {
+            false
+        }
 
     private inline fun onMainThread(crossinline block: () -> Unit) {
         if (Looper.myLooper() == Looper.getMainLooper()) block() else mainHandler.post { block() }

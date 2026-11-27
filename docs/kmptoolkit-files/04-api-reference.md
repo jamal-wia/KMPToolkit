@@ -37,7 +37,8 @@ Nothing is serialized inside: concurrent writers of one path each succeed and th
 use `PathLocks` or a `KeyedMutex` for read-modify-write cycles.
 
 Failures are typed `FileError`s inside `FileResult`; no function throws except
-`IllegalArgumentException` where stated. A relative, empty or NUL-containing path is
+`IllegalArgumentException` where stated (and `AppDirectories.rootPath`, which returns a plain path and so
+throws `IllegalStateException` when the platform has none). A relative, empty or NUL-containing path is
 `FileError.InvalidPath` (a query answers `null`/`false`). Paths are passed to the platform as given, with one exception: trailing separators are dropped first (a root keeps its
 own, so `/` and `C:\` stay as they are). Nothing else is normalized: `.`, `..` and repeated separators inside a path
 reach the platform unchanged, and nothing is case-folded. `d/` and `d` therefore name the same entry on every
@@ -292,8 +293,8 @@ public enum class Backup { Included, Excluded }
 
 | Member | Contract |
 |---|---|
-| `rootPath` | The absolute path of the root. Does not create it |
-| `directory` | Creates `<root>/<name>` (and the root) if missing and returns its path; idempotent and safe from many threads. `Backup.Excluded` marks the **directory** (iOS `NSURLIsExcludedFromBackupKey`, re-applied on every call), so files replaced atomically inside it stay excluded. `NoBackup` is always excluded; `Cache` and `Temporary` are never backed up, so `Excluded` is a no-op there. Android `Files` + `Excluded` is `Unsupported` and creates nothing. The desktop JVM has no backup service: `Excluded` is a no-op. **Throws** `IllegalArgumentException` when `name` is not a plain file name |
+| `rootPath` | The absolute path of the root. Does not create it. **Throws** `IllegalStateException` when the platform names no directory for the root (Android and iOS can, on a device whose storage is in trouble) |
+| `directory` | Creates `<root>/<name>` (and the root) if missing and returns its path; idempotent and safe from many threads. `Backup.Excluded` marks the **directory** (iOS `NSURLIsExcludedFromBackupKey`, re-applied on every call), so files replaced atomically inside it stay excluded. `NoBackup` is always excluded; `Cache` and `Temporary` are never backed up, so `Excluded` is a no-op there. Android `Files` + `Excluded` is `Unsupported` and creates nothing. The desktop JVM has no backup service: `Excluded` is a no-op. A root the platform names no directory for is `Io` with a `null` path. **Throws** `IllegalArgumentException` when `name` is not a plain file name |
 | `excludeFromBackup` | iOS: excludes the existing entry at the path from backup (`NotFound` if absent). Android: `Unsupported`. JVM: no-op `Success` |
 
 Platform factories, declared per platform with the same shape (shared code takes the interfaces):
