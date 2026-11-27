@@ -201,4 +201,33 @@ class RegistryLeakQBreakerR3Test {
         assertTrue(UploadClassifierRegistry.await(0L) === refs.last().get())
         assertEquals(before, subscribers(UploadClassifierRegistry::class.java, "slot"))
     }
+
+    private fun heldBySlot(): UploaderEngine? {
+        val field = UploaderEngineRegistry::class.java.getDeclaredField("slot").apply { isAccessible = true }
+        val holder: Any = (field.get(null) as MutableStateFlow<*>).value ?: return null
+        return holder.javaClass.getDeclaredField("engine").apply { isAccessible = true }.get(holder) as UploaderEngine
+    }
+
+    private fun registerLiveThenEnd(round: Int, refs: MutableList<WeakReference<UploaderEngine>>): Job {
+        val job: Job = Job(parent)
+        val engine: UploaderEngine = newEngine(CoroutineScope(Dispatchers.Default + job))
+        refs += WeakReference(engine)
+        engine.start()
+        UploaderEngineRegistry.register(engine)
+        assertTrue(heldBySlot() === engine, "control: round $round, the live engine is held by the slot")
+        return job
+    }
+
+    /** `EngineLifecycle`: an engine whose owning scope is cancelled without close() "is unregistered" and must not stay reachable from the global. */
+    @Test
+    fun anEngineWhoseScopeIsCancelledWhileRegisteredLeavesTheSlotAndIsCollected() = runBlocking {
+        val refs: MutableList<WeakReference<UploaderEngine>> = ArrayList()
+        repeat(60) { round: Int ->
+            val job: Job = registerLiveThenEnd(round, refs)
+            job.cancel()
+            eventually("round $round: the slot still holds an engine whose scope was cancelled") { heldBySlot() == null }
+            assertNull(UploaderEngineRegistry.current)
+        }
+        assertTrue(gcUntil { refs.all { it.get() == null } }, "cancelled registered engines still reachable: ${refs.count { it.get() != null }} of 60")
+    }
 }
