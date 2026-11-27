@@ -216,6 +216,14 @@ private class EngineAudioPlayer(
      */
     private val transportEpoch: MutableStateFlow<Long> = MutableStateFlow(0L)
 
+    /**
+     * Counts the completions the engine reported ([onCompleted]), bumped on the reporting thread. [seekToLocked] reads it
+     * around the engine's seek: with no length known, a completion reported from inside the seek is how the player learns
+     * that the seek landed on the real end (the engine contract allows that report only then). Like [sourceEpoch], an
+     * atomic cell.
+     */
+    private val completionsReported: MutableStateFlow<Long> = MutableStateFlow(0L)
+
     /** The volume the engine should output: [volumeFlow], or `0f` while muted. */
     private val effectiveVolume: Float
         get() = if (_isMutedFlow.value) MUTED_VOLUME else _volumeFlow.value
@@ -274,13 +282,14 @@ private class EngineAudioPlayer(
      * state from then on ([stillOwner] turns false): the reset stops there, and the state shows `Preparing` for that
      * prepare unless it has already finished and published its own result.
      *
-     * @param resetPosition whether the playhead goes back to `0` ([unload] and [release] do; a cancelled prepare keeps it).
+     * The playhead goes back to `0` on every path (a cancelled [prepare] too: its source is gone, and one whose caller was
+     * cancelled before the load began still holds the playhead of the source it dropped).
      */
-    private fun settleIdle(resetPosition: Boolean = true, stillOwner: () -> Boolean) {
+    private fun settleIdle(stillOwner: () -> Boolean) {
         establishing(PlayerState.Idle) {
             preparingBuffering = false
             if (stillOwner()) publish(_isBufferingFlow, false)
-            if (resetPosition && stillOwner()) publish(_playbackPositionFlow, 0L)
+            if (stillOwner()) publish(_playbackPositionFlow, 0L)
             if (stillOwner()) {
                 publish(_stateFlow, PlayerState.Idle)
             } else {
@@ -416,6 +425,9 @@ private class EngineAudioPlayer(
             withContext(NonCancellable) { previous?.finished?.join() }
             gate.exclusive {
                 if (currentLoad.value === load) {
+                    // A caller cancelled before its load began never reached the block that stops the poll and rewinds the
+                    // playhead: a playing source it was about to replace is dropped here, so both happen here too.
+                    stopPositionUpdates()
                     try {
                         freeEngineSource()
                     } catch (@Suppress("TooGenericExceptionCaught") releaseFailure: Throwable) {
@@ -423,7 +435,7 @@ private class EngineAudioPlayer(
                         // still gets its cancellation, with the engine's exception attached.
                         if (releaseFailure !== cancellation) cancellation.addSuppressed(releaseFailure)
                     }
-                    if (!released) settleIdle(resetPosition = false) { currentLoad.value === load && !released }
+                    if (!released) settleIdle { currentLoad.value === load && !released }
                     // The cancelled load stays current only until it has settled: a long-lived player must not keep the
                     // caller (its job is the cause the load's own job ended with) reachable. A spent placeholder that
                     // shares `finished` takes its place, so a prepare arriving later still waits for the whole unwind.
@@ -658,6 +670,7 @@ private class EngineAudioPlayer(
         // Stamped here, on the reporting thread, before the action is queued behind a running transition.
         val source: Long = sourceEpoch.value
         val transport: Long = transportEpoch.value
+        completionsReported.update { it + 1 }
         gate.submit { completedOrStaleLocked(source, transport) }
     }
 
@@ -682,12 +695,29 @@ private class EngineAudioPlayer(
      */
     private fun staleCompletionLocked() {
         if (released || effectiveState() !is PlayerState.Playing) return
-        val entry: Long = writes
+        startAtChosenRate(writes)
+    }
+
+    /**
+     * Lock held. Starts the engine and asserts the chosen rate: a platform may reset the rate when it starts (`AVPlayer.play()`),
+     * and the rate is the one setting that start touches, so every path that starts a playing engine again ends with this pair
+     * (the same one [playLocked] makes). False when a call the engine made from inside the start changed the player: the engine
+     * is not called again, and a player left `Playing` still gets what it owes ([settleInterruptedPlay]).
+     */
+    private fun startAtChosenRate(entry: Long): Boolean {
         engine.start()
         // An engine that releases or unloads the player from inside the start is not called again (a seek it makes
         // leaves a Playing player that still owes the rate and the poll).
-        if (interrupted(entry)) return settleInterruptedPlay()
-        engine.setSpeed(_playbackSpeedFlow.value)
+        if (interrupted(entry)) {
+            settleInterruptedPlay()
+            return false
+        }
+        settled { engine.setSpeed(_playbackSpeedFlow.value) }
+        if (interrupted(entry)) {
+            settleInterruptedPlay()
+            return false
+        }
+        return true
     }
 
     private fun completedLocked() {
@@ -708,8 +738,7 @@ private class EngineAudioPlayer(
                     establishing(closing) {
                         engine.seekTo(0L)
                         if (interrupted(entry)) return
-                        engine.start()
-                        if (interrupted(entry)) return
+                        if (!startAtChosenRate(entry)) return
                     }
                     startPositionUpdates()
                     establishing(closing) {
@@ -750,11 +779,7 @@ private class EngineAudioPlayer(
     private fun resumeAfterInterruptedEnd() {
         if (released || effectiveState() !is PlayerState.Playing) return
         val entry: Long = writes
-        settled {
-            engine.start()
-            if (interrupted(entry)) return settleInterruptedPlay()
-            engine.setSpeed(_playbackSpeedFlow.value)
-        }
+        if (!settled { startAtChosenRate(entry) }) return
         startPositionUpdates()
     }
 
@@ -835,7 +860,8 @@ private class EngineAudioPlayer(
         startPositionUpdates()
         val closing: PlayerState = PlayerState.Playing(duration = duration, currentPosition = position)
         establishing(closing) {
-            if (rewind && !publish(_playbackPositionFlow, 0L)) return
+            // The position the state carries, also when no rewind: an engine may land a seek elsewhere than requested.
+            if (!publish(_playbackPositionFlow, position)) return
             publish(_stateFlow, closing)
         }
     }
@@ -884,9 +910,14 @@ private class EngineAudioPlayer(
             else -> current
         }
         // A call the engine makes from inside the seek sees the state the seek heads for.
+        val reportedBefore: Long = completionsReported.value
         establishing(next) { engine.seekTo(target) }
-        // A seek onto the end does not make an earlier completion stale; a seek anywhere else does.
-        if (duration <= 0L || target < duration) transportEpoch.update { it + 1 }
+        // A seek onto the end does not make an earlier completion stale; a seek anywhere else does. With no length known
+        // the end cannot be told from the target: a relative skip can pass the real end, and the engine, which clamps
+        // onto it, reports the completion from inside the seek (the only time the engine contract lets it). That report
+        // marks a seek that landed on the end, so it is kept like the known-length one.
+        val landedOnEnd: Boolean = if (duration > 0L) target >= duration else completionsReported.value != reportedBefore
+        if (!landedOnEnd) transportEpoch.update { it + 1 }
         if (interrupted(entry)) return false
         return establishing(next) {
             if (!publish(_playbackPositionFlow, target)) false else publish(_stateFlow, next)
@@ -1062,11 +1093,11 @@ private class EngineAudioPlayer(
         // Compare-and-set as well as the lock: the tick must only ever refine the Playing state it
         // read, never replace a state another transition wrote.
         val refreshed: PlayerState.Playing = current.copy(duration = duration, currentPosition = position)
-        val mine: Long = ++writes
-        if (!_stateFlow.compareAndSet(current, refreshed)) return
-        // A collector of the state that changed the player published its own position: it stands.
-        if (writes != mine) return
-        publish(_playbackPositionFlow, position)
+        // The position first, the state last, like every transition: a collector of the state finds the position flow
+        // already agreeing. A collector of the position that changed the player published its own state and position:
+        // they stand, and the compare-and-set below fails.
+        if (!publish(_playbackPositionFlow, position)) return
+        _stateFlow.compareAndSet(current, refreshed)
     }
 
     /**

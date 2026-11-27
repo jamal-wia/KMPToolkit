@@ -42,8 +42,8 @@ source, resets the playhead to `0`, and applies the speed, volume, mute and repe
 
 - Passes through `Preparing`, settles on `Ready(duration)` or `Error(cause)`.
 - **Does not throw on failure** — the platform `Throwable` arrives as `PlayerState.Error`.
-- **Honors cancellation** — the partially loaded engine is released, the state returns to `Idle`,
-  and `CancellationException` propagates.
+- **Honors cancellation** — the partially loaded engine is released, the state returns to `Idle` (playhead `0`,
+  polling stopped, also when the caller was cancelled before the call began), and `CancellationException` propagates.
 - **A newer `prepare` replaces this one** — the older load is cancelled and fully unwound before the
   newer one starts; the replaced call returns normally without writing any state.
 - **An engine's own `CancellationException` is a failure** — one thrown by the engine while the
@@ -235,7 +235,7 @@ public enum class RepeatMode { Off, One }
 | Case | Meaning |
 |---|---|
 | `Off` | Stop at the end: the state becomes `Completed`. The default. |
-| `One` | Start the same source over from `0` without passing through `Completed`. Only a source that was playing restarts; a completion reported while paused rewinds to `0` and stays paused. Not gapless: a short gap is possible while the platform restarts. |
+| `One` | Start the same source over from `0` without passing through `Completed`. Only a source that was playing restarts; a completion reported while paused rewinds to `0` and stays paused. The restarted source plays at the chosen speed, also on a platform that resets the rate when it starts. Not gapless: a short gap is possible while the platform restarts. |
 
 More modes may be added in a minor release, so a `when` over it needs an `else` branch. *Since 7.0.0.*
 
@@ -386,7 +386,9 @@ What the player relies on, written down since 7.0.0 so that an engine can be bui
 - **A completion describes the playhead when it was reported.** Do not report it synchronously from inside `seekTo`
   unless the seek lands on the end. A completion reported before a seek away from the end is dropped by the player;
   if the player was `Playing` it calls `start()` and the speed again, so an engine that stops at its end resumes from
-  the seek target.
+  the seek target. While the length is unknown the player cannot tell the end from the target, so a completion reported
+  from inside `seekTo` is taken as the engine's word that the seek landed on the end and is kept: a relative skip past the
+  real end of such a source completes.
 - **Settings stick.** `setVolume` and `setLooping` apply to every later source until changed; the player also pushes
   them again before it publishes `Ready`, so an engine that forgets them on a new load does not lose them.
 - **Reusable after `release()`.** `unload()` releases the engine and a later `prepare` loads into the same one.
