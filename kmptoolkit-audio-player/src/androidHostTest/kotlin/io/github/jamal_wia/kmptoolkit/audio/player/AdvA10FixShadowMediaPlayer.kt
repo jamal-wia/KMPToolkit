@@ -11,13 +11,11 @@ import org.robolectric.shadows.ShadowMediaPlayer
 /**
  * A strict `MediaPlayer` shadow for the unit A round 10 fix tests. It counts every `playbackParams` assignment, and
  * apart the ones made while the platform was not playing (a real `MediaPlayer` would start playing there), can refuse
- * a rate, counts starts, releases and delivered callbacks, and lets a test run code after the native `start` or inside
- * the platform `seekTo`.
+ * a rate, counts starts, and lets a test run code after the native `start` or inside the platform `seekTo`.
  */
 @Implements(MediaPlayer::class)
 class AdvA10FixShadowMediaPlayer : ShadowMediaPlayer() {
     val starts: AtomicInteger = AtomicInteger()
-    val releases: AtomicInteger = AtomicInteger()
 
     /** Every `playbackParams` assignment that reached the platform, refused ones included. */
     val rateAssignments: AtomicInteger = AtomicInteger()
@@ -25,15 +23,8 @@ class AdvA10FixShadowMediaPlayer : ShadowMediaPlayer() {
     /** The assignments among [rateAssignments] made while the platform was not playing. */
     val rateAssignmentsWhileNotPlaying: AtomicInteger = AtomicInteger()
     val completion: AtomicReference<MediaPlayer.OnCompletionListener?> = AtomicReference(null)
-    val info: AtomicReference<MediaPlayer.OnInfoListener?> = AtomicReference(null)
 
     val playingNow: Boolean get() = super.isPlaying()
-
-    @Implementation(methodName = "release")
-    override fun _release() {
-        releases.incrementAndGet()
-        super._release()
-    }
 
     @Implementation
     fun getPlaybackParams(): PlaybackParams = PlaybackParams()
@@ -62,12 +53,6 @@ class AdvA10FixShadowMediaPlayer : ShadowMediaPlayer() {
     override fun setOnCompletionListener(listener: MediaPlayer.OnCompletionListener?) {
         if (listener != null) completion.set(listener)
         super.setOnCompletionListener(listener)
-    }
-
-    @Implementation
-    override fun setOnInfoListener(listener: MediaPlayer.OnInfoListener?) {
-        if (listener != null) info.set(listener)
-        super.setOnInfoListener(listener)
     }
 
     companion object {

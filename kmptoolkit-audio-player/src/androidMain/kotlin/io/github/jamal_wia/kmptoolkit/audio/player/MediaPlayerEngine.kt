@@ -117,9 +117,7 @@ internal class MediaPlayerEngine(
     // PlaybackEngine "never call the listener after release() returns; a call already running on another thread has
     // returned before release() returns". Re-entrant, because the player may call release() from inside a callback.
     // Never held across player.release() or the blocking open; the listener's own calls only submit to the player's
-    // lock-free queue, so no lock cycle can form through it. seekTo records a seek under it, so that a seek and an
-    // end's decide-and-report step are ordered: the seek either comes before the decision (the end is dropped) or after
-    // the listener heard the end (the player drops it as stale). Never held across the platform's seekTo.
+    // lock-free queue, so no lock cycle can form through it.
     // low-level-sync: blocking-thread - platform callbacks and release() are plain threads that must wait for each other
     private val callbackLock: ReentrantLock = ReentrantLock()
 
@@ -154,9 +152,9 @@ internal class MediaPlayerEngine(
         val confirmable: MutableStateFlow<Boolean> = MutableStateFlow(false)
     }
 
-    // Written by seekTo on the caller's thread under callbackLock (restored without it when the platform refuses the
-    // seek), read and cleared by the platform's callbacks on the main looper. The latest seek wins: one to the end (or
-    // in a source of unknown length) empties the cell.
+    // Written by seekTo on the caller's thread (and put back there when the platform refuses the seek), read and cleared
+    // by the platform's callbacks on the main looper. The latest seek wins: one to the end (or in a source of unknown
+    // length) empties the cell.
     private val pendingSeek: MutableStateFlow<PendingSeek?> = MutableStateFlow(null)
 
     // The handle start() was last called on and pause() has not been called since: whether a dropped, superseded end
@@ -326,12 +324,8 @@ internal class MediaPlayerEngine(
             val pending: PendingSeek? = if (target < duration) PendingSeek(player) else null
             // Recorded, and its marker queued, before the platform hears of the seek: an end delivered from now on is
             // already superseded, and the platform's confirmation cannot be queued ahead of the marker.
-            // Both under callbackLock, so that an end's decide-and-report step does not straddle the seek.
-            val previous: PendingSeek? = callbackLock.withLock {
-                pendingSeek.getAndUpdate { pending }.also {
-                    if (pending != null) callbackHandler.post { pending.confirmable.value = true }
-                }
-            }
+            val previous: PendingSeek? = pendingSeek.getAndUpdate { pending }
+            if (pending != null) callbackHandler.post { pending.confirmable.value = true }
             try {
                 player.seekTo(target)
             } catch (refused: Throwable) {

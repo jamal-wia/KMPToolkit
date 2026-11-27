@@ -369,9 +369,7 @@ Read `PlaybackEngine`'s KDoc before you start. The rules that matter most:
   caller's thread; it keeps the engine reusable and must be idempotent; `dispose()` frees what the
   engine keeps across sources and is called exactly once, last, from the player's `release()`.
 - The listener must never fire after `release()` returns, and may be called from any thread, including from inside
-  one of your own calls and while you hold a lock of your own. The listener's methods never wait for another thread,
-  so any of your methods may wait for a listener call already running (`release()` always does): holding your lock only
-  across those calls and across platform calls documented as returning at once is not a wait for another thread.
+  one of your own calls and while you hold a lock of your own.
 - Any method may be called from any thread, never two at once. An engine confined to one thread marshals onto it.
 - `load()` reports failure by throwing, honors cancellation and returns promptly after it, however long the platform takes to open, prepare or tear down the source (calls the platform documents as returning at once may run in place). The player bounds every
   load with `loadTimeout`, so the engine needs no timer of its own.

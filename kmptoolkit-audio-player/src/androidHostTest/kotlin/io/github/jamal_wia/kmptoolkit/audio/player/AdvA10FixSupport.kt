@@ -20,7 +20,6 @@ internal const val ADV_A10_FIX_DURATION_MS: Int = 10_000
 /** An engine with a loaded source and a listener that counts what it hears. */
 internal class AdvA10FixLoaded(val engine: MediaPlayerEngine, val player: MediaPlayer) {
     val completions: AtomicInteger = AtomicInteger()
-    val stalls: AtomicInteger = AtomicInteger()
     val shadow: AdvA10FixShadowMediaPlayer = Shadow.extract(player)
 
     /** Completion callbacks the platform delivered through [nativeEnd]. */
@@ -53,7 +52,7 @@ internal suspend fun advA10FixLoad(context: Context): AdvA10FixLoaded {
     engine.setListener(object : PlaybackEngineListener {
         override fun onCompleted() { loaded.completions.incrementAndGet() }
         override fun onFailed(cause: Throwable) = Unit
-        override fun onBufferingChanged(isBuffering: Boolean) { if (isBuffering) loaded.stalls.incrementAndGet() }
+        override fun onBufferingChanged(isBuffering: Boolean) = Unit
     })
     return loaded
 }

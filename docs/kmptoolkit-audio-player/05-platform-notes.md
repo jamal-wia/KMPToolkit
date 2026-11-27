@@ -85,10 +85,7 @@ session is still the current one before it calls the listener.
 a `seekTo` can arrive after the call returned. From a `seekTo` away from the end until the platform confirms it
 (`OnSeekCompleteListener`), the engine does not report a completion. If playback was asked for (`start` with no
 `pause` since), the engine starts the `MediaPlayer` again at the last rate `setSpeed` asked for, and playback goes on
-from the seek target. The engine records a seek under the same lock it reports under. A `seekTo` from another thread
-therefore either comes before the engine decides about an end, or after the player has heard that end, and then the
-player drops it as stale. A `seekTo` may wait for a report already running, and a report never waits for anything.
-None of these supersede an end:
+from the seek target. None of these supersede an end:
 - a seek to or past the end;
 - any seek in a source of unknown length;
 - a seek the platform refuses (it leaves an earlier accepted seek in effect).
