@@ -198,6 +198,12 @@ Android engine does with its `MediaPlayer`, rather than holding them until the n
 This also holds when the caller is cancelled after the load's main-thread work finished but before its own dispatcher resumed it:
 the `CancellationException` that `load` throws then takes the just-installed session with it, so a cancelled `load` never leaves
 the engine loaded.
+Every teardown (`release()`, a failed or a cancelled load) also detaches the item from its `AVPlayer`, so a stream the item was
+buffering stops at once rather than when the garbage collector frees it.
+Notifications are attributed to the load they belong to: nothing is reported for a source until `load` has returned it (an
+end-of-item notification of a still-loading item is ignored), and a failure that arrives after the load's main-thread work
+finished but before `load` returned to its caller is thrown by that `load` (the session is torn down), never delivered through
+`onFailed`.
 
 **Headless simulators.** In a headless or standalone iOS simulator (for example Gradle's `iosSimulatorArm64Test`), items
 with an audio track fail with `-11800` (underlying `-12746`), so a consumer's tests should not rely on real audio playback
