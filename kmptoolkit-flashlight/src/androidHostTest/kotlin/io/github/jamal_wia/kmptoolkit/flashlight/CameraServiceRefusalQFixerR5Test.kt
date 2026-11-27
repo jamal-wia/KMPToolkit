@@ -22,7 +22,7 @@ import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowCameraCharacteristics
 import org.robolectric.shadows.ShadowCameraManager
 
-/** A `CameraManager` whose list and characteristics reads fail the ways [mode] names. */
+/** A `CameraManager` whose list and characteristics reads fail the ways [modeCell] names. */
 @Implements(CameraManager::class)
 class FailingCameraServiceShadow : ShadowCameraManager() {
     @Implementation
