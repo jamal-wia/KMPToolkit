@@ -259,6 +259,15 @@ internal class AvPlayerEngine(
             stalledOfCell.value = Slot(value)
         }
 
+    /** Test hook: how [refresh] reads the item's clock, in milliseconds. Real AVFoundation unless a test replaces it. */
+    private val clockMsOfCell: MutableStateFlow<Slot<(AVPlayerItem) -> Long>> =
+        MutableStateFlow(Slot { item: AVPlayerItem -> item.currentTime().toMillis() })
+    internal var clockMsOf: (AVPlayerItem) -> Long
+        get() = clockMsOfCell.value.value
+        set(value) {
+            clockMsOfCell.value = Slot(value)
+        }
+
     /** Test hook: called on the main thread at the start of every teardown of a session. */
     private val tearDownObserverCell: MutableStateFlow<Slot<(() -> Unit)?>> = MutableStateFlow(Slot(null))
     internal var tearDownObserver: (() -> Unit)?
@@ -515,8 +524,12 @@ internal class AvPlayerEngine(
         val item: AVPlayerItem = current.item
 
         val pending: Long? = current.pendingSeek.targetMs
-        val positionMs: Long = pending ?: item.currentTime().toMillis()
-        current.durationMs.value = item.duration.toMillis()
+        val clockMs: Long = pending ?: clockMsOf(item)
+        val durationMs: Long = item.duration.toMillis()
+        // The item's clock runs a moment past the end before AVPlayer stops it or a pause takes hold (observed after a
+        // seek onto the end of a playing item): the end is the last playhead there is.
+        val positionMs: Long = if (pending == null && durationMs > 0L) minOf(clockMs, durationMs) else clockMs
+        current.durationMs.value = durationMs
         current.positionMs.value = positionMs
         // A seekTo on another thread may have begun after the read above and written its target before
         // the write above; its begin() precedes its write, so looking again here puts the target back.

@@ -255,6 +255,20 @@ class AvPlayerEngineAdvI6FixTest {
         engine.release()
     }
 
+    /** The item's clock can run a moment past the end before a pause takes hold; the playhead reported does not. */
+    @Test
+    fun anItemClockPastTheEndIsReportedAsTheEnd() {
+        val log = EventLog()
+        val engine: AvPlayerEngine = loadedLooping(log)
+        val readings: List<Long> = listOf(1_999L, 2_000L, 2_001L, 2_500L).map { clock: Long ->
+            engine.clockMsOf = { clock }
+            engine.refreshNow()
+            engine.positionMs()
+        }
+        assertEquals(listOf(1_999L, 2_000L, 2_000L, 2_000L), readings)
+        engine.release()
+    }
+
     /** A later seek away from the end is the playhead, whatever the looping end and the first seek asked for. */
     @Test
     fun aSeekAwayAfterASeekToTheEndBehindALoopingEndWins() {

@@ -202,7 +202,8 @@ rejection.
 speed, volume and looping settings, and the teardown) is dispatched to main in order, getters answer from cached
 values, and `release()` never waits for the main thread (only for a listener call already running there, which returns at once). Before 7.0.0 some of them ran on the caller's thread, which AVFoundation does
 not document as safe. A `seekTo` is remembered as the playhead at once, so a position read right after it never
-shows the old one.
+shows the old one. While the length is known, the position read from the item's clock is never past it: that clock can
+run a moment beyond the end before playback stops.
 
 **Threading.** The player's polling coroutine runs on `Dispatchers.Main` by default (4.0.0; it was
 `Dispatchers.Default`), because the engine creates the `AVPlayer` on the main thread and AVFoundation
