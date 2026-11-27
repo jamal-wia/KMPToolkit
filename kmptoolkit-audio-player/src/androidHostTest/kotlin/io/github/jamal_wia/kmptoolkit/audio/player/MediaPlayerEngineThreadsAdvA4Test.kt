@@ -76,6 +76,7 @@ class MediaPlayerEngineThreadsAdvA4Test {
             gate.open()
             pumpLooperUntil("orphans freed their handles") { created.isNotEmpty() && created.all { p: MediaPlayer -> (org.robolectric.shadow.api.Shadow.extract<AdvA4ShadowMediaPlayer>(p)).releases.get() == 1 } }
             pumpLooperUntil("no thread still blocked in the platform after release and the gate opened") { blockedInPlatform() == 0 }
+            all.forEach { letQueuedFreesRun(it) }
             seen
         }
         return peak
