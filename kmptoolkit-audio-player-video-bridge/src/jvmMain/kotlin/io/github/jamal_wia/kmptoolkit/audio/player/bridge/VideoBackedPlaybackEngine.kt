@@ -38,8 +38,9 @@ import kotlinx.coroutines.runInterruptible
  *   path is resolved on a thread of `Dispatchers.IO`, in a lookup the caller can abandon: cancelling `load` (or the
  *   player's load timeout) ends it promptly even when the class loader ignores interrupts; the abandoned lookup
  *   finishes on its own and its result is dropped. Lookups run on views of `Dispatchers.IO` that
- *   are not its own limit: at most 4 threads per engine and 64 per process for all bridge engines together (the JavaFX
- *   and vlcj audio engines; stuck lookups of disposed engines still count), so lookups stuck in a class loader that never
+ *   are not its own limit: at most 16 threads per engine and 64 per process for all bridge engines together (the JavaFX
+ *   and vlcj audio engines; stuck lookups of disposed engines still count until they return; four engines stuck at
+ *   their share exhaust the process bound, after which loads of every such engine queue), so lookups stuck in a class loader that never
  *   returns cannot grow without bound however many engines come and go, and never starve the application's own use of
  *   `Dispatchers.IO`. Past the bound a lookup waits in the queue until a thread frees; its caller ends the load by
  *   cancelling or by the load timeout, and a queued lookup that was cancelled never starts. A leading `/` is stripped, then `path`, then
@@ -89,10 +90,11 @@ internal class VideoBackedPlaybackEngine(
     // lookup is reported through its own deferred only. Two-level bound (D-24): the scope runs on a share of
     // LOOKUPS_PER_ENGINE threads taken from a process-wide family view of LOOKUPS_PER_PROCESS threads, which all bridge
     // engines (JavaFX and vlcj audio) share, disposed ones included while their lookups are stuck. Lookups stuck in a
-    // loader that never returns, abandoned by their callers, therefore pin at most 4 threads of one engine and 64 of the
+    // loader that never returns, abandoned by their callers, therefore pin at most 16 threads of one engine and 64 of the
     // process however many engines come and go, on views that are not Dispatchers.IO's own limit, so they never starve
-    // the application's use of Dispatchers.IO. Past the bound a lookup waits in the queue: its caller ends the load by
-    // cancelling or by the load timeout, and a queued lookup that was cancelled never starts.
+    // the application's use of Dispatchers.IO. Four engines stuck at their share exhaust the process bound; after that
+    // loads of every bridge engine queue until the caller cancels or the load timeout ends them (stuck work of a disposed
+    // engine counts until it returns). A queued lookup that was cancelled never starts.
     private val lookups: CoroutineScope = CoroutineScope(SupervisorJob() + LOOKUP_FAMILY.limitedParallelism(LOOKUPS_PER_ENGINE))
 
     private val disposed: MutableStateFlow<Boolean> = MutableStateFlow(false)
@@ -243,7 +245,7 @@ internal class VideoBackedPlaybackEngine(
         private const val MAX_SEEK_MS: Long = Long.MAX_VALUE / 1_000_000L
 
         /** The most threads the lookups of one engine can hold, abandoned ones included. */
-        internal const val LOOKUPS_PER_ENGINE: Int = 4
+        internal const val LOOKUPS_PER_ENGINE: Int = 16
 
         /** The most threads the lookups of all bridge engines of the process can hold together, abandoned ones included. */
         internal const val LOOKUPS_PER_PROCESS: Int = 64
