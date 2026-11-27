@@ -352,6 +352,12 @@ could not open or play the source, without detail; VLC's own log has it).
 `AudioPlayerConfig.loadTimeout` (30 s by default) bounds `prepare` on **every platform**, Android and iOS included,
 where it used to be unbounded. `Duration.INFINITE` disables it.
 
+Two desktop steps are not cut short by it (or by cancellation): `prepare` returns only when they do. They are the first
+toolkit start, the check of a file on a hung file system and the media probe of a load on
+[JavaFX](../kmptoolkit-audio-player-javafx/05-platform-notes.md#known-issue-part-of-a-load-cannot-be-abandoned), and the
+creation of the libvlc instance (the first `prepare` of an engine) on
+[VLCJ](../kmptoolkit-audio-player-vlcj/05-platform-notes.md#known-limits).
+
 ## Behavior that is identical everywhere
 
 - The state machine, every transition, and the clamping rules — they live in `commonMain`.

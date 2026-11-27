@@ -26,6 +26,10 @@ import kotlinx.coroutines.Dispatchers
  * opens nor rejects (on macOS, a file it starts to parse but cannot decode, or an `https` source whose TLS handshake
  * fails) ends as [AudioPlayerLoadTimeoutException] after that time. Do not pass `Duration.INFINITE` with this engine.
  *
+ * Neither the deadline nor cancellation cuts short the first start of the JavaFX toolkit (bounded by its own timeout,
+ * about 10 s), the check of an `AudioSource.File` on a hung file system, or the probe that opens the media:
+ * [AudioPlayer.prepare] returns only when such a step does.
+ *
  * @param config the same tunables as every other [AudioPlayer]; the speed range is intersected with JavaFX's `0..8`.
  * @param coroutineContext hosts the position polling; never `Dispatchers.Main` by default (a plain JVM has none).
  * @param classLoader resolves `AudioSource.Asset` paths as classpath resources; `null` is the calling thread's context

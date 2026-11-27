@@ -176,10 +176,11 @@ public interface AudioPlayer : AutoCloseable {
      * has not settled by then is abandoned: the engine's load is cancelled, nothing stays loaded, and
      * the state becomes [PlayerState.Error] holding an [AudioPlayerLoadTimeoutException]; the call
      * itself returns normally. [kotlin.time.Duration.INFINITE] disables the bound. The same bound
-     * applies to every engine on every platform. A caller that wants a shorter deadline for one call
-     * can still wrap it, for example in `withTimeoutOrNull(10.seconds)`; cancellation returns the
-     * player to [PlayerState.Idle], and [unload], [release] or a new [prepare] also end a load that is
-     * waiting.
+     * applies to every engine on every platform; a desktop engine may have a load step that cannot be
+     * cut short (its factory says which), and the call then returns only when that step does. A caller
+     * that wants a shorter deadline for one call can still wrap it, for example in
+     * `withTimeoutOrNull(10.seconds)`; cancellation returns the player to [PlayerState.Idle], and
+     * [unload], [release] or a new [prepare] also end a load that is waiting.
      *
      * @param source what to load; see [AudioSource].
      */

@@ -36,7 +36,9 @@ failed. An argument libVLC refuses makes the first `prepare` fail with `VlcAudio
 
 ## The load deadline
 
-Every `prepare` is bounded by `AudioPlayerConfig.loadTimeout` (30 s by default), on every platform. The VLCJ engine
+Every `prepare` is bounded by `AudioPlayerConfig.loadTimeout` (30 s by default), on every platform, with one limit
+here: the creation of the libvlc instance (the first `prepare` of an engine) is not cut short (see "Known limits" in
+[`05-platform-notes.md`](05-platform-notes.md)). The VLCJ engine
 has no timer of its own while it opens a source, so the common one is the only deadline: a source VLC neither opens nor
 rejects (for example a server that accepts a connection and never answers) ends as `AudioPlayerLoadTimeoutException`
 after `loadTimeout`. Do not pass `Duration.INFINITE` for sources of that kind.

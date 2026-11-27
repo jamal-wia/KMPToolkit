@@ -52,7 +52,8 @@ source, resets the playhead to `0`, and applies the speed, volume, mute and repe
 - **A blank `AudioSource.File` path is refused** — it ends in `Error(IllegalArgumentException)` and the
   engine is never asked to load it. The engine's `release()` still runs; if it throws, that failure
   is attached as suppressed and the `IllegalArgumentException` stays the error.
-- **A load is bounded by `AudioPlayerConfig.loadTimeout`** (30 s by default, on every platform and engine). A source
+- **A load is bounded by `AudioPlayerConfig.loadTimeout`** (30 s by default, on every platform and engine; a few desktop load steps
+  cannot be cut short, see the [platform notes](05-platform-notes.md#the-load-deadline-everywhere)). A source
   that has not settled by then is abandoned: the engine's load is cancelled, nothing stays loaded, the state becomes
   `Error(AudioPlayerLoadTimeoutException)` and the call returns normally. `Duration.INFINITE` disables the bound.
   A caller that wants a shorter deadline for one call can still wrap it in `withTimeoutOrNull`; cancellation returns

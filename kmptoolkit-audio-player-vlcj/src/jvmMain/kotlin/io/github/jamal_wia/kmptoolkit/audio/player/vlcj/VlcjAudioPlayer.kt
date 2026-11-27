@@ -24,6 +24,9 @@ import kotlinx.coroutines.Dispatchers
  * opens nor rejects ends as [AudioPlayerLoadTimeoutException] after that time. Do not pass `Duration.INFINITE` with a
  * source of that kind.
  *
+ * Neither the deadline nor cancellation cuts short the creation of the libvlc instance (the first load of a player,
+ * seconds on a cold start): [AudioPlayer.prepare] returns only when it does.
+ *
  * @param config the same tunables as every other [AudioPlayer]; the speed range is intersected with libVLC's
  *   `1/32..32`.
  * @param coroutineContext hosts the position polling; never `Dispatchers.Main` by default (a plain JVM has none).

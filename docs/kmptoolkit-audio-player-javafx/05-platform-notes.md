@@ -65,7 +65,9 @@ The asset lookup is asked once and can be abandoned. The steps JavaFX needs afte
 toolkit, the engine's check of a `File` source (a hung file system), and the probe that opens the media. A cancelled
 `prepare` or `loadTimeout` does not end them early: `prepare` returns when they do (the toolkit start is bounded by its
 own start timeout, about 10 s; a hung file system has no bound). They run on `Dispatchers.IO`, so an application that
-keeps that dispatcher full also delays them. The same holds for the availability probe, which blocks its caller.
+keeps that dispatcher full also delays them. The same holds for the availability probe, which blocks its caller. This is one of the
+two desktop exceptions to "`loadTimeout` bounds `prepare`"; the other is the creation of the libvlc instance in the
+[VLCJ engine](../kmptoolkit-audio-player-vlcj/05-platform-notes.md#known-limits).
 
 ## Threading
 
