@@ -18,6 +18,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,7 +40,7 @@ import kotlinx.coroutines.yield
  */
 class BridgeLifecycleStormAdvB7Test {
 
-    private class GuardEngine : VideoPlaybackEngine {
+    private class GuardEngine(private val loadYields: Int = 1) : VideoPlaybackEngine {
         /** Names of the calls inside the engine right now; entered and left atomically, so a partner is never missed. */
         private val running: MutableStateFlow<List<String>> = MutableStateFlow(emptyList())
         val calls: AtomicInteger = AtomicInteger()
@@ -87,7 +88,7 @@ class BridgeLifecycleStormAdvB7Test {
         override suspend fun load(source: VideoSource) {
             enter("load")
             try {
-                yield()
+                repeat(loadYields) { yield() }
             } finally {
                 leave("load")
             }
@@ -119,7 +120,15 @@ class BridgeLifecycleStormAdvB7Test {
     }
 
     @Test
-    fun `seeded rounds of threads calling release and every other player call dispose once last and never overlap`() {
+    fun `seeded rounds of threads calling release and every other player call dispose once last and never overlap`() =
+        storm(seedBase = 70_000L, loadTimeout = Duration.INFINITE, loadYields = 1)
+
+    /** The same storm with a load that outlives a 1 ms deadline, so the timeout path races the other threads. */
+    @Test
+    fun `the same storm under a one millisecond load deadline`() =
+        storm(seedBase = 71_000L, loadTimeout = 1.milliseconds, loadYields = 200)
+
+    private fun storm(seedBase: Long, loadTimeout: Duration, loadYields: Int) {
         val rounds = 120
         val threads = 4
         val steps = 14
@@ -127,11 +136,11 @@ class BridgeLifecycleStormAdvB7Test {
         val totalCalls = AtomicInteger()
         val delivered = AtomicInteger()
         for (round in 1..rounds) {
-            val seed = 70_000L + round
-            val video = GuardEngine()
+            val seed = seedBase + round
+            val video = GuardEngine(loadYields)
             val player: AudioPlayer = createAudioPlayer(
                 engine = bridgeOver(video, classLoader = QuickLoader(lookups)),
-                config = AudioPlayerConfig(loadTimeout = Duration.INFINITE, positionUpdateIntervalMs = 1L),
+                config = AudioPlayerConfig(loadTimeout = loadTimeout, positionUpdateIntervalMs = 1L),
                 coroutineContext = Dispatchers.Default,
             )
             val stop = AtomicInteger()
