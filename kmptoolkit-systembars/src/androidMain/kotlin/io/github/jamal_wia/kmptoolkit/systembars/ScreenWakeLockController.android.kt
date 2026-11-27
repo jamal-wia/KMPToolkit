@@ -75,6 +75,12 @@ public fun createScreenWakeLockController(activityAccess: ActivityAccess): Scree
  * A window that refuses a write does not affect the others: the pass goes on, nothing is thrown, and a
  * refused release is retried when that window resumes.
  *
+ * A window write calls back into app code (`Activity.onWindowAttributesChanged`) before it returns, so
+ * [setKeepScreenOn] can be called from inside a pass over the windows. Such a call only records the new
+ * value; the pass on the stack applies it as soon as it has finished, before it returns. Run nested
+ * instead, it would be overwritten by the rest of the older pass. For the same reason a hold lists a
+ * window before writing it, so another controller released from inside that write finds it held.
+ *
  * Hence: the resume callback acts only when this controller either wants the flag on, or previously
  * put it on a window and has not managed to take it off yet — and in the second case only for such a
  * window, since a different one never carried this controller's flag.
@@ -102,6 +108,9 @@ internal class AndroidScreenWakeLockController(
     // What this controller has applied. Main thread only.
     private var enabled: Boolean = false
 
+    // True while a pass that writes windows is on the main thread's stack. Main thread only.
+    private var writing: Boolean = false
+
     // Every window this controller turned the flag ON for and has not turned it off again — see
     // the class KDoc. More than one while the hold is on: an activity of the app can come on top of
     // another, and the hold puts the flag on each, so a release has to take it off each. Weak, because
@@ -125,10 +134,31 @@ internal class AndroidScreenWakeLockController(
         onMainThread { applyRequested() }
     }
 
-    /** Main thread only. Applies whatever was asked for last, not what one particular call asked. */
+    /**
+     * Main thread only. Applies whatever was asked for last, not what one particular call asked, and
+     * goes on until nothing newer is left. Called from inside a pass, it does nothing: that pass
+     * comes here when it is done.
+     */
     private fun applyRequested() {
-        val target: Boolean = requested.value
-        if (enabled == target) return
+        if (writing) return
+        asWritingPass {
+            while (enabled != requested.value) applyChange(requested.value)
+        }
+    }
+
+    /** Main thread only. Runs [writes] with [writing] set; passes may nest (a resume replay). */
+    private inline fun asWritingPass(writes: () -> Unit) {
+        val nested: Boolean = writing
+        writing = true
+        try {
+            writes()
+        } finally {
+            writing = nested
+        }
+    }
+
+    /** Main thread only. One change of [enabled] to [target], written to the windows. */
+    private fun applyChange(target: Boolean) {
         enabled = target
         if (target) KeepScreenOnHolders.register(this) else KeepScreenOnHolders.unregister(this)
         if (target) subscribeToResumes()
@@ -159,10 +189,14 @@ internal class AndroidScreenWakeLockController(
     private fun subscribeToResumes() {
         if (subscription != null) return
         subscription = activityAccess.addOnActivityResumedListener { activity ->
-            when {
-                enabled -> applyFlag(activity, keepOn = true)
-                pushedTo.any { it.get() === activity } -> applyFlag(activity, keepOn = false)
+            asWritingPass {
+                when {
+                    enabled -> applyFlag(activity, keepOn = true)
+                    pushedTo.any { it.get() === activity } -> applyFlag(activity, keepOn = false)
+                }
             }
+            // What was asked for from inside that write. A no-op in the replay, whose caller does it.
+            applyRequested()
             unsubscribeWhenIdle()
         }
     }
@@ -189,20 +223,33 @@ internal class AndroidScreenWakeLockController(
     internal fun keepsOn(activity: Activity): Boolean = enabled && pushedTo.any { it.get() === activity }
 
     private fun applyFlag(activity: Activity, keepOn: Boolean) {
-        var releaseRefused = false
         if (keepOn) {
+            // Listed before the write: another controller released from inside it has to find this
+            // window held. A refused hold stays listed: the window's attributes may carry the flag all
+            // the same, so the release has to take it off.
+            list(activity)
             writeWindow { activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
-        } else if (!KeepScreenOnHolders.heldByAnother(activity, except = this)) {
-            // Several controllers are one owner of the flag per window: it is taken off only when no
-            // other live controller still holds that window. The other one owns the window now and
-            // clears it on its own release, so it is no longer owed by this controller either way.
-            releaseRefused = !writeWindow { activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+            return
         }
         val pushed: Boolean = pushedTo.any { it.get() === activity }
+        // Several controllers are one owner of the flag per window: it is taken off only when no
+        // other live controller still holds that window. The other one owns the window now and
+        // clears it on its own release, so it is no longer owed by this controller either way.
+        val releaseRefused: Boolean = !KeepScreenOnHolders.heldByAnother(activity, except = this) &&
+            !writeWindow { activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+        // A refused release of a listed window leaves it owed.
+        if (releaseRefused && pushed) list(activity) else unlist(activity)
+    }
+
+    /** Main thread only. Puts [activity] at the end of [pushedTo], once. */
+    private fun list(activity: Activity) {
+        unlist(activity)
+        pushedTo.add(WeakReference(activity))
+    }
+
+    /** Main thread only. Removes [activity] and every collected entry from [pushedTo]. */
+    private fun unlist(activity: Activity) {
         pushedTo.removeAll { it.get() == null || it.get() === activity }
-        // A refused hold stays listed: the window's attributes may carry the flag all the same, so the
-        // release has to take it off. A refused release of a listed window leaves it owed.
-        if (keepOn || (releaseRefused && pushed)) pushedTo.add(WeakReference(activity))
     }
 
     /**
