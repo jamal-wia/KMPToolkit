@@ -78,5 +78,6 @@ reports `RuntimeUnavailable` at once. Do not pass `Duration.INFINITE` with this 
 - The rules of the shared native-player code (resume at speed, the freeze windows) are those of the video engine; see
   [`kmptoolkit-video-player-javafx/05-platform-notes.md`](../kmptoolkit-video-player-javafx/05-platform-notes.md).
 - A seek or `stop()` made while the end of the clip is already waiting on the FX application thread can be lost: the player
-  reads `PlayerState.Completed` (see "Known issue: a seek or stop made as the clip reaches its end can be lost" in
+  reads `PlayerState.Completed`. On a looping clip a seek made as it wraps can be undone by the restart, or leave the clip at
+  normal speed until the next wrap (see "Known issue: a seek or stop made as the clip reaches its end can be lost" in
   [`kmptoolkit-video-player-javafx/05-platform-notes.md`](../kmptoolkit-video-player-javafx/05-platform-notes.md)).

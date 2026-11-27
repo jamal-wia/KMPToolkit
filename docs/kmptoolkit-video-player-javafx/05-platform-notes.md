@@ -243,7 +243,8 @@ decoder writes straight into memory without a render-and-read-back step.
   Those 200 ms are measured on ticks of the reported time, and the first tick of the new cycle comes only after that
   hold, so the speed returns about 0.55 s after the wrap on an idle machine and later on a busy one (up to about 1.2 s
   in the load measurements); meanwhile the clip plays at normal speed, and the speed is never lost for a clip whose cycle
-  outlasts that wait. A looping clip shorter than about 0.6 s of media wraps again before the speed returns, so every cycle
+  outlasts that wait (one exception, a seek made right as the clip wraps, is described under "Known issue: a seek or stop
+  made as the clip reaches its end can be lost"). A looping clip shorter than about 0.6 s of media wraps again before the speed returns, so every cycle
   after the first plays at normal speed, on every platform (the engine puts the rate back to normal at each wrap); between
   about 0.6 and 1 s the speed returns late in each cycle. For such a clip, encode it at the speed you need or loop a longer
   clip.
@@ -277,6 +278,13 @@ Every call reaches JavaFX through the FX application thread. If a seek or `stop(
 already waiting on that thread (usually a few milliseconds before the end, longer while the FX thread is busy), the end
 wins: the player reads `VideoPlayerState.Completed`, and JavaFX stands paused at the seek's target (at the start after
 `stop()`). `play()` then replays from the start; a new seek followed by `play()` resumes from the new target.
+
+A looping clip (`RepeatMode.One`) does not end, so there the same timing shows differently. A seek made in the moment before
+JavaFX restarts the next cycle, while that restart is already waiting on the FX thread, is undone by it: playback goes on
+from the start of the clip, the progress bar, which showed the seek's target, goes back to the start, and no completion is
+reported. A seek made in the moment right after the restart is applied, but at a speed other than 1 the clip can then play
+at normal speed until it wraps again. In both cases a new seek works as usual.
+
 `kmptoolkit-audio-player-javafx` plays through this engine and has the same limit. A fix is planned for a later release.
 
 ## Known issue: releasing a video player on macOS can crash the JVM
