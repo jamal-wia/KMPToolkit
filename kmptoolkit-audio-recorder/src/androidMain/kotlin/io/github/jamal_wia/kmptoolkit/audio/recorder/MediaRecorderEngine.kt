@@ -309,8 +309,12 @@ internal class RecordingSilenceMonitor(
         object : AudioManager.AudioRecordingCallback() {
             override fun onRecordingConfigChanged(configs: List<AudioRecordingConfiguration>) {
                 // The platform hands a monitor the configuration of its own recorder only, so the
-                // first entry is the one that matters; an empty list reports "not silenced".
-                onSilenced(configs.firstOrNull()?.isClientSilenced == true)
+                // first entry is the one that matters; an empty list reports "not silenced". A refused
+                // read reports nothing: it says neither that the input is silenced nor that it is not.
+                val silenced: Boolean? = bestEffort(fallback = null) {
+                    configs.firstOrNull()?.isClientSilenced == true
+                }
+                if (silenced != null) onSilenced(silenced)
             }
         }
 

@@ -116,7 +116,9 @@ internal class FxPlayback private constructor(
 
     /**
      * True from a loop wrap (JavaFX's own restart seek put the native playhead at the start) until a native seek of ours or the
-     * caller's is posted. While it is set, a [start] near the start does not take the seek path (a seek and a rate change on that
+     * caller's is posted, or until the end handler reports an end; set in the task where JavaFX decides the wrap (see
+     * `onCycleDecision`), so a call that reaches the FX thread before the end handler sees it, and again in `onEndOfMedia`.
+     * While it is set, a [start] near the start does not take the seek path (a seek and a rate change on that
      * native state held the macOS playhead still in about one resume in ten, B6/W2); it resumes with a plain play on the settle path.
      */
     private var atLoopRestart: Boolean = false
@@ -228,9 +230,14 @@ internal class FxPlayback private constructor(
             override fun onCycleDecision() {
                 if (!disposed) loopingAtDecision = looping
                 // JavaFX restarts a looping source with a native seek of its own in this same task and posts the end handler as a
-                // later one: stamp the restart here, so a speed that reaches the FX thread between the two is held back like one
-                // given after any other native seek (see [setSpeed]); the handler stamps it again.
-                if (!disposed && looping) lastNativeSeekNanos = host.nanoTime()
+                // later one: record the restart here, so a call that reaches the FX thread between the two finds it as the
+                // handler leaves it: a speed is held back like one given after any other native seek (see [setSpeed]), and a
+                // resume after a pause issues no seek of ours on JavaFX's restart state (see [atLoopRestart]). The handler
+                // records it again.
+                if (!disposed && looping) {
+                    lastNativeSeekNanos = host.nanoTime()
+                    atLoopRestart = true
+                }
             }
 
             override fun onEndOfMedia() {
@@ -254,6 +261,9 @@ internal class FxPlayback private constructor(
                     deferRate(afterWrap = true)
                     return
                 }
+                // A loop decision whose looping was switched off before this handler ran (see [loopingAtDecision]) recorded a
+                // loop restart; the clip ends here instead, and the replay from an end makes its own seek (see [start]).
+                atLoopRestart = false
                 atEnd = true
                 // JavaFX leaves its status at PLAYING after the last cycle ends. The player reports
                 // Completed, and a seek from there reports Paused — so JavaFX must be paused too, or a
