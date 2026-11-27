@@ -254,7 +254,8 @@ public fun createVideoPlayer(
 ```
 
 Backed by Media3 ExoPlayer, which lives on the main thread; callable from any thread. Only
-`context.applicationContext` is retained.
+`context.applicationContext` is retained. See [`05-platform-notes.md`](05-platform-notes.md#android), including its known
+issue for a player driven from a background thread.
 
 ### iOS (`iosMain`)
 

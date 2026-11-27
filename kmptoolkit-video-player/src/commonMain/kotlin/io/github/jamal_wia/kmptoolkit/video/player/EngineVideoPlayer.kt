@@ -74,7 +74,8 @@ import kotlinx.coroutines.withContext
  * including one the engine made from inside the `release()` that dropped it. The one window left is a
  * report whose call started before `release()` returned but whose thread had not yet read the epoch;
  * the engine contract rules it out (a call already running on another thread has returned before
- * `release` returns).
+ * `release` returns); the Media3 and AVPlayer engines do not meet that yet for a `release()` made off the main thread
+ * (a known issue in docs/kmptoolkit-video-player/05-platform-notes.md).
  *
  * Internal rather than private so the platform accessors (`media3PlayerOrNull`,
  * `avPlayerOrNull`, `frameSourceOrNull`) can reach [engine].
