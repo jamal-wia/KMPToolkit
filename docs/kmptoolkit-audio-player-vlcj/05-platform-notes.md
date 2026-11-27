@@ -92,3 +92,7 @@ most for the one call already inside libVLC. Teardown of a loaded source runs on
 - Linux and Windows are not observed by this release's tests. **The real-media tier has not been observed on any
   machine for this release**: the only VLC on the development Mac is x86-64 and the JVM is arm64, so every real-VLC test
   skips there (see [`06-testing.md`](06-testing.md)).
+- A seek or `stop()` made at the very end of the source while earlier work waits on VLCJ's task thread can be lost (the
+  player reads `PlayerState.Completed`), and under `RepeatMode.One` a seek made as the source wraps can be lost; see the two
+  known issues under Threading in
+  [`kmptoolkit-video-player-vlcj/05-platform-notes.md`](../kmptoolkit-video-player-vlcj/05-platform-notes.md).
