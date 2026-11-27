@@ -11,6 +11,7 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -101,10 +102,11 @@ class BridgeQueueRetentionSuspectsAdvB4Test {
                     launch(Dispatchers.Default) { engine.load(AudioSource.Asset(uniquePath("park-run", i))) }
                 }
                 assertTrue(waitUntil { loader.holding.get() == perEngine }, "control: the engine never saturated (${loader.holding.get()})")
+                // Undispatched: each load has reached its wait before the test goes on.
                 val queued: List<Job> = List(50) { i: Int ->
                     val path: String = uniquePath("park-queued", i)
                     queuedPaths += WeakReference(path)
-                    launch(Dispatchers.Default) { engine.load(AudioSource.Asset(path)) }
+                    launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) { engine.load(AudioSource.Asset(path)) }
                 }
                 val settle = CountDownLatch(1)
                 settle.await(100, TimeUnit.MILLISECONDS)

@@ -9,6 +9,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -61,8 +62,9 @@ class BridgeStarvationSuspectsAdvB3Test {
             val video = ScriptedVideoEngine()
             val healthy: PlaybackEngine = bridgeOver(video, classLoader = isolatedLoader(healthyDir))
             runBlocking {
+                // Undispatched: each load has reached its wait before the test goes on.
                 val jobs: List<Job> = List(limit + 8) { index: Int ->
-                    launch(Dispatchers.Default) { stuck.load(AudioSource.Asset("retry$index.mp3")) }
+                    launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) { stuck.load(AudioSource.Asset("retry$index.mp3")) }
                 }
                 val settle = CountDownLatch(1)
                 var waited = 0L
