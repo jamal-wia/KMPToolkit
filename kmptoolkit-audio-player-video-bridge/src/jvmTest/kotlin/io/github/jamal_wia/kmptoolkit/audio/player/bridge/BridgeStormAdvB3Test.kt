@@ -177,6 +177,32 @@ class BridgeStormAdvB3Test {
     }
 
     /**
+     * A lookup that fails on a live caller (the loader throws) is that load's failure only: the engine's own lookup scope
+     * survives it, so the next load, and a load after a cancelled one, still work (the engine owns the scope for its whole
+     * life: PlaybackEngine KDoc "tolerate the wrong state", a failed load leaves the engine usable).
+     */
+    @Test
+    fun `a lookup that failed leaves the engine able to load the next asset`() {
+        val loader = object : ClassLoader(null) {
+            override fun getResource(name: String): URL? {
+                if (name.startsWith("bad")) throw IllegalStateException("loader failure for $name")
+                return null
+            }
+        }
+        val video = ScriptedVideoEngine()
+        val engine: PlaybackEngine = bridgeOver(video, classLoader = loader)
+        runBlocking {
+            repeat(5) { round: Int ->
+                val failure: Throwable? = runCatching { engine.load(AudioSource.Asset("bad$round.mp3")) }.exceptionOrNull()
+                assertTrue(failure is Mapped && failure.original is IllegalStateException, "round $round: failure $failure")
+                engine.load(AudioSource.Asset("good$round.mp3"))
+            }
+        }
+        assertEquals(List(5) { index: Int -> VideoSource.Asset("good$index.mp3") as VideoSource }, video.loaded.toList())
+        engine.dispose()
+    }
+
+    /**
      * Late failures of abandoned lookups: a RuntimeException and an Error thrown by the loader after the caller left
      * reach no thread's uncaught handler, and the next load on the same engine works.
      */
