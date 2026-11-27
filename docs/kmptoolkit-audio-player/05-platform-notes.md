@@ -83,6 +83,9 @@ same way with a generation counter.
 24, so there is no fallback path. The rate is pushed only while playing: assigning `playbackParams`
 to a paused `MediaPlayer` starts playback on several API levels. A rate inside the configured range that the device's `PlaybackParams` refuses is ignored (playback keeps its previous rate) and `playbackSpeedFlow` still reports the requested value.
 
+**A load that throws publishes nothing.** Whatever makes `load` throw, including a platform that refuses one of the
+setters applied after the wait (listeners, volume, looping), frees the `MediaPlayer` it created and leaves no handle live.
+
 **Buffering** is reported through `isBufferingFlow` from `MediaPlayer`'s `MEDIA_INFO_BUFFERING_START` and
 `MEDIA_INFO_BUFFERING_END` info events, only for the `MediaPlayer` that is current; one that starts while the source is
 still preparing is held and published when the load settles.
