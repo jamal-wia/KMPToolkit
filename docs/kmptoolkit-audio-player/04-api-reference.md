@@ -67,9 +67,9 @@ source, resets the playhead to `0`, and applies the speed, volume, mute and repe
 ### Transport
 
 Every transport call below is **ignored** unless the current state satisfies `isPlayable`, and ignored entirely after
-`release()`. The settings calls (`setPlaybackSpeed`, `setVolume`, `setMuted`, `setRepeatMode`) work in any state of a
-live player, including before the first `prepare`; after `release()` they still store their (clamped) value in their
-flow but never reach the engine.
+`release()`. Settings belong to the player: the settings calls (`setPlaybackSpeed`, `setVolume`, `setMuted`,
+`setRepeatMode`) take effect in their flow at once in any state, including before the first `prepare`; after `release()`
+they still record their (clamped) value in their flow but never reach the engine.
 
 | Member | Contract |
 |---|---|
@@ -81,9 +81,9 @@ flow but never reach the engine.
 | `fun seekBackward(amountMs: Long = DEFAULT_SEEK_AMOUNT_MS)` | `seekTo(position - amountMs)`. |
 | `fun replay()` | Seek to `0` and play. Valid from any playable state, including `Completed`. |
 | `fun setPlaybackSpeed(speed: Float)` | Clamps into `playbackSpeedRange` and stores it. Pushed to the platform immediately while playing, on the next `play()` otherwise. Never rejects a value: infinities clamp to the range ends, `NaN` is ignored (the current rate stays). Records the clamped rate even after release. |
-| `fun setVolume(volume: Float)` | Clamps into `0f..1f` (`NaN` ignored, `-0f` becomes `0f`) and stores it; does not change `isMutedFlow`. While a source is loaded the engine receives the new volume at once (`0f` if muted); otherwise it is applied to the next source. *Since 7.0.0.* |
-| `fun setMuted(muted: Boolean)` | Mutes or unmutes; `volumeFlow` is kept, so unmuting restores it. *Since 7.0.0.* |
-| `fun setRepeatMode(mode: RepeatMode)` | Sets what happens at the end; takes effect for the loaded source and later ones. Under `RepeatMode.One` the state never becomes `Completed`. *Since 7.0.0.* |
+| `fun setVolume(volume: Float)` | Clamps into `0f..1f` (`NaN` ignored, `-0f` becomes `0f`) and stores it; does not change `isMutedFlow`. While a source is loaded the engine receives the new volume at once (`0f` if muted); otherwise it is applied to the next source. Recorded even after release; never reaches the engine then. *Since 7.0.0.* |
+| `fun setMuted(muted: Boolean)` | Mutes or unmutes; `volumeFlow` is kept, so unmuting restores it. Recorded even after release; never reaches the engine then. *Since 7.0.0.* |
+| `fun setRepeatMode(mode: RepeatMode)` | Sets what happens at the end; takes effect for the loaded source and later ones. Under `RepeatMode.One` the state never becomes `Completed`. Recorded even after release; never reaches the engine then. *Since 7.0.0.* |
 
 ### Lifecycle
 
