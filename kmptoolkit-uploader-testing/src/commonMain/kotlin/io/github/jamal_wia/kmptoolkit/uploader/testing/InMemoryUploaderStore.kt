@@ -81,6 +81,7 @@ public class InMemoryUploaderStore(
             }
 
             null -> {
+                // sync-hygiene-ignore: SH2 guarded-by mutex
                 state.value = state.value + record
                 KeepResult.Inserted(null)
             }
