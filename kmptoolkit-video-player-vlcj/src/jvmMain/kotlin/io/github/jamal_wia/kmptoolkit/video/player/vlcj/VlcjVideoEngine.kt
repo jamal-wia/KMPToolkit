@@ -117,8 +117,12 @@ internal class VlcjVideoEngine(
     // [Session.nativeCalls] orders and guards the native calls themselves.
     // Owns the source resolutions so that a caller can abandon one (see resolveMedia). SupervisorJob: a failed
     // resolution is reported through its own handoff only. Never cancelled: an abandoned resolution still has to
-    // finish and free its temporary copy.
-    private val resolutions: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // finish and free its temporary copy. Runs on a view of Dispatchers.IO of its own, at most as wide as
+    // Dispatchers.IO itself: resolutions stuck in a stream that never ends pin that many threads and no more, and
+    // cannot starve another engine or the application's own use of Dispatchers.IO. Beyond the bound a resolution
+    // waits in the queue; its caller still ends the load by cancelling, and a queued resolution that was cancelled
+    // never starts.
+    private val resolutions: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(RESOLUTION_PARALLELISM))
 
     private val lock = Any()
     private val listenerLock = Any()
@@ -1018,6 +1022,10 @@ internal class VlcjVideoEngine(
         private const val MIN_VLC_RATE = 1f / 32f
         private const val MAX_VLC_RATE = 32f
         private const val MAX_SEEK_MS = Long.MAX_VALUE / 1_000L
+
+        /** The most threads one engine's source resolutions can hold, abandoned ones included: the size Dispatchers.IO has. */
+        private val RESOLUTION_PARALLELISM: Int = System.getProperty("kotlinx.coroutines.io.parallelism")?.toIntOrNull()?.takeIf { it > 0 }
+            ?: maxOf(64, Runtime.getRuntime().availableProcessors())
 
         /** How long a seek's target is held after `setTime` ran, if libvlc reports no time near it. */
         private const val SEEK_HOLD_NANOS = 500_000_000L
