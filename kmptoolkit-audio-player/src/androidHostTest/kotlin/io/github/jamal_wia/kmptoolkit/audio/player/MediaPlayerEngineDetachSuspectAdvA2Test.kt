@@ -69,6 +69,7 @@ class MediaPlayerEngineDetachSuspectAdvA2Test {
             AdvA2ShadowMediaPlayer.infoDetachFailure.value = IllegalStateException("MediaPlayer is in an invalid state")
             runCatching { engine.release() }
             AdvA2ShadowMediaPlayer.infoDetachFailure.value = null
+            pumpLooperUntil("the engine's IO thread to free the handle") { player.shadow().releases.value >= 1 }
             assertEquals(1, player.shadow().releases.value, "the handle leaked: release() threw before freeing it")
         }
     }

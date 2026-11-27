@@ -69,6 +69,8 @@ class MediaPlayerEngineRaceAdvA1Test {
                 val workers: List<Thread> = List(2) { index: Int -> thread(name = "adv-a1-release-$round-$index") { engine.release() } }
                 workers.forEach { it.join(HANG_BOUND_MS) }
                 workers.forEach { assertEquals(Thread.State.TERMINATED, it.state, "round $round: ${it.name} hung") }
+                pumpLooperUntil("the engine's IO thread to free the handle") { player.shadow().releases.value >= 1 }
+                letQueuedFreesRun()
                 assertEquals(1, player.shadow().releases.value, "round $round: released exactly once")
                 assertNull(engine.livePlayer, "round $round")
             }

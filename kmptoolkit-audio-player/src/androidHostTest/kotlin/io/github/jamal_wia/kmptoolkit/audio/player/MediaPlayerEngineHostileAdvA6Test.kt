@@ -116,6 +116,7 @@ class MediaPlayerEngineHostileAdvA6Test {
             val failure: Throwable? = loadOnce()
             assertEquals(refusal, failure, "$name: the load must fail with the platform's refusal")
             assertEquals(1, created.size, "$name: control: exactly one handle was created")
+            pumpLooperUntil("the engine's IO thread to free the handle") { created.single().shadow().releases.get() >= 1 }
             assertEquals(1, created.single().shadow().releases.get(), "$name: the handle is freed exactly once")
             assertNull(engine.livePlayer, "$name: nothing stays published")
             AdvA6ShadowMediaPlayer.reset()
@@ -153,6 +154,7 @@ class MediaPlayerEngineHostileAdvA6Test {
         var spins = 0
         while (spins < 200_000) { spins++; Thread.onSpinWait() }
         assertEquals(atRelease, listener.events.get(), "the listener was called after release() returned ")
+        pumpLooperUntil("the engine's IO thread to free the handle") { handle.shadow().releases.get() >= 1 }
         assertEquals(1, handle.shadow().releases.get(), "the handle is freed once")
         assertNull(engine.livePlayer)
     }
@@ -233,6 +235,7 @@ class MediaPlayerEngineHostileAdvA6Test {
         prepared.forEach { it.onPrepared(handle) }
         handle.shadow().completionAll.get().last().onCompletion(handle)
         assertEquals(1, listener.events.get(), "nothing is reported after release()")
+        pumpLooperUntil("the engine's IO thread to free the handle") { handle.shadow().releases.get() >= 1 }
         assertEquals(1, handle.shadow().releases.get())
     }
 

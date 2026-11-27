@@ -91,11 +91,12 @@ class MediaPlayerEngineSteadyPhaseSuspectAdvA5Test {
         loading.await()
     }
 
-    private fun assertNothingLeftBehind(failure: Throwable?, what: String) {
+    private suspend fun assertNothingLeftBehind(failure: Throwable?, what: String) {
         assertNotNull(failure, "control: the load must report the refusal ($what)")
         assertEquals(1, created.size, "control: exactly one platform handle was created")
         val handle: MediaPlayer = created.single()
         assertNull(engine.livePlayer, "$what: load threw $failure but its handle is still the live one")
+        pumpLooperUntil("the engine's IO thread to free the handle") { handle.hostile().releases.get() >= 1 }
         assertEquals(1, handle.hostile().releases.get(), "$what: the handle of the failed load must be freed")
     }
 

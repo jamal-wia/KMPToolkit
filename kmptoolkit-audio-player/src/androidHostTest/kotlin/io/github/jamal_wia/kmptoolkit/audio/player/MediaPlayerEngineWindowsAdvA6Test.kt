@@ -137,6 +137,7 @@ class MediaPlayerEngineWindowsAdvA6Test {
             releaser.join(10_000L)
             assertEquals(0L, relDone.count, "the release never returned")
             assertNotNull(loading.await(), "a released load must not succeed")
+            pumpLooperUntil("the engine's IO thread to free the handle") { created.single().shadow().releases.get() >= 1 }
             assertEquals(1, created.single().shadow().releases.get(), "the handle is freed exactly once")
             assertNull(engine.livePlayer)
         } finally {

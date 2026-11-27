@@ -197,6 +197,7 @@ class MediaPlayerEngineResourcesAdvA4Test {
         assertTrue(engine.livePlayer === working, "control: the working load published the last player the platform made")
         assertEquals(0, working.shadow().releases.get(), "control: the working player is not freed before release")
         engine.release()
+        pumpLooperUntil("the engine's IO thread to free the handle") { working.shadow().releases.get() >= 1 }
         assertEquals(1, working.shadow().releases.get(), "the working player is freed once")
         assertEquals(emptyList(), working.attached())
     }

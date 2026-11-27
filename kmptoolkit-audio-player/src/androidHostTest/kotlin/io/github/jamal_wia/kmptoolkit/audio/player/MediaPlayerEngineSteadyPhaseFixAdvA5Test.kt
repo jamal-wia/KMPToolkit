@@ -96,12 +96,13 @@ class MediaPlayerEngineSteadyPhaseFixAdvA5Test {
         loading.await()
     }
 
-    private fun assertNothingLeftBehind(failure: Throwable?, what: String) {
+    private suspend fun assertNothingLeftBehind(failure: Throwable?, what: String) {
         assertNotNull(failure, "control: the load must report the refusal ($what)")
         assertEquals(1, created.size, "control: exactly one platform handle was created")
         val handle: MediaPlayer = created.single()
         assertNull(engine.livePlayer, "$what: load threw $failure but its handle is still the live one")
         val shadow: AdvA5FixHostileShadowMediaPlayer = Shadow.extract(handle)
+        pumpLooperUntil("the engine's IO thread to free the handle") { shadow.releases.get() >= 1 }
         assertEquals(1, shadow.releases.get(), "$what: the handle of the failed load must be freed exactly once")
     }
 

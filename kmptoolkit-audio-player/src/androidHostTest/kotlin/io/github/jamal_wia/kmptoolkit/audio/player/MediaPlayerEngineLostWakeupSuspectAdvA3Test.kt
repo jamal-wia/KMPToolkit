@@ -95,6 +95,7 @@ class MediaPlayerEngineLostWakeupSuspectAdvA3Test {
             check(releaser.state == Thread.State.TERMINATED) { "the releasing thread hung" }
             dispatcher.runQueued()
 
+            pumpLooperUntil("the engine's IO thread to free the handle") { created.single().shadow().releases.get() >= 1 }
             assertEquals(1, created.single().shadow().releases.get(), "control: release() freed the handle once")
             assertTrue(
                 ended.isCompleted,
