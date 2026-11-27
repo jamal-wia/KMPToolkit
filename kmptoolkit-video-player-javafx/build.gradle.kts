@@ -117,6 +117,7 @@ val realMediaSoakClasses: List<String> = listOf(
     "JavaFxLoopSpeedR5AdversarialTest",
     "JavaFxOperationSequenceFuzzR6AdversarialTest",
     "JavaFxRateGivingR8AdversarialTest",
+    "JavaFxResumeAfterSeekWhilePlayingAdvVBoss5RealMediaTest",
     "JavaFxResumeAtSpeedR5AdversarialTest",
     "JavaFxResumeAtWrapD2Boss1B6RealMediaTest",
     "JavaFxResumeKeepsPositionR10AdversarialTest",

@@ -62,6 +62,9 @@ class DeferredSpeedAfterPauseS19ModelTest {
      * `applyDeferredRate` checks the native status but not `playIssued`: after `pause()` the status still reads PLAYING
      * until the native side answers, and a reading published late can still tick. The case sweeps the instant of the pause
      * across the wait of a speed given after a seek, then resumes 40 ms later; the speed must stay waiting for the next start.
+     * That resume has no seek pending (the clip played the seek through before the pause), so the speed arrives as the settle
+     * path gives it (`05-platform-notes.md`, "Playback speed"): once, not within W-PLAY of the play, after the playhead moved.
+     * The statuses land in the order of their calls and the clip outlasts the wait.
      */
     @Test
     fun aSpeedDeferredAfterASeekIsNotWrittenAfterAPauseAndTheNextPlayStaysClearOfIt() {
@@ -71,7 +74,11 @@ class DeferredSpeedAfterPauseS19ModelTest {
                 fxModel {
                     rig(
                         script = TimeScript().also { it.publishDelayMs = 90.0 },
-                        status = StatusScript().statusLatency(NativeCall.PAUSE, 1, SLOW_PAUSE_STATUS_MS),
+                        // The resume's status is as late as the pause's, so that the two land in the order of their calls.
+                        status = StatusScript()
+                            .statusLatency(NativeCall.PAUSE, 1, SLOW_PAUSE_STATUS_MS)
+                            .statusLatency(NativeCall.PLAY, 2, SLOW_PAUSE_STATUS_MS),
+                        clip = ClipModel(durationMs = 30_000.0),
                     ) {
                         engine.start()
                         advanceBy(800)
@@ -84,8 +91,13 @@ class DeferredSpeedAfterPauseS19ModelTest {
                         advanceBy(40)
                         val after: List<NativeCallEntry> = native.writes(pausedAt, 2.0)
                         engine.start()
-                        advanceBy(600)
+                        advanceBy(RESUME_HORIZON_MS)
+                        check(native.log.calls(NativeCall.PLAY).size == 2) { "the resume issued the second play()\n${native.log.tail()}" }
+                        val playAt: Double = native.log.calls(NativeCall.PLAY).last().tMs
                         assertEquals(2.0, composed.hazards.effectiveRate, "the speed that waited reached the decoder after the resume\n${native.log.tail()}")
+                        val inWindow: List<NativeCallEntry> = native.anyWrites(playAt, playAt + W_PLAY_MS).filter { it.effective }
+                        assertEquals(emptyList(), inWindow, "a rate was written within ${W_PLAY_MS.toInt()} ms of the resume's play()\n${native.log.tail()}")
+                        assertEquals(1, native.writes(playAt, 2.0).size, "the speed that waited was given once after the resume\n${native.log.tail()}")
                         if (after.isNotEmpty()) {
                             findings += "pause at +$pauseOffsetMs ms: the deferred speed was written ${after.first().tMs - pausedAt} ms after the pause()\n" +
                                 native.log.toString().lines().filter { l: String -> CALL_LINE.containsMatchIn(l) }.takeLast(8).joinToString("\n")
@@ -230,6 +242,12 @@ class DeferredSpeedAfterPauseS19ModelTest {
 
     private companion object {
         const val SLOW_PAUSE_STATUS_MS: Double = 300.0
+
+        /**
+         * The settle path's own time under the script of T1, with a margin: the status lands 300 ms after the play, the readings
+         * are 90 ms stale, then about 200 ms of movement pass before the speed is given.
+         */
+        const val RESUME_HORIZON_MS: Long = 1_500L
         const val EPSILON_MS: Double = 0.01
         const val NANOS_PER_MS: Double = 1_000_000.0
         const val IDLE_GAP_MS: Double = 200.0

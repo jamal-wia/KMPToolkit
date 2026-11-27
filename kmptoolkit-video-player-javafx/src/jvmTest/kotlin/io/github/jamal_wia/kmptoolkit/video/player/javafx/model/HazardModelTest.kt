@@ -166,6 +166,41 @@ class HazardModelTest {
     }
 
     @Test
+    fun wPlayOpensForAPlayAfterAPauseThatFollowedASeekMadeWhilePlaying() = fxModel {
+        val seeked: Rig = runningRig().also {
+            it.seek(0.0)
+            it.advanceMs(500)
+            it.pause()
+            it.advanceMs(500)
+            it.play()
+            it.advanceMs(50)
+            it.rate(2.0)
+        }
+        assertEquals(FragileWindow.PLAY, seeked.hazards.violations.single().window)
+
+        val withoutSeek: Rig = runningRig().also {
+            it.advanceMs(500)
+            it.pause()
+            it.advanceMs(500)
+            it.play()
+            it.advanceMs(50)
+            it.rate(2.0)
+        }
+        assertEquals(FragileWindow.PLAY, withoutSeek.hazards.violations.single().window)
+
+        val seekedWhilePaused: Rig = runningRig().also {
+            it.advanceMs(500)
+            it.pause()
+            it.advanceMs(500)
+            it.seek(0.0)
+            it.play()
+            it.advanceMs(50)
+            it.rate(2.0)
+        }
+        assertTrue(seekedWhilePaused.hazards.violations.isEmpty())
+    }
+
+    @Test
     fun aPlayBeforeReadyStartsTheDecoderAtTheReadyEdgeAndOpensWPlayThere() = fxModel {
         val rig: Rig = rig(waitForReady = false)
         rig.play()
