@@ -21,6 +21,9 @@ import kotlinx.coroutines.test.runTest
  * calls"; "Never call the listener after release returns" (a report made inside it is still the dropped source's, stale);
  * `AudioPlayer` lifecycle rule 6 and `isBufferingFlow` "false whenever no source is loaded, reset on every new prepare".
  *
+ * An end that arrives although the engine was told to loop is the "mode changed just as the platform posted the end" race:
+ * under `RepeatMode.One` the player starts the source over at the chosen speed.
+ *
  * Original text of the base walk: a seeded walk over every transport, settings and engine event against an
  * independent, contract-derived model of the next state CLASS, with an engine that obeys the contract and forgets what
  * it may forget (a load forgets every setting, `start()` puts the rate back to normal).
@@ -39,6 +42,7 @@ class AudioPlayerChattyOracleWalkAdvP6Test {
     private class ModelEngine(val length: Long, val chatter: Random) : PlaybackEngine {
         var captured: PlaybackEngineListener? = null
         var endedOnStart: Boolean = false
+        var loopEnds: Int = 0
         var sink: PlaybackEngineListener? = null
         var loaded: Boolean = false
         var running: Boolean = false
@@ -135,9 +139,12 @@ class AudioPlayerChattyOracleWalkAdvP6Test {
             if (!running) return
             pos += ms
             if (pos >= length) {
-                if (loop) {
+                // Most loops wrap by themselves; now and then the platform had already posted the end when the mode changed to
+                // One, and the completion arrives although the engine was told to loop (the player starts over).
+                if (loop && chatter.nextInt(2) != 0) {
                     pos %= length
                 } else {
+                    if (loop) loopEnds++
                     pos = length
                     running = false
                     sink?.onCompleted()
@@ -156,6 +163,7 @@ class AudioPlayerChattyOracleWalkAdvP6Test {
     fun `150 seeded walks with a chatty engine agree with an independent model of the next state`() = runTest(timeout = 120.seconds) {
         val failures: MutableList<String> = mutableListOf()
         val visits: MutableMap<String, Int> = mutableMapOf()
+        var loopEndsReported: Int = 0
         for (seed in 0 until SEEDS) {
             if (failures.isNotEmpty()) break
             val random = Random(seed)
@@ -267,7 +275,7 @@ class AudioPlayerChattyOracleWalkAdvP6Test {
                             player.setMuted(muted)
                         }
                         15 -> {
-                            val ms: Long = random.nextLong(100L, 4_000L)
+                            val ms: Long = if (random.nextBoolean()) random.nextLong(100L, 4_000L) else random.nextLong(4_000L, 9_000L)
                             label = "advance($ms)"
                             val wasRunning: Boolean = engine.running
                             val atEndBefore: Boolean = engine.pos + ms >= LENGTH
@@ -348,11 +356,13 @@ class AudioPlayerChattyOracleWalkAdvP6Test {
                     }
                 }
             } finally {
+                loopEndsReported += engine.loopEnds
                 player.release()
                 runCurrent()
             }
         }
         assertEquals(emptyList(), failures, "first disagreement")
+        assertTrue(loopEndsReported >= 20, "control: only $loopEndsReported ends arrived at an engine told to loop")
         // Controls: the walk really reached the interesting corners (a walk that never leaves Idle proves nothing).
         for (name in listOf("Ready", "Playing", "Paused", "Completed", "Error", "Idle", "PlayingAtChosenRate", "CompletedBySeek", "EndOnStart")) {
             assertTrue((visits[name] ?: 0) >= 50, "control: $name was visited only ${visits[name]} times, $visits")
