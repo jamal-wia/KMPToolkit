@@ -105,7 +105,8 @@ internal class FxPlayback private constructor(
 
     /**
      * When the last native `seek()` was posted ([System.nanoTime]), or null when none has been; the restart of a looping
-     * source at a wrap counts as one (see `onEndOfMedia`). A speed given while playing
+     * source at a wrap counts as one, stamped in the task where JavaFX decides the wrap (see `onCycleDecision`) and again in
+     * `onEndOfMedia`. A speed given while playing
      * within [SEEK_RATE_SETTLE_NANOS] of it is not written at once (see [setSpeed]): on macOS a rate change that close
      * to a native seek can leave the native player PLAYING with its playhead standing at the seek target for good, and
      * a player in that state is never kicked again. Only [setSpeed] holds a speed back for the wrap; the speed a wrap
@@ -226,6 +227,10 @@ internal class FxPlayback private constructor(
 
             override fun onCycleDecision() {
                 if (!disposed) loopingAtDecision = looping
+                // JavaFX restarts a looping source with a native seek of its own in this same task and posts the end handler as a
+                // later one: stamp the restart here, so a speed that reaches the FX thread between the two is held back like one
+                // given after any other native seek (see [setSpeed]); the handler stamps it again.
+                if (!disposed && looping) lastNativeSeekNanos = host.nanoTime()
             }
 
             override fun onEndOfMedia() {
@@ -239,8 +244,9 @@ internal class FxPlayback private constructor(
                 if (looping && javaFxLooped) {
                     // JavaFX starts the next cycle with a native seek to the start time of its own, which this class does
                     // not issue: stamp it, so a speed given to a player playing at 1x right after the wrap is held back like
-                    // one given after any other native seek (see [setSpeed]). The stamp lands slightly after JavaFX's seek,
-                    // which errs on the safe side.
+                    // one given after any other native seek (see [setSpeed]). The deciding task stamped it already (see
+                    // onCycleDecision), for a call that lands between that task and this handler; stamping again here,
+                    // slightly after JavaFX's seek, errs on the safe side.
                     lastNativeSeekNanos = host.nanoTime()
                     atLoopRestart = true
                     // The native player starts the next cycle at normal speed (macOS), so a speed other than 1 is lost
