@@ -23,6 +23,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -117,8 +118,14 @@ internal class VlcjVideoEngine(
     // [Session.nativeCalls] orders and guards the native calls themselves.
     // Owns the source resolutions so that a caller can abandon one (see resolveMedia). SupervisorJob: a failed
     // resolution is reported through its own handoff only. Never cancelled: an abandoned resolution still has to
-    // finish and free its temporary copy.
-    private val resolutions: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // finish and free its temporary copy. Two-level bound (D-24): a share of RESOLUTIONS_PER_ENGINE threads taken from a
+    // process-wide family view of RESOLUTIONS_PER_PROCESS threads (all vlcj engines together, disposed ones included while
+    // their resolutions are stuck), on views that are not Dispatchers.IO's own limit. Resolutions stuck in a stream that
+    // never ends pin at most 16 threads of one engine and 64 of the process, and never starve the application's use of
+    // Dispatchers.IO. Four engines stuck at their share exhaust the process bound; after that loads of every vlcj engine
+    // queue until the caller cancels (stuck work of a disposed engine counts until it returns). Past the bound a resolution waits in the queue; its caller still ends the load by cancelling, and a
+    // queued resolution that was cancelled never starts.
+    private val resolutions: CoroutineScope = CoroutineScope(SupervisorJob() + RESOLUTION_FAMILY.limitedParallelism(RESOLUTIONS_PER_ENGINE))
 
     private val lock = Any()
     private val listenerLock = Any()
@@ -1018,6 +1025,14 @@ internal class VlcjVideoEngine(
         private const val MIN_VLC_RATE = 1f / 32f
         private const val MAX_VLC_RATE = 32f
         private const val MAX_SEEK_MS = Long.MAX_VALUE / 1_000L
+
+        /** The most threads the source resolutions of one engine can hold, abandoned ones included. */
+        internal const val RESOLUTIONS_PER_ENGINE: Int = 16
+
+        /** The most threads the source resolutions of all vlcj engines of the process can hold together. */
+        internal const val RESOLUTIONS_PER_PROCESS: Int = 64
+
+        private val RESOLUTION_FAMILY: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(RESOLUTIONS_PER_PROCESS)
 
         /** How long a seek's target is held after `setTime` ran, if libvlc reports no time near it. */
         private const val SEEK_HOLD_NANOS = 500_000_000L
