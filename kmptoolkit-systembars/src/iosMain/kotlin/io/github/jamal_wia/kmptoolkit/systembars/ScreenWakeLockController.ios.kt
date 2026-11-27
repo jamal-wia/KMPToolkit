@@ -48,19 +48,34 @@ internal class IOSScreenWakeLockController(
     // The one hold this controller owns while the caller wants the screen on. Main thread only.
     private var hold: IdleTimerHold? = null
 
+    // True while the hold is being taken or given back on the main thread's stack. Main thread only.
+    private var applying: Boolean = false
+
     override fun setKeepScreenOn(enabled: Boolean) {
         requested.value = enabled
         if (isMainThread()) applyRequested() else postToMain { applyRequested() }
     }
 
-    /** Main thread only. */
+    /**
+     * Main thread only. Taking or giving back the hold writes `idleTimerDisabled`, and whatever
+     * observes that property runs before the write returns. A call made from there only records the
+     * new value; this loop applies it once the write is done, when [hold] says what is really held.
+     */
     private fun applyRequested() {
-        val held: IdleTimerHold? = hold
-        if (requested.value) {
-            if (held == null) hold = acquireHold()
-        } else if (held != null) {
-            held.release()
-            hold = null
+        if (applying) return
+        applying = true
+        try {
+            while (requested.value != (hold != null)) {
+                val held: IdleTimerHold? = hold
+                if (held == null) {
+                    hold = acquireHold()
+                } else {
+                    held.release()
+                    hold = null
+                }
+            }
+        } finally {
+            applying = false
         }
     }
 }

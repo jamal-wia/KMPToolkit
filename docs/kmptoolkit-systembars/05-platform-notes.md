@@ -160,6 +160,10 @@ hold flags each of them, not only the newest one; the release takes the flag off
 that refuses the write (a decor that was just removed) does not stop the others and nothing is thrown;
 if it refused a release, the release is repeated when that window resumes.
 
+A window write calls `Activity.onWindowAttributesChanged` before it returns. `setKeepScreenOn` called
+from there is applied right after the pass over the windows that is running, so it wins as the last
+call; until that pass ends, the windows may still show the older value.
+
 Insets themselves are Compose's job, not this module's: `WindowInsets.statusBars`,
 `WindowInsets.safeDrawing`, `Modifier.windowInsetsPadding`.
 
