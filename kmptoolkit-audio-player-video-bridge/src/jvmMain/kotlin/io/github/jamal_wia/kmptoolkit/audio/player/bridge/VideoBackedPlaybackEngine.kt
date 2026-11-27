@@ -50,8 +50,9 @@ import kotlinx.coroutines.sync.Semaphore
  *   `"$dir/$path"` for each of [assetDirectories] in order are tried as classpath resources of [classLoader]; the
  *   first that exists is opened, and when none does the stripped path is passed on so that the video engine reports
  *   the missing file. A failure thrown by the video engine's `load` is rethrown as `mapFailure(it)`; a
- *   [CancellationException] is rethrown as it is only when the caller itself was cancelled, and is otherwise the video
- *   engine's own and goes through `mapFailure` like any failure.
+ *   [CancellationException] of the video engine is rethrown as it is only when the caller itself was cancelled, and
+ *   is otherwise the engine's own and goes through `mapFailure` like any failure. A [CancellationException] from the
+ *   asset lookup is rethrown as it is.
  * - `seekTo` caps the target at `Long.MAX_VALUE / 1_000_000`, which the player does already.
  * - `durationMs` and `positionMs` never answer a negative value: one the video engine reports is `0`.
  * - `setListener` switches the replaced forwarder off even when the video engine throws from the install; the
@@ -142,16 +143,22 @@ internal class VideoBackedPlaybackEngine(
     }
 
     override suspend fun load(source: AudioSource) {
-        try {
-            val mapped: VideoSource = when (source) {
+        val mapped: VideoSource = try {
+            when (source) {
                 is AudioSource.Asset -> VideoSource.Asset(lookUpAsset(source.path))
                 is AudioSource.File -> VideoSource.File(source.path)
                 is AudioSource.Remote -> VideoSource.Remote(source.url)
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
+            throw mapFailure(failure)
+        }
+        try {
             video.load(mapped)
         } catch (failure: Throwable) {
             // Only the caller's own cancellation (a cancelled load, the load timeout) stays a CancellationException. One
-            // that arrives while the caller is still active is the video engine's own and a failure like any other
+            // the video engine throws while the caller is still active is the engine's own and a failure like any other
             // (PlaybackEngine.load): it goes through the mapper, so no video type survives in its cause chain.
             if (failure is CancellationException && !currentCoroutineContext().isActive) throw failure
             throw mapFailure(failure)
