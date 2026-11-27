@@ -271,6 +271,14 @@ decoder writes straight into memory without a render-and-read-back step.
   to cover the whole duration).
 - **Picture size** is the size JavaFX reports for the media (`Media.width` / `height`).
 
+## Known issue: a seek or stop made as the clip reaches its end can be lost
+
+Every call reaches JavaFX through the FX application thread. If a seek or `stop()` is made while the end of the clip is
+already waiting on that thread (usually a few milliseconds before the end, longer while the FX thread is busy), the end
+wins: the player reads `VideoPlayerState.Completed`, and JavaFX stands paused at the seek's target (at the start after
+`stop()`). `play()` then replays from the start; a new seek followed by `play()` resumes from the new target.
+`kmptoolkit-audio-player-javafx` plays through this engine and has the same limit. A fix is planned for a later release.
+
 ## Known issue: releasing a video player on macOS can crash the JVM
 
 OpenJFX's macOS media backend (`AVFMediaPlayer`) gives every player that has a video track its own

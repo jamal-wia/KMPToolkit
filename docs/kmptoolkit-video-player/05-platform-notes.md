@@ -138,6 +138,13 @@ the call: a new source being prepared may end in `VideoPlayerState.Error` with t
 buffering until ExoPlayer reports a change. A player driven from the main thread (the normal case for a screen) is not
 affected. A fix is planned for a later release.
 
+**Known issue: a seek or stop from a background thread at the very end.** If a seek (`seekTo`, `seekForward`,
+`seekBackward`, `replay`) or `stop()` is called on a thread other than the main thread while the end of the source is
+already queued on the main thread (the last few milliseconds of playback), the end can win: the player reads
+`VideoPlayerState.Completed` and the seek or stop is lost, with ExoPlayer paused at its target. `play()` then replays from
+the start, and a new seek works. A player driven from the main thread is not affected. A fix is planned for a later
+release.
+
 ## iOS
 
 **Engine:** `AVFoundation.AVPlayer`. One `AVPlayer` per player for its whole life; each `prepare`

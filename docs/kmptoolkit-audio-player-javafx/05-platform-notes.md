@@ -77,3 +77,6 @@ reports `RuntimeUnavailable` at once. Do not pass `Duration.INFINITE` with this 
 - On macOS, a first access to Desktop or Documents files can raise the system's privacy (TCC) prompt.
 - The rules of the shared native-player code (resume at speed, the freeze windows) are those of the video engine; see
   [`kmptoolkit-video-player-javafx/05-platform-notes.md`](../kmptoolkit-video-player-javafx/05-platform-notes.md).
+- A seek or `stop()` made while the end of the clip is already waiting on the FX application thread can be lost: the player
+  reads `PlayerState.Completed` (see "Known issue: a seek or stop made as the clip reaches its end can be lost" in
+  [`kmptoolkit-video-player-javafx/05-platform-notes.md`](../kmptoolkit-video-player-javafx/05-platform-notes.md)).

@@ -180,7 +180,7 @@ internal class Media3VideoEngine(
                     // on its own while the player above says Paused. Drop it: the end is a stop.
                     current.playWhenReady = false
                     reportBuffering(false)
-                    refreshSnapshot()
+                    refreshSnapshotUnlessSuperseded()
                     sink?.onCompleted()
                     return
                 }
