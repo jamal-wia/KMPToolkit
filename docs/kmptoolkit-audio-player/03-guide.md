@@ -167,7 +167,8 @@ release it from the lifecycle callback instead.
 
 `prepare` is the only suspending call, and it honors cancellation. If the coroutine that called it
 goes away mid-load — a `LaunchedEffect` whose key changed, a scope that was cancelled — the
-half-loaded engine is released, the state returns to `Idle`, and the `CancellationException`
+half-loaded engine is released, the state returns to `Idle` (playhead `0`, no polling, also when the
+caller was already cancelled as it called `prepare`), and the `CancellationException`
 propagates.
 
 ```kotlin

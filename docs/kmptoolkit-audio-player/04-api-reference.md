@@ -42,8 +42,8 @@ source, resets the playhead to `0`, and applies the speed, volume, mute and repe
 
 - Passes through `Preparing`, settles on `Ready(duration)` or `Error(cause)`.
 - **Does not throw on failure** — the platform `Throwable` arrives as `PlayerState.Error`.
-- **Honors cancellation** — the partially loaded engine is released, the state returns to `Idle`,
-  and `CancellationException` propagates.
+- **Honors cancellation** — the partially loaded engine is released, the state returns to `Idle` (playhead `0`,
+  polling stopped, also when the caller was cancelled before the call began), and `CancellationException` propagates.
 - **A newer `prepare` replaces this one** — the older load is cancelled and fully unwound before the
   newer one starts; the replaced call returns normally without writing any state.
 - **An engine's own `CancellationException` is a failure** — one thrown by the engine while the

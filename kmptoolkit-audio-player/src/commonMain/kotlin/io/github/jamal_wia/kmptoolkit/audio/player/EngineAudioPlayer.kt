@@ -282,13 +282,14 @@ private class EngineAudioPlayer(
      * state from then on ([stillOwner] turns false): the reset stops there, and the state shows `Preparing` for that
      * prepare unless it has already finished and published its own result.
      *
-     * @param resetPosition whether the playhead goes back to `0` ([unload] and [release] do; a cancelled prepare keeps it).
+     * The playhead goes back to `0` on every path (a cancelled [prepare] too: its source is gone, and one whose caller was
+     * cancelled before the load began still holds the playhead of the source it dropped).
      */
-    private fun settleIdle(resetPosition: Boolean = true, stillOwner: () -> Boolean) {
+    private fun settleIdle(stillOwner: () -> Boolean) {
         establishing(PlayerState.Idle) {
             preparingBuffering = false
             if (stillOwner()) publish(_isBufferingFlow, false)
-            if (resetPosition && stillOwner()) publish(_playbackPositionFlow, 0L)
+            if (stillOwner()) publish(_playbackPositionFlow, 0L)
             if (stillOwner()) {
                 publish(_stateFlow, PlayerState.Idle)
             } else {
@@ -424,6 +425,9 @@ private class EngineAudioPlayer(
             withContext(NonCancellable) { previous?.finished?.join() }
             gate.exclusive {
                 if (currentLoad.value === load) {
+                    // A caller cancelled before its load began never reached the block that stops the poll and rewinds the
+                    // playhead: a playing source it was about to replace is dropped here, so both happen here too.
+                    stopPositionUpdates()
                     try {
                         freeEngineSource()
                     } catch (@Suppress("TooGenericExceptionCaught") releaseFailure: Throwable) {
@@ -431,7 +435,7 @@ private class EngineAudioPlayer(
                         // still gets its cancellation, with the engine's exception attached.
                         if (releaseFailure !== cancellation) cancellation.addSuppressed(releaseFailure)
                     }
-                    if (!released) settleIdle(resetPosition = false) { currentLoad.value === load && !released }
+                    if (!released) settleIdle { currentLoad.value === load && !released }
                     // The cancelled load stays current only until it has settled: a long-lived player must not keep the
                     // caller (its job is the cause the load's own job ended with) reachable. A spent placeholder that
                     // shares `finished` takes its place, so a prepare arriving later still waits for the whole unwind.
