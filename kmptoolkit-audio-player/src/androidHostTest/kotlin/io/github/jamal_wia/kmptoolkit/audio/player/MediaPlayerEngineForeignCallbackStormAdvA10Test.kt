@@ -19,6 +19,7 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -95,7 +96,10 @@ class MediaPlayerEngineForeignCallbackStormAdvA10Test {
                     override fun onFailed(cause: Throwable) = hear()
                     override fun onBufferingChanged(isBuffering: Boolean) = hear()
                 })
-                val loading = CoroutineScope(Dispatchers.Default).async { engine.load(AudioSource.Remote(URL)) }
+                // Undispatched: load has taken the engine before the pump loop below can release or cancel it.
+                val loading = CoroutineScope(Dispatchers.Default).async(start = CoroutineStart.UNDISPATCHED) {
+                    engine.load(AudioSource.Remote(URL))
+                }
                 val stop = AtomicBoolean(false)
                 val failure: AtomicReference<Throwable?> = AtomicReference(null)
                 val storm: Thread = thread {
