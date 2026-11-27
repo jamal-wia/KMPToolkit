@@ -244,6 +244,9 @@ internal class MediaPlayerEngine(
             // than before prepareAsync() keeps a load failure out of onFailed(): the exception above is
             // the single, already-awaited report of it. Each step is a whileCurrent one, like the calls before the wait:
             // a release() that landed meanwhile ends the load without another call on the handle.
+            // These calls return at once on the platform and run on the load's own thread, like every transport call
+            // (PlaybackEngine: a call documented as returning at once is not native work); only the open and the native
+            // free run off it.
             whileCurrentOrCancel(player) { player.setOnPreparedListener(null) }
             whileCurrentOrCancel(player) { applyOutputSettings(player) }
             // Fenced by handle: the platform reads a player's listener on the main looper while load()

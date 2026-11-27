@@ -371,7 +371,7 @@ Read `PlaybackEngine`'s KDoc before you start. The rules that matter most:
 - The listener must never fire after `release()` returns, and may be called from any thread, including from inside
   one of your own calls and while you hold a lock of your own.
 - Any method may be called from any thread, never two at once. An engine confined to one thread marshals onto it.
-- `load()` reports failure by throwing, honors cancellation and returns promptly after it. The player bounds every
+- `load()` reports failure by throwing, honors cancellation and returns promptly after it, however long the platform takes to open, prepare or tear down the source (calls the platform documents as returning at once may run in place). The player bounds every
   load with `loadTimeout`, so the engine needs no timer of its own.
 - State-changing calls (`start`, `pause`, `seekTo`, `setSpeed`, `setVolume`, `setLooping`) tolerate arriving in the
   wrong platform state and do not throw. If one throws anyway the player settles instead of wedging.
