@@ -52,6 +52,14 @@ internal class OracleEngine(val duration: Long = 10_000L) : PlaybackEngine {
     /** True when the test makes the engine call the player from inside its own calls (nested engine calls are then expected). */
     var allowNested: Boolean = false
 
+    /**
+     * When set, asked before each transport, setting and read call (never `load`, `release`, `dispose`, `setListener`): true
+     * makes the call throw [Refused] before it has any effect, like a platform that refuses a call it cannot honour.
+     */
+    var refuse: ((String) -> Boolean)? = null
+
+    class Refused(name: String) : IllegalStateException("refused $name")
+
     /** Runs inside the named call, on the player's thread, after the call did its work: a re-entrancy seam. */
     var inside: ((String) -> Unit)? = null
 
@@ -68,6 +76,7 @@ internal class OracleEngine(val duration: Long = 10_000L) : PlaybackEngine {
                 if (name == "positionMs" || name == "durationMs") softReads.update { if (it.size < 30) it + name else it } else violate("$name while nothing is loaded")
             }
             if (needsSource && loadsInFlight.value > 0) violate("$name during a load")
+            if (needsSource && refuse?.invoke(name) == true) throw Refused(name)
             // The call does its work first, then calls back: the nested call is the later event, as on a platform.
             val result: T = block()
             inside?.invoke(name)

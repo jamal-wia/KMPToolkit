@@ -170,4 +170,84 @@ class AudioPlayerReportsAndSettingsStormAdvP3Test {
             }
         }
     }
+
+    @Test
+    fun `a stall is never published over Completed or without a source whatever thread reports it`() = runTest {
+        val seed = 20_261_134L
+        withContext(Dispatchers.Default) {
+            withTimeout(120.seconds) {
+                val engine = OracleEngine()
+                engine.plan = { OracleEngine.LoadPlan(0L) }
+                val player: AudioPlayer = createAudioPlayer(engine, AudioPlayerConfig(positionUpdateIntervalMs = 1L), Dispatchers.Default)
+                val bad: MutableStateFlow<List<String>> = MutableStateFlow(emptyList())
+                val completedSeen: MutableStateFlow<Int> = MutableStateFlow(0)
+                val stallsSeen: MutableStateFlow<Int> = MutableStateFlow(0)
+                // Unconfined collectors run inside the write that woke them, on the writer's thread and under the player's
+                // lock, so each sees a consistent pair of flows.
+                val collectors: List<Job> = listOf(
+                    launch(Dispatchers.Unconfined) {
+                        player.isBufferingFlow.collect { buffering: Boolean ->
+                            if (!buffering) return@collect
+                            stallsSeen.update { it + 1 }
+                            val state: PlayerState = player.stateFlow.value
+                            // Preparing is allowed: "A stall reported while the source is still loading is published when the load
+                            // settles", an instant before Ready.
+                            if ((!state.isPlayable && state !is PlayerState.Preparing) || state is PlayerState.Completed) bad.update { it + "buffering published over $state" }
+                        }
+                    },
+                    launch(Dispatchers.Unconfined) {
+                        player.stateFlow.collect { state: PlayerState ->
+                            if (state is PlayerState.Completed) completedSeen.update { it + 1 }
+                            val stalled: Boolean = player.isBufferingFlow.value
+                            if (stalled && (state is PlayerState.Completed || state is PlayerState.Idle || state is PlayerState.Error)) {
+                                bad.update { it + "$state published while buffering" }
+                            }
+                        }
+                    },
+                )
+                val stop: MutableStateFlow<Boolean> = MutableStateFlow(false)
+                val reporters: List<Job> = List(2) { id: Int ->
+                    launch(Dispatchers.Default) {
+                        val random = Random(seed + id)
+                        while (!stop.value) {
+                            when (random.nextInt(6)) {
+                                0 -> engine.reportCompleted()
+                                in 1..3 -> engine.reportBuffering(true)
+                                else -> engine.reportBuffering(false)
+                            }
+                            yield()
+                        }
+                    }
+                }
+                player.prepare(AudioSource.File("/m/quick-stall.mp3"))
+                val drivers: List<Job> = List(4) { id: Int ->
+                    launch(Dispatchers.Default) {
+                        val random = Random(seed * 3 + id)
+                        repeat(600) { index: Int ->
+                            when (random.nextInt(10)) {
+                                0, 1, 2 -> player.play()
+                                3 -> player.pause()
+                                4 -> player.seekTo(random.nextLong(0L, 10_001L))
+                                5 -> player.stop()
+                                6 -> player.replay()
+                                7 -> if (index % 25 == 0) player.unload() else player.play()
+                                8 -> if (index % 25 == 1) player.prepare(AudioSource.File("/m/quick-$index.mp3")) else player.pause()
+                                else -> yield()
+                            }
+                            delay(random.nextLong(0L, 2L))
+                        }
+                    }
+                }
+                drivers.joinAll()
+                stop.value = true
+                reporters.joinAll()
+                collectors.forEach { it.cancel() }
+                assertEquals(emptyList(), bad.value, "seed $seed")
+                assertEquals(emptyList(), engine.violations.value, "seed $seed")
+                assertTrue(stallsSeen.value > 50, "control: stalls were published, saw ${stallsSeen.value}")
+                assertTrue(completedSeen.value > 10, "control: the end was reached, saw ${completedSeen.value}")
+                player.release()
+            }
+        }
+    }
 }

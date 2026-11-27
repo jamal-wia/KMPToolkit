@@ -206,4 +206,61 @@ class AudioPlayerLoadRaceAdvP3Test {
         }
         assertTrue(states.value.any { it == "false:Ready" } && states.value.any { it == "false:Idle" }, "control: unload and prepare both won, saw ${states.value}")
     }
+
+    @Test
+    fun `a caller cancelled in the instant its load completes leaves nothing loaded`() = runTest {
+        val seed = 20_261_133L
+        val outcomes: MutableStateFlow<Set<String>> = MutableStateFlow(emptySet())
+        withContext(Dispatchers.Default) {
+            withTimeout(120.seconds) {
+                val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+                for (iteration in 0 until 1500) {
+                    val random = Random(seed + iteration)
+                    val engine = OracleEngine()
+                    engine.plan = { OracleEngine.LoadPlan(0L) }
+                    val player: AudioPlayer = createAudioPlayer(
+                        engine,
+                        AudioPlayerConfig(positionUpdateIntervalMs = 1L, loadTimeout = 5.seconds),
+                        Dispatchers.Default,
+                    )
+                    val cancelled: MutableStateFlow<Boolean> = MutableStateFlow(false)
+                    val first: Job = scope.launch {
+                        try {
+                            player.prepare(AudioSource.File("/m/gated-1.mp3"))
+                        } catch (cancellation: CancellationException) {
+                            cancelled.value = true
+                            throw cancellation
+                        }
+                    }
+                    while (engine.loadsInFlight.value == 0) yield()
+                    val go = CompletableDeferred<Unit>()
+                    val finisher: Job = scope.launch {
+                        go.await()
+                        repeat(random.nextInt(0, 30)) { yield() }
+                        engine.gate.complete(Unit)
+                    }
+                    val canceller: Job = scope.launch {
+                        go.await()
+                        repeat(random.nextInt(0, 30)) { yield() }
+                        first.cancel()
+                    }
+                    go.complete(Unit)
+                    joinAll(first, finisher, canceller)
+                    barrier(player, engine)
+                    val state: PlayerState = player.stateFlow.value
+                    val full = "seed $seed iteration $iteration state=$state cancelled=${cancelled.value} loads=${engine.loadCount.value} releases=${engine.releaseCount.value}"
+                    outcomes.update { it + "${state::class.simpleName}${if (cancelled.value) "+cancelled" else ""}" }
+                    assertEquals(emptyList(), engine.violations.value, "engine contract breached; $full")
+                    assertTrue(state == PlayerState.Idle || state is PlayerState.Ready, "unexpected state; $full")
+                    if (cancelled.value) assertEquals(PlayerState.Idle, state, "a cancelled prepare must settle on Idle; $full")
+                    assertEquals(state is PlayerState.Ready, engine.holding.value, "a cancelled load left a source loaded (or Ready lost it); $full")
+                    player.release()
+                    barrier(player, engine)
+                    assertEquals(1, engine.disposeCount.value, "dispose exactly once; $full")
+                }
+                scope.cancel()
+            }
+        }
+        assertTrue(outcomes.value.contains("Idle+cancelled") && outcomes.value.contains("Ready"), "control: the race lands on both sides, saw ${outcomes.value}")
+    }
 }
