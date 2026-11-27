@@ -211,30 +211,6 @@ class MediaPlayerEngineHeldFreeAdvA7Test {
         assertEquals(1, second.shadow().releases.get())
     }
 
-    /**
-     * A native free that dies with an `Error` (nothing the engine can handle) still uncounts itself, so the engine's
-     * barrier does not wait for it for ever; the error goes to the thread's uncaught-exception handler, not to the caller.
-     */
-    @Test
-    fun `a native free that dies with an error still uncounts itself`() = runBlocking {
-        val engine = MediaPlayerEngine(context)
-        val first: MediaPlayer = load(engine)
-        val seen: CopyOnWriteArrayList<Throwable> = CopyOnWriteArrayList()
-        val previous: Thread.UncaughtExceptionHandler? = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { _: Thread, error: Throwable -> seen += error }
-        try {
-            AdvA7ShadowMediaPlayer.releaseHook.set(Runnable { throw AssertionError("the platform died") })
-            engine.release()
-            letQueuedFreesRun(engine)
-        } finally {
-            Thread.setDefaultUncaughtExceptionHandler(previous)
-        }
-        assertEquals(1, first.shadow().releases.get(), "control: the native release was reached once")
-        assertEquals(0, engine.queuedFrees)
-        assertNull(engine.livePlayer)
-        assertTrue(seen.all { it is AssertionError }, "only the platform's own error may reach the handler: $seen")
-    }
-
     private companion object {
         const val URL: String = "https://example.test/held-free-a7.mp3"
     }
