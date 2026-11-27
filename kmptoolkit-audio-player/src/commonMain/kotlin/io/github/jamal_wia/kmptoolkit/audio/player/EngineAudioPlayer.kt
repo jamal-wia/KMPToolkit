@@ -424,6 +424,10 @@ private class EngineAudioPlayer(
                         if (releaseFailure !== cancellation) cancellation.addSuppressed(releaseFailure)
                     }
                     if (!released) settleIdle(resetPosition = false) { currentLoad.value === load && !released }
+                    // The cancelled load stays current only until it has settled: a long-lived player must not keep the
+                    // caller (its job is the cause the load's own job ended with) reachable. A spent placeholder that
+                    // shares `finished` takes its place, so a prepare arriving later still waits for the whole unwind.
+                    currentLoad.compareAndSet(load, Load(Job().apply { cancel() }, load.finished, isPlaceholder = true))
                 }
             }
             throw cancellation
@@ -438,7 +442,11 @@ private class EngineAudioPlayer(
             if (predecessor == null || predecessor.isCompleted) {
                 load.finished.complete()
             } else {
-                predecessor.invokeOnCompletion { load.finished.complete() }
+                // Through the gate's queue, not inline: a handler that completed `finished` itself would fire the next
+                // cancelled caller's handler from inside its own call, one stack frame per caller, and thousands of
+                // callers cancelled behind one slow unwind would overflow the stack. A submitted action that runs
+                // another submit only queues it, so the chain unwinds in a loop.
+                predecessor.invokeOnCompletion { gate.submit { load.finished.complete() } }
             }
         }
 
