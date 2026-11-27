@@ -139,7 +139,10 @@ Nothing here differs from the shared contract, but it is worth knowing what happ
   never end therefore cannot grow without bound however many engines come and go, and never starve the application's
   own use of `Dispatchers.IO`. Four engines stuck at their share exhaust the process bound; after that the loads of
   every vlcj engine queue until the caller cancels (or the player's load timeout ends them). A queued resolution whose
-  load was cancelled never starts.
+  load was cancelled never starts and is dropped from the queue at once, with the source and class loader it
+  captured. A cancelled `prepare` also returns at once while libvlc is being discovered or its instance is being
+  created (first load, slow disks): that step finishes in the background on a resolution thread, takes a place in
+  the same bound, and is dropped (the session it belonged to is already closed, so it creates no native player).
 - **The libvlc instance** — the expensive part, whose creation scans VLC's plugins — is created by
   the first `prepare` and **kept** across all of the above, so switching sources or unloading never
   rebuilds it. `release()` frees it, on the player's background teardown thread after the last
