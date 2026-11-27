@@ -132,6 +132,8 @@ Nothing here differs from the shared contract, but it is worth knowing what happ
 - **`unload`, a replacing `prepare`, a cancelled `prepare` and `release`** each close the current
   source: its native media player, its last frame, and any temporary asset copy. Every callback from
   VLC's own threads is dropped from the moment the call starts, including callbacks already queued.
+  A cancelled `prepare` returns at once even while an asset is still being copied from a slow class loader
+  stream; the copy finishes in the background and its temporary file is deleted.
 - **The libvlc instance** — the expensive part, whose creation scans VLC's plugins — is created by
   the first `prepare` and **kept** across all of the above, so switching sources or unloading never
   rebuilds it. `release()` frees it, on the player's background teardown thread after the last
