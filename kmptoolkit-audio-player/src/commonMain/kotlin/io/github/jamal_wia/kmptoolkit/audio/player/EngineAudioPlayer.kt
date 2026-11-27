@@ -218,8 +218,8 @@ private class EngineAudioPlayer(
 
     /**
      * Counts the completions the engine reported ([onCompleted]), bumped on the reporting thread. [seekToLocked] reads it
-     * around the engine's seek: with no length known, a completion reported from inside the seek is how the player learns
-     * that the seek landed on the real end (the engine contract allows that report only then). Like [sourceEpoch], an
+     * around the engine's seek: with no length known, a completion reported during a skip that does not move the playhead
+     * back is how the player learns that the skip landed on the real end (the engine contract allows that report only then). Like [sourceEpoch], an
      * atomic cell.
      */
     private val completionsReported: MutableStateFlow<Long> = MutableStateFlow(0L)
@@ -579,17 +579,16 @@ private class EngineAudioPlayer(
     override fun seekForward(amountMs: Long): Unit = gate.exclusive {
         if (released) return@exclusive
         if (!effectiveState().isPlayable) return@exclusive
-        seekToLocked(saturatingAdd(engine.positionMs(), amountMs), relative = true)
+        val from: Long = engine.positionMs()
+        seekToLocked(saturatingAdd(from, amountMs), skipFrom = from)
     }
 
     override fun seekBackward(amountMs: Long): Unit = gate.exclusive {
         if (released) return@exclusive
         if (!effectiveState().isPlayable) return@exclusive
         // -Long.MIN_VALUE does not exist as a Long, so the largest amount stands in for it.
-        seekToLocked(
-            saturatingAdd(engine.positionMs(), if (amountMs == Long.MIN_VALUE) Long.MAX_VALUE else -amountMs),
-            relative = true,
-        )
+        val from: Long = engine.positionMs()
+        seekToLocked(saturatingAdd(from, if (amountMs == Long.MIN_VALUE) Long.MAX_VALUE else -amountMs), skipFrom = from)
     }
 
     override fun replay(): Unit = gate.exclusive {
@@ -880,8 +879,10 @@ private class EngineAudioPlayer(
     /**
      * Lock held. Returns whether the seek ran to its end without a collector's call changing the player; a seek that
      * has nothing to do (released, not playable) also returns true: there was nothing to interrupt.
+     *
+     * @param skipFrom the playhead a relative skip started from, `null` for an absolute seek.
      */
-    private fun seekToLocked(positionMs: Long, relative: Boolean = false): Boolean {
+    private fun seekToLocked(positionMs: Long, skipFrom: Long? = null): Boolean {
         if (released) return true
         val current: PlayerState = effectiveState()
         if (!current.isPlayable) return true
@@ -894,7 +895,7 @@ private class EngineAudioPlayer(
         // from 30 s by +/-5 s must not land on 0, so its target goes to the engine, which knows better.
         // It is capped at MAX_ENGINE_POSITION_MS either way, because platforms convert to microseconds and add
         // offsets of their own, and a larger value wraps.
-        val target: Long = if (relative && duration <= 0L) {
+        val target: Long = if (skipFrom != null && duration <= 0L) {
             positionMs.coerceIn(0L, MAX_ENGINE_POSITION_MS)
         } else {
             positionMs.coerceIn(0L, minOf(maxOf(0L, duration), MAX_ENGINE_POSITION_MS))
@@ -917,8 +918,14 @@ private class EngineAudioPlayer(
         // A seek onto the end does not make an earlier completion stale; a seek anywhere else does. With no length known
         // the end cannot be told from the target: a relative skip can pass the real end, and the engine, which clamps
         // onto it, reports the completion from inside the seek (the only time the engine contract lets it). That report
-        // marks a seek that landed on the end, so it is kept like the known-length one.
-        val landedOnEnd: Boolean = if (duration > 0L) target >= duration else completionsReported.value != reportedBefore
+        // marks a seek that landed on the end, so it is kept like the known-length one. A seek that moves the playhead
+        // back (seekBackward, an absolute seek, which is clamped to 0 with no length, replay) supersedes any end reported
+        // meanwhile, also one reported on another thread while the seek ran.
+        val landedOnEnd: Boolean = if (duration > 0L) {
+            target >= duration
+        } else {
+            skipFrom != null && target >= skipFrom && completionsReported.value != reportedBefore
+        }
         if (!landedOnEnd) transportEpoch.update { it + 1 }
         if (interrupted(entry)) return false
         // With no length known the player cannot clamp: the engine does, or ignores the seek (a live source), so what the
