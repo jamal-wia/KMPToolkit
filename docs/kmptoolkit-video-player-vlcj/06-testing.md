@@ -66,7 +66,7 @@ tested against `FakeVlcRuntime`, which keeps VLC's threading shape (events on an
   when it finishes (a load that is not cancelled keeps it until release), a late failure throws onto no thread and the
   engine still loads, and a cancellation landing after the resolution completed still deletes the copy.
 - `VlcjStarvationSuspectsAdvB3Test`, `VlcjResolutionBoundFixAdvB3Test` — stuck abandoned resolutions are bounded per
-  engine (4) and per process (64, engine churn included) and a healthy engine still resolves; the bound is reached
+  engine (16) and per process (64, engine churn included; with the family exhausted a healthy engine's load queues and runs once a thread frees) and a healthy engine still resolves; the bound is reached
   exactly, never exceeded, a queued resolution runs when a thread frees and a cancelled queued one never starts.
 - `VlcjSetTimeInputLockAdversarialTest` — a model of libvlc 3, whose `set_time` waits for the event callback
   that is running (measured against libvlc 3.0.21): a seek, and the pending seek applied at Playing,

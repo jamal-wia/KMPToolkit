@@ -16,8 +16,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Adjacent to round 3 suspect R3-S1 (the fix, advisor ruling D-24: 4 lookup threads per engine, 64 per process for all
- * bridge engines, on views of Dispatchers.IO). Contract sentences: the VideoBackedPlaybackEngine KDoc "at most 4 threads
+ * Adjacent to round 3 suspect R3-S1 (the fix, advisor ruling D-24: 16 lookup threads per engine, 64 per process for all
+ * bridge engines, on views of Dispatchers.IO). Contract sentences: the VideoBackedPlaybackEngine KDoc "at most 16 threads
  * per engine and 64 per process ... a lookup beyond the bound waits in the queue ... a queued lookup that was cancelled
  * never starts", and PlaybackEngine "Work it abandons frees its own resources when it finishes".
  */
@@ -113,7 +113,7 @@ class BridgeLookupBoundFixAdvB3Test {
     }
 
     /**
-     * The bound holds for the process, not per engine: eighteen engines with stuck lookups pin 64 threads together, engine
+     * The bound holds for the process, not per engine: six engines with stuck lookups pin 64 threads together, engine
      * churn does not buy new threads, cancelled queued lookups never start, and once the loader returns a healthy engine
      * loads.
      */
@@ -147,16 +147,22 @@ class BridgeLookupBoundFixAdvB3Test {
                 settle.await(200, TimeUnit.MILLISECONDS)
                 assertEquals(perProcess, loader.holding.get(), "engine churn bought new lookup threads")
                 assertEquals(perProcess, loader.entered.get(), "a lookup beyond the process bound entered the loader")
+                // The documented degradation: with the family exhausted, a healthy engine's load queues (it is neither
+                // refused nor run) and runs once a thread frees.
+                val video = ScriptedVideoEngine()
+                val healthy: PlaybackEngine = bridgeOver(video, classLoader = isolatedLoader(healthyDir))
+                val healthyLoad: Job = launch(Dispatchers.Default) { healthy.load(AudioSource.Asset("tone.mp3")) }
+                settle.await(200, TimeUnit.MILLISECONDS)
+                assertTrue(healthyLoad.isActive, "the healthy load ended while the family was exhausted")
+                assertEquals(0, video.loaded.size, "the healthy load ran while the family was exhausted")
                 jobs.forEach { it.cancel() }
                 assertTrue(withTimeoutOrNull(HANG_BOUND_MS) { jobs.forEach { it.join() }; true } ?: false, "cancel hung")
                 gate.countDown()
                 assertTrue(waitUntil { loader.exited.get() == perProcess }, "the abandoned lookups did not finish (${loader.exited.get()})")
                 assertEquals(perProcess, loader.highest.get(), "more lookups held threads at once than the process bound")
                 assertEquals(perProcess, loader.entered.get(), "a cancelled queued lookup started")
-                val video = ScriptedVideoEngine()
-                val healthy: PlaybackEngine = bridgeOver(video, classLoader = isolatedLoader(healthyDir))
-                val loaded: Boolean = withTimeoutOrNull(HANG_BOUND_MS) { healthy.load(AudioSource.Asset("tone.mp3")); true } ?: false
-                assertTrue(loaded, "a healthy engine could not load after the stuck lookups ended")
+                val loaded: Boolean = withTimeoutOrNull(HANG_BOUND_MS) { healthyLoad.join(); true } ?: false
+                assertTrue(loaded, "the queued healthy load did not run once the stuck lookups ended")
                 assertEquals(1, video.loaded.size)
                 healthy.dispose()
             }
