@@ -22,13 +22,32 @@ internal const val ENGINE_READY_TIMEOUT_MS: Long = Long.MAX_VALUE
 internal val JAVAFX_SPEED_RANGE: ClosedFloatingPointRange<Float> = 0f..8f
 
 /**
- * Builds the engine of [createJavaFxAudioPlayer]. [videoEngine] is the seam of the tests: they see the class loader and
- * the ready timeout the engine is built with.
+ * Builds the engine of [createJavaFxAudioPlayer]. [videoEngine] is the seam of the tests: they see the asset class
+ * loader and the ready timeout the engine is built with. `null` is the JavaFX video engine, built over
+ * [AssetAnswers.over] that loader because it looks an asset up again where a load cannot be abandoned.
  */
 internal fun javaFxAudioEngine(
     classLoader: ClassLoader?,
     assetDirectories: List<String>,
-    videoEngine: (ClassLoader, Long) -> VideoPlaybackEngine = ::createJavaFxVideoEngine,
+    videoEngine: ((ClassLoader, Long) -> VideoPlaybackEngine)? = null,
+): PlaybackEngine {
+    val answers = AssetAnswers()
+    return answeredJavaFxAudioEngine(
+        classLoader = classLoader,
+        assetDirectories = assetDirectories,
+        answers = answers,
+        videoEngine = videoEngine ?: { loader: ClassLoader, readyTimeoutMs: Long ->
+            createJavaFxVideoEngine(answers.over(loader), readyTimeoutMs)
+        },
+    )
+}
+
+/** [javaFxAudioEngine] with the record of the bridge's asset answers in the caller's hands. */
+internal fun answeredJavaFxAudioEngine(
+    classLoader: ClassLoader?,
+    assetDirectories: List<String>,
+    answers: AssetAnswers,
+    videoEngine: (ClassLoader, Long) -> VideoPlaybackEngine,
 ): PlaybackEngine {
     val loader: ClassLoader = resolveClassLoader(classLoader)
     return videoBackedPlaybackEngine(
@@ -36,6 +55,7 @@ internal fun javaFxAudioEngine(
         classLoader = loader,
         assetDirectories = assetDirectories.toList(),
         supportedSpeedRange = JAVAFX_SPEED_RANGE,
+        onAssetResolved = answers::record,
         mapFailure = ::mapJavaFxFailure,
     )
 }

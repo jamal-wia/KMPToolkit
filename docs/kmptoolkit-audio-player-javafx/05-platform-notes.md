@@ -59,6 +59,14 @@ decode and for an `https` source whose TLS handshake fails; such a load ends as 
 `loadTimeout`, and never with `Duration.INFINITE`. A toolkit exit during a load is different: the engine watches for it and
 reports `RuntimeUnavailable` at once. Do not pass `Duration.INFINITE` with this engine.
 
+## Known issue: part of a load cannot be abandoned
+
+The asset lookup is asked once and can be abandoned. The steps JavaFX needs after it cannot: the first start of the
+toolkit, the engine's check of a `File` source (a hung file system), and the probe that opens the media. A cancelled
+`prepare` or `loadTimeout` does not end them early: `prepare` returns when they do (the toolkit start is bounded by its
+own start timeout, about 10 s; a hung file system has no bound). They run on `Dispatchers.IO`, so an application that
+keeps that dispatcher full also delays them. The same holds for the availability probe, which blocks its caller.
+
 ## Threading
 
 - The first `prepare` (or the probe) starts the toolkit if nothing has, which can take up to 10 s; `prepare` does it off
