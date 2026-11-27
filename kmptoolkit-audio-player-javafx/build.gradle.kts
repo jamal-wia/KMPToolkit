@@ -112,6 +112,13 @@ val realMediaClasses: List<String> = listOf(
     "JavaFxAudioLoadTimeoutRealMediaTest",
     "JavaFxAudioFakeVersusRealMediaTest",
     "JavaFxAudioRealMediaBreakerR1Test",
+    "JavaFxAudioSpeedResumeRealMediaAdvRm1Test",
+    "JavaFxAudioEffectiveSpeedRealMediaAdvRm1Test",
+    "JavaFxAudioEndOfTrackRealMediaAdvRm1Test",
+    "JavaFxAudioLifecycleRealMediaAdvRm1Test",
+    "JavaFxAudioProcessExitRealMediaAdvRm1Test",
+    "JavaFxAudioSpeedHoldRateRealMediaAdvRm1Test",
+    "JavaFxAudioMixedChurnRealMediaAdvRm1Test",
 ).map { "$testPackage.$it" }
 
 /**
