@@ -52,7 +52,7 @@ class VideoBackedFailureAndLifecycleTest {
     }
 
     @Test
-    fun `a cancellation exception from the video engine is rethrown as it is`() = runBlocking {
+    fun `a cancellation exception of the video engine while the caller is active is a failure through the mapper`() = runBlocking {
         val video = ScriptedVideoEngine()
         val own = CancellationException("engine says cancelled")
         video.onLoad = { throw own }
@@ -62,10 +62,11 @@ class VideoBackedFailureAndLifecycleTest {
             Mapped(cause)
         })
 
-        val thrown = assertFailsWith<CancellationException> { engine.load(AudioSource.File("a")) }
+        // PlaybackEngine.load: a CancellationException while the caller is still active is a failure like any other.
+        val thrown = assertFailsWith<Mapped> { engine.load(AudioSource.File("a")) }
 
-        assertSame(own, thrown)
-        assertEquals(0, mapperCalls)
+        assertSame(own, thrown.original)
+        assertEquals(1, mapperCalls)
     }
 
     @Test
