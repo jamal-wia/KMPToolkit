@@ -1,0 +1,368 @@
+package io.github.jamal_wia.kmptoolkit.buildlogic
+
+/** The kinds of [Token] the sync-hygiene tokenizer emits. */
+internal enum class TokenKind {
+    /** An identifier or keyword, a labelled name (`this@Fake`, `loop@`) or a backtick-quoted name (see [Token.backticked]). */
+    IDENT,
+
+    /** An `@` that starts an annotation (every other `@` is part of a label). */
+    AT,
+    NUMBER,
+
+    /** An operator or any other punctuation character, one token each (never `>>` or `<<`: generics need a single `>`). */
+    OP,
+
+    /** A string literal: one opaque token at its opening quote; the expressions of its templates are ordinary tokens. */
+    STRING,
+    CHAR,
+
+    /** The `${` of a template. No chain, statement or type argument crosses it. */
+    TPL_OPEN,
+
+    /** The `}` that closes a template. */
+    TPL_CLOSE,
+}
+
+/**
+ * One token of a Kotlin source file. [text] is the identifier's content (without the backticks), the operator or the number;
+ * a string, character or template token carries only its delimiter. [start] and [end] are offsets into the text, [line] is
+ * 0-based and follows `String.lines()` (a lone CR is a line break too). [newlineBefore] is true when a line break lies
+ * between the previous token and this one (inside whitespace or a skipped comment), and for the very first token.
+ */
+internal class Token(
+    val kind: TokenKind,
+    val text: String,
+    val start: Int,
+    val end: Int,
+    val line: Int,
+    val newlineBefore: Boolean,
+    val backticked: Boolean,
+) {
+    fun isOp(value: String): Boolean = kind == TokenKind.OP && text == value
+
+    /** A non-backticked identifier equal to [word]: a keyword is never a backtick-quoted name. */
+    fun isWord(word: String): Boolean = kind == TokenKind.IDENT && !backticked && text == word
+
+    override fun toString(): String = "$kind($text)@${line + 1}"
+}
+
+/**
+ * The result of [SyncHygieneTokenizer.tokenize]: the [tokens], and the two blanked renderings of the text that the
+ * scanner exposes as `stripNonCode` ([code]) and `lineCommentsOnly` ([comments]), both with the input's length, columns
+ * and line breaks.
+ */
+internal class TokenizedFile(
+    val tokens: List<Token>,
+    val code: String,
+    val comments: String,
+    private val lineStarts: IntArray,
+) {
+    /** The number of lines of the text as `String.lines()` counts them. */
+    val lineCount: Int get() = lineStarts.size
+
+    /** For each bracket token (`(`, `[`, `{` and their closers) the index of its partner, else -1; `<` and `>` are never matched. */
+    val match: IntArray by lazy(LazyThreadSafetyMode.NONE) { matchBrackets() }
+
+    private fun matchBrackets(): IntArray {
+        val result: IntArray = IntArray(tokens.size) { -1 }
+        // The stack holds token indexes of openers; -1 is the frame mark of a template.
+        val stack: ArrayList<Int> = ArrayList()
+        for ((index, token) in tokens.withIndex()) {
+            when (token.kind) {
+                TokenKind.TPL_OPEN -> stack += -1
+                TokenKind.TPL_CLOSE -> {
+                    while (stack.isNotEmpty() && stack.removeAt(stack.lastIndex) != -1) { /* drop the unmatched openers */ }
+                }
+                TokenKind.OP -> when (token.text) {
+                    "(", "[", "{" -> stack += index
+                    ")", "]", "}" -> {
+                        val top: Int = if (stack.isEmpty()) -1 else stack.last()
+                        if (top >= 0 && opens(tokens[top].text, token.text)) {
+                            result[top] = index
+                            result[index] = top
+                            stack.removeAt(stack.lastIndex)
+                        }
+                    }
+                }
+                else -> Unit
+            }
+        }
+        return result
+    }
+
+    private fun opens(opener: String, closer: String): Boolean =
+        (opener == "(" && closer == ")") || (opener == "[" && closer == "]") || (opener == "{" && closer == "}")
+}
+
+/**
+ * The Kotlin tokenizer behind the sync-hygiene scan. It is one state machine (a context stack of code with a brace depth,
+ * plain strings and raw strings, plus immediate scans for line comments, nested block comments, character literals and
+ * backtick names) that decides what is code and what is not, and it emits the tokens of the code at the same time as it
+ * renders the two blanked projections of the text.
+ *
+ * Decisions that matter to the scan: comments, string text and character literals are never code, while a `${...}`
+ * template is (in an n-dollar string only the last n dollars of a run followed by `{` open one); a backtick name is one
+ * identifier whatever its content, and is blanked in [TokenizedFile.code] unless its content is a plain identifier; an
+ * unterminated plain string ends at the line end; a lone backtick or quote is punctuation; U+FEFF is whitespace.
+ */
+internal object SyncHygieneTokenizer {
+
+    /** Multi-character operators, longest first within the same length class. */
+    private val longOperators: List<String> = listOf(
+        "===", "!==", "..<",
+        "?.", "?:", "::", "->", "++", "--", "+=", "-=", "*=", "/=", "%=", "==", "!=", "<=", ">=", "&&", "||", "..", "!!",
+    )
+
+    /** A backtick token whose content is a plain identifier is code (a keyword-named property); a test name is not. */
+    private val plainIdentifier: Regex = Regex("""[\p{L}_][\p{L}\p{N}_$]*""")
+
+    fun isPlainIdentifier(text: String): Boolean = plainIdentifier.matches(text)
+
+    private fun isIdentStart(c: Char): Boolean = c.isLetter() || c == '_' || c == '$'
+
+    private fun isIdentPart(c: Char): Boolean = c.isLetterOrDigit() || c == '_' || c == '$'
+
+    private fun isBlankChar(c: Char): Boolean = c.isWhitespace() || c == '﻿'
+
+    fun tokenize(text: String): TokenizedFile {
+        val lineStarts: IntArray = lineStartsOf(text)
+        fun lineOf(offset: Int): Int {
+            val at: Int = java.util.Arrays.binarySearch(lineStarts, offset)
+            return if (at >= 0) at else -at - 2
+        }
+        val code: StringBuilder = StringBuilder(text.length)
+        val comments: StringBuilder = StringBuilder(text.length)
+        val tokens: MutableList<Token> = ArrayList()
+        // The context stack: 'c' code (with its brace depth in [depths]), 's' plain string, 'r' raw string.
+        val contexts: ArrayDeque<Char> = ArrayDeque()
+        val depths: ArrayDeque<Int> = ArrayDeque()
+        // Parallel to [contexts]: the `$` count of a string's multi-dollar prefix (`$$"..."` is 2), 0 for code.
+        val dollars: ArrayDeque<Int> = ArrayDeque()
+        contexts.addLast('c')
+        depths.addLast(0)
+        dollars.addLast(0)
+        var i: Int = 0
+        // The offset where the previous token (or a closed string) ended: a line break after it makes the next token a
+        // `newlineBefore` one.
+        var lastEnd: Int = 0
+        fun hasBreak(from: Int, to: Int): Boolean {
+            for (k in from until to) if (text[k] == '\n' || text[k] == '\r') return true
+            return false
+        }
+        fun emit(kind: TokenKind, content: String, start: Int, end: Int, backticked: Boolean = false) {
+            val breakBefore: Boolean = tokens.isEmpty() || hasBreak(lastEnd, start)
+            tokens += Token(kind, content, start, end, lineOf(start), breakBefore, backticked)
+            lastEnd = end
+        }
+        fun dollarPrefix(at: Int): Int {
+            var n: Int = 0
+            while (at - n - 1 >= 0 && text[at - n - 1] == '$') n++
+            return n
+        }
+        // Projections. Code characters stay in [code] and are blanked in [comments]; the characters of a `//` comment do
+        // the opposite; everything else is blank in both. A line break is never blanked.
+        fun codeChars(count: Int) {
+            repeat(count) {
+                val c: Char = text[i]
+                code.append(c)
+                comments.append(if (c == '\n' || c == '\r') c else ' ')
+                i++
+            }
+        }
+        fun blank(count: Int) {
+            repeat(count) {
+                val c: Char = text[i]
+                val b: Char = if (c == '\n' || c == '\r') c else ' '
+                code.append(b)
+                comments.append(b)
+                i++
+            }
+        }
+        fun commentChars(count: Int) {
+            repeat(count) {
+                val c: Char = text[i]
+                code.append(if (c == '\n' || c == '\r') c else ' ')
+                comments.append(c)
+                i++
+            }
+        }
+        // A `$` run inside a string. In a string with an n-dollar prefix (n >= 1) a template starts with exactly the LAST n
+        // dollars of a run followed by `{`; any other `$` is literal text (`$$"..."` makes a lone `${` a literal).
+        fun stringDollar() {
+            var run: Int = 0
+            while (i + run < text.length && text[i + run] == '$') run++
+            val n: Int = maxOf(1, dollars.last())
+            if (run >= n && i + run < text.length && text[i + run] == '{') {
+                emit(TokenKind.TPL_OPEN, "\${", i, i + run + 1)
+                blank(run + 1)
+                contexts.addLast('c'); depths.addLast(0); dollars.addLast(0)
+            } else {
+                blank(run)
+            }
+        }
+        while (i < text.length) {
+            val c: Char = text[i]
+            when (contexts.last()) {
+                'c' -> when {
+                    text.startsWith("//", i) -> {
+                        while (i < text.length && text[i] != '\n') commentChars(1)
+                    }
+                    c == '`' -> {
+                        // A backtick identifier. A test name (it holds a space, `/*`, a quote or the name of a primitive) is a
+                        // name, never code, so it is blanked up to the closing backtick in the projection. One whose content
+                        // is a plain identifier (`object`, `in`: the only spelling of a keyword-named property) is code: only
+                        // the two backticks are blanked. Either way it is one IDENT token carrying its content.
+                        val end: Int = text.indexOf('`', i + 1)
+                        val eol: Int = text.indexOf('\n', i + 1).let { if (it < 0) text.length else it }
+                        if (end in 0 until eol) {
+                            val content: String = text.substring(i + 1, end)
+                            if (content.isNotEmpty()) emit(TokenKind.IDENT, content, i, end + 1, backticked = true)
+                            if (plainIdentifier.matches(content)) {
+                                blank(1); codeChars(end - i); blank(1)
+                            } else {
+                                blank(end - i + 1)
+                            }
+                        } else {
+                            emit(TokenKind.OP, "`", i, i + 1)
+                            codeChars(1)
+                        }
+                    }
+                    text.startsWith("/*", i) -> {
+                        var depth: Int = 0
+                        do {
+                            when {
+                                text.startsWith("/*", i) -> { depth++; blank(2) }
+                                text.startsWith("*/", i) -> { depth--; blank(2) }
+                                else -> blank(1)
+                            }
+                        } while (depth > 0 && i < text.length)
+                    }
+                    text.startsWith("\"\"\"", i) -> {
+                        val n: Int = dollarPrefix(i)
+                        emit(TokenKind.STRING, "\"\"\"", i, i + 3)
+                        blank(3)
+                        contexts.addLast('r'); dollars.addLast(n)
+                    }
+                    c == '"' -> {
+                        val n: Int = dollarPrefix(i)
+                        emit(TokenKind.STRING, "\"", i, i + 1)
+                        blank(1)
+                        contexts.addLast('s'); dollars.addLast(n)
+                    }
+                    c == '\'' -> {
+                        // A character literal: 'x', '\n', 'ሴ'. Anything else is a lone quote, left alone.
+                        val end: Int = if (text.startsWith("'\\", i)) text.indexOf('\'', i + 3) else i + 2
+                        if (end in (i + 2)..minOf(text.length - 1, i + 8) && text[end] == '\'') {
+                            emit(TokenKind.CHAR, "'", i, end + 1)
+                            blank(end - i + 1)
+                        } else {
+                            emit(TokenKind.OP, "'", i, i + 1)
+                            codeChars(1)
+                        }
+                    }
+                    c == '{' -> {
+                        depths[depths.lastIndex] = depths.last() + 1
+                        emit(TokenKind.OP, "{", i, i + 1)
+                        codeChars(1)
+                    }
+                    c == '}' -> {
+                        if (depths.last() == 0 && contexts.size > 1) {
+                            // The end of a `${ ... }` template: back to the string that opened it.
+                            contexts.removeLast(); depths.removeLast(); dollars.removeLast()
+                            emit(TokenKind.TPL_CLOSE, "}", i, i + 1)
+                            blank(1)
+                        } else {
+                            depths[depths.lastIndex] = depths.last() - 1
+                            emit(TokenKind.OP, "}", i, i + 1)
+                            codeChars(1)
+                        }
+                    }
+                    isBlankChar(c) -> codeChars(1)
+                    isIdentStart(c) -> {
+                        var j: Int = i
+                        while (j < text.length && isIdentPart(text[j])) j++
+                        // A `$` run directly before a quote is the prefix of a multi-dollar string, not part of the name.
+                        var nameEnd: Int = j
+                        if (j < text.length && text[j] == '"') while (nameEnd > i && text[nameEnd - 1] == '$') nameEnd--
+                        var tokenEnd: Int = nameEnd
+                        var content: String = text.substring(i, nameEnd)
+                        // A label: `this@Fake`, `return@forEach` is one token; `loop@ for` too.
+                        if (nameEnd == j && j < text.length && text[j] == '@') {
+                            var k: Int = j + 1
+                            if (k < text.length && isIdentStart(text[k])) {
+                                while (k < text.length && isIdentPart(text[k])) k++
+                                tokenEnd = k
+                            } else if (k >= text.length || isBlankChar(text[k])) {
+                                tokenEnd = j + 1
+                            }
+                            content = text.substring(i, tokenEnd)
+                        }
+                        if (tokenEnd > i) emit(TokenKind.IDENT, content, i, tokenEnd)
+                        codeChars(maxOf(tokenEnd, j) - i)
+                    }
+                    c.isDigit() -> {
+                        var j: Int = i
+                        while (j < text.length) {
+                            val ch: Char = text[j]
+                            val digitAfterDot: Boolean = ch == '.' && j + 1 < text.length && text[j + 1].isDigit()
+                            val exponentSign: Boolean = (ch == '+' || ch == '-') && j > i && (text[j - 1] == 'e' || text[j - 1] == 'E')
+                            if (ch.isLetterOrDigit() || ch == '_' || digitAfterDot || exponentSign) j++ else break
+                        }
+                        emit(TokenKind.NUMBER, text.substring(i, j), i, j)
+                        codeChars(j - i)
+                    }
+                    c == '@' -> {
+                        emit(TokenKind.AT, "@", i, i + 1)
+                        codeChars(1)
+                    }
+                    else -> {
+                        val op: String = longOperators.firstOrNull { text.startsWith(it, i) } ?: c.toString()
+                        emit(TokenKind.OP, op, i, i + op.length)
+                        codeChars(op.length)
+                    }
+                }
+                's' -> when {
+                    c == '\\' -> blank(minOf(2, text.length - i))
+                    c == '"' -> { blank(1); contexts.removeLast(); dollars.removeLast(); lastEnd = i }
+                    c == '$' -> stringDollar()
+                    c == '\n' -> {
+                        // Unterminated: recover at the line end.
+                        lastEnd = i
+                        blank(1); contexts.removeLast(); dollars.removeLast()
+                    }
+                    else -> blank(1)
+                }
+                else -> when {
+                    text.startsWith("\"\"\"", i) -> {
+                        // A raw string ends at the LAST quote of a run: `"""say "hi""""` holds `say "hi"`.
+                        var run: Int = 0
+                        while (i + run < text.length && text[i + run] == '"') run++
+                        blank(run)
+                        contexts.removeLast(); dollars.removeLast()
+                        lastEnd = i
+                    }
+                    c == '$' -> stringDollar()
+                    else -> blank(1)
+                }
+            }
+        }
+        return TokenizedFile(tokens, code.toString(), comments.toString(), lineStarts)
+    }
+
+    /** The start offset of every line of [text] as `String.lines()` splits it (CRLF, LF and a lone CR each end a line). */
+    private fun lineStartsOf(text: String): IntArray {
+        val starts: ArrayList<Int> = ArrayList()
+        starts += 0
+        var k: Int = 0
+        while (k < text.length) {
+            val c: Char = text[k]
+            if (c == '\n') starts += k + 1
+            else if (c == '\r') {
+                if (k + 1 < text.length && text[k + 1] == '\n') k++
+                starts += k + 1
+            }
+            k++
+        }
+        return starts.toIntArray()
+    }
+}

@@ -151,8 +151,6 @@ internal object SyncHygieneScanner {
     private const val SEG: String = """[\w$]+(?:\([^()]*\))?(?:\[[^\]]*\]){0,32}(?:!!)?"""
     /** A whole receiver chain: `a`, `a.b`, `f().b`, `xs[0].b`, `a!!.b`; no capturing group inside. */
     private const val CHAIN: String = """$SEG(?:\??\.$SEG){0,$MAX_CHAIN_SEGMENTS}"""
-    /** A backtick token whose content is a plain identifier is code (a keyword-named property); a test name is not. */
-    private val plainIdentifier: Regex = Regex("""[\p{L}_][\p{L}\p{N}_$]*""")
     private val kotlinVolatileTarget: Regex = Regex("""^kotlin\.(?:[\w.]+\.)?Volatile$""")
     private val kotlinSynchronizedTarget: Regex = Regex("""^kotlin\.(?:[\w.]+\.)?(?:synchronized|Synchronized)$""")
     private val lowLevelMarker: Regex = Regex("""//\s*low-level-sync:(.*)$""")
@@ -169,141 +167,14 @@ internal object SyncHygieneScanner {
      * Returns [text] with comments, string literals and character literals blanked to spaces. Line
      * breaks are kept, so the result has the same line count and column positions as the input.
      */
-    fun stripNonCode(text: String): String = lex(text, keepLineComments = false)
+    fun stripNonCode(text: String): String = SyncHygieneTokenizer.tokenize(text).code
 
     /**
      * Returns [text] with everything blanked except the `//` line comments that sit in code context: the
      * projection the suppression markers are read from, so a marker inside a string, a raw string, a block
      * comment or KDoc is not a marker. Same line structure as [stripNonCode].
      */
-    fun lineCommentsOnly(text: String): String = lex(text, keepLineComments = true)
-
-    private fun lex(text: String, keepLineComments: Boolean): String {
-        val out: StringBuilder = StringBuilder(text.length)
-        // The context stack: 'c' code (with its brace depth in [depths]), 's' plain string, 'r' raw string.
-        val contexts: ArrayDeque<Char> = ArrayDeque()
-        val depths: ArrayDeque<Int> = ArrayDeque()
-        // Parallel to [contexts]: the `$` count of a string's multi-dollar prefix (`$$"..."` is 2), 0 for code.
-        val dollars: ArrayDeque<Int> = ArrayDeque()
-        contexts.addLast('c')
-        depths.addLast(0)
-        dollars.addLast(0)
-        fun dollarPrefix(at: Int): Int {
-            var n: Int = 0
-            while (at - n - 1 >= 0 && text[at - n - 1] == '$') n++
-            return n
-        }
-        var i: Int = 0
-        fun copy(count: Int) {
-            repeat(count) { out.append(text[i]); i++ }
-        }
-        fun blank(count: Int) {
-            repeat(count) {
-                val c: Char = text[i]
-                out.append(if (c == '\n' || c == '\r') c else ' ')
-                i++
-            }
-        }
-        // Code characters: kept in the code projection, blanked in the line-comment projection.
-        fun code(count: Int) { if (keepLineComments) blank(count) else copy(count) }
-        // A `$` run inside a string. In a string with an n-dollar prefix (n >= 1) a template starts with exactly the LAST n
-        // dollars of a run followed by `{`; any other `$` is literal text (`$$"..."` makes a lone `${` a literal).
-        fun stringDollar() {
-            var run: Int = 0
-            while (i + run < text.length && text[i + run] == '$') run++
-            val n: Int = maxOf(1, dollars.last())
-            if (run >= n && i + run < text.length && text[i + run] == '{') {
-                blank(run + 1)
-                contexts.addLast('c'); depths.addLast(0); dollars.addLast(0)
-            } else {
-                blank(run)
-            }
-        }
-        while (i < text.length) {
-            val c: Char = text[i]
-            when (contexts.last()) {
-                'c' -> when {
-                    text.startsWith("//", i) -> {
-                        while (i < text.length && text[i] != '\n') if (keepLineComments) copy(1) else blank(1)
-                    }
-                    c == '`' -> {
-                        // A backtick identifier. A test name (it holds a space, `/*`, a quote or the name of a primitive) is a
-                        // name, never code, so it is blanked up to the closing backtick. One whose content is a plain
-                        // identifier (`object`, `in`: the only spelling of a keyword-named property) is code: only the
-                        // two backticks are blanked, so a declaration or an RMW on it is seen.
-                        val end: Int = text.indexOf('`', i + 1)
-                        val eol: Int = text.indexOf('\n', i + 1).let { if (it < 0) text.length else it }
-                        if (end in 0 until eol) {
-                            if (plainIdentifier.matches(text.substring(i + 1, end))) {
-                                blank(1); code(end - i); blank(1)
-                            } else {
-                                blank(end - i + 1)
-                            }
-                        } else code(1)
-                    }
-                    text.startsWith("/*", i) -> {
-                        var depth: Int = 0
-                        do {
-                            when {
-                                text.startsWith("/*", i) -> { depth++; blank(2) }
-                                text.startsWith("*/", i) -> { depth--; blank(2) }
-                                else -> blank(1)
-                            }
-                        } while (depth > 0 && i < text.length)
-                    }
-                    text.startsWith("\"\"\"", i) -> {
-                        val n: Int = dollarPrefix(i)
-                        blank(3)
-                        contexts.addLast('r'); dollars.addLast(n)
-                    }
-                    c == '"' -> {
-                        val n: Int = dollarPrefix(i)
-                        blank(1)
-                        contexts.addLast('s'); dollars.addLast(n)
-                    }
-                    c == '\'' -> {
-                        // A character literal: 'x', '\n', 'ሴ'. Anything else is left alone.
-                        val end: Int = if (text.startsWith("'\\", i)) text.indexOf('\'', i + 3) else i + 2
-                        if (end in (i + 2)..minOf(text.length - 1, i + 8) && text[end] == '\'') blank(end - i + 1) else code(1)
-                    }
-                    c == '{' -> {
-                        depths[depths.lastIndex] = depths.last() + 1
-                        code(1)
-                    }
-                    c == '}' -> {
-                        if (depths.last() == 0 && contexts.size > 1) {
-                            // The end of a `${ ... }` template: back to the string that opened it.
-                            contexts.removeLast(); depths.removeLast(); dollars.removeLast()
-                            blank(1)
-                        } else {
-                            depths[depths.lastIndex] = depths.last() - 1
-                            code(1)
-                        }
-                    }
-                    else -> code(1)
-                }
-                's' -> when {
-                    c == '\\' -> blank(minOf(2, text.length - i))
-                    c == '"' -> { blank(1); contexts.removeLast(); dollars.removeLast() }
-                    c == '$' -> stringDollar()
-                    c == '\n' -> { copy(1); contexts.removeLast(); dollars.removeLast() } // unterminated: recover at the line end
-                    else -> blank(1)
-                }
-                else -> when {
-                    text.startsWith("\"\"\"", i) -> {
-                        // A raw string ends at the LAST quote of a run: `"""say "hi""""` holds `say "hi"`.
-                        var run: Int = 0
-                        while (i + run < text.length && text[i + run] == '"') run++
-                        blank(run)
-                        contexts.removeLast(); dollars.removeLast()
-                    }
-                    c == '$' -> stringDollar()
-                    else -> blank(1)
-                }
-            }
-        }
-        return out.toString()
-    }
+    fun lineCommentsOnly(text: String): String = SyncHygieneTokenizer.tokenize(text).comments
 
     /**
      * Scans one file and returns every hit that is not suppressed, plus malformed suppressions.
