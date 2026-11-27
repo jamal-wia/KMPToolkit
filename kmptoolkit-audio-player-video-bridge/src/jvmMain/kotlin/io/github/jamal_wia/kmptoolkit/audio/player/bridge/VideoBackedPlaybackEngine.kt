@@ -56,8 +56,10 @@ import kotlinx.coroutines.sync.Semaphore
  *   asset lookup is rethrown as it is.
  * - `seekTo` caps the target at `Long.MAX_VALUE / 1_000_000`, which the player does already.
  * - `durationMs` and `positionMs` never answer a negative value: one the video engine reports is `0`.
- * - A `load` that fails or is cancelled before it reaches the video engine (a refused blank path, a failed or
- *   cancelled asset lookup) releases the video engine first, so the source loaded before does not survive it.
+ * - A `load` that fails or is cancelled does not let the source loaded before survive it. Before it reaches the video
+ *   engine (a refused blank path, a failed or cancelled asset lookup) it releases the video engine first; when the
+ *   video engine's own `load` throws, it releases the video engine if an earlier load succeeded and was not released
+ *   since, because the video engine may give up before it drops that source.
  * - `setListener` switches the replaced forwarder off even when the video engine throws from the install, and
  *   switches off the forwarder of the call that threw too, whatever the video engine stored before it threw; the
  *   exception propagates and the engine holds no live forwarder until a later call installs one.
@@ -146,6 +148,10 @@ internal class VideoBackedPlaybackEngine(
 
     private val disposed: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
+    // True from a video load that succeeded until the source is released: a later load that fails inside the video
+    // engine then has a source to drop.
+    private val holdsSource: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
     // The forwarder currently installed in the video engine. A detached forwarder drops callbacks that start after
     // the swap; a call already running on another thread is the video engine's to fence (release() inherits that).
     private val forwarder: MutableStateFlow<Forwarder?> = MutableStateFlow(null)
@@ -199,7 +205,10 @@ internal class VideoBackedPlaybackEngine(
         }
         try {
             video.load(mapped)
+            holdsSource.value = true
         } catch (failure: Throwable) {
+            // The video engine may give up (a missing file, a cancel) before it replaces the source it holds.
+            if (holdsSource.value) discardEarlierSource()
             // Only the caller's own cancellation (a cancelled load, the load timeout) stays a CancellationException. One
             // the video engine throws while the caller is still active is the engine's own and a failure like any other
             // (PlaybackEngine.load): it goes through the mapper, so no video type survives in its cause chain.
@@ -208,11 +217,12 @@ internal class VideoBackedPlaybackEngine(
         }
     }
 
-    // A load that ends before it reaches the video engine (a refused path, a failed or cancelled lookup) must still
-    // discard the source loaded before, like one that fails inside the engine (PlaybackEngine.load: "discarding anything
-    // loaded before", "leave nothing playable behind", "Cancelled, it leaves nothing loaded"). What release() itself
-    // throws is dropped: the failure of the load is what the caller needs to see.
+    // A load that fails or is cancelled, before it reaches the video engine (a refused path, a failed or cancelled
+    // lookup) or inside the engine's own load, must discard the source loaded before (PlaybackEngine.load: "discarding
+    // anything loaded before", "leave nothing playable behind", "Cancelled, it leaves nothing loaded"). What release()
+    // itself throws is dropped: the failure of the load is what the caller needs to see.
     private fun discardEarlierSource() {
+        holdsSource.value = false
         try {
             video.release()
         } catch (ignored: Throwable) {
@@ -310,7 +320,10 @@ internal class VideoBackedPlaybackEngine(
 
     override fun positionMs(): Long = video.positionMs().coerceAtLeast(0L)
 
-    override fun release(): Unit = video.release()
+    override fun release() {
+        holdsSource.value = false
+        video.release()
+    }
 
     override fun dispose() {
         if (disposed.compareAndSet(false, true)) video.dispose()
