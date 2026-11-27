@@ -49,6 +49,7 @@ class AvPlayerEngineCellsAdvI4Test {
     fun anEqualVolumeWrittenAgainStillReachesAPlayerChangedBehindTheEnginesBack() {
         val engine: AvPlayerEngine = newEngine()
         engine.setVolume(0.5f)
+        pumpMainSlices(slices = 2) { }
         loadOnMain(engine)
         val player: AVPlayer = engine.mainPlayer()
         assertEquals(0.5f, player.volume, "control: the load applied the remembered volume")
@@ -56,10 +57,12 @@ class AvPlayerEngineCellsAdvI4Test {
         player.volume = 0.1f
         assertEquals(0.1f, player.volume, "control: the tamper took effect")
         engine.setVolume(0.5f)
+        pumpMainSlices(slices = 2) { }
         assertEquals(0.5f, player.volume, "an equal volume was dropped instead of applied")
 
         player.volume = 0.1f
         engine.setVolume(0.5f)
+        pumpMainSlices(slices = 2) { }
         assertEquals(0.5f, player.volume, "the same again, a third write of one value")
         engine.release()
         pumpMainSlices(slices = 2) { }
@@ -69,6 +72,7 @@ class AvPlayerEngineCellsAdvI4Test {
     fun anEqualVolumeIsAppliedToTheNextLoadToo() {
         val engine: AvPlayerEngine = newEngine()
         engine.setVolume(0.3f)
+        pumpMainSlices(slices = 2) { }
         engine.setVolume(0.3f)
         loadOnMain(engine)
         assertEquals(0.3f, engine.mainPlayer().volume, "first load")
@@ -86,15 +90,19 @@ class AvPlayerEngineCellsAdvI4Test {
         loadOnMain(engine)
         val player: AVPlayer = engine.mainPlayer()
         engine.setSpeed(2f)
+        pumpMainSlices(slices = 2) { }
         assertEquals(0f, player.rate, "control: a paused player is not resumed by a speed change")
         engine.start()
+        pumpMainSlices(slices = 2) { }
         assertEquals(2f, player.rate, "control: start applies the remembered speed")
 
         player.rate = 1f
         assertEquals(1f, player.rate, "control: the tamper took effect")
         engine.setSpeed(2f)
+        pumpMainSlices(slices = 2) { }
         assertEquals(2f, player.rate, "an equal speed was dropped instead of applied to a moving player")
         engine.pause()
+        pumpMainSlices(slices = 2) { }
         engine.release()
         pumpMainSlices(slices = 2) { }
     }
@@ -103,11 +111,14 @@ class AvPlayerEngineCellsAdvI4Test {
     fun theSpeedChosenWithNothingLoadedHoldsFromTheFirstPlayOfEveryLaterSource() {
         val engine: AvPlayerEngine = newEngine()
         engine.setSpeed(1.5f)
+        pumpMainSlices(slices = 2) { }
         repeat(2) { round: Int ->
             loadOnMain(engine)
             engine.start()
+            pumpMainSlices(slices = 2) { }
             assertEquals(1.5f, engine.mainPlayer().rate, "round $round: the speed set before any load applies on the first start")
             engine.pause()
+            pumpMainSlices(slices = 2) { }
             engine.release()
             pumpMainSlices(slices = 2) { }
         }
