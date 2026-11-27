@@ -97,6 +97,7 @@ class MediaPlayerEngineSteadyPhaseSuspectAdvA5Test {
         val handle: MediaPlayer = created.single()
         assertNull(engine.livePlayer, "$what: load threw $failure but its handle is still the live one")
         pumpLooperUntil("the engine's IO thread to free the handle") { handle.hostile().releases.get() >= 1 }
+        letQueuedFreesRun(engine)
         assertEquals(1, handle.hostile().releases.get(), "$what: the handle of the failed load must be freed")
     }
 

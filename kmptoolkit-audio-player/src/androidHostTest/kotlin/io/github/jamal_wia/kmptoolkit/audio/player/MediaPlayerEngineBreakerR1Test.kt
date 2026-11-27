@@ -192,6 +192,7 @@ class MediaPlayerEngineBreakerR1Test {
         engine.release()
 
         pumpLooperUntil("the engine's IO thread to free the handle") { player.releaseCount() >= 1 }
+        letQueuedFreesRun(engine)
         assertEquals(1, player.releaseCount())
         assertNull(engine.livePlayer)
         pumpLooperUntil("the load parked in prepareAsync to end after release()", bound = 10.seconds) { loading.isCompleted }
@@ -221,6 +222,7 @@ class MediaPlayerEngineBreakerR1Test {
 
             assertTrue(loading.isCancelled)
             pumpLooperUntil("the engine's IO thread to free the handle") { player.releaseCount() >= 1 }
+            letQueuedFreesRun(engine)
             assertEquals(1, player.releaseCount(), "the handle of the cancelled prepare must be released exactly once")
             assertNull(engine.livePlayer)
             // Callbacks dequeued before the clear, delivered after it: neither may crash nor report.
@@ -229,7 +231,7 @@ class MediaPlayerEngineBreakerR1Test {
             idleMainLooper()
             assertTrue(events.calls.isEmpty(), "a late prepare callback reported: ${events.calls}")
             engine.release()
-            letQueuedFreesRun()
+            letQueuedFreesRun(engine)
             assertEquals(1, player.releaseCount(), "a second release must not free the handle again")
         }
 
@@ -314,6 +316,7 @@ class MediaPlayerEngineBreakerR1Test {
 
                 assertNotNull(loading.await(), "a load whose handle was released must not succeed")
                 pumpLooperUntil("the engine's IO thread to free the handle") { published.releaseCount() >= 1 }
+                letQueuedFreesRun(engine)
                 assertEquals(1, published.releaseCount())
                 assertNull(engine.livePlayer)
             } finally {
@@ -418,6 +421,7 @@ class MediaPlayerEngineBreakerR1Test {
                     "(seq ${listenerReturnedAt.get()})",
             )
             pumpLooperUntil("the engine's IO thread to free the handle") { player.releaseCount() >= 1 }
+            letQueuedFreesRun(engine)
             assertEquals(1, player.releaseCount())
         }
 
@@ -457,6 +461,7 @@ class MediaPlayerEngineBreakerR1Test {
 
             assertEquals(listOf("failed"), calls.toList(), "only the first error may report")
             pumpLooperUntil("the engine's IO thread to free the handle") { player.releaseCount() >= 1 }
+            letQueuedFreesRun(engine)
             assertEquals(1, player.releaseCount())
             assertNull(engine.livePlayer)
 

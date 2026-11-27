@@ -121,8 +121,9 @@ class MediaPlayerEngineIsolationAdvA5Test {
 
         first.release()
         pumpLooperUntil("the engine's IO thread to free the handle") { a.shadow().releases.get() >= 1 }
+        letQueuedFreesRun(first)
         assertEquals(1, a.shadow().releases.get())
-        letQueuedFreesRun()
+        letQueuedFreesRun(second)
         assertEquals(0, b.shadow().releases.get(), "releasing one engine freed the other's handle")
         assertEquals(b, second.livePlayer)
         b.shadow().infoAll.get().last().onInfo(b, MediaPlayer.MEDIA_INFO_BUFFERING_START, 0)

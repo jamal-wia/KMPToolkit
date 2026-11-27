@@ -101,6 +101,7 @@ class MediaPlayerEngineWakeupFixAdvA3Test {
             assertTrue(ended.await() is CancellationException, "ended with ${ended.await()}")
             assertEquals(0, prepares.get(), "the load must not prepare a handle release() already took")
             pumpLooperUntil("the engine's IO thread to free the handle") { created.single().shadow().releases.get() >= 1 }
+            letQueuedFreesRun(engine)
             assertEquals(1, created.single().shadow().releases.get(), "the handle is freed exactly once")
             assertNull(engine.livePlayer)
         } finally {
@@ -123,6 +124,7 @@ class MediaPlayerEngineWakeupFixAdvA3Test {
         }
         assertTrue(ended.await() is CancellationException, "the load must end cancelled")
         pumpLooperUntil("the engine's IO thread to free the handle") { first.shadow().releases.get() >= 1 }
+        letQueuedFreesRun(engine)
         assertEquals(1, first.shadow().releases.get(), "the previous source is freed once")
         assertNull(engine.livePlayer)
         val wanted = scope.async { runCatching { engine.load(AudioSource.Remote(URL_B)) }.exceptionOrNull() }

@@ -73,10 +73,6 @@ class MediaPlayerEngineScheduledFreeTest {
         }
     }
 
-    private suspend fun awaitScheduledFrees(engine: MediaPlayerEngine) {
-        pumpLooperUntil("the engine's scheduled frees to finish") { engine.queuedFrees == 0 }
-    }
-
     private suspend fun load(engine: MediaPlayerEngine): MediaPlayer = coroutineScope {
         val loading = async(Dispatchers.Default) { runCatching { engine.load(AudioSource.Remote(URL)) }.exceptionOrNull() }
         pumpLooperUntil("the load") { loading.isCompleted }
@@ -92,7 +88,7 @@ class MediaPlayerEngineScheduledFreeTest {
 
         refusing.set(true)
         engine.release()
-        awaitScheduledFrees(engine)
+        letQueuedFreesRun(engine)
 
         assertEquals(1, player.releaseCount(), "the free of a refused dispatch must run, in place")
         assertEquals(0, engine.queuedFrees)
@@ -113,7 +109,7 @@ class MediaPlayerEngineScheduledFreeTest {
         // The library cancels the job of a refused task and hands the task to a fallback thread; the body must still run.
         refusing.set(true)
         engine.release()
-        awaitScheduledFrees(engine)
+        letQueuedFreesRun(engine)
 
         assertEquals(1, player.releaseCount(), "the free of a refused task must run on the fallback thread")
         assertEquals(0, engine.queuedFrees)
@@ -135,7 +131,7 @@ class MediaPlayerEngineScheduledFreeTest {
         assertEquals(1, engine.queuedFrees, "a second release has no handle and schedules nothing")
 
         view.runHeld()
-        awaitScheduledFrees(engine)
+        letQueuedFreesRun(engine)
         assertEquals(1, player.releaseCount(), "the held free ran once")
         assertEquals(0, engine.queuedFrees)
     }

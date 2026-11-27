@@ -98,6 +98,7 @@ class MediaPlayerEngineReleaseAfterPreparedSuspectAdvA1Test {
                 prepared.onPrepared(player)
                 engine.release()
                 pumpLooperUntil("the engine's IO thread to free the handle") { player.shadow().releases.value >= 1 }
+                letQueuedFreesRun(engine)
                 assertEquals(1, player.shadow().releases.value, "control: release() freed the handle once")
                 assertNull(engine.livePlayer, "control: nothing is published after release()")
 
