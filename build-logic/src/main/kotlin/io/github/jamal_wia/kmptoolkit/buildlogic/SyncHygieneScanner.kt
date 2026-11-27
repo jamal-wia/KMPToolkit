@@ -120,9 +120,11 @@ internal object SyncHygieneScanner {
     private val kotlinVolatileTarget: Regex = Regex("""^kotlin\.(?:[\w.]+\.)?Volatile$""")
     private val kotlinSynchronizedAnnotationTarget: Regex = Regex("""^kotlin\.(?:[\w.]+\.)?Synchronized$""")
     private val kotlinSynchronizedTarget: Regex = Regex("""^kotlin\.(?:[\w.]+\.)?(?:synchronized|Synchronized)$""")
-    private val lowLevelMarker: Regex = Regex("""//\s*low-level-sync:(.*)$""")
-    private val lowLevelBody: Regex = Regex("""^\s*([\w-]+)\s+[-–—]\s+(\S.*)$""")
-    private val ignoreMarker: Regex = Regex("""//\s*sync-hygiene-ignore:(.*)$""")
+    // `(?s)`: a marker line holds no LF or CR (it is one line of `String.lines()`), but it may hold U+2028, U+2029 or U+0085,
+    // which `.` does not match and `$` does not accept mid-line; the text after the marker is the whole rest of the line.
+    private val lowLevelMarker: Regex = Regex("""(?s)//\s*low-level-sync:(.*)$""")
+    private val lowLevelBody: Regex = Regex("""(?s)^\s*([\w-]+)\s+[-–—]\s+(\S.*)$""")
+    private val ignoreMarker: Regex = Regex("""(?s)//\s*sync-hygiene-ignore:(.*)$""")
     private val whitespace: Regex = Regex("""\s+""")
 
     /** The `<Type>` of a `not-a-cell` marker: a type name (optionally package-qualified), not any token. */
@@ -140,6 +142,11 @@ internal object SyncHygieneScanner {
     /** Words that are never the callee of a call: `if (a).x`, `return (a).x` hold a parenthesised expression. */
     private val notCallee: Set<String> = setOf(
         "if", "while", "for", "when", "return", "throw", "else", "in", "is", "as", "do", "try", "catch", "finally",
+    )
+
+    /** Operators that a type-argument list never holds: `a < b && c > (d)` is two comparisons, not `a<b && c>(d)`. */
+    private val notInTypeArguments: Set<String> = setOf(
+        "&&", "||", "==", "!=", "===", "!==", "<=", ">=", "+", "-", "/", "%", "++", "--", "+=", "-=", "*=", "/=", "%=", "!!",
     )
 
     private val compoundOperators: Set<String> = setOf("++", "--", "+=", "-=", "*=", "/=", "%=")
@@ -258,6 +265,7 @@ internal object SyncHygieneScanner {
                         ">" -> { depth--; if (depth == 0) return j + 1 }
                         "(", "[" -> { if (match[j] < 0) return -1; j = match[j] }
                         ";", "{", "}", "=", ")", "]" -> return -1
+                        in notInTypeArguments -> return -1
                     }
                 }
                 j++
@@ -280,6 +288,7 @@ internal object SyncHygieneScanner {
                         "<" -> { depth--; if (depth == 0) return j }
                         ")", "]" -> { if (match[j] < 0) return -1; j = match[j] }
                         ";", "{", "}", "=", "(", "[" -> return -1
+                        in notInTypeArguments -> return -1
                     }
                 }
                 j--
@@ -364,14 +373,22 @@ internal object SyncHygieneScanner {
             return name
         }
 
+        /** Whether the `)` at [i] closes the parenthesis of an `if`, `while`, `for` or `when` header: what follows is a statement or an expression of its own. */
+        fun closesHeader(i: Int): Boolean {
+            if (i < 0 || i >= n || !t[i].isOp(")")) return false
+            val open: Int = match[i]
+            return open > 0 && (t[open - 1].isWord("if") || t[open - 1].isWord("while") || t[open - 1].isWord("for") || t[open - 1].isWord("when"))
+        }
+
         /** Whether the token at [i] can end an operand (so a following `++` is a postfix operator). */
         fun endsOperand(i: Int): Boolean {
             if (i < 0 || i >= n) return false
             val token: Token = t[i]
             return when (token.kind) {
-                TokenKind.IDENT -> token.backticked || token.text !in notCallee
+                // `return@run`, `break@loop` and a label definition `loop@` end no operand; `this@Fake` does.
+                TokenKind.IDENT -> token.backticked || (token.text.substringBefore('@') !in notCallee && !token.text.endsWith("@"))
                 TokenKind.NUMBER, TokenKind.STRING, TokenKind.CHAR, TokenKind.TPL_CLOSE -> true
-                TokenKind.OP -> token.text == ")" || token.text == "]" || token.text == "}" || token.text == "!!"
+                TokenKind.OP -> (token.text == ")" && !closesHeader(i)) || token.text == "]" || token.text == "}" || token.text == "!!"
                 else -> false
             }
         }
@@ -385,8 +402,11 @@ internal object SyncHygieneScanner {
             val before: Token = t[open - 1]
             return when {
                 before.kind == TokenKind.IDENT && (before.backticked || before.text !in notCallee) -> open - 1
-                before.isOp(">") -> open - 1
-                before.isOp(")") || before.isOp("]") -> open - 1
+                // A `>` ends a callee only as the close of type arguments (`f<T>(x)`); `a > (x as B)` is a comparison.
+                before.isOp(">") -> if (skipTypeArgsBack(open - 1) > 0) open - 1 else -1
+                // The `)` of an `if (c) (x as B)` header is no callee of the parenthesis after it.
+                before.isOp(")") -> if (closesHeader(open - 1)) -1 else open - 1
+                before.isOp("]") -> open - 1
                 allowLambdaBase && before.isOp("}") -> open - 1
                 else -> -1
             }
@@ -642,6 +662,19 @@ internal object SyncHygieneScanner {
 
         val names: MutableSet<String> = linkedSetOf()
 
+        // The nearest `var`/`val` at or before / at or after each token, computed once: the searches below ask "which
+        // declaration is near this token" for every annotation and delegate, and walking the token list per question made
+        // a long line quadratic. Each is the same answer as the walk, only found in O(1).
+        val isDeclarationKeyword: (Int) -> Boolean = { t[it].isWord("var") || t[it].isWord("val") }
+        val keywordAtOrBefore: IntArray = IntArray(n)
+        for (k in 0 until n) keywordAtOrBefore[k] = if (isDeclarationKeyword(k)) k else if (k > 0) keywordAtOrBefore[k - 1] else -1
+        val keywordAtOrAfter: IntArray = IntArray(n + 1)
+        keywordAtOrAfter[n] = -1
+        for (k in n - 1 downTo 0) keywordAtOrAfter[k] = if (isDeclarationKeyword(k)) k else keywordAtOrAfter[k + 1]
+        // The name of a declaration, read once per keyword (a line of annotations asks about the same `var` again and again).
+        val declaredName: MutableMap<Int, String?> = HashMap()
+        fun nameOf(keyword: Int): String? = declaredName.getOrPut(keyword) { syntax.declarationName(keyword) }
+
         // Annotations: SH1 on `Volatile` (and the names it declares), SH3 on `Synchronized`.
         for (k in 0 until n) {
             if (header[k] || t[k].kind != TokenKind.AT) continue
@@ -650,14 +683,8 @@ internal object SyncHygieneScanner {
             repeat(volatileEntries) { hit(SyncHygieneRule.SH1, t[k].line) }
             if (volatileEntries > 0) {
                 val limit: Int = t[annotation.end].line + SUPPRESSION_WINDOW
-                var j: Int = annotation.end + 1
-                while (j < n && t[j].line <= limit) {
-                    if (t[j].isWord("var") || t[j].isWord("val")) {
-                        syntax.declarationName(j)?.let { names += it }
-                        break
-                    }
-                    j++
-                }
+                val j: Int = keywordAtOrAfter[annotation.end + 1]
+                if (j >= 0 && t[j].line <= limit) nameOf(j)?.let { names += it }
             }
             if (!test) repeat(annotation.entries.count { it.segments.last() == "Synchronized" }) { hit(SyncHygieneRule.SH3, t[k].line) }
         }
@@ -720,20 +747,14 @@ internal object SyncHygieneScanner {
             if (j < n && t[j].isOp("<")) j = syntax.skipTypeArgs(j)
             if (j !in 0 until n || !t[j].isOp("(")) continue
             // The name: the nearest `var|val` before the delegate within the three lines above.
-            var m: Int = k - 1
-            while (m >= 0 && t[m].line >= t[k].line - SUPPRESSION_WINDOW) {
-                if (t[m].isWord("var") || t[m].isWord("val")) {
-                    syntax.declarationName(m)?.let { names += it }
-                    break
-                }
-                m--
-            }
+            val m: Int = if (k > 0) keywordAtOrBefore[k - 1] else -1
+            if (m >= 0 && t[m].line >= t[k].line - SUPPRESSION_WINDOW) nameOf(m)?.let { names += it }
         }
 
         // Registry: the accessor form, a `var` whose getter reads `<cell>.value`.
         for (k in 0 until n) {
             if (header[k] || !t[k].isWord("var")) continue
-            val name: String = syntax.declarationName(k) ?: continue
+            val name: String = nameOf(k) ?: continue
             val limit: Int = t[k].line + SUPPRESSION_WINDOW
             var j: Int = k + 1
             while (j < n && t[j].line <= limit) {
