@@ -96,7 +96,9 @@ public fun createAudioPlayer(
  * drives the engine, [establishing] already holds the state it heads for, and after each engine call [interrupted]
  * tells whether such a call changed the player; the transition then stops, leaving behind only what the new state owes
  * ([settleInterruptedPlay], [resumeAfterInterruptedEnd]). A call that throws after the engine was already driven
- * settles on `Error` ([settled]).
+ * settles on `Error` ([settled]). The check follows every engine call that a re-entrant call could have preceded (the
+ * length read before a position read, the start before the rate push, the poll tick's reads), so after `release()` the
+ * engine is never called again: `dispose` is the last call it receives.
  *
  * ### Settings are the player's
  *
@@ -472,6 +474,9 @@ private class EngineAudioPlayer(
             } catch (@Suppress("TooGenericExceptionCaught") cause: Throwable) {
                 // A setting the engine refuses is not left as Preparing forever: free the source and settle on
                 // Error. These calls are synchronous, so a CancellationException from one is the engine's failure.
+                // A source an engine's own call dropped (release, unload, a nested prepare) is not freed a second time:
+                // after a release the engine is disposed, and a newer source is not this load's to free.
+                if (!isCurrent(load) || sourceEpoch.value != sourceAtPush) return@exclusive
                 try {
                     freeEngineSource()
                 } catch (@Suppress("TooGenericExceptionCaught") releaseFailure: Throwable) {
@@ -669,7 +674,11 @@ private class EngineAudioPlayer(
      */
     private fun staleCompletionLocked() {
         if (released || effectiveState() !is PlayerState.Playing) return
+        val entry: Long = writes
         engine.start()
+        // An engine that releases or unloads the player from inside the start is not called again (a seek it makes
+        // leaves a Playing player that still owes the rate and the poll).
+        if (interrupted(entry)) return settleInterruptedPlay()
         engine.setSpeed(_playbackSpeedFlow.value)
     }
 
@@ -732,8 +741,10 @@ private class EngineAudioPlayer(
      */
     private fun resumeAfterInterruptedEnd() {
         if (released || effectiveState() !is PlayerState.Playing) return
+        val entry: Long = writes
         settled {
             engine.start()
+            if (interrupted(entry)) return settleInterruptedPlay()
             engine.setSpeed(_playbackSpeedFlow.value)
         }
         startPositionUpdates()
@@ -786,6 +797,7 @@ private class EngineAudioPlayer(
 
         val entry: Long = writes
         val duration: Long = freshDuration(current.duration ?: 0L)
+        if (interrupted(entry)) return
         // A seek onto the end of a completed source leaves Paused with the playhead at the end, which
         // is the end just the same.
         val atEnd: Boolean = duration > 0L && engine.positionMs() >= duration
@@ -1026,8 +1038,11 @@ private class EngineAudioPlayer(
         if (current !is PlayerState.Playing) return
         val duration: Long
         val position: Long
+        val entry: Long = writes
         try {
             duration = freshDuration(current.duration)
+            // An engine that released or changed the player from inside the length read is not read again.
+            if (interrupted(entry)) return
             position = engine.positionMs()
         } catch (@Suppress("TooGenericExceptionCaught") cause: Throwable) {
             // A tick has no caller to receive this: left to the scope's handler it would end the poll silently or

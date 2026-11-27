@@ -114,7 +114,9 @@ drives the engine, such a call sees the state that transport is heading for (ins
 is `Ready`; once `play()` has started the engine it is `Playing`); when the call changed the player, the interrupted
 transport stops before its next engine call or write, so the call is never undone. What the interrupted transport had
 already done stays consistent with the state the call left: a `play()` interrupted by a seek still sets the rate and
-polls; a completion interrupted the same way restarts the engine that stopped at its end. A new `prepare` frees the old
+polls; a completion interrupted the same way restarts the engine that stopped at its end. After `release()` the engine
+is never called again, whichever of its own calls made the release (a length read, a start, a poll tick's reads): `dispose`
+is the last call it receives. A new `prepare` frees the old
 source with the player already `Preparing`, so a call made from inside that release finds no source to act on.
 
 **An engine call that throws halfway.** A transport call whose first engine call succeeded and whose next one throws
