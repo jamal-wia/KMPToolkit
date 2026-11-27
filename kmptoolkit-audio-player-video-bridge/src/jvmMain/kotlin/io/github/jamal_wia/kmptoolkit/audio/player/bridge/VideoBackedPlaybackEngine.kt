@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 
@@ -77,17 +78,24 @@ internal class VideoBackedPlaybackEngine(
     // the swap; a call already running on another thread is the video engine's to fence (release() inherits that).
     private val forwarder: MutableStateFlow<Forwarder?> = MutableStateFlow(null)
 
+    // The cell is the single truth of "the current listener"; the video engine is made to hold what the cell holds.
+    // Each call publishes its forwarder (a fresh object per call, so an equal listener still replaces: D-9), then
+    // installs the cell's value in the video engine and repeats while another call changed the cell meanwhile. The
+    // last `video.setListener` of any interleaving is therefore followed by a check that it installed the current
+    // value, so the engine ends up holding the cell's value however the calls overlap. The replaced forwarder is
+    // switched off only after the new one is installed: an event the video engine reports on the old forwarder
+    // during the swap still reaches the listener instead of vanishing between the two.
     override fun setListener(listener: PlaybackEngineListener?) {
-        val replaced: Forwarder? = forwarder.value
-        replaced?.active?.value = false
-        if (listener == null) {
-            forwarder.value = null
-            video.setListener(null)
-        } else {
-            val installed = Forwarder(listener, mapFailure)
-            forwarder.value = installed
-            video.setListener(installed)
+        val published: Forwarder? = listener?.let { target: PlaybackEngineListener -> Forwarder(target, mapFailure) }
+        val replaced: Forwarder? = forwarder.getAndUpdate { published }
+        var wanted: Forwarder? = published
+        while (true) {
+            video.setListener(wanted)
+            val current: Forwarder? = forwarder.value
+            if (current === wanted) break
+            wanted = current
         }
+        replaced?.active?.value = false
     }
 
     override suspend fun load(source: AudioSource) {
