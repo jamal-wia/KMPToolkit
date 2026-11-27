@@ -47,6 +47,9 @@ class AdvA1ShadowMediaPlayer : ShadowMediaPlayer() {
     @Implementation
     override fun prepareAsync() {
         prepareFailure.value?.let { throw it }
+        // The platform's own answer for a released player (native code throws IllegalStateException); the stock
+        // shadow lets it through, which would hide what the engine does when a release lands before its prepare.
+        if (releases.value > 0) throw IllegalStateException("prepareAsync called on a released MediaPlayer")
         super.prepareAsync()
     }
 
