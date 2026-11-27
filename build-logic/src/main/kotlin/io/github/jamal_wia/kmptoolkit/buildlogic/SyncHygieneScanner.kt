@@ -192,7 +192,8 @@ internal object SyncHygieneScanner {
      * Limits a lexical scan cannot see: an implicit receiver (`with(fake) { clock++ }`, `apply`) in another file, a
      * read-modify-write written as a call (`x = maxOf(x, y)`, `x = x.plus(1)`, `x = x.let { ... }`), a self-assignment
      * with the name second (`x = 1 + x`), a receiver chain of more than [MAX_CHAIN_SEGMENTS] segments in the prefix or
-     * self-assignment forms, a field annotated through a `typealias` of `Volatile`, a read-modify-write in another
+     * self-assignment forms (the postfix and compound forms are found at any depth; a marker covers such a statement
+     * from the first token of the last [MAX_CHAIN_SEGMENTS] segments), a field annotated through a `typealias` of `Volatile`, a read-modify-write in another
      * module (modules are scanned one at a time, so only a property of this module's main code can be reached that way:
      * the accessor-form knobs of a published `-testing` fake, which are consumer test API driven from one test thread;
      * a `stateCell` never leaves its module, because `test-support` is a test-only dependency and test source sets are
@@ -466,6 +467,10 @@ internal object SyncHygieneScanner {
         /**
          * The receiver chain read left to right from [start], which must end at an identifier not followed by a
          * connector, call, index or `!!`; at most [MAX_CHAIN_SEGMENTS] connectors.
+                    // Every use only asks whether the chain is longer than the bound (the forms that read the receiver text
+                    // skip a longer one), so the walk ends there: a chain of n registered names costs n times the bound,
+                    // not n squared. [Chain.first] of a chain cut here is the start of its last segment read.
+                    if (segments > MAX_CHAIN_SEGMENTS) return Chain(start, segments)
          */
         fun chainForward(start: Int): Forward? {
             var i: Int = start
