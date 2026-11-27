@@ -41,7 +41,7 @@ import org.junit.Assume
  * starved is voided and measured again (at most [MAX_WINDOWS] windows), never counted against the port.
  *
  * Video players are never disposed except in C9, which does it once, after the player has played (the CoreVideo
- * dispose race of docs/kmptoolkit-video-player-javafx/05-platform-notes.md, "Known issue"); every other test leaves
+ * dispose race of docs/kmptoolkit-video-player-javafx/05-platform-notes.md, "Known issue: releasing a video player on macOS can crash the JVM"); every other test leaves
  * its player paused.
  */
 class JavaFxNativePlayerConformanceTest {

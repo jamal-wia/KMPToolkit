@@ -255,12 +255,14 @@ decoder writes straight into memory without a render-and-read-back step.
   On every platform the native player keeps its old speed until 300 ms after the seek and until the playhead has
   then moved about 200 ms of media (counted as for a resume: a reading that runs ahead of the clock or steps back
   restarts the count), and then takes the new one.
-  In probe runs on macOS, a speed written right after the engine's own seek to the start (the first play at a
+  In earlier probe runs on macOS, a speed written right after the engine's own seek to the start (the first play at a
   speed, or a resume within about 100 ms of the start, not a resume of a looping clip paused where its loop restarted, which takes no seek since 5.0.0) left the playhead standing still once in 120 rounds, and
   not in 40 first plays of a fresh clip or in 120 resumes after a seek; before the native player reports playing,
   the engine still gives that speed at once (a speed after that is held as described above),
   because holding it back would play the start of every such play at normal speed for half a second or more.
-  This is not changed by 5.0.0.
+  This is not changed by 5.0.0. The 7.0.0 measurement of a speed set while paused or before load, then `seekTo(0)` and
+  `play()`, found the hold about one play in five, not once in 120 (see "Known issue: a speed set while paused can
+  leave the playhead at 0 on macOS").
   A rate that is not finite and positive, or a NaN volume, is ignored at the engine (the player never
   passes one). Any other speed is handed to JavaFX unchanged; JavaFX documents playback rates from 0 to 8, and what the native
   decoder does above 8 has not been measured, so give the player a `playbackSpeedRange` within 8x if it plays through this engine.

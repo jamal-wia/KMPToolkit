@@ -19,7 +19,7 @@ internal class ChildRun(val exit: Int, val output: String, val attempts: Int, va
 
 /**
  * Starts `mainClass` in a child JVM (test classpath, crash flags of [childJvmCrashGuardArgs]) and returns
- * its output. The known environment crash (OpenJFX macOS display link race, `docs/kmptoolkit-video-player-javafx/05-platform-notes.md`, section "Known issue")
+ * its output. The known environment crash (OpenJFX macOS display link race, `docs/kmptoolkit-video-player-javafx/05-platform-notes.md`, section "Known issue: releasing a video player on macOS can crash the JVM")
  * has two forms, and an attempt that ends in either is repeated, up to [maxAttempts] in all:
  *  - exit value 137 or 134 together with an `hs_err` file of that child whose problematic frame is in CoreVideo
  *    (`CVHWTime::reset`);

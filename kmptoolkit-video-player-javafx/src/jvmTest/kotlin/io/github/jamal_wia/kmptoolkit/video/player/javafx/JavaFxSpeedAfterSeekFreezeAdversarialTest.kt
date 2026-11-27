@@ -77,7 +77,7 @@ class JavaFxSpeedAfterSeekFreezeAdversarialTest {
             } finally {
                 // Not waiting for the code under test: the player is let run for a moment before it is released. A
                 // video player disposed right after its first frames can hit the OpenJFX CoreVideo display-link race
-                // that kills the JVM (docs/kmptoolkit-video-player-javafx/05-platform-notes.md, "Known issue"); this
+                // that kills the JVM (docs/kmptoolkit-video-player-javafx/05-platform-notes.md, "Known issue: releasing a video player on macOS can crash the JVM"); this
                 // is the documented mitigation, a real-time pause for that native-crash workaround only.
                 // timing-hygiene-ignore: TH1 inject the CoreVideo release window: a pause that is the native-crash workaround, not a wait for a condition
                 Thread.sleep(300L)
@@ -155,7 +155,7 @@ class JavaFxSpeedAfterSeekFreezeAdversarialTest {
             } finally {
                 // Not waiting for the code under test: the player is let run for a moment before it is released. A
                 // video player disposed right after its first frames can hit the OpenJFX CoreVideo display-link race
-                // that kills the JVM (docs/kmptoolkit-video-player-javafx/05-platform-notes.md, "Known issue"); this
+                // that kills the JVM (docs/kmptoolkit-video-player-javafx/05-platform-notes.md, "Known issue: releasing a video player on macOS can crash the JVM"); this
                 // is the documented mitigation, a real-time pause for that native-crash workaround only.
                 // timing-hygiene-ignore: TH1 inject the CoreVideo release window: a pause that is the native-crash workaround, not a wait for a condition
                 Thread.sleep(300L)

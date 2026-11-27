@@ -18,7 +18,7 @@ internal object TestClip {
      * The churn clip: 3 s of silent AAC in an `.m4a`, audio only and as long as [ASSET]. On macOS it stays on the
      * AVFoundation backend like the video clip (JavaFX hands WAV to GStreamer instead), but a player without a
      * video track never gets a CoreVideo display link, so it cannot hit the OpenJFX dispose race (see
-     * `docs/kmptoolkit-video-player-javafx/05-platform-notes.md`, section "Known issue").
+     * `docs/kmptoolkit-video-player-javafx/05-platform-notes.md`, section "Known issue: releasing a video player on macOS can crash the JVM").
      */
     const val AUDIO_ASSET: String = "silence-aac-3s.m4a"
 
@@ -61,7 +61,7 @@ internal const val HS_ERR_DIR_PROPERTY: String = "kmptoolkit.test.hsErrDir"
 /**
  * JVM flags for a child JVM a test starts, mirroring the test task's own: a native crash inside
  * OpenJFX's macOS media backend then ends the child with SIGKILL (no macOS crash dialog) and leaves
- * its `hs_err` log under the build directory. See `docs/kmptoolkit-video-player-javafx/05-platform-notes.md`, section "Known issue".
+ * its `hs_err` log under the build directory. See `docs/kmptoolkit-video-player-javafx/05-platform-notes.md`, section "Known issue: releasing a video player on macOS can crash the JVM".
  */
 internal fun childJvmCrashGuardArgs(hsErrDir: String? = System.getProperty(HS_ERR_DIR_PROPERTY)): List<String> {
     val dir: String = hsErrDir ?: return emptyList()
