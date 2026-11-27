@@ -256,6 +256,8 @@ internal class AvPlayerEngine(
         // while the cleanup of the body runs on main whenever the queue turns. A body cancelled before it started never
         // runs; one cancelled while suspended tears its own session down in its catch; one that already finished is torn
         // down by the completion handler below.
+        // A cell (nothing collects it): the body publishes its session here, a cancelled caller on any thread reads it.
+        val installed: MutableStateFlow<Session?> = MutableStateFlow(null)
         val body: Deferred<Session> = mainScope.async {
             if (managesAudioSession) activateAudioSession()
 
@@ -264,6 +266,7 @@ internal class AvPlayerEngine(
             created.volume = volume
             val loading = Session(created, item)
             session.value = loading
+            installed.value = loading
             try {
                 // A release() from another thread that ran before the session was visible swapped nothing out;
                 // the epoch tells this load it was released anyway.
@@ -297,6 +300,11 @@ internal class AvPlayerEngine(
             // up itself; if it finished (before or after this point) its session is swapped out here, unless release() or
             // the body's own catch already took it (compareAndSet: torn down exactly once). Nothing here waits for main.
             body.cancel()
+            // The swap is atomic and needs no main thread, so the engine holds nothing the moment load returns; only the
+            // teardown of the native objects is posted to main.
+            installed.value?.let { started: Session ->
+                if (session.compareAndSet(started, null)) onMain { tearDown(started) }
+            }
             body.invokeOnCompletion { cause: Throwable? ->
                 if (cause == null) {
                     val orphan: Session = body.getCompleted()
