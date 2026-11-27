@@ -48,6 +48,12 @@ class MediaPlayerEngineThreadsAdvA4Test {
 
     private fun workers(): Int = Thread.getAllStackTraces().keys.count { it.name.startsWith("DefaultDispatcher-worker") }
 
+    /** Worker threads that are inside a parked platform open right now (an `OpenGate.park` frame on their stack; the name of an internal function carries a module suffix, so it is matched by prefix). */
+    private fun blockedInPlatform(): Int = Thread.getAllStackTraces().count { (thread: Thread, stack: Array<StackTraceElement>) ->
+        thread.name.startsWith("DefaultDispatcher-worker") &&
+            stack.any { it.className == OpenGate::class.java.name && it.methodName.startsWith("park") }
+    }
+
     private suspend fun stuckWave(engines: Int): Int {
         val gate = OpenGate()
         val jobs: MutableList<Job> = mutableListOf()
@@ -63,11 +69,13 @@ class MediaPlayerEngineThreadsAdvA4Test {
                 jobs += launch(Dispatchers.Default, start = CoroutineStart.DEFAULT) { engine.load(AudioSource.Remote(URL)) }
             }
             pumpLooperUntil("all $engines opens parked") { openers.all { it.opens.get() == 1 } }
+            pumpLooperUntil("control: $engines stuck opens must be visible as $engines threads blocked in the platform") { blockedInPlatform() == engines }
             val seen: Int = workers()
             jobs.forEach { it.cancelAndJoin() }
             all.forEach { it.release(); it.dispose() }
             gate.open()
             pumpLooperUntil("orphans freed their handles") { created.isNotEmpty() && created.all { p: MediaPlayer -> (org.robolectric.shadow.api.Shadow.extract<AdvA4ShadowMediaPlayer>(p)).releases.get() == 1 } }
+            pumpLooperUntil("no thread still blocked in the platform after release and the gate opened") { blockedInPlatform() == 0 }
             seen
         }
         return peak
@@ -89,7 +97,6 @@ class MediaPlayerEngineThreadsAdvA4Test {
 
         created.clear()
         val firstPeak: Int = stuckWave(WAVE)
-        assertTrue(firstPeak - afterChurn >= WAVE / 2, "control: $WAVE stuck opens must be visible as threads ($afterChurn -> $firstPeak)")
         created.clear()
         val secondPeak: Int = stuckWave(WAVE)
         assertTrue(

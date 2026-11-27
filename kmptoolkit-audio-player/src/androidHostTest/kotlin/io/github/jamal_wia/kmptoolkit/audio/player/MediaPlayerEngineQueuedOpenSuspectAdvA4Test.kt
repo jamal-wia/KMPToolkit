@@ -75,35 +75,39 @@ class MediaPlayerEngineQueuedOpenSuspectAdvA4Test {
         }
         val engine = MediaPlayerEngine(context, counting)
         repeat(PARKED) { scripted.parkNextBefore(gate) }
-        repeat(PARKED) { index: Int ->
-            val job: Job = launch(Dispatchers.Default) { engine.load(AudioSource.Remote(URL)) }
-            pumpLooperUntil("open #$index entered the platform") { opened.get() == index + 1 }
-            job.cancelAndJoin()
+        try {
+            repeat(PARKED) { index: Int ->
+                val job: Job = launch(Dispatchers.Default) { engine.load(AudioSource.Remote(URL)) }
+                pumpLooperUntil("open #$index entered the platform") { opened.get() == index + 1 }
+                job.cancelAndJoin()
+            }
+            assertEquals(PARKED, opened.get(), "control: every parked open entered the platform")
+            // The engine's open scope is full now: these opens can only queue. Their loads are cancelled before any can run.
+            repeat(QUEUED) {
+                // undispatched: load runs on this thread up to its suspension in the open, so each one really queues
+                val job: Job = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) { engine.load(AudioSource.Remote(URL)) }
+                job.cancelAndJoin()
+            }
+            assertEquals(
+                PARKED,
+                opened.get(),
+                "control: the scope is really full, so the queued opens have not entered the platform yet",
+            )
+            gate.open()
+            pumpLooperUntil("every started open returned and every handle was freed") {
+                returned.get() == opened.get() && created.isNotEmpty() && created.all { it.shadow().releases.get() >= 1 }
+            }
+            engine.release()
+            assertEquals(
+                PARKED,
+                opened.get(),
+                "a load cancelled while its open was still queued must not perform the platform open " +
+                    "(${opened.get() - PARKED} of $QUEUED cancelled loads still opened their source)",
+            )
+            assertTrue(created.all { it.shadow().releases.get() == 1 }, "every created handle freed exactly once")
+        } finally {
+            gate.open()
         }
-        assertEquals(PARKED, opened.get(), "control: every parked open entered the platform")
-        // The engine's open scope is full now: these opens can only queue. Their loads are cancelled before any can run.
-        repeat(QUEUED) {
-            // undispatched: load runs on this thread up to its suspension in the open, so each one really queues
-            val job: Job = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) { engine.load(AudioSource.Remote(URL)) }
-            job.cancelAndJoin()
-        }
-        assertEquals(
-            PARKED,
-            opened.get(),
-            "control: the scope is really full, so the queued opens have not entered the platform yet",
-        )
-        gate.open()
-        pumpLooperUntil("every started open returned and every handle was freed") {
-            returned.get() == opened.get() && created.isNotEmpty() && created.all { it.shadow().releases.get() >= 1 }
-        }
-        engine.release()
-        assertEquals(
-            PARKED,
-            opened.get(),
-            "a load cancelled while its open was still queued must not perform the platform open " +
-                "(${opened.get() - PARKED} of $QUEUED cancelled loads still opened their source)",
-        )
-        assertTrue(created.all { it.shadow().releases.get() == 1 }, "every created handle freed exactly once")
     }
 
     private companion object {
