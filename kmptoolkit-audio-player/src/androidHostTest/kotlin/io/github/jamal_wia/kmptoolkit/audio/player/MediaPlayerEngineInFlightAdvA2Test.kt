@@ -88,8 +88,8 @@ class MediaPlayerEngineInFlightAdvA2Test {
             val blocked: Boolean = !finished.value
             // control: release() does wait for the running call
             val releaser: Thread = thread(name = "adv-a2-inflight-release") { engine.release() }
-            val deadline: Long = System.nanoTime() + 10_000_000_000L
-            while (releaser.state == Thread.State.RUNNABLE && System.nanoTime() < deadline) Thread.onSpinWait()
+            var spins = 0
+            while (releaser.state == Thread.State.RUNNABLE && spins++ < MAX_SPINS) Thread.onSpinWait()
             val releaseWaited: Boolean = releaser.state != Thread.State.TERMINATED
             gate.open()
             callback.join(10_000L)
@@ -103,5 +103,6 @@ class MediaPlayerEngineInFlightAdvA2Test {
 
     private companion object {
         const val URL: String = "https://example.test/adv-a2-inflight.mp3"
+        const val MAX_SPINS: Int = 500_000_000
     }
 }
