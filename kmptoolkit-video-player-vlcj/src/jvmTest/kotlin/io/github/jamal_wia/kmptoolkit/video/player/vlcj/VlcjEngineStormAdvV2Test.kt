@@ -182,17 +182,20 @@ class VlcjEngineStormAdvV2Test {
     @Test
     fun `no picture is published after release returned while display threads keep delivering`() {
         val callbacks: VlcPlayerCallbacks = loadClip()
-        fun picture(): ByteBuffer = ByteBuffer.allocateDirect(4 * 4 * 4)
-        callbacks.display(picture(), 4, 4)
+        // Large pictures: the copy between the callback's `closed` check and the publication is then a long window, so a
+        // release is likely to land inside it (the publication's own check under the frame lock is what closes it).
+        fun picture(): ByteBuffer = ByteBuffer.allocateDirect(PICTURE_W * PICTURE_H * 4)
+        callbacks.display(picture(), PICTURE_W, PICTURE_H)
         assertTrue(engine.frames.value != null, "control: a picture before the release must be published")
         val go = CountDownLatch(1)
         val stop = CountDownLatch(1)
         val shown = AtomicInteger(0)
         val displayers: List<Thread> = (0 until DISPLAYERS).map { index ->
             daemon("advv2-display-$index") {
+                val buffer: ByteBuffer = picture()
                 go.await(FakeVlcRuntime.WAIT_SECONDS, TimeUnit.SECONDS)
                 while (stop.count != 0L) {
-                    callbacks.display(picture(), 4, 4)
+                    callbacks.display(buffer, PICTURE_W, PICTURE_H)
                     shown.incrementAndGet()
                 }
             }
@@ -221,5 +224,7 @@ class VlcjEngineStormAdvV2Test {
         const val JOIN_MS: Long = 20_000L
         const val INSTALLS: Int = 150
         const val DISPLAYERS: Int = 4
+        const val PICTURE_W: Int = 1_280
+        const val PICTURE_H: Int = 720
     }
 }
