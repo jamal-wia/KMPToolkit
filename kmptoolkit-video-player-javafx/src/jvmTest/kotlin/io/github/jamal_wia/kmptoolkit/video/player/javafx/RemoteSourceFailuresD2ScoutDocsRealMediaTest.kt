@@ -173,8 +173,8 @@ class RemoteSourceFailuresD2ScoutDocsRealMediaTest {
     @Test
     fun aConnectionResetWhileTheClipIsLoadingEndsInLoadTimedOutOnMacOs() {
         assumeMac()
-        // The moov box (the first 2700 bytes of the clip) is served whole; every response is then reset after 3400 bytes, inside the media data.
-        val web: LocalServer = serve { headers, socket, out -> serveClip(headers, socket, out, ranges = true, resetAtOffset = 3_400) }
+        // Every response is reset after 1500 bytes, inside the moov box (bytes 32 to 2692 of the clip), so the player can never have the whole index.
+        val web: LocalServer = serve { headers, socket, out -> serveClip(headers, socket, out, ranges = true, resetAtOffset = 1_500) }
         val outcome: Throwable? = loadOutcome(url(web))
         assertTrue(outcome is JavaFxVideoPlayerException.LoadTimedOut, "a load whose connection was reset ended with $outcome")
     }
