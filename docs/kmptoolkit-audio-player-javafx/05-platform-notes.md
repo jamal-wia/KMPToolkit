@@ -91,3 +91,8 @@ two desktop exceptions to "`loadTimeout` bounds `prepare`"; the other is the cre
   reads `PlayerState.Completed`. On a looping clip a seek made as it wraps can be undone by the restart, or leave the clip at
   normal speed until the next wrap (see "Known issue: a seek or stop made as the clip reaches its end can be lost" in
   [`kmptoolkit-video-player-javafx/05-platform-notes.md`](../kmptoolkit-video-player-javafx/05-platform-notes.md)).
+- On macOS, replaying a finished track at a speed other than 1 (`play()` or `replay()` from `Completed`, or `stop()` then
+  `play()`) can leave the player `Playing` with the playhead at 0, mostly on MP3 (about one replay in five at 1.5x and 2x in
+  our measurement); a `seekTo` of the current position recovers it.
+- An `http:` M4A from a server without byte-range support is a silent source (seen on macOS): the load ends by
+  `loadTimeout`.
