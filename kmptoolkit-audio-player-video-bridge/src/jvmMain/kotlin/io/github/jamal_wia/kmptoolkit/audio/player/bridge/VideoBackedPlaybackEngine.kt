@@ -29,7 +29,9 @@ import kotlinx.coroutines.withContext
  * returns, tolerate the wrong state, any thread) is inherited from [video], whose contract is the same; this
  * adapter adds only the mapping below.
  *
- * - `load` resolves an [AudioSource.Asset] path on `Dispatchers.IO`: a leading `/` is stripped, then `path`, then
+ * - `load` refuses an [AudioSource.Asset] path that is blank once its leading `/` are stripped with an
+ *   [IllegalArgumentException] (through `mapFailure`), without reaching the class path or the video engine. Any other
+ *   path is resolved on `Dispatchers.IO`: a leading `/` is stripped, then `path`, then
  *   `"$dir/$path"` for each of [assetDirectories] in order are tried as classpath resources of [classLoader]; the
  *   first that exists is opened, and when none does the stripped path is passed on so that the video engine reports
  *   the missing file. A failure thrown by the video engine's `load` is rethrown as `mapFailure(it)`; a
@@ -116,7 +118,14 @@ internal class VideoBackedPlaybackEngine(
     // runInterruptible turns every InterruptedException of its block into a CancellationException. Only a real
     // cancellation of the caller stays one; a loader's own InterruptedException becomes the failure it is and goes
     // through the mapper in `load`. Kept out of load's catch: the video engine's own CancellationException passes.
-    private suspend fun lookUpAsset(path: String): String = try {
+    private suspend fun lookUpAsset(path: String): String {
+        // Blank is decided here, for every video engine alike: the engines answer it differently (JavaFX with an
+        // IllegalArgumentException, vlcj with a FileNotFoundException), the audio contract says IllegalArgumentException.
+        require(path.trimStart('/').isNotBlank()) { "AudioSource.Asset path is blank" }
+        return resolveOffCallingThread(path)
+    }
+
+    private suspend fun resolveOffCallingThread(path: String): String = try {
         withContext(Dispatchers.IO) { runInterruptible { resolveAsset(path) } }
     } catch (interrupted: CancellationException) {
         currentCoroutineContext().ensureActive()
@@ -137,9 +146,6 @@ internal class VideoBackedPlaybackEngine(
 
     private fun resolveAsset(path: String): String {
         val stripped: String = path.trimStart('/')
-        // A blank name would match the root directory of a directory class loader: leave it to the video engine,
-        // which reports it.
-        if (stripped.isBlank()) return stripped
         val candidates: Sequence<String> = sequenceOf(stripped) + assetDirectories.asSequence()
             .map { directory: String -> directory.trim('/') }
             .filter { directory: String -> directory.isNotEmpty() }

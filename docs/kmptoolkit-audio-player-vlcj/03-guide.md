@@ -14,7 +14,8 @@ val player: AudioPlayer =
 
 ## Assets
 
-`AudioSource.Asset(path)` is a classpath resource. A leading `/` is stripped. When the path is not found as given, the
+`AudioSource.Asset(path)` is a classpath resource. A leading `/` is stripped. A path that is empty or blank after that (`""`, `"/"`, `"  "`) ends in
+`Error(IllegalArgumentException)`. When the path is not found as given, the
 directories of `assetDirectories` are tried in order (`"$dir/$path"`, trailing `/` trimmed); when none matches, the
 path itself is handed on and the engine reports `FileNotFoundException`. A resource inside a jar is copied to a
 temporary file for VLC.
