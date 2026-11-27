@@ -66,6 +66,8 @@ work off the main thread and — because that thread has no `Looper` — makes t
 callbacks on the main looper. That is why the module needs no main dispatcher and therefore no
 `kotlinx-coroutines-android` dependency.
 
+**Getters.** `durationMs()` and `positionMs()` read the `MediaPlayer` in place on the caller's thread (its `getDuration`/`getCurrentPosition` are safe from any thread); they never wait for a load or a release, and they follow a length the platform learns or refines after the load.
+
 **A late error** — one `MediaPlayer` reports right after it reported prepared, before `prepare`
 publishes `Ready` — is no longer lost: the engine forwards it to the player as a playback failure, and
 the player lets `Error` win over a `Ready` that was about to be published.
