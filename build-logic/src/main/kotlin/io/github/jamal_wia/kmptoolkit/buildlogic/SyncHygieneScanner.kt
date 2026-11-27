@@ -81,7 +81,10 @@ internal data class SyncHygieneViolation(
  *    `dispatch_semaphore_*` (decision D-8).
  *
  * Suppression markers are read only from real `//` line comments (see [lineCommentsOnly]): a marker or
- * a documentation of the format inside a string, a raw string, a block comment or KDoc is neither.
+ * a documentation of the format inside a string, a raw string, a block comment or KDoc is neither. A marker opens its line
+ * comment: `// low-level-sync:` or `// sync-hygiene-ignore:` must be the comment's first text (the `///` spelling of the
+ * opening counts too). So a marker quoted later in a comment (`// put '// low-level-sync: ...' above it`) or a
+ * commented-out one (`// // low-level-sync: ...`) is neither a marker nor a malformed marker.
  * Always with a reason (a malformed one is itself a violation, `SH-SUPPRESSION`):
  *  - SH1 and SH3: `// low-level-sync: <category> - <reason>` on the same line or in one of the three
  *    lines above the hit. Categories: [CATEGORIES].
@@ -127,9 +130,9 @@ internal object SyncHygieneScanner {
     private val kotlinSynchronizedTarget: Regex = Regex("""^kotlin\.(?:[\w.]+\.)?(?:synchronized|Synchronized)$""")
     // `(?s)`: a marker line holds no LF or CR (it is one line of `String.lines()`), but it may hold U+2028, U+2029 or U+0085,
     // which `.` does not match and `$` does not accept mid-line; the text after the marker is the whole rest of the line.
-    private val lowLevelMarker: Regex = Regex("""(?s)//\s*low-level-sync:(.*)$""")
+    private val lowLevelMarker: Regex = Regex("""(?s)^\s*///?\s*low-level-sync:(.*)$""")
     private val lowLevelBody: Regex = Regex("""(?s)^\s*([\w-]+)\s+[-–—]\s+(\S.*)$""")
-    private val ignoreMarker: Regex = Regex("""(?s)//\s*sync-hygiene-ignore:(.*)$""")
+    private val ignoreMarker: Regex = Regex("""(?s)^\s*///?\s*sync-hygiene-ignore:(.*)$""")
     private val whitespace: Regex = Regex("""\s+""")
 
     /** The `<Type>` of a `not-a-cell` marker: a type name (optionally package-qualified), not any token. */
@@ -193,7 +196,8 @@ internal object SyncHygieneScanner {
      * from any of its lines, from the first token of its receiver to its operator. A named argument
      * (`copy(count = count + 1)`) and an initialiser (`val count = count + 1`) assign nothing and are not
      * self-assignments. A `not-a-cell` marker names ONE foreign type, so it covers a line that holds exactly one
-     * candidate statement; on a line with several the statements stay hits and the marker is reported as ambiguous.
+     * candidate statement (counting every statement whose span holds that line); on a line with several the statements stay
+     * hits and the marker is reported as ambiguous.
      * Limits a lexical scan cannot see: an implicit receiver (`with(fake) { clock++ }`, `apply`) in another file, a
      * read-modify-write written as a call (`x = maxOf(x, y)`, `x = x.plus(1)`, `x = x.let { ... }`), a self-assignment
      * with the name second (`x = 1 + x`), a receiver chain of more than [MAX_CHAIN_SEGMENTS] segments in the prefix or
@@ -953,29 +957,59 @@ internal object SyncHygieneScanner {
         return null
     }
 
-    /** Turns the statement groups of one file into violations, applying the `guarded-by` and `not-a-cell` markers. */
+    /**
+     * Turns the statement groups of one file into violations, applying the `guarded-by` and `not-a-cell` markers. A
+     * `not-a-cell` marker is valid when the statements whose span holds its target line number exactly one, and ambiguous
+     * (it then suppresses nothing) when they number more; a group counts as suppressed only by a valid marker.
+     */
     private fun violations(scan: FileScan, groups: Map<Int, Group>): List<SyncHygieneViolation> {
         val found: MutableList<SyncHygieneViolation> = mutableListOf()
-        val usedMarkers: MutableSet<Int> = linkedSetOf()
+        // Candidates per line, from a difference array over the lines: one pass over the groups, whatever their spans.
+        val lines: Int = (groups.values.maxOfOrNull { it.last } ?: -1) + 1
+        val change = IntArray(lines + 1)
+        for (group in groups.values) {
+            change[group.first] += group.count
+            change[group.last + 1] -= group.count
+        }
+        val candidates = IntArray(lines)
+        var running = 0
+        for (line in 0 until lines) {
+            running += change[line]
+            candidates[line] = running
+        }
+        fun candidatesAt(line: Int): Int = if (line < lines) candidates[line] else 0
+        // How many lines before each line are the target of a valid marker: "does a valid one match this span" in O(1).
+        val validTarget = BooleanArray(lines)
+        for ((_, target) in scan.notACell) if (candidatesAt(target) == 1) validTarget[target] = true
+        val validBefore = IntArray(lines + 1)
+        for (line in 0 until lines) validBefore[line + 1] = validBefore[line] + if (validTarget[line]) 1 else 0
+        // The lines that lie in a statement no `guarded-by` marker covers: a marker that matches none of them is stale.
+        val openBefore = IntArray(lines + 1)
+        val openChange = IntArray(lines + 1)
         for ((line, group) in groups) {
             if ((group.first..group.last).any { scan.covered(scan.sh2Ignore, it) }) continue
-            val marker: Pair<Int, Int>? = scan.notACell.firstOrNull { it.second in group.first..group.last }
-            if (marker != null) usedMarkers += marker.first
-            if (marker == null || group.count > 1) {
+            openChange[group.first]++
+            openChange[group.last + 1]--
+            if (validBefore[group.last + 1] == validBefore[group.first]) {
                 found += SyncHygieneViolation(scan.path, line + 1, SyncHygieneRule.SH2.id, SyncHygieneRule.SH2.advice)
             }
-            if (marker != null && group.count > 1) {
-                // A trailing marker names ONE foreign type, so it cannot vouch for a line that holds several statements.
+        }
+        var open = 0
+        for (line in 0 until lines) {
+            open += openChange[line]
+            openBefore[line + 1] = openBefore[line] + if (open > 0) 1 else 0
+        }
+        for ((markerLine, target) in scan.notACell) {
+            val total: Int = candidatesAt(target)
+            if (total > 1) {
+                // A marker names ONE foreign type, so it cannot vouch for a line that holds several statements.
                 found += SyncHygieneViolation(
-                    scan.path, marker.first + 1, SUPPRESSION_RULE,
-                    "ambiguous not-a-cell marker: the line it covers holds ${group.count} read-modify-write candidates; " +
+                    scan.path, markerLine + 1, SUPPRESSION_RULE,
+                    "ambiguous not-a-cell marker: the line it covers holds $total read-modify-write candidates; " +
                         "put each on its own line and mark only the one that is not a cell",
                 )
-            }
-        }
-        // A not-a-cell marker that covers no hit is stale: it would silently cover a real hit added later.
-        for ((markerLine, _) in scan.notACell) {
-            if (markerLine !in usedMarkers) {
+            } else if (total == 0 || openBefore[target + 1] == openBefore[target]) {
+                // A not-a-cell marker that covers no hit is stale: it would silently cover a real hit added later.
                 found += SyncHygieneViolation(
                     scan.path, markerLine + 1, SUPPRESSION_RULE,
                     "stale not-a-cell marker: the line it covers has no SH2 hit; remove it",
