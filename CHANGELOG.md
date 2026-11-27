@@ -59,6 +59,8 @@ Source and binary breaking for `kmptoolkit-audio-player` and `kmptoolkit-audio-p
 - `kmptoolkit-flashlight` (Android): `createFlashlight` no longer throws when a listed camera vanished before its characteristics were read or the camera service refuses to list or describe cameras: such a camera is skipped, and the flashlight is unavailable only when no camera has a flash.
 - `kmptoolkit-permission` (Android): a request that waits for the user to come back from a system screen now removes its resume listener on every way out even when the `ActivitySubscription` handed out by a custom `ActivityAccess` has an `equals` or `hashCode` that throws; the handle is no longer compared.
 - `kmptoolkit-audio-player-javafx`, `kmptoolkit-audio-player-vlcj`: a `load` that is refused or fails or is cancelled before it reaches the video engine (a blank asset path, a failing or cancelled asset lookup) now discards the source loaded before, and a listener whose install threw from the video engine stays silent even when the engine stored it first.
+- `kmptoolkit-audio-player-javafx`: an asset load asks the class loader about a name once, in a lookup that can be abandoned. A class loader that stalled on the second question used to hold a cancelled or timed-out load, and a thread of `Dispatchers.IO`, until it returned.
+- `kmptoolkit-audio-player-javafx`, `kmptoolkit-audio-player-vlcj`: a `load` that fails or is cancelled inside the video engine, for instance on a missing asset or file, no longer keeps the source loaded before it.
 - `kmptoolkit-audio-player`: `release()` during a `load` no longer detaches the engine listener while that `load` is still running; the detach waits for it with the rest of the teardown.
 - `kmptoolkit-audio-player`: an engine call that throws no longer breaks the player's lock or leaves `release()` half done.
 - `kmptoolkit-audio-player` (iOS): `release()` during an iOS `load` now ends that `load` at once with an `IllegalStateException`, also while the main thread is busy and also when it lands after the load's main-thread work finished but before the caller resumed; `load` no longer returns normally for a source `release()` already freed.
@@ -100,6 +102,10 @@ Source and binary breaking for `kmptoolkit-audio-player` and `kmptoolkit-audio-p
 - `kmptoolkit-files-testing`, `kmptoolkit-language`: `FakeFileAccess.beforeOperation` and `LocalizedApplicationResources.readLanguageFrom` again take the most recent value when it is `equals()` to the previous one (a regression of the internal state-cell change in this release).
 - `kmptoolkit-video-player-vlcj`, `kmptoolkit-audio-player-vlcj`: a seek made while earlier work waits on VLCJ's task thread (for example right after `play()`) is the reported playhead at once, so a `seekForward()` right after it steps from its target; an older seek still pending before output began was reported instead.
 - `kmptoolkit-video-player-javafx`, `kmptoolkit-audio-player-javafx`: a playback speed set at the moment a looping clip wraps is held back like any speed given right after a seek; it was written right next to JavaFX's restart of the clip, which on macOS can leave the playhead standing still for good.
+
+### Known issues
+
+- `kmptoolkit-video-player-javafx`, `kmptoolkit-audio-player-javafx`: the first toolkit start, file checks on a hung file system and the media probe of a load are not ended by cancellation or the load timeout.
 
 ## [6.0.0] - 2026-11-18
 
