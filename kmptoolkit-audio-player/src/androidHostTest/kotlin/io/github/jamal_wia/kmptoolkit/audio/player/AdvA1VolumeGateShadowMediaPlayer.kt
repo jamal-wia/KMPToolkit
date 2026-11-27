@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
@@ -30,14 +31,14 @@ class AdvA1VolumeGateShadowMediaPlayer : ShadowMediaPlayer() {
     @Implementation
     override fun setVolume(left: Float, right: Float) {
         armed.getAndSet(null)?.park()
-        applied.value = applied.value + left
+        applied.update { it + left }
         super.setVolume(left, right)
     }
 
     @Implementation
     override fun setLooping(looping: Boolean) {
         armedLooping.getAndSet(null)?.park()
-        appliedLooping.value = appliedLooping.value + looping
+        appliedLooping.update { it + looping }
         super.setLooping(looping)
     }
 
