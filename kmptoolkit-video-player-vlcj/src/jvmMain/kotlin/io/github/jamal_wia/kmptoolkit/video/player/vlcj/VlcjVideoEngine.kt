@@ -128,7 +128,7 @@ internal class VlcjVideoEngine(
     // that loads of every vlcj engine queue until the caller cancels (stuck work of a disposed engine counts until it
     // returns). The queue is the permits' waiting list, held by the callers: a caller cancelled while it waits leaves the
     // list with everything it captured, so a queued resolution that was cancelled never starts and is not retained.
-    // The libvlc discovery and the native open of a load take their permits from the same shares (see abandonable).
+    // The libvlc discovery of a load takes its permits from the same shares (see abandonable).
     private val resolutions: CoroutineScope = CoroutineScope(SupervisorJob() + RESOLUTION_FAMILY)
 
     private val engineShare: Semaphore = Semaphore(RESOLUTIONS_PER_ENGINE)
@@ -207,7 +207,7 @@ internal class VlcjVideoEngine(
                 )
             }
             session = opened
-            abandonable { opened.open() }
+            withContext(Dispatchers.IO) { opened.open() }
             when (opened.parsed.await()) {
                 VlcParseStatus.DONE, VlcParseStatus.SKIPPED -> Unit
                 VlcParseStatus.FAILED -> throw VlcPlaybackException("VLC could not open the source")
@@ -435,11 +435,10 @@ internal class VlcjVideoEngine(
     }
 
     /**
-     * Runs [block], which blocks and may ignore cancellation (libvlc discovery, the native open that creates libvlc), on a
+     * Runs [block], which blocks and may ignore cancellation (libvlc discovery), on a
      * resolution thread, which the caller only awaits: a `withContext` block cannot be left before it returns, an
      * awaiting caller can, so a cancelled load (skip, unload, release, the player's load deadline) returns at once. The
-     * abandoned block finishes on its own thread and its result is dropped; it publishes nothing, because the caller's
-     * unwinding closes the session first (see [Session.open], which then throws before it touches the native side).
+     * abandoned block finishes on its own thread and its result is dropped; discovery publishes nothing.
      */
     private suspend fun <T> abandonable(block: () -> T): T {
         val work: Deferred<T> = startGated(block)
@@ -455,7 +454,7 @@ internal class VlcjVideoEngine(
      * Takes a permit of this engine's share, then one of the process family, waiting (cancellably) for each, and starts
      * [block] in the engine-owned scope. The permits go back when the job completes: when [block] returns, or at once if
      * the job was cancelled before it ran. Nothing suspends between the second acquire and the handler's registration.
-     * A resolution's [block] must not capture the engine (see resolveMedia); the open's does, for as long as it runs.
+     * [block] must not capture the engine.
      */
     private suspend fun <T> startGated(block: () -> T): Deferred<T> {
         val engine: Semaphore = engineShare
