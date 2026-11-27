@@ -81,12 +81,26 @@ session identity instead: every load builds a session of its own, `release()` sw
 every callback (a monitor tick or a notification) checks on the main thread, under the engine's callback lock, that its
 session is still the current one before it calls the listener.
 
+**An end superseded by a seek** — `MediaPlayer` delivers its completion on the main looper, so one raised just before
+a `seekTo` can arrive after the call returned. From a `seekTo` away from the end until the platform confirms it
+(`OnSeekCompleteListener`), the engine does not report a completion; if playback was asked for (`start` with no `pause`
+since), it starts the `MediaPlayer` again, which goes on from the seek target. A seek to or past the end, and any seek
+in a source of unknown length, supersede nothing. The order of native events behind this is the platform's documented
+behaviour; it has not been observed on a device. A seek that the platform accepts but never confirms would cost the
+next end once. `MediaPlayer` confirms every seek it accepts.
+
 **Playback speed** is applied via `PlaybackParams`, available since API 23. The module's `minSdk` is
 24, so there is no fallback path. The rate is pushed only while playing: assigning `playbackParams`
 to a paused `MediaPlayer` starts playback on several API levels. A rate inside the configured range that the device's `PlaybackParams` refuses is ignored (playback keeps its previous rate) and `playbackSpeedFlow` still reports the requested value.
 
 **A load that throws publishes nothing.** Whatever makes `load` throw, including a platform that refuses one of the
-setters applied after the wait (listeners, volume, looping), frees the `MediaPlayer` it created and leaves no handle live.
+setters applied after the wait (listeners, volume, looping), frees the `MediaPlayer` it created and leaves no handle live. A cancellation
+that lands while those setters run counts too: `load` ends with it and the source is released. Of a load's platform
+calls, only the open (`MediaPlayer()`, `setDataSource`) and the native free run where a cancelled load does not wait for
+them, because they are the ones that can block. The listener installs, `prepareAsync` (which only starts the
+preparation) and the volume and looping setters run on the load's own thread, as `start()`, `pause()` and the setters
+do. A cancellation that lands during one of them takes effect as soon as it returns. The engine does not defend against
+one of these calls stalling, because none is documented to block.
 
 **Buffering** is reported through `isBufferingFlow` from `MediaPlayer`'s `MEDIA_INFO_BUFFERING_START` and
 `MEDIA_INFO_BUFFERING_END` info events, only for the `MediaPlayer` that is current; one that starts while the source is

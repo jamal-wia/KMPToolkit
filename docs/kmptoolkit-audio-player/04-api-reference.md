@@ -339,7 +339,7 @@ The platform seam. Implement it to back `AudioPlayer` with something other than 
 | Member | Contract |
 |---|---|
 | `fun setListener(listener: PlaybackEngineListener?)` | Installs or (with `null`) detaches the event sink. |
-| `suspend fun load(source: AudioSource)` | Loads and suspends until playable. **Throws to report failure**, leaving nothing playable behind. Must honor cancellation, return promptly after it whatever the native side does, and leave nothing loaded when cancelled; must work again after `release()`. Never called while a previous `load` is still running. The player bounds it with `loadTimeout`, so an engine needs no timer of its own. |
+| `suspend fun load(source: AudioSource)` | Loads and suspends until playable. **Throws to report failure**, leaving nothing playable behind. Must honor cancellation, return promptly after it however long the platform takes to create, open, prepare or tear down the source (a platform call documented as returning at once may run in place), and leave nothing loaded when cancelled; must work again after `release()`. Never called while a previous `load` is still running. The player bounds it with `loadTimeout`, so an engine needs no timer of its own. |
 | `fun start()` / `fun pause()` | Start/suspend output. Must tolerate arriving in an unexpected platform state and must not throw. |
 | `fun seekTo(positionMs: Long)` | Move the playhead. Must not throw. Never negative and never above `Long.MAX_VALUE / 1_000_000`; clamped to `0..durationMs` while the length is known. While `durationMs()` is `0` a relative skip passes its target unclamped by the length: an engine whose platform takes a narrower type must saturate, not truncate. *The upper cap since 7.0.0.* |
 | `fun setSpeed(speed: Float)` | Set the rate; the caller has already clamped the value into the player's range. Must not throw: a rate the platform refuses is ignored. |
@@ -375,7 +375,7 @@ What the player relies on, written down since 7.0.0 so that an engine can be bui
 - **No blocking.** Every method except `load` returns without waiting for native work (no blocking I/O, no wait for a
   load, a release or another thread). A native teardown that can block (`release()`) runs on a thread of the engine's. The getters are cheap: a thread-confined engine answers from cached values, one
   whose platform reads in place from any thread may read it.
-- **Bounded unwind.** `load` returns promptly when cancelled; work it abandons frees its own resources when it
+- **Bounded unwind.** `load` returns promptly when cancelled; it never waits for the platform's slow work (open, preparation, teardown), while a call the platform documents as returning at once may run in place; work it abandons frees its own resources when it
   finishes. The player never runs two loads on one engine and waits for a cancelled one to unwind, so an engine that
   ignores cancellation wedges its own player's next `prepare` (documented, not defended against).
 - **Throwing calls.** If a method throws despite the rules, the player settles instead of wedging: a failing `prepare`
