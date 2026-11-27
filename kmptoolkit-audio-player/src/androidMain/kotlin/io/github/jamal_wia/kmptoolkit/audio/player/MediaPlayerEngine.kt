@@ -3,6 +3,8 @@ package io.github.jamal_wia.kmptoolkit.audio.player
 import android.content.Context
 import android.content.res.AssetFileDescriptor
 import android.media.MediaPlayer
+import android.os.Handler
+import android.os.Looper
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -52,17 +54,17 @@ internal class MediaPlayerEngine(
      * task unstarted and `Active` for ever, a leaked child of [openScope] (the coroutine library gives it no way to end).
      * So the view is answered for here: a task its `dispatch` refuses is cancelled and run in place. The task body runs
      * (the engine launches with `ATOMIC`), finds its job cancelled and ends the load without blocking, or just frees the
-     * handle (the documented fallback of a refused free), and the coroutine finishes.
+     * handle (the documented fallback of a refused free), and the coroutine finishes. The view's `isDispatchNeeded`
+     * is asked inside [dispatch] for the same reason: thrown from the override itself it would strand the task just
+     * like a throwing `dispatch`, so this class keeps the default answer (`true`) and handles both calls in one place.
      */
     private class GuardedView(private val view: CoroutineDispatcher) : CoroutineDispatcher() {
-        override fun isDispatchNeeded(context: CoroutineContext): Boolean = view.isDispatchNeeded(context)
-
         override fun dispatch(context: CoroutineContext, block: Runnable) {
             // A view may take the task and still throw: the task runs at most once, by whoever gets there first.
             val taken: MutableStateFlow<Boolean> = MutableStateFlow(false)
             val once = Runnable { if (taken.compareAndSet(false, true)) block.run() }
             try {
-                view.dispatch(context, once)
+                if (view.isDispatchNeeded(context)) view.dispatch(context, once) else once.run()
             } catch (failure: Throwable) {
                 context[Job]?.cancel(CancellationException("the engine's IO view refused the task", failure))
                 once.run()
@@ -134,6 +136,27 @@ internal class MediaPlayerEngine(
     // full volume, without looping), so each load applies them again. Atomic cells, like mediaPlayer.
     private val volume: MutableStateFlow<Float> = MutableStateFlow(FULL_VOLUME)
     private val looping: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
+    /**
+     * A seek away from the end that the platform has not confirmed yet, on [player]. While it is in the cell, an end of
+     * that player is one the seek superseded. [confirmable] turns `true` on the main looper once everything that was
+     * queued there before the seek was called has been delivered: only a seek completion heard after that can be this
+     * seek's, not an earlier one's.
+     */
+    private class PendingSeek(val player: MediaPlayer) {
+        val confirmable: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    }
+
+    // Written by seekTo on the caller's thread, read and cleared by the platform's callbacks on the main looper. The
+    // latest seek wins: one to the end (or in a source of unknown length) empties the cell.
+    private val pendingSeek: MutableStateFlow<PendingSeek?> = MutableStateFlow(null)
+
+    // The handle start() was last called on and pause() has not been called since: whether a dropped, superseded end
+    // has to set the platform (which stopped there) playing again.
+    private val playRequested: MutableStateFlow<MediaPlayer?> = MutableStateFlow(null)
+
+    // The looper MediaPlayer delivers its callbacks on here (see load); used only to mark a point in its queue.
+    private val callbackHandler: Handler = Handler(Looper.getMainLooper())
 
     override fun setListener(listener: PlaybackEngineListener?) {
         this.listener.value = listener?.let(::ListenerSlot)
@@ -221,20 +244,25 @@ internal class MediaPlayerEngine(
             // than before prepareAsync() keeps a load failure out of onFailed(): the exception above is
             // the single, already-awaited report of it. Each step is a whileCurrent one, like the calls before the wait:
             // a release() that landed meanwhile ends the load without another call on the handle.
+            // These calls return at once on the platform and run on the load's own thread, like every transport call
+            // (PlaybackEngine: a call documented as returning at once is not native work); only the open and the native
+            // free run off it.
             whileCurrentOrCancel(player) { player.setOnPreparedListener(null) }
             whileCurrentOrCancel(player) { applyOutputSettings(player) }
             // Fenced by handle: the platform reads a player's listener on the main looper while load()
             // or release() clears it on another thread, so a callback of a player the engine has already
             // replaced can still arrive. Unfenced it would complete or fail the source that replaced it.
-            whileCurrentOrCancel(player) {
-                player.setOnCompletionListener { reportIfCurrent(player) { it.onCompleted() } }
-            }
+            whileCurrentOrCancel(player) { player.setOnSeekCompleteListener { onSeekApplied(player) } }
+            whileCurrentOrCancel(player) { player.setOnCompletionListener { onPlayedToEnd(player) } }
             whileCurrentOrCancel(player) {
                 player.setOnErrorListener { _, what: Int, extra: Int ->
                     reportIfCurrent(player) { it.onFailed(mediaPlayerError(what, extra)) }
                     true
                 }
             }
+            // The steps after the wait do not suspend: a cancellation that landed during them is seen only here, and a
+            // cancelled load leaves nothing loaded.
+            currentCoroutineContext().ensureActive()
         } catch (failure: Throwable) {
             // Covers a source that would not attach, a prepare error, a platform that refuses one of the steady-state
             // setters above, and cancellation of the awaiting coroutine: whichever it was, the half-prepared player
@@ -262,10 +290,15 @@ internal class MediaPlayerEngine(
     }
 
     override fun start() {
-        withPlayer { player -> if (!player.isPlaying) player.start() }
+        withPlayer { player ->
+            playRequested.value = player
+            if (!player.isPlaying) player.start()
+        }
     }
 
     override fun pause() {
+        // Cleared before the platform call: see onPlayedToEnd, which reads it again after its own start().
+        playRequested.value = null
         withPlayer { player -> if (player.isPlaying) player.pause() }
     }
 
@@ -273,7 +306,28 @@ internal class MediaPlayerEngine(
         // MediaPlayer.seekTo takes an Int. A relative skip in a source of unknown length arrives unclamped
         // (up to Long.MAX_VALUE), and truncating it would wrap to a negative or tiny value. Saturating
         // gives the platform's own "far end": it clamps to the duration once it knows one.
-        withPlayer { player -> player.seekTo(positionMs.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()) }
+        withPlayer { player ->
+            val target: Int = positionMs.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+            // A platform that cannot say the length right now is still asked to seek.
+            val duration: Int = try {
+                player.duration
+            } catch (_: IllegalStateException) {
+                0
+            }
+            // "Away from the end" needs a known end: an unknown length (0 or negative) supersedes nothing.
+            val pending: PendingSeek? = if (target < duration) PendingSeek(player) else null
+            // Recorded, and its marker queued, before the platform hears of the seek: an end delivered from now on is
+            // already superseded, and the platform's confirmation cannot be queued ahead of the marker.
+            pendingSeek.value = pending
+            if (pending != null) callbackHandler.post { pending.confirmable.value = true }
+            try {
+                player.seekTo(target)
+            } catch (refused: IllegalStateException) {
+                // A refused seek moves nothing, so it supersedes nothing.
+                pendingSeek.compareAndSet(pending, null)
+                throw refused
+            }
+        }
     }
 
     override fun setSpeed(speed: Float) {
@@ -378,6 +432,9 @@ internal class MediaPlayerEngine(
             // The cell changed under us (an open published): look again, and take back the count made for the old value.
             if (handle != null) pendingFrees.update { it - 1 }
         }
+        // Neither may keep a handle that is out of service reachable.
+        pendingSeek.value = null
+        playRequested.value = null
         preparing.getAndUpdate { null }?.let { waiting: CancellableContinuation<Unit> ->
             if (waiting.isActive) waiting.resumeWithException(CancellationException("released while preparing"))
         }
@@ -388,6 +445,7 @@ internal class MediaPlayerEngine(
         try {
             player.setOnPreparedListener(null)
             player.setOnCompletionListener(null)
+            player.setOnSeekCompleteListener(null)
             player.setOnErrorListener(null)
             player.setOnInfoListener(null)
         } catch (_: RuntimeException) {
@@ -518,6 +576,47 @@ internal class MediaPlayerEngine(
             block(player)
         } catch (_: IllegalStateException) {
             null
+        }
+    }
+
+    /** The platform applied a seek of [player]: ends it raises from here on are real ones. */
+    private fun onSeekApplied(player: MediaPlayer) {
+        val pending: PendingSeek = pendingSeek.value ?: return
+        if (pending.player === player && pending.confirmable.value) pendingSeek.compareAndSet(pending, null)
+    }
+
+    /**
+     * The platform's completion of [player]. One heard while a seek away from the end is pending was queued before the
+     * platform applied that seek, so it is not reported ("an engine must not report an end that a seek away from the
+     * end, already called, has superseded"). `MediaPlayer` stopped at that end: if playback was asked for, it is
+     * started again and goes on from the seek target.
+     */
+    private fun onPlayedToEnd(player: MediaPlayer) {
+        callbackLock.withLock {
+            if (!isCurrent(player)) return
+            val superseding: PendingSeek? = pendingSeek.value?.takeIf { it.player === player }
+            if (superseding == null) {
+                // Cleared before the report, which may call start() again from inside it.
+                playRequested.compareAndSet(player, null)
+                reportIfCurrent(player) { it.onCompleted() }
+            } else {
+                // A seek supersedes the one end raised before it. Forgotten here too, so that a platform that never
+                // confirms the seek cannot have every later end dropped.
+                pendingSeek.compareAndSet(superseding, null)
+                if (playRequested.value === player) resumeAfterSupersededEnd(player)
+            }
+        }
+    }
+
+    /** Starts [player] again after a dropped end. start() and pause() run without a lock: the latest of them wins. */
+    private fun resumeAfterSupersededEnd(player: MediaPlayer) {
+        try {
+            do {
+                val wanted: Boolean = playRequested.value === player
+                if (wanted) player.start() else if (player.isPlaying) player.pause()
+            } while (wanted != (playRequested.value === player))
+        } catch (_: IllegalStateException) {
+            // Released or failed meanwhile; its own path reports it.
         }
     }
 

@@ -26,7 +26,9 @@ package io.github.jamal_wia.kmptoolkit.audio.player
  *   state the engine reached. [dispose] frees what the engine keeps across sources, exactly once, last.
  * - **[load] after [release] must work.** `AudioPlayer.unload` releases the engine and a later `prepare` loads
  *   into the same one again.
- * - **[load] honors cancellation and returns promptly after it, whatever the native side does.** Work it
+ * - **[load] honors cancellation and returns promptly after it, however long the platform's own work takes.** A
+ *   cancelled load never waits for the platform to create or open the native player, prepare the source or tear it
+ *   down. A call the platform documents as returning at once is not such work and may run in place (see below). Work it
  *   abandons frees its own resources when it finishes. The player never runs two loads on one engine at once
  *   and waits for a cancelled one to unwind, so an engine that ignores cancellation wedges its own player's
  *   next `prepare` (documented, not defended against). Cancelled, it leaves nothing loaded.
@@ -38,7 +40,9 @@ package io.github.jamal_wia.kmptoolkit.audio.player
  * - **Never call the listener after [release] returns**, including callbacks queued on a platform thread. A call
  *   already running on another thread has returned before [release] returns.
  * - **Every method except [load] returns without waiting for native work**: no blocking I/O, no wait for a load,
- *   a release or another thread. A native teardown that can block runs on a thread of the engine's ([release]).
+ *   a release or another thread. A platform call documented as returning at once (a setter, a listener install, a
+ *   call that only starts asynchronous work, such as Android's `prepareAsync`) is not native work: any method,
+ *   [load] included, may make it in place, and an engine does not defend against such a call stalling. A native teardown that can block runs on a thread of the engine's ([release]).
  *   [durationMs], [positionMs] and [supportedSpeedRange] are cheap: the player polls
  *   the first two from its coroutine context every [AudioPlayerConfig.positionUpdateIntervalMs]. An engine whose
  *   platform object is confined to one thread answers from values it caches there; one whose platform answers
