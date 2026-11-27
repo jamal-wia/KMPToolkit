@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.launch
@@ -181,8 +182,11 @@ internal class MediaPlayerEngine(
             // Covers a source that would not attach, a prepare error, a platform that refuses one of the steady-state
             // setters above, and cancellation of the awaiting coroutine: whichever it was, the half-prepared player
             // must not outlive this call, and a load that throws publishes nothing. Clearing the cell first is also
-            // what makes a still-running open release its own handle instead of publishing.
-            release()
+            // what makes a still-running open release its own handle instead of publishing. For a caller that has left
+            // the handle is freed off its path (see releaseOffPath): a cancelled load returns promptly whatever the
+            // native release does ("honors cancellation and returns promptly after it, whatever the native side
+            // does"). A load that fails for a live caller frees it in place: the caller is waiting for the answer.
+            if (currentCoroutineContext().isActive) release() else releaseOffPath()
             throw failure
         }
 
@@ -242,8 +246,34 @@ internal class MediaPlayerEngine(
     } ?: 0L
 
     override fun release() {
-        // The cell is cleared whole, token and handle together: an open still in flight loses its place first. A
-        // load parked in prepareAsync is woken here, under the lock its callbacks resume under.
+        val player: MediaPlayer = detach() ?: return
+        freeHandle(player)
+    }
+
+    /**
+     * [release] for the load's own teardown: the same engine state change, synchronously (the cell is cleared, a wait
+     * is woken, the listeners are detached, so nothing is reported for the handle from here on), but the native
+     * `MediaPlayer.release()` runs on the engine's own IO view. The real call blocks while a network prepare is in
+     * flight, and the cancelled or superseded `load` must return without waiting for it. The task always finishes by
+     * itself and the handle is freed exactly once; only a view with 512 parked opens would delay it.
+     */
+    private fun releaseOffPath() {
+        val player: MediaPlayer = detach() ?: return
+        try {
+            openScope.launch { freeHandle(player) }
+        } catch (_: RuntimeException) {
+            // The scope refused the task (it never is cancelled, so this is a dispatcher refusing): free it in place
+            // rather than leak the handle.
+            freeHandle(player)
+        }
+    }
+
+    /**
+     * Takes the engine out of service for the live handle and returns it, or `null` if there is none. The cell is
+     * cleared whole, token and handle together: an open still in flight loses its place first. A load parked in
+     * prepareAsync is woken here, under the lock its callbacks resume under. The listeners are detached here too.
+     */
+    private fun detach(): MediaPlayer? {
         val taken: Open? = callbackLock.withLock {
             val previous: Open? = slot.getAndUpdate { null }
             preparing.getAndUpdate { null }?.let { waiting: CancellableContinuation<Unit> ->
@@ -251,7 +281,7 @@ internal class MediaPlayerEngine(
             }
             previous
         }
-        val player: MediaPlayer = taken?.player ?: return
+        val player: MediaPlayer = taken?.player ?: return null
         try {
             player.setOnPreparedListener(null)
             player.setOnCompletionListener(null)
@@ -260,6 +290,10 @@ internal class MediaPlayerEngine(
         } catch (_: RuntimeException) {
             // A platform that refuses to detach: the cell is already empty, so nothing else could free the handle.
         }
+        return player
+    }
+
+    private fun freeHandle(player: MediaPlayer) {
         try {
             player.release()
         } catch (_: RuntimeException) {
@@ -270,6 +304,8 @@ internal class MediaPlayerEngine(
 
     /** Puts the player's volume and looping on a freshly prepared [player]. */
     private fun applyOutputSettings(player: MediaPlayer) {
+        // Each setting on its own: a platform that refuses one (an IllegalStateException, "released by the platform
+        // meanwhile; the load's own error path reports it") must not keep the other from the loaded source.
         try {
             // setVolume()/setLooping() write their cell and then apply to the published player, so a request that
             // lands while this runs is applied by that call too, possibly before our older value reaches the
@@ -280,13 +316,17 @@ internal class MediaPlayerEngine(
                 applied = volume.value
                 player.setVolume(applied, applied)
             } while (applied.toRawBits() != volume.value.toRawBits())
+        } catch (_: IllegalStateException) {
+            // Refused or released by the platform meanwhile; looping below is still applied.
+        }
+        try {
             var appliedLooping: Boolean
             do {
                 appliedLooping = looping.value
                 player.isLooping = appliedLooping
             } while (appliedLooping != looping.value)
         } catch (_: IllegalStateException) {
-            // Released by the platform meanwhile; the load's own error path reports it.
+            // As above.
         }
     }
 
