@@ -232,8 +232,9 @@ class MediaPlayerEngineStormAdvA3Test {
                 // a second source straight on top of the first release, with the stale ones still firing
                 if (random.nextInt(3) == 0) {
                     assertNull(loadOnce(), "cycle $cycle: reload")
-                    stale.add(assertNotNull(engine.livePlayer))
+                    val reloaded: MediaPlayer = assertNotNull(engine.livePlayer)
                     engine.release()
+                    stale.add(reloaded)
                 }
             }
             val staleFiredBefore: Long = fired.get()

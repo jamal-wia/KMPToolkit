@@ -164,27 +164,28 @@ internal class MediaPlayerEngine(
             callbackLock.withLock {
                 if (!isCurrent(player)) throw CancellationException("released while the load was resuming")
             }
+            // Swap the one-shot preparation callbacks for the steady-state ones. Doing it here rather
+            // than before prepareAsync() keeps a load failure out of onFailed(): the exception above is
+            // the single, already-awaited report of it.
+            player.setOnPreparedListener(null)
+            applyOutputSettings(player)
+            // Fenced by handle: the platform reads a player's listener on the main looper while load()
+            // or release() clears it on another thread, so a callback of a player the engine has already
+            // replaced can still arrive. Unfenced it would complete or fail the source that replaced it.
+            player.setOnCompletionListener { reportIfCurrent(player) { it.onCompleted() } }
+            player.setOnErrorListener { _, what: Int, extra: Int ->
+                reportIfCurrent(player) { it.onFailed(mediaPlayerError(what, extra)) }
+                true
+            }
         } catch (failure: Throwable) {
-            // Covers a source that would not attach, a prepare error, and cancellation of the
-            // awaiting coroutine: whichever it was, the half-prepared player must not outlive this call. Clearing
-            // the cell first is also what makes a still-running open release its own handle instead of publishing.
+            // Covers a source that would not attach, a prepare error, a platform that refuses one of the steady-state
+            // setters above, and cancellation of the awaiting coroutine: whichever it was, the half-prepared player
+            // must not outlive this call, and a load that throws publishes nothing. Clearing the cell first is also
+            // what makes a still-running open release its own handle instead of publishing.
             release()
             throw failure
         }
 
-        // Swap the one-shot preparation callbacks for the steady-state ones. Doing it here rather
-        // than before prepareAsync() keeps a load failure out of onFailed(): the exception above is
-        // the single, already-awaited report of it.
-        player.setOnPreparedListener(null)
-        applyOutputSettings(player)
-        // Fenced by handle: the platform reads a player's listener on the main looper while load()
-        // or release() clears it on another thread, so a callback of a player the engine has already
-        // replaced can still arrive. Unfenced it would complete or fail the source that replaced it.
-        player.setOnCompletionListener { reportIfCurrent(player) { it.onCompleted() } }
-        player.setOnErrorListener { _, what: Int, extra: Int ->
-            reportIfCurrent(player) { it.onFailed(mediaPlayerError(what, extra)) }
-            true
-        }
         // The last step: a release() that completed anywhere after the guard above has freed this source, and a
         // returning load promises a live one. Past this check the release is ordered after the load, as for any call.
         callbackLock.withLock {
