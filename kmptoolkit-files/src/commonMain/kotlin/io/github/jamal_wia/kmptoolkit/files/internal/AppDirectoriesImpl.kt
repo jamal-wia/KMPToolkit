@@ -20,19 +20,23 @@ internal enum class BackupSupport {
     Unsupported,
 }
 
-/** [AppDirectories] over a [FileAccess]; the platform factories supply the root paths and the backup strategy. */
+/**
+ * [AppDirectories] over a [FileAccess]; the platform factories supply the root paths and the backup strategy.
+ * [rootPaths] answers `null` for a root the platform names no directory for.
+ */
 internal class AppDirectoriesImpl(
     private val files: FileAccess,
-    private val rootPaths: (AppRoot) -> String,
+    private val rootPaths: (AppRoot) -> String?,
     private val support: (AppRoot) -> BackupSupport,
     private val exclude: (String) -> FileResult<Unit>,
 ) : AppDirectories {
 
-    override fun rootPath(root: AppRoot): String = rootPaths(root)
+    override fun rootPath(root: AppRoot): String =
+        checkNotNull(rootPaths(root)) { "The platform returned no directory for $root" }
 
     override fun directory(root: AppRoot, name: String, backup: Backup): FileResult<String> {
         FileNames.requirePlainName(name)
-        val base: String = rootPaths(root)
+        val base: String = rootPaths(root) ?: return FileResult.Failure(FileError.Io(path = null))
         val wantsExclusion: Boolean = backup == Backup.Excluded || root == AppRoot.NoBackup
         val mode: BackupSupport = support(root)
         if (wantsExclusion && mode == BackupSupport.Unsupported) {
