@@ -89,6 +89,8 @@ Source and binary breaking for `kmptoolkit-audio-player` and `kmptoolkit-audio-p
 - `kmptoolkit-downloader`: `DownloaderRegistry.register` replaces the registered downloader also when the new one is `equals()` to it.
 - `kmptoolkit-uploader`: `UploaderEngineRegistry.register` replaces the registered engine also when the new one is `equals()` to it; `unregister` compares by identity as documented (it used `compareAndSet`, which compares by `equals`); an engine whose `equals` throws no longer breaks register, unregister or await.
 - `kmptoolkit-files-testing`, `kmptoolkit-language`: `FakeFileAccess.beforeOperation` and `LocalizedApplicationResources.readLanguageFrom` again take the most recent value when it is `equals()` to the previous one (a regression of the internal state-cell change in this release).
+- `kmptoolkit-video-player-vlcj`, `kmptoolkit-audio-player-vlcj`: a seek made while earlier work waits on VLCJ's task thread (for example right after `play()`) is the reported playhead at once, so a `seekForward()` right after it steps from its target; an older seek still pending before output began was reported instead.
+- `kmptoolkit-video-player-javafx`, `kmptoolkit-audio-player-javafx`: a playback speed set at the moment a looping clip wraps is held back like any speed given right after a seek; it was written right next to JavaFX's restart of the clip, which on macOS can leave the playhead standing still for good.
 
 ## [6.0.0] - 2026-11-18
 
