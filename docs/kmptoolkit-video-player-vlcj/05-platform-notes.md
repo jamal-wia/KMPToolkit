@@ -87,6 +87,7 @@ user for access to protected folders (Desktop, Documents, removable volumes) the
 | Failure detail | Platform exception | `VlcPlaybackException` without detail; VLC's log (`-vvv`) has it |
 | Assets | App bundle | Classpath resources; copied to a temporary file when packed in a jar |
 | Cleartext `http://` | Blocked by default | Allowed — desktop has no such policy |
+| Cancelling a load | Returns at once | Returns at once, except while the libvlc instance is being created (first `prepare` of an engine): it waits for that. Disposing the engine would otherwise block on the creation; a fix is planned as a follow-up |
 
 ## Threading
 
