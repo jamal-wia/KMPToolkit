@@ -98,7 +98,8 @@ playhead between refreshes from the snapshot's clock and speed — so the polled
 within one main-thread hop, not one poll interval. While calls made from another thread are still
 queued, refreshes are skipped: the ExoPlayer then still describes the moment before them, and would
 put the pre-seek playhead (or the still-playing state) back over a seek or pause the caller has
-already seen.
+already seen. The end of the source is the exception: it stops the playhead at once, and the snapshot is refreshed
+as soon as those calls have run.
 
 ### One ExoPlayer per player
 

@@ -338,11 +338,12 @@ internal class VlcjVideoEngine(
     override fun positionMs(): Long {
         val s: Session = session ?: return 0L
         if (s.closed || !s.loaded) return 0L
-        if (s.pendingSeekMs >= 0L) return s.pendingSeekMs
-        // A seek still queued (RepeatMode.One restarts from the end this way) outranks "ended".
+        // A seek still queued (RepeatMode.One restarts from the end this way) outranks "ended", and a parked
+        // pending seek too: it was called after that one was parked.
         // low-level-sync: native-callback - taken on VLC's event/output threads and by the synchronous SPI, neither can suspend (D-21)
         val inFlight: Long? = synchronized(lock) { if (s.seeksInFlight > 0) s.seekTargetMs else null }
         if (inFlight != null) return inFlight
+        if (s.pendingSeekMs >= 0L) return s.pendingSeekMs
         // An unknown length (0) is not an end position.
         if (s.ended) return if (s.lengthMs > 0L) durationMs() else s.timeMs.coerceAtLeast(0L)
         // No clock is read before the output exists: libvlc's reading in a loop gap is the end of the cycle that ended.
