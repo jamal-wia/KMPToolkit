@@ -40,6 +40,7 @@ internal object FxThread {
     private class Probe {
         val issuedAtNanos: Long = System.nanoTime()
         // A latch: [hasExited] is plain synchronous code and must be able to wait for it (D-21).
+        // low-level-sync: blocking-thread - hasExited is plain synchronous code and has to block on the probe's answer
         val answered: CountDownLatch = CountDownLatch(1)
     }
 
@@ -96,9 +97,13 @@ internal object FxThread {
      * How a block is handed to the FX thread; `Platform.runLater` unless a test swaps it, to
      * simulate a toolkit that has exited (which silently drops what it is given).
      */
-    // Volatile: a test swaps it on its own thread while engines read it on theirs.
-    @Volatile
-    internal var runLater: (Runnable) -> Unit = { Platform.runLater(it) }
+    // A state cell: a test swaps it on its own thread while engines read it on theirs.
+    private val runLaterCell: MutableStateFlow<(Runnable) -> Unit> = MutableStateFlow { Platform.runLater(it) }
+    internal var runLater: (Runnable) -> Unit
+        get() = runLaterCell.value
+        set(value) {
+            runLaterCell.value = value
+        }
 
     /**
      * The ordering rule, over [runLater] (read at every call, so a test's swap takes effect) and
@@ -111,17 +116,25 @@ internal object FxThread {
     )
 
     /** `Platform.startup`; a seam so a test can simulate a toolkit that has exited. */
-    // Volatile: a test swaps it on its own thread while engines read it on theirs.
-    @Volatile
-    internal var startup: (Runnable) -> Unit = { Platform.startup(it) }
+    // A state cell: a test swaps it on its own thread while engines read it on theirs.
+    private val startupCell: MutableStateFlow<(Runnable) -> Unit> = MutableStateFlow { Platform.startup(it) }
+    internal var startup: (Runnable) -> Unit
+        get() = startupCell.value
+        set(value) {
+            startupCell.value = value
+        }
 
     /**
      * Whether an implicit exit can happen at all: `Platform.isImplicitExit()`. A seam so a test can
      * simulate a host that keeps it on.
      */
-    // Volatile: a test swaps it on its own thread while engines read it on theirs.
-    @Volatile
-    internal var implicitExitPossible: () -> Boolean = { Platform.isImplicitExit() }
+    // A state cell: a test swaps it on its own thread while engines read it on theirs.
+    private val implicitExitPossibleCell: MutableStateFlow<() -> Boolean> = MutableStateFlow { Platform.isImplicitExit() }
+    internal var implicitExitPossible: () -> Boolean
+        get() = implicitExitPossibleCell.value
+        set(value) {
+            implicitExitPossibleCell.value = value
+        }
 
     /** [implicitExitPossible], answering true (the conservative old behaviour) when it cannot tell. */
     private fun implicitExitPossibleSafely(): Boolean = try {
@@ -157,6 +170,7 @@ internal object FxThread {
     fun startToolkit() {
         // A latch, not a CompletableDeferred: this is reached from the non-suspending isAvailable() and
         // must block its caller (never the FX thread, see the early return) (D-21).
+        // low-level-sync: blocking-thread - isAvailable is non-suspending and must block its caller until the toolkit has started
         val started = CountDownLatch(1)
         try {
             startup(Runnable {

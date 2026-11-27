@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.video.player.javafx.model
 
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import io.github.jamal_wia.kmptoolkit.video.player.javafx.NativeBackend
 import io.github.jamal_wia.kmptoolkit.video.player.javafx.NativePlayer
 import io.github.jamal_wia.kmptoolkit.video.player.javafx.NativeSource
@@ -35,8 +36,7 @@ internal class ScriptedBackend(
     private val created: MutableList<ScriptedNativePlayer> = CopyOnWriteArrayList()
 
     /** When not null, `probe` throws it, as `Media(uri)` throws for a source it cannot open; nothing is recorded. */
-    @Volatile
-    var probeFailure: Throwable? = null
+    var probeFailure: Throwable? by stateCell(null)
 
     /** The uris `probe` accepted, in order. */
     val probed: List<String> get() = probedUris.toList()
