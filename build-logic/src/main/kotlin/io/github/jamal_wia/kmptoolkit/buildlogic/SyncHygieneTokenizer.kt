@@ -76,6 +76,20 @@ internal class TokenizedFile(
     /** For each bracket token (`(`, `[`, `{` and their closers) the index of its partner, else -1; `<` and `>` are never matched. */
     val match: IntArray by lazy(LazyThreadSafetyMode.NONE) { matchBrackets() }
 
+    /** For each `${` token the index of the `}` that closes its template, else -1. */
+    val templateEnd: IntArray by lazy(LazyThreadSafetyMode.NONE) {
+        val result = IntArray(tokens.size) { -1 }
+        val open: ArrayList<Int> = ArrayList()
+        for ((index, token) in tokens.withIndex()) {
+            if (token.kind == TokenKind.TPL_OPEN) {
+                open += index
+            } else if (token.kind == TokenKind.TPL_CLOSE && open.isNotEmpty()) {
+                result[open.removeAt(open.lastIndex)] = index
+            }
+        }
+        result
+    }
+
     private fun matchBrackets(): IntArray {
         val result: IntArray = IntArray(tokens.size) { -1 }
         // The stack holds token indexes of openers; -1 is the frame mark of a template.

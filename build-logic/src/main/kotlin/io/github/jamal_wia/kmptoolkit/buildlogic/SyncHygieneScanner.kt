@@ -67,8 +67,10 @@ internal data class SyncHygieneViolation(
  *    name declared
  *    `@Volatile` (the declaration may start up to three lines below the annotation) or `by stateCell(`
  *    / `by stateCell<T>(` (any type argument) or an import alias of `stateCell` (the `var` may be up to three lines
- *    above the delegate), or declared in the accessor form: a `var` whose getter (within three lines of the `var` and
- *    before the next declaration) reads `.value` of any receiver anywhere in its body (`get() = xCell.value`,
+ *    above the delegate), or declared in the accessor form: a `var` at the top level or directly in a class, interface,
+ *    object or enum entry body (a local variable has no getter) whose getter `get()` (not a call `x.get()`; within three
+ *    lines of the `var` and before the next declaration) reads `.value` of any receiver anywhere in its body, which ends
+ *    where the setter or the next member starts (`get() = xCell.value`,
  *    `get() = if (on) a.value else b.value`, `get() { val v = a.value; return v }`); an extension property too. The scan is
  *    module-wide ([scanModule]): in a file that does not declare the name only the qualified form `receiver.name` counts;
  *    see [scanModule] for the limits. Also, with no declaration needed and in every file, a read-modify-write on the
@@ -164,10 +166,21 @@ internal object SyncHygieneScanner {
     private val useSiteTargets: Set<String> =
         setOf("field", "get", "set", "param", "property", "receiver", "setparam", "delegate", "file", "all")
 
-    /** Words that start another declaration: an accessor getter is searched only before the next one. */
-    private val declarationStops: Set<String> = setOf(
-        "var", "val", "fun", "class", "object", "interface", "typealias", "init", "constructor", "companion", "enum",
+    /** The hard keywords that start a declaration: never a name (only `::class` is one of them after a `::`). */
+    private val hardDeclarations: Set<String> = setOf("var", "val", "fun", "class", "object", "interface", "typealias")
+
+    /** The soft keywords that start a member: ordinary names unless they stand where a member does. */
+    private val softDeclarations: Set<String> = setOf("init", "constructor", "companion", "enum")
+
+    /** The words that may stand between the start of a member and its declaration keyword or `set`. */
+    private val memberModifiers: Set<String> = setOf(
+        "public", "private", "protected", "internal", "expect", "actual", "final", "open", "abstract", "sealed", "const",
+        "external", "override", "lateinit", "tailrec", "vararg", "suspend", "inner", "enum", "annotation", "companion",
+        "inline", "value", "infix", "operator", "data",
     )
+
+    /** The operators that can end an expression; after any other one Kotlin goes on to the next line. */
+    private val closingOperators: Set<String> = setOf(")", "]", "}", "!!", "?", ">", "++", "--")
 
     /** Words that are never the callee of a call: `if (a).x`, `return (a).x` hold a parenthesised expression. */
     private val notCallee: Set<String> = setOf(
@@ -266,8 +279,20 @@ internal object SyncHygieneScanner {
     /** A receiver chain read forwards: the assigned [name] token, the connector before it (-1 when bare), the index after it. */
     private class Forward(val start: Int, val connector: Int, val name: Int, val end: Int)
 
-    private class Syntax(val t: List<Token>, val match: IntArray) {
+    private class Syntax(private val file: TokenizedFile) {
+        val t: List<Token> = file.tokens
+        val match: IntArray = file.match
         val n: Int = t.size
+
+        /** The index after the bracket group or template that starts at [i], or -1 when none does. */
+        fun skipGroup(i: Int): Int {
+            val close: Int = when {
+                t[i].kind == TokenKind.TPL_OPEN -> file.templateEnd[i]
+                t[i].isOp("(") || t[i].isOp("[") || t[i].isOp("{") -> match[i]
+                else -> -1
+            }
+            return if (close < 0) -1 else close + 1
+        }
 
         fun isConnector(i: Int): Boolean = i in 0 until n && (t[i].isOp(".") || t[i].isOp("?."))
 
@@ -381,6 +406,118 @@ internal object SyncHygieneScanner {
 
         /** Whether the token at [i] is the last token of an annotation (see [annotationEnds]). */
         fun endsAnnotation(i: Int): Boolean = i in annotationEnds
+
+        /** Whether the word at [i] is part of an access (`a.init`, `set.value`, `A::class`) and so declares nothing. */
+        private fun accessed(i: Int): Boolean =
+            isConnector(i - 1) || isConnector(i + 1) || (i > 0 && t[i - 1].isOp("::")) || (i + 1 < n && t[i + 1].isOp("::"))
+
+        private fun wordIn(i: Int, words: Set<String>): Boolean =
+            i in 0 until n && t[i].kind == TokenKind.IDENT && !t[i].backticked && t[i].text in words
+
+        /** Whether the token at [i] ends the search for the getter of an earlier `var`: another declaration starts there. */
+        fun startsOtherDeclaration(i: Int): Boolean =
+            (wordIn(i, hardDeclarations) && !(i > 0 && t[i - 1].isOp("::"))) ||
+                (wordIn(i, softDeclarations) && t[i].newlineBefore && !accessed(i))
+
+        /**
+         * Where a member run (annotations and modifiers) that starts at [i] stops: the index of the first token that is
+         * neither.
+         */
+        fun endOfModifiers(i: Int): Int {
+            var j: Int = i
+            while (j < n) {
+                if (t[j].kind == TokenKind.AT) {
+                    j = (annotation(j)?.end ?: j) + 1
+                } else if (wordIn(j, memberModifiers) && !accessed(j) && j + 1 < n &&
+                    (t[j + 1].kind == TokenKind.AT || (t[j + 1].kind == TokenKind.IDENT && !t[j + 1].isWord("else")))
+                ) {
+                    j++
+                } else {
+                    break
+                }
+            }
+            return j
+        }
+
+        /** Whether the token at [i] declares a member or an accessor: a declaration keyword or a setter. */
+        fun declaresMember(i: Int): Boolean =
+            (wordIn(i, hardDeclarations) || wordIn(i, softDeclarations) || (i in 0 until n && t[i].isWord("set"))) &&
+                !accessed(i)
+
+        /** Whether the expression cannot end with the token at [i], so Kotlin reads on past a following line break. */
+        fun leavesOpen(i: Int): Boolean {
+            val token: Token = t[i]
+            return (token.kind == TokenKind.OP && token.text !in closingOperators) || token.isWord("else") ||
+                token.isWord("as") || token.isWord("is") || token.isWord("in") || closesHeader(i)
+        }
+
+        /** Whether a named declaration (`val x`, `class A`, `fun <T>`) starts at [i]; an `object : T` expression is none. */
+        fun declarationHead(i: Int): Boolean =
+            wordIn(i, hardDeclarations) && i + 1 < n && (t[i + 1].kind == TokenKind.IDENT || t[i + 1].isOp("<"))
+
+        /**
+         * For each token, whether a property declared there can have a getter: it stands at the top level or directly in
+         * the body of a class, interface, object or enum entry. A local variable has none, so a call `get() { }` after it
+         * is not its getter.
+         */
+        val memberScope: BooleanArray by lazy(LazyThreadSafetyMode.NONE) {
+            val bodies: MutableSet<Int> = HashSet()
+            for (k in 0 until n) {
+                if (!wordIn(k, setOf("class", "interface", "object")) || (k > 0 && t[k - 1].isOp("::"))) continue
+                val body: Int = typeBody(k + 1)
+                if (body < 0) continue
+                bodies += body
+                if (k > 0 && t[k - 1].isWord("enum")) addEntryBodies(body, bodies)
+            }
+            val scope = BooleanArray(n)
+            val open: ArrayList<Int> = ArrayList()
+            for (k in 0 until n) {
+                if (t[k].isOp("}") && open.isNotEmpty() && match[k] == open.last()) open.removeAt(open.lastIndex)
+                scope[k] = open.isEmpty() || open.last() in bodies
+                if (t[k].isOp("{") && match[k] >= 0) open += k
+            }
+            scope
+        }
+
+        /** The `{` that opens the body of the type whose header goes on at [from], or -1 when it has none. */
+        private fun typeBody(from: Int): Int {
+            var j: Int = from
+            var delegated: Boolean = false
+            while (j < n) {
+                val token: Token = t[j]
+                if (token.isWord("by")) delegated = true
+                if (token.isOp("{")) {
+                    val close: Int = match[j]
+                    if (close < 0) return -1
+                    // A lambda of a delegate (`: B by lazy { b } {`) is part of the header.
+                    if (delegated && close + 1 < n && (t[close + 1].isOp("{") || t[close + 1].isOp(","))) {
+                        j = close + 1
+                        continue
+                    }
+                    return j
+                }
+                if (token.isOp("}") || token.isOp(";") || token.isOp(")") || token.isOp("=") || token.isWord("init") ||
+                    wordIn(j, hardDeclarations)
+                ) {
+                    return -1
+                }
+                if ((token.isOp("(") || token.isOp("[")) && match[j] >= 0) j = match[j]
+                j++
+            }
+            return -1
+        }
+
+        /** Adds the bodies of the entries of the enum class whose body opens at [body]: those before its first member. */
+        private fun addEntryBodies(body: Int, bodies: MutableSet<Int>) {
+            var j: Int = body + 1
+            while (j < match[body] && !t[j].isOp(";") && !wordIn(j, hardDeclarations)) {
+                if ((t[j].isOp("(") || t[j].isOp("[") || t[j].isOp("{")) && match[j] >= 0) {
+                    if (t[j].isOp("{")) bodies += j
+                    j = match[j]
+                }
+                j++
+            }
+        }
 
         /**
          * The name declared by the `var` or `val` at [keyword]: after optional type parameters, the LAST identifier of the
@@ -665,7 +802,7 @@ internal object SyncHygieneScanner {
         val tokenized: TokenizedFile = SyncHygieneTokenizer.tokenize(text)
         val t: List<Token> = tokenized.tokens
         val n: Int = t.size
-        val syntax: Syntax = Syntax(t, tokenized.match)
+        val syntax: Syntax = Syntax(tokenized)
         val markerLines: List<String> = tokenized.comments.lines()
 
         // Headers: an unquoted `import` or `package` at the start of a statement runs to `;` or the line end.
@@ -876,24 +1013,20 @@ internal object SyncHygieneScanner {
             nextValueRead[k] = if (read) k else nextValueRead[k + 1]
         }
         for (k in 0 until n) {
-            if (header[k] || !t[k].isWord("var")) continue
+            if (header[k] || !t[k].isWord("var") || !syntax.memberScope[k]) continue
             val name: String = nameOf(k) ?: continue
             val limit: Int = t[k].line + SUPPRESSION_WINDOW
             var j: Int = k + 1
             while (j < n && t[j].line <= limit) {
                 val token: Token = t[j]
-                if (token.kind == TokenKind.TPL_OPEN || token.kind == TokenKind.TPL_CLOSE) break
-                if (token.kind == TokenKind.IDENT && !token.backticked && token.text in declarationStops) break
+                if (token.kind == TokenKind.TPL_CLOSE || syntax.startsOtherDeclaration(j)) break
                 if (token.isOp("}") || token.isOp(")") || token.isOp("]")) break
-                if (token.isWord("get") && j + 2 < n && t[j + 1].isOp("(") && t[j + 2].isOp(")")) {
+                if (token.isWord("get") && !syntax.isConnector(j - 1) && j + 2 < n && t[j + 1].isOp("(") && t[j + 2].isOp(")")) {
                     if (getterReadsCell(syntax, j + 3, nextValueRead)) names += name
                     break
                 }
-                if ((token.isOp("(") || token.isOp("[") || token.isOp("{")) && syntax.match[j] >= 0) {
-                    j = syntax.match[j] + 1
-                    continue
-                }
-                j++
+                val after: Int = syntax.skipGroup(j)
+                j = if (after >= 0) after else j + 1
             }
         }
         return FileScan(relativePath, found, syntax, header, sh2Ignore, names, notACell)
@@ -901,8 +1034,8 @@ internal object SyncHygieneScanner {
 
     /**
      * Whether the body of the getter whose tokens after `get()` start at [from] (after an optional `: Type`) reads
-     * `.value` anywhere: a block body up to its closing brace, or an expression body up to the first token outside any
-     * bracket that ends it (a line break not at a `.` or `?.`, `;`, a closing bracket, `set` or a declaration word).
+     * `.value` anywhere: a block body up to its closing brace, or an expression body up to what ends it outside any
+     * bracket or template: `;`, a closing bracket, or the next line that starts the setter or another member.
      */
     private fun getterReadsCell(syntax: Syntax, from: Int, nextValueRead: IntArray): Boolean {
         val t: List<Token> = syntax.t
@@ -928,13 +1061,19 @@ internal object SyncHygieneScanner {
         var end: Int = start
         while (end < n) {
             val token: Token = t[end]
-            // Kotlin does not end an expression at a line break before or after the dot of a chain.
-            if (end > start && token.newlineBefore && !syntax.isConnector(end) && !syntax.isConnector(end - 1)) break
             if (token.isOp(";") || token.isOp("}") || token.isOp(")") || token.isOp("]")) break
-            if (token.kind == TokenKind.TPL_CLOSE) break
-            if (token.kind == TokenKind.IDENT && !token.backticked && (token.text == "set" || token.text in declarationStops)) break
-            val opens: Boolean = token.isOp("(") || token.isOp("[") || token.isOp("{")
-            end = if (opens && syntax.match[end] >= 0) syntax.match[end] + 1 else end + 1
+            if (token.kind == TokenKind.TPL_CLOSE || syntax.declarationHead(end)) break
+            // Only the next member or the setter ends the expression at a line break: any other line continues it.
+            if (end > start && token.newlineBefore && !syntax.leavesOpen(end - 1)) {
+                val keyword: Int = syntax.endOfModifiers(end)
+                if (syntax.declaresMember(keyword)) break
+                if (keyword > end) {
+                    end = keyword // a run of modifiers that declares nothing is read once
+                    continue
+                }
+            }
+            val after: Int = syntax.skipGroup(end)
+            end = if (after >= 0) after else end + 1
         }
         return nextValueRead[start] < end
     }
