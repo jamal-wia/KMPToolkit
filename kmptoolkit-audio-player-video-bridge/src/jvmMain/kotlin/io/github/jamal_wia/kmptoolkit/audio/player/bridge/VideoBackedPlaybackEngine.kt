@@ -34,9 +34,13 @@ import kotlinx.coroutines.runInterruptible
  *
  * - `load` refuses an [AudioSource.Asset] path that is blank once its leading `/` are stripped with an
  *   [IllegalArgumentException] (through `mapFailure`), without reaching the class path or the video engine. Any other
- *   path is resolved on `Dispatchers.IO`, in a lookup the caller can abandon: cancelling `load` (or the player's load timeout)
- *   ends it promptly even when the class loader ignores interrupts; the abandoned lookup finishes on its own and
- *   its result is dropped. A leading `/` is stripped, then `path`, then
+ *   path is resolved on a thread of `Dispatchers.IO`, in a lookup the caller can abandon: cancelling `load` (or the
+ *   player's load timeout) ends it promptly even when the class loader ignores interrupts; the abandoned lookup
+ *   finishes on its own and its result is dropped. The lookups of one engine run on a view of `Dispatchers.IO` of
+ *   their own, at most as wide as `Dispatchers.IO` itself (64 or the processor count): lookups stuck in a loader that
+ *   never returns can pin that many threads and no more, never starve another engine or the application's own use of
+ *   `Dispatchers.IO`, and a lookup beyond the bound waits in the queue until a thread frees (its caller ends the load
+ *   by cancelling or by the load timeout; a queued lookup that was cancelled never starts). A leading `/` is stripped, then `path`, then
  *   `"$dir/$path"` for each of [assetDirectories] in order are tried as classpath resources of [classLoader]; the
  *   first that exists is opened, and when none does the stripped path is passed on so that the video engine reports
  *   the missing file. A failure thrown by the video engine's `load` is rethrown as `mapFailure(it)`; a
@@ -80,8 +84,13 @@ internal class VideoBackedPlaybackEngine(
     // State flows instead of @Volatile / AtomicBoolean (D-6): compareAndSet makes dispose once-only, and the
     // listener callbacks arrive on foreign threads through a non-suspending API where only reads and writes are needed.
     // Owns the asset lookups so that a caller can abandon one (see resolveOffCallingThread). SupervisorJob: a failed
-    // lookup is reported through its own deferred only.
-    private val lookups: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // lookup is reported through its own deferred only. The scope runs on a view of its own that holds at most
+    // LOOKUP_PARALLELISM threads (see the companion): lookups the loader never returns from, abandoned by their
+    // callers, can pin that many threads and no more, and the view is separate from Dispatchers.IO's own limit, so
+    // they cannot starve this process's other users of Dispatchers.IO or another engine. A lookup beyond the bound
+    // waits in the view's queue; its caller still ends the load by cancelling or by the load timeout, and a queued
+    // lookup that was cancelled never starts.
+    private val lookups: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(LOOKUP_PARALLELISM))
 
     private val disposed: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
@@ -229,5 +238,14 @@ internal class VideoBackedPlaybackEngine(
 
     private companion object {
         const val MAX_SEEK_MS: Long = Long.MAX_VALUE / 1_000_000L
+
+        /**
+         * The most threads one engine's asset lookups can hold, abandoned ones included: the size Dispatchers.IO itself
+         * has (the larger of 64 and the processor count, or `kotlinx.coroutines.io.parallelism`), so a loader that
+         * never returns costs an engine as much as the platform's whole I/O pool would, on a view that is not
+         * Dispatchers.IO's.
+         */
+        val LOOKUP_PARALLELISM: Int = System.getProperty("kotlinx.coroutines.io.parallelism")?.toIntOrNull()?.takeIf { it > 0 }
+            ?: maxOf(64, Runtime.getRuntime().availableProcessors())
     }
 }
