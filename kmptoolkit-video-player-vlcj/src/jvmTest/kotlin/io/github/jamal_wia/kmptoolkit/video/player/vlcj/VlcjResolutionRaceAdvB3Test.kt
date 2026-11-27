@@ -77,8 +77,9 @@ class VlcjResolutionRaceAdvB3Test {
                 val engine: VlcjVideoEngine = engineWith { _, _ ->
                     barrier.await(BOUND_MS, TimeUnit.MILLISECONDS)
                     spin(resolveSpin)
-                    made.incrementAndGet()
-                    copyMedia()
+                    val media: ResolvedMedia = copyMedia()
+                    made.incrementAndGet() // counts a registered copy: see the settle loop below
+                    media
                 }
                 val load: Deferred<Unit> = scope.async { engine.load(VideoSource.File("ignored-$round")) }
                 try {
@@ -105,7 +106,9 @@ class VlcjResolutionRaceAdvB3Test {
         }
         var tries = 0
         val settle = CountDownLatch(1)
-        while (AssetCopies.liveCount > baseline && tries++ < SETTLE_TRIES) settle.await(10, TimeUnit.MILLISECONDS)
+        // Advisor ruling round 3 (D-24): settle only once every copy has been registered (made == RACES); before that the
+        // last abandoned resolution may not have created its copy yet and liveCount == baseline would be premature.
+        while ((made.get() < RACES || AssetCopies.liveCount > baseline) && tries++ < SETTLE_TRIES) settle.await(10, TimeUnit.MILLISECONDS)
         assertEquals(RACES, made.get(), "control: every iteration produced a copy")
         assertEquals(baseline, AssetCopies.liveCount, "seed $seed: copies leaked (cancelled=$cancelled resolved=$resolved)")
         assertTrue(cancelled > 0, "control: the cancel must win sometimes (seed $seed)")
