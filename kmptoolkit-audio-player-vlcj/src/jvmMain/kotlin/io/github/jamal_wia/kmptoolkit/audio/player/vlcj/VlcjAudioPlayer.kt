@@ -49,12 +49,25 @@ public fun createVlcjAudioPlayer(
 )
 
 /**
- * Whether a libVLC matching this JVM's CPU architecture can be found and loaded. Never throws, and remembers a success,
- * so later calls are cheap.
+ * Whether a libVLC matching this JVM's CPU architecture can be found and loaded. Never throws (any failure of the
+ * runtime, an `Error` included, is `false`), and remembers a success, so later calls are cheap.
  *
  * Blocks its caller while it searches for and loads libVLC: call it off the UI thread. `true` does not promise that
  * every source plays; a source VLC cannot open still fails in [AudioPlayer.prepare].
  *
  * @since 7.0.0
  */
-public fun isVlcAudioPlayerAvailable(): Boolean = isVlcAvailable()
+public fun isVlcAudioPlayerAvailable(): Boolean = answerProbe(::isVlcAvailable)
+
+/**
+ * Answers [probe], or `false` when it throws anything: a runtime that fails with an `Error` of its own (an
+ * `AssertionError`, an `InternalError`, a `NoClassDefFoundError`) is not available, and a probe never throws. Only
+ * the two failures a caller cannot recover from, `OutOfMemoryError` and `StackOverflowError`, still propagate.
+ */
+internal fun answerProbe(probe: () -> Boolean): Boolean = try {
+    probe()
+} catch (failure: Throwable) {
+    if (failure is OutOfMemoryError || failure is StackOverflowError) throw failure
+    false
+}
+

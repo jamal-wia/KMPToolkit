@@ -28,8 +28,8 @@ Creates a player in `PlayerState.Idle`. Touches no JavaFX class.
 public fun isJavaFxAudioPlayerAvailable(): Boolean
 ```
 
-Whether the OpenJFX media classes are on the classpath and the toolkit is running or can be started. Never throws;
-remembers a permanent failure. Blocks its caller, up to about 10 s while it starts the toolkit the first time: call it
+Whether the OpenJFX media classes are on the classpath and the toolkit is running or can be started. Never throws (any failure of the
+runtime, an `Error` included, is `false`); remembers a permanent failure. Blocks its caller, up to about 10 s while it starts the toolkit the first time: call it
 off the UI thread.
 
 ## `JavaFxAudioPlayerException`
