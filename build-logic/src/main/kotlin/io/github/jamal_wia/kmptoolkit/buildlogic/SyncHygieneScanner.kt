@@ -44,7 +44,7 @@ internal data class SyncHygieneViolation(
  * and KDoc, nested), string literals (plain, raw, multi-dollar: in `$$"..."` only `$${` is a template) and character
  * literals are never code, while the expression inside a `${...}` template is. Spaces, line breaks and comments between
  * tokens do not matter, except where Kotlin itself ends a statement at a line break: one in whitespace or at the end of a
- * `//` comment does, one inside a block comment does not (a block comment is whitespace), and none does inside `( )` or
+ * `//` comment does (Kotlin goes on before a leading `||` or `&&`), one inside a block comment does not (a block comment is whitespace), and none does inside `( )` or
  * `[ ]` (a `{ }` block or a `${ }` template inside them restores the rule). A first line that starts with `#!` (a shebang)
  * is a comment. An annotation or a label before an expression is a prefix of it: `@Suppress("x") ++c` is a prefix
  * increment, and a parenthesis after it is no argument list. A backtick-quoted name is one
@@ -440,9 +440,25 @@ internal object SyncHygieneScanner {
             t[open].isOp("(") && t[close].isOp(")") && match[open] == close && !closesHeader(close) &&
                 !(open > 0 && !t[open].newlineBefore && endsOperand(open - 1))
 
+        /**
+         * The names that stand in infix position: an identifier on the same line right after the end of an operand (`a to`).
+         * Such a name ends no operand itself. Computed once, left to right, so that a long run of names stays linear.
+         */
+        private val infixNames: BooleanArray by lazy(LazyThreadSafetyMode.NONE) {
+            val infix = BooleanArray(n)
+            for (k in 1 until n) {
+                infix[k] = t[k].kind == TokenKind.IDENT && !t[k].newlineBefore && !endsAnnotation(k - 1) &&
+                    closesOperand(k - 1) && !(t[k - 1].kind == TokenKind.IDENT && infix[k - 1])
+            }
+            infix
+        }
+
         /** Whether the token at [i] can end an operand (so a following `++` is a postfix operator). */
-        fun endsOperand(i: Int): Boolean {
-            if (i < 0 || i >= n || endsAnnotation(i)) return false
+        fun endsOperand(i: Int): Boolean =
+            i >= 0 && i < n && !endsAnnotation(i) && closesOperand(i) && !(t[i].kind == TokenKind.IDENT && infixNames[i])
+
+        /** [endsOperand] by the token alone, whatever stands before it. */
+        private fun closesOperand(i: Int): Boolean {
             val token: Token = t[i]
             return when (token.kind) {
                 // `return@run`, `break@loop` and a label definition `loop@` end no operand; `this@Fake` does.
@@ -531,7 +547,7 @@ internal object SyncHygieneScanner {
 
         /**
          * The receiver chain read left to right from [start], which must end at an identifier not followed by a
-         * connector, call, index or `!!`; at most [MAX_CHAIN_SEGMENTS] connectors.
+         * connector, call or index (a `!!` may follow it); at most [MAX_CHAIN_SEGMENTS] connectors.
          */
         fun chainForward(start: Int): Forward? {
             var i: Int = start
@@ -562,8 +578,7 @@ internal object SyncHygieneScanner {
                         i = match[after] + 1
                         lastIdent = -1
                     } else if (next.isOp("!!")) {
-                        i++
-                        lastIdent = -1
+                        i++ // `name!!` still reads the name (`c = c!! + 1`)
                     } else {
                         break
                     }
@@ -928,19 +943,16 @@ internal object SyncHygieneScanner {
     // Pass 2: SH2 on one file.
     // ---------------------------------------------------------------------------------------------------------------
 
-    /** The statements that share one report line: how many, and the lines they span. */
-    private class Group(var count: Int = 0, var first: Int = Int.MAX_VALUE, var last: Int = -1)
+    /** One candidate statement: the line it is reported on and the lines it spans. */
+    private class Statement(val report: Int, val first: Int, val last: Int)
 
     private fun readModifyWrites(scan: FileScan, declaredIn: Map<String, Set<String>>): List<SyncHygieneViolation> {
         val syntax: Syntax = scan.syntax
         val t: List<Token> = syntax.t
         val n: Int = syntax.n
-        val groups: MutableMap<Int, Group> = sortedMapOf()
+        val statements: MutableList<Statement> = mutableListOf()
         fun add(report: Int, first: Int, last: Int) {
-            val group: Group = groups.getOrPut(report) { Group() }
-            group.count++
-            group.first = minOf(group.first, first, report)
-            group.last = maxOf(group.last, last, report)
+            statements += Statement(report, minOf(first, report), maxOf(last, report))
         }
         for (k in 0 until n) {
             val token: Token = t[k]
@@ -1001,7 +1013,7 @@ internal object SyncHygieneScanner {
                 add(t[reportToken].line, t[outer].line, t[operator].line)
             }
         }
-        return violations(scan, groups)
+        return violations(scan, statements)
     }
 
     /**
@@ -1022,32 +1034,34 @@ internal object SyncHygieneScanner {
             val equal: Boolean = syntax.sameReceiver(first, connector ?: first, right.start, rightEnd)
             if (!equal) continue
             var p: Int = right.end
-            while (p < n && t[p].isOp(")")) p++
+            while (p < n && (t[p].isOp(")") || t[p].isOp("!!"))) p++
             if (p >= n) continue
             val operator: Boolean = (t[p].kind == TokenKind.OP && t[p].text in selfAssignmentOperators) ||
                 (t[p].kind == TokenKind.IDENT && !t[p].backticked && t[p].text in selfAssignmentInfixes)
             if (!operator) continue
             // A line break before the operator ends the statement, except inside brackets (the tokenizer has already ruled that:
-            // `c = (c` + break + `- 1)` goes on, `c = (c)` + break + `- 1` is complete).
-            if (t[p].newlineBefore) continue
+            // `c = (c` + break + `- 1)` goes on, `c = (c)` + break + `- 1` is complete). Kotlin does not end it before `||`
+            // or `&&`.
+            if (t[p].newlineBefore && !(t[p].isOp("||") || t[p].isOp("&&"))) continue
             return p
         }
         return null
     }
 
     /**
-     * Turns the statement groups of one file into violations, applying the `guarded-by` and `not-a-cell` markers. A
-     * `not-a-cell` marker is valid when the statements whose span holds its target line number exactly one, and ambiguous
-     * (it then suppresses nothing) when they number more; a group counts as suppressed only by a valid marker.
+     * Turns the candidate statements of one file into violations (one per report line), applying the `guarded-by` and
+     * `not-a-cell` markers to each statement by its own span. A `not-a-cell` marker is valid when the statements whose span
+     * holds its target line number exactly one, and ambiguous (it then suppresses nothing) when they number more; a
+     * statement counts as suppressed only by a valid marker.
      */
-    private fun violations(scan: FileScan, groups: Map<Int, Group>): List<SyncHygieneViolation> {
+    private fun violations(scan: FileScan, statements: List<Statement>): List<SyncHygieneViolation> {
         val found: MutableList<SyncHygieneViolation> = mutableListOf()
-        // Candidates per line, from a difference array over the lines: one pass over the groups, whatever their spans.
-        val lines: Int = (groups.values.maxOfOrNull { it.last } ?: -1) + 1
+        // Candidates per line, from a difference array over the lines: one pass over the statements, whatever their spans.
+        val lines: Int = (statements.maxOfOrNull { it.last } ?: -1) + 1
         val change = IntArray(lines + 1)
-        for (group in groups.values) {
-            change[group.first] += group.count
-            change[group.last + 1] -= group.count
+        for (statement in statements) {
+            change[statement.first]++
+            change[statement.last + 1]--
         }
         val candidates = IntArray(lines)
         var running = 0
@@ -1061,16 +1075,23 @@ internal object SyncHygieneScanner {
         for ((_, target) in scan.notACell) if (candidatesAt(target) == 1) validTarget[target] = true
         val validBefore = IntArray(lines + 1)
         for (line in 0 until lines) validBefore[line + 1] = validBefore[line] + if (validTarget[line]) 1 else 0
+        // The same for the lines a `guarded-by` marker covers.
+        val guardedBefore = IntArray(lines + 1)
+        for (line in 0 until lines) {
+            guardedBefore[line + 1] = guardedBefore[line] + if (scan.covered(scan.sh2Ignore, line)) 1 else 0
+        }
         // The lines that lie in a statement no `guarded-by` marker covers: a marker that matches none of them is stale.
         val openBefore = IntArray(lines + 1)
         val openChange = IntArray(lines + 1)
-        for ((line, group) in groups) {
-            if ((group.first..group.last).any { scan.covered(scan.sh2Ignore, it) }) continue
-            openChange[group.first]++
-            openChange[group.last + 1]--
-            if (validBefore[group.last + 1] == validBefore[group.first]) {
-                found += SyncHygieneViolation(scan.path, line + 1, SyncHygieneRule.SH2.id, SyncHygieneRule.SH2.advice)
-            }
+        val hitLines: MutableSet<Int> = sortedSetOf()
+        for (statement in statements) {
+            if (guardedBefore[statement.last + 1] != guardedBefore[statement.first]) continue
+            openChange[statement.first]++
+            openChange[statement.last + 1]--
+            if (validBefore[statement.last + 1] == validBefore[statement.first]) hitLines += statement.report
+        }
+        for (line in hitLines) {
+            found += SyncHygieneViolation(scan.path, line + 1, SyncHygieneRule.SH2.id, SyncHygieneRule.SH2.advice)
         }
         var open = 0
         for (line in 0 until lines) {
