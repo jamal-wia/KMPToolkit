@@ -8,6 +8,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.launch
@@ -96,6 +98,9 @@ internal class MediaPlayerEngine(
 
     override suspend fun load(source: AudioSource) {
         release()
+        // A caller that has already left starts no platform work: the open below would otherwise run for nobody
+        // (suspendCancellableCoroutine runs its block even for a cancelled job).
+        currentCoroutineContext().ensureActive()
 
         // Created and opened off the main thread deliberately: setDataSource does blocking I/O for a file or a
         // URL. MediaPlayer delivers its callbacks on the main looper when the creating thread has no Looper of
@@ -113,7 +118,20 @@ internal class MediaPlayerEngine(
             var failedByError = false
             suspendCancellableCoroutine { continuation: CancellableContinuation<Unit> ->
                 // Reachable by release(), which ends a load parked here just as it ends one parked in the open.
-                preparing.value = continuation
+                // Registered and checked in one step under callbackLock, where release() clears the cell and wakes the
+                // wait: either release() ran first, and this sees the cleared cell and ends the load without touching
+                // the handle, or it runs after, and finds the registered wait. A release() that cleared the cell before
+                // the wait existed has nobody else to wake (decision D-4).
+                val released: Boolean = callbackLock.withLock {
+                    if (isCurrent(player)) {
+                        preparing.value = continuation
+                        false
+                    } else {
+                        continuation.resumeWithException(CancellationException("released before the load began waiting"))
+                        true
+                    }
+                }
+                if (released) return@suspendCancellableCoroutine
                 continuation.invokeOnCancellation { preparing.compareAndSet(continuation, null) }
                 // Every resume happens under callbackLock, where release() also resumes: prepared, error and
                 // release() race, and exactly one of them finds the continuation active.
@@ -238,13 +256,14 @@ internal class MediaPlayerEngine(
             player.setOnCompletionListener(null)
             player.setOnErrorListener(null)
             player.setOnInfoListener(null)
-        } catch (_: IllegalStateException) {
+        } catch (_: RuntimeException) {
             // A platform that refuses to detach: the cell is already empty, so nothing else could free the handle.
         }
         try {
             player.release()
-        } catch (_: IllegalStateException) {
-            // Already torn down by the platform; the handle is gone either way.
+        } catch (_: RuntimeException) {
+            // Already torn down by the platform (or refusing): the handle is gone either way, and release() must not
+            // replace the failure a load is reporting.
         }
     }
 
