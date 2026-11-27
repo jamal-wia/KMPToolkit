@@ -368,6 +368,9 @@ class VlcjEventOrderDifferentialR10AdversarialTest {
         val vlcSeen: MutableList<VideoPlayerState> = java.util.concurrent.CopyOnWriteArrayList()
         var idealMark = 0
         var vlcMark = 0
+        // Whether positions were declared unreliable at the last mark or at any check since it (D-28). A check that
+        // returns early (native player still opening) moves no mark but still declares them unreliable.
+        var unreliableSinceMark = false
         val collectors: kotlinx.coroutines.CoroutineScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
         collectors.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { idealPlayer.stateFlow.collect { idealSeen += it } }
         collectors.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { vlcPlayer.stateFlow.collect { vlcSeen += it } }
@@ -405,6 +408,7 @@ class VlcjEventOrderDifferentialR10AdversarialTest {
                 }
                 val where = "seed $seed after [$after]; trace: $trace"
                 if (model != null && model.state == S.Opening && model.repeatFlag) positionsUnreliable = true
+                if (positionsUnreliable) unreliableSinceMark = true
                 // Output the player was asked to start has not begun: a seek onto the end, or a pause, is applied
                 // when it does, so the two may legitimately differ until then.
                 if (model != null && model.state == S.Opening) {
@@ -417,12 +421,23 @@ class VlcjEventOrderDifferentialR10AdversarialTest {
                 run {
                     val idealNew: List<String> = idealSeen.drop(idealMark).map { norm(it, false) }
                     val vlcNew: List<String> = vlcSeen.drop(vlcMark).map { norm(it, false) }
+                    // The last state each collector had seen at the previous mark (equal for both: the state check passed).
+                    val idealPrev: String? = idealSeen.getOrNull(idealMark - 1)?.let { norm(it, false) }
+                    val vlcPrev: String? = vlcSeen.getOrNull(vlcMark - 1)?.let { norm(it, false) }
+                    val unreliableBefore: Boolean = unreliableSinceMark
                     idealMark = idealSeen.size
                     vlcMark = vlcSeen.size
+                    unreliableSinceMark = positionsUnreliable
                     // Distinct consecutive states only: a poll tick or a position refresh may repeat a state class.
                     fun collapse(l: List<String>): List<String> = l.fold(mutableListOf<String>()) { acc, e -> if (acc.lastOrNull() != e) acc += e; acc }
-                    if (collapse(idealNew) != collapse(vlcNew)) {
-                        throw Divergence("order ${collapse(idealNew).joinToString(">")} / ${collapse(vlcNew).joinToString(">")}", "$where: states seen since the last quiet point: ideal=$idealNew vlc=$vlcNew")
+                    // D-28: when positions were declared unreliable since the previous mark, a repeat of the state held
+                    // then is a position-only refresh the test does not judge (r6-D2-G1), so it is dropped.
+                    fun since(prev: String?, l: List<String>): List<String> =
+                        if (unreliableBefore && prev != null) collapse(listOf(prev) + l).drop(1) else collapse(l)
+                    val idealSince: List<String> = since(idealPrev, idealNew)
+                    val vlcSince: List<String> = since(vlcPrev, vlcNew)
+                    if (idealSince != vlcSince) {
+                        throw Divergence("order ${idealSince.joinToString(">")} / ${vlcSince.joinToString(">")}", "$where: states seen since the last quiet point: ideal=$idealNew vlc=$vlcNew")
                     }
                     if (collapse(idealNew).count { it.startsWith("Completed") } > 1) {
                         throw Divergence("completed twice", "$where: Completed delivered more than once between quiet points: $idealNew")
