@@ -86,11 +86,13 @@ to a paused `MediaPlayer` starts playback on several API levels. A rate inside t
 still preparing is held and published when the load settles.
 
 **A blocked `setDataSource`** (a dead network route) is abandoned on cancellation or timeout: the call itself cannot be
-interrupted, so one IO-pool thread and the `MediaPlayer` stay alive until the platform returns, and then the handle is
-released. The load itself returns at once, so `loadTimeout` bounds the open phase as well. A very large number of loads
-against an unroutable host can therefore pile up threads until the platform's own connect timeouts. `release()` also ends
+interrupted, so one thread and the `MediaPlayer` stay alive until the platform returns, and then the handle is
+released. The load itself returns at once, so `loadTimeout` bounds the open phase as well. The thread comes from a
+view of `Dispatchers.IO` with its own parallelism limit (512), not from the shared 64-thread budget, so abandoned opens
+neither delay the next load nor starve the app's other IO. A very large number of loads against an unroutable host can
+still pile up threads until the platform's own connect timeouts, and past 512 parked opens a new open waits. `release()` also ends
 a load that is waiting for the platform to prepare, and the engine never calls the listener after `release()` returns.
-A `release()` that lands after the platform reported prepared but before the waiting `load` resumed also ends that load with a `CancellationException`: `load` never returns normally for a source `release()` already freed. A second platform error while a load is already failing is part of that failure (thrown from `load`) and is not reported to the listener.
+A `release()` that lands after the platform reported prepared but before the waiting `load` resumed also ends that load with a `CancellationException`: `load` never returns normally for a source `release()` already freed (checked last, after the settings and the steady listeners are installed; a `release()` that lands after that check is ordered after the load, like any later call). A platform that throws `IllegalStateException` while `release()` detaches the listeners still has its handle freed. A second platform error while a load is already failing is part of that failure (thrown from `load`) and is not reported to the listener.
 
 **Volume and looping** use `MediaPlayer.setVolume(v, v)`, applied again after each load, and `isLooping`; while
 looping the platform reports no completion. A `setVolume` or `setLooping` call that lands while a load is applying the previous value wins: the engine applies again until the platform has the latest request. `setListener` replaces the previous listener even when the new one is `equals` to it, and never calls the listener's `equals` or `hashCode`.
