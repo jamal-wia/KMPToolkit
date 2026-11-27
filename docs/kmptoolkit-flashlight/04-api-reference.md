@@ -21,7 +21,7 @@ The seam. Depend on this in shared code; never on a platform camera API directly
 | `stop` | `fun stop()` | Stops the blinking and leaves the torch off. Safe to call when nothing is running |
 
 Neither `start` nor `stop` throws: a device with no flash unit, or a torch another app holds, makes
-every call a silent no-op. Implementations are safe to call from any thread.
+every call a silent no-op, and so is a torch the system refuses with any exception. Implementations are safe to call from any thread.
 
 Implementing it yourself is expected — a settings-aware decorator is the common case
 ([`03-guide.md`](03-guide.md#respecting-a-user-setting)).

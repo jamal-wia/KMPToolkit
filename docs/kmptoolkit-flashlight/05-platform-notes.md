@@ -64,9 +64,18 @@ loop's `finally` block turns the torch off unconditionally, so cancellation land
 |---|---|---|
 | `CameraAccessException` | Another app holds the camera, or the system refuses the request | Swallowed at the call site; that blink cycle is silently skipped |
 | `IllegalArgumentException` | The camera id stopped being valid (a hot-unplugged external camera) | Swallowed the same way |
+| `SecurityException` | The app may not use the camera right now (background use, device policy, camera privacy settings): the platform's mapping of the camera service's permission-denied error | Swallowed the same way |
 
-Both are caught inside the private `setTorch` helper, on every call, not just the first — so a
-camera regained mid-blink resumes flashing on its own on the next cycle.
+The platform list above is not closed. The shared blink loop (`TorchBlinker`, used by both platforms)
+wraps **every** torch switch and swallows any `Exception` it raises (an `Error` is not caught), on
+every call, not just the first. A refused switch is a lost cue: the loop keeps asking each cycle, so
+a camera regained mid-blink resumes flashing on its own, and `stop()` always reaches the point where
+it cancels a running loop.
+
+Creation is covered the same way: a camera that vanished between `cameraIdList` and
+`getCameraCharacteristics`, or that the system refuses to describe, is skipped and the search goes
+on to the next camera; a camera service that cannot list its cameras at all gives `isAvailable ==
+false`. Neither makes `createFlashlight` throw.
 
 ## iOS
 
