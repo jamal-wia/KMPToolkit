@@ -72,7 +72,7 @@ class AvPlayerEngineReleaseEndsLoadAdvI4FixTest {
     }
 
     @Test
-    fun aParkedLoadEndedByAReleaseNeverCreatesASessionWhenMainTurnsAndTheNextLoadWorks() {
+    fun aParkedLoadEndedByAReleaseLeavesNothingWhenMainTurnsAndTheNextLoadWorks() {
         val engine: AvPlayerEngine = newEngine()
         val tearDowns = kotlin.concurrent.AtomicInt(0)
         engine.tearDownObserver = { tearDowns.addAndGet(1) }
@@ -87,11 +87,13 @@ class AvPlayerEngineReleaseEndsLoadAdvI4FixTest {
             assertTrue(ended != null && ended.isFailure, "the release ended the parked load with a failure without main")
 
             pumpMainSlices(slices = 5) { }
-            assertFalse(engine.hasPlayer, "the ended load never created a session once main turned")
-            assertEquals(0, tearDowns.value, "no session existed, so nothing was torn down")
+            assertFalse(engine.hasPlayer, "the ended load left no session once main turned")
+            assertEquals(1, tearDowns.value, "whatever the ended load created on main is torn down exactly once")
 
             runPumped { engine.load(AudioSource.File(movie.path)) }
             assertTrue(engine.hasPlayer, "control: the engine loads normally afterwards")
+            pumpMainSlices(slices = 3) { }
+            assertEquals(1, tearDowns.value, "the old teardown never touched the new session")
         } finally {
             engine.release()
             scope.cancel()

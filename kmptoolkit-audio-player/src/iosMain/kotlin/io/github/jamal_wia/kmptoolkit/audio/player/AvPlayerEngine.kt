@@ -313,8 +313,8 @@ internal class AvPlayerEngine(
         // if the body is still running it is cancelled and cleans up itself; if it finished (before or after this point)
         // its session is swapped out here, unless release() or the body's own catch already took it (compareAndSet:
         // torn down exactly once). Nothing here waits for main.
-        fun abandon() {
-            body.cancel()
+        fun abandon(cancelBody: Boolean) {
+            if (cancelBody) body.cancel()
             // The swap is atomic and needs no main thread, so the engine holds nothing the moment load returns; only the
             // teardown of the native objects is posted to main.
             installed.value?.let { started: Session ->
@@ -333,11 +333,14 @@ internal class AvPlayerEngine(
                 body.onAwait { done: Session -> done }
                 aborted.onAwait { null }
             } ?: run {
-                abandon()
+                // A body that already published its session is cancelled so its polling ends now (release() swapped the
+                // session out and posted its teardown). One that has not started is left to run: when main turns it finds
+                // the engine released and tears down whatever it created exactly once, like a release landing while it runs.
+                abandon(cancelBody = installed.value != null)
                 throw IllegalStateException("The engine was released while loading")
             }
         } catch (cancellation: CancellationException) {
-            abandon()
+            abandon(cancelBody = true)
             throw cancellation
         } finally {
             loadAbort.compareAndSet(abortSlot, Slot(null))
