@@ -162,10 +162,10 @@ class MediaPlayerEngineReleaseStormAdvA1Test {
             coroutineScope {
                 lateinit var reentrant: MediaPlayerEngine
                 val real = ContextSourceOpener(context)
-                reentrant = MediaPlayerEngine(context) { player: MediaPlayer, source: AudioSource ->
+                reentrant = MediaPlayerEngine(context, opener = { player: MediaPlayer, source: AudioSource ->
                     reentrant.release()
                     real.open(player, source)
-                }
+                })
                 val before: Int = created.value.size
                 val loading: Deferred<Throwable?> = async { runCatching { reentrant.load(AudioSource.Remote(URL)) }.exceptionOrNull() }
                 pumpLooperUntil("the load") { loading.isCompleted }

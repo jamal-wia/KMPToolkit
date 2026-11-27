@@ -5,7 +5,10 @@ import android.content.res.AssetFileDescriptor
 import android.media.MediaPlayer
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
@@ -13,6 +16,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.IOException
@@ -31,10 +35,13 @@ import kotlin.coroutines.resumeWithException
  *
  * @param context application context, used only to open [AudioSource.Asset] file descriptors.
  * @param opener the blocking step of a load, [SourceOpener]; tests replace it to park a load inside the platform call.
+ * @param ioView the dispatcher of the engine's blocking work (opens and native frees); tests replace it to make a
+ *   dispatch refuse or to hold it.
  */
 internal class MediaPlayerEngine(
     context: Context,
     private val opener: SourceOpener = ContextSourceOpener(context),
+    ioView: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(OPEN_PARALLELISM),
 ) : PlaybackEngine {
 
     /**
@@ -58,7 +65,15 @@ internal class MediaPlayerEngine(
     // (limitedParallelism of Dispatchers.IO is not capped by the pool's limit), so an abandoned open costs a thread and
     // nothing else; only past OPEN_PARALLELISM parked opens would a new open wait.
     private val openScope: CoroutineScope =
-        CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(OPEN_PARALLELISM))
+        CoroutineScope(SupervisorJob() + ioView)
+
+    // Native frees handed to openScope by release() and not finished yet: counted when scheduled, uncounted when the
+    // free has returned. Read only by tests, as the barrier that tells "no free has run" from "no free is left".
+    private val pendingFrees: MutableStateFlow<Int> = MutableStateFlow(0)
+
+    /** How many native frees [release] scheduled that have not finished yet. */
+    internal val queuedFrees: Int
+        get() = pendingFrees.value
 
     /** The live `MediaPlayer`, or `null` while nothing is loaded or a load has not published its handle yet. */
     internal val livePlayer: MediaPlayer?
@@ -250,16 +265,28 @@ internal class MediaPlayerEngine(
      * listeners are detached, so nothing is reported for the handle from here on), then runs the native
      * `MediaPlayer.release()` on the engine's own IO view: the real call can block (a network prepare or a stalled
      * stream) and no method but `load` waits for native work. The handle is freed exactly once, by that task (in
-     * place only if the dispatcher refuses it). Only a view with 512 parked opens would delay the task.
+     * place only if the launch itself throws; a refused dispatch still runs the task, see `CoroutineStart.ATOMIC`). Only a view with 512 parked opens would delay the task.
      */
+    @OptIn(DelicateCoroutinesApi::class)
     override fun release() {
         val player: MediaPlayer = detach() ?: return
+        pendingFrees.update { it + 1 }
         try {
-            openScope.launch { freeHandle(player) }
-        } catch (_: RuntimeException) {
-            // The scope refused the task (it never is cancelled, so this is a dispatcher refusing): free it in place
-            // rather than leak the handle.
+            // ATOMIC: the body runs even if the dispatcher refuses the task (the coroutine library then cancels the
+            // job and hands the task to a fallback thread), so the handle is never dropped unfreed.
+            openScope.launch(start = CoroutineStart.ATOMIC) { freeScheduled(player) }
+        } catch (_: Exception) {
+            // The dispatcher threw out of the launch itself (the library reports it as a DispatchException, which is not
+            // a RuntimeException): free it in place rather than leak the handle.
+            freeScheduled(player)
+        }
+    }
+
+    private fun freeScheduled(player: MediaPlayer) {
+        try {
             freeHandle(player)
+        } finally {
+            pendingFrees.update { it - 1 }
         }
     }
 
