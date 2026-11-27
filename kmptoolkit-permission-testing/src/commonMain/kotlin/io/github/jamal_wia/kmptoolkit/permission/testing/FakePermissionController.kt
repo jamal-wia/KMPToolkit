@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -226,6 +227,6 @@ public class FakePermissionController(
     private fun statusOf(permission: Permission): PermissionStatus = statuses[permission] ?: defaultStatus
 
     private fun changed() {
-        revision.value += 1
+        revision.update { it + 1 }
     }
 }
