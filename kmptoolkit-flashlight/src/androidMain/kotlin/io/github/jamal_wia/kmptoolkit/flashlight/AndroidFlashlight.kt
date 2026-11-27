@@ -18,7 +18,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
  *
  * Every platform call is wrapped: [CameraManager.setTorchMode] throws [CameraAccessException]
  * when another app holds the camera, when the torch is already in use, or when the device is in a
- * state that forbids it. None of that is worth an exception to the caller — the torch is a
+ * state that forbids it, and a [SecurityException] when the app may not use the camera right now
+ * (the shared [TorchBlinker] swallows every exception a switch raises). None of that is worth an exception to the caller — the torch is a
  * best-effort cue, and losing it silently is the designed behavior.
  *
  * The blink loop is [ProcessTorch]'s, not this instance's: there is one torch per device, so every
@@ -29,7 +30,11 @@ internal class AndroidFlashlight(
 ) : Flashlight {
 
     private val cameraManager: CameraManager? =
-        context.applicationContext.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+        try {
+            context.applicationContext.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+        } catch (_: Exception) {
+            null
+        }
 
     /** The first camera that actually has a flash unit — absent on many tablets. */
     private val torchCameraId: String? = resolveTorchCameraId()
@@ -50,13 +55,22 @@ internal class AndroidFlashlight(
     private fun resolveTorchCameraId(): String? {
         val manager: CameraManager = cameraManager ?: return null
         return try {
-            manager.cameraIdList.firstOrNull { cameraId: String ->
-                manager.getCameraCharacteristics(cameraId)
-                    .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
-            }
-        } catch (_: CameraAccessException) {
+            manager.cameraIdList.firstOrNull { cameraId: String -> hasFlash(manager, cameraId) }
+        } catch (_: Exception) {
+            // The camera service could not even list its cameras (CameraAccessException, SecurityException, ...).
             null
         }
+    }
+
+    /**
+     * A camera that vanished between the list and this read (a hot-unplugged external camera:
+     * [IllegalArgumentException]) or that the system refuses to describe is skipped, so one bad camera
+     * does not hide another one's flash.
+     */
+    private fun hasFlash(manager: CameraManager, cameraId: String): Boolean = try {
+        manager.getCameraCharacteristics(cameraId).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+    } catch (_: Exception) {
+        false
     }
 }
 

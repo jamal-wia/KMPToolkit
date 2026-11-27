@@ -37,12 +37,26 @@ import kotlinx.coroutines.withContext
  * state the later of the two asked for.
  *
  * @param scope where the jobs run. Owned by the caller; nothing here cancels it.
- * @param setTorch switches the torch. Must not throw — platform failures are swallowed by the caller.
+ * @param setTorch switches the torch. May throw: this class swallows every [Exception] it raises, so
+ * neither [start] nor [stop] nor a running loop is ever ended by a refused switch.
  */
 internal class TorchBlinker(
     private val scope: CoroutineScope,
     private val setTorch: (on: Boolean) -> Unit,
 ) {
+
+    /**
+     * Every switch goes through here: a platform that refuses the torch (any exception, not only the ones
+     * its adapter knows) is a cue lost, never a throw out of [stop] and never an uncaught exception that
+     * ends a blink loop on its dispatcher thread. [Error]s are not caught.
+     */
+    private val switchTorch: (on: Boolean) -> Unit = { on: Boolean ->
+        try {
+            setTorch(on)
+        } catch (_: Exception) {
+            // The system refused; nothing to recover. The next cycle asks again.
+        }
+    }
 
     /**
      * The most recently installed job; [isLoop] tells a blink loop from a stop's switch-off. A plain
@@ -60,21 +74,21 @@ internal class TorchBlinker(
         install(isLoop = true) {
             try {
                 while (isActive) {
-                    setTorch(true)
+                    switchTorch(true)
                     delay(pattern.on)
-                    setTorch(false)
+                    switchTorch(false)
                     delay(pattern.off)
                 }
             } finally {
                 // Cancellation lands mid-cycle as often as not; the torch must never be left burning.
-                setTorch(false)
+                switchTorch(false)
             }
         }
     }
 
     fun stop() {
-        setTorch(false)
-        install(isLoop = false) { setTorch(false) }
+        switchTorch(false)
+        install(isLoop = false) { switchTorch(false) }
     }
 
     /**
