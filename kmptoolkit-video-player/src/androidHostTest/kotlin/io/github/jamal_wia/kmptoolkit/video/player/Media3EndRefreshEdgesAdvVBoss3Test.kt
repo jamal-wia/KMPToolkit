@@ -301,6 +301,75 @@ class Media3EndRefreshEdgesAdvVBoss3Test {
         }
     }
 
+    /**
+     * Sentence: "the snapshot is refreshed as soon as those calls have run" (05 Android Threading, the end of the source). With
+     * one no-event call queued at the end, the first read from another thread once the looper has run it (and nothing else
+     * has refreshed the snapshot since) is ExoPlayer's own playhead, not the extrapolation the end froze.
+     */
+    @Test
+    fun `once the calls queued at the end have run the playhead read from another thread is ExoPlayer's own`() {
+        val rig = Rig()
+        try {
+            val setup: Setup = setUp(rig, aheadCall = { it.setVolume(1f) }, behindCall = { _, _ -> })
+            setup.engine.start()
+            assertTrue(setup.behind.firstEnd.await(WAIT_S, TimeUnit.SECONDS), "control: the source never reached its end")
+            rig.onLooper { }
+            rig.onLooper { }
+            val offThread: Long = rig.withLooperHeld { setup.engine.positionMs() }
+            val exact: Long = rig.onLooper { setup.engine.positionMs() }
+            assertEquals(1, rig.onLooper { setup.listener.completions.size }, "control: the end was reported once")
+            assertTrue(
+                kotlin.math.abs(offThread - exact) <= TOLERANCE_MS,
+                "after the queued call ran the playhead read from another thread was $offThread, but ExoPlayer stands at $exact",
+            )
+            setup.engine.dispose()
+        } finally {
+            rig.close()
+        }
+    }
+
+    /**
+     * Sentence: after `release()` the timing getters return 0, from the moment it returns. A release counted between the
+     * freeze and the posted refresh is read as 0 while its own reset is still queued behind that refresh (the looper is held
+     * between the two), so the refresh must not put the released source's timing back.
+     */
+    @Test
+    fun `a release made between the end's freeze and its posted refresh reads zero before its reset has run`() {
+        val rig = Rig()
+        val hold = CountDownLatch(1)
+        val held = CountDownLatch(1)
+        try {
+            val setup: Setup = setUp(
+                rig,
+                aheadCall = { it.setVolume(1f) },
+                behindCall = { engine: Media3VideoEngine, index: Int ->
+                    if (index == 0) {
+                        // Behind the engine's posted refresh, ahead of the release's reset.
+                        rig.handler.post {
+                            held.countDown()
+                            hold.await(WAIT_S, TimeUnit.SECONDS)
+                        }
+                        engine.release()
+                    }
+                },
+            )
+            setup.engine.start()
+            assertTrue(setup.behind.firstEnd.await(WAIT_S, TimeUnit.SECONDS), "control: the source never reached its end")
+            val reads: List<Long>
+            try {
+                assertTrue(held.await(WAIT_S, TimeUnit.SECONDS), "control: the looper was not held between the refresh and the reset")
+                reads = listOf(setup.engine.positionMs(), setup.engine.durationMs(), setup.engine.bufferedPositionMs())
+            } finally {
+                hold.countDown()
+            }
+            assertEquals(List(3) { 0L }, reads, "after release() returned the timing getters must read 0 (position, duration, buffered)")
+            setup.engine.dispose()
+        } finally {
+            hold.countDown()
+            rig.close()
+        }
+    }
+
     private companion object {
         const val WAIT_S: Long = 20L
         const val CONTENT_MS: Long = 400L
