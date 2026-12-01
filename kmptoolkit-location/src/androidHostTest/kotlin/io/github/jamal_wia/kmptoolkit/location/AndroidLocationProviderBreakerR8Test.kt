@@ -243,7 +243,7 @@ class AndroidLocationProviderBreakerR8Test {
             fake.deliverMirrored(provider, latitude)
         }
 
-    private fun pass40s(): Step = quiet("40 s pass, nothing delivered") { fake: FakeLocationBackend -> fake.nowNanos += 40_000_000_000L }
+    private fun pass40s(): Step = quiet("40 s pass, nothing delivered") { fake: FakeLocationBackend -> fake.advanceNanos(40_000_000_000L) }
 
     private class StreamScenario(
         val name: String,
@@ -686,7 +686,7 @@ class AndroidLocationProviderBreakerR8Test {
             fake.deliverMirrored(gps, 10.0)
             runCurrent()
             assertEquals(10.0, latitudeOf(seen.last()), "control: the live fix is shown")
-            fake.nowNanos += 40_000_000_000L
+            fake.advanceNanos(40_000_000_000L)
             backend.armedSite = "isLocationEnabled"
             fake.setProviderEnabled(network, false)
             runCurrent()

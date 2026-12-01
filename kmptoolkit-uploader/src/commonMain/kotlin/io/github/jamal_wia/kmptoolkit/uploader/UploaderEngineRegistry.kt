@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -59,11 +60,16 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 public object UploaderEngineRegistry {
 
-    private val slot: MutableStateFlow<UploaderEngine?> = MutableStateFlow(null)
+    // A fresh holder per register call, without equals (D-9): the cell compares holders by identity, so a second engine
+    // that is equals() to the registered one (a decorator with value equality) still replaces it, an unregister checks
+    // the engine by identity, and an engine whose equals throws can be replaced and unregistered.
+    private class Registration(val engine: UploaderEngine)
+
+    private val slot: MutableStateFlow<Registration?> = MutableStateFlow(null)
 
     /** The currently registered engine, or `null`. A non-suspending peek; prefer [await]. */
     public val current: UploaderEngine?
-        get() = slot.value?.takeUnless { it.isClosedEngine() }
+        get() = slot.value?.engine?.takeUnless { it.isClosedEngine() }
 
     /**
      * Puts [engine] in the slot, replacing whatever was there.
@@ -77,7 +83,7 @@ public object UploaderEngineRegistry {
      */
     public fun register(engine: UploaderEngine) {
         if (engine.isClosedEngine()) return
-        slot.value = engine
+        slot.value = Registration(engine)
         // [close] marks the engine closed before it unregisters. If it ran between the check above and
         // the store, its unregister found nothing to remove, so the slot is cleared here instead.
         if (engine.isClosedEngine()) unregister(engine)
@@ -94,7 +100,8 @@ public object UploaderEngineRegistry {
      * @param engine the engine to remove.
      */
     public fun unregister(engine: UploaderEngine) {
-        slot.compareAndSet(expect = engine, update = null)
+        val held: Registration = slot.value ?: return
+        if (held.engine === engine) slot.compareAndSet(expect = held, update = null)
     }
 
     /**
@@ -112,6 +119,6 @@ public object UploaderEngineRegistry {
         // Looked at first: withTimeoutOrNull never runs its block for a zero (or spent) budget, which would
         // read an engine that is registered right now as absent.
         current?.let { return it }
-        return withTimeoutOrNull(timeout) { slot.filterNotNull().filter { !it.isClosedEngine() }.first() }
+        return withTimeoutOrNull(timeout) { slot.filterNotNull().map { it.engine }.filter { !it.isClosedEngine() }.first() }
     }
 }

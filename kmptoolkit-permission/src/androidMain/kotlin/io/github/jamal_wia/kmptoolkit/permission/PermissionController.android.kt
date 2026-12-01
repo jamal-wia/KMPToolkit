@@ -771,8 +771,10 @@ internal class AndroidPermissionController(
      */
     private suspend fun openAndAwaitReturn(request: SystemScreenRequest, permission: Permission): Boolean {
         val returned: CompletableDeferred<Boolean> = CompletableDeferred()
-        // Handed from the main-thread subscribe to whichever thread finishes the wait; taken once.
-        val subscription: MutableStateFlow<ActivitySubscription?> = MutableStateFlow(null)
+        // Handed from the main-thread subscribe to whichever thread finishes the wait; taken once. The cell
+        // holds a [ListenerHandle] (identity equality), never the consumer's handle itself: a StateFlow runs
+        // `equals` on what it holds, and a handle from a custom ActivityAccess may throw there or be value-based.
+        val subscription: MutableStateFlow<ListenerHandle?> = MutableStateFlow(null)
         try {
             // Subscribe and open on the main thread. Off main a listener added while an activity is
             // resumed gets its immediate call posted, not run: it could land after `armed` is set
@@ -781,10 +783,10 @@ internal class AndroidPermissionController(
             onMainThread {
                 if (!returned.isActive) return@onMainThread
                 var armed = false // main thread only: the listener (ActivityAccess contract) and the set below
-                subscription.value = addResumedListener { if (armed) returned.complete(true) }
+                subscription.value = ListenerHandle(addResumedListener { if (armed) returned.complete(true) })
                 // Finished while subscribing: the finally block may already have taken the (still empty) cell.
                 if (!returned.isActive) {
-                    subscription.getAndUpdate { null }?.cancel()
+                    subscription.getAndUpdate { null }?.subscription?.cancel()
                     return@onMainThread
                 }
                 if (openScreen(request, permission)) armed = true else returned.complete(false)
@@ -792,9 +794,12 @@ internal class AndroidPermissionController(
             return returned.await()
         } finally {
             returned.cancel()
-            subscription.getAndUpdate { null }?.cancel()
+            subscription.getAndUpdate { null }?.subscription?.cancel()
         }
     }
+
+    /** Wraps an [ActivitySubscription] so a cell compares it by identity, whatever the consumer's `equals` does. */
+    private class ListenerHandle(val subscription: ActivitySubscription)
 
     private fun openScreen(request: SystemScreenRequest, permission: Permission): Boolean {
         val opened: Boolean = try {

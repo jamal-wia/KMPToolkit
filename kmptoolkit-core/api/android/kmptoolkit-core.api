@@ -14,6 +14,9 @@ public final class io/github/jamal_wia/kmptoolkit/core/StateMachineLock_androidK
 	public static final fun newReentrantLock ()Lio/github/jamal_wia/kmptoolkit/core/ReentrantLockHandle;
 }
 
+public abstract interface annotation class io/github/jamal_wia/kmptoolkit/core/ToolkitInheritanceApi : java/lang/annotation/Annotation {
+}
+
 public abstract interface annotation class io/github/jamal_wia/kmptoolkit/core/ToolkitInternalApi : java/lang/annotation/Annotation {
 }
 

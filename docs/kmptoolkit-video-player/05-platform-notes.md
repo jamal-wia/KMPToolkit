@@ -98,7 +98,8 @@ playhead between refreshes from the snapshot's clock and speed — so the polled
 within one main-thread hop, not one poll interval. While calls made from another thread are still
 queued, refreshes are skipped: the ExoPlayer then still describes the moment before them, and would
 put the pre-seek playhead (or the still-playing state) back over a seek or pause the caller has
-already seen.
+already seen. The end of the source is the exception: it stops the playhead at once, and the snapshot is refreshed
+as soon as those calls have run.
 
 ### One ExoPlayer per player
 
@@ -131,6 +132,20 @@ surface does) before expecting `videoSizeFlow` to fill in.
 - **Errors are Media3's.** `PlaybackException.errorCode` distinguishes network, HTTP-status, parsing
   and decoder failures; the type is Media3's `ExoPlaybackException` in practice.
 
+**Known issue: a player driven from a background thread.** If `prepare`, `unload` or `release` is called on a thread other
+than the main thread at the very moment the previous source is reporting an event on the main thread (a failure, a
+buffering change, the picture size or the end of playback), that event can, in rare cases, be applied to the player after
+the call: a new source being prepared may end in `VideoPlayerState.Error` with the previous source's failure, or show
+buffering until ExoPlayer reports a change. A player driven from the main thread (the normal case for a screen) is not
+affected. A fix is planned for a later release.
+
+**Known issue: a seek or stop from a background thread at the very end.** If a seek (`seekTo`, `seekForward`,
+`seekBackward`, `replay`) or `stop()` is called on a thread other than the main thread while the end of the source is
+already queued on the main thread (the last few milliseconds of playback), the end can win: the player reads
+`VideoPlayerState.Completed` and the seek or stop is lost, with ExoPlayer paused at its target. `play()` then replays from
+the start, and a new seek works. A player driven from the main thread is not affected. A fix is planned for a later
+release.
+
 ## iOS
 
 **Engine:** `AVFoundation.AVPlayer`. One `AVPlayer` per player for its whole life; each `prepare`
@@ -139,7 +154,9 @@ surface attaches an `AVPlayerLayer` to that one `AVPlayer` once and never has to
 
 **Assets** resolve through `NSBundle.URLForResource(name:withExtension:subdirectory:)`, exactly as
 in `kmptoolkit-audio-player`, so the extension in the path matters: `VideoSource.Asset("intro.mp4")`
-looks up `intro` with extension `mp4`. The lookup tries the bundle root first, then each entry of
+looks up `intro` with extension `mp4`. A path whose file name has no name or no extension (`""`,
+`".mp4"`, `"intro"`, `"intro.mp4."`, `"videos/"`) names no asset and is refused with an
+`IllegalArgumentException`. The lookup tries the bundle root first, then each entry of
 `assetSubdirectories` in order:
 
 ```kotlin
@@ -232,6 +249,13 @@ setting a speed while paused does not start playback.
 **Errors.** A load failure is an `IllegalStateException` whose message carries the `NSError` domain,
 code and `localizedDescription` of the failed `AVPlayerItem`; an asset missing from the bundle, a
 blank file path or a URL `NSURL` refuses is an `IllegalArgumentException`.
+
+**Known issue: a player driven from a background thread.** If `prepare`, `unload` or `release` is called on a thread other
+than the main thread at the very moment the previous source is reporting an event on the main thread (a failure, a
+buffering change, the picture size or the end of playback), that event can, in rare cases, be applied to the player after
+the call: a new source being prepared may end in `VideoPlayerState.Error` with the previous source's failure, or show
+buffering until AVPlayer reports a change. A player driven from the main thread (the normal case for a screen) is not
+affected. A fix is planned for a later release.
 
 ## Desktop
 

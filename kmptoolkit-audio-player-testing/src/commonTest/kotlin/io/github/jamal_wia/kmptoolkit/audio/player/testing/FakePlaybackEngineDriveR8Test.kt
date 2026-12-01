@@ -20,6 +20,7 @@ class FakePlaybackEngineDriveR8Test {
         val failures: MutableList<Throwable> = mutableListOf()
         override fun onCompleted() { completed++ }
         override fun onFailed(cause: Throwable) { failures += cause }
+        override fun onBufferingChanged(isBuffering: Boolean) = Unit
     }
 
     @Test

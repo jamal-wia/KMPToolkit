@@ -1,5 +1,11 @@
 import java.util.concurrent.TimeUnit
 
+plugins {
+    // This host applies no library convention plugin, so it asks for the sync-hygiene scan by id: it scans src/main and src/test,
+    // which both variants build from, once (a variant project would scan the same folder twice).
+    id("kmptoolkit.synchygiene")
+}
+
 // Not published, never in the BOM (the BOM lists only projects named kmptoolkit-*; `kmptoolkit.publish` is not applied), and
 // not a library: the host app of the packaging smoke of the desktop storage (storage plan 6.7 P).
 //

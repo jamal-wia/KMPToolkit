@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.storage.internal.desktop
 
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -39,8 +40,7 @@ internal class FakeNativeKeyStoreBinding : NativeKeyStoreBinding {
     fun count(name: String): Int = recorded.count { it.name == name }
 
     /** Runs on the calling thread before every call. May block or throw. */
-    @Volatile
-    var before: (String) -> Unit = {}
+    var before: (String) -> Unit by stateCell({})
 
     /** A sticky status per function name for macOS and Windows: the call returns it instead of acting. */
     val forcedStatus: ConcurrentHashMap<String, Int> = ConcurrentHashMap()
@@ -52,27 +52,24 @@ internal class FakeNativeKeyStoreBinding : NativeKeyStoreBinding {
     val macItems: ConcurrentHashMap<Pair<String, String>, ByteArray> = ConcurrentHashMap()
 
     /** `true` makes every DPAPI call fail with 1312 (no logon session). */
-    @Volatile
-    var dpapiNoSession: Boolean = false
+    var dpapiNoSession: Boolean by stateCell(false)
 
     /** One Secret Service item. */
-    class SecretItem(val label: String, val secret: ByteArray, @Volatile var locked: Boolean = false)
+    class SecretItem(val label: String, val secret: ByteArray, locked: Boolean = false) {
+        var locked: Boolean by stateCell(locked)
+    }
 
     /** Secret Service items by their attributes. */
     val secretItems: ConcurrentHashMap<Map<String, String>, SecretItem> = ConcurrentHashMap()
 
-    @Volatile
-    var defaultCollectionIsLocked: Boolean = false
+    var defaultCollectionIsLocked: Boolean by stateCell(false)
 
-    @Volatile
-    var portal: Boolean = false
+    var portal: Boolean by stateCell(false)
 
-    @Volatile
-    var searchSymbolMissing: Boolean = false
+    var searchSymbolMissing: Boolean by stateCell(false)
 
     /** When an unlock prompt would appear (`allowUi` and a locked match): `true` = the user dismisses it. */
-    @Volatile
-    var promptDismissed: Boolean = false
+    var promptDismissed: Boolean by stateCell(false)
 
     private val prompts: AtomicInteger = AtomicInteger()
 

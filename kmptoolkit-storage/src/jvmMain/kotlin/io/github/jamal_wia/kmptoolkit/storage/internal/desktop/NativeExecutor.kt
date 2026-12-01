@@ -12,6 +12,7 @@ import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** How one native call ended, as seen by the coroutine that made it. */
@@ -112,11 +113,15 @@ internal class NativeExecutor(
     }
 
     private class Task<T>(val block: () -> T, val discard: (T) -> Unit, val beforeDelivery: () -> Unit) {
+        // low-level-sync: blocking-thread - the task state machine of the blocking native thread; its CAS also publishes [result]
         val state: AtomicInteger = AtomicInteger(QUEUED)
         val done: CompletableDeferred<NativeOutcome<T>> = CompletableDeferred()
 
-        /** Written before the state becomes FINISHED, so a reader that sees FINISHED can read it without waiting. */
-        @Volatile var result: NativeOutcome<T>? = null
+        /**
+         * Published by the [state] CAS: written before RUNNING -> FINISHED, read only after FINISHED was observed through
+         * [state], so a reader that sees FINISHED can read it without waiting.
+         */
+        var result: NativeOutcome<T>? = null
 
         fun execute() {
             if (!state.compareAndSet(QUEUED, RUNNING)) return
@@ -191,12 +196,17 @@ internal class NativeExecutor(
     }
 
     private val queue: LinkedBlockingQueue<Task<*>> = LinkedBlockingQueue()
+    // low-level-sync: blocking-thread - once-flag read by the blocking native thread and by the non-suspending close()
     private val closed: AtomicBoolean = AtomicBoolean(false)
 
     /** Guards the creation of [thread] only (short, never held across a suspension or a native call). */
     private val startLock: Any = Any()
 
-    @Volatile private var thread: Thread? = null
+    /**
+     * The native thread. Every write is under [startLock] (so the thread is created once); reads are lock-free. A cell, not a
+     * volatile field: its stores and loads are volatile accesses, which `retire` versus `enqueue` rely on (see `retire`).
+     */
+    private val thread: MutableStateFlow<Thread?> = MutableStateFlow(null)
 
     /**
      * Runs [block] on the native thread and waits for it. [limit] `null` waits without a limit (cancellable);
@@ -302,7 +312,7 @@ internal class NativeExecutor(
         queue.offer(task)
         if (closed.get()) {
             refuseQueued()
-        } else if (thread?.isAlive != true) {
+        } else if (thread.value?.isAlive != true) {
             // The thread that ensureStarted saw ended after that (its loop died on an Error) and its last look at the queue was
             // before the offer above: it cannot be counted on to run this task. The thread clears `thread` before that look, so
             // either it saw the task and made a replacement, or this read sees no live thread and makes one here.
@@ -321,6 +331,7 @@ internal class NativeExecutor(
     /** How many calls are queued or running; `0` when idle. Used by tests as the "nothing left behind" check. */
     val pendingCalls: Int get() = queue.size + if (running.get()) 1 else 0
 
+    // low-level-sync: blocking-thread - set by the blocking native thread, read by the non-suspending pendingCalls
     private val running: AtomicBoolean = AtomicBoolean(false)
 
     /** Whether [close] has run. */
@@ -330,12 +341,13 @@ internal class NativeExecutor(
     private fun ensureStarted() {
         // A closed executor makes no thread: its callers are refused by the `closed` check that follows their offer. Without
         // this, a thread that ended because of close() reads as "died" and every caller already in flight would replace it.
-        if (closed.get() || thread?.isAlive == true) return
+        if (closed.get() || thread.value?.isAlive == true) return
+        // low-level-sync: blocking-thread - creates or forgets the one native thread; short, never held across a call, entered from the non-suspending retire() on the native thread
         synchronized(startLock) {
-            if (closed.get() || thread?.isAlive == true) return
+            if (closed.get() || thread.value?.isAlive == true) return
             val created: Thread = threadFactory.newThread(::runLoop)
             created.start()
-            thread = created
+            thread.value = created
             // close() may have run between the check in call() and the start: make the thread stop.
             if (closed.get()) created.interrupt()
         }
@@ -395,8 +407,9 @@ internal class NativeExecutor(
             refuseQueued()
             return
         }
+        // low-level-sync: blocking-thread - creates or forgets the one native thread; short, never held across a call, entered from the non-suspending retire() on the native thread
         synchronized(startLock) {
-            if (thread === Thread.currentThread()) thread = null
+            if (thread.value === Thread.currentThread()) thread.value = null
         }
         if (queue.isEmpty()) return
         try {
@@ -416,7 +429,7 @@ internal class NativeExecutor(
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         refuseQueued()
-        thread?.interrupt()
+        thread.value?.interrupt()
     }
 
     internal companion object {

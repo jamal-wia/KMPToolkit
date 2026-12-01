@@ -32,6 +32,7 @@ import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * [KeyValueStorage] over a single properties file.
@@ -82,15 +83,16 @@ internal class JvmKeyValueStorage(
      */
     private class Names(val lockFile: File, val tempPrefix: String)
 
-    @Volatile private var names: Names? =
+    private val names: MutableStateFlow<Names?> = MutableStateFlow(
         try {
             Names(CrossProcessLock.lockFileOf(file), temporaryPrefixOf(file.name))
         } catch (_: JcaFailure) {
             null
-        }
+        },
+    )
 
     private fun names(): Names =
-        names ?: Names(CrossProcessLock.lockFileOf(file), temporaryPrefixOf(file.name)).also { computed: Names -> names = computed }
+        names.value ?: Names(CrossProcessLock.lockFileOf(file), temporaryPrefixOf(file.name)).also { computed: Names -> names.value = computed }
 
     private val lockFile: File get() = names().lockFile
 

@@ -12,6 +12,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.fail
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
@@ -53,10 +54,7 @@ class MediaPlayerEngineThreadedStormTest {
     }
 
     private fun MediaPlayerEngine.heldPlayer(): MediaPlayer? =
-        MediaPlayerEngine::class.java.getDeclaredField("mediaPlayer")
-            .also { it.isAccessible = true }
-            .get(this)
-            .let { holder -> (holder as MutableStateFlow<*>).value as MediaPlayer? }
+        livePlayer
 
     private suspend fun pumpUntil(what: String, condition: () -> Boolean) {
         val deadline = TimeSource.Monotonic.markNow() + 20.seconds
@@ -73,7 +71,9 @@ class MediaPlayerEngineThreadedStormTest {
         runTest {
             val urls: List<String> = List(4) { "https://example.test/storm-$it.mp3" }
             urls.forEachIndexed { index: Int, url: String ->
-                // The last source never finishes preparing by itself, so some loads are always in flight.
+                // The last source never finishes preparing by itself, so some loads are always in flight. The player
+                // runs with loadTimeout = INFINITE: under runTest virtual time jumps while the callers wait on real
+                // threads, and the deadline is not what this test is about (AudioPlayerLoadTimeoutTest pins it).
                 val delayMs: Int = if (index == urls.lastIndex) Int.MAX_VALUE else 0
                 ShadowMediaPlayer.addMediaInfo(DataSource.toDataSource(url), ShadowMediaPlayer.MediaInfo(10_000, delayMs))
             }
@@ -81,7 +81,7 @@ class MediaPlayerEngineThreadedStormTest {
                 val seed: Long = 4_243L * round + 29L
                 created.clear()
                 val engine = MediaPlayerEngine(context)
-                val player: AudioPlayer = createAudioPlayer(engine, AudioPlayerConfig(), Dispatchers.Default)
+                val player: AudioPlayer = createAudioPlayer(engine, AudioPlayerConfig(loadTimeout = Duration.INFINITE), Dispatchers.Default)
                 // The prepare calls live in a scope of their own, so a burst of callers can end while
                 // its loads are still waiting for the platform; the main looper only runs between bursts,
                 // because Robolectric's MediaPlayer shadow is not safe against a release on one thread
@@ -138,6 +138,9 @@ class MediaPlayerEngineThreadedStormTest {
                 player.release()
                 pumpUntil("seed $seed: engine freed") { engine.heldPlayer() == null }
                 assertNull(engine.heldPlayer(), "seed $seed")
+                pumpUntil("seed $seed: every media player freed by the engine's IO thread") {
+                    created.toList().all { p: MediaPlayer -> shadowOf(p).state == ShadowMediaPlayer.State.END }
+                }
                 val leaked: List<Int> = created.toList().mapIndexedNotNull { index: Int, p: MediaPlayer ->
                     if (shadowOf(p).state == ShadowMediaPlayer.State.END) null else index
                 }

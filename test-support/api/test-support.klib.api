@@ -38,3 +38,5 @@ final object io.github.jamal_wia.kmptoolkit.testsupport/TestPaths { // io.github
     final fun relativeLogical(kotlin/String, kotlin/String, io.github.jamal_wia.kmptoolkit.testsupport/PathSyntax = ...): kotlin/String? // io.github.jamal_wia.kmptoolkit.testsupport/TestPaths.relativeLogical|relativeLogical(kotlin.String;kotlin.String;io.github.jamal_wia.kmptoolkit.testsupport.PathSyntax){}[0]
     final fun toLogical(kotlin/String, io.github.jamal_wia.kmptoolkit.testsupport/PathSyntax = ...): kotlin/String // io.github.jamal_wia.kmptoolkit.testsupport/TestPaths.toLogical|toLogical(kotlin.String;io.github.jamal_wia.kmptoolkit.testsupport.PathSyntax){}[0]
 }
+
+final fun <#A: kotlin/Any?> io.github.jamal_wia.kmptoolkit.testsupport/stateCell(#A): kotlin.properties/ReadWriteProperty<kotlin/Any?, #A> // io.github.jamal_wia.kmptoolkit.testsupport/stateCell|stateCell(0:0){0§<kotlin.Any?>}[0]

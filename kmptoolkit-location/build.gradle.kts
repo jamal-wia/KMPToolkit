@@ -50,6 +50,8 @@ kotlin {
         }
         commonTest.dependencies {
             implementation(libs.kotlinx.coroutines.test)
+            // Not published; stateCell, the visibility cell behind the knobs of the shared test fakes.
+            implementation(project(":test-support"))
         }
         androidMain.dependencies {
             // api, not implementation: the factory overloads that take an app's own tracker or a

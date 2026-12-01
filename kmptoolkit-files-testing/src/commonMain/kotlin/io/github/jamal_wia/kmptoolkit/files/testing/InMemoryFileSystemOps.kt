@@ -12,7 +12,7 @@ import io.github.jamal_wia.kmptoolkit.files.spi.FileSystemOps
 import io.github.jamal_wia.kmptoolkit.files.spi.foldCaseForKey
 import io.github.jamal_wia.kmptoolkit.files.spi.ReadableFile
 import io.github.jamal_wia.kmptoolkit.files.spi.WritableFile
-import kotlin.concurrent.Volatile
+import kotlinx.coroutines.flow.MutableStateFlow
 
 private const val ROOT: Long = 1L
 private const val MAX_LINK_HOPS: Int = 40
@@ -67,6 +67,7 @@ private class Fault(
  * happens under one lock; hooks run outside it, on the caller's thread.
  */
 internal class InMemoryFileSystemOps(private val caseSensitive: Boolean) : FileSystemOps {
+    // low-level-sync: blocking-thread - FileSystemOps is a non-suspending SPI called from any thread; hooks and filters run outside it
     private val monitor: Monitor = newMonitor()
     private val nodes: HashMap<Long, Node> = HashMap()
     private var nextId: Long = ROOT + 1
@@ -78,14 +79,32 @@ internal class InMemoryFileSystemOps(private val caseSensitive: Boolean) : FileS
     private var crashed: Boolean = false
     private val log: MutableList<FakeOperationRecord> = ArrayList()
 
-    @Volatile
-    var nowMillisValue: Long = 0L
+    // The three knobs below are written by the consumer's test thread and read by the thread that runs an operation,
+    // so each is a state cell (a MutableStateFlow used only as an atomic cell) behind an accessor: call sites unchanged.
+    private val nowMillisCell: MutableStateFlow<Long> = MutableStateFlow(0L)
+    var nowMillisValue: Long
+        get() = nowMillisCell.value
+        set(value) {
+            nowMillisCell.value = value
+        }
 
-    @Volatile
-    var hardLinksSupported: Boolean = true
+    private val hardLinksSupportedCell: MutableStateFlow<Boolean> = MutableStateFlow(true)
+    var hardLinksSupported: Boolean
+        get() = hardLinksSupportedCell.value
+        set(value) {
+            hardLinksSupportedCell.value = value
+        }
 
-    @Volatile
-    var beforeOperation: ((FakeOperation, String) -> Unit)? = null
+    // A fresh holder per set, without equals (D-9): the cell compares holders by identity, so a hook that is equals() to
+    // the installed one still replaces it, and a hook whose equals throws can be replaced or cleared.
+    private class Hook(val run: (FakeOperation, String) -> Unit)
+
+    private val beforeOperationCell: MutableStateFlow<Hook?> = MutableStateFlow(null)
+    var beforeOperation: ((FakeOperation, String) -> Unit)?
+        get() = beforeOperationCell.value?.run
+        set(value) {
+            beforeOperationCell.value = value?.let { Hook(it) }
+        }
 
     /** Free bytes the volume reports; null = unknown. A write that does not fit fails with NoSpace. Guarded by [monitor]. */
     private var free: Long? = null

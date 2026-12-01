@@ -1,0 +1,36 @@
+# Ratchet baseline of checkSyncHygiene: <module>/src/<path>:<rule>:<count>, one line per file and rule.
+# A count may only go down: a new hit fails the build, and so does a file that improved until its line is lowered here.
+# Never raise a line; replace the construct with a high-level tool (MutableStateFlow, Mutex, Channel) or document it with
+# '// low-level-sync: <category> - <reason>' (CONTRIBUTING.md, "Synchronisation in production and test code").
+# A renamed or moved file moves its line in the same commit with the same count; that is the only allowed '+' line.
+# Target of ticket 7.0.0: no SH1 and no SH2 line left.
+kmptoolkit-activity/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/activity/LifecycleActivityTracker.kt:SH3:6
+kmptoolkit-audio-recorder/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/audio/recorder/AudioSessionHolders.kt:SH3:2
+kmptoolkit-core/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/core/StateMachineLock.android.kt:SH3:3
+kmptoolkit-core/src/commonMain/kotlin/io/github/jamal_wia/kmptoolkit/core/StateMachineLock.kt:SH3:4
+kmptoolkit-core/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/core/IdleTimerHolder.kt:SH3:4
+kmptoolkit-core/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/core/StateMachineLock.ios.kt:SH3:3
+kmptoolkit-core/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/core/StateMachineLock.jvm.kt:SH3:3
+kmptoolkit-files-testing/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/files/testing/Platform.ios.kt:SH3:2
+kmptoolkit-files-testing/src/jvmShared/kotlin/io/github/jamal_wia/kmptoolkit/files/testing/Platform.jvmShared.kt:SH3:2
+kmptoolkit-files/src/jvmShared/kotlin/io/github/jamal_wia/kmptoolkit/files/internal/PathAccessGate.kt:SH3:4
+kmptoolkit-language/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/language/LanguageLock.android.kt:SH3:1
+kmptoolkit-language/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/language/LanguageLock.ios.kt:SH3:1
+kmptoolkit-language/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/language/LanguageLock.jvm.kt:SH3:1
+kmptoolkit-location/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/location/LocationProvider.android.kt:SH3:4
+kmptoolkit-location/src/commonMain/kotlin/io/github/jamal_wia/kmptoolkit/location/HeadingStream.kt:SH3:2
+kmptoolkit-location/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/location/IosHeadingProvider.kt:SH3:1
+kmptoolkit-logging/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/logging/LogSink.ios.kt:SH3:2
+kmptoolkit-logging/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/logging/LogSink.jvm.kt:SH3:1
+kmptoolkit-notification/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/notification/NotifierLock.android.kt:SH3:1
+kmptoolkit-notification/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/notification/NotifierLock.ios.kt:SH3:1
+kmptoolkit-permission/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/permission/SharedActivityAccess.kt:SH3:1
+kmptoolkit-storage/src/jvmFfm/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/ffm/FfmNative.kt:SH3:4
+kmptoolkit-storage/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/CrossProcessLock.kt:SH3:2
+kmptoolkit-storage/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/OsKeyBackends.kt:SH3:1
+kmptoolkit-systembars/src/androidMain/kotlin/io/github/jamal_wia/kmptoolkit/systembars/SharedActivityAccess.kt:SH3:1
+kmptoolkit-video-player-javafx/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/video/player/javafx/FxPlayback.kt:SH3:2
+kmptoolkit-video-player-javafx/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/video/player/javafx/FxQueue.kt:SH3:2
+kmptoolkit-video-player-vlcj/src/jvmMain/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcNativeDiscovery.kt:SH3:1
+sample/src/main/java/io/github/jamal_wia/kmptoolkit/sample/WebViewProbeActivity.kt:SH3:2
+storage-ios-harness/src/iosMain/kotlin/io/github/jamal_wia/kmptoolkit/storageharness/HarnessCases.kt:SH3:6

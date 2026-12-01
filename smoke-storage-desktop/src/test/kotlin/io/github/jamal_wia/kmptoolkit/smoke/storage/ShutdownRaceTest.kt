@@ -15,6 +15,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -58,16 +59,16 @@ class ShutdownRaceTest {
     @Test
     fun `a run that is stopped after its put ends at the next step, removes the item the put made with the control on, and runs no further step`() {
         val store: LatchedPutStore = LatchedPutStore(keychain, item, directory = null, blockPut = false)
-        val stopAfterPut: StopSignal = StopSignal { if (store.itemWasMade) throw SmokeFailure(STOPPED_FROM_OUTSIDE) }
+        val stopAfterPut: StopSignal = StopSignal { if (store.itemWasMade.value) throw SmokeFailure(STOPPED_FROM_OUTSIDE) }
         val failure: Throwable? = runCatching {
             runBlocking { runSecureRoundTrip(store, openSecond = { store }, removal = MacKeyItemRemoval(keychain, item), stop = stopAfterPut) }
         }.exceptionOrNull()
-        assertTrue(store.itemWasMade, "control: the put made the item before the stop")
+        assertTrue(store.itemWasMade.value, "control: the put made the item before the stop")
         assertEquals(STOPPED_FROM_OUTSIDE, failure?.message, "the run ended with the stop as its reason")
         assertEquals(0, store.gets.get(), "no step after the stop ran")
         assertEquals(listOf("copy", "delete", "copy"), keychain.calls, "the cleanup ran: control read, delete, proof of absence")
         assertTrue(keychain.items.isEmpty(), "the item the put made is removed")
-        assertTrue(store.cleared)
+        assertTrue(store.cleared.value)
     }
 
     // --- the hook and a store call in flight ---
@@ -93,7 +94,7 @@ class ShutdownRaceTest {
         }
         assertEquals(STOPPED_FROM_OUTSIDE, run.get(HARD_BOUND_SECONDS, TimeUnit.SECONDS)?.message, "the run stopped at its next step")
         hook!!.get(HARD_BOUND_SECONDS, TimeUnit.SECONDS)
-        assertTrue(store.itemWasMade, "control: the put in flight did make the item")
+        assertTrue(store.itemWasMade.value, "control: the put in flight did make the item")
         assertEquals(listOf("copy", "delete", "copy"), keychain.calls, "ONE removal: the run's own, with the control; the hook did not delete")
         assertTrue(keychain.items.isEmpty())
         assertFalse(directory.exists(), "the directory the put recreated is gone")
@@ -119,7 +120,7 @@ class ShutdownRaceTest {
             store.putRelease.countDown()
         }
         assertEquals(STOPPED_FROM_OUTSIDE, run.get(HARD_BOUND_SECONDS, TimeUnit.SECONDS)?.message)
-        assertTrue(store.itemWasMade, "control: the put landed after the hook was done")
+        assertTrue(store.itemWasMade.value, "control: the put landed after the hook was done")
         assertTrue(keychain.items.isEmpty(), "the run did not trust the hook's old success: it removed the item that appeared after it")
         assertEquals(6, keychain.calls.size, "two full removals: the hook's and the run's own: ${keychain.calls}")
         assertEquals(emptyList(), synchronized(reports) { reports.toList() }, "the run's removal after the hook's found the item, no failure to report")
@@ -287,11 +288,8 @@ class ShutdownRaceTest {
         val putRelease: CountDownLatch = CountDownLatch(1)
         val gets: AtomicInteger = AtomicInteger()
 
-        @Volatile
-        var itemWasMade: Boolean = false
-
-        @Volatile
-        var cleared: Boolean = false
+        val itemWasMade: MutableStateFlow<Boolean> = MutableStateFlow(false)
+        val cleared: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
         override val protection: SecureStorageProtection = SecureStorageProtection.OS_KEY_STORE_USER_SCOPED
 
@@ -305,7 +303,7 @@ class ShutdownRaceTest {
                 dir.mkdirs()
                 File(dir, "store.bin").writeText("ciphertext")
             }
-            itemWasMade = true
+            itemWasMade.value = true
             data[key] = value
             return StorageResult.Success(Unit)
         }
@@ -321,7 +319,7 @@ class ShutdownRaceTest {
         }
 
         override suspend fun clear(): StorageResult<Unit> {
-            cleared = true
+            cleared.value = true
             data.clear()
             return StorageResult.Success(Unit)
         }

@@ -219,7 +219,7 @@ public final class io/github/jamal_wia/kmptoolkit/downloader/DownloaderRegistry 
 	public final fun await-VtjQ1oo (JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun await-VtjQ1oo$default (Lio/github/jamal_wia/kmptoolkit/downloader/DownloaderRegistry;JLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun clear ()V
-	public final fun getCurrent ()Lkotlinx/coroutines/flow/StateFlow;
+	public final fun getCurrent ()Lio/github/jamal_wia/kmptoolkit/downloader/Downloader;
 	public final fun register (Lio/github/jamal_wia/kmptoolkit/downloader/Downloader;)V
 }
 

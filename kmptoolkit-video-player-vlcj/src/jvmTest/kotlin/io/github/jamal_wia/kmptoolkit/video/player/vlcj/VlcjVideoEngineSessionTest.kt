@@ -29,6 +29,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
@@ -48,13 +50,13 @@ class VlcjVideoEngineSessionTest {
     private val listener = RecordingListener()
 
     /** The engine's clock, frozen unless a test advances it, so no seek hold depends on wall time. */
-    @Volatile private var clockNanos: Long = 1_000_000_000L
+    private val clockNanos: MutableStateFlow<Long> = MutableStateFlow(1_000_000_000L)
     private val tempFiles: MutableList<File> = CopyOnWriteArrayList()
 
     private fun newEngine(
         discover: () -> Boolean = { true },
         resolve: (VideoSource, ClassLoader) -> ResolvedMedia = VlcMediaResolver::resolve,
-        nanoTime: () -> Long = { clockNanos },
+        nanoTime: () -> Long = { clockNanos.value },
     ): VlcjVideoEngine = VlcjVideoEngine(
         vlcArgs = emptyList(),
         discover = {
@@ -289,7 +291,7 @@ class VlcjVideoEngineSessionTest {
         assertEquals(FakeVlcRuntime.TASK_THREAD, player.threadOf("setVolume(25)"))
 
         // The applied seek's target is held for 500 ms (libvlc applies set_time asynchronously).
-        clockNanos += 600_000_000L
+        clockNanos.update { it + 600_000_000L }
         player.playhead = 950L
         assertEquals(950L, engine.positionMs(), "once the hold expired, the playhead is libvlc's")
     }
@@ -551,7 +553,7 @@ class VlcjVideoEngineSessionTest {
         val player: FakeVlcPlayer = loadAndStart()
         engine.seekTo(60_000L)
         player.playhead = 12_000L
-        clockNanos += 600_000_000L
+        clockNanos.update { it + 600_000_000L }
 
         assertEquals(12_000L, engine.positionMs())
     }

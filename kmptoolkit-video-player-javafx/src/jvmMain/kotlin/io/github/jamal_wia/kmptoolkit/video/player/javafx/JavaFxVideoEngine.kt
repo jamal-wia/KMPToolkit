@@ -53,21 +53,47 @@ internal class JavaFxVideoEngine(
     }
 
     // A monitor, not a Mutex: it is taken on the JavaFX application thread (every Sink callback) and by
-    // the synchronous SPI calls, none of which can suspend (D-21). Fields marked volatile are written
-    // under it or on the FX thread, read without it by the getters.
+    // the synchronous SPI calls, none of which can suspend (D-21). The session state it guards is written
+    // under it; the cells listed below are written without it where noted.
     private val lock = Any()
 
-    // Volatile (listener, volume, speed, looping): set through the synchronous SPI from any thread and
+    // State cells (listener, volume, speed, looping): set through the synchronous SPI from any thread and
     // read on the FX thread and by the getters (D-21).
-    @Volatile
-    private var listener: VideoPlaybackEngineListener? = null
+    // The accessor setters carry @JvmName: their JVM names would clash with the SPI setters of the same name.
+    // The listener cell holds a fresh [ListenerSlot] per set call, never the listener itself: a state flow drops a
+    // write equal to its value, so an equal-but-distinct listener would otherwise leave the replaced one in place.
+    private val listenerCell: MutableStateFlow<ListenerSlot> = MutableStateFlow(ListenerSlot(null))
+    @set:JvmName("storeListener")
+    private var listener: VideoPlaybackEngineListener?
+        get() = listenerCell.value.listener
+        set(value) {
+            listenerCell.value = ListenerSlot(value)
+        }
 
     /** The current source; guarded by [lock]. */
     private var session: Session? = null
 
-    @Volatile private var volume: Float = 1f
-    @Volatile private var speed: Float = 1f
-    @Volatile private var looping: Boolean = false
+    private val volumeCell: MutableStateFlow<Float> = MutableStateFlow(1f)
+    @set:JvmName("storeVolume")
+    private var volume: Float
+        get() = volumeCell.value
+        set(value) {
+            volumeCell.value = value
+        }
+    private val speedCell: MutableStateFlow<Float> = MutableStateFlow(1f)
+    @set:JvmName("storeSpeed")
+    private var speed: Float
+        get() = speedCell.value
+        set(value) {
+            speedCell.value = value
+        }
+    private val loopingCell: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    @set:JvmName("storeLooping")
+    private var looping: Boolean
+        get() = loopingCell.value
+        set(value) {
+            loopingCell.value = value
+        }
 
     private val mutableFrames: MutableStateFlow<VideoFrame?> = MutableStateFlow(null)
     override val frames: StateFlow<VideoFrame?> = mutableFrames.asStateFlow()
@@ -89,6 +115,7 @@ internal class JavaFxVideoEngine(
         // A new source replaces the loaded one, which stops talking to the listener right here.
         currentSession()?.close()
         val session = Session()
+        // low-level-sync: native-callback - the FX thread's Sink callbacks take this same lock and cannot suspend (D-21), so the session swap must use the monitor, not a Mutex
         synchronized(lock) { this.session = session }
 
         try {
@@ -103,6 +130,7 @@ internal class JavaFxVideoEngine(
             }
             throw e
         }
+        // low-level-sync: native-callback - short non-suspending section on the lock the FX thread's Sink callbacks also take (D-21); it cannot become a Mutex
         val playback: FxPlayback = synchronized(lock) {
             session.loading = false
             if (!session.active) null else session.playback
@@ -122,6 +150,7 @@ internal class JavaFxVideoEngine(
     }
 
     override fun seekTo(positionMs: Long) {
+        // low-level-sync: non-suspending-spi - seekTo is a non-suspending SPI method; the session lock guards the in-flight seek count
         val playback: FxPlayback? = synchronized(lock) {
             val current: Session = session ?: return
             // Reported at once, and held until the seek reaches the FX thread (see onTimes).
@@ -158,32 +187,65 @@ internal class JavaFxVideoEngine(
     override fun bufferedPositionMs(): Long = currentSession()?.bufferedMs ?: 0L
 
     override fun release() {
+        // low-level-sync: non-suspending-spi - release is a non-suspending SPI method; the session lock makes close() final: no listener event is delivered once it returns
         synchronized(lock) { session }?.close()
     }
 
     /** The loaded player's settings and status as JavaFX holds them, or `null`; a test seam. */
     internal suspend fun inspectPlayback(): FxPlayback.Inspection? = activePlayback()?.inspect()
 
+    // low-level-sync: non-suspending-spi - called from non-suspending SPI getters; a short read under the session lock
     private fun currentSession(): Session? = synchronized(lock) { session }
 
     private fun activePlayback(): FxPlayback? = currentSession()?.playback
 
+    /** One set call's listener; deliberately without `equals`, so every write to the cell is a new value. */
+    private class ListenerSlot(val listener: VideoPlaybackEngineListener?)
+
     /** One source's lifetime, and the gate every event from it passes through. */
     private inner class Session : FxPlayback.Sink {
 
-        /** Written under [lock]. */
-        @Volatile var active: Boolean = true
+        /** Guarded by [lock]. */
+        var active: Boolean = true
 
-        /** Whether [load] is still building this session's player. Written under [lock]. */
-        @Volatile var loading: Boolean = true
+        /** Whether [load] is still building this session's player. Guarded by [lock]. */
+        var loading: Boolean = true
 
-        /** Set when [close] ran while [loading]. */
-        @Volatile var releasedWhileLoading: Boolean = false
+        /** Set when [close] ran while [loading]. A state cell: [load] reads it without [lock]. */
+        private val releasedWhileLoadingCell: MutableStateFlow<Boolean> = MutableStateFlow(false)
+        var releasedWhileLoading: Boolean
+            get() = releasedWhileLoadingCell.value
+            set(value) {
+                releasedWhileLoadingCell.value = value
+            }
 
-        @Volatile var playback: FxPlayback? = null
-        @Volatile var durationMs: Long = 0L
-        @Volatile var positionMs: Long = 0L
-        @Volatile var bufferedMs: Long = 0L
+        // State cells: read without [lock] by [activePlayback] and the getters ([load] reads playback under
+        // it; its unlocked read is releasedWhileLoading). Written by [attach] and by the FX thread's reading
+        // callback; positionMs is also written by seekTo on the caller's thread.
+        private val playbackCell: MutableStateFlow<FxPlayback?> = MutableStateFlow(null)
+        var playback: FxPlayback?
+            get() = playbackCell.value
+            set(value) {
+                playbackCell.value = value
+            }
+        private val durationMsCell: MutableStateFlow<Long> = MutableStateFlow(0L)
+        var durationMs: Long
+            get() = durationMsCell.value
+            set(value) {
+                durationMsCell.value = value
+            }
+        private val positionMsCell: MutableStateFlow<Long> = MutableStateFlow(0L)
+        var positionMs: Long
+            get() = positionMsCell.value
+            set(value) {
+                positionMsCell.value = value
+            }
+        private val bufferedMsCell: MutableStateFlow<Long> = MutableStateFlow(0L)
+        var bufferedMs: Long
+            get() = bufferedMsCell.value
+            set(value) {
+                bufferedMsCell.value = value
+            }
 
         /**
          * Seeks posted to the FX thread that have not run there yet; guarded by [lock]. JavaFX
@@ -196,6 +258,7 @@ internal class JavaFxVideoEngine(
 
         /** Called on the FX thread once the player exists; disposes it if already closed. */
         fun attach(playback: FxPlayback) {
+            // low-level-sync: native-callback - called on the FX thread; the session lock makes close() final: no listener event is delivered once it returns
             val open: Boolean = synchronized(lock) {
                 if (active) this.playback = playback
                 active
@@ -205,6 +268,7 @@ internal class JavaFxVideoEngine(
 
         /** Closes this session if still open: no event from it is delivered after this returns. */
         fun close() {
+            // low-level-sync: non-suspending-spi - close() runs on SPI threads (release, load) and races FX-thread callbacks; the session lock makes close() final: no listener event is delivered once it returns
             val toDispose: FxPlayback? = synchronized(lock) {
                 if (!active) return
                 active = false
@@ -219,6 +283,7 @@ internal class JavaFxVideoEngine(
         }
 
         private inline fun deliver(block: (VideoPlaybackEngineListener) -> Unit) {
+            // low-level-sync: native-callback - FX-thread callback delivery under the session lock, so close() is final
             synchronized(lock) {
                 if (active) listener?.let(block)
             }
@@ -227,6 +292,7 @@ internal class JavaFxVideoEngine(
         override fun onTimes(durationMs: Long, positionMs: Long, bufferedMs: Long) {
             this.durationMs = durationMs
             this.bufferedMs = bufferedMs
+            // low-level-sync: native-callback - FX-thread callback; published under the session lock like every other event
             synchronized(lock) {
                 // Read before a seek still queued behind it: the target stands until that seek runs.
                 if (seeksInFlight == 0) this.positionMs = positionMs
@@ -234,6 +300,7 @@ internal class JavaFxVideoEngine(
         }
 
         override fun onSeekApplied() {
+            // low-level-sync: native-callback - FX-thread callback; the in-flight seek count is guarded by the session lock
             synchronized(lock) { seeksInFlight-- }
         }
 
@@ -246,6 +313,7 @@ internal class JavaFxVideoEngine(
         override fun onFailed(cause: Throwable) = deliver { it.onFailed(cause) }
 
         override fun onFrame(frame: VideoFrame) {
+            // low-level-sync: native-callback - FX-thread frame callback; delivered under the session lock, so close() is final
             synchronized(lock) {
                 if (active) mutableFrames.value = frame
             }

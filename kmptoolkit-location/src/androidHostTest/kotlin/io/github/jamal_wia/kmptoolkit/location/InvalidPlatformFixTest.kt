@@ -65,7 +65,7 @@ class InvalidPlatformFixTest {
     fun `an invalid fix does not answer the one-shot call and the source keeps waiting`() = runTest(timeout = 60.seconds) {
         val call = async { provider.getCurrentLocation(CurrentLocationOptions(maxAge = Duration.ZERO)) }
         runCurrent()
-        backend.nowNanos += 1_000_000L
+        backend.advanceNanos(1_000_000L)
 
         for ((latitude: Double, longitude: Double) in invalidCoordinates) {
             backend.deliver(gps, backend.locationAt(gps, latitude, longitude))

@@ -259,10 +259,10 @@ class AndroidLocationProviderBreakerR9Test {
 
     /** 70 s pass: the platform cache ages past a short maxSeedAge and a 60 s throttle interval ends. */
     private fun pass70s(): Step = Step("70 s pass, nothing delivered", StepKind.QUIET, advance = 70.seconds) { fake: FakeLocationBackend ->
-        fake.nowNanos += 70_000_000_000L
+        fake.advanceNanos(70_000_000_000L)
     }
 
-    private fun pass40s(): Step = quiet("40 s pass, nothing delivered") { fake: FakeLocationBackend -> fake.nowNanos += 40_000_000_000L }
+    private fun pass40s(): Step = quiet("40 s pass, nothing delivered") { fake: FakeLocationBackend -> fake.advanceNanos(40_000_000_000L) }
 
     private class StreamScenario(
         val name: String,
@@ -955,7 +955,7 @@ class AndroidLocationProviderBreakerR9Test {
                     action == 7 -> fake.setDeviceLocationEnabled(fake.locationEnabled)
                     else -> {
                         val seconds: Long = random.nextLong(1L, 90L)
-                        fake.nowNanos += seconds * 1_000_000_000L
+                        fake.advanceNanos(seconds * 1_000_000_000L)
                         advanceTimeBy(seconds.seconds)
                     }
                 }

@@ -38,14 +38,16 @@ artifacts by coordinate.
   `kmptoolkit-systembars` (+ `-testing`), `kmptoolkit-language` (+ `-compose`),
   `kmptoolkit-storage` (+ `-testing`), `kmptoolkit-files` (+ `-testing`), `kmptoolkit-hardware-keys`,
   `kmptoolkit-hijri`, `kmptoolkit-logging`, `kmptoolkit-location` (+ `-testing`) and
-  `kmptoolkit-video-player` (+ `-testing`, `-compose`) also publish `jvm`, because their types belong
+  `kmptoolkit-video-player` (+ `-testing`, `-compose`) and `kmptoolkit-audio-player` (+ `-testing`) also publish `jvm`, because their types belong
   in code a consumer shares with desktop and omitting the target would stop that shared code
   compiling at all. So does the internal support artifact `kmptoolkit-core`, for a plainer reason:
-  `kmptoolkit-video-player`, `kmptoolkit-location`, `kmptoolkit-files`, the `jvm` source set of `kmptoolkit-storage`
-  and `kmptoolkit-storage-jna` depend on it and a module cannot depend on one missing its target.
+  `kmptoolkit-video-player`, `kmptoolkit-audio-player`, `kmptoolkit-location`, `kmptoolkit-files`, the `jvm` source set of
+  `kmptoolkit-storage` and `kmptoolkit-storage-jna` depend on it and a module cannot depend on one missing its target.
   The desktop video engines `kmptoolkit-video-player-vlcj` and `kmptoolkit-video-player-javafx` are
   JVM-only artifacts, kept out of the video-player core so their licences (GPL-3 / GPL-2 + Classpath
-  Exception) reach only an app that opts in. So is `kmptoolkit-storage-jna`, the optional JDK 21 bridge
+  Exception) reach only an app that opts in. So are the desktop audio engines `kmptoolkit-audio-player-javafx` and
+  `kmptoolkit-audio-player-vlcj`, and their internal adapter `kmptoolkit-audio-player-video-bridge`, for the same
+  reason. So is `kmptoolkit-storage-jna`, the optional JDK 21 bridge
   of the desktop secure store (JNA), kept out of `kmptoolkit-storage` so a consumer inherits no native
   library it did not ask for; on JDK 22 and newer `kmptoolkit-storage` calls the OS key stores itself
   through the Foreign Function and Memory API, a runtime-gated `ffm` compilation of its own `jvm` target.
@@ -55,7 +57,8 @@ artifacts by coordinate.
   case: Android only, see § "One module is Android-only".
 - Build wiring: convention plugins in `build-logic/` (`kmptoolkit.library`, `kmptoolkit.library.jvm`
   for a JVM-only module, `kmptoolkit.compose`, `kmptoolkit.publish`, `kmptoolkit.androidtest`, `kmptoolkit.ffm`
-  for a runtime-gated FFM compilation inside a JDK 21 module) — see that module's own KDoc for what each does
+  for a runtime-gated FFM compilation inside a JDK 21 module, `kmptoolkit.synchygiene` for the `checkSyncHygiene` scan in a
+  host that applies no library convention) — see that module's own KDoc for what each does
   and why it's a `Plugin<Project>` class rather than a precompiled script plugin.
 - Full module list, dependency graph, and what's planned vs. published: root `README.md`.
 - Design principles: `docs/01-architecture.md`.
@@ -188,6 +191,11 @@ the four-file minimum (overview, getting-started, guide, API reference).
   hand side or from a constructor call — e.g. `val threshold: Double = computeThreshold()`, not
   `val threshold = computeThreshold()`. A literal (`val count = 0`) or a constructor call that names
   its own type (`val matcher = SlidingWindowMatcher(config)`) doesn't need one.
+- High-level synchronisation first: `MutableStateFlow` (`value`, `update`, `compareAndSet`), `Mutex`, `Channel`, structured
+  concurrency, `suspendCancellableCoroutine`, `callbackFlow`, `StateMachineLock`. `@Volatile`, `synchronized`, raw atomics,
+  `ReentrantLock` and latches only where those are impossible (a blocking or native callback thread, a shutdown hook, a
+  non-suspending SPI that must not block), each with a `// low-level-sync:` comment; `checkSyncHygiene` enforces it (see
+  `CONTRIBUTING.md`).
 
 ## 10. Working with the donor repositories
 

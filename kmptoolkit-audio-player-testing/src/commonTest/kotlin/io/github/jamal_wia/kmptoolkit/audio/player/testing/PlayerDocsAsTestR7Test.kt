@@ -345,7 +345,8 @@ class PlayerDocsAsTestR7Test {
             player.seekForward(Long.MAX_VALUE)
             player.seekForward(Long.MAX_VALUE)
             assertTrue(engine.positionMs >= 0L, "position wrapped to ${engine.positionMs}")
-            assertEquals(Long.MAX_VALUE, engine.positionMs)
+            // 7.0: the player caps what it hands an engine at Long.MAX_VALUE / 1_000_000 (PLAN 5.3 "Seek cap").
+            assertEquals(Long.MAX_VALUE / 1_000_000L, engine.positionMs)
         }
 
     @Test
@@ -385,7 +386,8 @@ class PlayerDocsAsTestR7Test {
         player.release()
         player.setPlaybackSpeed(2.5f)
         assertEquals(2.5f, player.playbackSpeed, "the rate is recorded even after release")
-        assertEquals(1, engine.releaseCount)
+        // One for the source the second prepare replaced (it frees what the engine still holds), one for release().
+        assertEquals(2, engine.releaseCount)
     }
 
     @Test

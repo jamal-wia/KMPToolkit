@@ -11,6 +11,7 @@ import java.lang.foreign.SymbolLookup
 import java.lang.foreign.ValueLayout
 import java.lang.invoke.MethodHandles
 import java.lang.invoke.MethodType
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * The Linux half of the FFM binding: libsecret (`libsecret-1.so.0`, resolved by the system loader) over glib and gio.
@@ -193,7 +194,19 @@ internal class FfmSecretService(
      * escaping an upcall ends the JVM, so any failure is recorded and rethrown by the caller outside the upcall.
      */
     private class BackendWait(private val finish: Downcall, val error: MemorySegment) {
-        @Volatile var fired: Boolean = false
+        /**
+         * Set by the upcall, polled by the iterating thread (the same thread: the callback runs inside `g_main_context_iteration`).
+         * A state cell holding a plain `Boolean`, deliberately not an immutable outcome object: nothing may be allocated inside the
+         * upcall (an `OutOfMemoryError` escaping it ends the JVM), and the cell is built here, outside it, so no class is loaded
+         * in it either. [backend] and [failure] are plain fields written BEFORE [fired] turns true. That write always changes the
+         * value (false to true), so it is a real store and keeps its happens-before edge (an equal-value write would publish nothing).
+         */
+        private val firedCell: MutableStateFlow<Boolean> = MutableStateFlow(false)
+        var fired: Boolean
+            get() = firedCell.value
+            set(value) {
+                firedCell.value = value
+            }
         var backend: MemorySegment = MemorySegment.NULL
         var failure: Throwable? = null
 

@@ -17,6 +17,7 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -31,8 +32,7 @@ import org.robolectric.Shadows
  * activity from a worker thread (`setTitle` throws `CalledFromWrongThreadException` on action-bar themes).
  */
 class RecorderRotationProbeActivity : Activity() {
-    @Volatile
-    var lastSeen: String? = null
+    val lastSeen: MutableStateFlow<String?> = MutableStateFlow(null)
 }
 
 /**
@@ -66,14 +66,14 @@ class ActivityRotationTest {
                             Job() + Dispatchers.Default +
                                 CoroutineExceptionHandler { _, failure: Throwable -> failures += failure },
                         )
-                        collectors.launch { recorder.state.collect { screen.lastSeen = "$it" } }
-                        collectors.launch { recorder.elapsed.collect { screen.lastSeen = "$it" } }
-                        collectors.launch { recorder.level.collect { screen.lastSeen = "$it" } }
-                        collectors.launch { recorder.levelSamples.collect { screen.lastSeen = "$it" } }
+                        collectors.launch { recorder.state.collect { screen.lastSeen.value = "$it" } }
+                        collectors.launch { recorder.elapsed.collect { screen.lastSeen.value = "$it" } }
+                        collectors.launch { recorder.level.collect { screen.lastSeen.value = "$it" } }
+                        collectors.launch { recorder.levelSamples.collect { screen.lastSeen.value = "$it" } }
                         delay(130L)
                         val seenDeadline = TimeSource.Monotonic.markNow() + 5.seconds
-                        while (screen.lastSeen == null && !seenDeadline.hasPassedNow()) delay(10L)
-                        assertTrue(screen.lastSeen != null, "round $round: the collectors never ran")
+                        while (screen.lastSeen.value == null && !seenDeadline.hasPassedNow()) delay(10L)
+                        assertTrue(screen.lastSeen.value != null, "round $round: the collectors never ran")
                         val state: RecorderState = recorder.state.value
                         assertTrue(state is RecorderState.Recording, "round $round: state $state")
                         val elapsed = recorder.elapsed.value

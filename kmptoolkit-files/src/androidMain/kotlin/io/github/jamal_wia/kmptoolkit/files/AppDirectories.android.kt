@@ -17,11 +17,12 @@ public fun createAppDirectories(context: Context, files: FileAccess = createFile
     return AppDirectoriesImpl(
         files = files,
         rootPaths = { root: AppRoot ->
+            // Each of these answers null on a device that cannot create the directory.
             when (root) {
-                AppRoot.Files -> app.filesDir.path
-                AppRoot.NoBackup -> app.noBackupFilesDir.path
-                AppRoot.Cache, AppRoot.Temporary -> app.cacheDir.path
-            }
+                AppRoot.Files -> app.filesDir
+                AppRoot.NoBackup -> app.noBackupFilesDir
+                AppRoot.Cache, AppRoot.Temporary -> app.cacheDir
+            }?.path
         },
         support = { root: AppRoot ->
             if (root == AppRoot.Files) BackupSupport.Unsupported else BackupSupport.NotBackedUp

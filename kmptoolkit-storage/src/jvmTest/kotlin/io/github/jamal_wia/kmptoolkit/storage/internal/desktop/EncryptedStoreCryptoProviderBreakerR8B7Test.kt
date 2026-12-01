@@ -10,6 +10,7 @@ import io.github.jamal_wia.kmptoolkit.storage.StorageOperation
 import io.github.jamal_wia.kmptoolkit.storage.StorageResult
 import io.github.jamal_wia.kmptoolkit.storage.appKeyStoreId
 import io.github.jamal_wia.kmptoolkit.storage.createKeyValueStorage
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.security.AlgorithmParameters
@@ -489,12 +490,10 @@ class B7CausedTagGcmSpi : CipherSpi() {
         val causedTagFailures: AtomicInteger = AtomicInteger()
 
         /** The provider object to delegate to (SunJCE, also while it is taken out of the provider list); `null` = look it up. */
-        @Volatile
-        var delegate: Provider? = null
+        var delegate: Provider? by stateCell(null)
 
         /** `false` passes real tag failures through unchanged (a plain AES-GCM for the PBKDF2 test). */
-        @Volatile
-        var addCause: Boolean = true
+        var addCause: Boolean by stateCell(true)
     }
 }
 

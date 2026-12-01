@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.storage.internal.desktop
 
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
@@ -86,7 +87,7 @@ class NativeExecutorA10BreakerR10Test {
         val timer: AtomicReference<Runnable?> = AtomicReference(null)
         val armed: AtomicInteger = AtomicInteger()
 
-        @Volatile var onArm: () -> Unit = {}
+        var onArm: () -> Unit by stateCell({})
 
         override fun dispatch(context: CoroutineContext, block: Runnable) {
             pool.execute(block)

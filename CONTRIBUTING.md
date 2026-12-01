@@ -148,6 +148,44 @@ it does not prove a test deterministic. Before committing a new or changed test,
 alone and under CPU load; a single failure means the test is not ready. The scanner's unit tests run
 through `./gradlew checkBuildLogic`, like those of the path-hygiene scan.
 
+## Synchronisation in production and test code
+
+Share mutable state between threads with the coroutine-level tools first: a `MutableStateFlow` used as an
+atomic cell (`value`, `update`, `getAndUpdate`, `compareAndSet`), `Mutex`, `Channel`, structured
+concurrency, `suspendCancellableCoroutine`, `callbackFlow`, and the suite's `StateMachineLock`. Test code
+follows the same rule as production code. Writing the same value to a `MutableStateFlow` publishes nothing
+(its equality check returns early), so a plain field that was "published" by re-writing an equal value loses
+its happens-before edge: check this for every field you convert.
+
+`@Volatile`, `synchronized` / `@Synchronized`, `ReentrantLock`, `Atomic*` and `CountDownLatch` stay only
+where no high-level tool fits: a caller that must block and cannot suspend (`blocking-thread`), a native or
+upcall thread that must not suspend or throw (`native-callback`), a JVM shutdown hook (`shutdown-hook`), a
+path where a measured cost rules out a cell (`hot-path`), or a lock-free structure behind a non-suspending
+SPI (`non-suspending-spi`). Each one carries a comment on the same line or within the three lines above:
+
+```kotlin
+// low-level-sync: blocking-thread - the synchronous player API must wait for the engine thread
+private val callbackLock: Any = Any()
+```
+
+`./gradlew build` enforces it: every module registers `checkSyncHygiene` (attached to `check`), a lexical scan of
+every Kotlin source set, comments and string literals ignored:
+
+| Rule | Flags | Suppression |
+|---|---|---|
+| SH1 | the annotation `@Volatile` (also `@kotlin.concurrent.Volatile`, `@field:Volatile`, a multi-line `@[JvmField Volatile]`, an import alias, a `typealias` of it (counted at the `typealias`)), in main and test source sets | `// low-level-sync: <category> - <reason>` |
+| SH2 | `x++`, `x--`, `x += `, `x -= ` and `x = x <op> ...` (also with the target in parentheses, `(x)++`) on a name declared `@Volatile`, `by stateCell(` (or an import alias of it) or in the accessor form: a `var` whose getter is written `get() =` or `get(): T`, or, when the `var` has no initializer, `get() {` (a call `get() { }` after an initialised local is not a getter); that getter `get()` (within three lines of the `var` and before the next declaration) reads `.value` of any receiver anywhere in its body, up to the setter or the next member (`get() = xCell.value`, `get() = if (on) a.value else b.value`, `get() { val v = a.value; return v }`); an extension property too, and on `<receiver>.value` of any type (`flow.value += 1`, `flow.value = flow.value + 1`; a `MutableStateFlow` is updated with `update` / `getAndUpdate`), in any file of the same module (outside the declaring file only the qualified form `receiver.x` counts, any receiver chain; not seen, so review them: an implicit receiver (`with`, `apply`), an RMW written as a call (`x = x.plus(1)`, `x = x.let { }`), `x = 1 + x`, an infix function other than `or and xor shl shr ushr`, `x = x ?: y`, a bare use in another file (also after `import p.x` or from the same package), a field annotated through a `typealias` of `Volatile`, a receiver chain of more than 128 segments, a read-modify-write from another module (each module is scanned alone; only a published `-testing` fake's accessor-form knob is reachable that way, and it is consumer test API; a `stateCell` never leaves its module's test source sets), and a wrong `<Type>` in a `not-a-cell` marker; a statement broken over lines is read as one (also before a leading `||` or `&&`), the receivers of `x = x <op>` are compared with their literals as written, and a `not-a-cell` marker on a line with several candidate statements is rejected as ambiguous): a read-modify-write that loses updates. The forms above are the whole rule. Any other spelling (a temporary, `val n = c; c = n + 1`; a call; a wrapper of `stateCell`; a delegate held in a `val`; reflection; a primitive not in the list) is not seen and is left to review (correction 16). The scan is lexical and is tuned to the repository's ordinary style. Syntax it does not use may be misread in either direction and is left to review: for example a soft keyword as a property name (`var by`), an annotated, parenthesised or line-wrapped extension receiver, an explicit getter return type longer than 64 tokens, an anonymous function as a getter body, an annotation or label inside the right operand of `x = x <op>`, or a callable reference as a receiver; an initialised `var` with a block getter is not registered (its setter writes the backing field, not the cell). A local `var` declared without an initializer and followed directly by a call named `get()` that reads `.value` is read as an accessor cell. That fails loudly, and a `not-a-cell <Type>` marker settles it. | `// sync-hygiene-ignore: SH2 guarded-by <lock>` for an RMW inside a named lock; `// sync-hygiene-ignore: SH2 not-a-cell <Type>` (a type name; covers only its own line or the next code line, a line of a literal included; a marker that covers no hit fails as stale) for a same-named property of another type |
+| SH3 | in production source sets only: `synchronized(`, `@Synchronized` (also bracketed or use-site, and a `typealias` of it, counted at the `typealias`), `ReentrantLock`, `newReentrantLock(`, `AtomicReference` / `AtomicBoolean` / `AtomicInteger` / `AtomicLong` / `AtomicInt` (and their `Array` / `FieldUpdater` forms), `AtomicArray`, `kotlin.concurrent.atomics`, `CountDownLatch`, `ReentrantReadWriteLock`, `StampedLock`, `CyclicBarrier`, `Phaser`, `java.util.concurrent.Semaphore`, and the iOS `NSLock`, `NSRecursiveLock`, `NSCondition` / `NSConditionLock`, `pthread_(mutex|rwlock|cond|spin)_*`, `objc_sync_enter`, `os_unfair_lock*`, `dispatch_semaphore_*`, `AtomicMarkableReference`, `AtomicStampedReference`, `LongAdder`, `DoubleAdder`, `LongAccumulator`, `DoubleAccumulator`, `java.util.Collections.synchronized*`, `LockSupport`, and a function imported by name from `kotlin.concurrent.atomics` or `java.util.Collections` (every bare use of it counts), also under an import alias; the list is closed (interface types such as `Lock` and `Condition`, `Object.wait`, `Exchanger` and star-imported functions are not counted). The forms above are the whole rule. Any other spelling (a temporary, `val n = c; c = n + 1`; a call; a wrapper of `stateCell`; a delegate held in a `val`; reflection; a primitive not in the list) is not seen and is left to review (correction 16). | `// low-level-sync: <category> - <reason>` |
+
+The hits that existed when the scan landed are recorded in `build-logic/sync-hygiene-baseline.txt`, one line
+`<module>/src/<path>:<rule>:<count>` per file and rule, and it is a ratchet exactly like the timing baseline: a
+count above its line fails, a count below it fails until the line is lowered or removed in the same commit, and
+a line is never raised. A malformed suppression comment fails the task on its own. Each module writes its
+current counts to `<module>/build/reports/sync-hygiene/report.txt`. A test knob that several test files read
+may use `stateCell(initial)` from `:test-support` (a visibility cell only; a counter or a budget uses an
+explicit `MutableStateFlow` with `update` / `getAndUpdate`). The scanner's unit tests run through
+`./gradlew checkBuildLogic`. Hosts that apply no library plugin (`smoke-*`, `sample`, `docs-samples`, `storage-ios-harness`) apply `kmptoolkit.synchygiene` by id, which also gives them `check` and `build`; every module with Kotlin sources is scanned.
+
 ## Code style
 
 SOLID / KISS / YAGNI, composition over inheritance, immutability by default, explicit type

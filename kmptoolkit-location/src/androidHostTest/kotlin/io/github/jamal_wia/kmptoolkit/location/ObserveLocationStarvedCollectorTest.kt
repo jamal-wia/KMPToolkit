@@ -47,11 +47,11 @@ class ObserveLocationStarvedCollectorTest {
 
     /** The fake plus a hook that fires after the service subscription (the last step of a registration). */
     private class SubscribingBackend(val fake: FakeLocationBackend) : LocationBackend by fake {
-        @Volatile var onSubscribed: () -> Unit = {}
+        val onSubscribed: MutableStateFlow<() -> Unit> = MutableStateFlow({})
 
         override fun observeServiceChanges(onChange: () -> Unit): () -> Unit {
             val unsubscribe: () -> Unit = fake.observeServiceChanges(onChange)
-            onSubscribed()
+            onSubscribed.value()
             return unsubscribe
         }
     }
@@ -94,7 +94,7 @@ class ObserveLocationStarvedCollectorTest {
                 assertEquals(0, backend.registeredCount, "round $round: the previous collection left a listener")
                 assertEquals(0, backend.subscriberCount, "round $round: the previous collection left a subscription")
                 val subscribed = CountDownLatch(1)
-                hooked.onSubscribed = { subscribed.countDown() }
+                hooked.onSubscribed.value = { subscribed.countDown() }
                 val firstSeen = CompletableDeferred<Unit>()
                 val gate = CompletableDeferred<Unit>()
                 val last = MutableStateFlow<Double?>(null)
@@ -143,7 +143,7 @@ class ObserveLocationStarvedCollectorTest {
                 val hooked = SubscribingBackend(FakeLocationBackend())
                 val backend: FakeLocationBackend = hooked.fake
                 val subscribed = CountDownLatch(1)
-                hooked.onSubscribed = { subscribed.countDown() }
+                hooked.onSubscribed.value = { subscribed.countDown() }
                 val seeded = CompletableDeferred<Unit>()
                 val job = launch(Dispatchers.Default) {
                     providerOver(hooked).observeLocation(twoProviders).collect { seeded.complete(Unit) }
@@ -172,7 +172,7 @@ class ObserveLocationStarvedCollectorTest {
                 // Re-init on the same backend after the starved cancel: a new collection is registered and served.
                 val last = MutableStateFlow<Double?>(null)
                 val subscribedAgain = CountDownLatch(1)
-                hooked.onSubscribed = { subscribedAgain.countDown() }
+                hooked.onSubscribed.value = { subscribedAgain.countDown() }
                 val again = launch(Dispatchers.Default) {
                     providerOver(hooked).observeLocation(twoProviders).collect { reading: LocationReading -> last.value = reading.latitudeOrNull() }
                 }

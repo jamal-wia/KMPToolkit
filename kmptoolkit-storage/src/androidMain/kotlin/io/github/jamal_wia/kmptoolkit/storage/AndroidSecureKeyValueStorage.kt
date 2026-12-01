@@ -1,7 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.storage
 
 import android.content.SharedPreferences
-import java.util.Collections
 import java.util.WeakHashMap
 import javax.crypto.BadPaddingException
 import kotlinx.coroutines.CancellationException
@@ -290,8 +289,8 @@ internal class StoreLocks {
  * Keyed by the `SharedPreferences` object, which the framework hands out once per file and process. Weak keys: the map
  * never keeps a preferences object (or a test's) alive.
  */
-private val storeLocksRegistry: MutableMap<SharedPreferences, StoreLocks> =
-    Collections.synchronizedMap(WeakHashMap())
+private val storeLocksRegistry: MutableMap<SharedPreferences, StoreLocks> = WeakHashMap()
 
+// low-level-sync: blocking-thread - a non-suspending constructor calls this, and this monitor guards every use of the map
 private fun storeLocks(preferences: SharedPreferences): StoreLocks =
     synchronized(storeLocksRegistry) { storeLocksRegistry.getOrPut(preferences) { StoreLocks() } }

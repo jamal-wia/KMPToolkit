@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.storage.internal.desktop
 
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -50,7 +51,7 @@ class NativeExecutorA8BreakerR8Test {
 
     /** Parks every dispatch while [held]; [release] hands the parked ones to [inner]. Delays (the limit) go to the test scheduler. */
     private class GateDispatcher(private val inner: TestDispatcher) : CoroutineDispatcher(), Delay by inner {
-        @Volatile var held: Boolean = false
+        var held: Boolean by stateCell(false)
         private val parked: ConcurrentLinkedQueue<Pair<CoroutineContext, Runnable>> = ConcurrentLinkedQueue()
 
         val parkedCount: Int get() = parked.size

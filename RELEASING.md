@@ -35,6 +35,11 @@ The build machine needs:
    release (see `.claude/CLAUDE.md` § Verification). If the release changes
    `kmptoolkit-video-player-javafx`, also run its real-media soak on a Mac with a display, in the split
    commands of `docs/kmptoolkit-video-player-javafx/06-testing.md` (`jvmRealMediaTest`). The `ResumeAtWrapD2Boss1B6RealMediaTest` class does not fit one 10-minute command (about 12.6 minutes): run it per method with `--tests`.
+   If the release changes `kmptoolkit-audio-player-javafx`, also run
+   `./gradlew :kmptoolkit-audio-player-javafx:jvmRealMediaTest -Pjavafx.required=true` on a Mac with a display; if it changes
+   `kmptoolkit-audio-player-vlcj`, run `./gradlew :kmptoolkit-audio-player-vlcj:jvmRealMediaTest -Pvlc.required=true` on a
+   machine with a VLC 3.x matching the JVM's architecture. The release Mac has no arm64 VLC, so record the vlcj tier as
+   "not observed" there (see each module's `06-testing.md`).
 2. **Bump the version.** Edit `kmptoolkit.version` in `gradle.properties` — this is the single
    source of truth; every `kmptoolkit-*` module and the `kmptoolkit-bom` constraints read it.
    Follow semver: see `.claude/CLAUDE.md` § Public API and compatibility for what qualifies as
@@ -328,6 +333,43 @@ release notes.
    rows are picked differently. On API 24, confirm in `ProbeCheck` that samples are read here (the navigation style changes to
    light within a few ticks of pressing "Photo"), which also shows that the guard stops skipping once the `WebView` is
    detached.
+
+## Desktop audio checks (a release that touches `kmptoolkit-audio-player`, `-javafx` or `-vlcj`)
+
+`smoke-audio-desktop` is a non-published JVM program (not in the BOM) that proves the desktop audio engines resolve and run. It
+creates both players (creation touches no native code), prints both availability probes, and for every engine whose probe says it
+can run, plays a generated one-second WAV through prepare, play, `Completed` and release. It runs on a JDK 25 launcher.
+
+1. **Before the release, against project dependencies:** `./gradlew :smoke-audio-desktop:smokeAudioDesktop`. It first runs the
+   module's own verdict-rule tests, then the program.
+2. **After the release, against Maven Central** (the only check that can see a broken POM or a publication that omits a
+   target; `~/.m2` is never used):
+
+   ```bash
+   ./gradlew :smoke-audio-desktop:smokeAudioDesktop -PusePublishedArtifacts
+   ```
+
+   This resolves `kmptoolkit-bom`, `kmptoolkit-audio-player`, `-javafx` and `-vlcj` by coordinate at `kmptoolkit.version`, the
+   same switch as the sample.
+3. **Read the verdict line.** `SMOKE-RESULT: PASS`: every engine played the file to `Completed`. `SMOKE-RESULT: PASS-WITH-SKIP
+   (<engines>)`: the named engines were unavailable on this machine (for example no VLC 3.x matching the JVM's CPU
+   architecture) and are **not** proven; at least one other engine did play the file. A run in which **no** engine played is
+   `SMOKE-RESULT: FAIL no engine played audio to Completed`, never a pass: it proves only that the jars resolved. On the release
+   Mac (no arm64 VLC) the expected verdict is `PASS-WITH-SKIP (vlcj)`; anything else needs a look. `SMOKE-RESULT: FAIL <reason>`
+   fails the task. For a release gate on a machine that has both runtimes, add `-Pkmptoolkit.smoke.required=true` (the value
+   `true` is required), which turns a skip into a failure. A hung step fails the run: each engine step is bounded at 30 s and the
+   task itself at 3 minutes.
+
+## Audio playback on a device (a release that touches the Android or iOS engines of `kmptoolkit-audio-player`)
+
+No host test plays real audio through `MediaPlayer` or `AVPlayer`, so these rows are manual. Run them on the release branch with
+a small app of your own (`:sample` has no audio screen) on a device or emulator (Android) and on a booted simulator or
+device (iOS), and record the device, the OS version and the result of each row in the release notes. A row that was not run is "not observed", not a pass.
+
+1. **Android.** Play a bundled asset and a short remote file to `Completed`, with `RepeatMode.One` confirm that it loops, and
+   switch off the network during a remote play to see `isBufferingFlow` go `true`.
+2. **iOS.** Play a WAV and an M4A to `Completed` and confirm that `RepeatMode.One` loops. (A headless simulator under
+   `iosSimulatorArm64Test` cannot play items with an audio track: they fail with `-11800`.)
 
 ## Manual publish (fallback)
 

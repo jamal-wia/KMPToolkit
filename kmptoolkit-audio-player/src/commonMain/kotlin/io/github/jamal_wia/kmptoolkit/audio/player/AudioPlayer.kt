@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.audio.player
 
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInheritanceApi
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -8,7 +9,13 @@ import kotlinx.coroutines.flow.StateFlow
  * "Headless" means it owns no UI and no notification. It renders nothing, shows no player
  * controls, publishes no media session, and holds no reference to an `Activity` or a `UIViewController`
  * — it exposes state and you render it. Obtain an instance from the platform factory
- * (`createAudioPlayer(context)` on Android, `createAudioPlayer()` on iOS).
+ * (`createAudioPlayer(context)` on Android, `createAudioPlayer()` on iOS, the desktop engine artifacts'
+ * `createJavaFxAudioPlayer()` and `createVlcjAudioPlayer()` on the JVM) or over any engine with
+ * `createAudioPlayer(engine)`.
+ *
+ * Only KMPToolkit implements this interface: new abstract members may arrive in any release, so
+ * implementing it requires opting in to [ToolkitInheritanceApi]. To test code that consumes a player, build a
+ * real one over the scriptable `FakePlaybackEngine` of `kmptoolkit-audio-player-testing`.
  *
  * ### Lifecycle contract
  *
@@ -23,15 +30,18 @@ import kotlinx.coroutines.flow.StateFlow
  *    also works with `use { }`.
  * 2. **[release] is idempotent.** Calling it a second (or tenth) time does nothing at all and never
  *    touches the already-freed handle.
- * 3. **A released player is inert, not fatal.** [play], [pause], [stop], [seekTo], [seekForward],
- *    [seekBackward], [replay] and [setPlaybackSpeed] become no-ops. Nothing throws, so a stray
- *    click arriving after teardown cannot crash the app.
+ * 3. **A released player is inert, not fatal.** Nothing reaches the engine and nothing throws, so a stray
+ *    click arriving after teardown cannot crash the app. [play], [pause], [stop], [seekTo], [seekForward],
+ *    [seekBackward] and [replay] are no-ops. The settings calls [setPlaybackSpeed], [setVolume], [setMuted] and
+ *    [setRepeatMode] still record their value in their flow, exactly as before the first [prepare] or after
+ *    [unload] (settings belong to the player, not to a source), and never reach the engine.
  * 4. **[prepare] after release reports [PlayerState.Error] holding an
  *    [AudioPlayerReleasedException]** rather than silently doing nothing — loading a source is the
  *    one call where a caller genuinely waits for a result, and a silent no-op there is
  *    indistinguishable from a hang.
- * 5. After [release] the state is [PlayerState.Idle] and [playbackPositionFlow] is `0`. The flows
- *    stay readable; they simply stop changing (apart from rule 4).
+ * 5. After [release] the state is [PlayerState.Idle] and [playbackPositionFlow] is `0`. Every flow stays
+ *    readable. [stateFlow], [playbackPositionFlow] and [isBufferingFlow] stop changing (apart from rule 4); a
+ *    settings flow changes only when its own setter is called (rule 3).
  * 6. Late callbacks from the platform — a completion or failure that was already in flight when
  *    [release] ran — are dropped instead of resurrecting a dead player's state.
  *
@@ -40,7 +50,7 @@ import kotlinx.coroutines.flow.StateFlow
  *
  * ### Threading
  *
- * Every transition is serialized inside the player — transport calls, the player's own position
+ * Every transition is serialized inside the player — transport and settings calls, the player's own position
  * poll (on a background dispatcher by default) and the platform's events (end of media, failure,
  * delivered on the main thread) — so none of them can overwrite a state another one just wrote.
  * Driving one player from one thread (a UI screen's main thread is the normal choice) is still the
@@ -49,6 +59,7 @@ import kotlinx.coroutines.flow.StateFlow
  * the transport calls in the sense that it cannot double-free a native handle, but a transport call
  * racing a release may be either applied or dropped — do not depend on which.
  */
+@SubclassOptInRequired(ToolkitInheritanceApi::class)
 public interface AudioPlayer : AutoCloseable {
 
     /**
@@ -72,19 +83,73 @@ public interface AudioPlayer : AutoCloseable {
     public val playbackPositionFlow: StateFlow<Long>
 
     /**
-     * The playback rate in effect, already clamped to
-     * [AudioPlayerConfig.minPlaybackSpeed]`..`[AudioPlayerConfig.maxPlaybackSpeed]. `1.0` (clamped into
-     * the range) until [setPlaybackSpeed] is called; survives [prepare] so a chosen rate carries over to the next
+     * The playback rate in effect, always inside [playbackSpeedRange]. `1.0` clamped into the range until
+     * [setPlaybackSpeed] is called; survives [prepare] and [unload], so a chosen rate carries over to the next
      * source.
+     *
+     * @since 7.0.0
      */
-    public val playbackSpeed: Float
+    public val playbackSpeedFlow: StateFlow<Float>
+
+    /**
+     * The rates [setPlaybackSpeed] accepts: [AudioPlayerConfig.minPlaybackSpeed]`..`[AudioPlayerConfig.maxPlaybackSpeed]
+     * intersected with what the engine can reproduce (`PlaybackEngine.supportedSpeedRange`). Constant per player, so
+     * a speed menu can offer only rates the player accepts. If the two ranges do not overlap, the range collapses to
+     * the single engine bound nearest the configured range.
+     *
+     * @since 7.0.0
+     */
+    public val playbackSpeedRange: ClosedFloatingPointRange<Float>
+
+    /**
+     * Output volume, `0f..1f`, independent of [isMutedFlow]. `1f` until [setVolume]; survives [prepare] and
+     * [unload].
+     *
+     * @since 7.0.0
+     */
+    public val volumeFlow: StateFlow<Float>
+
+    /**
+     * Whether output is muted. Muting keeps [volumeFlow], so unmuting restores it. `false` until [setMuted];
+     * survives [prepare] and [unload].
+     *
+     * @since 7.0.0
+     */
+    public val isMutedFlow: StateFlow<Boolean>
+
+    /**
+     * What happens at the end of the source. [RepeatMode.Off] until [setRepeatMode]; survives [prepare] and
+     * [unload].
+     *
+     * @since 7.0.0
+     */
+    public val repeatModeFlow: StateFlow<RepeatMode>
+
+    /**
+     * Whether playback is stalled waiting for data. Independent of [stateFlow] (a stall does not change the
+     * state): `false` whenever no source is loaded, and reset to `false` on [PlayerState.Completed],
+     * [PlayerState.Error], [unload], [release] and every new [prepare]. A stall reported while the source is still
+     * loading is published when the load settles.
+     *
+     * @since 7.0.0
+     */
+    public val isBufferingFlow: StateFlow<Boolean>
+
+    /**
+     * The playback rate in effect.
+     *
+     * Observe [playbackSpeedFlow] instead; this is its current value.
+     */
+    @Deprecated("Observe playbackSpeedFlow instead.", ReplaceWith("playbackSpeedFlow.value"), DeprecationLevel.WARNING)
+    public val playbackSpeed: Float get() = playbackSpeedFlow.value
 
     /**
      * Loads [source] and suspends until it is playable or has failed.
      *
      * Moves through [PlayerState.Preparing] and settles on either [PlayerState.Ready] or
      * [PlayerState.Error]. Any previously loaded source is discarded first. The current
-     * [playbackSpeed] is re-applied to the new source.
+     * [playbackSpeedFlow] rate, [volumeFlow] and mute, and [repeatModeFlow] are applied to the new source before it
+     * is [PlayerState.Ready].
      *
      * **Failure is reported, not thrown.** A missing asset, an unreachable URL or a codec the
      * platform cannot decode ends in [PlayerState.Error] carrying the platform exception; the call
@@ -107,11 +172,15 @@ public interface AudioPlayer : AutoCloseable {
      * **After [release]**, every call reports the same [PlayerState.Error] instance
      * ([AudioPlayerReleasedException]), so repeating the call emits nothing new.
      *
-     * **There is no built-in deadline.** A remote load is bounded only by the platform's own network
-     * timeouts, so a stalled stream can leave the player in [PlayerState.Preparing] for a long time.
-     * A caller that wants a deadline wraps the call, for example in `withTimeoutOrNull(10.seconds)`;
-     * cancellation returns the player to [PlayerState.Idle], and [unload], [release] or a new
-     * [prepare] also end a load that is waiting.
+     * **A load is bounded by [AudioPlayerConfig.loadTimeout]** (30 seconds by default). A source that
+     * has not settled by then is abandoned: the engine's load is cancelled, nothing stays loaded, and
+     * the state becomes [PlayerState.Error] holding an [AudioPlayerLoadTimeoutException]; the call
+     * itself returns normally. [kotlin.time.Duration.INFINITE] disables the bound. The same bound
+     * applies to every engine on every platform; a desktop engine may have a load step that cannot be
+     * cut short (its factory says which), and the call then returns only when that step does. A caller
+     * that wants a shorter deadline for one call can still wrap it, for example in
+     * `withTimeoutOrNull(10.seconds)`; cancellation returns the player to [PlayerState.Idle], and
+     * [unload], [release] or a new [prepare] also end a load that is waiting.
      *
      * @param source what to load; see [AudioSource].
      */
@@ -179,10 +248,11 @@ public interface AudioPlayer : AutoCloseable {
     public fun replay()
 
     /**
-     * Sets the playback rate, clamped into the configured range and readable back from
-     * [playbackSpeed].
+     * Sets the playback rate, clamped into [playbackSpeedRange] and readable back from
+     * [playbackSpeedFlow].
      *
-     * Takes effect immediately while playing and is applied on the next [play] otherwise. It is
+     * Takes effect immediately while playing and is applied on the next [play] otherwise. After [release] the
+     * clamped rate is still recorded in [playbackSpeedFlow] and reaches no engine. It is
      * never an error to ask for a rate outside the range — the value is clamped, because a UI
      * offering a fixed set of speed buttons should not have to know the platform's limits.
      * Infinities clamp to the range ends. `Float.NaN` names no rate and is ignored: the current
@@ -193,6 +263,36 @@ public interface AudioPlayer : AutoCloseable {
     public fun setPlaybackSpeed(speed: Float)
 
     /**
+     * Sets the output volume, clamped into `0f..1f` (`Float.NaN` is ignored, `-0f` becomes `0f`) and readable
+     * back from [volumeFlow]. Does not change [isMutedFlow]. While a source is loaded the new volume reaches the
+     * engine at once (`0f` if muted); otherwise it is applied to the next source. After [release] it is still recorded and reaches no
+     * engine.
+     *
+     * @param volume linear volume: `1f` is full, `0f` silent.
+     * @since 7.0.0
+     */
+    public fun setVolume(volume: Float)
+
+    /**
+     * Mutes or unmutes output. [volumeFlow] is kept, so unmuting restores it. After [release] it is still recorded and reaches no
+     * engine.
+     *
+     * @param muted `true` to silence output.
+     * @since 7.0.0
+     */
+    public fun setMuted(muted: Boolean)
+
+    /**
+     * Sets what happens at the end of the source; takes effect for the source already loaded and for later ones.
+     * Under [RepeatMode.One] the state never becomes [PlayerState.Completed]. After [release] it is still
+     * recorded and reaches no engine.
+     *
+     * @param mode the end-of-source behaviour.
+     * @since 7.0.0
+     */
+    public fun setRepeatMode(mode: RepeatMode)
+
+    /**
      * Discards the loaded source and frees its native handle, but keeps the player usable.
      *
      * The counterpart of [release] for a player whose owner outlives any one piece of audio — a
@@ -200,15 +300,17 @@ public interface AudioPlayer : AutoCloseable {
      * when it goes away, the native handle is freed as promptly as [release] would free it, and the
      * next [prepare] works as on a fresh player.
      *
-     * After it: [PlayerState.Idle], [playbackPositionFlow] at `0`, [playbackSpeed] unchanged. A
+     * After it: [PlayerState.Idle], [playbackPositionFlow] at `0`, [isBufferingFlow] `false`; the speed, volume,
+     * mute and repeat mode are unchanged. A
      * [prepare] still loading is abandoned — it returns without touching the state, which already
      * says [PlayerState.Idle]. Calling it on a player with nothing loaded, or twice, does nothing
-     * further; on a released player it does nothing at all.
+     * further; on a released player it does nothing at all. If the engine throws while freeing its source, the
+     * player still ends [PlayerState.Idle] and the next [prepare] works; the exception is rethrown.
      *
-     * The default implementation only calls [stop], which rewinds but keeps the source loaded, so
-     * that an implementation written against an older version of this interface still compiles and
-     * behaves sensibly. Every player this library creates overrides it with the behavior above, and
-     * a decorator must delegate it rather than inherit the default.
+     * The default implementation only calls [stop], which rewinds but keeps the source loaded, for
+     * implementations that opt in through [ToolkitInheritanceApi] and do not override it. Every player this
+     * library creates overrides it with the behavior above, and a decorator must delegate it rather than inherit
+     * the default.
      */
     public fun unload() {
         stop()
@@ -216,8 +318,9 @@ public interface AudioPlayer : AutoCloseable {
 
     /**
      * Frees the native handle and stops all internal work, for good. The handle is freed
-     * immediately, or as soon as a load still running on the platform has unwound (a blocking
-     * `setDataSource` on Android cannot be interrupted, and the handle is never freed under it).
+     * immediately, or as soon as a blocking `setDataSource` returns; neither [release], [unload], a newer
+     * [prepare] nor the load timeout waits for it (the handle is never freed under it). If the engine throws, the
+     * player still ends [PlayerState.Idle] and the engine is disposed, then it rethrows (when the teardown waits for an abandoned load to unwind, it finishes after `release()` has returned and what the engine throws then is dropped).
      * Idempotent; see the lifecycle contract on [AudioPlayer]. To free the handle but keep using the player, see [unload].
      */
     public fun release()

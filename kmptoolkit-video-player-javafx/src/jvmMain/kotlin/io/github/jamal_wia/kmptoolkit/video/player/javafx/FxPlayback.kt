@@ -92,7 +92,9 @@ internal class FxPlayback private constructor(
     /**
      * Whether a native seek has been posted since the last [start]'s play() (see [start]). A play that [start] delays
      * consumes a seek made during its wait, as a play issued at once consumes one made before it: the delayed play clears
-     * the mark, or a later resume would take the seek path with no native seek behind it.
+     * the mark, or a later resume would take the seek path with no native seek behind it. A seek posted while the native
+     * play ran has been played through by the time of a [pause] or the end of the clip, which clear the mark too (see
+     * [stopNativePlay]); a seek posted while a delayed play still waits was never played and stays pending.
      */
     private var seekedSincePlay: Boolean = false
 
@@ -105,7 +107,8 @@ internal class FxPlayback private constructor(
 
     /**
      * When the last native `seek()` was posted ([System.nanoTime]), or null when none has been; the restart of a looping
-     * source at a wrap counts as one (see `onEndOfMedia`). A speed given while playing
+     * source at a wrap counts as one, stamped in the task where JavaFX decides the wrap (see `onCycleDecision`) and again in
+     * `onEndOfMedia`. A speed given while playing
      * within [SEEK_RATE_SETTLE_NANOS] of it is not written at once (see [setSpeed]): on macOS a rate change that close
      * to a native seek can leave the native player PLAYING with its playhead standing at the seek target for good, and
      * a player in that state is never kicked again. Only [setSpeed] holds a speed back for the wrap; the speed a wrap
@@ -115,7 +118,9 @@ internal class FxPlayback private constructor(
 
     /**
      * True from a loop wrap (JavaFX's own restart seek put the native playhead at the start) until a native seek of ours or the
-     * caller's is posted. While it is set, a [start] near the start does not take the seek path (a seek and a rate change on that
+     * caller's is posted, or until the end handler reports an end; set in the task where JavaFX decides the wrap (see
+     * `onCycleDecision`), so a call that reaches the FX thread before the end handler sees it, and again in `onEndOfMedia`.
+     * While it is set, a [start] near the start does not take the seek path (a seek and a rate change on that
      * native state held the macOS playhead still in about one resume in ten, B6/W2); it resumes with a plain play on the settle path.
      */
     private var atLoopRestart: Boolean = false
@@ -226,6 +231,15 @@ internal class FxPlayback private constructor(
 
             override fun onCycleDecision() {
                 if (!disposed) loopingAtDecision = looping
+                // JavaFX restarts a looping source with a native seek of its own in this same task and posts the end handler as a
+                // later one: record the restart here, so a call that reaches the FX thread between the two finds it as the
+                // handler leaves it: a speed is held back like one given after any other native seek (see [setSpeed]), and a
+                // resume after a pause issues no seek of ours on JavaFX's restart state (see [atLoopRestart]). The handler
+                // records it again.
+                if (!disposed && looping) {
+                    lastNativeSeekNanos = host.nanoTime()
+                    atLoopRestart = true
+                }
             }
 
             override fun onEndOfMedia() {
@@ -239,8 +253,9 @@ internal class FxPlayback private constructor(
                 if (looping && javaFxLooped) {
                     // JavaFX starts the next cycle with a native seek to the start time of its own, which this class does
                     // not issue: stamp it, so a speed given to a player playing at 1x right after the wrap is held back like
-                    // one given after any other native seek (see [setSpeed]). The stamp lands slightly after JavaFX's seek,
-                    // which errs on the safe side.
+                    // one given after any other native seek (see [setSpeed]). The deciding task stamped it already (see
+                    // onCycleDecision), for a call that lands between that task and this handler; stamping again here,
+                    // slightly after JavaFX's seek, errs on the safe side.
                     lastNativeSeekNanos = host.nanoTime()
                     atLoopRestart = true
                     // The native player starts the next cycle at normal speed (macOS), so a speed other than 1 is lost
@@ -248,6 +263,9 @@ internal class FxPlayback private constructor(
                     deferRate(afterWrap = true)
                     return
                 }
+                // A loop decision whose looping was switched off before this handler ran (see [loopingAtDecision]) recorded a
+                // loop restart; the clip ends here instead, and the replay from an end makes its own seek (see [start]).
+                atLoopRestart = false
                 atEnd = true
                 // JavaFX leaves its status at PLAYING after the last cycle ends. The player reports
                 // Completed, and a seek from there reports Paused — so JavaFX must be paused too, or a
@@ -456,6 +474,12 @@ internal class FxPlayback private constructor(
      * it is written on the paused player, stamped, and cleared. Called on the FX thread, on a player that is not disposed.
      */
     private fun stopNativePlay() {
+        // A seek posted while the native play ran is no longer pending: the decoder has played on from it. Left set, the next
+        // resume at a speed other than 1 would take the seek path with no seek of its own and give the speed right after a
+        // plain play() (W-PLAY; held the macOS playhead still in 24 of 40 such resumes in the 7.0.0 probe), and a speed given
+        // right after a plain resume would miss the fresh-play rule of [setSpeed]. A seek made while the delayed play of a
+        // start still waits was never played, and stays pending.
+        if (nativePlayIssued) seekedSincePlay = false
         playIssued = false
         playGeneration++
         delayedPlayPending = false

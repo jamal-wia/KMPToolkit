@@ -33,8 +33,8 @@ class ShortLoopSpeedD2Boss1ModelTest {
 
     private fun playbackOf(engine: JavaFxVideoEngine): FxPlayback {
         val session: Any = checkNotNull(sessionField.get(engine)) { "no session after the load" }
-        val field: Field = session.javaClass.getDeclaredField("playback").apply { isAccessible = true }
-        return checkNotNull(field.get(session) as FxPlayback?) { "no playback after the load" }
+        val getter: java.lang.reflect.Method = session.javaClass.getDeclaredMethod("getPlayback").apply { isAccessible = true }
+        return checkNotNull(getter.invoke(session) as FxPlayback?) { "no playback after the load" }
     }
 
     /** The speed holders that are set right now, as `name=value`. */

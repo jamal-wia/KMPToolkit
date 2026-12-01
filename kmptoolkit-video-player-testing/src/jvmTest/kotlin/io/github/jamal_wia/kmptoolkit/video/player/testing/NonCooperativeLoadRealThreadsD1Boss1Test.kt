@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.video.player.testing
 
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngine
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngineListener
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlayer
@@ -17,6 +18,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -29,14 +31,19 @@ import kotlinx.coroutines.runBlocking
 class NonCooperativeLoadRealThreadsD1Boss1Test {
 
     private class StubbornEngine : VideoPlaybackEngine {
-        @Volatile var sink: VideoPlaybackEngineListener? = null
+        // A fresh holder per write: an equal (equals()) listener must replace the old one, as the volatile field did.
+        private class SinkSlot(val listener: VideoPlaybackEngineListener?)
+        private val sinkCell: MutableStateFlow<SinkSlot> = MutableStateFlow(SinkSlot(null))
+        var sink: VideoPlaybackEngineListener?
+            get() = sinkCell.value.listener
+            set(value) { sinkCell.value = SinkSlot(value) }
         val loading: AtomicInteger = AtomicInteger(0)
         val maxLoading: AtomicInteger = AtomicInteger(0)
         val violations: ConcurrentLinkedQueue<String> = ConcurrentLinkedQueue()
         val log: ConcurrentLinkedQueue<String> = ConcurrentLinkedQueue()
         val entered: ConcurrentLinkedQueue<CountDownLatch> = ConcurrentLinkedQueue()
         val gates: ConcurrentLinkedQueue<CountDownLatch> = ConcurrentLinkedQueue()
-        @Volatile var disposed: Boolean = false
+        var disposed: Boolean by stateCell(false)
 
         private fun note(call: String) {
             if (disposed) violations += "$call after dispose"

@@ -37,10 +37,14 @@ import kotlinx.coroutines.delay
  * ```
  *
  * @param durationMs duration reported for any loaded source; see [durationMs].
+ * @param supportedSpeedRange reported as [PlaybackEngine.supportedSpeedRange], which the player reads once when it is
+ *   created: a test of a speed menu gives the fake the range of the engine it stands for.
  * @throws IllegalArgumentException if [durationMs] is negative.
+ * @since 7.0.0 for the [supportedSpeedRange] parameter.
  */
 public class FakePlaybackEngine(
     durationMs: Long = DEFAULT_DURATION_MS,
+    override val supportedSpeedRange: ClosedFloatingPointRange<Float> = 0f..Float.POSITIVE_INFINITY,
 ) : PlaybackEngine {
 
     private var listener: PlaybackEngineListener? = null
@@ -87,10 +91,37 @@ public class FakePlaybackEngine(
         private set
 
     /**
+     * The effective volume last pushed by the player through [PlaybackEngine.setVolume]: `0f` while the player is muted,
+     * `1f` until the first push.
+     *
+     * @since 7.0.0
+     */
+    public var appliedVolume: Float = FULL_VOLUME
+        private set
+
+    /**
+     * Whether the player last asked the engine to loop through [PlaybackEngine.setLooping]; `false` initially.
+     *
+     * @since 7.0.0
+     */
+    public var isLooping: Boolean = false
+        private set
+
+    /**
+     * How many times [PlaybackEngine.dispose] has been called. The player disposes its engine exactly once, from
+     * `release()`, so `1` after any number of `release()` calls proves it.
+     *
+     * @since 7.0.0
+     */
+    public var disposeCount: Int = 0
+        private set
+
+    /**
      * How many times [PlaybackEngine.release] has been called.
      *
      * The player's release contract says it releases its engine exactly once no matter how often
-     * the consumer calls `release()`/`close()`, so this is the counter that proves it.
+     * the consumer calls `release()`/`close()`, so this is the counter that proves it. Every loaded source the player
+     * replaces or unloads adds one more, because the player frees a source before it loads the next.
      */
     public var releaseCount: Int = 0
         private set
@@ -127,6 +158,18 @@ public class FakePlaybackEngine(
 
     override fun setSpeed(speed: Float) {
         appliedSpeed = speed
+    }
+
+    override fun setVolume(volume: Float) {
+        appliedVolume = volume
+    }
+
+    override fun setLooping(looping: Boolean) {
+        isLooping = looping
+    }
+
+    override fun dispose() {
+        disposeCount++
     }
 
     override fun durationMs(): Long = durationMs
@@ -172,12 +215,29 @@ public class FakePlaybackEngine(
      * [PlaybackEngineListener.onCompleted].
      *
      * Does nothing when no listener is attached — which is the case after the player has been
-     * released, so a test can use this to check that a late completion is ignored.
+     * released, so a test can use this to check that a late completion is ignored. While [isLooping] is
+     * `true` it rewinds the playhead to `0` and reports nothing, as a looping platform does.
      */
     public fun completePlayback() {
+        if (isLooping) {
+            // A looping platform restarts at its end and never reports a completion (PlaybackEngine contract).
+            positionMs = 0L
+            return
+        }
         if (durationMs > 0L) positionMs = durationMs
         isPlaying = false
         listener?.onCompleted()
+    }
+
+    /**
+     * Reports a stall (`true`) or its end (`false`) to the player, as a platform would, through
+     * [PlaybackEngineListener.onBufferingChanged]. Does nothing when no listener is attached.
+     *
+     * @since 7.0.0
+     * @param isBuffering `true` when playback started waiting for data.
+     */
+    public fun setBuffering(isBuffering: Boolean) {
+        listener?.onBufferingChanged(isBuffering)
     }
 
     /**
@@ -194,5 +254,6 @@ public class FakePlaybackEngine(
     private companion object {
         const val DEFAULT_DURATION_MS: Long = 10_000L
         const val NORMAL_SPEED: Float = 1.0f
+        const val FULL_VOLUME: Float = 1.0f
     }
 }

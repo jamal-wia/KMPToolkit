@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.video.player.javafx
 
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CompletableFuture
@@ -40,7 +41,7 @@ import org.junit.Assume
  * starved is voided and measured again (at most [MAX_WINDOWS] windows), never counted against the port.
  *
  * Video players are never disposed except in C9, which does it once, after the player has played (the CoreVideo
- * dispose race of docs/kmptoolkit-video-player-javafx/05-platform-notes.md, "Known issue"); every other test leaves
+ * dispose race of docs/kmptoolkit-video-player-javafx/05-platform-notes.md, "Known issue: releasing a video player on macOS can crash the JVM"); every other test leaves
  * its player paused.
  */
 class JavaFxNativePlayerConformanceTest {
@@ -89,8 +90,7 @@ class JavaFxNativePlayerConformanceTest {
         val sizeEvents: AtomicInteger = AtomicInteger()
         val pulses: AtomicInteger = AtomicInteger()
 
-        @Volatile
-        var onPulseAction: ((Long) -> Unit)? = null
+        var onPulseAction: ((Long) -> Unit)? by stateCell(null)
 
         val readyWatch: Watch<ReadyReading> = Watch()
         private val statusWatches: MutableList<Pair<NativeStatus, Watch<NativeStatus>>> = CopyOnWriteArrayList()
@@ -172,8 +172,7 @@ class JavaFxNativePlayerConformanceTest {
     }
 
     private class Rig(val native: JavaFxNativePlayer, val events: Recorder) {
-        @Volatile
-        var disposed: Boolean = false
+        var disposed: Boolean by stateCell(false)
     }
 
     /**

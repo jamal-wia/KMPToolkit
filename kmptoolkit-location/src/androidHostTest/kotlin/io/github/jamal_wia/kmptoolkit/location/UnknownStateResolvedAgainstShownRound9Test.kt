@@ -25,6 +25,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.runner.RunWith
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Group loc-android (ticket 5.1.0), correction round 9, finding m1 of breaker round 8: after an evaluation of the
@@ -66,14 +67,14 @@ class UnknownStateResolvedAgainstShownRound9Test {
 
     /** The armed read ([site]) throws [failure] on every call until [site] is cleared; [thrown] counts the failures. */
     private class SiteFailingBackend(val fake: FakeLocationBackend) : LocationBackend by fake {
-        @Volatile var site: String? = null
-        @Volatile var failure: Throwable = IllegalStateException("round9")
+        val site: MutableStateFlow<String?> = MutableStateFlow(null)
+        val failure: MutableStateFlow<Throwable> = MutableStateFlow(IllegalStateException("round9"))
         val thrown: AtomicInteger = AtomicInteger(0)
 
         private fun check(name: String) {
-            if (site == name) {
+            if (site.value == name) {
                 thrown.incrementAndGet()
-                throw failure
+                throw failure.value
             }
         }
 
@@ -152,12 +153,12 @@ class UnknownStateResolvedAgainstShownRound9Test {
                     runCurrent()
                     val before: Int = seen.size
                     assertEquals(10.0, latitudeOf(seen.last()), "$label: control: the live fix is shown: ${describe(seen)}")
-                    fake.nowNanos += 40_000_000_000L
-                    backend.failure = make()
-                    backend.site = site
+                    fake.advanceNanos(40_000_000_000L)
+                    backend.failure.value = make()
+                    backend.site.value = site
                     fake.setProviderEnabled(network, false)
                     runCurrent()
-                    backend.site = null
+                    backend.site.value = null
                     if (backend.thrown.get() == 0) {
                         job.cancelAndJoin()
                         continue
@@ -196,10 +197,10 @@ class UnknownStateResolvedAgainstShownRound9Test {
         runCurrent()
         fake.deliver(gps, fake.locationAt(gps, latitude = 10.0))
         runCurrent()
-        backend.site = "isLocationEnabled"
+        backend.site.value = "isLocationEnabled"
         fake.setDeviceLocationEnabled(false)
         runCurrent()
-        backend.site = null
+        backend.site.value = null
         assertTrue(backend.thrown.get() > 0, "control: the switch-off evaluation failed")
         assertEquals(10.0, latitudeOf(seen.last()), "control: nothing was sent by the failed evaluation: ${describe(seen)}")
         val before: Int = seen.size
@@ -234,10 +235,10 @@ class UnknownStateResolvedAgainstShownRound9Test {
         val job: Job = backgroundScope.launch { newProviderOver(backend).observeLocation(explicitGps).collect { seen += it } }
         runCurrent()
         assertEquals(listOf(serviceDisabled), seen, "control: the device is off at the start")
-        backend.site = "isLocationEnabled"
+        backend.site.value = "isLocationEnabled"
         fake.setDeviceLocationEnabled(true)
         runCurrent()
-        backend.site = null
+        backend.site.value = null
         assertTrue(backend.thrown.get() > 0, "control: the switch-on evaluation failed")
         assertEquals(listOf(serviceDisabled), seen, "control: the failed evaluation sent nothing")
         fake.setProviderEnabled(network, false)
@@ -264,10 +265,10 @@ class UnknownStateResolvedAgainstShownRound9Test {
         val job: Job = backgroundScope.launch { newProviderOver(backend).observeLocation(explicitGps).collect { seen += it } }
         runCurrent()
         assertEquals(listOf(serviceDisabled), seen, "control: the device is off at the start")
-        backend.site = "isLocationEnabled"
+        backend.site.value = "isLocationEnabled"
         fake.setProviderEnabled(network, false)
         runCurrent()
-        backend.site = null
+        backend.site.value = null
         assertTrue(backend.thrown.get() > 0, "control: the evaluation failed")
         fake.setProviderEnabled(network, true)
         runCurrent()
@@ -294,10 +295,10 @@ class UnknownStateResolvedAgainstShownRound9Test {
         val seen: MutableList<LocationReading> = mutableListOf()
         val job: Job = backgroundScope.launch { newProviderOver(backend).observeLocation(explicitGps).collect { seen += it } }
         runCurrent()
-        backend.site = "isLocationEnabled"
+        backend.site.value = "isLocationEnabled"
         fake.setDeviceLocationEnabled(true)
         runCurrent()
-        backend.site = null
+        backend.site.value = null
         assertTrue(backend.thrown.get() > 0, "control: the switch-on evaluation failed")
         fake.deliver(gps, fake.locationAt(gps, latitude = 10.0))
         runCurrent()
@@ -341,10 +342,10 @@ class UnknownStateResolvedAgainstShownRound9Test {
         runCurrent()
         val before: Int = seen.size
         for (cycle: Int in 1..20) {
-            backend.site = if (cycle % 2 == 0) null else "isLocationEnabled"
+            backend.site.value = if (cycle % 2 == 0) null else "isLocationEnabled"
             fake.setProviderEnabled(network, cycle % 4 < 2)
             runCurrent()
-            backend.site = null
+            backend.site.value = null
             advanceTimeBy(1.seconds)
             fake.deliver(gps, fake.locationAt(gps, latitude = 10.0 + cycle * 0.01))
             runCurrent()
@@ -381,10 +382,10 @@ class UnknownStateResolvedAgainstShownRound9Test {
         runCurrent()
         assertEquals(listOf(serviceDisabled), seen, "control: waiting reads SERVICE_DISABLED")
         assertEquals(0, fake.registeredCount, "control: nothing registered")
-        backend.site = "isLocationEnabled"
+        backend.site.value = "isLocationEnabled"
         fake.setProviderEnabled(network, false)
         runCurrent()
-        backend.site = null
+        backend.site.value = null
         assertTrue(backend.thrown.get() > 0, "control: the evaluation failed")
         fake.setProviderEnabled(network, true)
         runCurrent()
@@ -441,7 +442,7 @@ class UnknownStateResolvedAgainstShownRound9Test {
                     continue
                 }
                 val fail: Boolean = random.nextDouble() < 0.3
-                if (fail) backend.site = "isLocationEnabled"
+                if (fail) backend.site.value = "isLocationEnabled"
                 val thrownBefore: Int = backend.thrown.get()
                 when (step) {
                     Step.DEVICE_ON -> { deviceOn = true; fake.setDeviceLocationEnabled(true) }
@@ -451,7 +452,7 @@ class UnknownStateResolvedAgainstShownRound9Test {
                     Step.FIX -> Unit
                 }
                 runCurrent()
-                backend.site = null
+                backend.site.value = null
                 if (backend.thrown.get() > thrownBefore) {
                     failures++
                     assertEquals(before, seen.size, "$trail: a failed evaluation sent a reading: ${describe(seen)}")

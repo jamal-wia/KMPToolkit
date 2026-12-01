@@ -1,0 +1,13 @@
+diff --git a/kmptoolkit-storage/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/DesktopSecureStoreBreakerR7B6Test.kt b/kmptoolkit-storage/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/DesktopSecureStoreBreakerR7B6Test.kt
+index 79dbef2f..ced3f741 100644
+--- a/kmptoolkit-storage/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/DesktopSecureStoreBreakerR7B6Test.kt
++++ b/kmptoolkit-storage/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/internal/desktop/DesktopSecureStoreBreakerR7B6Test.kt
+@@ -270,7 +270,7 @@ class DesktopSecureStoreBreakerR7B6Test {
+         override fun readBytes(path: String, maxBytes: Long): FileResult<ByteArray> {
+             if (File(path).name == storeName) {
+                 // Taken atomically so the one-shot hook can never run twice, even from two concurrent operations.
+-                beforeReadCell.getAndUpdate { null }?.invoke()
++                beforeReadCell.value?.invoke()
+             }
+             val result: FileResult<ByteArray> = delegate.readBytes(path, maxBytes)
+             if (File(path).name == storeName && result is FileResult.Failure && result.error is FileError.NotFound) {

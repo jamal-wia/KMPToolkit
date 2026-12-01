@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.video.player.testing
 
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import io.github.jamal_wia.kmptoolkit.video.player.RepeatMode
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngine
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngineListener
@@ -45,11 +46,11 @@ class VideoPlayerContractSentencesR9AdversarialTest {
     private class StrictEngine(var durationMs: Long = 5_000L) : VideoPlaybackEngine {
         val calls: MutableList<String> = CopyOnWriteArrayList()
         var sink: VideoPlaybackEngineListener? = null
-        @Volatile var position: Long = 0L
-        @Volatile var buffered: Long = 0L
+        var position: Long by stateCell(0L)
+        var buffered: Long by stateCell(0L)
         val inside: AtomicInteger = AtomicInteger(0)
         val violations: MutableList<String> = CopyOnWriteArrayList()
-        @Volatile var disposed: Boolean = false
+        var disposed: Boolean by stateCell(false)
         val disposeCount: AtomicInteger = AtomicInteger(0)
         val loadCount: AtomicInteger = AtomicInteger(0)
         var onLoad: (StrictEngine) -> Unit = {}

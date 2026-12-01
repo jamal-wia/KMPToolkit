@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import androidx.test.core.app.ApplicationProvider
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.security.KeyStoreException
 import java.security.UnrecoverableKeyException
 import java.util.Collections
@@ -75,9 +76,9 @@ class AndroidKeyLookupBreakerR2Test {
      * A key store whose `existingKey` is the production policy [resolveExistingKey] over a fake `getKey` that throws
      * [failure] while [failing], and a fake `deleteEntry`; counts every call.
      */
-    private class PolicyKeyStore(initial: SecretKey, @Volatile var failing: Boolean, private val failure: () -> Exception) : AliasedKeyStore {
-        @Volatile
-        var entry: SecretKey? = initial
+    private class PolicyKeyStore(initial: SecretKey, failing: Boolean, private val failure: () -> Exception) : AliasedKeyStore {
+        var entry: SecretKey? by stateCell(initial)
+        var failing: Boolean by stateCell(failing)
         val lookups: AtomicInteger = AtomicInteger()
         val deletions: AtomicInteger = AtomicInteger()
         val generations: AtomicInteger = AtomicInteger()

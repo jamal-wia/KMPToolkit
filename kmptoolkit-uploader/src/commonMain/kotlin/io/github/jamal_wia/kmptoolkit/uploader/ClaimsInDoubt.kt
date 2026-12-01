@@ -51,7 +51,17 @@ internal object ClaimsInDoubt {
 
     // Release wake: the release of a claim belongs to rule P3, and so does telling the engine that replaced the releaser.
 
-    private val wakes: MutableStateFlow<List<() -> Unit>> = MutableStateFlow(emptyList())
+    // One holder per registration, without equals (D-9): a handle removes exactly its own entry, even when the same
+    // callback instance (or an equal one) was registered twice. The callback sits in a cell the handle empties on
+    // dispose, so a handle the caller keeps after the registration ended does not keep the engine's closure reachable.
+    // The callback is wrapped once more in a holder without equals, so emptying the cell never runs a consumer's equals.
+    private class Callback(val run: () -> Unit)
+
+    private class Wake(call: () -> Unit) {
+        val call: MutableStateFlow<Callback?> = MutableStateFlow(Callback(call))
+    }
+
+    private val wakes: MutableStateFlow<List<Wake>> = MutableStateFlow(emptyList())
 
     /** How many engines are registered for a release wake. For tests that pin the registrations do not leak. */
     internal val wakeCount: Int
@@ -59,12 +69,18 @@ internal object ClaimsInDoubt {
 
     /**
      * Registers [wake] to be called whenever a claim is released ([announceRelease]), until the handle is disposed.
+     * Disposing drops every reference to [wake], from the registry and from the handle, so a handle kept after
+     * that pins nothing the callback captured.
      * The callback runs on whatever thread finishes the release, so it must be thread-safe, non-blocking and never
      * throw: an engine passes its `trigger()`, a send to a conflated channel.
      */
     fun onRelease(wake: () -> Unit): DisposableHandle {
-        wakes.update { it + wake }
-        return DisposableHandle { wakes.update { list -> list.filterNot { it === wake } } }
+        val entry: Wake = Wake(wake)
+        wakes.update { it + entry }
+        return DisposableHandle {
+            wakes.update { list -> list.filterNot { it === entry } }
+            entry.call.value = null
+        }
     }
 
     /**
@@ -73,7 +89,7 @@ internal object ClaimsInDoubt {
      * A wake only causes a pass; nothing is written because of it.
      */
     fun announceRelease() {
-        val snapshot: List<() -> Unit> = wakes.value
-        snapshot.forEach { it() }
+        val snapshot: List<Wake> = wakes.value
+        snapshot.forEach { it.call.value?.run?.invoke() }
     }
 }

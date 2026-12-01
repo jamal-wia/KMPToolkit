@@ -125,17 +125,21 @@ internal class WorkManagerUploadTransport(
  */
 internal object UploadClassifierRegistry {
 
-    private val slot: MutableStateFlow<((UploadResult) -> SettleResult)?> = MutableStateFlow(null)
+    // A fresh holder per register call, without equals (D-9): a classify function that is equals() to the registered
+    // one still replaces it, and one whose equals throws cannot break a registration.
+    private class Classifier(val classify: (UploadResult) -> SettleResult)
+
+    private val slot: MutableStateFlow<Classifier?> = MutableStateFlow(null)
 
     fun register(classify: (UploadResult) -> SettleResult) {
-        slot.value = classify
+        slot.value = Classifier(classify)
     }
 
     suspend fun await(timeoutMillis: Long): ((UploadResult) -> SettleResult)? {
         // Looked at first: withTimeoutOrNull never runs its block for a zero (or spent) budget, which would
         // read a classifier that is registered right now as absent.
-        slot.value?.let { return it }
-        return withTimeoutOrNull(timeoutMillis) { slot.filterNotNull().first() }
+        slot.value?.let { return it.classify }
+        return withTimeoutOrNull(timeoutMillis) { slot.filterNotNull().first() }?.classify
     }
 }
 

@@ -8,6 +8,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.test.fail
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.Dispatchers
@@ -47,7 +48,7 @@ class PlayerApiMatrixTest {
     fun `one lifecycle holds at every api level`() = runTest(timeout = 120.seconds) {
         val url = "https://example.test/matrix-${System.nanoTime()}.mp3"
         ShadowMediaPlayer.addMediaInfo(DataSource.toDataSource(url), ShadowMediaPlayer.MediaInfo(10_000, 0))
-        val player: AudioPlayer = createAudioPlayer(context, AudioPlayerConfig(), Dispatchers.Default)
+        val player: AudioPlayer = createAudioPlayer(context, AudioPlayerConfig(loadTimeout = Duration.INFINITE), Dispatchers.Default)
         try {
             val loading = launch { player.prepare(AudioSource.Remote(url)) }
             pumpUntil("Ready") { player.stateFlow.value is PlayerState.Ready }
@@ -85,7 +86,7 @@ class PlayerApiMatrixTest {
 
     @Test
     fun `a failed source and a retry after release report errors instead of throwing`() = runTest(timeout = 120.seconds) {
-        val player: AudioPlayer = createAudioPlayer(context, AudioPlayerConfig(), Dispatchers.Default)
+        val player: AudioPlayer = createAudioPlayer(context, AudioPlayerConfig(loadTimeout = Duration.INFINITE), Dispatchers.Default)
         try {
             val loading = launch { player.prepare(AudioSource.File("/definitely/not/here-${System.nanoTime()}.mp3")) }
             pumpUntil("Error") { player.stateFlow.value is PlayerState.Error }

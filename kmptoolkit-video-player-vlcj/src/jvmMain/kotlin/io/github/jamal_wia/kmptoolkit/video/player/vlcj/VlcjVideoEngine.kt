@@ -23,10 +23,18 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withContext
 
 /**
@@ -106,9 +114,25 @@ internal class VlcjVideoEngine(
 
     // Monitors, not Mutexes: they are taken on VLC's native event and video-output threads (JNA
     // callbacks), on VLCJ's task thread and by the synchronous SPI, none of which can suspend (D-21).
-    // Volatile fields are written under them or on one VLC thread and read unlocked by the getters.
+    // State cells (a MutableStateFlow used only as an atomic cell, never collected) hold the fields
+    // written under them or on one VLC thread and read unlocked by the getters.
     // [lock] guards state and is never held across a native call; the per-session
     // [Session.nativeCalls] orders and guards the native calls themselves.
+    // Owns the source resolutions so that a caller can abandon one (see resolveMedia). SupervisorJob: a failed
+    // resolution is reported through its own handoff only. Never cancelled: an abandoned resolution still has to
+    // finish and free its temporary copy. Two-level bound (D-24): an engine holds at most RESOLUTIONS_PER_ENGINE of the
+    // RESOLUTIONS_PER_PROCESS permits that all vlcj engines share (disposed ones included while their resolutions are
+    // stuck); work runs on a view of Dispatchers.IO of its own only while it holds both, so it never waits for a thread.
+    // Resolutions stuck in a stream that never ends pin at most 16 threads of one engine and 64 of the process, and never
+    // starve the application's use of Dispatchers.IO. Four engines stuck at their share exhaust the process bound; after
+    // that loads of every vlcj engine queue until the caller cancels (stuck work of a disposed engine counts until it
+    // returns). The queue is the permits' waiting list, held by the callers: a caller cancelled while it waits leaves the
+    // list with everything it captured, so a queued resolution that was cancelled never starts and is not retained.
+    // The libvlc discovery of a load takes its permits from the same shares (see abandonable).
+    private val resolutions: CoroutineScope = CoroutineScope(SupervisorJob() + RESOLUTION_FAMILY)
+
+    private val engineShare: Semaphore = Semaphore(RESOLUTIONS_PER_ENGINE)
+
     private val lock = Any()
     private val listenerLock = Any()
     private val frameLock = Any()
@@ -123,26 +147,46 @@ internal class VlcjVideoEngine(
     private val runtime: RuntimeHolder = RuntimeHolder({ createRuntime(vlcArgs) }, teardown)
     private val cleanable: Cleaner.Cleanable = CLEANER.register(this, runtime)
 
-    @Volatile
+    /** Guarded by [listenerLock]: written by [setListener] and read by [notify], both inside it. */
     private var listener: VideoPlaybackEngineListener? = null
 
-    @Volatile
-    private var session: Session? = null
+    private val sessionCell: MutableStateFlow<Session?> = MutableStateFlow(null)
+    private var session: Session?
+        get() = sessionCell.value
+        set(value) {
+            sessionCell.value = value
+        }
 
-    @Volatile
-    private var speed: Float = 1f
+    private val speedCell: MutableStateFlow<Float> = MutableStateFlow(1f)
+    private var speed: Float
+        get() = speedCell.value
+        @JvmName("writeSpeed") // the SPI override setSpeed would clash with this setter's JVM name
+        set(value) {
+            speedCell.value = value
+        }
 
-    @Volatile
-    private var volume: Float = 1f
+    private val volumeCell: MutableStateFlow<Float> = MutableStateFlow(1f)
+    private var volume: Float
+        get() = volumeCell.value
+        @JvmName("writeVolume") // the SPI override setVolume would clash with this setter's JVM name
+        set(value) {
+            volumeCell.value = value
+        }
 
-    @Volatile
-    private var looping: Boolean = false
+    private val loopingCell: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    private var looping: Boolean
+        get() = loopingCell.value
+        @JvmName("writeLooping") // the SPI override setLooping would clash with this setter's JVM name
+        set(value) {
+            loopingCell.value = value
+        }
 
     private val frameFlow: MutableStateFlow<VideoFrame?> = MutableStateFlow(null)
 
     override val frames: StateFlow<VideoFrame?> = frameFlow.asStateFlow()
 
     override fun setListener(listener: VideoPlaybackEngineListener?) {
+        // low-level-sync: native-callback - taken on VLC's event/output threads and by the synchronous SPI, neither can suspend (D-21)
         synchronized(listenerLock) { this.listener = listener }
     }
 
@@ -155,7 +199,7 @@ internal class VlcjVideoEngine(
         // No suspension point between here and the try: from now on the session owns the media.
         val opened = Session(media)
         try {
-            val found: Boolean = withContext(Dispatchers.IO) { discover() }
+            val found: Boolean = abandonable(discover)
             if (!found) {
                 throw VlcUnavailableException(
                     "libvlc was not found, or does not match this JVM's CPU architecture. " +
@@ -294,16 +338,20 @@ internal class VlcjVideoEngine(
     override fun positionMs(): Long {
         val s: Session = session ?: return 0L
         if (s.closed || !s.loaded) return 0L
-        if (s.pendingSeekMs >= 0L) return s.pendingSeekMs
-        // A seek still queued (RepeatMode.One restarts from the end this way) outranks "ended".
+        // A seek still queued (RepeatMode.One restarts from the end this way) outranks "ended", and a parked
+        // pending seek too: it was called after that one was parked.
+        // low-level-sync: native-callback - taken on VLC's event/output threads and by the synchronous SPI, neither can suspend (D-21)
         val inFlight: Long? = synchronized(lock) { if (s.seeksInFlight > 0) s.seekTargetMs else null }
         if (inFlight != null) return inFlight
+        if (s.pendingSeekMs >= 0L) return s.pendingSeekMs
         // An unknown length (0) is not an end position.
         if (s.ended) return if (s.lengthMs > 0L) durationMs() else s.timeMs.coerceAtLeast(0L)
         // No clock is read before the output exists: libvlc's reading in a loop gap is the end of the cycle that ended.
         if (s.started && s.outputBegun && !inCallbackContext()) {
+            // low-level-sync: blocking-thread - orders native calls off VLC's threads; set_time may wait for a running callback
             synchronized(s.nativeCalls) {
                 // The seek target stands until libvlc reports a time near it (see holdsSeekTarget).
+                // low-level-sync: native-callback - taken on VLC's event/output threads and by the synchronous SPI, neither can suspend (D-21)
                 val player: VlcNativePlayer? = synchronized(lock) {
                     if (!isOpen(s) || s.holdsSeekTarget()) null else s.player
                 }
@@ -315,6 +363,7 @@ internal class VlcjVideoEngine(
                 }
                 // Checked again: a seek made from a VLC thread, which does not wait for nativeCalls,
                 // may have recorded its target while the clock was being read.
+                // low-level-sync: native-callback - taken on VLC's event/output threads and by the synchronous SPI, neither can suspend (D-21)
                 if (time >= 0L) synchronized(lock) { if (!s.holdsSeekTarget()) s.timeMs = time }
             }
         }
@@ -335,6 +384,7 @@ internal class VlcjVideoEngine(
     /** Ends the current session; the libvlc instance stays for the next [load] (see [dispose]). */
     override fun release() {
         closeSession(session)
+        // low-level-sync: native-callback - taken on VLC's event/output threads and by the synchronous SPI, neither can suspend (D-21)
         synchronized(frameLock) { frameFlow.value = null }
     }
 
@@ -352,25 +402,81 @@ internal class VlcjVideoEngine(
     // --- internals ---------------------------------------------------------------------------
 
     /**
-     * Resolves [source] on [Dispatchers.IO] without leaking what it produced: when cancellation
-     * lands after the resolution finished, `withContext` still throws, and the temporary asset copy
-     * it made would otherwise be orphaned until JVM exit.
+     * Resolves [source] on [Dispatchers.IO] in a coroutine the engine owns, which the caller only awaits. A resolution
+     * may block without honouring cancellation (an asset copy from a slow stream); a `withContext` block cannot be
+     * left before it returns, an awaiting caller can, so a cancelled load returns at once. Exactly one side owns what
+     * the resolution produced: this caller when it takes the result, otherwise the resolution itself, which then
+     * discards it, so a temporary asset copy is deleted whichever side lets go.
      */
     private suspend fun resolveMedia(source: VideoSource, loader: ClassLoader): ResolvedMedia {
-        // A plain local is enough: withContext resumes only after its block finished, and that
-        // completion happens-before the resumption, whether it returns or throws a late cancellation.
-        var resolved: ResolvedMedia? = null
+        val resolver: (VideoSource, ClassLoader) -> ResolvedMedia = resolve // the job must not capture the engine
+        val handoff: CompletableDeferred<ResolvedMedia> = CompletableDeferred()
+        val job: Job = startGated {
+            val media: ResolvedMedia = try {
+                resolver(source, loader)
+            } catch (@Suppress("TooGenericExceptionCaught") error: Throwable) {
+                handoff.completeExceptionally(error)
+                return@startGated
+            }
+            // The caller gave up first (its completeExceptionally won): nobody else will free the copy.
+            if (!handoff.complete(media)) media.discard()
+        }
         try {
-            withContext(Dispatchers.IO) { resolved = resolve(source, loader) }
+            return handoff.await()
         } catch (error: Throwable) {
-            resolved?.discard()
+            job.cancel()
+            if (!handoff.completeExceptionally(error)) {
+                // The resolution handed its media over before this caller gave up (await throws on cancellation even
+                // when the value is there): this caller owns it and frees it. The deferred is complete, so this await
+                // does not suspend.
+                withContext(NonCancellable) { runCatching { handoff.await() } }.getOrNull()?.discard()
+            }
             throw error
         }
-        return checkNotNull(resolved)
+    }
+
+    /**
+     * Runs [block], which blocks and may ignore cancellation (libvlc discovery), on a
+     * resolution thread, which the caller only awaits: a `withContext` block cannot be left before it returns, an
+     * awaiting caller can, so a cancelled load (skip, unload, release, the player's load deadline) returns at once. The
+     * abandoned block finishes on its own thread and its result is dropped; discovery publishes nothing.
+     */
+    private suspend fun <T> abandonable(block: () -> T): T {
+        val work: Deferred<T> = startGated(block)
+        try {
+            return work.await()
+        } catch (error: Throwable) {
+            work.cancel()
+            throw error
+        }
+    }
+
+    /**
+     * Takes a permit of this engine's share, then one of the process family, waiting (cancellably) for each, and starts
+     * [block] in the engine-owned scope. The permits go back when the job completes: when [block] returns, or at once if
+     * the job was cancelled before it ran. Nothing suspends between the second acquire and the handler's registration.
+     * [block] must not capture the engine.
+     */
+    private suspend fun <T> startGated(block: () -> T): Deferred<T> {
+        val engine: Semaphore = engineShare
+        engine.acquire()
+        try {
+            PROCESS_SHARE.acquire()
+        } catch (failure: Throwable) {
+            engine.release()
+            throw failure
+        }
+        val work: Deferred<T> = resolutions.async { block() }
+        work.invokeOnCompletion {
+            PROCESS_SHARE.release()
+            engine.release()
+        }
+        return work
     }
 
     /** Runs [block] under [lock] with the current session, if there is one and it is still open. */
     private inline fun withOpenSession(block: (Session) -> Unit) {
+        // low-level-sync: native-callback - taken on VLC's event/output threads and by the synchronous SPI, neither can suspend (D-21)
         synchronized(lock) {
             val s: Session = session ?: return
             if (s.closed) return
@@ -412,6 +518,7 @@ internal class VlcjVideoEngine(
      */
     private fun inOrder(s: Session, atCall: () -> Unit = {}, decide: () -> Plan?) {
         if (inCallbackContext()) {
+            // low-level-sync: native-callback - taken on VLC's event/output threads and by the synchronous SPI, neither can suspend (D-21)
             synchronized(lock) {
                 if (!isOpen(s)) return
                 atCall()
@@ -419,7 +526,9 @@ internal class VlcjVideoEngine(
             }
             return
         }
+        // low-level-sync: blocking-thread - orders native calls off VLC's threads; set_time may wait for a running callback
         synchronized(s.nativeCalls) {
+            // low-level-sync: native-callback - taken on VLC's event/output threads and by the synchronous SPI, neither can suspend (D-21)
             val plan: Plan = synchronized(lock) {
                 if (!isOpen(s)) return
                 atCall()
@@ -439,7 +548,9 @@ internal class VlcjVideoEngine(
         s.queued++
         // VLCJ's submit only hands the task to its executor: plain Java, not a native call.
         player.submit {
+            // low-level-sync: blocking-thread - orders native calls off VLC's threads; set_time may wait for a running callback
             synchronized(s.nativeCalls) {
+                // low-level-sync: native-callback - taken on VLC's event/output threads and by the synchronous SPI, neither can suspend (D-21)
                 val plan: Plan? = synchronized(lock) {
                     s.queued--
                     if (isOpen(s)) decide() else null
@@ -456,6 +567,7 @@ internal class VlcjVideoEngine(
             plan.nativeWork()
             applied = true
         } finally {
+            // low-level-sync: native-callback - taken on VLC's event/output threads and by the synchronous SPI, neither can suspend (D-21)
             synchronized(lock) { plan.commit(applied) }
         }
     }
@@ -463,9 +575,11 @@ internal class VlcjVideoEngine(
     private fun closeSession(s: Session?) {
         if (s == null || !s.closing.compareAndSet(false, true)) return
         // 1. No listener call can start after this, and none is in flight once the lock is ours.
+        // low-level-sync: native-callback - taken on VLC's event/output threads and by the synchronous SPI, neither can suspend (D-21)
         synchronized(listenerLock) { s.closed = true }
         // 2. Barrier: every native call under [lock] checks `closed`, so none can run on this
         //    session after this block.
+        // low-level-sync: native-callback - taken on VLC's event/output threads and by the synchronous SPI, neither can suspend (D-21)
         synchronized(lock) { if (session === s) session = null }
         // 2b. Waits for the one native call that may be in flight, which can itself wait for at most
         //     one running callback, and no callback waits for anything held here. Not on a VLC thread:
@@ -473,9 +587,11 @@ internal class VlcjVideoEngine(
         //     (releasing from inside a callback is supported). Nor from inside a listener call
         //     (listenerLock held): the callback that set_time waits for could be waiting for it. The
         //     teardown thread waits for the call in flight in both cases, before it frees anything.
+        // low-level-sync: blocking-thread - orders native calls off VLC's threads; set_time may wait for a running callback
         if (!inCallbackContext()) synchronized(s.nativeCalls) {}
         s.parsed.cancel()
         // 3. No frame of this session can be published after this block (see publishFrame).
+        // low-level-sync: native-callback - taken on VLC's event/output threads and by the synchronous SPI, neither can suspend (D-21)
         synchronized(frameLock) { frameFlow.value = null }
         // 4. The native teardown itself may block for as long as libvlc takes to give up on an
         //    input — never on the caller's thread, and never on a VLC thread (it would wait for
@@ -494,6 +610,7 @@ internal class VlcjVideoEngine(
     }
 
     private fun notify(s: Session, event: (VideoPlaybackEngineListener) -> Unit) {
+        // low-level-sync: native-callback - taken on VLC's event/output threads and by the synchronous SPI, neither can suspend (D-21)
         synchronized(listenerLock) {
             if (s.closed || session !== s) return
             val current: VideoPlaybackEngineListener = listener ?: return
@@ -502,6 +619,7 @@ internal class VlcjVideoEngine(
     }
 
     private fun publishFrame(s: Session, frame: VideoFrame) {
+        // low-level-sync: native-callback - taken on VLC's event/output threads and by the synchronous SPI, neither can suspend (D-21)
         synchronized(frameLock) {
             if (!s.closed) frameFlow.value = frame
         }
@@ -512,6 +630,7 @@ internal class VlcjVideoEngine(
 
         // One-shot CAS: closeSession is reached from the synchronous release()/dispose() as well as
         // from load (D-21).
+        // low-level-sync: non-suspending-spi - one-shot CAS reached from the synchronous release()/dispose()
         val closing: AtomicBoolean = AtomicBoolean(false)
 
         /**
@@ -530,26 +649,86 @@ internal class VlcjVideoEngine(
         val nativeCalls: Any = Any()
         val parsed: CompletableDeferred<VlcParseStatus> = CompletableDeferred()
 
-        @Volatile var player: VlcNativePlayer? = null
+        private val playerCell: MutableStateFlow<VlcNativePlayer?> = MutableStateFlow(null)
+        var player: VlcNativePlayer?
+            get() = playerCell.value
+            set(value) {
+                playerCell.value = value
+            }
         // Written by the loading thread under [lock], read by the teardown thread without it; both
-        // are blocking threads outside any coroutine, so a volatile is the whole need (D-21).
-        @Volatile var nativeSession: NativeSession? = null
-        @Volatile var closed: Boolean = false
-        @Volatile var loaded: Boolean = false
-        @Volatile var started: Boolean = false
-        @Volatile var ended: Boolean = false
+        // are blocking threads outside any coroutine, so a state cell is the whole need (D-21).
+        private val nativeSessionCell: MutableStateFlow<NativeSession?> = MutableStateFlow(null)
+        var nativeSession: NativeSession?
+            get() = nativeSessionCell.value
+            set(value) {
+                nativeSessionCell.value = value
+            }
+        private val closedCell: MutableStateFlow<Boolean> = MutableStateFlow(false)
+        var closed: Boolean
+            get() = closedCell.value
+            set(value) {
+                closedCell.value = value
+            }
+        private val loadedCell: MutableStateFlow<Boolean> = MutableStateFlow(false)
+        var loaded: Boolean
+            get() = loadedCell.value
+            set(value) {
+                loadedCell.value = value
+            }
+        private val startedCell: MutableStateFlow<Boolean> = MutableStateFlow(false)
+        var started: Boolean
+            get() = startedCell.value
+            set(value) {
+                startedCell.value = value
+            }
+        private val endedCell: MutableStateFlow<Boolean> = MutableStateFlow(false)
+        var ended: Boolean
+            get() = endedCell.value
+            set(value) {
+                endedCell.value = value
+            }
 
         /**
          * Whether libvlc reported Playing since the last start from rest (the first start, a start
          * from the end, or the replay of a looping source at its end); written inside [inOrder]
          * actions under [lock].
          */
-        @Volatile var outputBegun: Boolean = false
-        @Volatile var pendingSeekMs: Long = -1L
-        @Volatile var lengthMs: Long = 0L
-        @Volatile var timeMs: Long = 0L
-        @Volatile var bufferingReported: Boolean = false
-        @Volatile var reportedSize: VideoSize? = null
+        private val outputBegunCell: MutableStateFlow<Boolean> = MutableStateFlow(false)
+        var outputBegun: Boolean
+            get() = outputBegunCell.value
+            set(value) {
+                outputBegunCell.value = value
+            }
+        private val pendingSeekMsCell: MutableStateFlow<Long> = MutableStateFlow(-1L)
+        var pendingSeekMs: Long
+            get() = pendingSeekMsCell.value
+            set(value) {
+                pendingSeekMsCell.value = value
+            }
+        private val lengthMsCell: MutableStateFlow<Long> = MutableStateFlow(0L)
+        var lengthMs: Long
+            get() = lengthMsCell.value
+            set(value) {
+                lengthMsCell.value = value
+            }
+        private val timeMsCell: MutableStateFlow<Long> = MutableStateFlow(0L)
+        var timeMs: Long
+            get() = timeMsCell.value
+            set(value) {
+                timeMsCell.value = value
+            }
+        private val bufferingReportedCell: MutableStateFlow<Boolean> = MutableStateFlow(false)
+        var bufferingReported: Boolean
+            get() = bufferingReportedCell.value
+            set(value) {
+                bufferingReportedCell.value = value
+            }
+        private val reportedSizeCell: MutableStateFlow<VideoSize?> = MutableStateFlow(null)
+        var reportedSize: VideoSize?
+            get() = reportedSizeCell.value
+            set(value) {
+                reportedSizeCell.value = value
+            }
 
         /** This session's calls submitted by [inOrder] that have not started yet. Guarded by [lock]. */
         var queued: Int = 0
@@ -576,20 +755,28 @@ internal class VlcjVideoEngine(
             seeksInFlight > 0 || (seekHoldUntilNanos != 0L && nanoTime() - seekHoldUntilNanos < 0L)
 
         /** The displayed size parsing found; when known, the decoder's buffer size never replaces it. */
-        @Volatile var parsedSize: VideoSize? = null
+        private val parsedSizeCell: MutableStateFlow<VideoSize?> = MutableStateFlow(null)
+        var parsedSize: VideoSize?
+            get() = parsedSizeCell.value
+            set(value) {
+                parsedSizeCell.value = value
+            }
 
         private val callbacks: Callbacks = Callbacks(this)
 
         /** Creates the native player and starts parsing. Blocking; call off the main thread. */
         fun open() {
             val libvlc: VlcRuntime = runtime.acquire()
+            // low-level-sync: blocking-thread - orders native calls off VLC's threads; set_time may wait for a running callback
             synchronized(nativeCalls) {
+                // low-level-sync: native-callback - taken on VLC's event/output threads and by the synchronous SPI, neither can suspend (D-21)
                 synchronized(lock) { if (closed) throw CancellationException("The load was abandoned") }
                 // The native side gets only a weak forwarder: whatever libvlc, VLCJ or JNA hold must
                 // not keep this engine reachable, or the Cleaner could never run (see RuntimeHolder).
                 val created: VlcNativePlayer = libvlc.newPlayer(WeakVlcCallbacks(callbacks))
                 val opened = NativeSession(created, media)
                 // Published before nativeCalls is left, so a teardown that waits for it sees them.
+                // low-level-sync: native-callback - taken on VLC's event/output threads and by the synchronous SPI, neither can suspend (D-21)
                 synchronized(lock) {
                     player = created
                     nativeSession = opened
@@ -611,7 +798,9 @@ internal class VlcjVideoEngine(
          */
         fun inspectParsedMedia(): VideoSize? {
             var size: VideoSize? = null
+            // low-level-sync: blocking-thread - orders native calls off VLC's threads; set_time may wait for a running callback
             synchronized(nativeCalls) {
+                // low-level-sync: native-callback - taken on VLC's event/output threads and by the synchronous SPI, neither can suspend (D-21)
                 val current: VlcNativePlayer? = synchronized(lock) {
                     val open: Session = session ?: return@synchronized null
                     if (open.closed) return@synchronized null
@@ -620,6 +809,7 @@ internal class VlcjVideoEngine(
                 }
                 val info: VlcParsedInfo? = current?.parsedInfo()
                 if (info != null) {
+                    // low-level-sync: native-callback - taken on VLC's event/output threads and by the synchronous SPI, neither can suspend (D-21)
                     synchronized(lock) {
                         if (info.durationMs > 0L) lengthMs = info.durationMs
                         if (info.trackCount == 0 && media.isLocal) {
@@ -644,12 +834,14 @@ internal class VlcjVideoEngine(
         }
 
         fun setBuffering(buffering: Boolean) {
+            // check-then-set kept 1:1 (D-7); `compareAndSet` is a named breaker target
             if (bufferingReported == buffering) return
             bufferingReported = buffering
             notify(this) { it.onBufferingChanged(buffering) }
         }
 
         fun reportVideoSize(size: VideoSize) {
+            // check-then-set kept 1:1 (D-7); `compareAndSet` is a named breaker target
             if (reportedSize == size) return
             reportedSize = size
             notify(this) { it.onVideoSizeChanged(size) }
@@ -666,6 +858,7 @@ internal class VlcjVideoEngine(
             // Waits for the native call in flight (also when the release came from a VLC thread, which
             // does not wait for it itself), so the native player is freed only after it returned.
             // Never held across NativeSession.close(): stop() can take libvlc's whole network timeout.
+            // low-level-sync: blocking-thread - orders native calls off VLC's threads; set_time may wait for a running callback
             synchronized(nativeCalls) {}
             val opened: NativeSession? = nativeSession
             if (opened == null) {
@@ -744,6 +937,7 @@ internal class VlcjVideoEngine(
             // play() on an ended player until then, and that stop would stop a play() that overtook
             // it (probe order2.c). Not copied to error(): after an error the core needs a new
             // prepare, which is a new session.
+            // low-level-sync: native-callback - taken on VLC's event/output threads and by the synchronous SPI, neither can suspend (D-21)
             synchronized(lock) {
                 if (!isOpen(s)) return@synchronized
                 s.ended = true
@@ -770,6 +964,7 @@ internal class VlcjVideoEngine(
 
         override fun timeChanged(timeMs: Long) = onVlcCallback {
             if (timeMs < 0L || s.pendingSeekMs >= 0L) return@onVlcCallback
+            // low-level-sync: native-callback - taken on VLC's event/output threads and by the synchronous SPI, neither can suspend (D-21)
             synchronized(lock) {
                 if (s.holdsSeekTarget()) {
                     // A reading taken before the seek was applied lands after it: not the playhead.
@@ -844,6 +1039,7 @@ internal class VlcjVideoEngine(
         /** The libvlc instance, created on first use. Blocking; call off the main thread. */
         // Monitor: shared with the Cleaner action (run), which cannot suspend, and creating libvlc
         // blocks anyway (D-21).
+        // low-level-sync: blocking-thread - shared with the Cleaner action; creating libvlc blocks
         @Synchronized
         fun acquire(): VlcRuntime {
             check(!disposed) { "The engine was disposed" }
@@ -861,6 +1057,7 @@ internal class VlcjVideoEngine(
             for (session: NativeSession in openSessions) {
                 teardown.execute { if (claim(session)) session.close() }
             }
+            // low-level-sync: blocking-thread - shared with the Cleaner action; creating libvlc blocks
             val released: VlcRuntime = synchronized(this) {
                 disposed = true
                 runtime.also { runtime = null }
@@ -874,6 +1071,16 @@ internal class VlcjVideoEngine(
         private const val MIN_VLC_RATE = 1f / 32f
         private const val MAX_VLC_RATE = 32f
         private const val MAX_SEEK_MS = Long.MAX_VALUE / 1_000L
+
+        /** The most threads the source resolutions of one engine can hold, abandoned ones included. */
+        internal const val RESOLUTIONS_PER_ENGINE: Int = 16
+
+        /** The most threads the source resolutions of all vlcj engines of the process can hold together. */
+        internal const val RESOLUTIONS_PER_PROCESS: Int = 64
+
+        private val PROCESS_SHARE: Semaphore = Semaphore(RESOLUTIONS_PER_PROCESS)
+
+        private val RESOLUTION_FAMILY: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(RESOLUTIONS_PER_PROCESS)
 
         /** How long a seek's target is held after `setTime` ran, if libvlc reports no time near it. */
         private const val SEEK_HOLD_NANOS = 500_000_000L

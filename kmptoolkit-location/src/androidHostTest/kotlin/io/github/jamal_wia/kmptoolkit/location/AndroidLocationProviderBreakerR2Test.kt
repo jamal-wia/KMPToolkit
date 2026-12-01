@@ -38,6 +38,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Breaker round 2 of group loc-android (ticket 5.1.0, LOC-7 / LOC-10, protocol BREAKER-REVIEW.md, D-23).
@@ -272,17 +273,17 @@ class AndroidLocationProviderBreakerR2Test {
 
     /** A backend whose registration calls back synchronously: [duringRegistration] runs inside requestUpdates. */
     private class SyncCallbackBackend(val fake: FakeLocationBackend) : LocationBackend by fake {
-        @Volatile var duringRegistration: ((LocationListener) -> Unit)? = null
+        val duringRegistration: MutableStateFlow<((LocationListener) -> Unit)?> = MutableStateFlow(null)
 
-        @Volatile var duringRemoval: (() -> Unit)? = null
+        val duringRemoval: MutableStateFlow<(() -> Unit)?> = MutableStateFlow(null)
 
         override fun requestUpdates(provider: String, request: UpdatesRequest, listener: LocationListener) {
             fake.requestUpdates(provider, request, listener)
-            duringRegistration?.also { duringRegistration = null }?.invoke(listener)
+            duringRegistration.value?.also { duringRegistration.value = null }?.invoke(listener)
         }
 
         override fun removeUpdates(listener: LocationListener) {
-            duringRemoval?.also { duringRemoval = null }?.invoke()
+            duringRemoval.value?.also { duringRemoval.value = null }?.invoke()
             fake.removeUpdates(listener)
         }
     }
@@ -294,7 +295,7 @@ class AndroidLocationProviderBreakerR2Test {
             val backend = SyncCallbackBackend(fake)
             // The collector holds the gate inside requestUpdates; the platform reports the source off on another
             // thread and waits for that thread (a platform lock held across its own callback).
-            backend.duringRegistration = { _: LocationListener -> onOtherThread { fake.setProviderEnabled(network, false) } }
+            backend.duringRegistration.value = { _: LocationListener -> onOtherThread { fake.setProviderEnabled(network, false) } }
             val seen: MutableList<LocationReading> = mutableListOf()
             val job: Job = backgroundScope.launch {
                 providerOver(backend).observeLocation(
@@ -315,7 +316,7 @@ class AndroidLocationProviderBreakerR2Test {
         val fake = FakeLocationBackend(providers = setOf(gps, network))
         fake.setCached(network, fake.locationAt(network, 40.0, ageMillis = 1_000))
         val backend = SyncCallbackBackend(fake)
-        backend.duringRegistration = { listener: LocationListener -> listener.onLocationChanged(fake.locationAt(network, 44.0)) }
+        backend.duringRegistration.value = { listener: LocationListener -> listener.onLocationChanged(fake.locationAt(network, 44.0)) }
         val seen: MutableList<LocationReading> = mutableListOf()
         val job: Job = backgroundScope.launch {
             providerOver(backend).observeLocation(
@@ -344,7 +345,7 @@ class AndroidLocationProviderBreakerR2Test {
 
             val inRebind = CountDownLatch(1)
             val go = CountDownLatch(1)
-            backend.duringRemoval = {
+            backend.duringRemoval.value = {
                 inRebind.countDown()
                 if (!go.await(10, TimeUnit.SECONDS)) throw AssertionError("seed=$seed: go never came (hang bound)")
             }

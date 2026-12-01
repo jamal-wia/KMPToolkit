@@ -61,6 +61,18 @@ tested against `FakeVlcRuntime`, which keeps VLC's threading shape (events on an
   stop → release on the teardown thread; `release` from inside a callback; a new load silencing the
   old source; the temporary asset copy deleted after its player is released, and when a cancellation
   lands right after resolution or during discovery; nothing slow on the calling thread.
+- `VlcjAbandonedResolutionFixAdvB2Test` — the source resolution is owned by the engine and only awaited by the load: a
+  cancelled load returns while the resolution ignores interrupts, the abandoned resolution deletes its temporary copy
+  when it finishes (a load that is not cancelled keeps it until release), a late failure throws onto no thread and the
+  engine still loads, and a cancellation landing after the resolution completed still deletes the copy.
+- `VlcjStarvationSuspectsAdvB3Test`, `VlcjResolutionBoundFixAdvB3Test` — stuck abandoned resolutions are bounded per
+  engine (16) and per process (64, engine churn included; with the family exhausted a healthy engine's load queues and runs once a thread frees) and a healthy engine still resolves; the bound is reached
+  exactly, never exceeded, a queued resolution runs when a thread frees and a cancelled queued one never starts.
+- `VlcjQueueRetentionSuspectsAdvB4Test` — cancelled resolutions queued behind a saturated engine are not retained.
+- `VlcjDiscoveryCancelSuspectsAdvB4Test`, `VlcjAbandonedOpenFixAdvB4Test` — a load cancelled during libvlc discovery
+  returns promptly (the step ignores interrupts) and the next load of the engine works. Their two tests about the libvlc
+  instance creation (a cancelled load returns promptly, an abandoned creation makes no native player) are ignored until
+  the planned follow-up fix.
 - `VlcjSetTimeInputLockAdversarialTest` — a model of libvlc 3, whose `set_time` waits for the event callback
   that is running (measured against libvlc 3.0.21): a seek, and the pending seek applied at Playing,
   never wait for a callback that waits for the engine; `release` from inside a callback while another
@@ -96,6 +108,11 @@ tested against `FakeVlcRuntime`, which keeps VLC's threading shape (events on an
   `setTime` blocks and then leaves the input ended): the player reads `Playing` at the seek's target, the
   engine restarts the ended input, and the parked seek is applied when `Playing` is reported again, for a
   target of 0 and of 1000 ms.
+- `VlcjQueuedSeekAdvVBoss2Test` — a seek queued on VLCJ's task thread is the reported playhead over an older pending
+  seek (tests 1-2, active); an end reported while a seek or stop still waits on that thread wins over it (tests 3-4,
+  ignored as the known issue in `05-platform-notes.md`).
+- `VlcjLoopWrapSeekAdvVBoss2Test` — a seek made as a looping source wraps is applied after the restart (ignored as the
+  loop-wrap known issue in `05-platform-notes.md`).
 - `VlcjVideoEngineWithoutVlcTest` — with a discovery that finds nothing, `load` fails with
   `VlcUnavailableException` without calling the listener; source errors are reported before VLC is
   looked for; transport, settings and getters before a load are no-ops; `release` is idempotent.

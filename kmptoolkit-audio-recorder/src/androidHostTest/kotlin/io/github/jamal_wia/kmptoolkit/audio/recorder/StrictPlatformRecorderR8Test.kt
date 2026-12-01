@@ -19,6 +19,7 @@ import kotlin.test.assertTrue
 import kotlin.test.fail
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.toList
@@ -279,8 +280,9 @@ class StrictPlatformRecorderR8Test {
         val recorder: AudioRecorder = newRecorder(AudioRecorderConfig(levelUpdateInterval = 5.milliseconds))
         val path: String = prepareOk(recorder)
         blocking {
-            val collector = launch(Dispatchers.Default) { recorder.level.collect { } }
-            val samples = launch(Dispatchers.Default) { recorder.levelSamples.collect { } }
+            // Undispatched: both are subscribed before the recording starts and the reads begin to fail.
+            val collector = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) { recorder.level.collect { } }
+            val samples = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) { recorder.levelSamples.collect { } }
             assertTrue(recorder.start().isSuccess)
             for (thrown in listOf(IllegalStateException("x"), RuntimeException("y"))) {
                 StrictRecorderWorld.failures["getMaxAmplitude"] = thrown

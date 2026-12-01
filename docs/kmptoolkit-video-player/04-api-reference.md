@@ -18,7 +18,7 @@ public interface VideoPlayer : AutoCloseable
 The headless player. Obtain one from a factory; do not implement it yourself — implement
 [`VideoPlaybackEngine`](#videoplaybackengine) instead, so the state machine stays shared. New members
 may be added to this interface in any release, so implementing it requires opting in to
-[`@ToolkitInheritanceApi`](#toolkitinheritanceapi). For a test double, build a real player over
+[`@ToolkitInheritanceApi`](#toolkitinheritanceapi) (from `kmptoolkit-core`). For a test double, build a real player over
 `FakeVideoPlaybackEngine` (see [`06-testing.md`](06-testing.md)).
 
 ### Flows
@@ -254,7 +254,8 @@ public fun createVideoPlayer(
 ```
 
 Backed by Media3 ExoPlayer, which lives on the main thread; callable from any thread. Only
-`context.applicationContext` is retained.
+`context.applicationContext` is retained. See [`05-platform-notes.md`](05-platform-notes.md#android), including its known
+issue for a player driven from a background thread.
 
 ### iOS (`iosMain`)
 
@@ -333,13 +334,13 @@ transition.
 
 ## `@ToolkitInheritanceApi`
 
-```kotlin
-@RequiresOptIn(level = RequiresOptIn.Level.ERROR)
-@Target(AnnotationTarget.CLASS)
-public annotation class ToolkitInheritanceApi
-```
+Declared in `kmptoolkit-core` as `io.github.jamal_wia.kmptoolkit.core.ToolkitInheritanceApi` (see
+[`kmptoolkit-core` API reference](../kmptoolkit-core/04-api-reference.md#toolkitinheritanceapi)); it
+used to live in this module's package, which is a one-line import change for a consumer that opted
+in. `kmptoolkit-video-player` exposes core as an `api` dependency, so the import resolves with no
+build change.
 
-Marks, through `@SubclassOptInRequired`, the interfaces only KMPToolkit implements — `VideoPlayer`
+It marks, through `@SubclassOptInRequired`, the interfaces only KMPToolkit implements — `VideoPlayer`
 here, and `VideoControlsScope` in `kmptoolkit-video-player-compose`. Using them needs nothing;
 implementing one outside the library is a compile error unless the implementing class opts in
 (`@OptIn(ToolkitInheritanceApi::class)`), which is accepting that a new abstract member in any

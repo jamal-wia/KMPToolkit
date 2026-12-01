@@ -17,7 +17,7 @@ import kotlinx.coroutines.withTimeout
 /**
  * Child JVM body of [JavaFxReleaseRaceFuzzR9AdversarialTest]: the seeded release-race fuzz on the VIDEO clip,
  * unchanged from the in-process version. Releasing a video player at a random step is the window of the
- * OpenJFX macOS display link race (see the "Known issue" section of
+ * OpenJFX macOS display link race (see the "Known issue: releasing a video player on macOS can crash the JVM" section of
  * `docs/kmptoolkit-video-player-javafx/05-platform-notes.md`), so the parent runs it through
  * [runChildRetryingKnownCrash]. Prints one `RESULT failures=` line (empty when clean) and exits 0.
  */

@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.video.player.javafx
 
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -24,7 +25,7 @@ import org.junit.Assume
  *
  * Five probes of 40 rounds each, one real video `MediaPlayer` per probe (never disposed per round: a video player
  * disposed while its CoreVideo display link starts can kill the JVM, see docs/kmptoolkit-video-player-javafx/05-platform-notes.md,
- * "Known issue"), rounds interleaved SEEK-RUN, NUDGE, NEARSTART, CONTROL so that drift of the machine hits all four alike:
+ * "Known issue: releasing a video player on macOS can crash the JVM"), rounds interleaved SEEK-RUN, NUDGE, NEARSTART, CONTROL so that drift of the machine hits all four alike:
  *  - SEEK-RUN: PLAYING for 500 ms, `seek(0)`, then a rate change 0 to 50 ms later (the D2-PF1 window);
  *  - NUDGE: PAUSED, `seek(0)`, `play()`, then `rate = 1.0; rate = r` two FX tasks later (`giveNudge`);
  *  - NEARSTART: PAUSED at 0, `seek(currentTime)`, `play()`, `rate = 1.0; rate = r` in the same FX task (`nearStart`);
@@ -95,8 +96,7 @@ class JavaFxNativeHazardCharacterizationTest {
     private class WrapDetector(private val player: MediaPlayer) {
         private val sawWrap = AtomicBoolean(false)
 
-        @Volatile
-        var posAtArmMs: Double = -1.0
+        var posAtArmMs: Double by stateCell(-1.0)
             private set
         private var last: Double = -1.0
         private val listener: ChangeListener<Duration> = object : ChangeListener<Duration> {

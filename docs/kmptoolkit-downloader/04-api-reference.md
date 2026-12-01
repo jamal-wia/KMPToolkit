@@ -304,7 +304,7 @@ separator or NUL; anything else throws `IllegalArgumentException` from the const
 
 | Member | Signature |
 |---|---|
-| `current` | `val current: StateFlow<Downloader?>` |
+| `current` | `val current: Downloader?` |
 | `register` | `fun register(downloader: Downloader)` |
 | `await` | `suspend fun await(timeout: Duration = 10.seconds): Downloader?` |
 | `clear` | `fun clear()` |

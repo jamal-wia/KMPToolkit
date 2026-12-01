@@ -6,6 +6,10 @@ public final class io/github/jamal_wia/kmptoolkit/testsupport/PathSyntax : java/
 	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/testsupport/PathSyntax;
 }
 
+public final class io/github/jamal_wia/kmptoolkit/testsupport/StateCellKt {
+	public static final fun stateCell (Ljava/lang/Object;)Lkotlin/properties/ReadWriteProperty;
+}
+
 public final class io/github/jamal_wia/kmptoolkit/testsupport/TestFs {
 	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/testsupport/TestFs;
 	public final fun makeUnreadable (Ljava/io/File;)Ljava/lang/AutoCloseable;

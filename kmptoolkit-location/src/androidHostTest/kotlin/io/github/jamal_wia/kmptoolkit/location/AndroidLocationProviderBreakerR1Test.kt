@@ -37,6 +37,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Breaker round 1 of group loc-android (ticket 5.1.0, LOC-7 / LOC-10, protocol BREAKER-REVIEW.md, D-23).
@@ -63,33 +64,33 @@ class AndroidLocationProviderBreakerR1Test {
      * service-change subscription, at the next device-wide switch read, and failures of the cache read.
      */
     private class HookedBackend(val fake: FakeLocationBackend) : LocationBackend by fake {
-        @Volatile var beforeSubscribe: (() -> Unit)? = null
-        @Volatile var afterSubscribe: (() -> Unit)? = null
+        val beforeSubscribe: MutableStateFlow<(() -> Unit)?> = MutableStateFlow(null)
+        val afterSubscribe: MutableStateFlow<(() -> Unit)?> = MutableStateFlow(null)
 
         /** Runs once, at the next [isLocationEnabled] read, after the value was read and before it is returned. */
-        @Volatile var enabledReadHook: (() -> Unit)? = null
+        val enabledReadHook: MutableStateFlow<(() -> Unit)?> = MutableStateFlow(null)
 
-        @Volatile var lastKnownFailure: RuntimeException? = null
+        val lastKnownFailure: MutableStateFlow<RuntimeException?> = MutableStateFlow(null)
 
         override fun isLocationEnabled(): Boolean {
             val value: Boolean = fake.isLocationEnabled()
-            val hook: (() -> Unit)? = enabledReadHook
+            val hook: (() -> Unit)? = enabledReadHook.value
             if (hook != null) {
-                enabledReadHook = null
+                enabledReadHook.value = null
                 hook()
             }
             return value
         }
 
         override fun lastKnownLocation(provider: String): Location? {
-            lastKnownFailure?.let { failure: RuntimeException -> throw failure }
+            lastKnownFailure.value?.let { failure: RuntimeException -> throw failure }
             return fake.lastKnownLocation(provider)
         }
 
         override fun observeServiceChanges(onChange: () -> Unit): () -> Unit {
-            beforeSubscribe?.also { beforeSubscribe = null }?.invoke()
+            beforeSubscribe.value?.also { beforeSubscribe.value = null }?.invoke()
             val unsubscribe: () -> Unit = fake.observeServiceChanges(onChange)
-            afterSubscribe?.also { afterSubscribe = null }?.invoke()
+            afterSubscribe.value?.also { afterSubscribe.value = null }?.invoke()
             return unsubscribe
         }
     }
@@ -133,9 +134,9 @@ class AndroidLocationProviderBreakerR1Test {
         // The device goes off in the window between the registration and the receiver (no broadcast reaches
         // the stream for it), the stream's first read after subscribing sees "off", and before it publishes
         // that the device comes back on: the broadcast is handled on the main looper meanwhile.
-        backend.beforeSubscribe = {
+        backend.beforeSubscribe.value = {
             fake.locationEnabled = false
-            backend.enabledReadHook = { onOtherThread { fake.setDeviceLocationEnabled(true) } }
+            backend.enabledReadHook.value = { onOtherThread { fake.setDeviceLocationEnabled(true) } }
         }
         val provider: LocationProvider = providerOver(backend)
         val seen: MutableList<LocationReading> = mutableListOf()
@@ -175,7 +176,7 @@ class AndroidLocationProviderBreakerR1Test {
         val backend = HookedBackend(fake)
         // Subscribed; the first read sees "off"; the device comes on and its broadcast is handled before that
         // first read is sent.
-        backend.afterSubscribe = { backend.enabledReadHook = { onOtherThread { fake.setDeviceLocationEnabled(true) } } }
+        backend.afterSubscribe.value = { backend.enabledReadHook.value = { onOtherThread { fake.setDeviceLocationEnabled(true) } } }
         val provider: LocationProvider = providerOver(backend)
         val seen: MutableList<Boolean> = mutableListOf()
         val job: Job = backgroundScope.launch { provider.observeLocationEnabled().collect { value: Boolean -> seen += value } }
@@ -301,7 +302,7 @@ class AndroidLocationProviderBreakerR1Test {
     fun `getCurrentLocation does not throw when the platform cache read fails`() = runTest(timeout = 60.seconds) {
         val fake = FakeLocationBackend()
         val backend = HookedBackend(fake)
-        backend.lastKnownFailure = IllegalStateException("system server died")
+        backend.lastKnownFailure.value = IllegalStateException("system server died")
         val provider: LocationProvider = providerOver(backend)
 
         val outcome: Result<LocationReading> = runCatching {
@@ -412,7 +413,7 @@ class AndroidLocationProviderBreakerR1Test {
         val backend = HookedBackend(fake)
         val boom = IllegalStateException("receiver registration failed")
         var registeredBeforeFailure = -1
-        backend.beforeSubscribe = {
+        backend.beforeSubscribe.value = {
             registeredBeforeFailure = fake.registeredCount
             throw boom
         }

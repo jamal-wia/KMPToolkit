@@ -11,6 +11,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -53,10 +54,11 @@ class AndroidAlarmSchedulerSoakAdversarialTest {
 
     private class Recorder(override val type: String) : AlarmHandler {
         val last = AtomicReference<ScheduledAlarm?>()
-        @Volatile var latch = CountDownLatch(1)
+        // The test thread blocks on the latch (it is not a coroutine); the cell publishes each step's fresh latch.
+        val latch: MutableStateFlow<CountDownLatch> = MutableStateFlow(CountDownLatch(1))
         override suspend fun onFire(alarm: ScheduledAlarm) {
             last.set(alarm)
-            latch.countDown()
+            latch.value.countDown()
         }
     }
 
@@ -116,10 +118,10 @@ class AndroidAlarmSchedulerSoakAdversarialTest {
                             val fired: ShadowAlarmManager.ScheduledAlarm = assertNotNull(shadowAlarmManager.nextScheduledAlarm)
                             val firedAlarm: ScheduledAlarm = assertNotNull(AlarmIntents.fromIntent(shadowOf(fired.operation).savedIntent, keys))
                             assertEquals(expectedId, firedAlarm.id, "step $step: the platform fired a different alarm than the model's earliest")
-                            recorder.latch = CountDownLatch(1)
+                            recorder.latch.value = CountDownLatch(1)
                             @Suppress("DEPRECATION")
                             AlarmReceiver().onReceive(context, shadowOf(fired.operation).savedIntent)
-                            assertTrue(recorder.latch.await(10, TimeUnit.SECONDS), "step $step: the handler never ran")
+                            assertTrue(recorder.latch.value.await(10, TimeUnit.SECONDS), "step $step: the handler never ran")
                             val seen: ScheduledAlarm = assertNotNull(recorder.last.get())
                             val expected: Armed = model.getValue(expectedId)
                             assertEquals(expected.title, seen.notification.title, "step $step")

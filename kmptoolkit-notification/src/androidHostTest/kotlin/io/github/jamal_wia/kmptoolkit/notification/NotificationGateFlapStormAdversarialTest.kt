@@ -18,6 +18,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlin.time.Duration
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.runner.RunWith
@@ -37,10 +38,9 @@ class NotificationGateFlapStormAdversarialTest {
 
     private class FlapPermissions(base: PermissionController = FakePermissionController(defaultStatus = PermissionStatus.Granted)) :
         PermissionController by base {
-        @Volatile
-        var status: PermissionStatus = PermissionStatus.Granted
+        val status: MutableStateFlow<PermissionStatus> = MutableStateFlow(PermissionStatus.Granted)
 
-        override suspend fun check(permission: Permission): PermissionStatus = status
+        override suspend fun check(permission: Permission): PermissionStatus = status.value
     }
 
     private fun frame(id: String, percent: Int): LocalNotification = LocalNotification(
@@ -108,7 +108,7 @@ class NotificationGateFlapStormAdversarialTest {
         runStorm(
             notifier, ids,
             chaos = { random: Random ->
-                permissions.status = when (random.nextInt(4)) {
+                permissions.status.value = when (random.nextInt(4)) {
                     0 -> PermissionStatus.Denied()
                     1 -> PermissionStatus.PermanentlyDenied
                     else -> PermissionStatus.Granted
@@ -117,7 +117,7 @@ class NotificationGateFlapStormAdversarialTest {
             },
             results, errors,
         )
-        permissions.status = PermissionStatus.Granted
+        permissions.status.value = PermissionStatus.Granted
         shadowOf(manager).setNotificationsEnabled(true)
 
         assertEquals(emptyList(), errors.map { it.toString() })

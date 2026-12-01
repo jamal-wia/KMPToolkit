@@ -1,0 +1,16 @@
+public abstract class io/github/jamal_wia/kmptoolkit/audio/player/vlcj/VlcAudioPlayerException : java/lang/IllegalStateException {
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+}
+
+public final class io/github/jamal_wia/kmptoolkit/audio/player/vlcj/VlcAudioPlayerException$Playback : io/github/jamal_wia/kmptoolkit/audio/player/vlcj/VlcAudioPlayerException {
+}
+
+public final class io/github/jamal_wia/kmptoolkit/audio/player/vlcj/VlcAudioPlayerException$Unavailable : io/github/jamal_wia/kmptoolkit/audio/player/vlcj/VlcAudioPlayerException {
+}
+
+public final class io/github/jamal_wia/kmptoolkit/audio/player/vlcj/VlcjAudioPlayerKt {
+	public static final fun createVlcjAudioPlayer (Lio/github/jamal_wia/kmptoolkit/audio/player/AudioPlayerConfig;Lkotlin/coroutines/CoroutineContext;Ljava/util/List;Ljava/lang/ClassLoader;Ljava/util/List;)Lio/github/jamal_wia/kmptoolkit/audio/player/AudioPlayer;
+	public static synthetic fun createVlcjAudioPlayer$default (Lio/github/jamal_wia/kmptoolkit/audio/player/AudioPlayerConfig;Lkotlin/coroutines/CoroutineContext;Ljava/util/List;Ljava/lang/ClassLoader;Ljava/util/List;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/player/AudioPlayer;
+	public static final fun isVlcAudioPlayerAvailable ()Z
+}
+

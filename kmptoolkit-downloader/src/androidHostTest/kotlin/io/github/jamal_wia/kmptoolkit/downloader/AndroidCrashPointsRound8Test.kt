@@ -22,6 +22,7 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -91,12 +92,12 @@ class AndroidCrashPointsRound8Test {
     /** Counts the boundaries, and from the [dieAt]th on every one throws; [dieAt] 0 never dies. */
     private class Death(private val real: DownloaderStorage, private val dieAt: Int) : DownloaderStorage by real {
         val steps: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
-        @Volatile var dead: Boolean = false
+        val dead: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
         fun step(name: String) {
             val n: Int = synchronized(steps) { steps.add(name); steps.size }
-            if (dead || (dieAt in 1..n && n == dieAt)) {
-                dead = true
+            if (dead.value || (dieAt in 1..n && n == dieAt)) {
+                dead.value = true
                 throw ProcessDeath("#$n $name")
             }
         }

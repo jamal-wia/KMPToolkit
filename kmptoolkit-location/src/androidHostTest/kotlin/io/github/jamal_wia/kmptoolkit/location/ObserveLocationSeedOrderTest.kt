@@ -25,6 +25,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.runner.RunWith
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * A [FakeLocationBackend] that can run code at the exact point of a registration (right after the
@@ -37,10 +38,10 @@ private class SeedProbeBackend(private val inner: FakeLocationBackend) : Locatio
     val attemptsAtCacheRead: MutableList<Int> = CopyOnWriteArrayList()
 
     /** Runs after a registration of the given provider has been recorded. */
-    @Volatile var onRegistered: (String) -> Unit = {}
+    val onRegistered: MutableStateFlow<(String) -> Unit> = MutableStateFlow({})
 
     /** Thrown by every `requestUpdates` before it reaches the platform, when set. */
-    @Volatile var registrationFailure: Throwable? = null
+    val registrationFailure: MutableStateFlow<Throwable?> = MutableStateFlow(null)
 
     override fun lastKnownLocation(provider: String): Location? {
         attemptsAtCacheRead.add(inner.registrationAttemptCount)
@@ -48,9 +49,9 @@ private class SeedProbeBackend(private val inner: FakeLocationBackend) : Locatio
     }
 
     override fun requestUpdates(provider: String, request: UpdatesRequest, listener: LocationListener) {
-        registrationFailure?.let { failure: Throwable -> throw failure }
+        registrationFailure.value?.let { failure: Throwable -> throw failure }
         inner.requestUpdates(provider, request, listener)
-        onRegistered(provider)
+        onRegistered.value(provider)
     }
 }
 
@@ -114,7 +115,7 @@ class ObserveLocationSeedOrderTest {
     @Test
     fun `a live fix delivered while registering is not overtaken by the older cached seed`() = runTest(timeout = 60.seconds) {
         backend.setCached(gps, backend.locationAt(gps, 1.0, ageMillis = 5_000))
-        probe.onRegistered = { registered: String ->
+        probe.onRegistered.value = { registered: String ->
             // The main looper delivering a newer fix exactly at the point of registration.
             if (registered == gps) backend.deliver(gps, backend.locationAt(gps, 2.0))
         }
@@ -153,7 +154,7 @@ class ObserveLocationSeedOrderTest {
     @Test
     fun `a refused registration is the last value and the seed never follows it`() = runTest(timeout = 60.seconds) {
         backend.setCached(network, backend.locationAt(network, 41.0, ageMillis = 5_000))
-        probe.registrationFailure = SecurityException("registration refused")
+        probe.registrationFailure.value = SecurityException("registration refused")
         val values: MutableList<LocationReading> = mutableListOf()
 
         val job: Job = collectInto(LocationUpdatesOptions(), values)

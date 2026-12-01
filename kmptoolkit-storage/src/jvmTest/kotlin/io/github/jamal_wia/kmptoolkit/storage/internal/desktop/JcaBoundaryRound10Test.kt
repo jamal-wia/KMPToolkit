@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.storage.internal.desktop
 
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -20,8 +21,8 @@ class JcaBoundaryRound10Test {
 
     /** A random source that writes recognisable bytes into the caller's buffer and then fails with [failure]. */
     private class WritesThenFails(private val failure: Throwable) : JcaRandom() {
-        @Volatile var buffer: ByteArray? = null
-        @Volatile var written: ByteArray? = null
+        var buffer: ByteArray? by stateCell(null)
+        var written: ByteArray? by stateCell(null)
 
         override fun nextBytes(bytes: ByteArray) {
             bytes.fill(0x55)

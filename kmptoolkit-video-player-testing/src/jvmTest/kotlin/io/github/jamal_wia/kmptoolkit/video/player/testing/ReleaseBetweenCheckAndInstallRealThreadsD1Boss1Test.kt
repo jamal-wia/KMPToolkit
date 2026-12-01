@@ -18,6 +18,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.InternalForInheritanceCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -46,7 +47,7 @@ class ReleaseBetweenCheckAndInstallRealThreadsD1Boss1Test {
         val go: CountDownLatch,
         private val delegate: CompletableJob = Job(),
     ) : Job by delegate {
-        @Volatile private var held: Boolean = false
+        private val held: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
         // Delegation would forward the context lookups to the delegate, which answers with itself: this wrapper must be
         // the Job the context returns.
@@ -63,8 +64,8 @@ class ReleaseBetweenCheckAndInstallRealThreadsD1Boss1Test {
 
         private fun hold(what: String) {
             calls += what
-            if (!held && Thread.currentThread().stackTrace.any { it.className.contains("EngineVideoPlayer") }) {
-                held = true
+            if (!held.value && Thread.currentThread().stackTrace.any { it.className.contains("EngineVideoPlayer") }) {
+                held.value = true
                 checked.countDown()
                 check(go.await(10, TimeUnit.SECONDS)) { "B was never let go" }
             }

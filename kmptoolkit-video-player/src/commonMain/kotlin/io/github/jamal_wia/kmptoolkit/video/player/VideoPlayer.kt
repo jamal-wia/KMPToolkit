@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.video.player
 
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInheritanceApi
 import kotlinx.coroutines.flow.StateFlow
 
 /**

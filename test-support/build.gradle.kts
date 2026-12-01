@@ -15,6 +15,10 @@ kotlin {
     jvm()
 
     sourceSets {
+        commonMain.dependencies {
+            // stateCell(): a MutableStateFlow-backed delegate for test knobs. Not exposed in the API.
+            implementation(libs.kotlinx.coroutines.core)
+        }
         // `src/jvmShared` holds the java.io.File based code that Android host tests and desktop tests
         // share. It is compiled into both targets by adding it as a source directory of each, rather
         // than as an intermediate source set: the Android KMP library target does not join a custom

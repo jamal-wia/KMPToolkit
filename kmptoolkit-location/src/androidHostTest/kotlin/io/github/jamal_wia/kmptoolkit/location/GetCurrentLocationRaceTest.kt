@@ -36,7 +36,7 @@ class GetCurrentLocationRaceTest {
         runCurrent()
         assertEquals(2, backend.registeredCount, "control: both sources were asked at once")
         advanceTimeBy(2.seconds)
-        backend.nowNanos += 2_000_000_000L
+        backend.advanceNanos(2_000_000_000L)
         backend.deliver(network, backend.locationAt(network, 41.0, ageMillis = 50))
 
         val reading: LocationReading = call.await()
@@ -50,7 +50,7 @@ class GetCurrentLocationRaceTest {
     fun `the first valid fix wins and a later fix of the loser changes nothing`() = runTest(timeout = 60.seconds) {
         val call = async { provider.getCurrentLocation(CurrentLocationOptions(maxAge = kotlin.time.Duration.ZERO)) }
         runCurrent()
-        backend.nowNanos += 1_000_000L
+        backend.advanceNanos(1_000_000L)
         val gpsListener: FakeLocationBackend.Registration = backend.registered().first { it.provider == gps }
 
         backend.deliver(gps, backend.locationAt(gps, 10.0, ageMillis = 0))
@@ -64,7 +64,7 @@ class GetCurrentLocationRaceTest {
     fun `a stale fix delivered first is ignored and the source keeps waiting for a fresh one`() = runTest(timeout = 60.seconds) {
         val call = async { provider.getCurrentLocation(CurrentLocationOptions(maxAge = kotlin.time.Duration.ZERO)) }
         runCurrent()
-        backend.nowNanos += 5_000_000_000L
+        backend.advanceNanos(5_000_000_000L)
         // Taken 20 s ago, before the call started: not fresh for maxAge ZERO.
         backend.deliver(gps, backend.locationAt(gps, 10.0, ageMillis = 20_000))
         runCurrent()
@@ -82,7 +82,7 @@ class GetCurrentLocationRaceTest {
         val call = async { provider.getCurrentLocation(CurrentLocationOptions(maxAge = kotlin.time.Duration.ZERO)) }
         runCurrent()
         assertEquals(1, backend.registeredCount, "control: the gps registration was refused, the network one is live")
-        backend.nowNanos += 1_000_000L
+        backend.advanceNanos(1_000_000L)
         backend.deliver(network, backend.locationAt(network, 41.0, ageMillis = 0))
 
         assertEquals(GeoCoordinates(41.0, 2.0), call.await().fixOrNull()?.coordinates)
@@ -93,7 +93,7 @@ class GetCurrentLocationRaceTest {
         backend.failRegistration(gps, IllegalStateException("OEM failure"))
         val call = async { provider.getCurrentLocation(CurrentLocationOptions(maxAge = kotlin.time.Duration.ZERO)) }
         runCurrent()
-        backend.nowNanos += 1_000_000L
+        backend.advanceNanos(1_000_000L)
         backend.deliver(network, backend.locationAt(network, 41.0, ageMillis = 0))
 
         assertEquals(GeoCoordinates(41.0, 2.0), call.await().fixOrNull()?.coordinates)
@@ -134,7 +134,7 @@ class GetCurrentLocationRaceTest {
 
         val second = async { provider.getCurrentLocation(CurrentLocationOptions(maxAge = kotlin.time.Duration.ZERO)) }
         runCurrent()
-        backend.nowNanos += 1_000_000L
+        backend.advanceNanos(1_000_000L)
         backend.deliver(gps, backend.locationAt(gps, 7.0, ageMillis = 0))
         assertEquals(GeoCoordinates(7.0, 2.0), second.await().fixOrNull()?.coordinates)
         assertEquals(0, backend.registeredCount)

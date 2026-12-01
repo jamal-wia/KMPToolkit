@@ -12,7 +12,7 @@ import kotlinx.coroutines.withTimeout
 
 /**
  * Entry point of a child JVM for the two video leak checks that release real video players within milliseconds
- * of `start()`, the window of the OpenJFX macOS display link race (see the "Known issue" section of
+ * of `start()`, the window of the OpenJFX macOS display link race (see the "Known issue: releasing a video player on macOS can crash the JVM" section of
  * `docs/kmptoolkit-video-player-javafx/05-platform-notes.md`): the parent runs it through
  * [runChildRetryingKnownCrash]. Scenarios, both unchanged from the in-process tests they came from:
  * - `threads` (from JavaFxEngineAdversarialTest): thirty create, load, start, release cycles; prints `RESULT baseline=` and `RESULT after=` (live threads).

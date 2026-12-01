@@ -11,6 +11,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
 import kotlin.test.fail
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.Dispatchers
@@ -38,10 +39,7 @@ class MediaPlayerEngineChaosTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
 
     private fun MediaPlayerEngine.heldPlayer(): MediaPlayer? =
-        MediaPlayerEngine::class.java.getDeclaredField("mediaPlayer")
-            .also { it.isAccessible = true }
-            .get(this)
-            .let { holder -> (holder as MutableStateFlow<*>).value as MediaPlayer? }
+        livePlayer
 
     private class Listeners(
         val completion: MediaPlayer.OnCompletionListener,
@@ -89,7 +87,7 @@ class MediaPlayerEngineChaosTest {
             register(URL_A, 10_000, 0)
             register(URL_B, 10_000, Int.MAX_VALUE)
             val engine = MediaPlayerEngine(context)
-            val player: AudioPlayer = createAudioPlayer(engine, AudioPlayerConfig(), Dispatchers.Default)
+            val player: AudioPlayer = createAudioPlayer(engine, AudioPlayerConfig(loadTimeout = Duration.INFINITE), Dispatchers.Default)
             val loadingA: Job = launch { player.prepare(AudioSource.Remote(URL_A)) }
             pumpUntil("A ready") { player.stateFlow.value is PlayerState.Ready }
             loadingA.join()
@@ -120,7 +118,7 @@ class MediaPlayerEngineChaosTest {
             register(URL_A, 10_000, 0)
             register(URL_C, 5_000, 0)
             val engine = MediaPlayerEngine(context)
-            val player: AudioPlayer = createAudioPlayer(engine, AudioPlayerConfig(), Dispatchers.Default)
+            val player: AudioPlayer = createAudioPlayer(engine, AudioPlayerConfig(loadTimeout = Duration.INFINITE), Dispatchers.Default)
             val loadingA: Job = launch { player.prepare(AudioSource.Remote(URL_A)) }
             pumpUntil("A ready") { player.stateFlow.value is PlayerState.Ready }
             loadingA.join()

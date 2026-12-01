@@ -132,6 +132,16 @@ Nothing here differs from the shared contract, but it is worth knowing what happ
 - **`unload`, a replacing `prepare`, a cancelled `prepare` and `release`** each close the current
   source: its native media player, its last frame, and any temporary asset copy. Every callback from
   VLC's own threads is dropped from the moment the call starts, including callbacks already queued.
+  A cancelled `prepare` returns at once even while an asset is still being copied from a slow class loader
+  stream; the copy finishes in the background and its temporary file is deleted. Resolutions run on
+  views of `Dispatchers.IO` that are not its own limit: 16 threads per engine and 64 per process for all vlcj engines
+  together (stuck resolutions of a disposed engine still count until they return). Resolutions stuck on streams that
+  never end therefore cannot grow without bound however many engines come and go, and never starve the application's
+  own use of `Dispatchers.IO`. Four engines stuck at their share exhaust the process bound; after that the loads of
+  every vlcj engine queue until the caller cancels (or the player's load timeout ends them). A queued resolution whose
+  load was cancelled never starts and is dropped from the queue at once, with the source and class loader it
+  captured. A cancelled `prepare` also returns at once while libvlc is being discovered: that step finishes in the
+  background on a resolution thread, takes a place in the same bound, and its result is dropped. A cancelled `prepare` still waits while the libvlc instance is being created (the first `prepare` of an engine, seconds on a cold start): so `prepare` returns, and the load timeout takes effect, only when the creation does. This is one of the two desktop exceptions to "the load timeout bounds `prepare`"; the other is in the [JavaFX engine](../kmptoolkit-video-player-javafx/05-platform-notes.md#known-issue-part-of-a-load-cannot-be-abandoned). Disposing the engine would otherwise block on the creation; a fix is planned as a follow-up.
 - **The libvlc instance** — the expensive part, whose creation scans VLC's plugins — is created by
   the first `prepare` and **kept** across all of the above, so switching sources or unloading never
   rebuilds it. `release()` frees it, on the player's background teardown thread after the last

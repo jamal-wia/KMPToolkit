@@ -346,6 +346,9 @@ class VlcjConsumerFacadeR15AdversarialTest {
         player.release()
         runtime.drainTasks()
         assertEquals(VideoPlayerState.Idle, player.stateFlow.value)
+        // The native teardown runs on the engine's teardown thread by design ("never on the caller's thread"), so the
+        // native release is not done when release() returns: wait for its documented completion signal, libvlc freed.
+        withTimeout1 { runtime.released >= 1 }
         assertEquals(1, runtime.player.calls.count { it == "release" })
     }
 

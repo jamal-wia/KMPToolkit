@@ -187,10 +187,7 @@ class EngineFakeVersusRealR11Test {
         }
 
         private fun held(): MediaPlayer? =
-            MediaPlayerEngine::class.java.getDeclaredField("mediaPlayer")
-                .also { it.isAccessible = true }
-                .get(engine)
-                .let { holder -> (holder as MutableStateFlow<*>).value as MediaPlayer? }
+            engine.livePlayer
 
         private fun playing(): Boolean = try {
             held()?.isPlaying ?: false
@@ -270,6 +267,10 @@ class EngineFakeVersusRealR11Test {
         override fun onFailed(cause: Throwable) {
             events += "failed(${cause::class.simpleName})"
         }
+
+        override fun onBufferingChanged(isBuffering: Boolean) {
+            events += "buffering($isBuffering)"
+        }
     }
 
     private val table: List<Pair<String, List<String>>> = listOf(
@@ -347,6 +348,9 @@ class EngineFakeVersusRealR11Test {
             }
             real.engine.release()
             shadowOf(loops).idle()
+            // A load cancelled by its caller frees its handle on the engine's own IO thread (a native release may
+            // block), so the handles are awaited, bounded; the check below still fails for a handle never freed.
+            runBlocking { pumpLooperUntil("[$name] the real engine's media players to be freed") { real.openHandles().isEmpty() } }
             if (real.openHandles().isNotEmpty()) leaks += "[$name] media players ${real.openHandles()} were never released"
         }
         assertTrue(leaks.isEmpty(), leaks.joinToString("\n"))
