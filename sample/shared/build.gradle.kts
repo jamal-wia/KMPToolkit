@@ -4,6 +4,8 @@
 //
 // A module of its own because AGP 9 does not let the Android application plugin share a module with the Kotlin
 // Multiplatform plugin; :sample stays the Android application, so the publication smoke commands are unchanged.
+import org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType
+
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.kotlin.multiplatform.library)
@@ -28,7 +30,8 @@ kotlin {
     }
 
     listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
-        target.binaries.framework {
+        // Debug only: the lab is never shipped, and release links would lengthen every `build` by minutes.
+        target.binaries.framework(listOf(NativeBuildType.DEBUG)) {
             baseName = "SampleShared"
             isStatic = true
         }
