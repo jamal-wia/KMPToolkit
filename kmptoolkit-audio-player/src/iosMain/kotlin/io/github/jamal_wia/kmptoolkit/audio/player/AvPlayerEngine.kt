@@ -258,6 +258,15 @@ internal class AvPlayerEngine(
     /** Test hook: whether a seek AVPlayer has not finished yet is still held as the playhead (any thread). */
     internal val hasPendingSeek: Boolean get() = session.value?.pendingSeek?.targetMs != null
 
+    /** Test hook: how a load builds the item of its URL. A plain `AVPlayerItem` unless a test replaces it. */
+    private val itemOfCell: MutableStateFlow<Slot<(NSURL) -> AVPlayerItem>> =
+        MutableStateFlow(Slot { url: NSURL -> AVPlayerItem(uRL = url) })
+    internal var itemOf: (NSURL) -> AVPlayerItem
+        get() = itemOfCell.value.value
+        set(value) {
+            itemOfCell.value = Slot(value)
+        }
+
     /** Test hook: how the engine reads an item's status (load poll and monitor). Real AVFoundation unless a test replaces it. */
     private val itemStatusOfCell: MutableStateFlow<Slot<(AVPlayerItem) -> AVPlayerItemStatus>> =
         MutableStateFlow(Slot { item: AVPlayerItem -> item.status })
@@ -343,7 +352,7 @@ internal class AvPlayerEngine(
                 if (releases.load() != epoch) sessionHold?.release(owner)
             }
 
-            val item = AVPlayerItem(uRL = url)
+            val item = itemOf(url)
             val created = AVPlayer(playerItem = item)
             created.volume = volume
             val loading = Session(created, item)
