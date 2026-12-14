@@ -340,10 +340,6 @@ public final class io/github/jamal_wia/kmptoolkit/audio/player/live/LivePlayback
 
 public final class io/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackError$SessionRefused : io/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackError {
 	public fun <init> (Ljava/lang/String;Ljava/lang/Long;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Ljava/lang/Long;
-	public final fun copy (Ljava/lang/String;Ljava/lang/Long;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackError$SessionRefused;
-	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackError$SessionRefused;Ljava/lang/String;Ljava/lang/Long;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackError$SessionRefused;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCode ()Ljava/lang/Long;
 	public final fun getDomain ()Ljava/lang/String;
@@ -353,10 +349,6 @@ public final class io/github/jamal_wia/kmptoolkit/audio/player/live/LivePlayback
 
 public final class io/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackError$UnsupportedFormat : io/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackError {
 	public fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFormat;Ljava/lang/String;)V
-	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFormat;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun copy (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFormat;Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackError$UnsupportedFormat;
-	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackError$UnsupportedFormat;Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFormat;Ljava/lang/String;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackError$UnsupportedFormat;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getFormat ()Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFormat;
 	public final fun getReason ()Ljava/lang/String;
@@ -381,10 +373,6 @@ public final class io/github/jamal_wia/kmptoolkit/audio/player/live/LivePlayback
 
 public final class io/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackEvent$InterruptionEnded : io/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackEvent {
 	public fun <init> (JZ)V
-	public final fun component1 ()J
-	public final fun component2 ()Z
-	public final fun copy (JZ)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackEvent$InterruptionEnded;
-	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackEvent$InterruptionEnded;JZILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackEvent$InterruptionEnded;
 	public fun equals (Ljava/lang/Object;)Z
 	public fun getPosition ()J
 	public final fun getResumed ()Z
@@ -394,10 +382,6 @@ public final class io/github/jamal_wia/kmptoolkit/audio/player/live/LivePlayback
 
 public final class io/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackEvent$RouteChanged : io/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackEvent {
 	public fun <init> (JLio/github/jamal_wia/kmptoolkit/audio/player/live/LiveOutputRoute;)V
-	public final fun component1 ()J
-	public final fun component2 ()Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveOutputRoute;
-	public final fun copy (JLio/github/jamal_wia/kmptoolkit/audio/player/live/LiveOutputRoute;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackEvent$RouteChanged;
-	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackEvent$RouteChanged;JLio/github/jamal_wia/kmptoolkit/audio/player/live/LiveOutputRoute;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackEvent$RouteChanged;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getOutput ()Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveOutputRoute;
 	public fun getPosition ()J
@@ -407,10 +391,6 @@ public final class io/github/jamal_wia/kmptoolkit/audio/player/live/LivePlayback
 
 public final class io/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackEvent$Underrun : io/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackEvent {
 	public fun <init> (JJ)V
-	public final fun component1 ()J
-	public final fun component2 ()J
-	public final fun copy (JJ)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackEvent$Underrun;
-	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackEvent$Underrun;JJILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackEvent$Underrun;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getFrames ()J
 	public fun getPosition ()J

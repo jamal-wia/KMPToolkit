@@ -229,9 +229,6 @@ sealed interface io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEr
         final val domain // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.SessionRefused.domain|{}domain[0]
             final fun <get-domain>(): kotlin/String? // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.SessionRefused.domain.<get-domain>|<get-domain>(){}[0]
 
-        final fun component1(): kotlin/String? // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.SessionRefused.component1|component1(){}[0]
-        final fun component2(): kotlin/Long? // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.SessionRefused.component2|component2(){}[0]
-        final fun copy(kotlin/String? = ..., kotlin/Long? = ...): io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.SessionRefused // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.SessionRefused.copy|copy(kotlin.String?;kotlin.Long?){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.SessionRefused.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.SessionRefused.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.SessionRefused.toString|toString(){}[0]
@@ -245,9 +242,6 @@ sealed interface io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEr
         final val reason // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedFormat.reason|{}reason[0]
             final fun <get-reason>(): kotlin/String? // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedFormat.reason.<get-reason>|<get-reason>(){}[0]
 
-        final fun component1(): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioFormat // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedFormat.component1|component1(){}[0]
-        final fun component2(): kotlin/String? // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedFormat.component2|component2(){}[0]
-        final fun copy(io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioFormat = ..., kotlin/String? = ...): io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedFormat // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedFormat.copy|copy(io.github.jamal_wia.kmptoolkit.audio.player.live.LiveAudioFormat;kotlin.String?){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedFormat.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedFormat.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedFormat.toString|toString(){}[0]
@@ -285,9 +279,6 @@ sealed interface io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEv
         final val resumed // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.InterruptionEnded.resumed|{}resumed[0]
             final fun <get-resumed>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.InterruptionEnded.resumed.<get-resumed>|<get-resumed>(){}[0]
 
-        final fun component1(): kotlin/Long // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.InterruptionEnded.component1|component1(){}[0]
-        final fun component2(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.InterruptionEnded.component2|component2(){}[0]
-        final fun copy(kotlin/Long = ..., kotlin/Boolean = ...): io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.InterruptionEnded // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.InterruptionEnded.copy|copy(kotlin.Long;kotlin.Boolean){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.InterruptionEnded.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.InterruptionEnded.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.InterruptionEnded.toString|toString(){}[0]
@@ -301,9 +292,6 @@ sealed interface io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEv
         final val position // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.RouteChanged.position|{}position[0]
             final fun <get-position>(): kotlin/Long // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.RouteChanged.position.<get-position>|<get-position>(){}[0]
 
-        final fun component1(): kotlin/Long // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.RouteChanged.component1|component1(){}[0]
-        final fun component2(): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputRoute // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.RouteChanged.component2|component2(){}[0]
-        final fun copy(kotlin/Long = ..., io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputRoute = ...): io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.RouteChanged // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.RouteChanged.copy|copy(kotlin.Long;io.github.jamal_wia.kmptoolkit.audio.player.live.LiveOutputRoute){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.RouteChanged.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.RouteChanged.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.RouteChanged.toString|toString(){}[0]
@@ -317,9 +305,6 @@ sealed interface io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEv
         final val position // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.Underrun.position|{}position[0]
             final fun <get-position>(): kotlin/Long // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.Underrun.position.<get-position>|<get-position>(){}[0]
 
-        final fun component1(): kotlin/Long // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.Underrun.component1|component1(){}[0]
-        final fun component2(): kotlin/Long // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.Underrun.component2|component2(){}[0]
-        final fun copy(kotlin/Long = ..., kotlin/Long = ...): io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.Underrun // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.Underrun.copy|copy(kotlin.Long;kotlin.Long){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.Underrun.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.Underrun.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.Underrun.toString|toString(){}[0]
