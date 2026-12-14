@@ -12,6 +12,7 @@ import kotlinx.cinterop.ptr
 import kotlinx.cinterop.value
 import platform.AVFAudio.AVAudioEngine
 import platform.AVFAudio.AVAudioEngineConfigurationChangeNotification
+import platform.AVFAudio.AVAudioSessionMediaServicesWereResetNotification
 import platform.Foundation.NSError
 import platform.Foundation.NSMutableDictionary
 import platform.Foundation.NSNotification
@@ -47,6 +48,15 @@ internal object PlatformAudioEnginePort : AudioEnginePort {
             // Never on the posting thread: the system forbids tearing the engine down from there.
             dispatch_async(queue) { marked { runCatching(onConfigurationChange) } }
         }
+
+    override fun observeMediaServicesReset(onReset: () -> Unit) {
+        // The observer is never removed: the host that registers it lives as long as the process.
+        NSNotificationCenter.defaultCenter.addObserverForName(
+            AVAudioSessionMediaServicesWereResetNotification,
+            null,
+            null,
+        ) { _: NSNotification? -> dispatch_async(queue) { marked { runCatching(onReset) } } }
+    }
 
     private inline fun marked(block: () -> Unit) {
         val values: NSMutableDictionary = NSThread.currentThread.threadDictionary

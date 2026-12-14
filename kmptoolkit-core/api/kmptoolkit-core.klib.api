@@ -86,6 +86,7 @@ abstract interface io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineLease { 
 
 abstract interface io.github.jamal_wia.kmptoolkit.core.audio/AudioEnginePort { // io.github.jamal_wia.kmptoolkit.core.audio/AudioEnginePort|null[0]
     abstract fun <#A1: kotlin/Any?> onQueue(kotlin/Function0<#A1>): #A1 // io.github.jamal_wia.kmptoolkit.core.audio/AudioEnginePort.onQueue|onQueue(kotlin.Function0<0:0>){0§<kotlin.Any?>}[0]
+    abstract fun observeMediaServicesReset(kotlin/Function0<kotlin/Unit>) // io.github.jamal_wia.kmptoolkit.core.audio/AudioEnginePort.observeMediaServicesReset|observeMediaServicesReset(kotlin.Function0<kotlin.Unit>){}[0]
     abstract fun open(kotlin/Function0<kotlin/Unit>): io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineInstance // io.github.jamal_wia.kmptoolkit.core.audio/AudioEnginePort.open|open(kotlin.Function0<kotlin.Unit>){}[0]
 }
 
@@ -106,6 +107,7 @@ abstract interface io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionCoordin
 }
 
 abstract interface io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionHold { // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionHold|null[0]
+    abstract fun reactivate() // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionHold.reactivate|reactivate(){}[0]
     abstract fun release() // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionHold.release|release(){}[0]
     abstract fun setPreferredInput(kotlin/String?) // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionHold.setPreferredInput|setPreferredInput(kotlin.String?){}[0]
 }
@@ -152,13 +154,16 @@ sealed interface io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent { /
     }
 
     final class RouteChanged : io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent { // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.RouteChanged|null[0]
-        constructor <init>(kotlin/ULong?) // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.RouteChanged.<init>|<init>(kotlin.ULong?){}[0]
+        constructor <init>(kotlin/ULong?, kotlin.collections/List<kotlin/String> = ...) // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.RouteChanged.<init>|<init>(kotlin.ULong?;kotlin.collections.List<kotlin.String>){}[0]
 
+        final val previousInputs // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.RouteChanged.previousInputs|{}previousInputs[0]
+            final fun <get-previousInputs>(): kotlin.collections/List<kotlin/String> // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.RouteChanged.previousInputs.<get-previousInputs>|<get-previousInputs>(){}[0]
         final val reason // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.RouteChanged.reason|{}reason[0]
             final fun <get-reason>(): kotlin/ULong? // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.RouteChanged.reason.<get-reason>|<get-reason>(){}[0]
 
         final fun component1(): kotlin/ULong? // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.RouteChanged.component1|component1(){}[0]
-        final fun copy(kotlin/ULong? = ...): io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.RouteChanged // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.RouteChanged.copy|copy(kotlin.ULong?){}[0]
+        final fun component2(): kotlin.collections/List<kotlin/String> // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.RouteChanged.component2|component2(){}[0]
+        final fun copy(kotlin/ULong? = ..., kotlin.collections/List<kotlin/String> = ...): io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.RouteChanged // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.RouteChanged.copy|copy(kotlin.ULong?;kotlin.collections.List<kotlin.String>){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.RouteChanged.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.RouteChanged.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.RouteChanged.toString|toString(){}[0]
@@ -178,6 +183,10 @@ final class io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineException : kot
         final fun <get-errorCode>(): kotlin/Long? // io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineException.errorCode.<get-errorCode>|<get-errorCode>(){}[0]
     final val errorDomain // io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineException.errorDomain|{}errorDomain[0]
         final fun <get-errorDomain>(): kotlin/String? // io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineException.errorDomain.<get-errorDomain>|<get-errorDomain>(){}[0]
+}
+
+final class io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineResetException : kotlin/IllegalStateException { // io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineResetException|null[0]
+    constructor <init>() // io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineResetException.<init>|<init>(){}[0]
 }
 
 final class io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed { // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed|null[0]

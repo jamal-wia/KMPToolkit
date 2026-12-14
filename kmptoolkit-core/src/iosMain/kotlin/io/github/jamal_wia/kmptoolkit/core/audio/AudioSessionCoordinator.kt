@@ -15,8 +15,11 @@ import platform.AVFAudio.AVAudioSessionInterruptionTypeBegan
 import platform.AVFAudio.AVAudioSessionInterruptionTypeKey
 import platform.AVFAudio.AVAudioSessionInterruptionWasSuspendedKey
 import platform.AVFAudio.AVAudioSessionMediaServicesWereResetNotification
+import platform.AVFAudio.AVAudioSessionPortDescription
 import platform.AVFAudio.AVAudioSessionRouteChangeNotification
+import platform.AVFAudio.AVAudioSessionRouteChangePreviousRouteKey
 import platform.AVFAudio.AVAudioSessionRouteChangeReasonKey
+import platform.AVFAudio.AVAudioSessionRouteDescription
 import platform.Foundation.NSLock
 import platform.Foundation.NSNotification
 import platform.Foundation.NSNotificationCenter
@@ -72,8 +75,15 @@ public sealed interface AudioSessionEvent {
     /** An interruption ended; [shouldResume] is the system's advice. */
     public data class InterruptionEnded(public val shouldResume: Boolean) : AudioSessionEvent
 
-    /** The audio route changed; [reason] is the raw `AVAudioSessionRouteChangeReason`, null if the system gave none. */
-    public data class RouteChanged(public val reason: ULong?) : AudioSessionEvent
+    /**
+     * The audio route changed. [reason] is the raw `AVAudioSessionRouteChangeReason`, null if the system
+     * gave none; [previousInputs] are the port UIDs of the inputs of the route before the change, empty if
+     * it had none or the system did not tell.
+     */
+    public data class RouteChanged(
+        public val reason: ULong?,
+        public val previousInputs: List<String> = emptyList(),
+    ) : AudioSessionEvent
 
     /** The media services were reset: every audio object of the process is dead. */
     public data object MediaServicesReset : AudioSessionEvent
@@ -136,7 +146,11 @@ public interface AudioSessionCoordinator {
      */
     public fun acquire(need: AudioSessionNeed): AudioSessionHold
 
-    /** Interruptions, route changes and resets. Only events that happen while collecting are delivered. */
+    /**
+     * Interruptions, route changes and resets. There is no replay: only events that happen while
+     * collecting are delivered, so subscribe before [acquire] (`launch(start = CoroutineStart.UNDISPATCHED)`,
+     * or acquire from `onSubscription`), or an interruption right after activation is missed.
+     */
     public val events: Flow<AudioSessionEvent>
 }
 
@@ -145,6 +159,14 @@ public interface AudioSessionCoordinator {
 public interface AudioSessionHold {
     /** Gives the hold back and reapplies what the remaining holds need. Idempotent, never throws. */
     public fun release()
+
+    /**
+     * Applies what the live holds need again and activates the session, keeping the hold: after an
+     * interruption has ended, or after a media-services reset. A preferred input this hold set is set
+     * again. Ignored after [release]; throws [AudioSessionRefusedException] and leaves the hold counted
+     * when refused.
+     */
+    public fun reactivate()
 
     /**
      * Sets the preferred input (a port UID), or clears it with null. A preference set by this hold is
@@ -213,6 +235,7 @@ internal class DefaultAudioSessionCoordinator(
     private var applied: SessionConfiguration? = null
     private var saved: SessionSnapshot? = null
     private var preferredBy: Hold? = null
+    private var preferredPort: String? = null
     private var restoreFailures: Int = 0
 
     /** Set by the reset observer, which must not take [lock]; consumed under it. */
@@ -263,6 +286,7 @@ internal class DefaultAudioSessionCoordinator(
             consumeReset()
             if (preferredBy === hold) {
                 preferredBy = null
+                preferredPort = null
                 runCatching { control.setPreferredInput(null) }
             }
             if (holds.isNotEmpty()) {
@@ -279,6 +303,17 @@ internal class DefaultAudioSessionCoordinator(
             if (hold !in holds) return@locked
             control.setPreferredInput(port)
             preferredBy = if (port != null) hold else null
+            preferredPort = port
+        }
+    }
+
+    private fun reactivate(hold: Hold) {
+        locked {
+            if (hold !in holds) return@locked
+            consumeReset()
+            apply(merge(holds.map { it.need }))
+            control.activate()
+            if (preferredBy === hold) control.setPreferredInput(preferredPort)
         }
     }
 
@@ -311,7 +346,11 @@ internal class DefaultAudioSessionCoordinator(
         center.addObserverForName(AVAudioSessionRouteChangeNotification, null, null) { notification: NSNotification? ->
             runCatching {
                 val reason: NSNumber? = notification?.userInfo?.get(AVAudioSessionRouteChangeReasonKey) as? NSNumber
-                eventFlow.tryEmit(AudioSessionEvent.RouteChanged(reason?.unsignedLongValue))
+                val previous = notification?.userInfo?.get(AVAudioSessionRouteChangePreviousRouteKey)
+                    as? AVAudioSessionRouteDescription
+                val inputs: List<String> = previous?.inputs.orEmpty()
+                    .mapNotNull { (it as? AVAudioSessionPortDescription)?.UID }
+                eventFlow.tryEmit(AudioSessionEvent.RouteChanged(reason?.unsignedLongValue, inputs))
             }
         }
         center.addObserverForName(AVAudioSessionMediaServicesWereResetNotification, null, null) { _: NSNotification? ->
@@ -351,6 +390,10 @@ internal class DefaultAudioSessionCoordinator(
     private inner class Hold(val need: AudioSessionNeed) : AudioSessionHold {
         override fun release() {
             release(this)
+        }
+
+        override fun reactivate() {
+            reactivate(this)
         }
 
         override fun setPreferredInput(port: String?) {

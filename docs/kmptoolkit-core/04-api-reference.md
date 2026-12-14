@@ -146,6 +146,7 @@ public interface AudioSessionCoordinator {
 }
 public interface AudioSessionHold {
     public fun release()
+    public fun reactivate()
     public fun setPreferredInput(port: String?)
 }
 public class AudioSessionNeed(input: Boolean, mode: AudioSessionMode, options: AudioSessionOptions = ..., owner: String)
@@ -166,7 +167,8 @@ Reference-counted holds on the process-wide `AVAudioSession`. All `@ToolkitInter
 | Deactivation | Only when the hold released last is an input hold. |
 | Refusal | `acquire` throws `AudioSessionRefusedException` and counts nothing; `release` never throws. |
 | Preferred input | Set by port UID on a hold; cleared when that hold is released. |
-| Events | Interruption began and ended, route change, media-services reset, observed for any sender. Only events that happen while collecting are delivered. |
+| Reactivation | `reactivate` applies the merged configuration if changed or unknown, activates, and sets the hold's preferred input again; no new epoch. A refusal throws and keeps the hold. |
+| Events | Interruption began and ended, route change (with the port UIDs of the previous inputs), media-services reset, observed for any sender. No replay: subscribe before `acquire` (`launch(start = CoroutineStart.UNDISPATCHED)` or `onSubscription`). |
 
 ## `SharedAudioEngine` (iOS only, package `...core.audio`)
 
@@ -183,12 +185,16 @@ public interface AudioEngineLease {
 ```
 
 One `AVAudioEngine` for the process, used only on one private serial queue. All `@ToolkitInternalApi`, as are
-`AudioEngineClient`, `AudioEngineClientKind`, `AudioEngineInstance`, `AudioEnginePort` and `AudioEngineException`.
+`AudioEngineClient`, `AudioEngineClientKind`, `AudioEngineInstance`, `AudioEnginePort`, `AudioEngineException` and
+`AudioEngineResetException`.
 
 | Behaviour | Contract |
 |---|---|
 | Lifetime | Created by the first `attach`, stopped and dropped by the last `release`. |
 | Running | While at least one lease has `start`ed and not `stop`ped. |
 | Clients | `INPUT` (one at a time), `PLAYER`, `MONITOR`. `onAttach`, `onDetach`, `onConfigurationChange` and `onEngineFailed` run on the engine queue and may call their lease. |
-| Voice processing | Follows the input client; changed only with the engine stopped, and switched off when that client leaves. |
+| Voice processing | On while an input or player client asks for it; switched only with the engine stopped. Every other client then gets `onConfigurationChange` before the restart. |
+| Attach failure | `onDetach` is not called; the client removes what it added before throwing. |
+| Session holds | Every client holds its own `AudioSessionHold` while its lease may run, and stops or releases the lease before the hold. |
+| Media-services reset | The engine is dropped, every client gets `onEngineFailed(AudioEngineResetException)` once, its lease is dead, and the next `attach` creates a new engine. |
 | Configuration change | Every client is told once, then the engine is restarted if needed; a failure goes to `onEngineFailed`. |

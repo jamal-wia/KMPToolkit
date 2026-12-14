@@ -24,6 +24,10 @@ import platform.AVFAudio.AVAudioSessionInterruptionOptionShouldResume
 import platform.AVFAudio.AVAudioSessionInterruptionTypeBegan
 import platform.AVFAudio.AVAudioSessionInterruptionTypeEnded
 import platform.AVFAudio.AVAudioSessionInterruptionTypeKey
+import platform.AVFAudio.AVAudioSessionInterruptionWasSuspendedKey
+import platform.AVFAudio.AVAudioSessionPortDescription
+import platform.AVFAudio.AVAudioSessionRouteChangePreviousRouteKey
+import platform.AVFAudio.AVAudioSessionRouteDescription
 import platform.AVFAudio.AVAudioSessionMediaServicesWereResetNotification
 import platform.AVFAudio.AVAudioSessionRouteChangeNotification
 import platform.AVFAudio.AVAudioSessionRouteChangeReasonKey
@@ -117,6 +121,14 @@ private class FakeControl : AudioSessionControl {
     }
 
     fun count(call: String): Int = log.count { it.substringBefore(' ') == call }
+}
+
+private class FakeInput(private val id: String) : AVAudioSessionPortDescription() {
+    override fun UID(): String = id
+}
+
+private class FakeRoute(private val ids: List<String>) : AVAudioSessionRouteDescription() {
+    override fun inputs(): List<*> = ids.map { FakeInput(it) }
 }
 
 class AudioSessionCoordinatorTest {
@@ -416,6 +428,47 @@ class AudioSessionCoordinatorTest {
         assertEquals(1, coordinator.holdCount)
     }
 
+    // --- reactivation ---
+
+    @Test
+    fun `reactivating activates again without a new epoch and sets the hold's preferred input again`() {
+        val input = coordinator.acquire(recorder())
+        input.setPreferredInput("mic-1")
+        control.log.clear()
+
+        input.reactivate()
+
+        assertEquals(listOf("activate", "preferredInput mic-1"), control.log)
+        assertEquals(1, coordinator.holdCount)
+    }
+
+    @Test
+    fun `reactivating after a media services reset sets the configuration again`() {
+        val playback = coordinator.acquire(player())
+        center.postNotificationName(AVAudioSessionMediaServicesWereResetNotification, null)
+        control.log.clear()
+
+        playback.reactivate()
+
+        assertEquals(listOf("configure PLAYBACK DEFAULT", "activate"), control.log)
+    }
+
+    @Test
+    fun `a refused reactivation keeps the hold and a released hold reactivates nothing`() {
+        val input = coordinator.acquire(recorder())
+        control.refuseActivate = true
+
+        assertFailsWith<AudioSessionRefusedException> { input.reactivate() }
+        assertEquals(1, coordinator.holdCount)
+
+        control.refuseActivate = false
+        input.release()
+        control.log.clear()
+        input.reactivate()
+
+        assertEquals(emptyList<String>(), control.log)
+    }
+
     // --- media services reset ---
 
     @Test
@@ -506,6 +559,50 @@ class AudioSessionCoordinatorTest {
                 "sender $sender",
             )
         }
+    }
+
+    @Test
+    fun `an event carries what the system said and nothing it did not say`() = runTest {
+        val received: MutableList<AudioSessionEvent> = mutableListOf()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { coordinator.events.collect { received.add(it) } }
+
+        center.postNotificationName(
+            AVAudioSessionInterruptionNotification,
+            null,
+            mapOf<Any?, Any>(
+                AVAudioSessionInterruptionTypeKey to AVAudioSessionInterruptionTypeBegan,
+                AVAudioSessionInterruptionWasSuspendedKey to true,
+            ),
+        )
+        center.postNotificationName(
+            AVAudioSessionInterruptionNotification,
+            null,
+            mapOf<Any?, Any>(AVAudioSessionInterruptionTypeKey to AVAudioSessionInterruptionTypeEnded),
+        )
+        center.postNotificationName(AVAudioSessionRouteChangeNotification, null)
+
+        assertEquals(
+            listOf(
+                AudioSessionEvent.InterruptionBegan(wasSuspended = true),
+                AudioSessionEvent.InterruptionEnded(shouldResume = false),
+                AudioSessionEvent.RouteChanged(reason = null),
+            ),
+            received,
+        )
+    }
+
+    @Test
+    fun `a route change carries the port ids of the previous inputs`() = runTest {
+        val received: MutableList<AudioSessionEvent> = mutableListOf()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { coordinator.events.collect { received.add(it) } }
+
+        center.postNotificationName(
+            AVAudioSessionRouteChangeNotification,
+            null,
+            mapOf<Any?, Any>(AVAudioSessionRouteChangePreviousRouteKey to FakeRoute(listOf("mic-1", "mic-2"))),
+        )
+
+        assertEquals(listOf<AudioSessionEvent>(AudioSessionEvent.RouteChanged(null, listOf("mic-1", "mic-2"))), received)
     }
 
     // --- interleavings ---

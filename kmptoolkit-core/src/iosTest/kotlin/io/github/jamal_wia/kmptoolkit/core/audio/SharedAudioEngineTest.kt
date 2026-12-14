@@ -8,6 +8,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import platform.AVFAudio.AVAudioEngine
+import platform.AVFAudio.AVAudioSessionMediaServicesWereResetNotification
+import platform.Foundation.NSNotificationCenter
 
 /** A queue that runs on the caller and an engine that writes what is done to it into one log. */
 private class FakePort : AudioEnginePort {
@@ -18,6 +20,17 @@ private class FakePort : AudioEnginePort {
     var refuseVoiceProcessing: Boolean = false
     lateinit var engine: FakeEngine
     private var configurationChange: () -> Unit = {}
+
+    private var reset: () -> Unit = {}
+
+    override fun observeMediaServicesReset(onReset: () -> Unit) {
+        reset = onReset
+    }
+
+    /** The media services are reset; the notification arrives on the queue. */
+    fun resetMediaServices() {
+        onQueue { reset() }
+    }
 
     override fun <T> onQueue(block: () -> T): T {
         depth++
@@ -193,31 +206,116 @@ class SharedAudioEngineTest {
     }
 
     @Test
-    fun `only the input client sets voice processing`() {
-        val playback = host.attach(FakeClient(port, "player", AudioEngineClientKind.PLAYER, voiceProcessing = true))
+    fun `a monitor client does not set voice processing`() {
         val monitor = host.attach(FakeClient(port, "monitor", AudioEngineClientKind.MONITOR, voiceProcessing = true))
 
-        playback.release()
         monitor.release()
 
         assertEquals(0, port.log.count { it.startsWith("voiceProcessing") })
     }
 
     @Test
-    fun `voice processing is switched with the engine stopped and switched off when the input leaves`() {
+    fun `every other client hears of a voice processing switch before the engine starts again`() {
         host.attach(player()).start()
         port.log.clear()
 
         val input = host.attach(capture(voiceProcessing = true))
+        assertEquals(
+            listOf("stop", "voiceProcessing true", "attach capture", "change player", "start"),
+            port.log,
+        )
+        port.log.clear()
         input.release()
 
         assertEquals(
-            listOf(
-                "stop", "voiceProcessing true", "attach capture", "start",
-                "detach capture", "stop", "voiceProcessing false", "start",
-            ),
+            listOf("detach capture", "stop", "voiceProcessing false", "change player", "start"),
             port.log,
         )
+    }
+
+    @Test
+    fun `a player asks for voice processing and it stays while any client asks`() {
+        val playback = host.attach(FakeClient(port, "live", AudioEngineClientKind.PLAYER, voiceProcessing = true))
+        val input = host.attach(capture(voiceProcessing = true))
+        port.log.clear()
+
+        playback.release()
+        assertEquals(listOf("detach live"), port.log)
+        input.release()
+
+        assertEquals(listOf("detach live", "detach capture", "close"), port.log)
+    }
+
+    @Test
+    fun `a player's voice processing is switched off when it leaves and the capture is told`() {
+        host.attach(capture())
+        val playback = host.attach(FakeClient(port, "live", AudioEngineClientKind.PLAYER, voiceProcessing = true))
+        port.log.clear()
+
+        playback.release()
+
+        assertEquals(listOf("detach live", "voiceProcessing false", "change capture"), port.log)
+    }
+
+    @Test
+    fun `a failed attach that had switched voice processing tells the other clients`() {
+        host.attach(player()).start()
+        val input = capture(voiceProcessing = true)
+        input.failAttach = true
+        port.log.clear()
+
+        assertFailsWith<IllegalStateException> { host.attach(input) }
+
+        assertEquals(
+            listOf("stop", "voiceProcessing true", "voiceProcessing false", "change player", "start"),
+            port.log,
+        )
+    }
+
+    // --- media services reset ---
+
+    @Test
+    fun `after a reset every client is told once and the next attach opens a new engine`() {
+        val first = player("a")
+        val second = player("b")
+        val firstLease = host.attach(first)
+        val secondLease = host.attach(second)
+        firstLease.start()
+        port.log.clear()
+
+        port.resetMediaServices()
+
+        assertEquals(listOf("close"), port.log)
+        assertTrue(first.failures.single() is AudioEngineResetException)
+        assertTrue(second.failures.single() is AudioEngineResetException)
+
+        host.attach(player("c")).start()
+        port.log.clear()
+        assertFailsWith<AudioEngineException> { firstLease.start() }
+        firstLease.stop()
+        firstLease.release()
+        secondLease.release()
+
+        assertEquals(2, port.opened)
+        assertEquals(emptyList<String>(), port.log)
+        assertEquals(true, port.engine.isRunning)
+    }
+
+    @Test
+    fun `a reset with no engine does nothing and a client may attach again from the callback`() {
+        port.resetMediaServices()
+        val again = player("again")
+        val client = object : AudioEngineClient by player("a") {
+            override fun onEngineFailed(error: Throwable) {
+                host.attach(again)
+            }
+        }
+        host.attach(client)
+
+        port.resetMediaServices()
+
+        assertEquals(2, port.opened)
+        assertEquals(1, port.log.count { it == "attach again" })
     }
 
     @Test
@@ -328,6 +426,18 @@ class SharedAudioEngineTest {
     }
 
     // --- the real serial queue ---
+
+    @Test
+    fun `the platform port delivers a media services reset on its queue`() {
+        var delivered = 0
+        PlatformAudioEnginePort.observeMediaServicesReset { delivered++ }
+
+        NSNotificationCenter.defaultCenter.postNotificationName(AVAudioSessionMediaServicesWereResetNotification, null)
+
+        // The delivery was queued during the post, so an empty block behind it sees it done.
+        PlatformAudioEnginePort.onQueue {}
+        assertEquals(1, delivered)
+    }
 
     @Test
     fun `the platform queue can be entered again from itself and carries exceptions out`() {
