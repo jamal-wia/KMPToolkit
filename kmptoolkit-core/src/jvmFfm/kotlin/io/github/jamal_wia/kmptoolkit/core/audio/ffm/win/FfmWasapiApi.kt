@@ -560,25 +560,32 @@ internal class FfmWasapiApi : WasapiApi {
         }
     }
 
-    // IAudioClient2::SetClientProperties, before Initialize.
-    private fun requestRaw(arena: Arena, client: MemorySegment): Boolean {
+    private fun requestRaw(arena: Arena, client: MemorySegment): Boolean =
+        setClientProperties(arena, client, STREAM_RAW) >= 0
+
+    // IAudioClient2::SetClientProperties, before Initialize; the HRESULT.
+    private fun setClientProperties(arena: Arena, client: MemorySegment, options: Int): Int {
         val out: MemorySegment = arena.out()
-        if (comCall(client, 0, arena.guid("726778CD-F60A-4eda-82DE-E47610CD78AA"), out) < 0) return false
+        val queried: Int = comCall(client, 0, arena.guid("726778CD-F60A-4eda-82DE-E47610CD78AA"), out)
+        if (queried < 0) return queried
         val second: MemorySegment = out.pointer()
         try {
             val properties: MemorySegment = arena.allocate(16, 4) // AudioClientProperties
             properties.set(INT, 0, 16)
             properties.set(INT, 4, 0) // not offloaded
             properties.set(INT, 8, CATEGORY_OTHER)
-            properties.set(INT, 12, STREAM_RAW)
-            return comCall(second, 16, properties) >= 0
+            properties.set(INT, 12, options)
+            return comCall(second, 16, properties)
         } finally {
             release(second)
         }
     }
 
-    /** Whether the client of the device [id] takes the raw option, whatever the device says it supports. */
-    internal fun rawRequestAccepted(id: String): Boolean = com.run {
+    /**
+     * What setting the client properties with [raw] on a client of the device [id] answers, whatever the device says
+     * it supports: an `HRESULT`.
+     */
+    internal fun clientPropertiesResult(id: String, raw: Boolean): Int = com.run {
         Win32.initialize()
         Arena.ofConfined().use { arena ->
             val device: MemorySegment = device(arena, id)
@@ -588,7 +595,7 @@ internal class FfmWasapiApi : WasapiApi {
                 release(device)
             }
             try {
-                requestRaw(arena, client)
+                setClientProperties(arena, client, if (raw) STREAM_RAW else 0)
             } finally {
                 release(client)
             }

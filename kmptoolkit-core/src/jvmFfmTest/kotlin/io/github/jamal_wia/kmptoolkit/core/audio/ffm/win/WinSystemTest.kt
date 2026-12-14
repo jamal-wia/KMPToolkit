@@ -78,12 +78,14 @@ class WinSystemTest {
 
     // No test opens a microphone; an output client has the same method, so the binding runs on it.
     @Test
-    fun theRawStreamOptionReachesTheClient() {
+    fun theClientPropertiesReachTheClient() {
         withDevices()
         val api = FfmWasapiApi()
         val output: String = checkNotNull(api.defaultEndpointId(false))
 
-        println("raw option accepted by the default output: ${api.rawRequestAccepted(output)}")
+        // Without the option every endpoint accepts them, which shows the call is the right one.
+        assertEquals(0, api.clientPropertiesResult(output, raw = false))
+        println("raw option on the default output: ${Integer.toHexString(api.clientPropertiesResult(output, raw = true))}")
     }
 
     @Test

@@ -29,6 +29,9 @@ private const val PCM: String = "00000001-0000-0010-8000-00AA00389B71"
 
 private const val HNS_PER_SECOND: Long = 10_000_000L
 
+/** The frames one AAC packet holds. */
+private const val AAC_FRAME: Int = 1_024
+
 private const val AUDIO_ENCODERS: String = "91c64bd0-f91e-4d8c-9276-db248279d975"
 private const val MFT_ENUM_ALL: Int = 0x3F
 
@@ -234,7 +237,10 @@ private class SinkWriterFile(
     override fun close(): Int {
         if (closed) return 0
         closed = true
-        val result: Int = comCall(writer, 11)
+        // The MPEG-4 sink refuses to finalize a file without a sample, so one that got no sound gets one frame of
+        // silence and is playable, as the empty file of another platform is.
+        var result: Int = if (written == 0L) write(FloatArray(AAC_FRAME * channelCount), 0, AAC_FRAME) else 0
+        if (result >= 0) result = comCall(writer, 11)
         release(writer)
         return result
     }
