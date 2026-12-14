@@ -155,7 +155,7 @@ internal class FrameIngest(
  * [frames] interleaved frames of [from] channels as [to] channels: many to one is their average, one to many copies it.
  * Between two layouts of several channels the first ones are kept, and missing ones repeat them in turn.
  */
-private fun convertChannels(buffer: FloatArray, offset: Int, frames: Int, from: Int, to: Int): FloatArray {
+internal fun convertChannels(buffer: FloatArray, offset: Int, frames: Int, from: Int, to: Int): FloatArray {
     val result = FloatArray(frames * to)
     for (frame in 0 until frames) {
         val first: Int = offset + frame * from

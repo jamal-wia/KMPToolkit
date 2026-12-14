@@ -2,6 +2,7 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.pipeline.convertChannels
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.FloatVar
 import kotlinx.cinterop.get
@@ -20,20 +21,32 @@ import platform.AVFAudio.AVAudioPCMFormatFloat32
 private const val HEADROOM_FRAMES: Int = 64
 
 /**
- * Converts tap buffers of [from] into interleaved Float32 at [sampleRate] and [channelCount]. Keeps the resampler's
- * state between calls, so it is used for one stream and from one thread.
+ * Converts tap buffers of [from] into interleaved Float32 at [sampleRate], with the channels of [from]: the system's
+ * converter would keep the first channels and drop the rest, so channel counts are converted by the library. Keeps
+ * the resampler's state between calls, so it is used for one stream and from one thread.
  */
 internal class PcmConverter(
     private val from: AVAudioFormat,
     private val sampleRate: Int,
-    private val channelCount: Int,
 ) {
-    private val to: AVAudioFormat = AVAudioFormat(
-        commonFormat = AVAudioPCMFormatFloat32,
-        sampleRate = sampleRate.toDouble(),
-        channels = channelCount.toUInt(),
-        interleaved = false,
-    )
+    val channelCount: Int = from.channelCount.toInt()
+
+    // Above two channels a format is described by a layout only.
+    private val to: AVAudioFormat = if (channelCount <= 2) {
+        AVAudioFormat(
+            commonFormat = AVAudioPCMFormatFloat32,
+            sampleRate = sampleRate.toDouble(),
+            channels = from.channelCount,
+            interleaved = false,
+        )
+    } else {
+        AVAudioFormat(
+            commonFormat = AVAudioPCMFormatFloat32,
+            sampleRate = sampleRate.toDouble(),
+            interleaved = false,
+            channelLayout = checkNotNull(from.channelLayout) { "A multichannel format without a layout." },
+        )
+    }
 
     private val converter: AVAudioConverter = AVAudioConverter(fromFormat = from, toFormat = to)
 
@@ -70,12 +83,15 @@ internal class PcmConverter(
     }
 }
 
-/** A [PcmConverter] over interleaved Float32 frames of one source format, with one or two channels. */
+/**
+ * A [PcmConverter] over interleaved Float32 frames of one source format with one or two channels, delivering
+ * [channelCount] channels, converted as everywhere else in the library.
+ */
 internal class InterleavedConverter(
     val sourceSampleRate: Int,
     val sourceChannelCount: Int,
     sampleRate: Int,
-    channelCount: Int,
+    private val channelCount: Int,
 ) {
     private val from: AVAudioFormat = AVAudioFormat(
         commonFormat = AVAudioPCMFormatFloat32,
@@ -84,7 +100,7 @@ internal class InterleavedConverter(
         interleaved = false,
     )
 
-    private val converter: PcmConverter = PcmConverter(from, sampleRate, channelCount)
+    private val converter: PcmConverter = PcmConverter(from, sampleRate)
 
     fun convert(samples: FloatArray): FloatArray {
         val frames: Int = samples.size / sourceChannelCount
@@ -96,6 +112,8 @@ internal class InterleavedConverter(
             for (frame in 0 until frames) data[frame] = samples[frame * sourceChannelCount + channel]
         }
         buffer.frameLength = frames.toUInt()
-        return converter.convert(buffer)
+        val converted: FloatArray = converter.convert(buffer)
+        if (sourceChannelCount == channelCount) return converted
+        return convertChannels(converted, 0, converted.size / sourceChannelCount, sourceChannelCount, channelCount)
     }
 }

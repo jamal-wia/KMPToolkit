@@ -54,7 +54,7 @@ class AppAudioCaptureTest {
         eventDispatcher = UnconfinedTestDispatcher(),
         session = newAudioSessionCoordinator(control, center),
         host = newAudioEngineHost(port),
-        platform = { _, _, _, onBlock ->
+        platform = { _, _, onBlock ->
             check(!tapBroken) { "no mixer format" }
             block = onBlock
             object : InputTap {
@@ -222,6 +222,32 @@ class AppAudioCaptureTest {
         block(CaptureBlock(FloatArray(100), 100, 1L))
 
         assertEquals(List(64) { (it + 36) / 128f } + List(36) { 0f }, mixed)
+    }
+
+    @Test
+    fun aStereoMixerIsAveragedIntoAMonoRecording() = runTest {
+        val spec = EngineOpenSpec(request(AudioSources.deviceAudio(DeviceAudioScope.ThisApp)), 3)
+        val recorded = object : EngineSink by sink {
+            override fun onAudio(
+                generation: Long,
+                track: Int,
+                buffer: FloatArray,
+                offset: Int,
+                frames: Int,
+                channelCount: Int,
+                precision: CapturePrecision,
+                captureTimeNanos: Long?,
+                platformGapFrames: Long,
+            ) {
+                assertEquals(1, channelCount)
+                mixed += buffer.copyOfRange(offset, offset + frames).toList()
+            }
+        }
+        capture.open(spec, recorded)
+        capture.start()
+        block(CaptureBlock(floatArrayOf(1f, 0f, 0.5f, 0.25f), 2, 1L, channelCount = 2))
+
+        assertEquals(listOf(0.5f, 0.375f), mixed)
     }
 
     @Test

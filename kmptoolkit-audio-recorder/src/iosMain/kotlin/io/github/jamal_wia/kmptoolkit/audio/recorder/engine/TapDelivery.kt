@@ -16,7 +16,7 @@ internal class TapDelivery(
         try {
             val samples: FloatArray = convert()
             if (samples.isEmpty()) return
-            onBlock(CaptureBlock(samples, samples.size / channelCount, hostTimeNanos, lost))
+            onBlock(CaptureBlock(samples, samples.size / channelCount, hostTimeNanos, lost, channelCount))
             lost = 0
         } catch (@Suppress("TooGenericExceptionCaught", "SwallowedException") broken: Throwable) {
             // Nothing may escape into the audio thread; the frames are reported instead.

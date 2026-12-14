@@ -52,7 +52,6 @@ internal object PlatformIosCapture : IosCapturePlatform, IosMixerTapPlatform {
     override fun installMixerTap(
         engine: AudioEngineInstance,
         sampleRate: Int,
-        channelCount: Int,
         onBlock: (CaptureBlock) -> Unit,
     ): InputTap {
         val av: AVAudioEngine = engine.engine ?: throw AudioEngineException("The audio engine is gone.")
@@ -61,8 +60,8 @@ internal object PlatformIosCapture : IosCapturePlatform, IosMixerTapPlatform {
         val rate: Int = format.sampleRate.toInt()
         val channels: Int = format.channelCount.toInt()
         if (rate <= 0 || channels <= 0) throw AudioEngineException("The mixer has no usable format.")
-        val converter = PcmConverter(format, sampleRate, channelCount)
-        val delivery = TapDelivery(sampleRate, channelCount, rate, onBlock)
+        val converter = PcmConverter(format, sampleRate)
+        val delivery = TapDelivery(sampleRate, converter.channelCount, rate, onBlock)
         mixer.installTapOnBus(0u, bufferSize = TAP_FRAMES, format = null) { buffer, time ->
             if (buffer == null) return@installTapOnBus
             delivery.deliver(buffer.frameLength.toInt(), hostNanos(time)) { converter.convert(buffer) }
@@ -124,7 +123,6 @@ internal object PlatformIosCapture : IosCapturePlatform, IosMixerTapPlatform {
     override fun installTap(
         engine: AudioEngineInstance,
         sampleRate: Int,
-        channelCount: Int,
         onBlock: (CaptureBlock) -> Unit,
     ): InputTap {
         val input: AVAudioInputNode = inputNode(engine)
@@ -135,9 +133,8 @@ internal object PlatformIosCapture : IosCapturePlatform, IosMixerTapPlatform {
         if (rate <= 0 || channels <= 0 || !session.inputAvailable) {
             throw AudioEngineException("The device has no usable audio input.")
         }
-        if (channelCount > channels) throw UnsupportedChannelCount(channels)
-        val converter = PcmConverter(format, sampleRate, channelCount)
-        val delivery = TapDelivery(sampleRate, channelCount, rate, onBlock)
+        val converter = PcmConverter(format, sampleRate)
+        val delivery = TapDelivery(sampleRate, converter.channelCount, rate, onBlock)
         // Format nil: the tap takes the bus's own format, whatever it is by now.
         input.installTapOnBus(0u, bufferSize = TAP_FRAMES, format = null) { buffer, time ->
             if (buffer == null) return@installTapOnBus

@@ -122,11 +122,9 @@ internal class CaptureFake : IosCapturePlatform {
     override fun installTap(
         engine: AudioEngineInstance,
         sampleRate: Int,
-        channelCount: Int,
         onBlock: (CaptureBlock) -> Unit,
     ): InputTap {
         if (broken) throw AudioEngineException("no input")
-        if (channelCount > channels) throw UnsupportedChannelCount(channels)
         taps++
         block = onBlock
         return object : InputTap {
@@ -143,6 +141,7 @@ internal class SinkFake : EngineSink {
     val events: MutableList<EngineEvent> = mutableListOf()
     val audio: MutableList<String> = mutableListOf()
     val gaps: MutableList<Long> = mutableListOf()
+    val channelCounts: MutableList<Int> = mutableListOf()
     override fun onAudio(
         generation: Long,
         track: Int,
@@ -156,6 +155,7 @@ internal class SinkFake : EngineSink {
     ) {
         audio += "$generation:$frames:$captureTimeNanos"
         gaps += platformGapFrames
+        channelCounts += channelCount
     }
     override fun onEvent(generation: Long, track: Int, event: EngineEvent) { events += event }
 }
@@ -227,11 +227,6 @@ class AvEngineCaptureTest {
         assertIs<RecorderError.EngineFailure>(engine().refusal())
         assertEquals("restore", control.log.last { it == "restore" || it == "activate" })
         platform.broken = false
-        val stereo = RecordingRequest(
-            outputs = request().outputs,
-            format = io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureFormat(channelCount = 2),
-        )
-        assertIs<RecorderError.UnsupportedFormat>(engine().refusal(stereo))
         val echoOnly = engine().refusal(request(ProcessingRequest(echoCancellation = Toggle.On)))
         assertEquals(
             ProcessingFeature.ECHO_CANCELLATION,
@@ -575,7 +570,7 @@ class AvEngineCaptureTest {
     }
 
     @Test
-    fun aChannelCountThatDropped_diesAtOnce() = runTest {
+    fun aChannelCountThatDropped_isDeliveredAsItIs() = runTest {
         platform.channels = 2
         val capture = engine()
         capture.opened(
@@ -587,8 +582,11 @@ class AvEngineCaptureTest {
         capture.start()
         platform.channels = 1
         port.changed()
+        platform.block(block(1_000L))
 
-        assertEquals(listOf<EngineEvent>(EngineEvent.Died(null)), sink.events)
+        assertTrue(sink.events.none { it is EngineEvent.Died }, sink.events.toString())
+        // The recorder converts it to the recording's channels, as on every platform.
+        assertEquals(listOf(1), sink.channelCounts)
     }
 
     @Test

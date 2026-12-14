@@ -387,8 +387,6 @@ internal class AvEngineCapture(
                     operation == RecorderOperation.PREPARE -> RecorderError.EngineFailure(operation, refused)
                     else -> RecorderError.StartRefused(StartRefusal.SESSION_REFUSED)
                 }
-            } catch (channels: UnsupportedChannelCount) {
-                RecorderError.UnsupportedFormat(request.format, Unsupported(UnsupportedCode.HARDWARE_ABSENT))
             } catch (@Suppress("TooGenericExceptionCaught") broken: Throwable) {
                 RecorderError.EngineFailure(operation, broken)
             }
@@ -439,8 +437,6 @@ internal class AvEngineCapture(
             val failure: RecorderError? = try {
                 attachments.exclusive { lease?.let { reattach(it) } }
                 null
-            } catch (channels: UnsupportedChannelCount) {
-                RecorderError.UnsupportedFormat(request.format, Unsupported(UnsupportedCode.HARDWARE_ABSENT))
             } catch (@Suppress("TooGenericExceptionCaught") broken: Throwable) {
                 RecorderError.EngineFailure(operation, broken)
             }
@@ -495,11 +491,6 @@ internal class AvEngineCapture(
             }
             try {
                 install(engine)
-            } catch (channels: UnsupportedChannelCount) {
-                // The input that is left cannot deliver the recording's channels; trying again changes nothing.
-                // During an interruption the input is not the one that will be there afterwards.
-                lock.exclusive { if (interrupted) untapped = true else died() }
-                return
             } catch (@Suppress("TooGenericExceptionCaught") broken: Throwable) {
                 // The input can be away for a moment while the route settles.
                 lock.exclusive {
@@ -569,7 +560,6 @@ internal class AvEngineCapture(
             val installed: InputTap = platform.installTap(
                 engine,
                 request.format.sampleRate,
-                request.format.channelCount,
                 ::deliver,
             )
             tap = installed
@@ -622,7 +612,7 @@ internal class AvEngineCapture(
                     buffer = block.samples,
                     offset = 0,
                     frames = block.frames,
-                    channelCount = request.format.channelCount,
+                    channelCount = block.channelCount,
                     precision = CapturePrecision.FLOAT32,
                     captureTimeNanos = time,
                     platformGapFrames = platformGap,

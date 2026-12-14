@@ -2,6 +2,7 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.pipeline.convertChannels
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
@@ -295,7 +296,7 @@ internal class AppAudioCapture(
 
         override fun onAttach(engine: AudioEngineInstance) {
             val format = spec.request.format
-            tap = platform.installMixerTap(engine, format.sampleRate, format.channelCount, ::deliver)
+            tap = platform.installMixerTap(engine, format.sampleRate, ::deliver)
             lock.exclusive { untapped = false }
         }
 
@@ -345,11 +346,18 @@ internal class AppAudioCapture(
                     afterInterruption = false
                 }
                 lastEndNanos = time?.plus(block.frames * NANOS_PER_SECOND / rate)
-                mixPlayers(block.samples, block.frames)
+                // The mixer's channels become the recording's before the players are added to them.
+                val channels: Int = spec.request.format.channelCount
+                val samples: FloatArray = if (block.channelCount == channels) {
+                    block.samples
+                } else {
+                    convertChannels(block.samples, 0, block.frames, block.channelCount, channels)
+                }
+                mixPlayers(samples, block.frames)
                 sink.onAudio(
                     generation = spec.generation,
                     track = 0,
-                    buffer = block.samples,
+                    buffer = samples,
                     offset = 0,
                     frames = block.frames,
                     channelCount = spec.request.format.channelCount,

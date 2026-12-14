@@ -10,7 +10,7 @@ import io.github.jamal_wia.kmptoolkit.core.audio.AppAudioBus
 import io.github.jamal_wia.kmptoolkit.core.audio.AppAudioFrames
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineInstance
 
-/** Interleaved Float32 audio of one tap buffer, already in the requested rate and channel count. */
+/** Interleaved Float32 audio of one tap buffer, in the requested rate and the channel count of the tapped bus. */
 internal class CaptureBlock(
     val samples: FloatArray,
     val frames: Int,
@@ -18,6 +18,7 @@ internal class CaptureBlock(
     val hostTimeNanos: Long?,
     /** Frames lost right before this block because the tap could not convert them. */
     val lostFrames: Long = 0,
+    val channelCount: Int = 1,
 )
 
 internal interface InputTap {
@@ -50,15 +51,13 @@ internal interface IosCapturePlatform : MicrophoneModePort {
     fun categoryAllowsRecording(): Boolean
 
     /**
-     * Taps the input node and converts to [sampleRate] and [channelCount].
+     * Taps the input node and converts to [sampleRate]; the channels stay those of the input.
      *
      * @throws io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineException when the input has no usable format.
-     * @throws UnsupportedChannelCount when the input has fewer channels than asked.
      */
     fun installTap(
         engine: AudioEngineInstance,
         sampleRate: Int,
-        channelCount: Int,
         onBlock: (CaptureBlock) -> Unit,
     ): InputTap
 
@@ -71,11 +70,10 @@ internal interface IosCapturePlatform : MicrophoneModePort {
 
 /** The platform call of app-audio capture. Runs on the shared engine's queue. */
 internal fun interface IosMixerTapPlatform {
-    /** Taps the engine's main mixer and converts to [sampleRate] and [channelCount]. */
+    /** Taps the engine's main mixer and converts to [sampleRate]; the channels stay those of the mixer. */
     fun installMixerTap(
         engine: AudioEngineInstance,
         sampleRate: Int,
-        channelCount: Int,
         onBlock: (CaptureBlock) -> Unit,
     ): InputTap
 }
@@ -90,6 +88,3 @@ internal object PlatformPlayerAudio : IosPlayerAudioPlatform {
     override fun subscribe(onAudio: (source: Any, audio: AppAudioFrames) -> Unit): () -> Unit =
         AppAudioBus.subscribe { source, audio -> onAudio(source, audio) }
 }
-
-internal class UnsupportedChannelCount(val available: Int) :
-    IllegalStateException("The input has only $available channel(s).")
