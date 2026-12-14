@@ -178,6 +178,18 @@ internal class AudioRecordEngine(
 
     private fun no(code: UnsupportedCode): Support = Support.No(Unsupported(code))
 
+    /**
+     * The silencing monitor is best effort: where the platform refuses it, also with a [LinkageError] on an old or
+     * patched device, the record cannot tell silencing, as below API 29, and recording goes on.
+     */
+    private inline fun <T> bestEffort(call: () -> T): T? = try {
+        call()
+    } catch (@Suppress("SwallowedException", "TooGenericExceptionCaught") refused: RuntimeException) {
+        null
+    } catch (@Suppress("SwallowedException") missing: LinkageError) {
+        null
+    }
+
     /** Everything of one open. Calls arrive from one caller at a time; platform callbacks only report. */
     private inner class Session(private val spec: EngineOpenSpec, private val sink: EngineSink) {
         private val request: RecordingRequest = spec.request
@@ -225,8 +237,8 @@ internal class AudioRecordEngine(
             return ActualFormat(
                 requested = request.format,
                 deviceSampleRate = first.record().deviceSampleRate,
-                // The platform does not tell what the hardware has: only a count the library converts from.
-                deviceChannelCount = first.channels.takeIf { it != request.format.channelCount },
+                // What the record was opened with: the source count of the library, as on the other platforms.
+                deviceChannelCount = first.channels,
                 capturePrecision = first.encoding.precision,
                 resampledFrom = first.converted(),
             )
@@ -386,7 +398,9 @@ internal class AudioRecordEngine(
 
             fun start(operation: RecorderOperation): RecorderError? {
                 val record: AudioRecordPort = record()
-                if (isMicrophone) record.setSilenceListener { emit(index, EngineEvent.Silenced(it)) }
+                if (isMicrophone) {
+                    bestEffort { record.setSilenceListener { emit(index, EngineEvent.Silenced(it)) } }
+                }
                 try {
                     record.start()
                 } catch (error: IllegalStateException) {
@@ -394,7 +408,9 @@ internal class AudioRecordEngine(
                 }
                 if (!record.isRecording) return startRefusal()
                 // A silenced start has no configuration change to wait for.
-                if (isMicrophone && record.isSilenced == true) emit(index, EngineEvent.Silenced(true))
+                if (isMicrophone && bestEffort { record.isSilenced } == true) {
+                    emit(index, EngineEvent.Silenced(true))
+                }
                 val stopping = MutableStateFlow(false)
                 halting = stopping
                 val reader = Reader(record, stopping, rate, channels)
@@ -423,13 +439,17 @@ internal class AudioRecordEngine(
             fun release() {
                 val record: AudioRecordPort = current ?: return
                 current = null
-                if (isMicrophone) {
-                    route?.unbind()
-                    record.setSilenceListener(null)
+                try {
+                    if (isMicrophone) {
+                        route?.unbind()
+                        bestEffort { record.setSilenceListener(null) }
+                    }
+                    effects?.release()
+                    effects = null
+                } finally {
+                    // Whatever else fails, the microphone is given back.
+                    record.release()
                 }
-                effects?.release()
-                effects = null
-                record.release()
             }
 
             private inner class Reader(
@@ -450,6 +470,7 @@ internal class AudioRecordEngine(
                     },
                 )
                 private var framesRead: Long = 0
+                private val overruns = OverrunDetector(record.bufferFrames.toLong())
                 private var awaitingFirst: Boolean = true
 
                 fun step(): Boolean {
@@ -462,8 +483,10 @@ internal class AudioRecordEngine(
                     }
                     val frames: Int = values / channels
                     if (frames == 0) return true
-                    val firstFrame: Long = framesRead
-                    framesRead += frames
+                    val timestamp: RecordTimestamp? = record.timestamp()
+                    val lost: Long = overruns.lostBefore(timestamp?.framePosition, framesRead, frames)
+                    val firstFrame: Long = framesRead + lost
+                    framesRead = firstFrame + frames
                     // A kept input is read on so that its buffer does not overflow; the audio is dropped.
                     if (paused.value) return true
                     if (awaitingFirst && record.isRecording) {
@@ -478,8 +501,8 @@ internal class AudioRecordEngine(
                         frames = frames,
                         channelCount = channels,
                         precision = encoding.precision,
-                        captureTimeNanos = captureTime(firstFrame),
-                        platformGapFrames = 0,
+                        captureTimeNanos = captureTime(timestamp, firstFrame),
+                        platformGapFrames = lost,
                     )
                     return true
                 }
@@ -509,8 +532,8 @@ internal class AudioRecordEngine(
                     return values
                 }
 
-                private fun captureTime(firstFrame: Long): Long? {
-                    val timestamp: RecordTimestamp = record.timestamp() ?: return null
+                private fun captureTime(timestamp: RecordTimestamp?, firstFrame: Long): Long? {
+                    if (timestamp == null) return null
                     return timestamp.nanoTime - (timestamp.framePosition - firstFrame) * 1_000_000_000L / rate
                 }
             }

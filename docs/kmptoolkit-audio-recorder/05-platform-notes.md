@@ -53,7 +53,10 @@ written as the audio arrives.
 - Silencing is detected from API 29; on 24 to 28 a silenced recording is simply silent. A start refused by the system
   is `StartRefused(UNKNOWN)`, never `BACKGROUND_RESTRICTED`; a silenced start shows as `InputSilenced`. Below API 29 a
   microphone that does not record after start is `MicrophoneBusy(null)`.
-- Platform overruns are not detected.
+- An overrun (a recording read too slowly) is detected from the platform's frame position and reported as lost audio.
+  The length is a lower bound, short by at most what was waiting when the recording started, and the position is exact
+  only to the platform buffer (half a second or more). Where the platform gives no timestamp nothing is detected.
+- The silencing monitor is best effort: a device that refuses to register it records as below API 29.
 - Monitoring takes mono or stereo. No foreground service or wake lock is created.
 
 ## iOS
@@ -91,6 +94,9 @@ default or a named device (`InputSelection.Device`), monitoring with `requireHea
 What does not:
 
 - AAC files: `UnsupportedCodec`. WAV and FLAC files are written. Opus is not offered on desktop.
+- Reporting an overrun: Java Sound counts only the frames it hands over (`longFramePosition` included), so audio it
+  drops when the recording is read too slowly is missing without a trace, and every later position is earlier by that
+  much. The native hosts report it.
 - Noise suppression, echo cancellation, gain control and voice isolation: `UnsupportedProcessing`. What the operating
   system itself does to the signal is not visible to Java, so the read-back says `Applied.Unknown`.
 - Device audio: `UnsupportedSource`.

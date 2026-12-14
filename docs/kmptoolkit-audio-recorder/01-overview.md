@@ -39,6 +39,8 @@ Common to all of them:
 - **One microphone owner per process.** A second recording is refused with `MicrophoneBusy`; one recording may have
   many outputs.
 - **Lost audio is reported** with its position and length, and the files keep it as silence, so positions stay valid.
+  The one exception is desktop Java Sound (JDK 21, or `DesktopAudioBackend.JavaSound`): it cannot tell that the system
+  dropped audio, so what it drops is missing from the recording without a report.
 - **An output failing does not stop the others.** A full disk ends the file outputs and the stream goes on.
 - **A recording the system ends is a value too:** `RecorderState.Interrupted` with a result and a reason.
 - **Nothing about the platform audio state is left behind** after release (one Android exception, see

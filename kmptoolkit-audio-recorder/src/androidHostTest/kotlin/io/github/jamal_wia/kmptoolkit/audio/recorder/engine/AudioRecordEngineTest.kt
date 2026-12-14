@@ -258,6 +258,120 @@ class AudioRecordEngineTest {
         assertEquals(listOf(980_000_000L, 990_000_000L), harness.sink.blocks.map { it.captureTimeNanos })
     }
 
+    /** One read of 100 frames, with the platform saying it is at [position]. */
+    private fun FakeRecord.blockAt(position: Long) {
+        floatReads.add { _ ->
+            time = RecordTimestamp(position, nanoTime = 1_000_000_000L)
+            100
+        }
+    }
+
+    @Test
+    fun `an overrun is reported after the audio that was still buffered`() = runTest {
+        harness.records.onBuild = { it.bufferFrames = 1_000 }
+        val engine = harness.engine()
+        open(engine)
+        engine.start()
+        val record = harness.records.built.single()
+        record.blockAt(100)
+        // 500 frames lost: 200 read, 900 still waiting, the platform at 1 600.
+        record.blockAt(1_600)
+        repeat(10) { record.blockAt(1_600) }
+        harness.loops.run(steps = 12)
+
+        // 1 600 - 200 read - 1 000 buffer: the loss is at least 400, after the 900 frames buffered before it.
+        val gaps: List<Long> = harness.sink.blocks.map { it.gapFrames }
+        assertEquals(List(11) { 0L } + 400L, gaps)
+        // The last block starts at frame 1 100 + 400, 100 frames before the platform position.
+        val last = harness.sink.blocks.last()
+        assertEquals(1_000_000_000L - 100 * 1_000_000_000L / 48_000, last.captureTimeNanos)
+    }
+
+    @Test
+    fun `a backlog within the buffer and an unknown position report no loss`() = runTest {
+        harness.records.onBuild = { it.bufferFrames = 1_000 }
+        val engine = harness.engine()
+        open(engine)
+        engine.start()
+        val record = harness.records.built.single()
+        record.blockAt(100)
+        record.blockAt(1_200)
+        record.floatReads.add { _ ->
+            record.time = null
+            100
+        }
+        harness.loops.run(steps = 3)
+
+        assertEquals(listOf(0L, 0L, 0L), harness.sink.blocks.map { it.gapFrames })
+    }
+
+    @Test
+    fun `an overrun while a kept input is paused is not reported as loss`() = runTest {
+        harness.records.onBuild = { it.bufferFrames = 1_000 }
+        val engine = harness.engine()
+        open(engine) { pause = PauseBehavior.KeepInput }
+        engine.start()
+        val record = harness.records.built.single()
+        record.blockAt(100)
+        harness.loops.run()
+        engine.pause()
+        record.blockAt(5_000)
+        repeat(10) { record.blockAt(5_000) }
+        harness.loops.run(steps = 11)
+        engine.resume()
+        record.blockAt(5_000)
+        harness.loops.run()
+
+        assertEquals(listOf(0L, 0L), harness.sink.blocks.map { it.gapFrames })
+    }
+
+    @Test
+    fun `a silencing monitor that cannot be registered still records`() = runTest {
+        for (refusal: Throwable in listOf(IllegalStateException("oem"), SecurityException("oem"), NoSuchMethodError())) {
+            val harness = CaptureHarness()
+            harness.records.onBuild = {
+                it.silenceRegisterThrows = refusal
+                it.silenced = true
+            }
+            val engine = harness.engine()
+            engine.open(EngineOpenSpec(request(), generation = 1), harness.sink)
+
+            assertEquals(EngineCallResult.Success, engine.start(), "after $refusal")
+            val record = harness.records.built.single()
+            record.floats(0.5f)
+            harness.loops.run()
+            engine.close()
+
+            assertEquals(listOf(listOf(0.5f)), harness.sink.blocks.map { it.samples }, "after $refusal")
+            assertTrue(record.released, "after $refusal")
+        }
+    }
+
+    @Test
+    fun `a silencing monitor that cannot be removed still gives the record and the effects back`() = runTest {
+        for (refusal: Throwable in listOf(IllegalStateException("oem"), NoClassDefFoundError())) {
+            val harness = CaptureHarness()
+            harness.records.onBuild = { it.silenceUnregisterThrows = refusal }
+            val engine = harness.engine()
+            engine.open(EngineOpenSpec(request(), generation = 1), harness.sink)
+            engine.start()
+
+            engine.close()
+
+            val record = harness.records.built.single()
+            assertTrue(record.released, "after $refusal")
+            assertTrue("effects(${record.sessionId}).release" in harness.log.calls, "after $refusal")
+            assertTrue("route.close" in harness.log.calls, "after $refusal")
+        }
+    }
+
+    @Test
+    fun `the record reports the channel count it was opened with`() = runTest {
+        val opened = assertIs<EngineOpenResult.Opened>(open(harness.engine()))
+
+        assertEquals(1, opened.format.deviceChannelCount)
+    }
+
     @Test
     fun `a start the platform refuses is a typed failure and leaves no loop`() = runTest {
         harness.records.onBuild = { it.stays = true }

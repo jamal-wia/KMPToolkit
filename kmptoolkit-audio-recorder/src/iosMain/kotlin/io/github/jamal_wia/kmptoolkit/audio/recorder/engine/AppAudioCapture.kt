@@ -257,7 +257,9 @@ internal class AppAudioCapture(
 
         // Called with `lock` held.
         fun discardPlayers() {
-            while (arrived.tryReceive().isSuccess) Unit
+            while (arrived.tryReceive().isSuccess) {
+                // Drains the signals already queued.
+            }
             players.clear()
         }
 

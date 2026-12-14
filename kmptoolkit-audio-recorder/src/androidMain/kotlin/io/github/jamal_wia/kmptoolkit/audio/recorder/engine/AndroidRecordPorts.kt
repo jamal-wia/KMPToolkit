@@ -121,6 +121,8 @@ private class AndroidRecordPort(
 
     override val sessionId: Int get() = record.audioSessionId
 
+    override val bufferFrames: Int get() = record.bufferSizeInFrames
+
     override val isRecording: Boolean get() = record.recordingState == AudioRecord.RECORDSTATE_RECORDING
 
     override val routedDeviceId: Int? get() = record.routedDevice?.id

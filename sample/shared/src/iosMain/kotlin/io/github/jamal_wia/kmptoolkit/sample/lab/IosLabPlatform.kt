@@ -21,6 +21,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioInputs
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioRecorder
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources
 import io.github.jamal_wia.kmptoolkit.audio.recorder.BroadcastAudioChannel
+import io.github.jamal_wia.kmptoolkit.audio.recorder.BroadcastOutputs
 import io.github.jamal_wia.kmptoolkit.audio.recorder.BroadcastTrack
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceAudioScope
 import io.github.jamal_wia.kmptoolkit.audio.recorder.broadcastExtension
@@ -46,6 +47,7 @@ import platform.AVFAudio.currentRoute
 import platform.AVFAudio.AVAudioSessionPortDescription
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSBundle
+import platform.Foundation.NSFileManager
 import platform.Foundation.NSNotification
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
@@ -108,15 +110,28 @@ private class IosLabPlatform : LabPlatform {
         }
     }
 
-    override fun openFile(path: String): String = present(NSURL.fileURLWithPath(path))
+    override fun openFile(path: String): String = present(listOf(NSURL.fileURLWithPath(path)))
 
-    override fun exportText(text: String): String = present(text)
+    override fun exportText(text: String): String = present(listOf(text))
 
-    private fun present(item: Any): String {
+    /** The WAV and FLAC files the broadcast extension wrote on its own, which no recording of this app lists. */
+    private fun shareExtensionFiles(): String {
+        val manager: NSFileManager = NSFileManager.defaultManager
+        val folder: String = manager.containerURLForSecurityApplicationGroupIdentifier(APP_GROUP)?.path
+            ?.let { "$it/${BroadcastOutputs().directoryName}" }
+            ?: return "no App Group container"
+        val urls: List<NSURL> = manager.contentsOfDirectoryAtPath(folder, error = null).orEmpty()
+            .map { it.toString() }
+            .filter { it.endsWith(".wav") || it.endsWith(".flac") }
+            .map { NSURL.fileURLWithPath("$folder/$it") }
+        return if (urls.isEmpty()) "the extension has written no files" else present(urls)
+    }
+
+    private fun present(items: List<Any>): String {
         var top: UIViewController = UIApplication.sharedApplication.keyWindow?.rootViewController
             ?: return "no window to present from"
         while (true) top = top.presentedViewController ?: break
-        val sheet = UIActivityViewController(activityItems = listOf(item), applicationActivities = null)
+        val sheet = UIActivityViewController(activityItems = items, applicationActivities = null)
         // Required on iPad, where the sheet is a popover.
         sheet.popoverPresentationController?.let {
             it.sourceView = top.view
@@ -137,6 +152,7 @@ private class IosLabPlatform : LabPlatform {
             Switch("App's own AVAudioEngine (I14c)", engine != null) { on -> setAppEngine(on, controller) }
             Action("Log audio notifications (I11)") { observeNotifications(controller) }
             Action("Log route (I12)") { logRoute(controller) }
+            Action("Share extension files (I23)") { controller.note(shareExtensionFiles()) }
         }
         Text("Broadcast extension (I17): tap the round button, pick Audio Lab, then record a Broadcast source.")
         UIKitView(

@@ -48,7 +48,8 @@ The build machine needs:
    sealed hierarchy or enum (a new `CommonPermission` or `PermissionStatus` case, say), which is
    binary-compatible but stops a consumer's exhaustive `when` from compiling.
 3. **Update `CHANGELOG.md`.** Move the `[Unreleased]` entries under a new `## [x.y.z] - YYYY-MM-DD`
-   heading.
+   heading. Also replace any `<date at release>` placeholder of an earlier release with its publication date:
+   `grep -n "<date at release>" CHANGELOG.md` must print nothing.
 4. **Update the root `README.md` install snippet** if the shown version string is pinned literally
    rather than left as a placeholder.
 5. **Commit and push** the version bump on a task branch, per `.claude/CLAUDE.md` § Branches and commits.
