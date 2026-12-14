@@ -37,6 +37,8 @@ internal fun linuxAudioHost(): DesktopAudioHost {
     return LinuxAudioHost(api, CoroutineScope(SupervisorJob() + Dispatchers.IO), first = first)
 }
 
+private const val MONITOR_FRAGMENT_MILLIS: Int = 150
+
 /**
  * [DesktopAudioHost] over PulseAudio: sources and sinks as devices, the monitor of the default sink as the sound of the
  * machine. The server converts to the rate and channel count asked for. It offers no per-application capture and no
@@ -94,15 +96,16 @@ internal class LinuxAudioHost(
 
     override fun openCapture(request: DesktopStreamRequest, sink: DesktopCaptureSink): DesktopCaptureStream {
         requireNode(request.deviceId, isSink = false)
-        val route = route(request, capture = true)
-        return capture(route, request.deviceId ?: known.value.defaultSource, request.framesPerBuffer, sink)
+        val node: String? = request.deviceId ?: known.value.defaultSource
+        val route = route(request, capture = true, node = node)
+        return capture(route, node, request.framesPerBuffer, sink)
     }
 
     override fun openRender(request: DesktopStreamRequest, source: DesktopRenderSource): DesktopRenderStream {
         requireNode(request.deviceId, isSink = true)
         // A server that remembered another output for this application connects there without being asked.
         val expected: String? = if (request.deviceId == null) known.value.defaultSink else null
-        val route = route(request, capture = false, expected)
+        val route = route(request, capture = false, expected = expected)
         return LinuxRenderStream(api, route, ::watch, ::describe, request.framesPerBuffer, source).open()
     }
 
@@ -122,7 +125,11 @@ internal class LinuxAudioHost(
             ?: throw DesktopAudioException(DesktopAudioError.DEVICE_NOT_FOUND)
         // The server does not move a monitor recording with the default output, so the host does.
         val route = Route(
-            spec(request, capture = true, monitor, pinned = true),
+            spec(
+                request, capture = true, monitor, pinned = true, layout = layoutOf(request, monitor),
+                // What a monitor is asked for drives its output: small fragments would wake the whole machine.
+                fragmentFrames = maxOf(request.framesPerBuffer, request.format.sampleRate * MONITOR_FRAGMENT_MILLIS / 1000),
+            ),
             follow = { known.value.defaultMonitor() },
             // An idle output may send nothing at all: that is not a loss while its monitor exists.
             mayBeSilent = { node -> known.value.nodes.any { it.name == node } },
@@ -157,10 +164,15 @@ internal class LinuxAudioHost(
     }
 
     /** A named device pins the stream to it: it ends once that node is no longer listed. */
-    private fun route(request: DesktopStreamRequest, capture: Boolean, expected: String? = null): Route {
+    private fun route(
+        request: DesktopStreamRequest,
+        capture: Boolean,
+        node: String? = null,
+        expected: String? = null,
+    ): Route {
         val name: String? = request.deviceId
         return Route(
-            spec(request, capture, name, pinned = name != null),
+            spec(request, capture, name, pinned = name != null, layout = node?.let { layoutOf(request, it) }),
             expected = expected,
             kindOf = ::kindOf,
             gone = { name != null && known.value.nodes.none { it.name == name } },
@@ -176,13 +188,30 @@ internal class LinuxAudioHost(
         if (!found) throw DesktopAudioException(DesktopAudioError.DEVICE_NOT_FOUND)
     }
 
-    private fun spec(request: DesktopStreamRequest, capture: Boolean, device: String?, pinned: Boolean) =
-        PulseStreamSpec(
+    /**
+     * A recording of more than two channels takes the channels of its node as they are, however many it has, and the
+     * recorder converts: the server's own layouts stop at six channels and mix the inputs of an interface into each
+     * other.
+     */
+    private fun layoutOf(request: DesktopStreamRequest, node: String): PulseNode? =
+        known.value.nodes.firstOrNull { it.name == node }
+            ?.takeIf { request.format.channelCount > 2 && it.channelCount > 0 }
+
+    private fun spec(
+        request: DesktopStreamRequest,
+        capture: Boolean,
+        device: String?,
+        pinned: Boolean,
+        layout: PulseNode? = null,
+        fragmentFrames: Int = request.framesPerBuffer,
+    ) = PulseStreamSpec(
             capture = capture,
             device = device,
             pinned = pinned,
             sampleRate = request.format.sampleRate,
-            channelCount = request.format.channelCount,
+            channelCount = layout?.channelCount ?: request.format.channelCount,
+            channelMap = layout?.channelMap?.takeIf { it.size > 2 && it.size == layout.channelCount },
+            fragmentFrames = fragmentFrames,
             framesPerBuffer = request.framesPerBuffer,
             name = request.applicationName?.takeIf { it.isNotBlank() } ?: defaultName,
             // What makes the desktop pause or lower music during a conversation.

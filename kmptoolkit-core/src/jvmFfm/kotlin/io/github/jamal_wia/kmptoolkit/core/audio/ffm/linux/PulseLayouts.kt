@@ -12,14 +12,14 @@ import java.lang.foreign.ValueLayout.JAVA_INT
 import java.lang.foreign.ValueLayout.JAVA_LONG
 import java.nio.ByteOrder
 
-/** `PA_CHANNELS_MAX`. */
-private const val CHANNELS_MAX: Long = 32L
-
 /**
  * The structures of `<pulse/...>` headers that are read or written, as laid out by a 64-bit C compiler. The members the
  * host does not use are declared too, so that the offsets come out of the declarations and not out of arithmetic.
  */
 internal object PulseLayouts {
+
+    /** `PA_CHANNELS_MAX`. */
+    const val CHANNELS_MAX: Int = 32
 
     /**
      * Refuses a process the layouts and the native-endian float samples are not written for.
@@ -39,16 +39,16 @@ internal object PulseLayouts {
         paddingLayout(3),
     )
 
-    private val CHANNEL_MAP: StructLayout = structLayout(
+    val CHANNEL_MAP: StructLayout = structLayout(
         JAVA_BYTE.withName("channels"),
         paddingLayout(3),
-        sequenceLayout(CHANNELS_MAX, JAVA_INT).withName("map"),
+        sequenceLayout(CHANNELS_MAX.toLong(), JAVA_INT).withName("map"),
     )
 
     private val CVOLUME: StructLayout = structLayout(
         JAVA_BYTE.withName("channels"),
         paddingLayout(3),
-        sequenceLayout(CHANNELS_MAX, JAVA_INT).withName("values"),
+        sequenceLayout(CHANNELS_MAX.toLong(), JAVA_INT).withName("values"),
     )
 
     /**

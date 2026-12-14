@@ -34,6 +34,8 @@ private const val SAMPLE_FLOAT32LE: Int = 5
 private const val FLAG_START_CORKED: Int = 0x0001
 private const val FLAG_INTERPOLATE_TIMING: Int = 0x0002
 private const val FLAG_AUTO_TIMING_UPDATE: Int = 0x0008
+private const val FLAG_NO_REMAP_CHANNELS: Int = 0x0010
+private const val FLAG_NO_REMIX_CHANNELS: Int = 0x0020
 private const val FLAG_DONT_MOVE: Int = 0x0200
 private const val FLAG_ADJUST_LATENCY: Int = 0x2000
 
@@ -374,7 +376,14 @@ internal class FfmPulseApi(
             formFactor = property(properties, "device.form_factor"),
             deviceClass = property(properties, "device.class"),
             activePort = portName(info.get(ADDRESS, nodeOffset("active_port"))),
+            channelMap = channelMap(info),
         )
+    }
+
+    private fun channelMap(info: MemorySegment): IntArray {
+        val count: Int = info.get(JAVA_BYTE, nodeOffset("channel_map", "channels")).toInt()
+        val first: Long = nodeOffset("channel_map", "map")
+        return IntArray(count.coerceIn(0, PulseLayouts.CHANNELS_MAX)) { info.get(JAVA_INT, first + it * 4L) }
     }
 
     private fun portName(port: MemorySegment): String? = if (port == MemorySegment.NULL) {
@@ -433,7 +442,7 @@ private class FfmPulseStream(
         sampleSpec.set(JAVA_INT, PulseLayouts.offset(PulseLayouts.SAMPLE_SPEC, "rate"), spec.sampleRate)
         sampleSpec.set(JAVA_BYTE, channelsAt, spec.channelCount.toByte())
         val created = pa.streamNew.invokeWithArguments(
-            connection.context, arena.allocateFrom(spec.name), sampleSpec, MemorySegment.NULL,
+            connection.context, arena.allocateFrom(spec.name), sampleSpec, nativeMap(spec.channelMap),
         ) as MemorySegment
         if (created == MemorySegment.NULL) throw failure(connection.errno())
         var connected = false
@@ -446,16 +455,28 @@ private class FfmPulseStream(
         return created
     }
 
+    private fun nativeMap(positions: IntArray?): MemorySegment {
+        if (positions == null) return MemorySegment.NULL
+        val layout = PulseLayouts.CHANNEL_MAP
+        val map: MemorySegment = arena.allocate(layout)
+        map.set(JAVA_BYTE, PulseLayouts.offset(layout, "channels"), positions.size.toByte())
+        val first: Long = PulseLayouts.offset(layout, "map")
+        positions.forEachIndexed { index, position -> map.set(JAVA_INT, first + index * 4L, position) }
+        return map
+    }
+
     private fun connect(created: MemorySegment, spec: PulseStreamSpec) {
         val blockBytes: Int = spec.framesPerBuffer * spec.channelCount * Float.SIZE_BYTES
+        val fragmentBytes: Int = spec.fragmentFrames * spec.channelCount * Float.SIZE_BYTES
         // All bits set, which is -1, leaves a member to the server.
         val attributes: MemorySegment = arena.allocate(PulseLayouts.BUFFER_ATTR)
         attributes.fill(0xFF.toByte())
         val member: String = if (spec.capture) "fragsize" else "tlength"
-        val wanted: Int = if (spec.capture) blockBytes else blockBytes * RENDER_BLOCKS
+        val wanted: Int = if (spec.capture) fragmentBytes else blockBytes * RENDER_BLOCKS
         attributes.set(JAVA_INT, PulseLayouts.offset(PulseLayouts.BUFFER_ATTR, member), wanted)
         val flags: Int = FLAG_START_CORKED or FLAG_INTERPOLATE_TIMING or FLAG_AUTO_TIMING_UPDATE or
-            FLAG_ADJUST_LATENCY or if (spec.pinned) FLAG_DONT_MOVE else 0
+            FLAG_ADJUST_LATENCY or (if (spec.pinned) FLAG_DONT_MOVE else 0) or
+            (if (spec.channelMap != null) FLAG_NO_REMAP_CHANNELS or FLAG_NO_REMIX_CHANNELS else 0)
         val device: MemorySegment = spec.device?.let { arena.allocateFrom(it) } ?: MemorySegment.NULL
         val result: Int = if (spec.capture) {
             pa.streamConnectRecord.invokeWithArguments(created, device, attributes, flags) as Int

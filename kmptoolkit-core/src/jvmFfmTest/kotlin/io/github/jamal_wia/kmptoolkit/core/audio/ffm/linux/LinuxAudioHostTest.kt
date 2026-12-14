@@ -474,6 +474,45 @@ class LinuxAudioHostTest {
     }
 
     @Test
+    fun moreThanTwoChannelsAreTakenAsTheNodeHasThem() = runTest {
+        val positions = IntArray(8) { 12 + it }
+        api.nodes.value = listOf(
+            sink("speaker"),
+            source("mic"),
+            PulseNode(
+                "interface", "Interface", false, false, null, 48_000, 8, "usb", null, "sound", channelMap = positions,
+            ),
+        )
+        val host = host()
+        fun wanting(channels: Int, id: String) = DesktopStreamRequest(
+            DesktopStreamFormat(16_000, channels, DesktopSampleFormat.FLOAT32), id, framesPerBuffer = 4,
+        )
+
+        val all = host.openCapture(wanting(8, "interface"), sink)
+        val some = host.openCapture(wanting(4, "interface"), sink)
+        val mono = host.openCapture(wanting(8, "mic"), sink)
+        val stereo = host.openCapture(wanting(2, "interface"), sink)
+
+        assertEquals(listOf(8, 8, 1, 2), listOf(all, some, mono, stereo).map { it.format.channelCount })
+        assertEquals(listOf(8, 8, 1, 8), listOf(all, some, mono, stereo).map { it.deviceChannelCount })
+        assertContentEquals(positions, api.streams[0].spec.channelMap)
+        assertContentEquals(positions, api.streams[1].spec.channelMap)
+        assertNull(api.streams[2].spec.channelMap)
+        assertNull(api.streams[3].spec.channelMap)
+        listOf(all, some, mono, stereo).forEach { it.close() }
+    }
+
+    @Test
+    fun deviceAudioAsksForLargeFragmentsAndAMicrophoneForItsBlocks() = runTest {
+        val host = host()
+
+        host.openCapture(request(), sink).close()
+        host.openDeviceAudio(DesktopDeviceAudioTarget.WholeSystem, request(), sink).close()
+
+        assertEquals(listOf(4, 2_400), api.streams.map { it.spec.fragmentFrames })
+    }
+
+    @Test
     fun aStreamTheServerMovedSaysWhereItIs() = runTest {
         val stream = host().openCapture(request(), sink)
         val pulse: FakeStream = api.streams.single()

@@ -228,7 +228,9 @@ silent playback, loopback and process loopback, the settings of the Voice Captur
 
 - Needs `libpulse.so.0` and a running sound server (PipeWire serves through `pipewire-pulse`); without them the recorder
   uses Java Sound.
-- Any sample rate and channel count the server takes: it converts.
+- Any sample rate the server takes: it converts, and so it does one or two channels. A recording of more than two
+  takes the channels of the input as they are, unmixed, and the recorder converts where the counts differ
+  (`ActualFormat.deviceChannelCount`).
 - A choice of input by kind works where the server tells the bus of a device (USB, Bluetooth, built-in). Wired
   headphones and headsets on a built-in card are told by the connector in use (`analog-output-headphones`,
   `[In] Headset`); plugging or pulling one is reported on a running stream within about three seconds, which ends a
