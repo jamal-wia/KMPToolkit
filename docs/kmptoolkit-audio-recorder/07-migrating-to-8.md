@@ -9,7 +9,7 @@ The recorder was rebuilt. Find call sites with
 | `prepare(path)` | `EncodedOutput(..., path = path)` or `WavOutput(path = path)` |
 | `AudioFormat.M4A` with `bitRate` | `EncodedOutput(OutputId("m4a"), Codec.Aac(128_000))`; the bit rate is per channel |
 | `AudioFormat.WAV` (iOS only) | `WavOutput` (every platform) |
-| `AudioFormat.AAC` (ADTS) | removed: use `Codec.Flac`, `Codec.Opus` (Android, iOS) or `WavOutput` to survive a crash, or `Codec.Aac` |
+| `AudioFormat.AAC` (ADTS) | removed: use `Codec.Flac`, `Codec.Opus` (on desktop with `kmptoolkit-audio-recorder-opus`) or `WavOutput` to survive a crash, or `Codec.Aac` |
 | `sampleRate` in the config | `CaptureFormat(sampleRate = ...)`; default 48000 |
 | `AudioRecorderConfig.levelFloorDbfs` | `RecordingRequest.level` (`LevelSettings`) |
 | `channelCount` | `CaptureFormat(channelCount = ...)` |

@@ -8,7 +8,7 @@ Package `io.github.jamal_wia.kmptoolkit.audio.recorder`. Everything here is sinc
 |---|---|---|
 | Android | `createAudioRecorder(context, coroutineContext = Dispatchers.Default)` | `createAudioInputs(context)` |
 | iOS | `createAudioRecorder(managesAudioSession = true, coroutineContext = Dispatchers.Default)` | `createAudioInputs(managesAudioSession = true)` |
-| Desktop JVM | `createAudioRecorder(backend = DesktopAudioBackend.AUTO, coroutineContext = Dispatchers.Default, applicationName = null)` | `createAudioInputs(backend = DesktopAudioBackend.AUTO)` |
+| Desktop JVM | `createAudioRecorder(backend = DesktopAudioBackend.AUTO, coroutineContext = Dispatchers.Default, applicationName = null, encoders = emptyList())` | `createAudioInputs(backend = DesktopAudioBackend.AUTO, encoders = emptyList())` |
 
 A `Job` in `coroutineContext` is ignored. `applicationName` is what a Linux sound server shows the app as and remembers
 its volume and device under; `null` is the program name (the `jpackage` launcher, else the jar or main class); set it for a packaged app, because a
@@ -16,7 +16,11 @@ main class such as `MainKt` is shared by many. `managesAudioSession = false`: th
 never configures or activates it, its category must allow recording and only `InputSelection.SystemDefault` can be
 chosen. `core.audio.DesktopAudioBackend` (of kmptoolkit-core): `AUTO` uses the native host where there is one (JDK 22+: macOS, Windows, and Linux
 with a PulseAudio or PipeWire server) and Java Sound elsewhere; `JAVA_SOUND` forces it; `NATIVE` answers everything as
-unsupported when there is no native host.
+unsupported when there is no native host. `encoders` takes `DesktopEncoder` add-ons; only artifacts of this suite
+implement it (today `OpusEncoding` of [`kmptoolkit-audio-recorder-opus`](../kmptoolkit-audio-recorder-opus/04-api-reference.md)).
+For one codec the first add-on that supports it encodes. Give `createAudioInputs` the same list, so that its
+support answers match the recorder's. Without it desktop answers `Codec.Opus` with
+`UnsupportedCode.OPTIONAL_MODULE_MISSING`.
 
 ## `AudioRecorder`
 
@@ -177,10 +181,10 @@ Invalid literal arguments throw `IllegalArgumentException`.
 
 A system encoder records with its own defaults where it has no setting, and the recording is not refused:
 
-| Option | iOS | Android |
-|---|---|---|
-| `application` | not used | not used |
-| `complexity` | not used | passed to the encoder |
+| Option | iOS | Android | Desktop (`-opus`) |
+|---|---|---|---|
+| `application` | not used | not used | used |
+| `complexity` | not used | passed to the encoder | used |
 
 On iOS `bitRate` becomes the nearest rate the encoder offers for the format.
 

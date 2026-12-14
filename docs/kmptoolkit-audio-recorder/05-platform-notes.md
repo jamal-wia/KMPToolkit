@@ -27,10 +27,18 @@ while the permission is undecided).
 |---|---|---|---|---|---|
 | Live stream, WAV, FLAC | yes | yes | yes | yes | yes |
 | AAC (`.m4a`) | yes | yes, AAC rates, up to 2 channels | no | yes, up to 2 channels | no |
-| Opus (`.opus`) | API 29+ | yes, 8/12/16/24/48 kHz, up to 2 channels | no | no | no |
+| Opus (`.opus`) | API 29+ | yes, 8/12/16/24/48 kHz, up to 2 channels | with `-opus`, same rates, up to 2 channels | with `-opus` | with `-opus` |
 
 The AAC rates on iOS are 8, 11.025, 12, 16, 22.05, 24, 32, 44.1 and 48 kHz. A rate or channel count the iOS encoder
 does not take is `UnsupportedCodec` at `prepare`; ask `AudioInputs.support` first.
+
+"with `-opus`" means with the optional artifact
+[`kmptoolkit-audio-recorder-opus`](../kmptoolkit-audio-recorder-opus/01-overview.md) passed to
+`createAudioRecorder(encoders = listOf(OpusEncoding))`; without it desktop refuses `Codec.Opus` with
+`OPTIONAL_MODULE_MISSING`. There it honours the bit rate, the application and the complexity.
+
+There is no AAC on Linux (`PLATFORM_CANNOT`): the system has no AAC encoder to call, and shipping one would put the
+AAC patent licence on every application. Use `Codec.Opus` (with the artifact above) or `Codec.Flac`.
 
 M4A is written by the platform muxer to its path and is not readable if the process dies. WAV, FLAC and Opus files are
 written as the audio arrives.
@@ -146,7 +154,8 @@ default or a named device (`InputSelection.Device`), monitoring with `requireHea
 
 What does not:
 
-- AAC files: `UnsupportedCodec`. WAV and FLAC files are written. Opus is not offered on desktop.
+- AAC files: `UnsupportedCodec`. WAV and FLAC files are written, and Opus with `kmptoolkit-audio-recorder-opus` (see
+  "Formats").
 - Reporting an overrun: Java Sound counts only the frames it hands over (`longFramePosition` included), so audio it
   drops when the recording is read too slowly is missing without a trace, and every later position is earlier by that
   much. The native hosts report it.

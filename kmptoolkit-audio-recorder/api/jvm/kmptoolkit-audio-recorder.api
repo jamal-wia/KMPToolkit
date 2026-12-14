@@ -147,10 +147,10 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorder$D
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorderFactory_jvmKt {
-	public static final fun createAudioInputs (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioBackend;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioInputs;
-	public static synthetic fun createAudioInputs$default (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioBackend;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioInputs;
-	public static final fun createAudioRecorder (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioBackend;Lkotlin/coroutines/CoroutineContext;Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorder;
-	public static synthetic fun createAudioRecorder$default (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioBackend;Lkotlin/coroutines/CoroutineContext;Ljava/lang/String;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorder;
+	public static final fun createAudioInputs (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioBackend;Ljava/util/List;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioInputs;
+	public static synthetic fun createAudioInputs$default (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioBackend;Ljava/util/List;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioInputs;
+	public static final fun createAudioRecorder (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioBackend;Lkotlin/coroutines/CoroutineContext;Ljava/lang/String;Ljava/util/List;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorder;
+	public static synthetic fun createAudioRecorder$default (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioBackend;Lkotlin/coroutines/CoroutineContext;Ljava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorder;
 }
 
 public abstract class io/github/jamal_wia/kmptoolkit/audio/recorder/AudioSources {
@@ -233,6 +233,11 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/Codec$Opus : io
 	public final fun getComplexity ()I
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public abstract class io/github/jamal_wia/kmptoolkit/audio/recorder/DesktopEncoder {
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/EncoderPort;)V
+	public final fun getPort ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/EncoderPort;
 }
 
 public abstract class io/github/jamal_wia/kmptoolkit/audio/recorder/DeviceAudioScope {
@@ -1649,6 +1654,17 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/engine/Permissi
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/PermissionState;
 	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/PermissionState;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/audio/recorder/internal/encode/ogg/OggOpusStream {
+	public static final field Companion Lio/github/jamal_wia/kmptoolkit/audio/recorder/internal/encode/ogg/OggOpusStream$Companion;
+	public final fun finish ()Z
+	public final fun write ([BJ)Z
+}
+
+public final class io/github/jamal_wia/kmptoolkit/audio/recorder/internal/encode/ogg/OggOpusStream$Companion {
+	public final fun open (Lio/github/jamal_wia/kmptoolkit/files/FileWriter;[BLjava/lang/String;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/internal/encode/ogg/OggOpusStream;
+	public static synthetic fun open$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/internal/encode/ogg/OggOpusStream$Companion;Lio/github/jamal_wia/kmptoolkit/files/FileWriter;[BLjava/lang/String;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/internal/encode/ogg/OggOpusStream;
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/internal/encode/ogg/OggPageWriter {

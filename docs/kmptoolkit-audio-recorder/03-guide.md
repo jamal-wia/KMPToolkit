@@ -217,6 +217,17 @@ Send the chunks of `PreparedRecording.audio` (`toPcm16LittleEndian()` or `sample
 `droppedFrames`) to your transport and feed received audio to a `LiveAudioPlayer`. `write` and `writePcm16` queue without
 suspending and return how much was taken; `writeAll` and `writeAllPcm16` suspend until all of it is queued.
 
+## Opus on desktop
+
+Desktop has no system Opus encoder. Add `kmptoolkit-audio-recorder-opus` and pass it when the recorder is created;
+the request is the one you use on Android and iOS:
+
+```kotlin
+val recorder: AudioRecorder = createAudioRecorder(encoders = listOf(OpusEncoding))   // jvmMain
+```
+
+Ask for 8, 12, 16, 24 or 48 kHz, mono or stereo. AAC stays unavailable on Linux: use Opus or FLAC there.
+
 ## Asking before recording
 
 `createAudioInputs(...)` gives `devices` (kept current while collected) and `support(request)`, a `SupportReport` of
