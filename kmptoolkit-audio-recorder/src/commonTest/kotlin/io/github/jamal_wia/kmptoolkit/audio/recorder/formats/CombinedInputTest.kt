@@ -2,6 +2,7 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.formats
 
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioChunk
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceAudioScope
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Harness
@@ -125,7 +126,128 @@ class CombinedInputEngineTest {
         assertEquals(LossCause.SourceStalled, lost.cause)
     }
 
-    private fun mixedRequest(layout: TrackLayout.Mixed): RecordingRequest = request(
+    @Test
+    fun aSourceThatStoppedForAWhileLosesNothingAfterwards() = runTest {
+        val harness = Harness(this, input = engine)
+        harness.recorder.prepare(mixedRequest(TrackLayout.Mixed()))
+        harness.recorder.start()
+        // Five seconds in blocks of 100 ms; the device delivers nothing from the second to the fourth second.
+        for (step in 0 until 50) {
+            val nanos: Long = step * 100_000_000L
+            microphone.audio(FloatArray(1_600) { 0.25f }, nanos = nanos)
+            if (step < 10 || step >= 40) device.audio(FloatArray(1_600) { 0.5f }, nanos = nanos)
+            harness.settle()
+        }
+        harness.recorder.stop()
+        harness.settle()
+        assertEquals(80_000, harness.stream.size)
+        assertEquals(List(16_000) { 0.75f }, harness.stream.subList(0, 16_000))
+        assertEquals(List(48_000) { 0.25f }, harness.stream.subList(16_000, 64_000))
+        assertEquals(List(16_000) { 0.75f }, harness.stream.subList(64_000, 80_000))
+        val lost: RecordingEvent.AudioLost = harness.events<RecordingEvent.AudioLost>().single()
+        assertEquals(1, lost.track)
+        assertEquals(16_000L, lost.position)
+        assertEquals(48_000L, lost.frames)
+    }
+
+    @Test
+    fun aStallThatBeganBeforeTheRecordingIsReportedFromFrameZero() = runTest {
+        val harness = Harness(this, input = engine)
+        harness.recorder.prepare(mixedRequest(TrackLayout.Mixed(), preRollFrames = 8_000))
+        for (step in 0 until 30) {
+            microphone.audio(FloatArray(1_600) { 0.25f }, nanos = step * 100_000_000L)
+            harness.settle()
+        }
+        harness.recorder.start()
+        microphone.audio(FloatArray(1_600) { 0.25f }, nanos = 3_000_000_000L)
+        harness.settle()
+        val result = assertIs<RecorderResult.Success<RecordingResult>>(harness.recorder.stop()).value
+        harness.settle()
+        val lost: RecordingEvent.AudioLost = harness.events<RecordingEvent.AudioLost>().single()
+        assertEquals(0L, lost.position)
+        assertEquals(result.frames, lost.frames)
+    }
+
+    @Test
+    fun separateTracksShareOneTimeLine() = runTest {
+        val harness = Harness(this, input = engine)
+        harness.recorder.prepare(separateRequest())
+        harness.recorder.start()
+        microphone.audio(FloatArray(6_400) { 0.25f }, nanos = 0)
+        device.audio(FloatArray(1_600) { 0.5f }, nanos = 300_000_000, track = 0)
+        harness.settle()
+        harness.recorder.stop()
+        harness.settle()
+        val late: List<AudioChunk> = harness.chunks.filter { it.track == 1 }
+        assertEquals(4_800L, late.first().startFrame)
+        assertEquals(4_800L, late.first().droppedFrames)
+        assertEquals(List(1_600) { 0.5f }, late.flatMap { it.samples.toList() })
+        val lost: RecordingEvent.AudioLost = harness.events<RecordingEvent.AudioLost>().single()
+        assertEquals(1, lost.track)
+        assertEquals(0L, lost.position)
+        assertEquals(4_800L, lost.frames)
+    }
+
+    @Test
+    fun separateTracksStartAtOneInstantAfterThePreRoll() = runTest {
+        val harness = Harness(this, input = engine)
+        harness.recorder.prepare(separateRequest(preRollFrames = 3_200))
+        // A sample is its own capture position, so that equal values mean the same instant.
+        fun ramp(from: Int): FloatArray = FloatArray(1_600) { (from + it) / 100_000f }
+        for (step in 0 until 10) {
+            microphone.audio(ramp(step * 1_600), nanos = step * 100_000_000L)
+            // 50 ms behind the microphone's blocks.
+            device.audio(ramp(800 + step * 1_600), nanos = 50_000_000L + step * 100_000_000L)
+            harness.settle()
+        }
+        harness.recorder.start()
+        harness.settle()
+        harness.recorder.stop()
+        harness.settle()
+        val first: Float = 13_600 / 100_000f
+        assertEquals(first, harness.chunks.first { it.track == 0 }.samples.first())
+        assertEquals(first, harness.chunks.first { it.track == 1 }.samples.first())
+        assertEquals(emptyList(), harness.events<RecordingEvent.AudioLost>())
+    }
+
+    @Test
+    fun separateTracksAreAlignedAgainAfterAPause() = runTest {
+        val harness = Harness(this, input = engine)
+        harness.recorder.prepare(separateRequest())
+        harness.recorder.start()
+        microphone.audio(FloatArray(1_600) { 0.25f }, nanos = 0)
+        device.audio(FloatArray(800) { 0.5f }, nanos = 0, track = 0)
+        harness.settle()
+        harness.recorder.pause()
+        harness.settle()
+        harness.recorder.resume()
+        microphone.audio(FloatArray(1_600) { 0.25f }, nanos = 5_000_000_000L)
+        device.audio(FloatArray(1_600) { 0.5f }, nanos = 5_000_000_000L)
+        harness.settle()
+        harness.recorder.stop()
+        harness.settle()
+        for (track in 0..1) {
+            val chunks: List<AudioChunk> = harness.chunks.filter { it.track == track }
+            val resumed: AudioChunk = chunks.first { it.startFrame >= 1_600 }
+            assertEquals(1_600L, resumed.startFrame, "track $track")
+            assertEquals(if (track == 0) 0.25f else 0.5f, resumed.samples.first(), "track $track")
+            assertEquals(3_200L, chunks.last().let { it.startFrame + it.frameCount }, "track $track")
+        }
+        assertEquals(emptyList(), harness.events<RecordingEvent.AudioLost>())
+    }
+
+    private fun separateRequest(preRollFrames: Int = 0): RecordingRequest = request(
+        files = emptyList(),
+        sources = AudioSources.combined(
+            AudioSources.microphone(),
+            AudioSources.deviceAudio(DeviceAudioScope.System),
+            TrackLayout.Separate,
+        ),
+        preRollFrames = preRollFrames,
+    )
+
+    private fun mixedRequest(layout: TrackLayout.Mixed, preRollFrames: Int = 0): RecordingRequest = request(
+        preRollFrames = preRollFrames,
         files = emptyList(),
         sources = AudioSources.combined(
             AudioSources.microphone(),

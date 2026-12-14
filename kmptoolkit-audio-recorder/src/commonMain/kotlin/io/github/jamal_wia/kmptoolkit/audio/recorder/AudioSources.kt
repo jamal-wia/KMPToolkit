@@ -129,7 +129,10 @@ public abstract class DeviceAudioScope internal constructor() {
  * @since 8.0.0
  */
 public sealed interface TrackLayout {
-    /** Each source is its own track: chunks carry [AudioChunk.track], file outputs write one file per track. */
+    /**
+     * Each source is its own track: chunks carry [AudioChunk.track], file outputs write one file per track. With
+     * capture timestamps from both engines the tracks share one time line, the later one preceded by silence.
+     */
     public data object Separate : TrackLayout
 
     /**

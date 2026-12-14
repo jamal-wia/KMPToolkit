@@ -143,10 +143,12 @@ class TrackMixerTest {
         val mixer = TrackMixer(1, sampleRate = 1_000, maxSkewFrames = 2)
         val mixed: Mixed = mixer.add(0, FloatArray(5) { 0.1f }, captureNanos = 0).single()
         assertEquals(3, mixed.samples.size)
-        assertEquals(listOf(1 to 3L), mixed.gaps.map { it.track to it.frames })
+        // Told once, when the track is back.
+        assertEquals(emptyList(), mixed.gaps)
         assertNone(mixer.add(1, FloatArray(3) { 0.2f }, captureNanos = 0))
         val next: Mixed = mixer.add(1, floatArrayOf(0.2f), captureNanos = 0).single()
         assertContentEquals(floatArrayOf(0.3f), next.samples)
+        assertEquals(listOf(Triple(1, 0L, 3L)), next.gaps.map { Triple(it.track, next.position + it.offset, it.frames) })
     }
 
     @Test

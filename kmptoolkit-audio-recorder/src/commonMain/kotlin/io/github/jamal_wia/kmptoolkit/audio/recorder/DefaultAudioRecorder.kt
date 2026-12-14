@@ -8,6 +8,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineOpenResult
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineOpenSpec
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.MonitorPort
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.CombinedInputEngine
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.TrackAligner
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.TrackMixer
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.PermissionState
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.MicrophoneOwners
@@ -185,6 +186,13 @@ internal class DefaultAudioRecorder(
             gains = floatArrayOf(layout.microphoneGain, layout.deviceGain),
         )
     }
+
+    private fun alignerFor(request: RecordingRequest): TrackAligner? =
+        if ((request.sources as? CombinedSources)?.combinedLayout == TrackLayout.Separate) {
+            TrackAligner(request.format.sampleRate)
+        } else {
+            null
+        }
 
     private inner class Session(val request: RecordingRequest, val token: Long) : PipelineListener {
         val inbox: PipelineInbox = PipelineInbox()
@@ -450,6 +458,7 @@ internal class DefaultAudioRecorder(
             sinks = session.sinks.toList(),
             listener = session,
             mixer = mixerFor(request),
+            aligner = alignerFor(request),
         ).start(finishers, session.result)
         // Under the gate: a release() lands either before this, and nothing is started, or after it.
         val refused: RecorderError? = gate.exclusive {

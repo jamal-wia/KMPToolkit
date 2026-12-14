@@ -239,7 +239,10 @@ public enum class LossCause {
     Interruption,
     IngestOverflow,
 
-    /** One source of a mixed recording delivered nothing, or started late; the mix holds the other one only. */
+    /**
+     * One source of combined sources delivered nothing for a while, or started late; its positions hold silence.
+     * Told once per stall, when the source is back or at stop.
+     */
     SourceStalled,
 }
 

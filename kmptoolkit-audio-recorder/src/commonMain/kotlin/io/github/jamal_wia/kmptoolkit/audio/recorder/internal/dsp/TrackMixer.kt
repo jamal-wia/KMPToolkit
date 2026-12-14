@@ -12,7 +12,32 @@ internal class MixGap(
     val tail: Boolean = false,
 )
 
-/** One mixed stretch starting at [position], with what the tracks lack in it. */
+/**
+ * Frames between the first block of a track and the first block of the anchoring one: by capture time when both
+ * engines give it, otherwise by the arrival times. Positive when this block is the later one.
+ */
+internal fun alignmentOffset(
+    sampleRate: Int,
+    captureNanos: Long?,
+    startedArrivalNanos: Long,
+    anchorCaptureNanos: Long?,
+    anchorArrivalNanos: Long,
+): Long {
+    val difference: Long = if (captureNanos != null && anchorCaptureNanos != null) {
+        captureNanos - anchorCaptureNanos
+    } else {
+        startedArrivalNanos - anchorArrivalNanos
+    }
+    val half: Long = if (difference >= 0) NANOS_PER_SECOND / 2 else -NANOS_PER_SECOND / 2
+    return (difference * sampleRate + half) / NANOS_PER_SECOND
+}
+
+private const val NANOS_PER_SECOND: Long = 1_000_000_000L
+
+/**
+ * One mixed stretch starting at [position], with what the tracks lack in it. A stall of a source is told once, with
+ * the stretch in which it ended, so its offset can be negative.
+ */
 internal class Mixed(
     val position: Long,
     val samples: FloatArray,
@@ -28,8 +53,10 @@ internal class Mixed(
  *
  * A position is mixed when both tracks have passed it, or, so that a silent track cannot stall the other, when one is
  * more than [maxSkewFrames] of audio ahead ([startWaitFrames] while the other has delivered nothing yet); what the late
- * track then lacks is zeros and is reported as a gap. Audio that arrives for a position already mixed is dropped, it
- * was reported as missing. The sum is limited to [-1, 1]. One owner.
+ * track then lacks is zeros. Such a stall is reported as one gap when the track delivers again, or at [drain]. A
+ * track that comes back is aligned anew by the time of its block, so a source that delivers nothing while it is silent
+ * loses nothing afterwards; only audio captured for positions already mixed is dropped. The sum is limited to
+ * [-1, 1]. One owner.
  */
 internal class TrackMixer(
     private val channelCount: Int,
@@ -51,6 +78,13 @@ internal class TrackMixer(
         /** Frames still to be dropped because their positions were mixed without them. */
         var late: Long = 0
         var delivered: Boolean = false
+
+        /** The mix went on without it: its next block is placed by its time again. */
+        var stalled: Boolean = false
+
+        /** The open stall: where it began and how long it is, `0` frames when there is none. */
+        var stallStart: Long = 0
+        var stallFrames: Long = 0
     }
 
     private class Anchor(val captureNanos: Long?, val arrivalNanos: Long, val position: Long)
@@ -78,19 +112,33 @@ internal class TrackMixer(
     ): List<Mixed> {
         val state: Track = tracks[track]
         val frames: Int = samples.size / channelCount
-        if (!state.delivered) {
+        var gap: Long = gapFrames
+        var dropped: Long = droppedFrames
+        if (state.stalled) {
+            // Positions mixed without it already stand for whatever it says was lost.
+            if (frames == 0) return mix(ready(), drained = false)
+            state.stalled = false
+            gap = 0
+            dropped = 0
+            align(track, frames, captureNanos, arrivalNanos)
+        } else if (!state.delivered) {
             state.delivered = true
             align(track, frames, captureNanos, arrivalNanos)
         }
         for (i in samples.indices) samples[i] *= gains[track]
-        if (droppedFrames > 0) push(state, Segment(droppedFrames, null, LossCause.IngestOverflow))
-        if (gapFrames > 0) push(state, Segment(gapFrames, null, cause))
+        if (dropped > 0) push(state, Segment(dropped, null, LossCause.IngestOverflow))
+        if (gap > 0) push(state, Segment(gap, null, cause))
         if (frames > 0) push(state, Segment(frames.toLong(), samples, null))
         return mix(ready(), drained = false)
     }
 
     /** What is left when the input stops; the shorter track is padded. */
-    fun drain(): List<Mixed> = mix(tracks.maxOf { it.total }, drained = true)
+    fun drain(): List<Mixed> {
+        val result: List<Mixed> = mix(tracks.maxOf { it.total }, drained = true)
+        val open: MutableList<MixGap> = mutableListOf()
+        tracks.forEachIndexed { number, track -> closeStall(number, track, position, open) }
+        return if (open.isEmpty()) result else result + Mixed(position, FloatArray(0), open, null)
+    }
 
     /** After [drain]: the next blocks are aligned anew, continuing at the position reached. */
     fun reset() {
@@ -101,6 +149,8 @@ internal class TrackMixer(
             track.audio = 0
             track.late = 0
             track.delivered = false
+            track.stalled = false
+            track.stallFrames = 0
         }
     }
 
@@ -112,12 +162,8 @@ internal class TrackMixer(
             anchor = Anchor(captureNanos, started, position)
             return
         }
-        val difference: Long = if (captureNanos != null && first.captureNanos != null) {
-            captureNanos - first.captureNanos
-        } else {
-            started - first.arrivalNanos
-        }
-        val offset: Long = (difference * sampleRate + if (difference >= 0) HALF_SECOND else -HALF_SECOND) / SECOND
+        val offset: Long =
+            alignmentOffset(sampleRate, captureNanos, started, first.captureNanos, first.arrivalNanos)
         val state: Track = tracks[track]
         // Where this track starts, seen from the position mixed so far.
         val start: Long = first.position + offset - position
@@ -172,10 +218,16 @@ internal class TrackMixer(
                 val step: Int = minOf(segment.frames, (frames - done).toLong()).toInt()
                 val samples: FloatArray? = segment.samples
                 if (samples == null) {
-                    segment.cause?.let { gaps += MixGap(number, done.toLong(), segment.frames, it) }
-                    segment.cause = null
+                    if (segment.cause == LossCause.SourceStalled) {
+                        extendStall(track, position + done, step.toLong())
+                    } else {
+                        closeStall(number, track, position + done, gaps)
+                        segment.cause?.let { gaps += MixGap(number, done.toLong(), segment.frames, it) }
+                        segment.cause = null
+                    }
                     segment.used = 0
                 } else {
+                    closeStall(number, track, position + done, gaps)
                     val from: Int = segment.used * channelCount
                     for (i in 0 until step * channelCount) output[done * channelCount + i] += samples[from + i]
                     segment.used += step
@@ -188,9 +240,13 @@ internal class TrackMixer(
             }
             if (done < frames) {
                 // The uneven tail of a stopping input is no loss, a track that never delivered is.
-                val tail: Boolean = drained && track.delivered
-                gaps += MixGap(number, done.toLong(), (frames - done).toLong(), LossCause.SourceStalled, tail)
-                if (track.delivered) track.late += frames - done
+                if (drained && track.delivered) {
+                    closeStall(number, track, position + done, gaps)
+                    gaps += MixGap(number, done.toLong(), (frames - done).toLong(), LossCause.SourceStalled, true)
+                } else {
+                    extendStall(track, position + done, (frames - done).toLong())
+                    track.stalled = track.delivered
+                }
             }
         }
         for (i in output.indices) output[i] = output[i].coerceIn(-1f, 1f)
@@ -201,10 +257,23 @@ internal class TrackMixer(
         return mixed
     }
 
+    private fun extendStall(track: Track, at: Long, frames: Long) {
+        if (track.stallFrames == 0L) track.stallStart = at
+        track.stallFrames += frames
+    }
+
+    /** Tells the open stall of [track], which ends at the position [end], relative to the stretch being mixed. */
+    private fun closeStall(number: Int, track: Track, end: Long, gaps: MutableList<MixGap>) {
+        if (track.stallFrames == 0L) return
+        // A stall still open at the end stops where the uneven tail began.
+        val start: Long = minOf(track.stallStart, end)
+        gaps += MixGap(number, start - position, track.stallFrames, LossCause.SourceStalled)
+        track.stallFrames = 0
+    }
+
     private fun nanosOf(frames: Long): Long = frames * SECOND / sampleRate
 
     private companion object {
         const val SECOND: Long = 1_000_000_000L
-        const val HALF_SECOND: Long = SECOND / 2
     }
 }
