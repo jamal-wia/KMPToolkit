@@ -18,7 +18,8 @@ import java.lang.invoke.MethodHandle
 import java.lang.invoke.MethodHandles
 import java.lang.invoke.MethodType
 
-private const val CONTEXT_NOAUTOSPAWN: Int = 1
+/** A server that starts on demand is started, as any other client does; `client.conf` can forbid it. */
+private const val CONTEXT_NOFLAGS: Int = 0
 private const val CONTEXT_READY: Int = 4
 private const val CONTEXT_FAILED: Int = 5
 private const val CONTEXT_TERMINATED: Int = 6
@@ -188,7 +189,7 @@ private class PulseConnection(private val pa: PulseLibrary, name: String, role: 
 
     private fun connect() {
         val started = pa.contextConnect.invokeWithArguments(
-            context, MemorySegment.NULL, CONTEXT_NOAUTOSPAWN, MemorySegment.NULL,
+            context, MemorySegment.NULL, CONTEXT_NOFLAGS, MemorySegment.NULL,
         ) as Int
         if (started < 0) throw failure(errno())
         await { contextState() == CONTEXT_READY }

@@ -362,8 +362,9 @@ public interface NativeAudioHostProvider {
 
 /**
  * The host of the process. With [preferNative] on a JDK 22+ runtime the native one is loaded; when there is none, or it
- * fails to load, the Java Sound host answers and [DesktopAudioHost.runtime] says so. The same instance is returned for
- * the same choice, because capture and playback must share one native host.
+ * fails to load, the Java Sound host answers and [DesktopAudioHost.runtime] says so, and the next call tries the native
+ * one again. Once had, the same instance is returned for the same choice, because capture and playback must share one
+ * native host.
  */
 @ToolkitInternalApi
 public fun desktopAudioHost(preferNative: Boolean): DesktopAudioHost =

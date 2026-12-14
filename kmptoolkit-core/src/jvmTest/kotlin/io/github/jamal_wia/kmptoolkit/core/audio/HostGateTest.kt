@@ -74,6 +74,23 @@ class HostGateTest {
     }
 
     @Test
+    fun aNativeHostThatCouldNotBeHadIsAskedForAgainAndOneThatCameIsKept() {
+        var server = false
+        var selections = 0
+        val choice = NativeChoice {
+            selections++
+            select(22) { if (server) ProvidingHosts::class.java else throw ClassNotFoundException("no server") }
+        }
+
+        assertEquals(DesktopAudioRuntime.JAVA_SOUND_ONLY, choice.get().runtime)
+        server = true
+        assertSame(nativeHost, choice.get())
+        server = false
+        assertSame(nativeHost, choice.get())
+        assertEquals(2, selections)
+    }
+
+    @Test
     fun theSameHostIsReturnedForTheSameChoice() {
         assertSame(desktopAudioHost(preferNative = false), desktopAudioHost(preferNative = false))
         assertSame(desktopAudioHost(preferNative = true), desktopAudioHost(preferNative = true))

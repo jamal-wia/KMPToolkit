@@ -31,7 +31,9 @@ internal object ProcessHosts {
         JavaSoundHost(SystemLineCatalog, CoroutineScope(SupervisorJob() + Dispatchers.IO))
     }
 
-    val preferNative: DesktopAudioHost by lazy { selectNativeHost(HostEnvironment.system()) { javaSound } }
+    private val native: NativeChoice = NativeChoice { selectNativeHost(HostEnvironment.system()) { javaSound } }
+
+    val preferNative: DesktopAudioHost get() = native.get()
 }
 
 /**

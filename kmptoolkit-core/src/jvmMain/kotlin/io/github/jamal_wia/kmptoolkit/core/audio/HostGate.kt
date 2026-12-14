@@ -2,6 +2,7 @@
 
 package io.github.jamal_wia.kmptoolkit.core.audio
 
+import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 
 /** FFM is final in JDK 22. */
@@ -42,6 +43,21 @@ internal fun selectNativeHost(environment: HostEnvironment, javaSound: () -> Des
         error
     }
     return FallbackHost(javaSound(), failure)
+}
+
+/**
+ * The host [select] gives, kept for the process once it came without a failure. A native host that could not be had is
+ * asked for again at the next call: a sound server may not have been up yet, as for an application started at login.
+ */
+internal class NativeChoice(private val select: () -> DesktopAudioHost) {
+    private val lock: StateMachineLock = StateMachineLock()
+
+    // Guarded by [lock].
+    private var kept: DesktopAudioHost? = null
+
+    fun get(): DesktopAudioHost = lock.exclusive {
+        kept ?: select().also { if (it.nativeFailure == null) kept = it }
+    }
 }
 
 private class FallbackHost(

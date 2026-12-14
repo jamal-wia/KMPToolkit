@@ -240,8 +240,8 @@ silent playback, loopback and process loopback, the settings of the Voice Captur
 
 ### Linux native (JDK 22+, PulseAudio or PipeWire)
 
-- Needs `libpulse.so.0` and a running sound server (PipeWire serves through `pipewire-pulse`); without them the recorder
-  uses Java Sound.
+- Needs `libpulse.so.0` and a sound server (PipeWire serves through `pipewire-pulse`; a PulseAudio that starts on
+  demand is started). Without them the recorder uses Java Sound, and a recorder created later tries again.
 - Any sample rate the server takes: it converts, and so it does one or two channels. A recording of more than two
   takes the channels of the input as they are, unmixed, and the recorder converts where the counts differ
   (`ActualFormat.deviceChannelCount`).
