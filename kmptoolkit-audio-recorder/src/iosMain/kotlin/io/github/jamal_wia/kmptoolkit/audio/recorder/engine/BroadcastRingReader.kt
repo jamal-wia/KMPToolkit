@@ -124,7 +124,7 @@ internal class BroadcastRingReader(
         val reading: Reading = lock.exclusive { current }
             ?: return EngineCallResult.Failure(RecorderError.EngineFailure(RecorderOperation.START))
         lock.exclusive {
-            reading.skipToNow()
+            reading.skipToNow(clock())
             reading.delivering = true
         }
         reading.job = CoroutineScope(dispatcher).launch {
@@ -145,7 +145,7 @@ internal class BroadcastRingReader(
         val reading: Reading = lock.exclusive { current }
             ?: return EngineCallResult.Failure(RecorderError.EngineFailure(RecorderOperation.RESUME))
         lock.exclusive {
-            reading.skipToNow()
+            reading.skipToNow(clock())
             reading.delivering = true
         }
         return EngineCallResult.Success
@@ -264,10 +264,11 @@ internal class BroadcastRingReader(
         private var quiet: Boolean = false
 
         /** Called with `lock` held. */
-        fun skipToNow() {
+        fun skipToNow(nowNanos: Long) {
             rings.forEach { it.skipToNow() }
             // What a pause swallowed is not missing.
             quiet = false
+            deliveredAtNanos = nowNanos
         }
 
         /** Called with `lock` held. */

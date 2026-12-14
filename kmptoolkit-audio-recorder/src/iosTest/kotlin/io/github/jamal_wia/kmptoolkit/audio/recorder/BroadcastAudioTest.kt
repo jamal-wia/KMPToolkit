@@ -185,6 +185,35 @@ class BroadcastAudioTest {
     }
 
     @Test
+    fun aPauseIsNoPartOfTheGapOfASilenceAfterIt() = runTest {
+        val reader = reader()
+        val forwarder = forwarder()
+        reader.open(EngineOpenSpec(request(BroadcastTrack.APP_AUDIO), 1), sink)
+        reader.start()
+        runCurrent()
+        forwarder.write(BroadcastTrack.APP_AUDIO, block(0.25f))
+        advanceTimeBy(20)
+        runCurrent()
+        reader.pause()
+        advanceTimeBy(60_000)
+        runCurrent()
+
+        reader.resume()
+        runCurrent()
+        advanceTimeBy(300)
+        runCurrent()
+        forwarder.write(BroadcastTrack.APP_AUDIO, block(0.25f))
+        advanceTimeBy(20)
+        runCurrent()
+        reader.close()
+        forwarder.broadcastFinished()
+
+        val frames: Long = block(0.25f).frames.toLong()
+        // 320 ms from the resume to the delivery; the minute of the pause is not missing.
+        assertEquals(listOf(0L, 48_000L * 320 / 1_000 - frames), gaps)
+    }
+
+    @Test
     fun aHeartbeatThatStops_endsTheBroadcastOnce() = runTest {
         val extension = StandardTestDispatcher()
         val forwarder = BroadcastAudioForwarder(
