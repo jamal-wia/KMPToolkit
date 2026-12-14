@@ -228,6 +228,9 @@ internal class AvPlayerNodeLiveEngine(
                 when (event) {
                     is AudioSessionEvent.InterruptionBegan -> {
                         interrupted = true
+                        // Stays paused until start(): the system's end of the interruption resumes nothing.
+                        running = false
+                        node?.pause()
                         listener.onInterrupted()
                     }
                     is AudioSessionEvent.InterruptionEnded -> listener.onInterruptionEnded(event.shouldResume)

@@ -193,7 +193,8 @@ class AvEngineCaptureTest {
         val opened = engine().opened()
 
         assertEquals("configure PLAY_AND_RECORD MEASUREMENT hfp=false", control.log.first())
-        assertEquals(44_100, opened.format.resampledFrom)
+        assertEquals(44_100, opened.format.deviceSampleRate)
+        assertNull(opened.format.resampledFrom)
         assertEquals(AudioDeviceId("mic"), opened.input?.device?.id)
         assertEquals(Applied.Off, opened.processing.echoCancellation)
         platform.block(block(0))

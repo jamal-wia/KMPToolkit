@@ -1,0 +1,177 @@
+@file:OptIn(ExperimentalForeignApi::class)
+
+package io.github.jamal_wia.kmptoolkit.audio.recorder
+
+import kotlinx.cinterop.ByteVar
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.alloc
+import kotlinx.cinterop.get
+import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.pointed
+import kotlinx.cinterop.ptr
+import kotlinx.cinterop.reinterpret
+import kotlinx.cinterop.sizeOf
+import kotlinx.cinterop.value
+import platform.CoreAudioTypes.AudioBufferList
+import platform.CoreAudioTypes.kAudioFormatFlagIsBigEndian
+import platform.CoreAudioTypes.kAudioFormatFlagIsFloat
+import platform.CoreAudioTypes.kAudioFormatFlagIsNonInterleaved
+import platform.CoreAudioTypes.kAudioFormatLinearPCM
+import platform.CoreFoundation.CFRelease
+import platform.CoreMedia.CMAudioFormatDescriptionGetStreamBasicDescription
+import platform.CoreMedia.CMBlockBufferRefVar
+import platform.CoreMedia.CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer
+import platform.CoreMedia.CMSampleBufferGetFormatDescription
+import platform.CoreMedia.CMSampleBufferGetNumSamples
+import platform.CoreMedia.CMSampleBufferRef
+import platform.Foundation.NSFileManager
+import platform.ReplayKit.RPSampleBufferType
+import platform.ReplayKit.RPSampleBufferTypeAudioApp
+import platform.ReplayKit.RPSampleBufferTypeAudioMic
+import kotlin.random.Random
+import kotlin.time.DurationUnit
+
+/**
+ * The extension side of [BroadcastAudioChannel]: create one in an `RPBroadcastSampleHandler`, pass it every audio
+ * sample buffer and call [broadcastFinished] at the end. The app records them with
+ * [AudioSources.Companion.broadcastExtension].
+ *
+ * Calls come from one thread at a time, as ReplayKit delivers. Nothing here throws: without access to the App Group,
+ * or for a sample format it does not read, the audio is dropped.
+ *
+ * @throws IllegalArgumentException when [outputs] asks for files, which the extension does not write yet.
+ * @since 8.0.0
+ */
+public class BroadcastAudioForwarder internal constructor(
+    private val channel: BroadcastAudioChannel,
+    outputs: BroadcastOutputs,
+    private val directory: () -> String?,
+) {
+    public constructor(
+        channel: BroadcastAudioChannel,
+        outputs: BroadcastOutputs = BroadcastOutputs(),
+    ) : this(channel, outputs, { appGroupDirectory(channel.appGroupIdentifier) })
+
+    init {
+        require(!outputs.wav && !outputs.flac) { "The extension cannot write its own files yet." }
+    }
+
+    private val sessionId: Long = Random.nextLong()
+    private val writers: MutableMap<BroadcastTrack, BroadcastRingWriter> = mutableMapOf()
+    private var formatGeneration: Long = 0
+    private var finished: Boolean = false
+
+    /** Call with every `audioApp` and `audioMic` sample buffer; other types are ignored. */
+    public fun forward(sampleBuffer: CMSampleBufferRef, type: RPSampleBufferType) {
+        val track: BroadcastTrack = when (type) {
+            RPSampleBufferTypeAudioApp -> BroadcastTrack.APP_AUDIO
+            RPSampleBufferTypeAudioMic -> BroadcastTrack.MICROPHONE
+            else -> return
+        }
+        val block: PcmBlock = decode(sampleBuffer) ?: return
+        write(track, block)
+    }
+
+    /** Tells the app the broadcast is over. Idempotent; later buffers are dropped. */
+    public fun broadcastFinished() {
+        finished = true
+        writers.values.forEach { it.finish() }
+        writers.clear()
+    }
+
+    internal fun write(track: BroadcastTrack, block: PcmBlock) {
+        if (finished) return
+        var writer: BroadcastRingWriter? = writers[track]
+        if (writer == null || writer.sampleRate != block.sampleRate || writer.channelCount != block.channelCount) {
+            val folder: String = directory() ?: return
+            val capacity: Long =
+                (channel.ringDuration.toDouble(DurationUnit.SECONDS) * block.sampleRate).toLong().coerceAtLeast(1)
+            // A new format starts a new ring, which the reader tells by its id.
+            writer = BroadcastRingWriter.create(
+                ringPath(folder, channel.channelName, track),
+                block.sampleRate,
+                block.channelCount,
+                capacity,
+                sessionId + formatGeneration++,
+            ) ?: return
+            writers[track] = writer
+        }
+        writer.write(block.samples, block.frames)
+    }
+
+    private fun decode(sampleBuffer: CMSampleBufferRef): PcmBlock? = memScoped {
+        val description = CMSampleBufferGetFormatDescription(sampleBuffer) ?: return null
+        val format = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointed ?: return null
+        val frames: Int = CMSampleBufferGetNumSamples(sampleBuffer).toInt()
+        val channels: Int = format.mChannelsPerFrame.toInt()
+        if (format.mFormatID != kAudioFormatLinearPCM || frames <= 0 || channels !in 1..2) return null
+        val planar: Boolean = format.mFormatFlags and kAudioFormatFlagIsNonInterleaved != 0u
+        val buffers: Int = if (planar) channels else 1
+        // Room for two buffers: the list type has one built in.
+        val storage = alloc(sizeOf<AudioBufferList>() * 2, 8)
+        val list: AudioBufferList = storage.reinterpret<AudioBufferList>()
+        val retained: CMBlockBufferRefVar = alloc()
+        val status: Int = CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
+            sampleBuffer,
+            null,
+            list.ptr,
+            (sizeOf<AudioBufferList>() * 2).toULong(),
+            null,
+            null,
+            0u,
+            retained.ptr,
+        )
+        if (status != 0) return null
+        try {
+            val planes: List<ByteArray> = (0 until buffers).map { index: Int ->
+                val buffer = list.mBuffers[index]
+                val data = buffer.mData?.reinterpret<ByteVar>() ?: return null
+                ByteArray(buffer.mDataByteSize.toInt()) { data[it] }
+            }
+            decodePcm(
+                planes = planes,
+                frames = frames,
+                channelCount = channels,
+                bitsPerSample = format.mBitsPerChannel.toInt(),
+                isFloat = format.mFormatFlags and kAudioFormatFlagIsFloat != 0u,
+                isBigEndian = format.mFormatFlags and kAudioFormatFlagIsBigEndian != 0u,
+            )?.let { PcmBlock(it, frames, channels, format.mSampleRate.toInt()) }
+        } finally {
+            retained.value?.let { CFRelease(it) }
+        }
+    }
+}
+
+/** Interleaved Float32 audio as it goes into the ring. */
+internal class PcmBlock(val samples: FloatArray, val frames: Int, val channelCount: Int, val sampleRate: Int)
+
+/**
+ * Linear PCM of 16-bit integers or 32-bit floats as interleaved Float32. [planes] holds one array per channel, or a
+ * single interleaved one. `null` for other sample sizes or short data.
+ */
+internal fun decodePcm(
+    planes: List<ByteArray>,
+    frames: Int,
+    channelCount: Int,
+    bitsPerSample: Int,
+    isFloat: Boolean,
+    isBigEndian: Boolean,
+): FloatArray? {
+    val size: Int = bitsPerSample / 8
+    if (!(isFloat && size == 4) && !(!isFloat && size == 2)) return null
+    val perPlane: Int = channelCount / planes.size
+    if (planes.any { it.size < frames * perPlane * size }) return null
+    return FloatArray(frames * channelCount) { sample: Int ->
+        val plane: ByteArray = if (planes.size == 1) planes[0] else planes[sample % channelCount]
+        val at: Int = (if (planes.size == 1) sample else sample / channelCount) * size
+        var bits = 0
+        for (index in 0 until size) {
+            val shift: Int = 8 * (if (isBigEndian) size - 1 - index else index)
+            bits = bits or ((plane[at + index].toInt() and 0xFF) shl shift)
+        }
+        if (isFloat) Float.fromBits(bits) else bits.toShort() / 32768f
+    }
+}
+
+internal fun appGroupDirectory(identifier: String): String? =
+    NSFileManager.defaultManager.containerURLForSecurityApplicationGroupIdentifier(identifier)?.path

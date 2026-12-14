@@ -587,3 +587,20 @@ Public since 8.0.0 and **not yet used by the recorder**: `prepare` still takes a
 | iOS `AudioSources.broadcastExtension`, `BroadcastAudioChannel`, `BroadcastTrack`, `BroadcastOutputs` | broadcast-extension audio | names non-blank |
 
 `engine.AudioInputEngine`, `EngineSink`, `EncoderPort`, `MonitorPort` and their types are `@ToolkitInternalApi`.
+
+## `BroadcastAudioForwarder` (iOS only)
+
+```kotlin
+public class BroadcastAudioForwarder(channel: BroadcastAudioChannel, outputs: BroadcastOutputs = BroadcastOutputs()) {
+    public fun forward(sampleBuffer: CMSampleBufferRef, type: RPSampleBufferType)
+    public fun broadcastFinished()
+}
+```
+
+The broadcast upload extension's side of `BroadcastAudioChannel`. Create one in the extension's
+`RPBroadcastSampleHandler`, pass every sample buffer to `forward` (only `audioApp` and `audioMic` are used) and call
+`broadcastFinished` at the end. It writes a ring file per track into the App Group container. Calls come from one
+thread at a time. It never throws while forwarding: without the App Group, or for a format other than 16-bit or Float32
+linear PCM with one or two channels, the audio is dropped. `outputs` asking for WAV or FLAC files is refused with
+`IllegalArgumentException`: the extension does not write its own files yet. Nothing in the app records from the channel
+yet.

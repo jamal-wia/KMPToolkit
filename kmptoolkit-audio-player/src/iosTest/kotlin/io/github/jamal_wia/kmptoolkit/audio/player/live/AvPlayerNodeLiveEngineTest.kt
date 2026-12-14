@@ -20,6 +20,7 @@ import kotlinx.coroutines.test.runTest
 import platform.AVFAudio.AVAudioEngine
 import platform.AVFAudio.AVAudioSessionInterruptionNotification
 import platform.AVFAudio.AVAudioSessionInterruptionTypeBegan
+import platform.AVFAudio.AVAudioSessionInterruptionTypeEnded
 import platform.AVFAudio.AVAudioSessionInterruptionTypeKey
 import platform.Foundation.NSNotificationCenter
 import kotlin.test.Test
@@ -198,9 +199,19 @@ class AvPlayerNodeLiveEngineTest {
             mapOf<Any?, Any>(AVAudioSessionInterruptionTypeKey to AVAudioSessionInterruptionTypeBegan),
         )
         port.instance.stop()
+        assertFalse(node.playing)
+        node.playOne()
+        center.postNotificationName(
+            AVAudioSessionInterruptionNotification,
+            null,
+            mapOf<Any?, Any>(AVAudioSessionInterruptionTypeKey to AVAudioSessionInterruptionTypeEnded),
+        )
+        assertFalse(node.playing)
+        assertEquals(3, source.rendered)
         engine.start()
 
-        assertEquals(listOf("interrupted"), source.events)
+        assertEquals(listOf("interrupted", "ended false"), source.events)
+        assertTrue(node.playing)
         assertTrue(port.instance.isRunning)
     }
 

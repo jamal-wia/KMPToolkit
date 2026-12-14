@@ -141,7 +141,8 @@ internal class AvEngineCapture(
                 deviceSampleRate = capture.deviceRate,
                 deviceChannelCount = capture.deviceChannels,
                 capturePrecision = CapturePrecision.FLOAT32,
-                resampledFrom = capture.deviceRate?.takeIf { it != request.format.sampleRate },
+                // AVAudioConverter is the platform converting; the library resamples nothing here.
+                resampledFrom = null,
             ),
             input = input,
             processing = capture.applied ?: iosAppliedProcessing(false, false, platform.microphoneMode()),
