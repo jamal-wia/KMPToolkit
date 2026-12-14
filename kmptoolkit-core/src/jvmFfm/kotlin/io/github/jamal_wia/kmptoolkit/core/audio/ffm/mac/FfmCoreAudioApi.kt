@@ -88,6 +88,12 @@ internal class FfmCoreAudioApi : CoreAudioApi {
     private val stopUnit = toolbox.call("AudioOutputUnitStop", JAVA_INT, ADDRESS)
     private val renderUnit = toolbox.call("AudioUnitRender", JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS)
 
+    // Converters
+    private val newConverter = toolbox.call("AudioConverterNew", JAVA_INT, ADDRESS, ADDRESS, ADDRESS)
+    private val fillConverter = toolbox.call("AudioConverterFillComplexBuffer", JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS)
+    private val resetConverter = toolbox.call("AudioConverterReset", JAVA_INT, ADDRESS)
+    private val disposeConverter = toolbox.call("AudioConverterDispose", JAVA_INT, ADDRESS)
+
     // Files
     private val createFile = toolbox.call("ExtAudioFileCreateWithURL", JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS)
     private val setFile = toolbox.call("ExtAudioFileSetProperty", JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS)
@@ -455,6 +461,131 @@ internal class FfmCoreAudioApi : CoreAudioApi {
         }
     }
 
+    override fun createRateConverter(inputRate: Int, outputRate: Int, channelCount: Int): MacRateConverter {
+        val arena: Arena = Arena.ofShared()
+        try {
+            val result: MemorySegment = arena.allocate(ADDRESS)
+            val status = newConverter.invokeWithArguments(
+                floatFormat(arena, inputRate, channelCount),
+                floatFormat(arena, outputRate, channelCount),
+                result,
+            ) as Int
+            if (status != 0) {
+                throw DesktopAudioException(DesktopAudioError.UNSUPPORTED_FORMAT, platformCode = status.toLong())
+            }
+            return Converter(arena, result.get(ADDRESS, 0), inputRate, outputRate, channelCount)
+        } catch (error: Throwable) {
+            arena.close()
+            throw asDesktopFailure(error)
+        }
+    }
+
+    /**
+     * `AudioConverterFillComplexBuffer` asks for its input on the calling thread, so the upcall never runs on the
+     * real-time thread. The converter keeps a pointer into what it was given until it asks again, so every call here
+     * drains it until it does.
+     */
+    private inner class Converter(
+        private val arena: Arena,
+        private val converter: MemorySegment,
+        private val inputRate: Int,
+        private val outputRate: Int,
+        private val channelCount: Int,
+    ) : MacRateConverter {
+        private val frameBytes: Long = channelCount * 4L
+        private var inputArena: Arena = Arena.ofShared()
+        private var input: MemorySegment = MemorySegment.NULL
+        private val output: MemorySegment = arena.allocate(CONVERTED_FRAMES * frameBytes, 16L)
+        private val list: MemorySegment = arena.allocate(24L, 8L)
+        private val size: MemorySegment = arena.allocate(JAVA_INT)
+        private var pending: Int = 0
+        private var ending: Boolean = false
+
+        private val source: MemorySegment = upcall(
+            arena, this, Converter::class.java, "onInput",
+            FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS),
+        )
+
+        /** `AudioConverterComplexInputDataProc`: all there is at once, then "no more for now" or the end. */
+        @Suppress("unused", "UNUSED_PARAMETER")
+        fun onInput(
+            self: MemorySegment,
+            packets: MemorySegment,
+            data: MemorySegment,
+            descriptions: MemorySegment,
+            client: MemorySegment,
+        ): Int = try {
+            val count: MemorySegment = packets.reinterpret(4L)
+            if (pending == 0) {
+                count.set(JAVA_INT, 0, 0)
+                if (ending) 0 else NO_MORE_FOR_NOW
+            } else {
+                val buffers: MemorySegment = data.reinterpret(24L)
+                buffers.set(JAVA_INT, 0, 1)
+                buffers.set(JAVA_INT, 8, channelCount)
+                buffers.set(JAVA_INT, 12, (pending * frameBytes).toInt())
+                buffers.set(ADDRESS, 16, input)
+                count.set(JAVA_INT, 0, pending)
+                pending = 0
+                0
+            }
+        } catch (_: Throwable) {
+            -1
+        }
+
+        override fun convert(samples: FloatArray, frames: Int): FloatArray {
+            val bytes: Long = frames * frameBytes
+            if (input.byteSize() < bytes) {
+                inputArena.close()
+                inputArena = Arena.ofShared()
+                input = inputArena.allocate(bytes, 16L)
+            }
+            MemorySegment.copy(samples, 0, input, JAVA_FLOAT, 0L, frames * channelCount)
+            pending = frames
+            return drain(frames.toLong() * outputRate / inputRate)
+        }
+
+        override fun flush(): FloatArray {
+            ending = true
+            return drain(0L)
+        }
+
+        private fun drain(expected: Long): FloatArray {
+            var result = FloatArray(((expected + CONVERTED_FRAMES) * channelCount).toInt())
+            var filled = 0
+            while (true) {
+                size.set(JAVA_INT, 0, CONVERTED_FRAMES)
+                list.set(JAVA_INT, 0, 1)
+                list.set(JAVA_INT, 8, channelCount)
+                list.set(JAVA_INT, 12, (CONVERTED_FRAMES * frameBytes).toInt())
+                list.set(ADDRESS, 16, output)
+                val status = fillConverter.invokeWithArguments(
+                    converter, source, MemorySegment.NULL, size, list, MemorySegment.NULL,
+                ) as Int
+                if (status != 0 && status != NO_MORE_FOR_NOW) {
+                    throw DesktopAudioException(DesktopAudioError.FAILED, platformCode = status.toLong())
+                }
+                val count: Int = size.get(JAVA_INT, 0) * channelCount
+                if (filled + count > result.size) result = result.copyOf((filled + count) * 2)
+                MemorySegment.copy(output, JAVA_FLOAT, 0L, result, filled, count)
+                filled += count
+                if (status == NO_MORE_FOR_NOW || count == 0) return result.copyOf(filled)
+            }
+        }
+
+        override fun reset() {
+            pending = 0
+            ending = false
+            resetConverter.invokeWithArguments(converter)
+        }
+
+        override fun dispose() {
+            disposeConverter.invokeWithArguments(converter)
+            inputArena.close()
+            arena.close()
+        }
+    }
+
     // region process taps
 
     override fun openTap(target: DesktopDeviceAudioTarget, io: MacIo): MacUnit {
@@ -755,6 +886,12 @@ internal class FfmCoreAudioApi : CoreAudioApi {
         private const val PROPERTY_VOICE_GAIN = 2101
         private const val PROPERTY_VOICE_DUCKING = 2108
         private const val DUCKING_LEVEL_MIN = 10
+
+        /** Output frames taken from a converter in one call. */
+        private const val CONVERTED_FRAMES = 4096
+
+        /** Our own status: the converter hands out what it has and can be fed again later. */
+        private val NO_MORE_FOR_NOW: Int = fourCc("more")
 
         /** Runs an upcall body: a `Throwable` that escapes one ends the process. */
         private inline fun guarded(onFailure: () -> kotlin.Unit = {}, body: () -> kotlin.Unit): Int = try {

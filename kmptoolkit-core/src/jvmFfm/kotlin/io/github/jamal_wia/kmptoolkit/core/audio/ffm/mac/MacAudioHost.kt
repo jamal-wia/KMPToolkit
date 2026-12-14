@@ -46,8 +46,9 @@ internal fun macAudioHost(): DesktopAudioHost = MacAudioHost(
  * voice-processing unit for noise suppression, echo cancellation and gain control, a process tap for the machine's own
  * sound and `ExtAudioFile` for AAC.
  *
- * Capture runs at the device's own rate (the HAL unit does not convert it); playback and voice processing take the rate
- * asked for. Device changes are polled, not listened for.
+ * The HAL unit captures at the device's own rate only, so capture is converted to the rate asked for by the system's
+ * `AudioConverter` on the stream's delivery thread; [DesktopCaptureStream.deviceSampleRate] tells the device's rate.
+ * Playback and voice processing take the rate asked for. Device changes are polled, not listened for.
  */
 internal class MacAudioHost(
     private val api: CoreAudioApi,
@@ -141,6 +142,7 @@ internal class MacAudioHost(
             api, route, ::watch, request.framesPerBuffer, sink, paired,
             deviceSampleRate = hardware?.nominalRate?.takeIf { it > 0 },
             deviceChannelCount = hardware?.inputChannels?.takeIf { it > 0 },
+            outputRate = request.format.sampleRate,
         ).open()
     }
 
@@ -159,7 +161,10 @@ internal class MacAudioHost(
         if (!hasTaps()) throw DesktopAudioException(DesktopAudioError.UNSUPPORTED_RUNTIME)
         // A tap is not tied to a device that can be pulled out, and is silent while nothing plays: no stall watch.
         val tap = Route(follow = null, initial = 0, open = { _, io -> api.openTap(target, io) })
-        return MacCaptureStream(api, tap, watches = null, request.framesPerBuffer, sink).open()
+        return MacCaptureStream(
+            api, tap, watches = null, request.framesPerBuffer, sink,
+            outputRate = request.format.sampleRate,
+        ).open()
     }
 
     override fun createAacWriter(path: String, sampleRate: Int, channelCount: Int, bitRate: Int?): DesktopAacWriter {

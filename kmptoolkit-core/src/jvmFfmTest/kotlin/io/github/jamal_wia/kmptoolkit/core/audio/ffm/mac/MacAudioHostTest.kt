@@ -72,7 +72,39 @@ private class FakeUnit(val spec: MacUnitSpec, val io: MacIo, override val ioFram
         .also { io.process(MemorySegment.ofArray(it), frames, NO_HOST_TIME) }
 }
 
+/** Every second frame of 48 kHz mono is 24 kHz; it holds one output frame back, as a filter would. */
+private class HalvingConverter : MacRateConverter {
+    private var held: FloatArray = FloatArray(0)
+    var disposed: Boolean = false
+    var resets: Int = 0
+
+    override fun convert(samples: FloatArray, frames: Int): FloatArray {
+        val halved: FloatArray = held + FloatArray(frames / 2) { samples[it * 2] }
+        held = halved.copyOfRange(halved.size - 1, halved.size)
+        return halved.copyOf(halved.size - 1)
+    }
+
+    override fun flush(): FloatArray = held.also { held = FloatArray(0) }
+
+    override fun reset() {
+        resets++
+        held = FloatArray(0)
+    }
+
+    override fun dispose() {
+        disposed = true
+    }
+}
+
 private class FakeCoreAudio : CoreAudioApi {
+    val converters: MutableList<HalvingConverter> = mutableListOf()
+    var converterFailure: Boolean = false
+
+    override fun createRateConverter(inputRate: Int, outputRate: Int, channelCount: Int): MacRateConverter {
+        if (converterFailure) throw DesktopAudioException(DesktopAudioError.UNSUPPORTED_FORMAT)
+        return HalvingConverter().also { converters += it }
+    }
+
     var devices: List<MacDevice> = listOf(device(1, "one"))
     var default: Int = 1
     var defaultOutput: Int? = null
@@ -147,8 +179,8 @@ class MacAudioHostTest {
     }
 
     @Test
-    fun captureRunsAtTheDeviceRateAndDeliversBlocksWithTheirTime() = runTest {
-        val stream = host().openCapture(request(rate = 16_000), sink)
+    fun captureAtTheDeviceRateDeliversBlocksWithTheirTime() = runTest {
+        val stream = host().openCapture(request(rate = 48_000), sink)
         val unit: FakeUnit = api.units.single()
         assertEquals(48_000, stream.format.sampleRate)
         stream.start()
@@ -161,6 +193,45 @@ class MacAudioHostTest {
         assertEquals(1_000_000_000L, time)
         stream.close()
         assertEquals(listOf("start", "stop", "dispose"), unit.calls.toList())
+    }
+
+    @Test
+    fun anotherRateIsConvertedByTheSystemAndTimedByWhatTheConverterHolds() = runTest {
+        val stream = host().openCapture(request(rate = 24_000), sink)
+        val unit: FakeUnit = api.units.single()
+        assertEquals(24_000, stream.format.sampleRate)
+        assertEquals(48_000, stream.deviceSampleRate)
+        assertEquals(48_000, unit.spec.sampleRate)
+        stream.start()
+
+        unit.capture(0.1f, 0.2f, 0.3f, 0.4f, hostTimeNanos = 1_000_000_000L)
+        val (first: List<Float>, firstTime: Long?) = sink.blocks.next()
+        unit.capture(0.5f, 0.6f, 0.7f, 0.8f)
+        val (second: List<Float>, secondTime: Long?) = sink.blocks.next()
+
+        assertEquals(listOf(0.1f), first)
+        assertEquals(1_000_000_000L, firstTime)
+        // The held frame comes out first: its time is that of the input frame it was made of.
+        assertEquals(listOf(0.3f, 0.5f), second)
+        assertEquals(1_000_000_000L + 1_000_000_000L / 24_000, secondTime)
+
+        stream.stop()
+        // What the converter still held is delivered before stop returns.
+        assertEquals(listOf(0.7f), sink.blocks.next().first)
+        assertEquals(1, api.converters.single().resets)
+        stream.start()
+        stream.close()
+        assertTrue(api.converters.single().disposed)
+    }
+
+    @Test
+    fun aConversionTheSystemCannotMakeIsAnUnsupportedFormat() = runTest {
+        api.converterFailure = true
+
+        val error = assertFailsWith<DesktopAudioException> { host().openCapture(request(rate = 16_000), sink) }
+
+        assertEquals(DesktopAudioError.UNSUPPORTED_FORMAT, error.error)
+        assertEquals(listOf("dispose"), api.units.single().calls.toList())
     }
 
     @Test
@@ -179,7 +250,7 @@ class MacAudioHostTest {
         api.defaultOutput = 2
 
         val voiced = host().openCapture(request(voice = setOf(DesktopVoiceFeature.ECHO_CANCELLATION)), sink)
-        val plain = host().openCapture(request(), sink)
+        val plain = host().openCapture(request(rate = 48_000), sink)
 
         assertEquals(listOf(1 to 1, 0 to 2), currentDevices(api.units[0].spec))
         assertEquals(listOf(0 to 1), currentDevices(api.units[1].spec))
@@ -207,7 +278,7 @@ class MacAudioHostTest {
 
     @Test
     fun aRefusedStartCarriesTheSystemCode() = runTest {
-        val stream = host().openCapture(request(), sink)
+        val stream = host().openCapture(request(rate = 48_000), sink)
         api.units.single().startStatus = -66
 
         val error = assertFailsWith<DesktopAudioException> { stream.start() }
@@ -226,7 +297,7 @@ class MacAudioHostTest {
 
     @Test
     fun anIoProcedureThatIsNotCalledForFourSecondsIsALostDevice() = runTest {
-        val stream = host().openCapture(request(), sink)
+        val stream = host().openCapture(request(rate = 48_000), sink)
         stream.start()
         runCurrent()
         val unit: FakeUnit = api.units.single()
@@ -243,7 +314,7 @@ class MacAudioHostTest {
 
     @Test
     fun aDefaultStreamMovesWithTheDefaultDevice() = runTest {
-        val stream = host().openCapture(request(), sink)
+        val stream = host().openCapture(request(rate = 48_000), sink)
         stream.start()
         runCurrent()
         api.devices = listOf(device(1, "one"), device(2, "two"))
@@ -261,7 +332,7 @@ class MacAudioHostTest {
     @Test
     fun aDeviceThatBecomesAnotherKindReportsARouteChangeWithoutReopening() = runTest {
         api.devices = listOf(device(1, "one", DesktopDeviceKind.WIRED))
-        val stream = host().openCapture(request(), sink)
+        val stream = host().openCapture(request(rate = 48_000), sink)
         stream.start()
         runCurrent()
         tick()
@@ -278,7 +349,7 @@ class MacAudioHostTest {
 
     @Test
     fun aNewDefaultOfAnotherRateLosesTheCapture() = runTest {
-        val stream = host().openCapture(request(), sink)
+        val stream = host().openCapture(request(rate = 48_000), sink)
         stream.start()
         runCurrent()
         api.devices = listOf(device(1, "one"), device(2, "two", rate = 44_100))
@@ -431,7 +502,7 @@ class MacAudioHostTest {
 
             override fun onError(error: DesktopAudioException) = Unit
         }
-        val stream = host().openCapture(request(), holding)
+        val stream = host().openCapture(request(rate = 48_000), holding)
         val unit: FakeUnit = api.units.single()
         stream.start()
         unit.capture(0f, 0f, 0f, 0f)
@@ -449,7 +520,7 @@ class MacAudioHostTest {
 
     @Test
     fun aHoleInTheHostTimeIsToldAsLostFrames() = runTest {
-        val stream = host().openCapture(request(), sink)
+        val stream = host().openCapture(request(rate = 48_000), sink)
         val unit: FakeUnit = api.units.single()
         stream.start()
         // Four frames at 48 kHz.
@@ -468,7 +539,7 @@ class MacAudioHostTest {
 
     @Test
     fun cyclesTheUnitCouldNotHandOverAreNotCountedASecondTime() = runTest {
-        val stream = host().openCapture(request(), sink)
+        val stream = host().openCapture(request(rate = 48_000), sink)
         val unit: FakeUnit = api.units.single()
         stream.start()
 
@@ -500,7 +571,7 @@ class MacAudioHostTest {
 
     @Test
     fun whatPassedWhileStoppedIsNotLost() = runTest {
-        val stream = host().openCapture(request(), sink)
+        val stream = host().openCapture(request(rate = 48_000), sink)
         val unit: FakeUnit = api.units.single()
         stream.start()
         unit.capture(0f, 0f, 0f, 0f, hostTimeNanos = 1_000_000_000L)
@@ -568,7 +639,7 @@ class MacAudioHostTest {
 
     @Test
     fun deviceAudioIsATapAtItsOwnFormat() = runTest {
-        val stream = host().openDeviceAudio(DesktopDeviceAudioTarget.WholeSystem, request(), sink)
+        val stream = host().openDeviceAudio(DesktopDeviceAudioTarget.WholeSystem, request(rate = 48_000), sink)
 
         assertEquals(listOf<DesktopDeviceAudioTarget>(DesktopDeviceAudioTarget.WholeSystem), api.taps)
         assertEquals(DesktopStreamFormat(48_000, 2, DesktopSampleFormat.FLOAT32), stream.format)

@@ -4,6 +4,7 @@ import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioRuntime
 import io.github.jamal_wia.kmptoolkit.core.audio.ffm.NativeAudioHosts
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -65,6 +66,47 @@ class MacSystemTest {
             ).invokeWithArguments(block, 1.toByte())
         }
         assertTrue(called.get())
+    }
+
+    @Test
+    fun theSystemConverterKeepsToneAndTimingAtAThirdOfTheRate() {
+        onMac()
+        val converter: MacRateConverter = FfmCoreAudioApi().createRateConverter(48_000, 16_000, 2)
+        try {
+            repeat(2) {
+                // One second of 1 kHz on the left, a step half way through on the right.
+                val input = FloatArray(48_000 * 2) { index ->
+                    val frame = index / 2
+                    when {
+                        index % 2 == 0 -> sin(2 * PI * 1_000 * frame / 48_000).toFloat() * 0.5f
+                        frame >= 24_000 -> 0.5f
+                        else -> 0f
+                    }
+                }
+                var output = FloatArray(0)
+                var at = 0
+                while (at < 48_000) {
+                    val frames = minOf(480, 48_000 - at)
+                    output += converter.convert(input.copyOfRange(at * 2, (at + frames) * 2), frames)
+                    at += frames
+                }
+                val streamed: Int = output.size / 2
+                output += converter.flush()
+                val total: Int = output.size / 2
+
+                // The converter holds a little back until the end, and gives all of it then.
+                assertTrue(streamed in 15_800..16_000, "streamed $streamed")
+                assertTrue(total in 15_990..16_010, "total $total")
+                val rising = (101 until 15_900).count { output[(it - 1) * 2] < 0f && output[it * 2] >= 0f }
+                assertTrue(rising in 986..989, "rising $rising")
+                // No delay: the step of input frame 24000 comes out at output frame 8000.
+                val step = (0 until total).first { output[it * 2 + 1] >= 0.25f }
+                assertTrue(step in 7_998..8_002, "step at $step")
+                converter.reset()
+            }
+        } finally {
+            converter.dispose()
+        }
     }
 
     @Test

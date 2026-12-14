@@ -76,6 +76,22 @@ internal interface MacUnit {
     fun applied(): Map<DesktopVoiceFeature, Boolean> = emptyMap()
 }
 
+/**
+ * The system's sample rate converter (`AudioConverter`) over interleaved `Float` frames, for one stream. Used by one
+ * thread at a time. A failing call throws `DesktopAudioException`.
+ */
+internal interface MacRateConverter {
+    /** The frames that come out for [frames] more input frames; fewer at the start, while the filter fills. */
+    fun convert(samples: FloatArray, frames: Int): FloatArray
+
+    /** What the converter still holds. [reset] has to follow before the next [convert]. */
+    fun flush(): FloatArray
+
+    fun reset()
+
+    fun dispose()
+}
+
 /** An AAC file being written; every call returns 0 or the `OSStatus` of the failure. */
 internal interface MacAacFile {
     fun write(samples: FloatArray, offset: Int, frames: Int): Int
@@ -101,6 +117,9 @@ internal interface CoreAudioApi {
     fun isAlive(handle: Int): Boolean
 
     fun openUnit(spec: MacUnitSpec, io: MacIo): MacUnit
+
+    /** @throws DesktopAudioException with `UNSUPPORTED_FORMAT` when the system has no such conversion. */
+    fun createRateConverter(inputRate: Int, outputRate: Int, channelCount: Int): MacRateConverter
 
     /** A process tap on an aggregate device; the unit reports the tap's own format. */
     fun openTap(target: DesktopDeviceAudioTarget, io: MacIo): MacUnit

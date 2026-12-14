@@ -87,6 +87,11 @@ internal abstract class MacStream(
 
     private inner class Worker(private val previous: Worker?) : Runnable {
         val halt: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
+        /** A stop made outside a callback still gets what the run holds. */
+        // low-level-sync: blocking-thread - written before [halt] is set, read after it was seen
+        @Volatile
+        var flushes: Boolean = false
         val failure: MutableStateFlow<DesktopAudioException?> = MutableStateFlow(null)
         val moved: MutableStateFlow<DesktopDevice?> = MutableStateFlow(null)
         val thread: Thread = Thread(this, name).apply { isDaemon = true }
@@ -95,6 +100,7 @@ internal abstract class MacStream(
         override fun run() {
             previous?.join()
             try {
+                onRun()
                 while (!halt.value) {
                     failure.value?.let { error ->
                         finish(this)
@@ -106,6 +112,7 @@ internal abstract class MacStream(
                     // low-level-sync: blocking-thread - the IO thread must not block, so it wakes this thread by unpark
                     if (!halt.value && !step()) LockSupport.park(this)
                 }
+                if (flushes) onHalted()
             } catch (error: Exception) {
                 if (!halt.value) {
                     finish(this)
@@ -155,6 +162,12 @@ internal abstract class MacStream(
 
     /** The run ended on a failure; no lock is held. */
     protected open fun died() = Unit
+
+    /** First call of a run, on its thread, after the run before has ended. */
+    protected open fun onRun() = Unit
+
+    /** Last call of a run that was stopped from outside, on its thread. */
+    protected open fun onHalted() = Unit
 
     /** Before a run: what arrived while stopped is stale. */
     protected open fun beforeStart() = Unit
@@ -322,6 +335,7 @@ internal abstract class MacStream(
     private fun halt(): Worker? {
         val run: Worker = worker ?: return null
         if (!run.halt.value) {
+            run.flushes = Thread.currentThread() !== run.thread
             run.halt.value = true
             run.watching?.cancel()
             unit?.stop()
@@ -340,9 +354,19 @@ internal class MacCaptureStream(
     private val framesPerBuffer: Int,
     private val sink: DesktopCaptureSink,
     private val pair: VoicePair? = null,
-    override val deviceSampleRate: Int? = null,
+    deviceSampleRate: Int? = null,
     override val deviceChannelCount: Int? = null,
+    /** The rate to deliver, when the unit runs at another one; the unit's own when `null`. */
+    private val outputRate: Int? = null,
 ) : DesktopCaptureStream {
+
+    override var deviceSampleRate: Int? = deviceSampleRate
+        private set
+
+    /** The rate the unit and the ring run at. */
+    private var inputRate: Int = 0
+
+    private var converting: Converting? = null
 
     private lateinit var ring: SampleRing
     private lateinit var block: FloatArray
@@ -374,7 +398,17 @@ internal class MacCaptureStream(
     /** Dropped frames that lie before the ring position being read. Stream thread only. */
     private var passed: Long = 0
 
+    private val api: CoreAudioApi = api
+
     private val stream: MacStream = object : MacStream("kmptoolkit-mac-capture", api, route, watches) {
+        override fun onRun() {
+            converting?.reset()
+        }
+
+        override fun onHalted() {
+            converting?.flush()
+        }
+
         override fun onLost(frames: Int) {
             count(frames.toLong())
             advance(frames)
@@ -418,7 +452,12 @@ internal class MacCaptureStream(
             val first: Long = start / format.channelCount + passed
             passed += within
             val time: Long? = if (anchor == Long.MIN_VALUE) null else anchor + nanosOf(first)
-            sink.onAudio(block, framesPerBuffer, time, gap)
+            val converter: Converting? = converting
+            if (converter == null) {
+                sink.onAudio(block, framesPerBuffer, time, gap)
+            } else {
+                converter.deliver(block, framesPerBuffer, time, gap)
+            }
             return true
         }
 
@@ -445,10 +484,67 @@ internal class MacCaptureStream(
         }
     }
 
-    private fun nanosOf(frames: Long): Long = frames * NANOS_PER_SECOND / format.sampleRate
+    /**
+     * The converter of a capture and where its output stands. The converter holds some input back, so what comes out
+     * is older than the block that went in by what it holds. Stream thread only, and [dispose] after it has ended.
+     */
+    private inner class Converting(
+        private val converter: MacRateConverter,
+        private val from: Int,
+        private val to: Int,
+        private val channels: Int,
+    ) {
+        private var fed: Long = 0
+        private var produced: Long = 0
+
+        /** Frames of gaps at the input rate: their converted total is rounded, not each gap. */
+        private var gapFrames: Long = 0
+
+        /** Gap frames at the delivered rate not told yet. */
+        private var gap: Long = 0
+
+        /** The capture time of the next frame to come out. */
+        private var next: Long? = null
+
+        fun deliver(samples: FloatArray, frames: Int, time: Long?, platformGapFrames: Long) {
+            val held: Long = fed * NANOS_PER_SECOND / from - produced * NANOS_PER_SECOND / to
+            next = time?.minus(held)
+            gap += (gapFrames + platformGapFrames) * to / from - gapFrames * to / from
+            gapFrames += platformGapFrames
+            val converted: FloatArray = converter.convert(samples, frames)
+            fed += frames
+            tell(converted)
+        }
+
+        fun flush() = tell(converter.flush())
+
+        private fun tell(converted: FloatArray) {
+            val frames: Int = converted.size / channels
+            if (frames == 0) return
+            val time: Long? = next
+            val missing: Long = gap
+            gap = 0
+            produced += frames
+            next = time?.plus(frames * NANOS_PER_SECOND / to)
+            sink.onAudio(converted, frames, time, missing)
+        }
+
+        fun reset() {
+            fed = 0
+            produced = 0
+            gapFrames = 0
+            gap = 0
+            next = null
+            converter.reset()
+        }
+
+        fun dispose() = converter.dispose()
+    }
+
+    private fun nanosOf(frames: Long): Long = frames * NANOS_PER_SECOND / inputRate
 
     /** The nearest whole number of frames. */
-    private fun framesIn(nanos: Long): Long = (nanos * format.sampleRate + NANOS_PER_SECOND / 2) / NANOS_PER_SECOND
+    private fun framesIn(nanos: Long): Long = (nanos * inputRate + NANOS_PER_SECOND / 2) / NANOS_PER_SECOND
 
     private fun count(lost: Long) {
         dropped.addAndGet(lost)
@@ -463,7 +559,19 @@ internal class MacCaptureStream(
     /** @throws DesktopAudioException when the device cannot be opened. */
     fun open(): MacCaptureStream {
         val unit: MacUnit = stream.prepare()
-        format = DesktopStreamFormat(unit.sampleRate, unit.channelCount, DesktopSampleFormat.FLOAT32)
+        inputRate = unit.sampleRate
+        val delivered: Int = outputRate ?: unit.sampleRate
+        if (delivered != unit.sampleRate) {
+            val converter: MacRateConverter = try {
+                api.createRateConverter(unit.sampleRate, delivered, unit.channelCount)
+            } catch (error: DesktopAudioException) {
+                stream.close()
+                throw error
+            }
+            converting = Converting(converter, unit.sampleRate, delivered, unit.channelCount)
+            if (deviceSampleRate == null) deviceSampleRate = unit.sampleRate
+        }
+        format = DesktopStreamFormat(delivered, unit.channelCount, DesktopSampleFormat.FLOAT32)
         block = FloatArray(framesPerBuffer * unit.channelCount)
         ring = SampleRing(maxOf(unit.sampleRate / RING_SECONDS_PART * unit.channelCount, block.size * 4))
         readBack.value = unit.applied()
@@ -486,6 +594,8 @@ internal class MacCaptureStream(
         stop()
         pair?.captureClosed(stream)
         stream.close()
+        converting?.dispose()
+        converting = null
     }
 }
 

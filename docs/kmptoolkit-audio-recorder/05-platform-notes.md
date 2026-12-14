@@ -226,8 +226,9 @@ Behavior to know about:
 
 ### macOS native (JDK 22+)
 
-- **The microphone is captured at its own sample rate** (usually 48 kHz). A request for another rate is
-  `UnsupportedFormat`, unless it asks for voice processing, which converts.
+- The system converts the microphone, and device audio, to the requested rate (`AudioConverter`);
+  `ActualFormat.deviceSampleRate` is the device's own (usually 48 kHz). A conversion the system cannot make is
+  `UnsupportedFormat`.
 - Noise suppression and echo cancellation come only together, and gain control only with both: a request for one of the
   three alone, or for gain control with just one of the others, is `UnsupportedProcessing`. Voice isolation is
   unsupported.
