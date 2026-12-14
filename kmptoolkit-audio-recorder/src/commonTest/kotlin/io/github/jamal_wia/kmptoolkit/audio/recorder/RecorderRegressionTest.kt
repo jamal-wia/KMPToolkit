@@ -131,6 +131,7 @@ class RecorderRegressionTest {
         assertEquals(1, harness.events<RecordingEvent.OutputFailed>().size)
         assertEquals(listOf(false, true), harness.result.files.map { it.complete })
         assertEquals(200, harness.sinks.opened[1].written.size)
+        assertTrue(broken.finished)
         assertEquals(200, harness.stream.size)
     }
 

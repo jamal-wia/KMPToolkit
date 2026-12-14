@@ -151,6 +151,9 @@ internal class FakeSink(val spec: FileSinkSpec, val listener: FileSinkListener, 
     var finishHold: CompletableDeferred<Unit>? = null
     var writeFailure: Throwable? = null
     var finishFailure: Throwable? = null
+
+    /** Completed once the sink has been finished, on whichever thread did it. */
+    val closed: CompletableDeferred<Unit> = CompletableDeferred()
     override val files: List<PlannedFile> = listOf(PlannedFile(spec.output.id, path, 0))
 
     override fun write(track: Int, samples: FloatArray) {
@@ -168,6 +171,7 @@ internal class FakeSink(val spec: FileSinkSpec, val listener: FileSinkListener, 
         finishHold?.await()
         finishFailure?.let { throw it }
         finished = true
+        closed.complete(Unit)
         return listOf(RecordedFile(spec.output.id, path, 1, 0, 0, written.size + silence, true, null))
     }
 }

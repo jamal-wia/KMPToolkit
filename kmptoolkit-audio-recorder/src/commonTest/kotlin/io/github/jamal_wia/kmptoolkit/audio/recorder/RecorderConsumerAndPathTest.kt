@@ -99,6 +99,35 @@ class RecorderConsumerAndPathTest {
     }
 
     @Test
+    fun theNextRecorderWaitsWhileAStopOrASystemEndIsStillWriting() = runTest {
+        for (bySystem in listOf(false, true)) {
+            val path = "/handoff/writing-$bySystem.wav"
+            val first = Harness(this)
+            val second = Harness(this)
+            val hold = CompletableDeferred<Unit>()
+            first.sinks.finishHold = hold
+            first.recorder.prepare(on(path))
+            first.recorder.start()
+            val stop = async {
+                if (bySystem) first.engine.event(EngineEvent.Died(1)) else first.recorder.stop()
+            }
+            first.settle()
+
+            val prepare = async { second.recorder.prepare(on(path)) }
+            second.settle()
+            assertFalse(prepare.isCompleted, "bySystem=$bySystem")
+            assertTrue(second.sinks.opened.isEmpty(), "bySystem=$bySystem")
+            hold.complete(Unit)
+            assertTrue(prepare.await().isSuccess, "bySystem=$bySystem")
+            stop.await()
+            first.recorder.release()
+            second.recorder.release()
+            second.settle()
+            assertFalse(OutputPathOwners.isClaimed(path), "bySystem=$bySystem")
+        }
+    }
+
+    @Test
     fun aFailedPrepareHandsThePathBack() = runTest {
         val path = "/handoff/failed.wav"
         val first = Harness(this)

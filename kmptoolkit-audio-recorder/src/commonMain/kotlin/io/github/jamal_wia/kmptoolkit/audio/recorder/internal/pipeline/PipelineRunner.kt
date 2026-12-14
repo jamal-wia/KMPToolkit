@@ -29,6 +29,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -66,11 +68,13 @@ internal sealed interface PipelineMessage {
 
 /** The queue of one pipeline. A message taken off it by a resumption that was then cancelled is not lost. */
 internal class PipelineInbox {
-    private var undelivered: PipelineMessage? = null
+    // A cell: the channel may report the element from the thread that cancelled, not the one that reads.
+    private val undelivered: MutableStateFlow<PipelineMessage?> = MutableStateFlow(null)
 
-    val messages: Channel<PipelineMessage> = Channel(Channel.UNLIMITED, onUndeliveredElement = { undelivered = it })
+    val messages: Channel<PipelineMessage> =
+        Channel(Channel.UNLIMITED, onUndeliveredElement = { undelivered.value = it })
 
-    fun takeUndelivered(): PipelineMessage? = undelivered.also { undelivered = null }
+    fun takeUndelivered(): PipelineMessage? = undelivered.getAndUpdate { null }
 }
 
 /** @param frames position reached, losses included. */
@@ -132,6 +136,9 @@ internal class PipelineRunner(
 
     private val openSinks: MutableList<Pair<OutputId, FileSink>> = sinks.toMutableList()
     private val failures: MutableMap<OutputId, OutputError> = mutableMapOf()
+
+    /** Sinks that threw on a write: no longer fed, still to be closed. */
+    private val brokenSinks: MutableList<Pair<OutputId, FileSink>> = mutableListOf()
     private val closedFiles: MutableList<RecordedFile> = mutableListOf()
     private val assemblers: MutableMap<Int, ChunkAssembler> = mutableMapOf()
     private val processors: ProcessorRunner = ProcessorRunner(request.outputs.processors) { id, cause ->
@@ -381,6 +388,7 @@ internal class PipelineRunner(
                 val error: OutputError = sinkError(sink, thrown)
                 fail(id, error)
                 openSinks.removeAll { it.first == id }
+                brokenSinks += id to sink
                 closedFiles += unfinished(id, sink, error)
             }
         }
@@ -434,6 +442,9 @@ internal class PipelineRunner(
             closedFiles += files.map { if (error == null) it else it.failedWith(error) }
         }
         openSinks.clear()
+        // Closed for their handles only: what they held is already reported as incomplete.
+        for ((id, sink) in brokenSinks) finishSink(id, sink)
+        brokenSinks.clear()
         if (keepTail) listener.onElapsed(elapsedFrames())
         return snapshot()
     }

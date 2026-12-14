@@ -127,7 +127,7 @@ internal object OutputPathOwners {
 
     /**
      * Marks every entry of [claim] as still being written: a [claim] of the same path waits until [claim] is
-     * passed to [release].
+     * passed to [finalized] or [release].
      */
     fun finalizing(claim: OutputPathClaim) {
         slots.update { map: Map<String, Slot> ->
@@ -137,6 +137,15 @@ internal object OutputPathOwners {
                 } else {
                     slot
                 }
+            }
+        }
+    }
+
+    /** The files of [claim] are closed: a [claim] of one of its paths no longer waits for it. It stays an owner. */
+    fun finalized(claim: OutputPathClaim) {
+        slots.update { map: Map<String, Slot> ->
+            map.mapValues { (_, slot: Slot) ->
+                if (claim in slot.finalizing) slot.with(finalizing = slot.finalizing - claim) else slot
             }
         }
     }

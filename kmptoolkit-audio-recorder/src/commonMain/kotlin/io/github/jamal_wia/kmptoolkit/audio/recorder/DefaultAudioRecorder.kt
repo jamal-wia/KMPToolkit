@@ -734,6 +734,8 @@ internal class DefaultAudioRecorder(
     private fun takeOver(session: Session): CompletableDeferred<Unit> {
         stopTimers(session)
         _level.value = 0f
+        // Until whoever finishes it has closed the files, the next claim of one of its paths waits.
+        session.claims.values.forEach(OutputPathOwners::finalizing)
         return CompletableDeferred<Unit>().also { finalizing = it }
     }
 
@@ -881,7 +883,10 @@ internal class DefaultAudioRecorder(
             try {
                 session.microphone?.let(owners::release)
                 // Commit: the files are this recording's now, until the next prepare or release.
-                for ((path, claim) in session.claims) OutputPathOwners.commit(path, claim)
+                for ((path, claim) in session.claims) {
+                    OutputPathOwners.commit(path, claim)
+                    OutputPathOwners.finalized(claim)
+                }
                 if (released) releaseClaims(session.claims) else keptClaims = session.claims.toMap()
                 if (!released) {
                     _elapsed.value = durationOf(finished.frames - finished.preRollFrames, session.request)
