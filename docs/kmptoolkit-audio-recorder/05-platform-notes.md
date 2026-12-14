@@ -117,7 +117,7 @@ Behavior to know about:
   ends. A change of the system default is not followed.
 - The device list is read every two seconds while somebody collects it.
 - Without an explicit `RecordingStorage` path the recorder uses the user's data directory
-  (`~/Library/Application Support`, `%APPDATA%`, `$XDG_DATA_HOME` or `~/.local/share`) and, under it, the name of the
+  (`~/Library/Application Support`, `%LOCALAPPDATA%`, `$XDG_DATA_HOME` or `~/.local/share`) and, under it, the name of the
   main class or jar the JVM was started with.
 
 ### macOS native (JDK 22+)
@@ -170,6 +170,11 @@ Behavior to know about:
 - AAC is written by Media Foundation at 44.1 or 48 kHz, one or two channels. A Windows without the media features
   (N editions without the Media Feature Pack, Server without Desktop Experience) answers `PlatformCannot` in advance.
 - The permission is read from the privacy switches; Windows shows no prompt.
+- The library takes no wake lock. An idle PC may sleep in the middle of a long recording: whether an open stream keeps
+  it awake depends on the driver. To keep recording, the application holds
+  `PowerSetRequest(PowerRequestSystemRequired)` itself (on macOS an `IOPMAssertion`); with Modern Standby a closed lid
+  throttles desktop applications whatever they hold. After a resume the recording reports a restart with the missing
+  time, or another input.
 - Windows treats any stream on the default communications device (often the only microphone or headset) as a call and,
   by default, turns other applications down by 80 % while it is open: a recording, a level meter or a tuner included.
   No API lets an application avoid that. The user changes it in Sound settings, "Communications".

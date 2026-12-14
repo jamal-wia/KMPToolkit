@@ -19,8 +19,9 @@ internal class DesktopRecordingFileSystem(
         val home = File(property("user.home").orEmpty())
         val directory: File = when {
             os.startsWith("mac") -> File(home, "Library/Application Support")
-            os.startsWith("windows") -> environment("APPDATA")?.takeIf { File(it).isAbsolute }?.let(::File)
-                ?: File(home, "AppData/Roaming")
+            // Local, not roaming: hours of audio must not be copied to a server at every logoff.
+            os.startsWith("windows") -> environment("LOCALAPPDATA")?.takeIf { File(it).isAbsolute }?.let(::File)
+                ?: File(home, "AppData/Local")
             // The XDG rule: a relative value is ignored.
             else -> environment("XDG_DATA_HOME")?.takeIf { File(it).isAbsolute }?.let(::File)
                 ?: File(home, ".local/share")
