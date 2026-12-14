@@ -24,7 +24,7 @@ release (from anywhere) -> Released
 ```kotlin
 val request = RecordingRequest(
     outputs = RecordingOutputs(stream = StreamOutput(), files = listOf(WavOutput(OutputId("wav")))),
-    format = CaptureFormat(16_000, 1, SampleFormat.INT16, RateConversion.AllowLibraryResampler),
+    format = CaptureFormat(16_000, 1, SampleFormat.INT16),
 )
 ```
 
@@ -44,15 +44,16 @@ last chunk once the recording ends (stop, cancel, release, interruption or failu
 it never completes. A slow collector loses the oldest chunks of its own buffer (`bufferedChunks`, on top of the chunks
 of the pre-roll) and the next chunk carries `droppedFrames`:
 `next.startFrame == previous.startFrame + previous.frameCount + next.droppedFrames`. The WAV is unaffected by a slow
-collector. With several collectors the sample array is shared: treat it as read-only. `AllowLibraryResampler` matters on
-hardware and desktop hosts that do not open at 16 kHz.
+collector. With several collectors the sample array is shared: treat it as read-only. Where the hardware or a desktop host does not
+open at 16 kHz the library resamples and says so in `ActualFormat.resampledFrom`; an app that must have the hardware
+rate passes `RateConversion.PlatformOnly` and gets `UnsupportedFormat` instead.
 
 ### Two-way conversation
 
 ```kotlin
 val recorderRequest = RecordingRequest(
     outputs = RecordingOutputs(stream = StreamOutput()),
-    format = CaptureFormat(16_000, rateConversion = RateConversion.AllowLibraryResampler),
+    format = CaptureFormat(16_000),
     processing = ProcessingRequest.VoiceCommunication,
 )
 val player: LiveAudioPlayer = createLiveAudioPlayer(
@@ -201,7 +202,7 @@ is queued.
 | `PermissionDenied` | run your permission flow, then `prepare` again |
 | `IllegalState`, `AlreadyReleased` | a wiring bug, or the system is just ending the recording |
 | `DirectoryNotWritable`, `InsufficientStorage` | choose another path or free space |
-| `UnsupportedFormat` | change rate or channels, or allow the library resampler |
+| `UnsupportedFormat` | change rate or channels, or drop `RateConversion.PlatformOnly` |
 | `UnsupportedProcessing`, `UnsupportedSource`, `UnsupportedCodec` | read `reason.code`; drop the feature or pick another |
 | `InputUnavailable` | the chosen device is not there; fall back to `SystemDefault` with the user's knowledge |
 | `OutputOpenFailed` | the file or encoder of `output` could not be opened |

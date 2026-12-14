@@ -10,7 +10,8 @@ import kotlin.time.Duration.Companion.seconds
  * @param sampleRate frames per second, 8000..192000.
  * @param channelCount 1..8.
  * @param sampleFormat the precision the audio is quantised to, exactly once, before any output sees it.
- * @param rateConversion who may convert when the platform cannot deliver [sampleRate].
+ * @param rateConversion who may convert when the platform cannot deliver [sampleRate]. By default the library
+ *   resamples and [ActualFormat.resampledFrom] says from which rate, so that one request works on every device.
  * @param chunkDuration length of one [AudioChunk], 1 ms..1 s; a chunk holds round(sampleRate * chunkDuration) frames.
  * @throws IllegalArgumentException when a value is out of range.
  * @since 8.0.0
@@ -19,7 +20,7 @@ public class CaptureFormat(
     public val sampleRate: Int = 48_000,
     public val channelCount: Int = 1,
     public val sampleFormat: SampleFormat = SampleFormat.FLOAT32,
-    public val rateConversion: RateConversion = RateConversion.PlatformOnly,
+    public val rateConversion: RateConversion = RateConversion.AllowLibraryResampler,
     public val chunkDuration: Duration = 100.milliseconds,
 ) {
     init {
@@ -64,10 +65,10 @@ public enum class SampleFormat { INT16, INT24, FLOAT32 }
  * @since 8.0.0
  */
 public enum class RateConversion {
-    /** Only the platform converts; a rate it cannot deliver is an unsupported format. */
+    /** Strict: only the platform converts, a rate it cannot deliver is an unsupported format. */
     PlatformOnly,
 
-    /** The library resamples where the platform cannot, and [ActualFormat.resampledFrom] says so. */
+    /** The default: the library resamples where the platform cannot, and [ActualFormat.resampledFrom] says so. */
     AllowLibraryResampler,
 }
 

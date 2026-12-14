@@ -73,6 +73,9 @@ player joins the audio player, and the iOS audio and video modules share one aud
 - `kmptoolkit-audio-recorder`: `PreparedRecording.audio` is the stream of that one recording, buffered from `prepare`
   and completed after its last chunk. The chunks of a pre-roll or of the sound that fired a trigger no longer
   overflow the buffer of a collector: `StreamOutput.bufferedChunks` counts on top of them.
+- `kmptoolkit-audio-recorder`: `CaptureFormat.rateConversion` defaults to `RateConversion.AllowLibraryResampler`, so
+  a request for a rate the hardware does not open works everywhere and `ActualFormat.resampledFrom` tells;
+  `RateConversion.PlatformOnly` is the strict mode.
 - `kmptoolkit-audio-recorder` (Android): `createAudioRecorder(context)` and `createAudioInputs(context)`: `AudioRecord`
   capture of the microphone and of other apps' playback (`AudioSources.deviceAudio(projection)`), processing,
   WAV, FLAC, AAC and Opus files, monitoring, and the library resampler when allowed. An overrun is reported

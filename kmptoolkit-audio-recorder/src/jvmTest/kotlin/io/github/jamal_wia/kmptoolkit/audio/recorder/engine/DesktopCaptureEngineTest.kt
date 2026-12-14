@@ -140,7 +140,9 @@ class DesktopCaptureEngineTest {
     fun `another rate than asked is refused and the line closed`() = runTest {
         host.granted = { DesktopStreamFormat(44_100, it.channelCount, it.sampleFormat) }
 
-        assertIs<RecorderError.UnsupportedFormat>(engine().refused())
+        val strict = CaptureFormat(sampleRate = 16_000, rateConversion = RateConversion.PlatformOnly)
+
+        assertIs<RecorderError.UnsupportedFormat>(engine().refused(raw(strict)))
         assertTrue(host.captures.last().closed)
     }
 

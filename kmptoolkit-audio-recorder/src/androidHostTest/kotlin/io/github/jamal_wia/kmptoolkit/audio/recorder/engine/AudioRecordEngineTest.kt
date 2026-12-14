@@ -128,7 +128,8 @@ class AudioRecordEngineTest {
         val opened = assertIs<EngineOpenResult.Opened>(open(engine) { this.format = format })
 
         assertEquals(48_000, opened.format.resampledFrom)
-        assertIs<EngineOpenResult.Refused>(open(engine) { this.format = CaptureFormat(sampleRate = 96_000) })
+        val strict = CaptureFormat(sampleRate = 96_000, rateConversion = RateConversion.PlatformOnly)
+        assertIs<EngineOpenResult.Refused>(open(engine) { this.format = strict })
     }
 
     @Test

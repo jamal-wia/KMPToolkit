@@ -99,7 +99,7 @@ Call the operations from one thread. Only `IllegalArgumentException` (request co
 | Parameter | Default |
 |---|---|
 | `sources` | the microphone, `SystemDefault` |
-| `format` | 48000 Hz, mono, `FLOAT32`, `PlatformOnly`, 100 ms chunks |
+| `format` | 48000 Hz, mono, `FLOAT32`, `AllowLibraryResampler` (`PlatformOnly` is the strict opt-in), 100 ms chunks |
 | `processing` | off |
 | `interruption`, `deviceLoss`, `pause` | `Stop`, `FollowSystem`, `ReleaseInput` |
 | `preRoll`, `trigger`, `split`, `monitoring` | none, `Immediate`, none, none |
