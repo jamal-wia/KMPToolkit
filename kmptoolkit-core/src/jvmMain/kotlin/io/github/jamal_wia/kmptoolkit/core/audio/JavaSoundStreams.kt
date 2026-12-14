@@ -6,8 +6,16 @@ import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /** A line that returns nothing this many times in a row while running is treated as lost (about two seconds). */
 internal const val MAX_EMPTY_TRANSFERS: Int = 200
@@ -41,12 +49,43 @@ private class Pump(name: String, previous: Pump?, body: (Pump) -> Unit) {
 
     val halted: Boolean get() = halt.value
 
+    private val transfers: MutableStateFlow<Long> = MutableStateFlow(0L)
+    private val inLine: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    private val stalled: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
+    /** Set by the stream before the thread starts. */
+    var watching: Job? = null
+
+    /** How many calls of the line have moved something. */
+    val progress: Long get() = transfers.value
+
+    /** Whether the thread is inside the line now; a slow callback of the caller is not a stall. */
+    val waitsForLine: Boolean get() = inLine.value
+
+    fun stall() {
+        stalled.value = true
+    }
+
+    /** One `read` or `write` of the line. @throws DesktopAudioException when the watch gave the line up. */
+    fun move(call: () -> Int): Int {
+        inLine.value = true
+        val moved: Int = try {
+            call()
+        } finally {
+            inLine.value = false
+        }
+        if (stalled.value && !halted) throw DesktopAudioException(DesktopAudioError.DEVICE_LOST)
+        if (moved > 0) transfers.update { it + 1 }
+        return moved
+    }
+
     fun start() {
         thread.start()
     }
 
     fun halt() {
         halt.value = true
+        watching?.cancel()
     }
 
     /**
@@ -76,7 +115,7 @@ private class Pump(name: String, previous: Pump?, body: (Pump) -> Unit) {
 }
 
 /** Start, stop and close of a stream that moves sound on its own [Pump] thread. */
-private abstract class PumpedStream(private val name: String) : DesktopStream {
+private abstract class PumpedStream(private val name: String, private val watch: DesktopStallWatch?) : DesktopStream {
 
     private val lock: StateMachineLock = StateMachineLock()
 
@@ -107,9 +146,19 @@ private abstract class PumpedStream(private val name: String) : DesktopStream {
                 throw DesktopAudioException(DesktopAudioError.FAILED, error)
             }
             running = true
-            pump = Pump(name, pump, ::run).also { it.start() }
+            pump = Pump(name, pump, ::run).also { next ->
+                next.watching = watch?.let { watchStall(next, it) }
+                next.start()
+            }
         }
     }
+
+    /** Stopping the line makes the blocked call return; the stream's own thread then reports the loss. */
+    private fun watchStall(current: Pump, watch: DesktopStallWatch): Job =
+        watch.watch(progress = { current.progress }, waiting = { current.waitsForLine }) {
+            current.stall()
+            lock.exclusive { if (pump === current && running) quietly { stopLine() } }
+        }
 
     private fun run(current: Pump) {
         try {
@@ -127,6 +176,8 @@ private abstract class PumpedStream(private val name: String) : DesktopStream {
                 }
                 report(failure)
             }
+        } finally {
+            current.watching?.cancel()
         }
     }
 
@@ -186,9 +237,10 @@ internal class JavaSoundCaptureStream(
     override val format: DesktopStreamFormat,
     framesPerBuffer: Int,
     sink: DesktopCaptureSink,
+    watch: DesktopStallWatch? = null,
 ) : DesktopCaptureStream {
 
-    private val stream = object : PumpedStream("kmptoolkit-capture") {
+    private val stream = object : PumpedStream("kmptoolkit-capture", watch) {
         private val frameBytes: Int = format.channelCount * format.sampleFormat.bytes
         private val raw: ByteArray = ByteArray(framesPerBuffer * frameBytes)
         private val samples: FloatArray = FloatArray(framesPerBuffer * format.channelCount)
@@ -210,7 +262,7 @@ internal class JavaSoundCaptureStream(
             val empty = EmptyTransfers()
             val view: ByteBuffer = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
             while (!pump.halted) {
-                val read: Int = line.read(raw, raw.size)
+                val read: Int = pump.move { line.read(raw, raw.size) }
                 if (pump.halted) return
                 val frames: Int = read / frameBytes
                 empty.note(frames)
@@ -240,12 +292,17 @@ internal class JavaSoundRenderStream(
     override val format: DesktopStreamFormat,
     framesPerBuffer: Int,
     source: DesktopRenderSource,
+    watch: DesktopStallWatch? = null,
 ) : DesktopRenderStream {
 
     /** Bumped by [flush]: a block read before it must not be played after it. */
     private val flushes: MutableStateFlow<Int> = MutableStateFlow(0)
 
-    private val stream = object : PumpedStream("kmptoolkit-render") {
+    private val played: MutableStateFlow<Long> = MutableStateFlow(0L)
+
+    override val playedFrames: StateFlow<Long> = played.asStateFlow()
+
+    private val stream = object : PumpedStream("kmptoolkit-render", watch) {
         private val frameBytes: Int = format.channelCount * format.sampleFormat.bytes
         private val raw: ByteArray = ByteArray(framesPerBuffer * frameBytes)
         private val samples: FloatArray = FloatArray(framesPerBuffer * format.channelCount)
@@ -255,6 +312,27 @@ internal class JavaSoundRenderStream(
         // join order the runs.
         private var offset: Int = raw.size
         private var blockFlush: Int = 0
+
+        // Frames of the source: asked for, and handed to the line (or discarded). The line's position is read against
+        // the anchor, which moves at every flush, since a flushed line does not tell what it dropped. Pump thread only.
+        private var pulled: Long = 0
+        private var handed: Long = 0
+        private var anchorFrames: Long = 0
+        private var anchorPosition: Long = 0
+
+        private fun discard() {
+            handed = pulled
+            anchorFrames = pulled
+            anchorPosition = line.framePosition
+            played.value = pulled
+        }
+
+        // A driver may report a frozen or zero position. A frame followed by a whole line buffer of others has left the
+        // line for certain, so what was handed over bounds the position from below.
+        private fun advance() {
+            val reached: Long = maxOf(anchorFrames + (line.framePosition - anchorPosition), handed - line.bufferFrames)
+            played.value = maxOf(played.value, minOf(reached, handed))
+        }
 
         override fun startLine() = line.start()
 
@@ -268,21 +346,29 @@ internal class JavaSoundRenderStream(
             val empty = EmptyTransfers()
             val view: ByteBuffer = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
             while (!pump.halted) {
-                if (blockFlush != flushes.value) offset = raw.size
+                if (blockFlush != flushes.value) {
+                    offset = raw.size
+                    discard()
+                }
                 if (offset == raw.size) {
                     blockFlush = flushes.value
                     fill(view, framesPerBuffer)
+                    pulled += framesPerBuffer
                     offset = 0
                     if (pump.halted) return
                     // Flushed while it was read: not to be played.
                     if (blockFlush != flushes.value) continue
                 }
-                val written: Int = line.write(raw, offset, raw.size - offset)
+                val written: Int = pump.move { line.write(raw, offset, raw.size - offset) }
                 offset += written
+                handed += written / frameBytes
                 // A flush that landed during the write ran before these bytes reached the line.
                 if (blockFlush != flushes.value) {
                     flushLine()
                     offset = raw.size
+                    discard()
+                } else {
+                    advance()
                 }
                 if (pump.halted) return
                 empty.note(written)

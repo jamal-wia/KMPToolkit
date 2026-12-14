@@ -180,6 +180,63 @@ both platforms, record `M4A` and transcode, or use `AudioRecord` directly.
 - **The bundle identifier** is the default subdirectory name. In a unit-test host or a command-line
   binary, where `CFBundleIdentifier` is absent, it falls back to `recordings`.
 
+## Desktop (JVM)
+
+Since 8.0.0. Capture goes through Java Sound (`javax.sound.sampled`), part of JDK 21, on macOS, Windows and Linux.
+On macOS with JDK 22+, `DesktopAudioBackend.Auto` and `Native` use CoreAudio instead (see "macOS native" below; a run
+on JDK 22+ needs `--enable-native-access=ALL-UNNAMED` to stay free of warnings). Elsewhere `Auto` and `JavaSound`
+behave the same and `Native` answers everything as unsupported (`UNSUPPORTED_RUNTIME`). The two lists below describe
+Java Sound.
+
+What works: the live stream, levels, custom processors, pause and resume, the device list, the choice of the system
+default or a named device (`InputSelection.Device`), monitoring with `requireHeadphones = false`.
+
+What does not:
+
+- **No file output.** A request with a `FileOutput` fails at `prepare`.
+- Noise suppression, echo cancellation, gain control and voice isolation: `UnsupportedProcessing`. What the operating
+  system itself does to the signal is not visible to Java, so the read-back says `Applied.Unknown`.
+- Device audio: `UnsupportedSource`.
+- A choice of input by kind (built-in, wired, Bluetooth): `InputUnavailable`. Java Sound tells no device kinds, and
+  monitoring that requires headphones is refused for the same reason.
+- A sample rate or channel count the device does not take: `UnsupportedFormat`; the library does not resample.
+
+Behavior to know about:
+
+- **Permission is never reported.** On macOS the permission prompt belongs to the launching application, which needs
+  `NSMicrophoneUsageDescription` in its bundle and, when it runs under the hardened runtime (a notarized application),
+  the `com.apple.security.device.audio-input` entitlement. A denied application reads exact zeros; Windows with "Let
+  desktop apps access your microphone" switched off is expected to do the same. When the first two seconds are exact
+  zeros the recorder reports `InputSilenced(true)`, and takes it back when sound arrives. It is a heuristic for all of
+  these: a muted or idle virtual input looks the same, so it is only reported and never ends a recording, whatever the
+  `InterruptionPolicy`.
+- Java Sound reports no device changes. A lost device is noticed when a chosen (`InputSelection.Device`) one leaves the
+  device list, or when the line keeps returning nothing for about two seconds or does not return for four. Under `DeviceLossPolicy.FollowSystem` the system default is opened instead, under `Stop` the recording
+  ends. A change of the system default is not followed.
+- The device list is read every two seconds while somebody collects it.
+- Without an explicit `RecordingStorage` path the recorder uses the user's data directory
+  (`~/Library/Application Support`, `%APPDATA%`, `$XDG_DATA_HOME` or `~/.local/share`) and, under it, the name of the
+  main class or jar the JVM was started with.
+
+### macOS native (JDK 22+)
+
+- **The microphone is captured at its own sample rate** (usually 48 kHz). A request for another rate is
+  `UnsupportedFormat`, unless it asks for voice processing, which converts.
+- Noise suppression and echo cancellation come only together, and gain control only with both: a request for one of the
+  three alone, or for gain control with just one of the others, is `UnsupportedProcessing`. Voice isolation is
+  unsupported.
+- Echo cancellation removes only what the voice unit plays itself. While a voice recording runs, the first
+  voice-communication playback of the process on the default output goes through it; other playbacks, and one on a named
+  device that is not the default output, are not cancelled. Switching the playback over leaves a short gap in it.
+- Other applications are turned down as little as the system allows while the voice unit runs.
+- Device audio of `ThisApp` or of a `Process` needs that process to be playing when the recording is prepared; macOS
+  knows no audio object for a silent one, and the source is `InputUnavailable`.
+- A choice of input by kind works. Device audio needs macOS 14.2 and delivers the system's stereo float format.
+- The permission is reported; the recorder does not ask for it yet, so the system prompts when recording starts.
+
+None of the desktop behaviour has been observed on a real microphone: the tests drive fakes. On one Mac, device listing,
+the permission read, silent playback and AAC writing were run for real.
+
 ## When the system ends a recording
 
 *Since 2.2.0.* The recorder moves `state` on its own when the platform ends a recording, to

@@ -29,8 +29,8 @@ It holds these things:
 - **The Android audio owners** (`AudioModeOwner` and `CommunicationDeviceOwner`, package `core.audio`): the only places the
   suite changes the process-wide audio mode and communication device, reference counted; the last release withdraws the process's requests.
 - **The desktop audio host** (`DesktopAudioHost`, `jvm`, package `core.audio`): the one seam capture and playback open
-  their desktop streams through. It runs on Java Sound; on JDK 22+ it looks for a native host of the `ffm` compilation,
-  and no operating system has one yet.
+  their desktop streams through. It runs on Java Sound; on JDK 22+ a native host of the `ffm` compilation serves macOS
+  (CoreAudio). Windows and Linux have none yet.
 
 ## Why it exists
 

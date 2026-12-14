@@ -1,0 +1,114 @@
+package io.github.jamal_wia.kmptoolkit.core.audio.ffm.mac
+
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDevice
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDeviceAudioTarget
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopVoiceFeature
+import java.lang.foreign.MemorySegment
+
+/** `AVAuthorizationStatus`. */
+internal const val AUTHORIZATION_NOT_DETERMINED: Int = 0
+internal const val AUTHORIZATION_RESTRICTED: Int = 1
+internal const val AUTHORIZATION_DENIED: Int = 2
+internal const val AUTHORIZATION_AUTHORIZED: Int = 3
+
+/** A device as CoreAudio describes it. [handle] is the `AudioObjectID`, valid while the device stays. */
+internal class MacDevice(val handle: Int, val device: DesktopDevice, val nominalRate: Int, val inputChannels: Int)
+
+/** What to open on a device. [sampleRate] and [channelCount] are the format of the samples handed over. */
+internal class MacUnitSpec(
+    val device: Int,
+    val input: Boolean,
+    val sampleRate: Int,
+    val channelCount: Int,
+    /** The processing wanted; anything here means the voice-processing unit. */
+    val voice: Set<DesktopVoiceFeature> = emptySet(),
+    /** The output of the voice-processing unit, which is its echo reference; 0 when there is none. */
+    val echoDevice: Int = 0,
+    /** What the voice-processing unit plays there, silence when `null`. */
+    val echo: MacEcho? = null,
+)
+
+/** No host time was told with an IO cycle. */
+internal const val NO_HOST_TIME: Long = Long.MIN_VALUE
+
+/**
+ * The IO procedure of a unit, called on the system's real-time thread: it copies and returns. [samples] holds [frames]
+ * interleaved `Float` frames, to be read on input and filled on output; it is not valid after the call.
+ */
+internal fun interface MacIo {
+    /**
+     * [hostTimeNanos] is when the first frame was captured or will be played, [NO_HOST_TIME] when the system does not
+     * tell. Not nullable, so that nothing is boxed on the real-time thread.
+     */
+    fun process(samples: MemorySegment, frames: Int, hostTimeNanos: Long)
+
+    /** An input cycle of [frames] frames could not be handed over. Real-time thread. */
+    fun lost(frames: Int) = Unit
+}
+
+/** An initialised, not yet started, unit or device IO procedure. No call of this throws after it was made. */
+internal interface MacUnit {
+    val sampleRate: Int
+    val channelCount: Int
+
+    /** Frames between the IO procedure and the air: device latency, safety offset and buffer. */
+    val latencyFrames: Long
+
+    /** @return 0, or the `OSStatus` the system refused with. */
+    fun start(): Int
+
+    /** When it returns, the IO procedure is not running. */
+    fun stop()
+
+    fun dispose()
+
+    /** Frames of one IO cycle of the device, at [sampleRate]; 0 when the system does not tell. */
+    val ioFrames: Int get() = 0
+
+    /** The output of a voice-processing unit, 0 for any other unit. */
+    val echoDevice: Int get() = 0
+
+    /** [latencyFrames] and [ioFrames] of the voice unit's output, in frames of its [MacEcho]. */
+    val echoLatencyFrames: Long get() = 0L
+    val echoIoFrames: Int get() = 0
+
+    /** Which processing is on, as read back. */
+    fun applied(): Map<DesktopVoiceFeature, Boolean> = emptyMap()
+}
+
+/** An AAC file being written; every call returns 0 or the `OSStatus` of the failure. */
+internal interface MacAacFile {
+    fun write(samples: FloatArray, offset: Int, frames: Int): Int
+
+    /** Writes the trailer and closes. */
+    fun close(): Int
+}
+
+/**
+ * Every call into macOS, so that the host above it runs against a fake. Opening calls throw
+ * `DesktopAudioException` with the `OSStatus` as its platform code.
+ */
+internal interface CoreAudioApi {
+    /** The handles of all devices, empty when the system does not answer. */
+    fun deviceHandles(): List<Int>
+
+    /** `null` when the device is gone or is neither input nor output. */
+    fun describe(handle: Int): MacDevice?
+
+    /** The handle of the default device, 0 for none. */
+    fun defaultDevice(input: Boolean): Int
+
+    fun isAlive(handle: Int): Boolean
+
+    fun openUnit(spec: MacUnitSpec, io: MacIo): MacUnit
+
+    /** A process tap on an aggregate device; the unit reports the tap's own format. */
+    fun openTap(target: DesktopDeviceAudioTarget, io: MacIo): MacUnit
+
+    fun microphoneAuthorization(): Int
+
+    /** Asks the user; [done] runs on a system thread. */
+    fun requestMicrophone(done: (Boolean) -> Unit)
+
+    fun createAacFile(path: String, sampleRate: Int, channelCount: Int, bitRate: Int?): MacAacFile
+}

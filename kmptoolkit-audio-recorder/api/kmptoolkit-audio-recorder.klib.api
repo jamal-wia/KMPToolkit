@@ -252,6 +252,8 @@ abstract interface io.github.jamal_wia.kmptoolkit.audio.recorder.engine/AudioEnc
 abstract interface io.github.jamal_wia.kmptoolkit.audio.recorder.engine/AudioInputEngine { // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/AudioInputEngine|null[0]
     abstract val devices // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/AudioInputEngine.devices|{}devices[0]
         abstract fun <get-devices>(): kotlinx.coroutines.flow/StateFlow<kotlin.collections/List<io.github.jamal_wia.kmptoolkit.audio.recorder/AudioDeviceInfo>> // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/AudioInputEngine.devices.<get-devices>|<get-devices>(){}[0]
+    open val silenceEndsRecording // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/AudioInputEngine.silenceEndsRecording|{}silenceEndsRecording[0]
+        open fun <get-silenceEndsRecording>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/AudioInputEngine.silenceEndsRecording.<get-silenceEndsRecording>|<get-silenceEndsRecording>(){}[0]
 
     abstract fun close() // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/AudioInputEngine.close|close(){}[0]
     abstract fun pause(): io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineCallResult // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/AudioInputEngine.pause|pause(){}[0]

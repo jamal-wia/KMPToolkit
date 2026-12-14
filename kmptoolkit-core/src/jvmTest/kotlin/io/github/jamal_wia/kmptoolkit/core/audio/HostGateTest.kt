@@ -64,13 +64,13 @@ class HostGateTest {
     }
 
     @Test
-    fun theShippedNativeClassLoadsAndHasNoBindingYet() {
+    fun theShippedNativeClassLoadsAndASystemWithoutABindingGetsNone() {
         val provider: NativeAudioHostProvider = Class.forName(NATIVE_HOSTS_CLASS)
             .getDeclaredConstructor()
             .apply { isAccessible = true }
             .newInstance() as NativeAudioHostProvider
 
-        for (os: String in listOf("Mac OS X", "Windows 11", "Linux", "Plan9")) assertNull(provider.create(os), os)
+        for (os: String in listOf("Windows 11", "Linux", "Plan9")) assertNull(provider.create(os), os)
     }
 
     @Test

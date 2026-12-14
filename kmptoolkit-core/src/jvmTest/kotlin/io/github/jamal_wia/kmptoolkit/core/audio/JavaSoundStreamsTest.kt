@@ -1,4 +1,4 @@
-@file:OptIn(ToolkitInternalApi::class)
+@file:OptIn(ToolkitInternalApi::class, ExperimentalCoroutinesApi::class)
 
 package io.github.jamal_wia.kmptoolkit.core.audio
 
@@ -8,6 +8,12 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 
 internal class RecordingSink : DesktopCaptureSink {
     val blocks: LinkedBlockingQueue<List<Float>> = LinkedBlockingQueue()
@@ -341,6 +347,141 @@ class JavaSoundStreamsTest {
         output.permits.put(8)
 
         assertContentEquals(int16Bytes(4_096, 4_096, 4_096, 4_096), output.written.next())
+        stream.close()
+    }
+
+    private fun TestScope.watch(present: () -> Boolean = { true }): DesktopStallWatch =
+        DesktopStallWatch(backgroundScope, present = present)
+
+    private fun TestScope.tick() {
+        advanceTimeBy(1.seconds)
+        runCurrent()
+    }
+
+    @Test
+    fun aReadThatNeverReturnsIsReportedAsLostAfterFourSecondsWithoutProgress() = runTest {
+        val stream = JavaSoundCaptureStream(line, mono16, 4, sink, watch())
+        stream.start()
+        line.reads.next()
+        runCurrent()
+
+        repeat(3) { tick() }
+        assertEquals(listOf("flush", "start"), line.calls.toList())
+        tick()
+
+        assertEquals(DesktopAudioError.DEVICE_LOST, sink.errors.next().error)
+        assertTrue("stop" in line.calls)
+        stream.close()
+    }
+
+    @Test
+    fun aLineThatKeepsMovingSoundIsNotLost() = runTest {
+        val stream = JavaSoundCaptureStream(line, mono16, 4, sink, watch())
+        stream.start()
+        line.reads.next()
+        runCurrent()
+        repeat(4) {
+            line.script.put(int16Bytes(1))
+            sink.blocks.next()
+            line.reads.next()
+            tick()
+        }
+
+        assertTrue(sink.errors.isEmpty())
+        assertEquals(listOf("flush", "start"), line.calls.toList())
+        stream.close()
+    }
+
+    @Test
+    fun aWriteThatNeverReturnsIsReportedAsLost() = runTest {
+        val output = FakeRenderLine()
+        val source = QueueSource()
+        val stream = JavaSoundRenderStream(output, mono16, 4, source, watch())
+        stream.start()
+        output.writes.next()
+        runCurrent()
+
+        repeat(4) { tick() }
+
+        assertEquals(DesktopAudioError.DEVICE_LOST, source.errors.next().error)
+        stream.close()
+    }
+
+    @Test
+    fun aDeviceThatLeftTheListIsLostAtTheNextTick() = runTest {
+        var present = true
+        val stream = JavaSoundCaptureStream(line, mono16, 4, sink, watch { present })
+        stream.start()
+        line.reads.next()
+        runCurrent()
+
+        present = false
+        tick()
+
+        assertEquals(DesktopAudioError.DEVICE_LOST, sink.errors.next().error)
+        stream.close()
+    }
+
+    @Test
+    fun thePlayedPositionFollowsTheDeviceAndNotTheWrites() {
+        val output = FakeRenderLine()
+        val stream = JavaSoundRenderStream(output, mono16, 4, QueueSource())
+        stream.start()
+        output.writes.next()
+        output.permits.put(8)
+        output.writes.next()
+        assertEquals(0L, stream.playedFrames.value)
+
+        output.position.value = 3
+        output.permits.put(8)
+        output.writes.next()
+        assertEquals(3L, stream.playedFrames.value)
+
+        // Never past what was handed over.
+        output.position.value = 100
+        output.permits.put(8)
+        output.writes.next()
+        assertEquals(12L, stream.playedFrames.value)
+        stream.close()
+    }
+
+    @Test
+    fun whatAFlushDiscardsCountsAsPlayedAndThePositionIsReadAfresh() {
+        val output = FakeRenderLine()
+        val stream = JavaSoundRenderStream(output, mono16, 4, QueueSource())
+        stream.start()
+        output.writes.next()
+        output.permits.put(8)
+        output.writes.next()
+        output.position.value = 1
+        // The flush releases the blocked write; the block it held is dropped.
+        stream.flush()
+        output.writes.next()
+        assertEquals(8L, stream.playedFrames.value)
+        // The stream thread flushes the line once more, which ends one empty write.
+        output.writes.next()
+
+        output.position.value = 3
+        output.permits.put(8)
+        output.writes.next()
+        assertEquals(10L, stream.playedFrames.value)
+        stream.close()
+    }
+
+    @Test
+    fun aPositionThatNeverMovesStillAdvancesByWhatTheLineCannotHold() {
+        val output = FakeRenderLine()
+        output.bufferFrames = 4
+        val stream = JavaSoundRenderStream(output, mono16, 4, QueueSource())
+        stream.start()
+        output.writes.next()
+        output.permits.put(8)
+        output.writes.next()
+        assertEquals(0L, stream.playedFrames.value)
+
+        output.permits.put(8)
+        output.writes.next()
+        assertEquals(4L, stream.playedFrames.value)
         stream.close()
     }
 }

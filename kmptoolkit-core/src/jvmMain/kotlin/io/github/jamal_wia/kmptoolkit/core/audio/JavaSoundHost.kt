@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+private val NUMBERED_SUFFIX = Regex(" #\\d+$")
+
 /** The hosts of this process. */
 internal object ProcessHosts {
     val javaSound: DesktopAudioHost by lazy {
@@ -33,7 +35,7 @@ internal object ProcessHosts {
  */
 internal class JavaSoundHost(
     private val catalog: LineCatalog,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     private val pollInterval: Duration = 2.seconds,
 ) : DesktopAudioHost {
 
@@ -64,18 +66,26 @@ internal class JavaSoundHost(
         previous
     }
 
+    // A named device that left the list is gone; the default one can only be watched by what it moves. A failing look
+    // tells nothing. A numbered id counts as present while its name is: removing one of two twins renumbers the other.
+    private fun watch(deviceId: String?): DesktopStallWatch = DesktopStallWatch(scope, present = present@{
+        if (deviceId == null) return@present true
+        val names: List<String> = runCatching { catalog.deviceNames() }.getOrNull() ?: return@present true
+        deviceId in names || deviceId.replace(NUMBERED_SUFFIX, "") in names
+    })
+
     override fun openCapture(request: DesktopStreamRequest, sink: DesktopCaptureSink): DesktopCaptureStream {
         val (line: CaptureLine, format: DesktopStreamFormat) = openFirst(request) { candidate ->
             catalog.openCapture(request.deviceId, candidate, request.framesPerBuffer)
         }
-        return JavaSoundCaptureStream(line, format, request.framesPerBuffer, sink)
+        return JavaSoundCaptureStream(line, format, request.framesPerBuffer, sink, watch(request.deviceId))
     }
 
     override fun openRender(request: DesktopStreamRequest, source: DesktopRenderSource): DesktopRenderStream {
         val (line: RenderLine, format: DesktopStreamFormat) = openFirst(request) { candidate ->
             catalog.openRender(request.deviceId, candidate, request.framesPerBuffer)
         }
-        return JavaSoundRenderStream(line, format, request.framesPerBuffer, source)
+        return JavaSoundRenderStream(line, format, request.framesPerBuffer, source, watch(request.deviceId))
     }
 
     override fun openDeviceAudio(

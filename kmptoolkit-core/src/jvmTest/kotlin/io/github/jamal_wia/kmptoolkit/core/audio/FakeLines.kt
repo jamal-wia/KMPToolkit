@@ -7,6 +7,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** A hang bound only: a test that waits this long has failed. */
 private const val HANG_SECONDS: Long = 60L
@@ -18,6 +19,9 @@ internal fun <T : Any> LinkedBlockingQueue<T>.next(): T =
 internal class FakeCaptureLine : CaptureLine {
     val script: LinkedBlockingQueue<ByteArray> = LinkedBlockingQueue()
     val calls: LinkedBlockingQueue<String> = LinkedBlockingQueue()
+
+    /** Gets an entry each time the stream thread enters [read]. */
+    val reads: LinkedBlockingQueue<Unit> = LinkedBlockingQueue()
 
     override fun start() {
         calls.put("start")
@@ -34,6 +38,7 @@ internal class FakeCaptureLine : CaptureLine {
     }
 
     override fun read(buffer: ByteArray, length: Int): Int {
+        reads.put(Unit)
         val chunk: ByteArray = script.next()
         chunk.copyInto(buffer)
         return chunk.size
@@ -49,6 +54,16 @@ internal class FakeRenderLine : RenderLine {
     val permits: LinkedBlockingQueue<Int> = LinkedBlockingQueue()
     val written: LinkedBlockingQueue<ByteArray> = LinkedBlockingQueue()
 
+    /** Gets an entry each time the stream thread enters [write]. */
+    val writes: LinkedBlockingQueue<Unit> = LinkedBlockingQueue()
+
+    /** What the device has played; the test moves it. */
+    val position: MutableStateFlow<Long> = MutableStateFlow(0L)
+
+    override val framePosition: Long get() = position.value
+
+    override var bufferFrames: Long = 1_000_000L
+
     override fun start() {
         permits.clear()
     }
@@ -62,6 +77,7 @@ internal class FakeRenderLine : RenderLine {
     }
 
     override fun write(buffer: ByteArray, offset: Int, length: Int): Int {
+        writes.put(Unit)
         val accepted: Int = minOf(permits.next(), length)
         if (accepted > 0) written.put(buffer.copyOfRange(offset, offset + accepted))
         return accepted
@@ -78,6 +94,8 @@ internal class FakeLineCatalog(
     var rejected: Map<DesktopSampleFormat, DesktopAudioError> = emptyMap(),
 ) : LineCatalog {
     var looks: Int = 0
+
+    override fun deviceNames(): List<String> = current.map { it.name }
 
     override fun devices(): List<DesktopDevice> {
         looks++

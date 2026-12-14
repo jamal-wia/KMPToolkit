@@ -37,12 +37,21 @@ internal interface RenderLine {
 
     fun write(buffer: ByteArray, offset: Int, length: Int): Int
 
+    /** Frames the line has played since it was opened. */
+    val framePosition: Long
+
+    /** The frames the line's own buffer holds. */
+    val bufferFrames: Long
+
     fun close()
 }
 
 /** The machine's mixers: the only part of the Java Sound host that needs a sound card. */
 internal interface LineCatalog {
     fun devices(): List<DesktopDevice>
+
+    /** Only the names of the mixers: a look cheap enough to take every second. */
+    fun deviceNames(): List<String>
 
     /** @throws DesktopAudioException */
     fun openCapture(deviceId: String?, format: DesktopStreamFormat, bufferFrames: Int): CaptureLine
@@ -86,6 +95,8 @@ internal object SystemLineCatalog : LineCatalog {
     private fun Line.Info.carries(type: Class<*>): Boolean = type.isAssignableFrom(lineClass)
 
     override fun devices(): List<DesktopDevice> = entries().map { it.device }
+
+    override fun deviceNames(): List<String> = AudioSystem.getMixerInfo().map { it.name }
 
     private fun mixerFor(deviceId: String?, input: Boolean): Mixer.Info? {
         val candidates: List<Entry> = entries().filter { if (input) it.device.isInput else it.device.isOutput }
@@ -144,6 +155,11 @@ internal object SystemLineCatalog : LineCatalog {
             override fun flush() = line.flush()
 
             override fun write(buffer: ByteArray, offset: Int, length: Int): Int = line.write(buffer, offset, length)
+
+            override val framePosition: Long get() = line.longFramePosition
+
+            override val bufferFrames: Long =
+                (line.bufferSize / (format.channelCount * format.sampleFormat.bytes)).toLong()
 
             override fun close() = line.close()
         }

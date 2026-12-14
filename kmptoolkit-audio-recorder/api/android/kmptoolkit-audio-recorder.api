@@ -1336,6 +1336,7 @@ public abstract interface class io/github/jamal_wia/kmptoolkit/audio/recorder/en
 public abstract interface class io/github/jamal_wia/kmptoolkit/audio/recorder/engine/AudioInputEngine {
 	public abstract fun close ()V
 	public abstract fun getDevices ()Lkotlinx/coroutines/flow/StateFlow;
+	public fun getSilenceEndsRecording ()Z
 	public abstract fun open (Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/EngineOpenSpec;Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/EngineSink;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun pause ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/EngineCallResult;
 	public abstract fun permission ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/PermissionState;
@@ -1343,6 +1344,10 @@ public abstract interface class io/github/jamal_wia/kmptoolkit/audio/recorder/en
 	public abstract fun start ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/EngineCallResult;
 	public abstract fun stop ()V
 	public abstract fun support (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecordingRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/audio/recorder/engine/AudioInputEngine$DefaultImpls {
+	public static fun getSilenceEndsRecording (Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/AudioInputEngine;)Z
 }
 
 public abstract interface class io/github/jamal_wia/kmptoolkit/audio/recorder/engine/EncoderPort {

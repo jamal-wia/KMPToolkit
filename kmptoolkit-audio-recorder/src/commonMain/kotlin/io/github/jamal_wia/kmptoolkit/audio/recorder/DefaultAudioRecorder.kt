@@ -1003,7 +1003,9 @@ internal class DefaultAudioRecorder(
             }
             is EngineEvent.InterruptionEnded -> onInterruptionEnded(session, state, event.shouldResume)
             is EngineEvent.Silenced -> if (event.silenced) {
-                if (capturing && session.request.interruption == InterruptionPolicy.Stop) debounceSilence(session)
+                val ends: Boolean = engine.silenceEndsRecording &&
+                    session.request.interruption == InterruptionPolicy.Stop
+                if (capturing && ends) debounceSilence(session)
             } else {
                 stopSilence(session)
             }
