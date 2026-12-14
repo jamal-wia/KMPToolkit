@@ -27,16 +27,20 @@ import kotlinx.coroutines.Dispatchers
  *
  * @param coroutineContext where the recorder does its work. A `Job` in it is ignored.
  * @param backend [DesktopAudioBackend.Native] answers everything as unsupported when the native host cannot be used.
+ * @param applicationName what a Linux sound server shows the app as and remembers its volume and device under; `null`
+ *   for the program name (the jar or main class). The other systems name the app themselves.
  * @since 8.0.0
  */
 @OptIn(ToolkitInternalApi::class)
 public fun createAudioRecorder(
     coroutineContext: CoroutineContext = Dispatchers.Default,
     backend: DesktopAudioBackend = DesktopAudioBackend.Auto,
+    applicationName: String? = null,
 ): AudioRecorder = createDesktopRecorder(
     host = desktopHost(backend),
     fileSystem = DesktopRecordingFileSystem(),
     coroutineContext = coroutineContext,
+    applicationName = applicationName,
 )
 
 /**
@@ -61,11 +65,16 @@ internal fun desktopHost(
 
 /** The platform ports of one recorder. */
 @OptIn(ToolkitInternalApi::class)
-internal class DesktopPorts(host: DesktopAudioHost?) {
+internal class DesktopPorts(host: DesktopAudioHost?, applicationName: String? = null) {
     val encoders: EncoderPort = CommonEncoderPort(DesktopEncoderPort(host))
-    val monitor: MonitorPort = if (host == null) UnavailableMonitorPort else DesktopMonitor(host)
+    val monitor: MonitorPort =
+        if (host == null) UnavailableMonitorPort else DesktopMonitor(host, applicationName)
     val engine: AudioInputEngine =
-        if (host == null) UnavailableAudioInputEngine() else DesktopCaptureEngine(host, encoders, monitor)
+        if (host == null) {
+            UnavailableAudioInputEngine()
+        } else {
+            DesktopCaptureEngine(host, encoders, monitor, applicationName = applicationName)
+        }
 }
 
 @OptIn(ToolkitInternalApi::class)
@@ -74,8 +83,9 @@ internal fun createDesktopRecorder(
     fileSystem: RecordingFileSystem,
     coroutineContext: CoroutineContext,
     files: FileAccess = createFileAccess(),
+    applicationName: String? = null,
 ): DefaultAudioRecorder {
-    val ports = DesktopPorts(host)
+    val ports = DesktopPorts(host, applicationName)
     return DefaultAudioRecorder(
         captureClock = System::nanoTime,
         engine = ports.engine,

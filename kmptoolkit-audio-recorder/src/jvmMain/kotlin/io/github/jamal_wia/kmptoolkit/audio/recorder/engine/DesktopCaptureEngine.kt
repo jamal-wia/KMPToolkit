@@ -90,6 +90,7 @@ internal class DesktopCaptureEngine(
     private val openContext: CoroutineContext = Dispatchers.IO,
     /** Where a stream's processing read-back is watched; unconfined reports a change on the thread that made it. */
     private val watchContext: CoroutineContext = Dispatchers.Unconfined,
+    private val applicationName: String? = null,
 ) : AudioInputEngine, PerTrackRates {
 
     private val session: MutableStateFlow<Session?> = MutableStateFlow(null)
@@ -420,7 +421,8 @@ internal class DesktopCaptureEngine(
             fun input(): ActualInput = if (selection == null) {
                 ActualInput(null, InputKind.DEVICE_AUDIO, null)
             } else {
-                val id: String? = deviceId.value
+                // The system may connect the default choice elsewhere (a device it remembered for the application).
+                val id: String? = deviceId.value ?: stream.value?.connectedDeviceId
                 val chosen: DesktopDevice? = if (id == null) {
                     host.devices.value.firstOrNull { it.isDefaultInput }
                 } else {
@@ -530,6 +532,7 @@ internal class DesktopCaptureEngine(
                     DesktopStreamFormat(sampleRate, channelCount, DesktopSampleFormat.FLOAT32),
                     deviceId = if (scope == null) deviceId.value else null,
                     voice = if (scope == null) request.asked().map { it.voice() }.toSet() else emptySet(),
+                    applicationName = applicationName,
                 )
                 return if (scope == null) {
                     host.openCapture(wanted, sink)

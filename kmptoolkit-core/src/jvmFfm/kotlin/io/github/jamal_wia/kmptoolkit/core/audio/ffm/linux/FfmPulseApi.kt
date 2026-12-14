@@ -18,8 +18,6 @@ import java.lang.invoke.MethodHandle
 import java.lang.invoke.MethodHandles
 import java.lang.invoke.MethodType
 
-private const val CLIENT_NAME: String = "kmptoolkit"
-
 private const val CONTEXT_NOAUTOSPAWN: Int = 1
 private const val CONTEXT_READY: Int = 4
 private const val CONTEXT_FAILED: Int = 5
@@ -90,7 +88,10 @@ internal class PulseLibrary {
     val mainloopWakeup = run("pa_mainloop_wakeup", ADDRESS)
     val mainloopFree = run("pa_mainloop_free", ADDRESS)
 
-    val contextNew = call("pa_context_new", ADDRESS, ADDRESS, ADDRESS)
+    val contextNewWithProplist = call("pa_context_new_with_proplist", ADDRESS, ADDRESS, ADDRESS, ADDRESS)
+    val proplistNew = call("pa_proplist_new", ADDRESS)
+    val proplistSets = call("pa_proplist_sets", JAVA_INT, ADDRESS, ADDRESS, ADDRESS)
+    val proplistFree = run("pa_proplist_free", ADDRESS)
     val contextConnect = call("pa_context_connect", JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS)
     val contextGetState = call("pa_context_get_state", JAVA_INT, ADDRESS)
     val contextErrno = call("pa_context_errno", JAVA_INT, ADDRESS)
@@ -144,17 +145,13 @@ private fun string(pointer: MemorySegment): String? =
     if (pointer == MemorySegment.NULL) null else pointer.reinterpret(Long.MAX_VALUE).getString(0)
 
 /** A mainloop with a context connected to the server. Confined to one thread, [wake] excepted. */
-private class PulseConnection(private val pa: PulseLibrary) {
+private class PulseConnection(private val pa: PulseLibrary, name: String, role: String? = null) {
     private val loop: MemorySegment = pa.mainloopNew.invokeWithArguments() as MemorySegment
     val context: MemorySegment
 
     init {
         if (loop == MemorySegment.NULL) throw DesktopAudioException(DesktopAudioError.FAILED)
-        context = Arena.ofConfined().use { arena ->
-            pa.contextNew.invokeWithArguments(
-                pa.mainloopGetApi.invokeWithArguments(loop), arena.allocateFrom(CLIENT_NAME),
-            ) as MemorySegment
-        }
+        context = newContext(name, role)
         if (context == MemorySegment.NULL) {
             pa.mainloopFree.invokeWithArguments(loop)
             throw DesktopAudioException(DesktopAudioError.FAILED)
@@ -165,6 +162,25 @@ private class PulseConnection(private val pa: PulseLibrary) {
             connected = true
         } finally {
             if (!connected) dispose()
+        }
+    }
+
+    /** A context that tells the server [name], which is how it remembers the volume and device of the application. */
+    private fun newContext(name: String, role: String?): MemorySegment = Arena.ofConfined().use { arena ->
+        val properties = pa.proplistNew.invokeWithArguments() as MemorySegment
+        try {
+            listOf("application.id" to name, "media.role" to role).forEach { (key, value) ->
+                if (value != null) {
+                    pa.proplistSets.invokeWithArguments(
+                        properties, arena.allocateFrom(key), arena.allocateFrom(value),
+                    )
+                }
+            }
+            pa.contextNewWithProplist.invokeWithArguments(
+                pa.mainloopGetApi.invokeWithArguments(loop), arena.allocateFrom(name), properties,
+            ) as MemorySegment
+        } finally {
+            pa.proplistFree.invokeWithArguments(properties)
         }
     }
 
@@ -278,7 +294,10 @@ private object InfoUpcalls {
  *
  * The queries share one connection, kept while it serves; every stream has a connection of its own.
  */
-internal class FfmPulseApi(private val pa: PulseLibrary = PulseLibrary()) : PulseApi {
+internal class FfmPulseApi(
+    private val pa: PulseLibrary = PulseLibrary(),
+    private val applicationName: String = programName(),
+) : PulseApi {
 
     private val queries: StateMachineLock = StateMachineLock()
 
@@ -289,7 +308,7 @@ internal class FfmPulseApi(private val pa: PulseLibrary = PulseLibrary()) : Puls
         queries.exclusive {
             // A kept connection may have died with a restarted server; a fresh one answers for that.
             queryConnection?.let { kept -> answerOrDrop(kept) } ?: run {
-                val fresh = PulseConnection(pa)
+                val fresh = PulseConnection(pa, applicationName)
                 queryConnection = fresh
                 answerOrDrop(fresh) ?: throw DesktopAudioException(DesktopAudioError.FAILED)
             }
@@ -362,7 +381,7 @@ internal class FfmPulseApi(private val pa: PulseLibrary = PulseLibrary()) : Puls
     }
 
     override fun open(spec: PulseStreamSpec): PulseStream = declared {
-        val connection = PulseConnection(pa)
+        val connection = PulseConnection(pa, spec.name, spec.role)
         var opened: PulseStream? = null
         try {
             opened = FfmPulseStream(pa, connection, spec)
@@ -407,7 +426,7 @@ private class FfmPulseStream(
         sampleSpec.set(JAVA_INT, PulseLayouts.offset(PulseLayouts.SAMPLE_SPEC, "rate"), spec.sampleRate)
         sampleSpec.set(JAVA_BYTE, channelsAt, spec.channelCount.toByte())
         val created = pa.streamNew.invokeWithArguments(
-            connection.context, arena.allocateFrom(CLIENT_NAME), sampleSpec, MemorySegment.NULL,
+            connection.context, arena.allocateFrom(spec.name), sampleSpec, MemorySegment.NULL,
         ) as MemorySegment
         if (created == MemorySegment.NULL) throw failure(connection.errno())
         var connected = false

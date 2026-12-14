@@ -56,6 +56,9 @@ player joins the audio player, and the iOS audio and video modules share one aud
 
 ### Added
 
+- `kmptoolkit-audio-recorder`, `kmptoolkit-audio-player` (desktop): `createAudioRecorder` and `createLiveAudioPlayer`
+  take `applicationName`, the name a Linux sound server shows the app as and remembers its volume and device under.
+  The default is the program name; a `VoiceCommunication` player is marked as a phone call (`media.role`).
 - `kmptoolkit-audio-recorder`: the `jvm` target, also for `-testing`.
 - `kmptoolkit-audio-recorder`: the recording request (`RecordingRequest`, `AudioSources`, `CaptureFormat`,
   `ProcessingRequest`, `InputSelection`, `RecordingOutputs` and the policies) and its read-back and results

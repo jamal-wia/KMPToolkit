@@ -232,6 +232,8 @@ silent playback, loopback and process loopback, the settings of the Voice Captur
 - A choice of input by kind works where the server tells the bus of a device (USB, Bluetooth, built-in).
 - Device audio is the whole system only (the monitor of the default output); one application cannot be captured.
   It follows a new default output within about three seconds, and what was not captured meanwhile is reported as lost.
+- The server shows the app, and remembers its volume and device, by the `applicationName` of the factory (the program
+  name by default). When it connects the default choice to another device it remembered, `ActualInput` names that one.
 - No voice processing: noise suppression, echo cancellation and gain control are unsupported. A system echo-cancel
   module, if the user loaded one, appears as an input device like any other.
 - The permission is not reported; there is no AAC encoder.

@@ -13,6 +13,7 @@ import io.github.jamal_wia.kmptoolkit.core.audio.DesktopRenderStream
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopSampleFormat
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamFormat
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamRequest
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopVoiceFeature
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -56,6 +57,10 @@ private class FakeStream(val spec: PulseStreamSpec) : PulseStream {
     private val taken: LinkedBlockingQueue<Unit> = LinkedBlockingQueue()
 
     val node: MutableStateFlow<String> = MutableStateFlow(spec.device ?: if (spec.capture) "mic" else "speaker")
+
+    constructor(spec: PulseStreamSpec, connected: String?) : this(spec) {
+        if (connected != null && spec.device == null) node.value = connected
+    }
     override val deviceName: String get() = node.value
     val error: MutableStateFlow<Int> = MutableStateFlow(0)
 
@@ -142,6 +147,9 @@ private class FakePulse : PulseApi {
     /** While set, the server answers no query and opens nothing. */
     val down: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
+    /** Where a stream that names no node is connected, `null` for the default. */
+    var connectTo: String? = null
+
     private fun answer() {
         if (down.value) throw DesktopAudioException(DesktopAudioError.FAILED)
     }
@@ -156,7 +164,7 @@ private class FakePulse : PulseApi {
         if (spec.device != null && nodes.value.none { it.name == spec.device }) {
             throw DesktopAudioException(DesktopAudioError.DEVICE_NOT_FOUND)
         }
-        return FakeStream(spec).also { streams += it }
+        return FakeStream(spec, connectTo).also { streams += it }
     }
 }
 
@@ -184,7 +192,8 @@ class LinuxAudioHostTest {
 
     private val clock: MutableStateFlow<Long> = MutableStateFlow(10_000_000_000L)
 
-    private fun TestScope.host() = LinuxAudioHost(api, backgroundScope, nanoTime = { clock.value })
+    private fun TestScope.host() =
+        LinuxAudioHost(api, backgroundScope, nanoTime = { clock.value }, defaultName = "app")
 
     private fun TestScope.follow() {
         repeat(3) { tick() }
@@ -355,6 +364,59 @@ class LinuxAudioHostTest {
         assertEquals(DesktopAudioError.DEVICE_LOST, sink.errors.next().error)
         assertEquals(1, api.streams.size)
         stream.close()
+    }
+
+    @Test
+    fun streamsAreNamedAfterTheApplicationAndAConversationPlaysAsAPhoneCall() = runTest {
+        val silent = object : DesktopRenderSource {
+            override fun read(buffer: FloatArray, frames: Int): Int = 0
+
+            override fun onError(error: DesktopAudioException) = Unit
+        }
+        val host = host()
+        val named = DesktopStreamRequest(
+            DesktopStreamFormat(16_000, 1, DesktopSampleFormat.FLOAT32),
+            voice = setOf(DesktopVoiceFeature.ECHO_CANCELLATION),
+            applicationName = "Studio",
+        )
+
+        host.openCapture(request(), sink).close()
+        host.openCapture(named, sink).close()
+        host.openRender(named, silent).close()
+
+        assertEquals(listOf("app", "Studio", "Studio"), api.streams.map { it.spec.name })
+        assertEquals(listOf(null, null, "phone"), api.streams.map { it.spec.role })
+    }
+
+    @Test
+    fun aPlaybackTheServerConnectedElsewhereSaysSoAndACaptureTellsItsNode() = runTest {
+        api.connectTo = "usb"
+        api.nodes.update { it + sink("usb", bus = "usb") + source("usb") }
+        val routes: LinkedBlockingQueue<String> = LinkedBlockingQueue()
+        val silent = object : DesktopRenderSource {
+            override fun read(buffer: FloatArray, frames: Int): Int = 0
+
+            override fun onError(error: DesktopAudioException) = Unit
+
+            override fun onRouteChanged(device: DesktopDevice) = routes.put(device.id)
+        }
+        val host = host()
+        val capture = host.openCapture(request(), sink)
+        val render = host.openRender(request(), silent)
+
+        render.start()
+
+        assertEquals("usb", routes.next())
+        assertEquals("usb", capture.connectedDeviceId)
+        render.close()
+        capture.close()
+    }
+
+    @Test
+    fun theProgramNameIsTheJarOrTheMainClass() {
+        assertEquals("studio-1.2", programName("/opt/apps/studio-1.2.jar --port 1"))
+        assertEquals("com.example.MainKt", programName("com.example.MainKt a/b"))
+        assertEquals("java", programName(""))
     }
 
     @Test

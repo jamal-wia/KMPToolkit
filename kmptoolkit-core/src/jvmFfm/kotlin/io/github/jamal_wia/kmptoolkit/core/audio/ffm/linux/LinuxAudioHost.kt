@@ -51,6 +51,7 @@ internal class LinuxAudioHost(
     private val nanoTime: () -> Long = System::nanoTime,
     private val pollInterval: Duration = 2.seconds,
     first: PulseSnapshot? = null,
+    private val defaultName: String = programName(),
 ) : DesktopAudioHost {
 
     override val runtime: DesktopAudioRuntime = DesktopAudioRuntime.NATIVE_LINUX
@@ -99,7 +100,9 @@ internal class LinuxAudioHost(
 
     override fun openRender(request: DesktopStreamRequest, source: DesktopRenderSource): DesktopRenderStream {
         requireNode(request.deviceId, isSink = true)
-        val route = route(request, capture = false)
+        // A server that remembered another output for this application connects there without being asked.
+        val expected: String? = if (request.deviceId == null) known.value.defaultSink else null
+        val route = route(request, capture = false, expected)
         return LinuxRenderStream(api, route, ::watch, ::describe, request.framesPerBuffer, source).open()
     }
 
@@ -151,10 +154,11 @@ internal class LinuxAudioHost(
     }
 
     /** A named device pins the stream to it: it ends once that node is no longer listed. */
-    private fun route(request: DesktopStreamRequest, capture: Boolean): Route {
+    private fun route(request: DesktopStreamRequest, capture: Boolean, expected: String? = null): Route {
         val name: String? = request.deviceId
         return Route(
             spec(request, capture, name, pinned = name != null),
+            expected = expected,
             gone = { name != null && known.value.nodes.none { it.name == name } },
         )
     }
@@ -176,6 +180,9 @@ internal class LinuxAudioHost(
             sampleRate = request.format.sampleRate,
             channelCount = request.format.channelCount,
             framesPerBuffer = request.framesPerBuffer,
+            name = request.applicationName?.takeIf { it.isNotBlank() } ?: defaultName,
+            // What makes the desktop pause or lower music during a conversation.
+            role = if (!capture && request.voice.isNotEmpty()) "phone" else null,
         )
 }
 

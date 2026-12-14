@@ -29,9 +29,13 @@ internal class PulseStreamSpec(
     val sampleRate: Int,
     val channelCount: Int,
     val framesPerBuffer: Int,
+    /** The application and stream name; the server remembers volume and device by it. */
+    val name: String,
+    /** `media.role`, `null` for none. */
+    val role: String? = null,
 ) {
     fun on(node: String): PulseStreamSpec =
-        PulseStreamSpec(capture, node, pinned, sampleRate, channelCount, framesPerBuffer)
+        PulseStreamSpec(capture, node, pinned, sampleRate, channelCount, framesPerBuffer, name, role)
 }
 
 /**

@@ -115,6 +115,8 @@ public class DesktopStreamRequest(
     public val deviceId: String? = null,
     public val framesPerBuffer: Int = format.sampleRate / 50,
     public val voice: Set<DesktopVoiceFeature> = emptySet(),
+    /** What a sound server shows the stream under, `null` for the program name. Only the Linux host has one. */
+    public val applicationName: String? = null,
 ) {
     init {
         require(framesPerBuffer > 0) { "framesPerBuffer must be positive, was $framesPerBuffer" }
@@ -246,6 +248,13 @@ public interface DesktopCaptureStream : DesktopStream {
 
     /** The channel count of the hardware, `null` where the host does not tell. */
     public val deviceChannelCount: Int?
+        get() = null
+
+    /**
+     * The [DesktopDevice.id] the system connected the stream to, which may not be the default although none was named;
+     * `null` where the host does not tell. Safe to read from any thread.
+     */
+    public val connectedDeviceId: String?
         get() = null
 }
 

@@ -63,6 +63,8 @@ internal class Route(
     val follow: (() -> String?)? = null,
     val mayBeSilent: (node: String) -> Boolean = { false },
     val gone: () -> Boolean = { false },
+    /** The node the caller believes the first run is on; a server that chose another one is reported. */
+    val expected: String? = null,
 )
 
 /**
@@ -85,6 +87,11 @@ internal abstract class LinuxStream(
     protected fun progressed() {
         moved.update { it + 1 }
     }
+
+    private val connectedTo: MutableStateFlow<String?> = MutableStateFlow(null)
+
+    /** The node the server connected the stream to, as last seen; safe from any thread. */
+    val connectedNode: String? get() = connectedTo.value
 
     /** The node a stream that must stay where it was opened is on; `null` for one that may move. */
     private var pinnedTo: String? = null
@@ -126,6 +133,9 @@ internal abstract class LinuxStream(
             beforeRun(pulse)
             pulse.cork(false)
             node.value = pulse.deviceName
+            connectedTo.value = pulse.deviceName
+            // Only the first run is compared: a later one starts where the earlier one reported it was.
+            if (previous == null) reportUnexpected(pulse.deviceName)
             while (!halt.value) {
                 failure.value?.let { return die(it) }
                 // Looked at before anything is taken: nothing of another device is delivered.
@@ -152,11 +162,17 @@ internal abstract class LinuxStream(
                 val now: String? = pulse.deviceName
                 if (pinnedTo == null && now != node.value && now != null) {
                     node.value = now
+                    connectedTo.value = now
                     movedTo(now)
                 }
             }
             afterRun(pulse)
             pulse.cork(true)
+        }
+
+        private fun reportUnexpected(connected: String?) {
+            val expected: String = route.expected ?: return
+            if (connected != null && connected != expected) movedTo(connected)
         }
 
         /** Connects a followed stream to [wanted]; `null` when that failed, which lost the stream. */
@@ -184,6 +200,7 @@ internal abstract class LinuxStream(
 
         private fun adopt(old: PulseStream, fresh: PulseStream, wanted: String): PulseStream {
             lock.exclusive { connection = fresh }
+            connectedTo.value = fresh.deviceName
             old.dispose()
             fresh.cork(false)
             afterMove()
@@ -231,6 +248,7 @@ internal abstract class LinuxStream(
     fun prepare() {
         val opened: PulseStream = api.open(route.spec)
         if (route.spec.pinned && route.follow == null) pinnedTo = opened.deviceName
+        connectedTo.value = opened.deviceName
         lock.exclusive { connection = opened }
     }
 
@@ -342,6 +360,8 @@ internal class LinuxCaptureStream(
         DesktopStreamFormat(route.spec.sampleRate, route.spec.channelCount, DesktopSampleFormat.FLOAT32)
 
     private val block = FloatArray(framesPerBuffer * format.channelCount)
+
+    override val connectedDeviceId: String? get() = stream.connectedNode
 
     // Stream thread only.
     private var filled: Int = 0
