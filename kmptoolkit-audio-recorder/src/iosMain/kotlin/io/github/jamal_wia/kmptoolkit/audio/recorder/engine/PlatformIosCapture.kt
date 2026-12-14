@@ -42,7 +42,39 @@ private const val TAP_FRAMES: UInt = 1024u
 /** The system's microphone modes exist from iOS 15. */
 private const val MICROPHONE_MODE_IOS: Long = 15
 
-internal object PlatformIosCapture : IosCapturePlatform {
+internal object PlatformIosCapture : IosCapturePlatform, IosMixerTapPlatform {
+
+    override fun installMixerTap(
+        engine: AudioEngineInstance,
+        sampleRate: Int,
+        channelCount: Int,
+        onBlock: (CaptureBlock) -> Unit,
+    ): InputTap {
+        val av: AVAudioEngine = engine.engine ?: throw AudioEngineException("The audio engine is gone.")
+        val mixer = av.mainMixerNode
+        val format = mixer.outputFormatForBus(0u)
+        val rate: Int = format.sampleRate.toInt()
+        val channels: Int = format.channelCount.toInt()
+        if (rate <= 0 || channels <= 0) throw AudioEngineException("The mixer has no usable format.")
+        val converter = PcmConverter(format, sampleRate, channelCount)
+        mixer.installTapOnBus(0u, bufferSize = TAP_FRAMES, format = null) { buffer, time ->
+            if (buffer == null) return@installTapOnBus
+            runCatching {
+                val samples: FloatArray = converter.convert(buffer)
+                onBlock(CaptureBlock(samples, samples.size / channelCount, hostNanos(time)))
+            }
+        }
+        return object : InputTap {
+            private var removed = false
+            override val deviceSampleRate: Int = rate
+            override val deviceChannelCount: Int = channels
+            override fun remove() {
+                if (removed) return
+                removed = true
+                runCatching { mixer.removeTapOnBus(0u) }
+            }
+        }
+    }
 
     private val session: AVAudioSession get() = AVAudioSession.sharedInstance()
 

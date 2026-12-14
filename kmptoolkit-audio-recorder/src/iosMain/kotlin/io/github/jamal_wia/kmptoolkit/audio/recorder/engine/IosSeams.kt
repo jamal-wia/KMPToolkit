@@ -57,5 +57,16 @@ internal interface IosCapturePlatform {
     fun setGainControl(engine: AudioEngineInstance, enabled: Boolean)
 }
 
+/** The platform call of app-audio capture. Runs on the shared engine's queue. */
+internal fun interface IosMixerTapPlatform {
+    /** Taps the engine's main mixer and converts to [sampleRate] and [channelCount]. */
+    fun installMixerTap(
+        engine: AudioEngineInstance,
+        sampleRate: Int,
+        channelCount: Int,
+        onBlock: (CaptureBlock) -> Unit,
+    ): InputTap
+}
+
 internal class UnsupportedChannelCount(val available: Int) :
     IllegalStateException("The input has only $available channel(s).")

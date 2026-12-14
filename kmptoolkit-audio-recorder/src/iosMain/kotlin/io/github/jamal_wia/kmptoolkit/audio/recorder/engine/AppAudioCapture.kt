@@ -1,0 +1,214 @@
+@file:OptIn(ToolkitInternalApi::class)
+
+package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
+
+import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualFormat
+import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources
+import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
+import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceAudioScope
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
+import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingFeature
+import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingRequest
+import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
+import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderOperation
+import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest
+import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
+import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
+import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
+import io.github.jamal_wia.kmptoolkit.audio.recorder.Unsupported
+import io.github.jamal_wia.kmptoolkit.audio.recorder.UnsupportedCode
+import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineClient
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineClientKind
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineHost
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineInstance
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineLease
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionCoordinator
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionHold
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionMode
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionNeed
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Records what the suite itself plays through the shared engine: the live player and the monitor. Audio of an
+ * `AVPlayer`, such as the file player, is not on the engine and is not heard here.
+ */
+internal class AppAudioCapture(
+    private val session: AudioSessionCoordinator,
+    private val host: AudioEngineHost,
+    private val platform: IosMixerTapPlatform,
+) : AudioInputEngine {
+
+    private val lock: StateMachineLock = StateMachineLock()
+
+    // Guarded by `lock`.
+    private var current: Capture? = null
+
+    override val devices: StateFlow<List<AudioDeviceInfo>> =
+        MutableStateFlow<List<AudioDeviceInfo>>(emptyList()).asStateFlow()
+
+    // The app's own audio needs no permission.
+    override fun permission(): PermissionState = PermissionState.Granted
+
+    override suspend fun support(request: RecordingRequest): SupportReport {
+        val none = Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
+        return SupportReport(
+            format = Support.Unknown,
+            sources = if (request.sources.isThisApp()) Support.Supported else none,
+            processing = ProcessingFeature.entries.associateWith { none },
+            codecs = emptyMap(),
+            input = Support.Unknown,
+            monitoring = none,
+            pauseKeepInput = Support.Supported,
+            silenceReporting = none,
+            captureTimestamps = Support.Supported,
+        )
+    }
+
+    override suspend fun open(spec: EngineOpenSpec, sink: EngineSink): EngineOpenResult {
+        close()
+        val request: RecordingRequest = spec.request
+        if (!request.sources.isThisApp()) {
+            return refused(RecorderError.UnsupportedSource(Unsupported(UnsupportedCode.PLATFORM_CANNOT)))
+        }
+        request.processing.firstAsked()?.let {
+            return refused(RecorderError.UnsupportedProcessing(it, Unsupported(UnsupportedCode.PLATFORM_CANNOT)))
+        }
+        val capture = Capture(spec, sink)
+        lock.exclusive { current = capture }
+        return try {
+            capture.hold = session.acquire(
+                AudioSessionNeed(input = false, mode = AudioSessionMode.DEFAULT, owner = "audio-recorder-app"),
+            )
+            capture.lease = host.attach(capture)
+            EngineOpenResult.Opened(
+                format = ActualFormat(
+                    requested = request.format,
+                    deviceSampleRate = capture.tap?.deviceSampleRate,
+                    deviceChannelCount = capture.tap?.deviceChannelCount,
+                    capturePrecision = CapturePrecision.FLOAT32,
+                    resampledFrom = null,
+                ),
+                input = ActualInput(null, InputKind.DEVICE_AUDIO, capture.tap?.deviceSampleRate),
+                processing = iosAppliedProcessing(voiceProcessing = false, gainControl = false, microphoneMode = null),
+            )
+        } catch (@Suppress("TooGenericExceptionCaught") broken: Throwable) {
+            close()
+            refused(RecorderError.EngineFailure(RecorderOperation.PREPARE, broken))
+        }
+    }
+
+    override fun start(): EngineCallResult = run(RecorderOperation.START)
+
+    override fun resume(): EngineCallResult = run(RecorderOperation.RESUME)
+
+    override fun pause(): EngineCallResult {
+        lock.exclusive { current?.delivering = false }
+        return EngineCallResult.Success
+    }
+
+    override fun stop() {
+        val capture: Capture = lock.exclusive { current?.also { it.delivering = false } } ?: return
+        runCatching { capture.lease?.release() }
+        capture.lease = null
+        capture.hold?.release()
+        capture.hold = null
+    }
+
+    override fun close() {
+        stop()
+        lock.exclusive { current = null }
+    }
+
+    private fun run(operation: RecorderOperation): EngineCallResult {
+        val capture: Capture = lock.exclusive { current }
+            ?: return EngineCallResult.Failure(RecorderError.EngineFailure(operation))
+        return try {
+            val lease: AudioEngineLease = checkNotNull(capture.lease)
+            lock.exclusive { capture.delivering = true }
+            lease.start()
+            EngineCallResult.Success
+        } catch (@Suppress("TooGenericExceptionCaught") broken: Throwable) {
+            lock.exclusive { capture.delivering = false }
+            EngineCallResult.Failure(RecorderError.EngineFailure(operation, broken))
+        }
+    }
+
+    private fun refused(error: RecorderError): EngineOpenResult = EngineOpenResult.Refused(error)
+
+    /** [lease] and [hold] belong to the caller's thread, [tap] to the engine queue. */
+    private inner class Capture(private val spec: EngineOpenSpec, private val sink: EngineSink) : AudioEngineClient {
+
+        var hold: AudioSessionHold? = null
+        var lease: AudioEngineLease? = null
+        var tap: InputTap? = null
+            private set
+
+        // Guarded by `lock`.
+        var delivering: Boolean = false
+        private var first: Boolean = true
+
+        override val kind: AudioEngineClientKind = AudioEngineClientKind.MONITOR
+
+        override fun onAttach(engine: AudioEngineInstance) {
+            val format = spec.request.format
+            tap = platform.installMixerTap(engine, format.sampleRate, format.channelCount, ::deliver)
+        }
+
+        override fun onDetach(engine: AudioEngineInstance) {
+            tap?.remove()
+            tap = null
+        }
+
+        override fun onConfigurationChange(engine: AudioEngineInstance) {
+            onDetach(engine)
+            onAttach(engine)
+        }
+
+        override fun onEngineFailed(error: Throwable) {
+            lock.exclusive {
+                if (current !== this) return@exclusive
+                delivering = false
+                sink.onEvent(spec.generation, 0, EngineEvent.Died(null))
+            }
+        }
+
+        private fun deliver(block: CaptureBlock) {
+            if (block.frames <= 0) return
+            lock.exclusive {
+                if (current !== this || !delivering) return@exclusive
+                if (first) {
+                    first = false
+                    sink.onEvent(spec.generation, 0, EngineEvent.FirstAudio)
+                }
+                sink.onAudio(
+                    generation = spec.generation,
+                    track = 0,
+                    buffer = block.samples,
+                    offset = 0,
+                    frames = block.frames,
+                    channelCount = spec.request.format.channelCount,
+                    precision = CapturePrecision.FLOAT32,
+                    captureTimeNanos = block.hostTimeNanos,
+                    platformGapFrames = 0,
+                )
+            }
+        }
+    }
+}
+
+private fun AudioSources.isThisApp(): Boolean =
+    microphoneInput == null && deviceAudioScope == DeviceAudioScope.ThisApp
+
+private fun ProcessingRequest.firstAsked(): ProcessingFeature? = when {
+    noiseSuppression == Toggle.On -> ProcessingFeature.NOISE_SUPPRESSION
+    echoCancellation == Toggle.On -> ProcessingFeature.ECHO_CANCELLATION
+    gainControl == Toggle.On -> ProcessingFeature.GAIN_CONTROL
+    voiceIsolation == Toggle.On -> ProcessingFeature.VOICE_ISOLATION
+    else -> null
+}
