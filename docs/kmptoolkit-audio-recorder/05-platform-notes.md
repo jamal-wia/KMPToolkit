@@ -2,7 +2,7 @@
 
 > **8.0.0 (unreleased).** The recorder API was replaced. What follows still describes 7.0.0 and will be rewritten
 > before the release; until then the KDoc of `AudioRecorder`, `RecordingRequest` and `RecorderState` is the
-> reference, and the changes are listed under `[Unreleased]` in `CHANGELOG.md`. No platform captures audio yet.
+> reference, and the changes are listed under `[Unreleased]` in `CHANGELOG.md`.
 
 What the consuming app must declare, and where the two platforms genuinely differ behind the common
 interface.
@@ -194,13 +194,14 @@ default or a named device (`InputSelection.Device`), monitoring with `requireHea
 
 What does not:
 
-- **No file output.** A request with a `FileOutput` fails at `prepare`.
+- AAC files: `UnsupportedCodec`. WAV and FLAC files are written. Opus is not offered on desktop.
 - Noise suppression, echo cancellation, gain control and voice isolation: `UnsupportedProcessing`. What the operating
   system itself does to the signal is not visible to Java, so the read-back says `Applied.Unknown`.
 - Device audio: `UnsupportedSource`.
 - A choice of input by kind (built-in, wired, Bluetooth): `InputUnavailable`. Java Sound tells no device kinds, and
   monitoring that requires headphones is refused for the same reason.
-- A sample rate or channel count the device does not take: `UnsupportedFormat`; the library does not resample.
+- A channel count the device does not take, or a sample rate it does not take under `RateConversion.PlatformOnly`:
+  `UnsupportedFormat`. With `AllowLibraryResampler` the recorder opens 48 or 44.1 kHz and converts.
 
 Behavior to know about:
 

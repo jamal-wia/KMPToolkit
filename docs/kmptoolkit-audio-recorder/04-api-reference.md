@@ -2,7 +2,7 @@
 
 > **8.0.0 (unreleased).** The recorder API was replaced. What follows still describes 7.0.0 and will be rewritten
 > before the release; until then the KDoc of `AudioRecorder`, `RecordingRequest` and `RecorderState` is the
-> reference, and the changes are listed under `[Unreleased]` in `CHANGELOG.md`. No platform captures audio yet.
+> reference, and the changes are listed under `[Unreleased]` in `CHANGELOG.md`.
 
 Every public symbol in `io.github.jamal_wia.kmptoolkit.audio.recorder`, its contract, and its
 thread-safety.
@@ -447,7 +447,7 @@ public sealed interface RecorderError {
     public data class UnsupportedFormat(val format: AudioFormat) : RecorderError
     public data class EngineFailure(val operation: RecorderOperation, val cause: Throwable? = null) : RecorderError
     public data class RecordingLost(val reason: InterruptionReason, val cause: Throwable? = null) : RecorderError
-    // Since 8.0.0, not yet returned by the recorder:
+    // Since 8.0.0:
     public data class MicrophoneBusy(val owner: RecordingId?) : RecorderError
     public data class UnsupportedProcessing(val feature: ProcessingFeature, val reason: Unsupported) : RecorderError
     public data class UnsupportedSource(val reason: Unsupported) : RecorderError
@@ -486,8 +486,8 @@ public sealed interface InterruptionReason {
     public data object AudioSessionInterrupted : InterruptionReason
     public data object MicrophoneSilenced : InterruptionReason
     public data object StorageLow : InterruptionReason
-    public data object InputDeviceLost : InterruptionReason      // since 8.0.0, not yet reported
-    public data object ProjectionStopped : InterruptionReason    // since 8.0.0, not yet reported
+    public data object InputDeviceLost : InterruptionReason      // since 8.0.0
+    public data object ProjectionStopped : InterruptionReason    // since 8.0.0
     public data class EngineDied(public val platformCode: Int? = null) : InterruptionReason
 }
 ```
@@ -572,7 +572,7 @@ MP3 — see [`03-guide.md`](03-guide.md#choosing-a-format).
 
 ## Types of the 8.0.0 contract
 
-Public since 8.0.0 and **not yet used by the recorder**: `prepare` still takes a path. Invalid literal arguments throw
+Public since 8.0.0: `prepare` takes a `RecordingRequest`. Invalid literal arguments throw
 `IllegalArgumentException`.
 
 | Type | Holds | Bounds |
@@ -651,5 +651,4 @@ The broadcast upload extension's side of `BroadcastAudioChannel`. Create one in 
 thread at a time. While it forwards it writes a heartbeat into the ring every 500 ms, so a silent broadcast is not
 taken for a dead one; `broadcastFinished` stops it. It never throws while forwarding: without the App Group, or for a format other than 16-bit or Float32
 linear PCM with one or two channels, the audio is dropped. `outputs` asking for WAV or FLAC files is refused with
-`IllegalArgumentException`: the extension does not write its own files yet. Nothing in the app records from the channel
-yet.
+`IllegalArgumentException`: the extension does not write its own files yet. The app records from the channel with `AudioSources.broadcastExtension`.

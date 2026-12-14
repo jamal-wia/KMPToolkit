@@ -9,7 +9,7 @@ silently folded into `Changed`, since minor version bumps are not yet a compatib
 
 ## [Unreleased]
 
-The shared contracts of 8.0.0 and the recorder core over them. No platform captures, plays or writes anything yet: the recorder's `prepare` fails with `InputUnavailable(UNSUPPORTED_RUNTIME)` on every platform until the engines land.
+The audio recorder is rebuilt around a PCM pipeline, captures on Android, iOS and desktop, and a live audio player joins the audio player.
 
 ### Breaking
 
@@ -29,12 +29,12 @@ The shared contracts of 8.0.0 and the recorder core over them. No platform captu
 ### Added
 
 - `kmptoolkit-audio-recorder`: the value types of a recording request (`RecordingRequest`, `AudioSources`, `CaptureFormat`, `ProcessingRequest`, `InputSelection`, `RecordingOutputs`, the policies), of its read-back and results (`PreparedRecording`, `RecordingEvent`, `RecordingResult`, `AudioChunk`, `LevelReading`, `SupportReport`), `AudioInputs`, `wav.PcmFormat`, the Android `AudioSources.deviceAudio(projection)` and iOS `AudioSources.broadcastExtension` sources, and the internal engine, encoder and monitor ports.
-- `kmptoolkit-audio-recorder` (iOS): `BroadcastAudioForwarder`, which a broadcast upload extension uses to put app and microphone audio into the App Group. The app cannot record from it yet.
+- `kmptoolkit-audio-recorder` (iOS): `BroadcastAudioForwarder`, which a broadcast upload extension uses to put app and microphone audio into the App Group. The app records from it with `AudioSources.broadcastExtension`.
 - `kmptoolkit-audio-recorder` and `-testing`: the `jvm` target.
 - `kmptoolkit-audio-recorder` (`jvm`): microphone capture over Java Sound (JDK 21): the live stream, levels, processors, pause, the device list, loss of the input device, a zero-signal silence heuristic that only reports and never ends a recording, and monitoring in the headphones. WAV and FLAC files; processing, device audio and a choice of input by kind are answered as unsupported. On macOS and Windows with JDK 22+ the CoreAudio and WASAPI hosts add processing, device audio and the choice by kind, and capture at the device sample rate, which the library resampler converts when the request allows it; AAC files are written by the system encoder. On macOS noise suppression and echo cancellation are one switch that gain control needs too: other combinations are answered `COMBINATION_NOT_OFFERED`.
 - `kmptoolkit-audio-player`: the live player types (`live.LiveAudioPlayer`, `LivePlaybackConfig`, states, events, errors and the internal `LiveOutputEngine`).
 - `kmptoolkit-audio-recorder`: `wav.WavCodec`, `wav.WavWriter`, `openWavWriter`, `WavResult` and `WavError`: PCM16, PCM24 and float WAV files whose header is exact after every write.
-- `kmptoolkit-audio-recorder` (internal): the file outputs (WAV and encoded, split by duration or size, one file per separate track), the FLAC encoder, the Ogg page writer and Opus headers (`@ToolkitInternalApi`), the library resampler and the mixing of combined microphone and device sources. The platform factories do not use the file outputs yet. `TrackLayout.Mixed` is no longer refused.
+- `kmptoolkit-audio-recorder` (internal): the file outputs (WAV and encoded, split by duration or size, one file per separate track), the FLAC encoder, the Ogg page writer and Opus headers (`@ToolkitInternalApi`), the library resampler and the mixing of combined microphone and device sources.
 - `kmptoolkit-audio-recorder-testing`: `createTestAudioRecorder`, the real recorder over a `ScriptedAudioInput` (and in the recorder, the `@ToolkitInternalApi` `createAudioRecorder(engine, files, ...)` behind it).
 - `kmptoolkit-audio-recorder-testing`: a `FakeAudioRecorder` for the 8.0.0 interface, `ScriptedAudioInput`, `FakeAudioInputs` and `sineSamples`.
 - `kmptoolkit-audio-player` (internal): `createLiveAudioPlayer(engine, config, coroutineContext)`, the live player shared by the platforms: bounded queue, start threshold, underrun policy, drain and flush. An interruption pauses it and it never resumes by itself.
