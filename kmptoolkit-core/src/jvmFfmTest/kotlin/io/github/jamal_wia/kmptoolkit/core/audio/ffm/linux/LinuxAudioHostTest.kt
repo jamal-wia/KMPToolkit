@@ -42,8 +42,9 @@ private fun <T : Any> LinkedBlockingQueue<T>.next(): T =
 private fun sink(name: String, monitor: String = "$name.monitor", bus: String? = "pci", deviceClass: String? = "sound") =
     PulseNode(name, "Sink $name", isSink = true, isMonitor = false, monitor, 48_000, 2, bus, null, deviceClass)
 
-private fun PulseNode.withPort(port: String) = PulseNode(
+private fun PulseNode.withPort(port: String, available: Int = PORT_AVAILABLE_YES) = PulseNode(
     name, description, isSink, isMonitor, monitorName, sampleRate, channelCount, bus, formFactor, deviceClass, port,
+    portAvailable = available,
 )
 
 private fun source(name: String, bus: String? = "usb", formFactor: String? = null, monitor: Boolean = false) =
@@ -62,9 +63,17 @@ private class FakeStream(val spec: PulseStreamSpec) : PulseStream {
 
     val node: MutableStateFlow<String> = MutableStateFlow(spec.device ?: if (spec.capture) "mic" else "speaker")
 
-    constructor(spec: PulseStreamSpec, connected: String?) : this(spec) {
+    constructor(spec: PulseStreamSpec, connected: String?, nodes: () -> List<PulseNode>) : this(spec) {
         if (connected != null && spec.device == null) node.value = connected
+        server = nodes
     }
+
+    private var server: () -> List<PulseNode> = { emptyList() }
+
+    /** An entry for every [node] the server was asked for. */
+    val looks: LinkedBlockingQueue<Unit> = LinkedBlockingQueue()
+
+    override fun node(): PulseNode? = server().firstOrNull { it.name == node.value }.also { looks.put(Unit) }
     override val deviceName: String get() = node.value
     val error: MutableStateFlow<Int> = MutableStateFlow(0)
 
@@ -168,7 +177,7 @@ private class FakePulse : PulseApi {
         if (spec.device != null && nodes.value.none { it.name == spec.device }) {
             throw DesktopAudioException(DesktopAudioError.DEVICE_NOT_FOUND)
         }
-        return FakeStream(spec, connectTo).also { streams += it }
+        return FakeStream(spec, connectTo) { nodes.value }.also { streams += it }
     }
 }
 
@@ -418,9 +427,10 @@ class LinuxAudioHostTest {
 
     @Test
     fun theProgramNameIsTheJarOrTheMainClass() {
-        assertEquals("studio-1.2", programName("/opt/apps/studio-1.2.jar --port 1"))
-        assertEquals("com.example.MainKt", programName("com.example.MainKt a/b"))
-        assertEquals("java", programName(""))
+        assertEquals("studio-1.2", programName("/opt/apps/studio-1.2.jar --port 1", launcher = null))
+        assertEquals("com.example.MainKt", programName("com.example.MainKt a/b", launcher = null))
+        assertEquals("java", programName("", launcher = null))
+        assertEquals("Studio", programName("MainKt", launcher = "/opt/studio/bin/Studio"))
     }
 
     @Test
@@ -431,6 +441,9 @@ class LinuxAudioHostTest {
             source("jack", bus = "pci").withPort("[In] Headset"),
             source("line", bus = "pci").withPort("analog-input-linein"),
             sink("usb-dac", bus = "usb").withPort("analog-output-headphones"),
+            sink("empty-jack").withPort("analog-output-headphones", PORT_AVAILABLE_NO),
+            sink("blind-jack").withPort("analog-output-headphones", PORT_AVAILABLE_UNKNOWN),
+            source("blind-headset", bus = "pci").withPort("analog-input-headset-mic", PORT_AVAILABLE_UNKNOWN),
         )
 
         assertEquals(
@@ -440,6 +453,9 @@ class LinuxAudioHostTest {
                 DesktopDeviceKind.WIRED,
                 DesktopDeviceKind.LINE_IN,
                 DesktopDeviceKind.USB,
+                DesktopDeviceKind.BUILT_IN,
+                DesktopDeviceKind.UNKNOWN,
+                DesktopDeviceKind.WIRED,
             ),
             host().devices.value.map { it.kind },
         )
@@ -461,13 +477,14 @@ class LinuxAudioHostTest {
         val stream = host().openRender(request(), silent)
         val pulse: FakeStream = api.streams.single()
         stream.start()
-        assertEquals("uncork", pulse.events.next())
-        runCurrent()
+        pulse.looks.next()
 
         api.nodes.update { nodes ->
             nodes.map { if (it.name == "speaker") it.withPort("analog-output-speaker") else it }
         }
-        follow()
+        // A tenth of a second later, and long before the device list is polled again.
+        clock.update { it + 100_000_000L }
+        pulse.signal()
 
         assertEquals(DesktopDeviceKind.BUILT_IN, routes.next())
         stream.close()

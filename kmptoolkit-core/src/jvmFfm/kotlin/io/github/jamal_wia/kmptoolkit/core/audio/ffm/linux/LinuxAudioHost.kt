@@ -106,7 +106,9 @@ internal class LinuxAudioHost(
         // A server that remembered another output for this application connects there without being asked.
         val expected: String? = if (request.deviceId == null) known.value.defaultSink else null
         val route = route(request, capture = false, expected = expected)
-        return LinuxRenderStream(api, route, ::watch, ::describe, request.framesPerBuffer, source).open()
+        return LinuxRenderStream(
+            api, route, ::watch, ::describe, nanoTime, request.framesPerBuffer, source,
+        ).open()
     }
 
     override fun openDeviceAudio(
@@ -153,9 +155,11 @@ internal class LinuxAudioHost(
     private fun watch(present: () -> Boolean): DesktopStallWatch = DesktopStallWatch(scope, present = present)
 
     /** From what is already known: this runs on a stream thread. */
-    private fun describe(node: String, capture: Boolean): DesktopDevice {
+    private fun describe(node: String, capture: Boolean, fresh: PulseNode?): DesktopDevice {
         val snapshot: PulseSnapshot = known.value
-        return snapshot.devices().firstOrNull { it.id == node } ?: DesktopDevice(
+        val seen: PulseSnapshot =
+            if (fresh == null) snapshot else PulseSnapshot(listOf(fresh), snapshot.defaultSink, snapshot.defaultSource)
+        return seen.devices().firstOrNull { it.id == node } ?: DesktopDevice(
             id = node,
             name = snapshot.nodes.firstOrNull { it.name == node }?.description ?: node,
             isInput = capture,
@@ -239,17 +243,26 @@ internal fun PulseSnapshot.devices(): List<DesktopDevice> = nodes.filterNot { it
 
 /**
  * A headphone jack of a laptop or desktop is a port of the built-in card, not a node of its own, so the port in use
- * tells what is plugged in.
+ * tells what is plugged in. A port stays in use with its jack empty when there is nothing to switch to; an output whose
+ * hardware cannot say whether anything is plugged in may as well be heard on a speaker.
  */
-private fun PulseNode.kind(): DesktopDeviceKind = when {
-    bus == "bluetooth" -> DesktopDeviceKind.BLUETOOTH
-    bus == "usb" -> DesktopDeviceKind.USB
-    hasPort("headphone", "headset") -> DesktopDeviceKind.WIRED
-    hasPort("linein", "line-in", "[in] line") -> DesktopDeviceKind.LINE_IN
-    deviceClass == "abstract" -> DesktopDeviceKind.VIRTUAL
-    formFactor == "headset" || formFactor == "headphone" -> DesktopDeviceKind.WIRED
-    bus == "pci" || bus == "isa" || formFactor == "internal" -> DesktopDeviceKind.BUILT_IN
-    else -> DesktopDeviceKind.UNKNOWN
+private fun PulseNode.kind(): DesktopDeviceKind {
+    val jack: Boolean = hasPort("headphone", "headset")
+    return when {
+        bus == "bluetooth" -> DesktopDeviceKind.BLUETOOTH
+        bus == "usb" -> DesktopDeviceKind.USB
+        jack && portAvailable != PORT_AVAILABLE_NO ->
+            if (isSink && portAvailable == PORT_AVAILABLE_UNKNOWN) {
+                DesktopDeviceKind.UNKNOWN
+            } else {
+                DesktopDeviceKind.WIRED
+            }
+        hasPort("linein", "line-in", "[in] line") -> DesktopDeviceKind.LINE_IN
+        deviceClass == "abstract" -> DesktopDeviceKind.VIRTUAL
+        !jack && (formFactor == "headset" || formFactor == "headphone") -> DesktopDeviceKind.WIRED
+        bus == "pci" || bus == "isa" || formFactor == "internal" -> DesktopDeviceKind.BUILT_IN
+        else -> DesktopDeviceKind.UNKNOWN
+    }
 }
 
 private fun PulseNode.hasPort(vararg words: String): Boolean =

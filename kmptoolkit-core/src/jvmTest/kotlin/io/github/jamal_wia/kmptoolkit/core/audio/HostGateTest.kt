@@ -74,20 +74,43 @@ class HostGateTest {
     }
 
     @Test
-    fun aNativeHostThatCouldNotBeHadIsAskedForAgainAndOneThatCameIsKept() {
+    fun aHostThatFoundNoSoundServerIsAskedForAgainAfterTenSecondsAndKeptOnceHad() {
+        var now = 0L
         var server = false
         var selections = 0
-        val choice = NativeChoice {
+        val choice = NativeChoice({ now }) {
             selections++
-            select(22) { if (server) ProvidingHosts::class.java else throw ClassNotFoundException("no server") }
+            select(22) {
+                if (server) ProvidingHosts::class.java else throw DesktopAudioException(DesktopAudioError.FAILED)
+            }
         }
 
         assertEquals(DesktopAudioRuntime.JAVA_SOUND_ONLY, choice.get().runtime)
         server = true
+        now += 9_999_999_999L
+        assertEquals(DesktopAudioRuntime.JAVA_SOUND_ONLY, choice.get().runtime)
+        assertEquals(1, selections)
+        now += 1L
         assertSame(nativeHost, choice.get())
-        server = false
+        now += 60_000_000_000L
         assertSame(nativeHost, choice.get())
         assertEquals(2, selections)
+    }
+
+    @Test
+    fun aNativeHostThatCannotLoadIsNotAskedForAgain() {
+        var now = 0L
+        var selections = 0
+        val choice = NativeChoice({ now }) {
+            selections++
+            select(22) { throw ClassNotFoundException("gone") }
+        }
+
+        val first: DesktopAudioHost = choice.get()
+        now += 60_000_000_000L
+
+        assertSame(first, choice.get())
+        assertEquals(1, selections)
     }
 
     @Test

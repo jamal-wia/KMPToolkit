@@ -173,7 +173,7 @@ Behavior to know about:
 - The device list is read every two seconds while somebody collects it.
 - Without an explicit `RecordingStorage` path the recorder uses the user's data directory
   (`~/Library/Application Support`, `%APPDATA%`, `$XDG_DATA_HOME` or `~/.local/share`) and, under it, the name of the
-  main class or jar the JVM was started with.
+  `jpackage` launcher, or else of the main class or jar the JVM was started with.
 
 ### macOS native (JDK 22+)
 
@@ -241,14 +241,16 @@ silent playback, loopback and process loopback, the settings of the Voice Captur
 ### Linux native (JDK 22+, PulseAudio or PipeWire)
 
 - Needs `libpulse.so.0` and a sound server (PipeWire serves through `pipewire-pulse`; a PulseAudio that starts on
-  demand is started). Without them the recorder uses Java Sound, and a recorder created later tries again.
+  demand is started). Without them the recorder uses Java Sound; one created ten seconds or more later looks for the
+  server again.
 - Any sample rate the server takes: it converts, and so it does one or two channels. A recording of more than two
   takes the channels of the input as they are, unmixed, and the recorder converts where the counts differ
   (`ActualFormat.deviceChannelCount`).
 - A choice of input by kind works where the server tells the bus of a device (USB, Bluetooth, built-in). Wired
   headphones and headsets on a built-in card are told by the connector in use (`analog-output-headphones`,
-  `[In] Headset`); plugging or pulling one is reported on a running stream within about three seconds, which ends a
-  monitoring that requires headphones.
+  `[In] Headset`); plugging or pulling one is reported on a running stream within about a fifth of a second, which ends
+  a monitoring that requires headphones. A headphone port whose jack is empty is not wired, and an output that cannot
+  say whether anything is plugged in is of unknown kind, so such a monitoring is refused on it.
 - Device audio is the whole system only (the monitor of the default output); one application cannot be captured.
   It follows a new default output within about three seconds, also when the old one was unplugged, and what was not
   captured meanwhile is reported as lost. It ends when no other output appears within four seconds.

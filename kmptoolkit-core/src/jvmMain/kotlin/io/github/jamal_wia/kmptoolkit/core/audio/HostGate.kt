@@ -45,18 +45,51 @@ internal fun selectNativeHost(environment: HostEnvironment, javaSound: () -> Des
     return FallbackHost(javaSound(), failure)
 }
 
+/** How long a failed look for a sound server is believed. */
+private const val RETRY_NANOS: Long = 10_000_000_000L
+
 /**
- * The host [select] gives, kept for the process once it came without a failure. A native host that could not be had is
- * asked for again at the next call: a sound server may not have been up yet, as for an application started at login.
+ * The host [select] gives, kept for the process. Only a native host that found no sound server, which may not have been
+ * up yet (an application started at login), is asked for again: at a later call, at most once in ten seconds, by one
+ * caller while the others are answered with what there is. A missing library or a load error does not change.
  */
-internal class NativeChoice(private val select: () -> DesktopAudioHost) {
+internal class NativeChoice(
+    private val nanoTime: () -> Long = System::nanoTime,
+    private val select: () -> DesktopAudioHost,
+) {
     private val lock: StateMachineLock = StateMachineLock()
 
     // Guarded by [lock].
-    private var kept: DesktopAudioHost? = null
+    private var last: DesktopAudioHost? = null
+    private var askedAt: Long = 0L
+    private var retrying: Boolean = false
 
-    fun get(): DesktopAudioHost = lock.exclusive {
-        kept ?: select().also { if (it.nativeFailure == null) kept = it }
+    fun get(): DesktopAudioHost {
+        var retry = false
+        val current: DesktopAudioHost = lock.exclusive {
+            val had: DesktopAudioHost? = last
+            // The first look is waited for by everybody: capture and playback must share one host.
+            if (had == null) return@exclusive select().also { keep(it) }
+            retry = !retrying && had.nativeFailure is DesktopAudioException && nanoTime() - askedAt >= RETRY_NANOS
+            if (retry) retrying = true
+            had
+        }
+        if (!retry) return current
+        var fresh: DesktopAudioHost = current
+        try {
+            fresh = select()
+        } finally {
+            lock.exclusive {
+                retrying = false
+                keep(fresh)
+            }
+        }
+        return fresh
+    }
+
+    private fun keep(host: DesktopAudioHost) {
+        last = host
+        askedAt = nanoTime()
     }
 }
 

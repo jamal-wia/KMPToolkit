@@ -61,6 +61,8 @@ private const val UNSET: Int = -1
 
 private fun nodeOffset(vararg path: String): Long = PulseLayouts.offset(PulseLayouts.NODE_INFO, *path)
 
+private fun portOffset(member: String): Long = PulseLayouts.offset(PulseLayouts.PORT_INFO, member)
+
 private fun serverOffset(member: String): Long = PulseLayouts.offset(PulseLayouts.SERVER_INFO, member)
 
 /**
@@ -102,6 +104,10 @@ internal class PulseLibrary {
     val contextUnref = run("pa_context_unref", ADDRESS)
     val contextSinkList = call("pa_context_get_sink_info_list", ADDRESS, ADDRESS, ADDRESS, ADDRESS)
     val contextSourceList = call("pa_context_get_source_info_list", ADDRESS, ADDRESS, ADDRESS, ADDRESS)
+    val contextSinkByName =
+        call("pa_context_get_sink_info_by_name", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS)
+    val contextSourceByName =
+        call("pa_context_get_source_info_by_name", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS)
     val contextServerInfo = call("pa_context_get_server_info", ADDRESS, ADDRESS, ADDRESS, ADDRESS)
     val operationGetState = call("pa_operation_get_state", JAVA_INT, ADDRESS)
     val operationUnref = run("pa_operation_unref", ADDRESS)
@@ -291,6 +297,48 @@ private object InfoUpcalls {
     }
 }
 
+/** Reads a `pa_sink_info` or `pa_source_info` the library hands to a callback. */
+internal class PulseNodeReader(private val pa: PulseLibrary) {
+    fun node(raw: MemorySegment, isSink: Boolean): PulseNode {
+        val info: MemorySegment = raw.reinterpret(PulseLayouts.NODE_INFO.byteSize())
+        val properties: MemorySegment = info.get(ADDRESS, nodeOffset("proplist"))
+        // At the same place a sink has its monitor source and a source the sink it monitors (-1: none).
+        val relatedIndex: Int = info.get(JAVA_INT, nodeOffset("related_index"))
+        val relatedName: String? = string(info.get(ADDRESS, nodeOffset("related_name")))
+        val port: MemorySegment? = port(info)
+        return PulseNode(
+            name = string(info.get(ADDRESS, nodeOffset("name"))).orEmpty(),
+            description = string(info.get(ADDRESS, nodeOffset("description"))).orEmpty(),
+            isSink = isSink,
+            isMonitor = !isSink && relatedIndex != UNSET,
+            monitorName = if (isSink) relatedName else null,
+            sampleRate = info.get(JAVA_INT, nodeOffset("sample_spec", "rate")),
+            channelCount = info.get(JAVA_BYTE, nodeOffset("sample_spec", "channels")).toInt(),
+            bus = property(properties, "device.bus"),
+            formFactor = property(properties, "device.form_factor"),
+            deviceClass = property(properties, "device.class"),
+            activePort = port?.let { string(it.get(ADDRESS, portOffset("name"))) },
+            portAvailable = port?.get(JAVA_INT, portOffset("available")) ?: PORT_AVAILABLE_UNKNOWN,
+            channelMap = channelMap(info),
+        )
+    }
+
+    private fun channelMap(info: MemorySegment): IntArray {
+        val count: Int = info.get(JAVA_BYTE, nodeOffset("channel_map", "channels")).toInt()
+        val first: Long = nodeOffset("channel_map", "map")
+        return IntArray(count.coerceIn(0, PulseLayouts.CHANNELS_MAX)) { info.get(JAVA_INT, first + it * 4L) }
+    }
+
+    private fun port(info: MemorySegment): MemorySegment? {
+        val port: MemorySegment = info.get(ADDRESS, nodeOffset("active_port"))
+        return if (port == MemorySegment.NULL) null else port.reinterpret(PulseLayouts.PORT_INFO.byteSize())
+    }
+
+    private fun property(properties: MemorySegment, key: String): String? = Arena.ofConfined().use { arena ->
+        string(pa.proplistGets.invokeWithArguments(properties, arena.allocateFrom(key)) as MemorySegment)
+    }
+}
+
 /**
  * [PulseApi] over `libpulse`, with the plain mainloop driven by the caller's thread and states polled, so the only
  * upcalls are the answers to the queries of [snapshot].
@@ -303,6 +351,7 @@ internal class FfmPulseApi(
 ) : PulseApi {
 
     private val queries: StateMachineLock = StateMachineLock()
+    private val reader: PulseNodeReader = PulseNodeReader(pa)
 
     // Guarded by [queries].
     private var queryConnection: PulseConnection? = null
@@ -344,8 +393,8 @@ internal class FfmPulseApi(
                 defaultSink = string(info.get(ADDRESS, serverOffset("default_sink_name")))
                 defaultSource = string(info.get(ADDRESS, serverOffset("default_source_name")))
             }
-            val sinks: MemorySegment = InfoUpcalls.listStub(arena) { nodes += node(it, isSink = true) }
-            val sources: MemorySegment = InfoUpcalls.listStub(arena) { nodes += node(it, isSink = false) }
+            val sinks: MemorySegment = InfoUpcalls.listStub(arena) { nodes += reader.node(it, isSink = true) }
+            val sources: MemorySegment = InfoUpcalls.listStub(arena) { nodes += reader.node(it, isSink = false) }
             listOf(
                 pa.contextServerInfo to server,
                 pa.contextSinkList to sinks,
@@ -357,44 +406,6 @@ internal class FfmPulseApi(
             }
         }
         return PulseSnapshot(nodes, defaultSink, defaultSource)
-    }
-
-    private fun node(raw: MemorySegment, isSink: Boolean): PulseNode {
-        val info: MemorySegment = raw.reinterpret(PulseLayouts.NODE_INFO.byteSize())
-        val properties: MemorySegment = info.get(ADDRESS, nodeOffset("proplist"))
-        // At the same place a sink has its monitor source and a source the sink it monitors (-1: none).
-        val relatedIndex: Int = info.get(JAVA_INT, nodeOffset("related_index"))
-        val relatedName: String? = string(info.get(ADDRESS, nodeOffset("related_name")))
-        return PulseNode(
-            name = string(info.get(ADDRESS, nodeOffset("name"))).orEmpty(),
-            description = string(info.get(ADDRESS, nodeOffset("description"))).orEmpty(),
-            isSink = isSink,
-            isMonitor = !isSink && relatedIndex != UNSET,
-            monitorName = if (isSink) relatedName else null,
-            sampleRate = info.get(JAVA_INT, nodeOffset("sample_spec", "rate")),
-            channelCount = info.get(JAVA_BYTE, nodeOffset("sample_spec", "channels")).toInt(),
-            bus = property(properties, "device.bus"),
-            formFactor = property(properties, "device.form_factor"),
-            deviceClass = property(properties, "device.class"),
-            activePort = portName(info.get(ADDRESS, nodeOffset("active_port"))),
-            channelMap = channelMap(info),
-        )
-    }
-
-    private fun channelMap(info: MemorySegment): IntArray {
-        val count: Int = info.get(JAVA_BYTE, nodeOffset("channel_map", "channels")).toInt()
-        val first: Long = nodeOffset("channel_map", "map")
-        return IntArray(count.coerceIn(0, PulseLayouts.CHANNELS_MAX)) { info.get(JAVA_INT, first + it * 4L) }
-    }
-
-    private fun portName(port: MemorySegment): String? = if (port == MemorySegment.NULL) {
-        null
-    } else {
-        string(port.reinterpret(PulseLayouts.PORT_INFO.byteSize()).get(ADDRESS, 0))
-    }
-
-    private fun property(properties: MemorySegment, key: String): String? = Arena.ofConfined().use { arena ->
-        string(pa.proplistGets.invokeWithArguments(properties, arena.allocateFrom(key)) as MemorySegment)
     }
 
     override fun open(spec: PulseStreamSpec): PulseStream = declared {
@@ -426,7 +437,15 @@ private class FfmPulseStream(
     private val negative: MemorySegment = arena.allocate(JAVA_INT)
     private val stream: MemorySegment
 
+    private val isSink: Boolean = !spec.capture
+
+    // Stream thread only: the answer of the last [node].
+    private var looked: PulseNode? = null
+    private val lookStub: MemorySegment
+
     init {
+        val reader = PulseNodeReader(pa)
+        lookStub = InfoUpcalls.listStub(arena) { looked = reader.node(it, isSink) }
         var created: MemorySegment? = null
         try {
             created = create(spec)
@@ -500,6 +519,20 @@ private class FfmPulseStream(
 
     override val deviceName: String?
         get() = string(pa.streamGetDeviceName.invokeWithArguments(stream) as MemorySegment)
+
+    override fun node(): PulseNode? {
+        val name: String = deviceName ?: return null
+        looked = null
+        Arena.ofConfined().use { confined ->
+            val query = if (isSink) pa.contextSinkByName else pa.contextSourceByName
+            complete(
+                query.invokeWithArguments(
+                    connection.context, confined.allocateFrom(name), lookStub, MemorySegment.NULL,
+                ) as MemorySegment,
+            )
+        }
+        return looked
+    }
 
     override fun iterate(timeoutMillis: Int): Int {
         connection.iterate(timeoutMillis)

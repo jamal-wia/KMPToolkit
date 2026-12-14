@@ -28,7 +28,9 @@ import kotlinx.coroutines.Dispatchers
  * @param coroutineContext where the recorder does its work. A `Job` in it is ignored.
  * @param backend [DesktopAudioBackend.Native] answers everything as unsupported when the native host cannot be used.
  * @param applicationName what a Linux sound server shows the app as and remembers its volume and device under; `null`
- *   for the program name (the jar or main class). The other systems name the app themselves.
+ *   for the program name (the launcher of a `jpackage` application, else the jar or main class). Setting it is
+ *   recommended: a main class such as `MainKt` is shared by many applications. The other systems name the app
+ *   themselves.
  * @since 8.0.0
  */
 @OptIn(ToolkitInternalApi::class)

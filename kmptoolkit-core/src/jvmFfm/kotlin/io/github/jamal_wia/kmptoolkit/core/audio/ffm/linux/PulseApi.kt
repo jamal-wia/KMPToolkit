@@ -1,5 +1,10 @@
 package io.github.jamal_wia.kmptoolkit.core.audio.ffm.linux
 
+/** `pa_port_available_t`. */
+internal const val PORT_AVAILABLE_UNKNOWN: Int = 0
+internal const val PORT_AVAILABLE_NO: Int = 1
+internal const val PORT_AVAILABLE_YES: Int = 2
+
 /** A sink or source as the sound server describes it. [monitorName] is the source that records a sink. */
 internal class PulseNode(
     val name: String,
@@ -17,6 +22,8 @@ internal class PulseNode(
     val activePort: String? = null,
     /** `pa_channel_position_t` of every channel, `null` when not told. */
     val channelMap: IntArray? = null,
+    /** Whether something is in [activePort], `PORT_AVAILABLE_UNKNOWN` where the hardware cannot tell. */
+    val portAvailable: Int = PORT_AVAILABLE_UNKNOWN,
 )
 
 /** The nodes of the server and its defaults at one moment. */
@@ -60,6 +67,9 @@ internal class PulseFragment(val samples: FloatArray?, val length: Int, val ageM
 internal interface PulseStream {
     /** The node the server has connected the stream to now. */
     val deviceName: String?
+
+    /** Asks the server what the node the stream is on looks like now, `null` when it does not tell. */
+    fun node(): PulseNode?
 
     /**
      * Exchanges data with the server, waiting at most [timeoutMillis] when there is nothing to do, or until [wake].

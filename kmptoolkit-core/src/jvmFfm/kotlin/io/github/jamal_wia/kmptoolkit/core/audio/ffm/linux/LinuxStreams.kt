@@ -42,6 +42,9 @@ private fun streamFailure(code: Int): DesktopAudioException = DesktopAudioExcept
     platformCode = code.toLong(),
 )
 
+/** How often a running stream asks what is plugged into its node: a pulled jack must not feed a speaker for long. */
+private const val PORT_LOOK_NANOS: Long = NANOS_PER_SECOND / 10
+
 /** A followed recording that received nothing for longer than this lost that time. */
 private const val SILENCE_NANOS: Long = NANOS_PER_SECOND
 
@@ -51,8 +54,8 @@ private const val STALE_FRAGMENTS_MAX: Int = 10_000
 /** Makes the stall watch of one stream, which asks [present] whether its device still serves. */
 internal typealias Watches = (present: () -> Boolean) -> DesktopStallWatch
 
-/** A node as a device of a stream that captures or plays on it. */
-internal typealias Describes = (node: String, capture: Boolean) -> DesktopDevice
+/** A node as a device of a stream that captures or plays on it, as [fresh] shows it when the server just told. */
+internal typealias Describes = (node: String, capture: Boolean, fresh: PulseNode?) -> DesktopDevice
 
 /**
  * What a stream connects. [follow] names the node it should be on now, for a stream the server does not move by itself;
@@ -66,7 +69,7 @@ internal class Route(
     val gone: () -> Boolean = { false },
     /** The node the caller believes the first run is on; a server that chose another one is reported. */
     val expected: String? = null,
-    /** What is plugged into a node now, `null` when it is not known; a change on the node in use is reported. */
+    /** What was last known to be plugged into a node, which the running stream then looks after; `null`: not known. */
     val kindOf: (node: String) -> DesktopDeviceKind? = { null },
 )
 
@@ -81,6 +84,7 @@ internal abstract class LinuxStream(
     private val route: Route,
     private val watches: Watches,
     private val describes: Describes,
+    private val nanoTime: () -> Long,
 ) {
     private val lock: StateMachineLock = StateMachineLock()
 
@@ -113,9 +117,9 @@ internal abstract class LinuxStream(
 
         /** A followed stream the server ended, waiting for a node to move to; the stall watch bounds the wait. */
         val orphaned: MutableStateFlow<Boolean> = MutableStateFlow(false)
-        /** The kind of the node in use as last reported, and whether it has changed since. */
-        val kind: MutableStateFlow<DesktopDeviceKind?> = MutableStateFlow(null)
-        val replugged: MutableStateFlow<Boolean> = MutableStateFlow(false)
+        // Stream thread only: the kind of the node in use as last reported, and when it was last asked for.
+        private var kind: DesktopDeviceKind? = null
+        private var lookedAt: Long? = null
         val thread: Thread = Thread(this, name).apply { isDaemon = true }
         var watching: Job? = null
         val node: MutableStateFlow<String?> = MutableStateFlow(route.spec.device)
@@ -141,8 +145,8 @@ internal abstract class LinuxStream(
             node.value = pulse.deviceName
             connectedTo.value = pulse.deviceName
             // Only the first run is compared: a later one starts where the earlier one reported it was.
-            if (previous == null) reportUnexpected(pulse.deviceName)
-            node.value?.let { current -> kind.compareAndSet(null, route.kindOf(current)) }
+            kind = node.value?.let(route.kindOf)
+            if (previous == null) reportUnexpected(pulse)
             while (!halt.value) {
                 failure.value?.let { return die(it) }
                 // Looked at before anything is taken: nothing of another device is delivered.
@@ -155,7 +159,7 @@ internal abstract class LinuxStream(
                         pulse = moveTo(pulse, wanted) ?: return
                     }
                 }
-                if (replugged.getAndUpdate { false }) node.value?.let(::movedTo)
+                if (!orphaned.value) lookAtPort(pulse)
                 val worked: Boolean = !orphaned.value && step(pulse)
                 val error: Int = pulse.iterate(if (worked) 0 else IDLE_MILLIS)
                 if (orphaned.value) continue
@@ -171,16 +175,30 @@ internal abstract class LinuxStream(
                 if (pinnedTo == null && now != node.value && now != null) {
                     node.value = now
                     connectedTo.value = now
-                    movedTo(now)
+                    movedTo(pulse, now)
                 }
             }
             afterRun(pulse)
             pulse.cork(true)
         }
 
-        private fun reportUnexpected(connected: String?) {
+        private fun reportUnexpected(pulse: PulseStream) {
             val expected: String = route.expected ?: return
-            if (connected != null && connected != expected) movedTo(connected)
+            val connected: String = pulse.deviceName ?: return
+            if (connected != expected) movedTo(pulse, connected)
+        }
+
+        /** A jack pulled out or plugged in changes what a node is without changing the node. */
+        private fun lookAtPort(pulse: PulseStream) {
+            val before: DesktopDeviceKind = kind ?: return
+            val time: Long = nanoTime()
+            if (lookedAt?.let { time - it < PORT_LOOK_NANOS } == true) return
+            lookedAt = time
+            val fresh: PulseNode = pulse.node()?.takeIf { it.name == node.value } ?: return
+            val device: DesktopDevice = describes(fresh.name, route.spec.capture, fresh)
+            if (device.kind == before) return
+            kind = device.kind
+            routeChanged(device)
         }
 
         /** Connects a followed stream to [wanted]; `null` when that failed, which lost the stream. */
@@ -214,14 +232,16 @@ internal abstract class LinuxStream(
             afterMove()
             if (node.value != wanted) {
                 node.value = wanted
-                movedTo(wanted)
+                movedTo(fresh, wanted)
             }
             return fresh
         }
 
-        private fun movedTo(node: String) {
-            kind.value = route.kindOf(node)
-            routeChanged(describes(node, route.spec.capture))
+        private fun movedTo(pulse: PulseStream, node: String) {
+            val device: DesktopDevice =
+                describes(node, route.spec.capture, pulse.node()?.takeIf { it.name == node })
+            kind = device.kind.takeIf { route.kindOf(node) != null }
+            routeChanged(device)
         }
 
         /** The run is over before anybody stops it, so that start() tries again. */
@@ -304,19 +324,9 @@ internal abstract class LinuxStream(
      */
     private fun present(run: Worker): Boolean {
         if (route.gone()) return false
-        if (!run.orphaned.value) lookAtPort(run)
         val wanted: String = route.follow?.invoke() ?: return true
         run.target.value = wanted
         return true
-    }
-
-    /** A jack pulled out or plugged in changes what a node is without changing the node. */
-    private fun lookAtPort(run: Worker) {
-        val now: DesktopDeviceKind = run.node.value?.let(route.kindOf) ?: return
-        val before: DesktopDeviceKind? = run.kind.getAndUpdate { now }
-        if (before == null || before == now) return
-        run.replugged.value = true
-        wake()
     }
 
     private fun onStall(run: Worker) {
@@ -400,7 +410,7 @@ internal class LinuxCaptureStream(
     /** A followed recording measures what it did not receive: across a move, or while its output sent nothing. */
     private val followed: Boolean = route.follow != null
 
-    private val stream: LinuxStream = object : LinuxStream("kmptoolkit-pulse-capture", api, route, watches, describes) {
+    private val stream: LinuxStream = object : LinuxStream("kmptoolkit-pulse-capture", api, route, watches, describes, nanoTime) {
         override fun step(pulse: PulseStream): Boolean {
             val fragment: PulseFragment = pulse.peek() ?: return false
             progressed()
@@ -510,6 +520,7 @@ internal class LinuxRenderStream(
     route: Route,
     watches: Watches,
     describes: Describes,
+    nanoTime: () -> Long,
     private val framesPerBuffer: Int,
     private val source: DesktopRenderSource,
 ) : DesktopRenderStream {
@@ -529,7 +540,7 @@ internal class LinuxRenderStream(
     // Stream thread only.
     private var flushed: Int = 0
 
-    private val stream: LinuxStream = object : LinuxStream("kmptoolkit-pulse-render", api, route, watches, describes) {
+    private val stream: LinuxStream = object : LinuxStream("kmptoolkit-pulse-render", api, route, watches, describes, nanoTime) {
         override fun step(pulse: PulseStream): Boolean {
             discard(pulse)
             publish(pulse)

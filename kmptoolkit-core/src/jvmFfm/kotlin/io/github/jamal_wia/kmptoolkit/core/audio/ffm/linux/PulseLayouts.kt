@@ -83,8 +83,13 @@ internal object PulseLayouts {
         ADDRESS.withName("active_port"),
     )
 
-    /** `pa_sink_port_info` and `pa_source_port_info` up to their name, the first member. */
-    val PORT_INFO: StructLayout = structLayout(ADDRESS.withName("name"))
+    /** `pa_sink_port_info` and `pa_source_port_info` up to whether the port is available. */
+    val PORT_INFO: StructLayout = structLayout(
+        ADDRESS.withName("name"),
+        ADDRESS.withName("description"),
+        JAVA_INT.withName("priority"),
+        JAVA_INT.withName("available"),
+    )
 
     /** `pa_server_info` up to the default source. */
     val SERVER_INFO: StructLayout = structLayout(
