@@ -1,0 +1,366 @@
+@file:OptIn(ToolkitInternalApi::class)
+
+package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
+
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceId
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources
+import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
+import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceAudioScope
+import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
+import io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior
+import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingFeature
+import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingRequest
+import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
+import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderOperation
+import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest
+import io.github.jamal_wia.kmptoolkit.audio.recorder.StartRefusal
+import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
+import io.github.jamal_wia.kmptoolkit.audio.recorder.TrackLayout
+import io.github.jamal_wia.kmptoolkit.audio.recorder.Unsupported
+import io.github.jamal_wia.kmptoolkit.audio.recorder.UnsupportedCode
+import io.github.jamal_wia.kmptoolkit.audio.recorder.UnavailableEncoderPort
+import io.github.jamal_wia.kmptoolkit.audio.recorder.request
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioError
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioRuntime
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDevice
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDeviceAudioTarget
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopSampleFormat
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamFormat
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.test.runTest
+
+private class Recorded(val track: Int, val samples: List<Float>, val precision: CapturePrecision)
+
+private class Sink : EngineSink {
+    val audio: MutableList<Recorded> = mutableListOf()
+    val events: MutableList<Pair<Int, EngineEvent>> = mutableListOf()
+
+    override fun onAudio(
+        generation: Long,
+        track: Int,
+        buffer: FloatArray,
+        offset: Int,
+        frames: Int,
+        channelCount: Int,
+        precision: CapturePrecision,
+        captureTimeNanos: Long?,
+        platformGapFrames: Long,
+    ) {
+        audio += Recorded(track, buffer.copyOfRange(offset, offset + frames * channelCount).toList(), precision)
+    }
+
+    override fun onEvent(generation: Long, track: Int, event: EngineEvent) {
+        events += track to event
+    }
+
+    fun kinds(): List<EngineEvent> = events.map { it.second }
+}
+
+class DesktopCaptureEngineTest {
+
+    private val host = FakeDesktopAudioHost()
+    private val sink = Sink()
+
+    private fun engine(of: FakeDesktopAudioHost = host) =
+        DesktopCaptureEngine(of, UnavailableEncoderPort, DesktopMonitor(of))
+
+    private suspend fun AudioInputEngine.opened(request: RecordingRequest = request(files = emptyList())) =
+        assertIs<EngineOpenResult.Opened>(open(EngineOpenSpec(request, 1), sink))
+
+    private suspend fun AudioInputEngine.refused(request: RecordingRequest = request(files = emptyList())) =
+        assertIs<EngineOpenResult.Refused>(open(EngineOpenSpec(request, 1), sink)).error
+
+    @Test
+    fun `microphone is opened as float on the default device and delivers after start`() = runTest {
+        val engine = engine()
+        val opened = engine.opened()
+
+        val stream = host.captures.single()
+        assertEquals(DesktopStreamFormat(16_000, 1, DesktopSampleFormat.FLOAT32), stream.request.format)
+        assertNull(stream.request.deviceId)
+        assertTrue(!stream.running)
+        assertEquals(CapturePrecision.FLOAT32, opened.format.capturePrecision)
+
+        engine.start()
+        assertTrue(stream.running)
+        stream.deliver(0.5f, -0.25f)
+        stream.deliver(0.125f)
+
+        assertContentEquals(listOf(0.5f, -0.25f, 0.125f), sink.audio.flatMap { it.samples })
+        assertEquals(listOf<EngineEvent>(EngineEvent.FirstAudio), sink.kinds())
+    }
+
+    @Test
+    fun `a 16 bit line is reported as such`() = runTest {
+        host.granted = { DesktopStreamFormat(it.sampleRate, it.channelCount, DesktopSampleFormat.INT16) }
+        val engine = engine()
+
+        assertEquals(CapturePrecision.INT16, engine.opened().format.capturePrecision)
+        engine.start()
+        host.captures.single().deliver(0.5f)
+
+        assertEquals(CapturePrecision.INT16, sink.audio.single().precision)
+    }
+
+    @Test
+    fun `another rate or channel count than asked is refused and the line closed`() = runTest {
+        for (wrong in listOf<(DesktopStreamFormat) -> DesktopStreamFormat>(
+            { DesktopStreamFormat(44_100, it.channelCount, it.sampleFormat) },
+            { DesktopStreamFormat(it.sampleRate, 2, it.sampleFormat) },
+        )) {
+            host.granted = wrong
+            assertIs<RecorderError.UnsupportedFormat>(engine().refused())
+            assertTrue(host.captures.last().closed)
+        }
+    }
+
+    @Test
+    fun `every host failure of open has its recorder error`() = runTest {
+        val runtimeMissing = Unsupported(UnsupportedCode.UNSUPPORTED_RUNTIME)
+        val expected: Map<DesktopAudioError, (RecorderError) -> Boolean> = mapOf(
+            DesktopAudioError.UNSUPPORTED_RUNTIME to { it == RecorderError.UnsupportedSource(runtimeMissing) },
+            DesktopAudioError.DEVICE_NOT_FOUND to {
+                it == RecorderError.InputUnavailable(Unsupported(UnsupportedCode.HARDWARE_ABSENT))
+            },
+            DesktopAudioError.UNSUPPORTED_FORMAT to { it is RecorderError.UnsupportedFormat },
+            DesktopAudioError.BUSY to { it == RecorderError.StartRefused(StartRefusal.BUSY) },
+            DesktopAudioError.PERMISSION_DENIED to { it == RecorderError.PermissionDenied },
+            DesktopAudioError.DEVICE_LOST to { it == RecorderError.InputUnavailable(null) },
+            DesktopAudioError.FAILED to {
+                it is RecorderError.EngineFailure && it.operation == RecorderOperation.PREPARE
+            },
+        )
+        assertEquals(DesktopAudioError.entries.toSet(), expected.keys)
+        for ((failure, matches) in expected) {
+            host.openFailure = failure
+            val error = engine().refused()
+            assertTrue(matches(error), "$failure gave $error")
+        }
+    }
+
+    @Test
+    fun `processing that was asked for is refused before anything is opened`() = runTest {
+        val asked = RecordingRequest(
+            outputs = request(files = emptyList()).outputs,
+            processing = ProcessingRequest.VoiceCommunication,
+        )
+
+        val error = assertIs<RecorderError.UnsupportedProcessing>(engine().refused(asked))
+
+        assertEquals(ProcessingFeature.NOISE_SUPPRESSION, error.feature)
+        assertTrue(host.captures.isEmpty())
+        val report = engine().support(asked)
+        assertTrue(report.processing.values.all { it is Support.No })
+    }
+
+    @Test
+    fun `java sound has neither device audio nor a choice by kind`() = runTest {
+        val scoped = request(files = emptyList(), sources = AudioSources.deviceAudio(DeviceAudioScope.System))
+        assertIs<RecorderError.UnsupportedSource>(engine().refused(scoped))
+        for (selection in listOf(
+            InputSelection.BuiltIn,
+            InputSelection.PreferWired,
+            InputSelection.BluetoothHeadset(),
+            InputSelection.BuiltInWithBluetoothOutput,
+        )) {
+            val chosen = request(files = emptyList(), sources = AudioSources.microphone(selection))
+            assertIs<RecorderError.InputUnavailable>(engine().refused(chosen), "$selection")
+        }
+        assertTrue(host.captures.isEmpty())
+    }
+
+    @Test
+    fun `a named device is opened by its id and named in the input`() = runTest {
+        host.devices.value = listOf(DesktopDevice("usb", "USB Mic", isInput = true, isOutput = false))
+        val engine = engine()
+        val chosen = request(
+            files = emptyList(),
+            sources = AudioSources.microphone(InputSelection.Device(AudioDeviceId("usb"))),
+        )
+
+        val opened = engine.opened(chosen)
+
+        assertEquals("usb", host.captures.single().request.deviceId)
+        assertEquals("USB Mic", opened.input?.device?.name)
+        assertEquals(Support.Supported, engine.support(chosen).input)
+        assertEquals(listOf("usb"), engine.devices.value.map { it.id.value })
+    }
+
+    @Test
+    fun `a native host records the chosen device audio beside the microphone`() = runTest {
+        val native = FakeDesktopAudioHost(DesktopAudioRuntime.NATIVE_MACOS)
+        val engine = engine(native)
+        val combined = request(
+            files = emptyList(),
+            sources = AudioSources.combined(
+                AudioSources.microphone(),
+                AudioSources.deviceAudio(DeviceAudioScope.Process(42)),
+                TrackLayout.Separate,
+            ),
+        )
+
+        engine.opened(combined)
+        engine.start()
+        native.captures[1].deliver(0.5f)
+
+        assertEquals(42L, assertIs<DesktopDeviceAudioTarget.OtherProcess>(native.targets.single()).pid)
+        assertEquals(1, sink.audio.single().track)
+    }
+
+    @Test
+    fun `a pause that releases the input closes it and resume opens it again`() = runTest {
+        val engine = engine()
+        engine.opened()
+        engine.start()
+
+        engine.pause()
+        assertTrue(host.captures.single().closed)
+        host.captures.single().deliver(1f)
+        assertEquals(EngineCallResult.Success, engine.resume())
+        host.captures[1].deliver(0.5f)
+
+        assertTrue(host.captures[1].running)
+        assertContentEquals(listOf(0.5f), sink.audio.flatMap { it.samples })
+    }
+
+    @Test
+    fun `a pause that keeps the input drops what arrives meanwhile`() = runTest {
+        val engine = engine()
+        engine.opened(request(files = emptyList(), pause = PauseBehavior.KeepInput))
+        engine.start()
+        val stream = host.captures.single()
+
+        engine.pause()
+        stream.deliver(1f)
+        engine.resume()
+        stream.deliver(0.5f)
+
+        assertTrue(stream.running)
+        assertContentEquals(listOf(0.5f), sink.audio.flatMap { it.samples })
+    }
+
+    @Test
+    fun `nothing reaches the sink after stop`() = runTest {
+        val engine = engine()
+        engine.opened()
+        engine.start()
+        val stream = host.captures.single()
+        engine.stop()
+
+        stream.deliver(1f)
+        stream.die(DesktopAudioError.FAILED)
+        engine.close()
+        engine.close()
+
+        assertTrue(sink.audio.isEmpty())
+        assertTrue(sink.events.isEmpty())
+        assertTrue(stream.closed)
+    }
+
+    @Test
+    fun `two seconds of exact zeros are silence until sound arrives`() = runTest {
+        val engine = engine()
+        engine.opened()
+        engine.start()
+        val stream = host.captures.single()
+        val limit = 16_000 * SILENCE_HEURISTIC_SECONDS
+
+        stream.zeros(limit - 1)
+        assertTrue(sink.kinds().none { it is EngineEvent.Silenced })
+        stream.zeros(1)
+        stream.zeros(limit)
+        assertEquals(listOf(true), sink.kinds().filterIsInstance<EngineEvent.Silenced>().map { it.silenced })
+        stream.deliver(0.25f)
+        stream.zeros(limit)
+
+        assertEquals(listOf(true, false), sink.kinds().filterIsInstance<EngineEvent.Silenced>().map { it.silenced })
+    }
+
+    @Test
+    fun `an input that was heard is never taken for silenced`() = runTest {
+        val engine = engine()
+        engine.opened()
+        engine.start()
+        val stream = host.captures.single()
+
+        stream.deliver(0.25f)
+        stream.zeros(16_000 * SILENCE_HEURISTIC_SECONDS * 2)
+
+        assertTrue(sink.kinds().none { it is EngineEvent.Silenced })
+    }
+
+    @Test
+    fun `a lost device is replaced by the default one when the request follows the system`() = runTest {
+        host.devices.value = listOf(DesktopDevice("usb", "USB Mic", isInput = true, isOutput = false))
+        val engine = engine()
+        engine.opened(
+            request(
+                files = emptyList(),
+                sources = AudioSources.microphone(InputSelection.Device(AudioDeviceId("usb"))),
+            ),
+        )
+        engine.start()
+        val dead = host.captures.single()
+        dead.deliver(0.5f)
+
+        dead.die(DesktopAudioError.DEVICE_LOST)
+
+        val fresh = host.captures[1]
+        assertNull(fresh.request.deviceId)
+        assertTrue(dead.closed)
+        assertTrue(fresh.running)
+        assertIs<EngineEvent.InputChanged>(sink.kinds()[1])
+        assertEquals(EngineEvent.Restarted(0), sink.kinds()[2])
+        fresh.deliver(0.25f)
+        assertContentEquals(listOf(0.5f, 0.25f), sink.audio.flatMap { it.samples })
+    }
+
+    @Test
+    fun `a lost device ends the input when the request says stop`() = runTest {
+        val engine = engine()
+        engine.opened(request(files = emptyList(), deviceLoss = DeviceLossPolicy.Stop))
+        engine.start()
+
+        host.captures.single().die(DesktopAudioError.DEVICE_LOST)
+
+        assertEquals(1, host.captures.size)
+        assertEquals(listOf<EngineEvent>(EngineEvent.DeviceLost), sink.kinds())
+    }
+
+    @Test
+    fun `a stream that never delivered is not reopened`() = runTest {
+        val engine = engine()
+        engine.opened()
+        engine.start()
+
+        host.captures.single().die(DesktopAudioError.DEVICE_LOST)
+
+        assertEquals(1, host.captures.size)
+        assertEquals(listOf<EngineEvent>(EngineEvent.Died(null)), sink.kinds())
+    }
+
+    @Test
+    fun `a device that cannot be replaced, or a broken stream, is the end of the input`() = runTest {
+        for (failure in listOf(DesktopAudioError.DEVICE_LOST, DesktopAudioError.FAILED)) {
+            val engine = engine()
+            sink.events.clear()
+            host.openFailure = null
+            engine.opened()
+            engine.start()
+            val stream = host.captures.last()
+            stream.deliver(0.5f)
+            host.openFailure = DesktopAudioError.DEVICE_NOT_FOUND
+
+            stream.die(failure)
+
+            assertEquals(EngineEvent.Died(null), sink.kinds().last(), "$failure")
+        }
+    }
+}

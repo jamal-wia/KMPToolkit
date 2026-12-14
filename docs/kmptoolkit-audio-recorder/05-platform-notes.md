@@ -176,6 +176,41 @@ both platforms, record `M4A` and transcode, or use `AudioRecord` directly.
 - **The bundle identifier** is the default subdirectory name. In a unit-test host or a command-line
   binary, where `CFBundleIdentifier` is absent, it falls back to `recordings`.
 
+## Desktop (JVM)
+
+Since 8.0.0. Capture goes through Java Sound (`javax.sound.sampled`), part of JDK 21, on macOS, Windows and Linux.
+No native host for JDK 22+ exists yet, so `DesktopAudioBackend.Auto` and `JavaSound` behave the same and `Native`
+answers everything as unsupported (`UNSUPPORTED_RUNTIME`).
+
+What works: the live stream, levels, custom processors, pause and resume, the device list, the choice of the system
+default or a named device (`InputSelection.Device`), monitoring with `requireHeadphones = false`.
+
+What does not:
+
+- **No file output.** A request with a `FileOutput` fails at `prepare`.
+- Noise suppression, echo cancellation, gain control and voice isolation: `UnsupportedProcessing`. What the operating
+  system itself does to the signal is not visible to Java, so the read-back says `Applied.Unknown`.
+- Device audio: `UnsupportedSource`.
+- A choice of input by kind (built-in, wired, Bluetooth): `InputUnavailable`. Java Sound tells no device kinds, and
+  monitoring that requires headphones is refused for the same reason.
+- A sample rate or channel count the device does not take: `UnsupportedFormat`; the library does not resample.
+
+Behavior to know about:
+
+- **Permission is never reported.** On macOS the permission prompt belongs to the launching application, which needs
+  `NSMicrophoneUsageDescription` in its bundle; a denied application reads exact zeros. When the first two seconds are
+  exact zeros the recorder reports `InputSilenced(true)`, and takes it back when sound arrives. It is a heuristic: a
+  muted or idle virtual input looks the same. Under `InterruptionPolicy.Stop`, the default, it ends the recording;
+  use `Continue` where digital silence is normal.
+- Java Sound reports no device changes. A device that stops delivering is noticed after about two seconds; under
+  `DeviceLossPolicy.FollowSystem` the system default is opened instead, under `Stop` the recording ends.
+- The device list is read every two seconds while somebody collects it.
+- Without an explicit `RecordingStorage` path the recorder uses the user's data directory
+  (`~/Library/Application Support`, `%APPDATA%`, `$XDG_DATA_HOME` or `~/.local/share`) and, under it, the name of the
+  main class or jar the JVM was started with.
+
+None of this has been observed on a real desktop microphone; the tests drive a fake audio host.
+
 ## When the system ends a recording
 
 *Since 2.2.0.* The recorder moves `state` on its own when the platform ends a recording, to

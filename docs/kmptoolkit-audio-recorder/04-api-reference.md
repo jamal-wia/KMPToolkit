@@ -45,7 +45,7 @@ The returned instance holds no native resource until the first successful `prepa
 one until `release()`.
 
 ```kotlin
-// jvmMain (since 8.0.0): no desktop capture yet, every prepare fails with a typed error
+// jvmMain (since 8.0.0): microphone capture through Java Sound; see Platform notes, Desktop
 public fun createAudioRecorder(
     coroutineContext: CoroutineContext = Dispatchers.Default,
     backend: DesktopAudioBackend = DesktopAudioBackend.Auto,
