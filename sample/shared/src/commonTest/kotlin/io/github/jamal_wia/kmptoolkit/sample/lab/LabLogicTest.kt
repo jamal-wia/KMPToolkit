@@ -148,7 +148,7 @@ class ChecklistTest {
         val report: String = Checklist.report("iOS", "iPhone", mapOf("I17" to ChecklistEntry(Verdict.PASS)))
 
         assertEquals(Checklist.rows.size, Checklist.rows.map { it.id }.distinct().size)
-        assertEquals(19 + 23 + 6 + 6 + 5, Checklist.rows.size)
+        assertEquals(19 + 23 + 13 + 6 + 5, Checklist.rows.size)
         assertTrue(report.lines().any { it.startsWith("I17 | PASS |") })
         assertTrue(report.lines().any { it.startsWith("A1 | - |") })
     }

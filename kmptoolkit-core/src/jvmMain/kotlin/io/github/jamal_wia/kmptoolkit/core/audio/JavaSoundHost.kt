@@ -37,6 +37,7 @@ internal class JavaSoundHost(
     private val catalog: LineCatalog,
     private val scope: CoroutineScope,
     private val pollInterval: Duration = 2.seconds,
+    private val javaHome: String = System.getProperty("java.home").orEmpty(),
 ) : DesktopAudioHost {
 
     override val runtime: DesktopAudioRuntime = DesktopAudioRuntime.JAVA_SOUND_ONLY
@@ -75,6 +76,10 @@ internal class JavaSoundHost(
     })
 
     override fun openCapture(request: DesktopStreamRequest, sink: DesktopCaptureSink): DesktopCaptureStream {
+        // Java Sound reaches the microphone of macOS through CoreAudio, which asks the user as the native host does.
+        if (isPackagedWithoutMicrophoneDescription(javaHome)) {
+            throw DesktopAudioException(DesktopAudioError.PERMISSION_DENIED)
+        }
         val (line: CaptureLine, format: DesktopStreamFormat) = openFirst(request) { candidate ->
             catalog.openCapture(request.deviceId, candidate, request.framesPerBuffer)
         }

@@ -22,6 +22,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.concurrent.thread
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -36,8 +37,13 @@ private const val HANG_SECONDS: Long = 60L
 private fun <T : Any> LinkedBlockingQueue<T>.next(): T =
     checkNotNull(poll(HANG_SECONDS, TimeUnit.SECONDS)) { "nothing arrived within $HANG_SECONDS s" }
 
-private fun device(handle: Int, id: String, kind: DesktopDeviceKind = DesktopDeviceKind.BUILT_IN, rate: Int = 48_000) =
-    MacDevice(handle, DesktopDevice(id, id, isInput = true, isOutput = true, kind = kind), rate, inputChannels = 1)
+private fun device(
+    handle: Int,
+    id: String,
+    kind: DesktopDeviceKind = DesktopDeviceKind.BUILT_IN,
+    rate: Int = 48_000,
+    channels: Int = 1,
+) = MacDevice(handle, DesktopDevice(id, id, isInput = true, isOutput = true, kind = kind), rate, channels)
 
 private class FakeUnit(val spec: MacUnitSpec, val io: MacIo, override val ioFrames: Int = 0) : MacUnit {
     override val sampleRate: Int = spec.sampleRate
@@ -46,6 +52,7 @@ private class FakeUnit(val spec: MacUnitSpec, val io: MacIo, override val ioFram
     override var latencyFrames: Long = 7L
     val calls: LinkedBlockingQueue<String> = LinkedBlockingQueue()
     var startStatus: Int = 0
+    override var serves: Boolean = true
 
     override fun start(): Int {
         calls.put("start")
@@ -131,7 +138,13 @@ private class FakeCoreAudio : CoreAudioApi {
 
     override fun microphoneAuthorization(): Int = authorization
 
+    var missingDescriptions: Set<String> = emptySet()
+    var asked: Int = 0
+
+    override fun lacksUsageDescription(key: String): Boolean = key in missingDescriptions
+
     override fun requestMicrophone(done: (Boolean) -> Unit) {
+        asked++
         authorization = AUTHORIZATION_DENIED
         done(false)
     }
@@ -348,10 +361,184 @@ class MacAudioHostTest {
     }
 
     @Test
-    fun aNewDefaultOfAnotherRateLosesTheCapture() = runTest {
+    fun aNewDefaultOfAnotherRateKeepsTheStreamAtTheAskedRate() = runTest {
         val stream = host().openCapture(request(rate = 48_000), sink)
         stream.start()
         runCurrent()
+        api.units[0].capture(0.1f, 0.2f, 0.3f, 0.4f, hostTimeNanos = 1_000_000_000L)
+        assertEquals(listOf(0.1f, 0.2f, 0.3f, 0.4f) to 1_000_000_000L, sink.blocks.next())
+        api.devices = listOf(device(1, "one"), device(2, "two", rate = 96_000))
+        api.default = 2
+
+        tick()
+        api.units[1].capture(0.5f, 0.6f, 0.7f, 0.8f, 0.5f, 0.6f, 0.7f, 0.8f, hostTimeNanos = 2_000_000_000L)
+
+        assertEquals("two", sink.routes.next())
+        assertEquals(96_000, api.units[1].spec.sampleRate)
+        assertEquals(48_000, stream.format.sampleRate)
+        assertEquals(96_000, stream.deviceSampleRate)
+        // Two blocks of four, halved by the converter, which holds the last frame back.
+        assertEquals(listOf(0.5f) to 2_000_000_000L, sink.blocks.next())
+        assertEquals(listOf(0.7f, 0.5f), sink.blocks.next().first)
+        assertTrue(sink.errors.isEmpty())
+        stream.close()
+        assertTrue(api.converters.single().disposed)
+    }
+
+    @Test
+    fun aMonoRequestTakesEveryChannelOfTheDeviceUpToEight() = runTest {
+        api.devices = listOf(device(1, "one", channels = 2), device(2, "two", channels = 18))
+
+        val two = host().openCapture(request(rate = 48_000), sink)
+        val many = host().openCapture(request(rate = 48_000, id = "two"), sink)
+
+        assertEquals(2, two.format.channelCount)
+        assertEquals(2, api.units[0].spec.channelCount)
+        assertEquals(2, two.deviceChannelCount)
+        assertEquals(8, many.format.channelCount)
+        assertEquals(18, many.deviceChannelCount)
+        two.close()
+        many.close()
+    }
+
+    @Test
+    fun aNewDefaultWithOtherChannelsIsRemixedToThoseOfTheStream() = runTest {
+        val stream = host().openCapture(request(rate = 48_000), sink)
+        stream.start()
+        runCurrent()
+        api.devices = listOf(device(1, "one"), device(2, "two", channels = 2))
+        api.default = 2
+
+        tick()
+        api.units[1].capture(0.2f, 0.4f, 0.6f, 0.8f, 0.2f, 0.4f, 0.6f, 0.8f)
+
+        assertEquals(1, stream.format.channelCount)
+        assertEquals(2, stream.deviceChannelCount)
+        val heard: List<Float> = sink.blocks.next().first
+        listOf(0.3f, 0.7f, 0.3f, 0.7f).forEachIndexed { index, expected -> assertEquals(expected, heard[index], 1e-6f) }
+        stream.close()
+    }
+
+    @Test
+    fun ourPrivateAggregatesAreNotOffered() = runTest {
+        api.devices = listOf(device(1, "one"), MacDevice(9, DesktopDevice("tap", "tap", true, false), 48_000, 2, true))
+        val host = host()
+
+        assertEquals(listOf("one"), host.devices.value.map { it.id })
+        val error = assertFailsWith<DesktopAudioException> { host.openCapture(request(id = "tap"), sink) }
+        assertEquals(DesktopAudioError.DEVICE_NOT_FOUND, error.error)
+    }
+
+    @Test
+    fun aNamedDeviceThatComesBackUnderAnotherHandleIsOpenedAgain() = runTest {
+        val stream = host().openCapture(request(rate = 48_000, id = "one"), sink)
+        stream.start()
+        runCurrent()
+        api.devices = listOf(device(7, "one"), device(2, "two"))
+        api.default = 2
+
+        tick()
+
+        assertEquals(listOf("start", "stop", "dispose"), api.units[0].calls.toList())
+        assertEquals(7, api.units[1].spec.device)
+        assertTrue(sink.errors.isEmpty())
+        stream.close()
+    }
+
+    @Test
+    fun aNamedDeviceThatIsGoneIsLost() = runTest {
+        api.devices = listOf(device(1, "one"), device(2, "two"))
+        val stream = host().openCapture(request(rate = 48_000, id = "two"), sink)
+        stream.start()
+        runCurrent()
+        api.devices = listOf(device(1, "one"))
+
+        tick()
+
+        assertEquals(DesktopAudioError.DEVICE_LOST, sink.errors.next().error)
+        stream.close()
+    }
+
+    @Test
+    fun theExtraChannelsOfANewDeviceAreAveragedIntoThoseOfTheStream() = runTest {
+        api.devices = listOf(device(1, "one", channels = 2))
+        val stream = host().openCapture(request(rate = 48_000), sink)
+        stream.start()
+        runCurrent()
+        api.devices = listOf(device(1, "one", channels = 2), device(2, "two", channels = 4))
+        api.default = 2
+
+        tick()
+        api.units[1].capture(*FloatArray(16) { listOf(0.2f, 0.4f, 0.6f, 0.8f)[it % 4] })
+
+        assertEquals(2, stream.format.channelCount)
+        // Channels 1 and 3 in the first, 2 and 4 in the second.
+        val heard: List<Float> = sink.blocks.next().first
+        assertEquals(0.4f, heard[0], 1e-6f)
+        assertEquals(0.6f, heard[1], 1e-6f)
+        stream.close()
+    }
+
+    @Test
+    fun aRateChangeOfTheSameDeviceReopensIt() = runTest {
+        val stream = host().openCapture(request(rate = 48_000), sink)
+        stream.start()
+        runCurrent()
+        api.devices = listOf(device(1, "one", rate = 96_000))
+
+        tick()
+
+        assertEquals(listOf("start", "stop", "dispose"), api.units[0].calls.toList())
+        assertEquals(96_000, api.units[1].spec.sampleRate)
+        assertEquals(96_000, stream.deviceSampleRate)
+        stream.close()
+    }
+
+    @Test
+    fun whatWasCapturedBeforeAChangeIsDeliveredBeforeTheNewSound() = runTest {
+        val gate = Semaphore(0)
+        val entered = Semaphore(0)
+        val heard: LinkedBlockingQueue<Pair<List<Float>, Long?>> = LinkedBlockingQueue()
+        val holding = object : DesktopCaptureSink {
+            private var first = true
+
+            override fun onAudio(buffer: FloatArray, frames: Int, captureTimeNanos: Long?, platformGapFrames: Long) {
+                if (first) {
+                    first = false
+                    entered.release()
+                    check(gate.tryAcquire(HANG_SECONDS, TimeUnit.SECONDS))
+                }
+                heard.put(buffer.copyOf(frames).toList() to captureTimeNanos)
+            }
+
+            override fun onError(error: DesktopAudioException) = Unit
+        }
+        val stream = host().openCapture(request(rate = 48_000), holding)
+        stream.start()
+        runCurrent()
+        api.units[0].capture(1f, 1f, 1f, 1f, hostTimeNanos = 1_000_000_000L)
+        assertTrue(entered.tryAcquire(HANG_SECONDS, TimeUnit.SECONDS))
+        // Two frames of the old device that the thread has not read when the new one takes over.
+        api.units[0].capture(2f, 2f)
+        api.devices = listOf(device(1, "one"), device(2, "two", rate = 96_000))
+        api.default = 2
+        tick()
+        api.units[1].capture(3f, 3f, 3f, 3f, 3f, 3f, 3f, 3f, hostTimeNanos = 2_000_000_000L)
+        gate.release()
+
+        assertEquals(listOf(1f, 1f, 1f, 1f) to 1_000_000_000L, heard.next())
+        assertEquals(listOf(2f, 2f) to 1_000_000_000L + 4L * 1_000_000_000L / 48_000, heard.next())
+        assertEquals(listOf(3f) to 2_000_000_000L, heard.next())
+        assertEquals(listOf(3f, 3f), heard.next().first)
+        stream.close()
+    }
+
+    @Test
+    fun aRateTheSystemCannotConvertFromLosesTheCapture() = runTest {
+        val stream = host().openCapture(request(rate = 48_000), sink)
+        stream.start()
+        runCurrent()
+        api.converterFailure = true
         api.devices = listOf(device(1, "one"), device(2, "two", rate = 44_100))
         api.default = 2
 
@@ -359,6 +546,27 @@ class MacAudioHostTest {
 
         assertEquals(DesktopAudioError.DEVICE_LOST, sink.errors.next().error)
         assertEquals(listOf("dispose"), api.units[1].calls.toList())
+        stream.close()
+    }
+
+    @Test
+    fun cyclesTheUnitRefusesAreAGapAndAreNoProgress() = runTest {
+        val stream = host().openCapture(request(rate = 48_000), sink)
+        val unit: FakeUnit = api.units.single()
+        stream.start()
+        runCurrent()
+
+        unit.capture(0f, 0f, 0f, 0f)
+        unit.io.refused(4800)
+        unit.capture(0f, 0f, 0f, 0f)
+        assertEquals(listOf(0L, 4800L), List(2) { sink.gaps.next() })
+        tick()
+        repeat(4) {
+            unit.io.refused(4)
+            tick()
+        }
+
+        assertEquals(DesktopAudioError.DEVICE_LOST, sink.errors.next().error)
         stream.close()
     }
 
@@ -484,7 +692,7 @@ class MacAudioHostTest {
 
     @Test
     fun framesLostInAnOverflowAreToldWithTheSoundThatFollowsThem() = runTest {
-        // The ring holds half a second, 24000 samples at 48 kHz; blocks are 4.
+        // The ring holds half a second of eight channels, 192000 samples at 48 kHz; blocks are 4.
         val gate = Semaphore(0)
         val entered = Semaphore(0)
         val heard: LinkedBlockingQueue<Pair<Long, Long?>> = LinkedBlockingQueue()
@@ -508,10 +716,10 @@ class MacAudioHostTest {
         unit.capture(0f, 0f, 0f, 0f)
         assertTrue(entered.tryAcquire(HANG_SECONDS, TimeUnit.SECONDS))
 
-        unit.capture(*FloatArray(24_000))
+        unit.capture(*FloatArray(192_000))
         unit.capture(0f, 0f, 0f, 0f)
         gate.release()
-        repeat(6_001) { assertEquals(0L, heard.next().first) }
+        repeat(48_001) { assertEquals(0L, heard.next().first) }
         unit.capture(0f, 0f, 0f, 0f, hostTimeNanos = 7_000_000_000L)
 
         assertEquals(4L to 7_000_000_000L, heard.next())
@@ -627,6 +835,49 @@ class MacAudioHostTest {
     }
 
     @Test
+    fun aPackagedApplicationWithoutTheUsageDescriptionNeverAsks() = runTest {
+        api.authorization = AUTHORIZATION_NOT_DETERMINED
+        api.missingDescriptions = setOf("NSMicrophoneUsageDescription")
+        val host = host()
+
+        assertEquals(DesktopPermission.DENIED, host.permission())
+        assertEquals(DesktopPermission.DENIED, host.requestPermission())
+        val error = assertFailsWith<DesktopAudioException> { host.openCapture(request(), sink) }
+
+        assertEquals(DesktopAudioError.PERMISSION_DENIED, error.error)
+        assertEquals(0, api.asked)
+        assertTrue(api.units.isEmpty())
+    }
+
+    @Test
+    fun aPackagedApplicationWithoutTheAudioCaptureDescriptionStartsNoTap() = runTest {
+        api.missingDescriptions = setOf("NSAudioCaptureUsageDescription")
+
+        val error = assertFailsWith<DesktopAudioException> {
+            host().openDeviceAudio(DesktopDeviceAudioTarget.WholeSystem, request(), sink)
+        }
+
+        assertEquals(DesktopAudioError.PERMISSION_DENIED, error.error)
+        assertTrue(api.taps.isEmpty())
+    }
+
+    @Test
+    fun aHostTimeOfAnotherClockIsNotTold() {
+        val now = 100_000_000_000L
+        assertEquals(now - 1_000_000_000L, trustedHostTime(now - 1_000_000_000L, now))
+        assertEquals(now + 1_000_000L, trustedHostTime(now + 1_000_000L, now))
+        assertEquals(NO_HOST_TIME, trustedHostTime(now * 41, now))
+        assertEquals(NO_HOST_TIME, trustedHostTime(now / 41, now))
+    }
+
+    @Test
+    fun onlyAnApplicationBundleWithoutTheKeyLacksIt() {
+        assertTrue(isApplicationWithout("/Applications/Notes.app/", described = false))
+        assertTrue(!isApplicationWithout("/Applications/Notes.app", described = true))
+        assertTrue(!isApplicationWithout("/usr/lib/jvm/jdk-25/bin", described = false))
+    }
+
+    @Test
     fun aProcessWithItsChildrenCannotBeTapped() = runTest {
         val withChildren = DesktopDeviceAudioTarget.OtherProcess(42L)
 
@@ -647,6 +898,55 @@ class MacAudioHostTest {
     }
 
     @Test
+    fun aTapWhoseProcedureStopsBeingCalledIsALostDeviceAndSilenceIsNot() = runTest {
+        val stream = host().openDeviceAudio(DesktopDeviceAudioTarget.WholeSystem, request(rate = 48_000), sink)
+        val unit: FakeUnit = api.units.single()
+        stream.start()
+        runCurrent()
+
+        repeat(10) {
+            unit.capture(0f, 0f)
+            tick()
+        }
+        assertTrue("stop" !in unit.calls)
+        repeat(4) { tick() }
+
+        assertEquals(DesktopAudioError.DEVICE_LOST, sink.errors.next().error)
+        stream.close()
+    }
+
+    @Test
+    fun aTapFollowsTheDefaultOutputWithoutReportingAnInputChange() = runTest {
+        api.devices = listOf(device(1, "one"), device(2, "two"))
+        val stream = host().openDeviceAudio(DesktopDeviceAudioTarget.WholeSystem, request(rate = 48_000), sink)
+        stream.start()
+        runCurrent()
+        api.defaultOutput = 2
+
+        tick()
+
+        assertEquals(2, api.taps.size)
+        assertEquals(listOf("start", "stop", "dispose"), api.units[0].calls.toList())
+        assertEquals(listOf("start"), api.units[1].calls.toList())
+        assertTrue(sink.routes.isEmpty())
+        stream.close()
+    }
+
+    @Test
+    fun aTapThatNoLongerServesIsOpenedAgain() = runTest {
+        val stream = host().openDeviceAudio(DesktopDeviceAudioTarget.WholeSystem, request(rate = 48_000), sink)
+        stream.start()
+        runCurrent()
+        api.units[0].serves = false
+
+        tick()
+
+        assertEquals(listOf("start", "stop", "dispose"), api.units[0].calls.toList())
+        assertEquals(listOf("start"), api.units[1].calls.toList())
+        stream.close()
+    }
+
+    @Test
     fun anAacFailureCarriesTheSystemCodeAndAFinishedFileTakesNothing() = runTest {
         val writer = host().createAacWriter("unused", 48_000, 1)
 
@@ -654,5 +954,32 @@ class MacAudioHostTest {
         writer.finish()
         writer.finish()
         assertFailsWith<DesktopAudioException> { writer.write(FloatArray(4), 0, 4) }
+    }
+
+    @Test
+    fun disconnectingTheEchoSlotParksUntilTheCycleInsideHasLeft() {
+        val slot = EchoSlot()
+        val entered = Semaphore(0)
+        val leave = Semaphore(0)
+        val inside = MacIo { _, _, _ ->
+            entered.release()
+            leave.acquireUninterruptibly()
+        }
+        slot.connect(inside)
+        val cycle = thread { slot.process(MemorySegment.ofArray(FloatArray(1)), 1, NO_HOST_TIME) }
+        assertTrue(entered.tryAcquire(HANG_SECONDS, TimeUnit.SECONDS))
+        val disconnecting = thread { slot.disconnect(inside) }
+
+        // Waiting, not spinning: a spin stays RUNNABLE and fails on the bound.
+        val bound: Long = System.nanoTime() + TimeUnit.SECONDS.toNanos(HANG_SECONDS)
+        while (disconnecting.state != Thread.State.WAITING) {
+            check(System.nanoTime() < bound) { "disconnect never parked, ${disconnecting.state}" }
+            Thread.yield()
+        }
+        leave.release()
+
+        disconnecting.join(TimeUnit.SECONDS.toMillis(HANG_SECONDS))
+        cycle.join(TimeUnit.SECONDS.toMillis(HANG_SECONDS))
+        assertTrue(!disconnecting.isAlive && !cycle.isAlive)
     }
 }

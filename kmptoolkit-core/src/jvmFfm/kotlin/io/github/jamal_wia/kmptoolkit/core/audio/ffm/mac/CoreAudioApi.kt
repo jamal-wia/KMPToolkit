@@ -12,7 +12,14 @@ internal const val AUTHORIZATION_DENIED: Int = 2
 internal const val AUTHORIZATION_AUTHORIZED: Int = 3
 
 /** A device as CoreAudio describes it. [handle] is the `AudioObjectID`, valid while the device stays. */
-internal class MacDevice(val handle: Int, val device: DesktopDevice, val nominalRate: Int, val inputChannels: Int)
+internal class MacDevice(
+    val handle: Int,
+    val device: DesktopDevice,
+    val nominalRate: Int,
+    val inputChannels: Int,
+    /** A private aggregate: the tap of this library or the voice unit's own, which is no device to offer. */
+    val hidden: Boolean = false,
+)
 
 /** What to open on a device. [sampleRate] and [channelCount] are the format of the samples handed over. */
 internal class MacUnitSpec(
@@ -44,6 +51,9 @@ internal fun interface MacIo {
 
     /** An input cycle of [frames] frames could not be handed over. Real-time thread. */
     fun lost(frames: Int) = Unit
+
+    /** The unit would not hand over a cycle of [frames] frames it announced. Real-time thread. */
+    fun refused(frames: Int) = Unit
 }
 
 /** An initialised, not yet started, unit or device IO procedure. No call of this throws after it was made. */
@@ -61,6 +71,9 @@ internal interface MacUnit {
     fun stop()
 
     fun dispose()
+
+    /** Whether what was opened still stands as opened: a tap ends with its aggregate or with its format. */
+    val serves: Boolean get() = true
 
     /** Frames of one IO cycle of the device, at [sampleRate]; 0 when the system does not tell. */
     val ioFrames: Int get() = 0
@@ -125,6 +138,13 @@ internal interface CoreAudioApi {
     fun openTap(target: DesktopDeviceAudioTarget, io: MacIo): MacUnit
 
     fun microphoneAuthorization(): Int
+
+    /**
+     * Whether the main bundle of the process is an application whose `Info.plist` has no [key], a usage description:
+     * macOS ends such a process when it asks for what [key] describes. `false` for a JVM that is not packaged, where the
+     * application responsible for it, a terminal or an IDE, is the one asked and cannot be read.
+     */
+    fun lacksUsageDescription(key: String): Boolean
 
     /** Asks the user; [done] runs on a system thread. */
     fun requestMicrophone(done: (Boolean) -> Unit)
