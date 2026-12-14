@@ -24,6 +24,7 @@ import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
+import java.nio.file.AccessDeniedException
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.util.Properties
@@ -217,9 +218,7 @@ internal class JvmKeyValueStorage(
         // Files.newInputStream, not FileInputStream: NIO opens with share-delete, so on Windows an open reader cannot make
         // another process's atomic rename fail.
         val input: java.io.InputStream = try {
-            // A named pipe would block this open forever (a lost I/O thread, a held in-process lock): the file must be a regular one.
-            refuseUnlessRegularOrAbsent(file.toPath(), "The storage file")
-            Files.newInputStream(file.toPath())
+            openStore()
         } catch (_: NoSuchFileException) {
             return properties
         }
@@ -230,6 +229,24 @@ internal class JvmKeyValueStorage(
             .onUnmappableCharacter(CodingErrorAction.REPORT)
         InputStreamReader(input, decoder).use(properties::load)
         return properties
+    }
+
+    /**
+     * Windows refuses, for a moment, to open a file that another process or instance is just replacing or deleting
+     * ("access denied"), so there the open is tried again after a short pause; a refusal that stays is reported.
+     */
+    private fun openStore(): java.io.InputStream {
+        var attempt = 0
+        while (true) {
+            try {
+                // A named pipe would block this open forever (a lost I/O thread, a held in-process lock): the file must be a regular one.
+                refuseUnlessRegularOrAbsent(file.toPath(), "The storage file")
+                return Files.newInputStream(file.toPath())
+            } catch (denied: AccessDeniedException) {
+                if (File.separatorChar != '\\' || attempt >= OPEN_BACKOFF_MILLIS.size) throw denied
+                Thread.sleep(OPEN_BACKOFF_MILLIS[attempt++])
+            }
+        }
     }
 
     private fun write(properties: Properties) {
@@ -326,3 +343,6 @@ internal fun temporaryPrefixOf(fileName: String): String {
 }
 
 private const val SAFE_PREFIX_CHARS: Int = 32
+
+/** The pauses before an open that Windows refused is tried again. */
+private val OPEN_BACKOFF_MILLIS: LongArray = longArrayOf(1, 2, 4, 8, 16, 32, 64, 128)
