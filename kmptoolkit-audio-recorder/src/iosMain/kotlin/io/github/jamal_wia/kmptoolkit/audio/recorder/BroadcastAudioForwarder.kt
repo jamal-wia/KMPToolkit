@@ -4,6 +4,8 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder
 
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.files.FileAccess
+import io.github.jamal_wia.kmptoolkit.files.createFileAccess
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.alloc
@@ -33,7 +35,9 @@ import platform.CoreMedia.CMSampleBufferGetAudioBufferListWithRetainedBlockBuffe
 import platform.CoreMedia.CMSampleBufferGetFormatDescription
 import platform.CoreMedia.CMSampleBufferGetNumSamples
 import platform.CoreMedia.CMSampleBufferRef
+import platform.Foundation.NSDate
 import platform.Foundation.NSFileManager
+import platform.Foundation.timeIntervalSince1970
 import platform.Foundation.NSProcessInfo
 import platform.ReplayKit.RPSampleBufferType
 import platform.ReplayKit.RPSampleBufferTypeAudioApp
@@ -52,7 +56,9 @@ import kotlin.time.DurationUnit
  * the app reads to tell a silent broadcast from a dead one; [broadcastFinished] ends it. Nothing here throws: without access to the App Group,
  * or for a sample format it does not read, the audio is dropped.
  *
- * @throws IllegalArgumentException when [outputs] asks for files, which the extension does not write yet.
+ * The files [outputs] asks for are written here too, whether or not the app runs; see [BroadcastOutputs]. A file that
+ * cannot be written is given up without a report, and the forwarding goes on.
+ *
  * @since 8.0.0
  */
 public class BroadcastAudioForwarder internal constructor(
@@ -61,20 +67,23 @@ public class BroadcastAudioForwarder internal constructor(
     private val directory: () -> String?,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val clock: () -> Long = ::uptimeNanos,
+    fileAccess: FileAccess = createFileAccess(),
+    startMillis: Long = epochMillis(),
+    maxWavDataBytes: Long = Long.MAX_VALUE,
 ) {
     public constructor(
         channel: BroadcastAudioChannel,
         outputs: BroadcastOutputs = BroadcastOutputs(),
     ) : this(channel, outputs, { appGroupDirectory(channel.appGroupIdentifier) })
 
-    init {
-        require(!outputs.wav && !outputs.flac) { "The extension cannot write its own files yet." }
-    }
+    // Guarded by `lock`.
+    private val files: BroadcastFiles =
+        BroadcastFiles(fileAccess, outputs, channel.channelName, startMillis, directory, maxWavDataBytes)
 
     /** The heartbeat runs on another thread than ReplayKit's calls. */
     private val lock: StateMachineLock = StateMachineLock()
 
-    // Guarded by `lock`, as are the three below.
+    // Guarded by `lock`, as are the three below and `files`.
     private var heartbeat: Job? = null
     private val sessionId: Long = Random.nextLong()
     private val writers: MutableMap<BroadcastTrack, BroadcastRingWriter> = mutableMapOf()
@@ -99,6 +108,7 @@ public class BroadcastAudioForwarder internal constructor(
             heartbeat?.cancel()
             writers.values.forEach { it.finish() }
             writers.clear()
+            files.finish()
         }
     }
 
@@ -115,6 +125,7 @@ public class BroadcastAudioForwarder internal constructor(
 
     private fun writeLocked(track: BroadcastTrack, block: PcmBlock) {
         if (finished) return
+        files.write(track, block)
         var writer: BroadcastRingWriter? = writers[track]
         if (writer == null || writer.sampleRate != block.sampleRate || writer.channelCount != block.channelCount) {
             val folder: String = directory() ?: return
@@ -186,6 +197,8 @@ public class BroadcastAudioForwarder internal constructor(
 }
 
 private val HEARTBEAT: Duration = 500.milliseconds
+
+private fun epochMillis(): Long = (NSDate().timeIntervalSince1970 * 1_000).toLong()
 
 /** Nanoseconds since boot, the same clock in the extension and the app. */
 internal fun uptimeNanos(): Long = (NSProcessInfo.processInfo.systemUptime * 1e9).toLong()

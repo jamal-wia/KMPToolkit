@@ -650,5 +650,15 @@ The broadcast upload extension's side of `BroadcastAudioChannel`. Create one in 
 `broadcastFinished` at the end. It writes a ring file per track into the App Group container. Calls come from one
 thread at a time. While it forwards it writes a heartbeat into the ring every 500 ms, so a silent broadcast is not
 taken for a dead one; `broadcastFinished` stops it. It never throws while forwarding: without the App Group, or for a format other than 16-bit or Float32
-linear PCM with one or two channels, the audio is dropped. `outputs` asking for WAV or FLAC files is refused with
-`IllegalArgumentException`: the extension does not write its own files yet. The app records from the channel with `AudioSources.broadcastExtension`.
+linear PCM with one or two channels, the audio is dropped. The app records from the channel with
+`AudioSources.broadcastExtension`.
+
+With `BroadcastOutputs(wav = true)` and/or `flac = true` the extension also writes files of its own, whether or not the
+app runs. App audio and microphone each get their own, of 16-bit samples at the rate and channel count ReplayKit
+delivers: `<App Group container>/<directoryName>/<channelName>-<app|mic>-<startMillis>_p<NN>.<wav|flac>`, where
+`startMillis` is the epoch time the forwarder was created at and `NN` counts from 01. A new part starts when the format
+changes and when a WAV file is full (4 GiB). The files have the `CompleteUnlessOpen` protection class. A WAV header is
+exact after every buffer and a FLAC file keeps every whole frame, so a killed extension leaves readable files. A file
+that cannot be written (a full disk) is given up without a report; the forwarding goes on. The app reads, moves and
+deletes the files; the library never does. The memory and CPU limits of an extension have not been observed with these
+files on a device yet.
