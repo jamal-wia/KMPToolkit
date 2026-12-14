@@ -355,10 +355,90 @@ class MacAudioHostTest {
     }
 
     @Test
-    fun aNewDefaultOfAnotherRateLosesTheCapture() = runTest {
+    fun aNewDefaultOfAnotherRateKeepsTheStreamAtTheAskedRate() = runTest {
         val stream = host().openCapture(request(rate = 48_000), sink)
         stream.start()
         runCurrent()
+        api.units[0].capture(0.1f, 0.2f, 0.3f, 0.4f, hostTimeNanos = 1_000_000_000L)
+        assertEquals(listOf(0.1f, 0.2f, 0.3f, 0.4f) to 1_000_000_000L, sink.blocks.next())
+        api.devices = listOf(device(1, "one"), device(2, "two", rate = 96_000))
+        api.default = 2
+
+        tick()
+        api.units[1].capture(0.5f, 0.6f, 0.7f, 0.8f, 0.5f, 0.6f, 0.7f, 0.8f, hostTimeNanos = 2_000_000_000L)
+
+        assertEquals("two", sink.routes.next())
+        assertEquals(96_000, api.units[1].spec.sampleRate)
+        assertEquals(48_000, stream.format.sampleRate)
+        assertEquals(96_000, stream.deviceSampleRate)
+        // Two blocks of four, halved by the converter, which holds the last frame back.
+        assertEquals(listOf(0.5f) to 2_000_000_000L, sink.blocks.next())
+        assertEquals(listOf(0.7f, 0.5f), sink.blocks.next().first)
+        assertTrue(sink.errors.isEmpty())
+        stream.close()
+        assertTrue(api.converters.single().disposed)
+    }
+
+    @Test
+    fun aRateChangeOfTheSameDeviceReopensIt() = runTest {
+        val stream = host().openCapture(request(rate = 48_000), sink)
+        stream.start()
+        runCurrent()
+        api.devices = listOf(device(1, "one", rate = 96_000))
+
+        tick()
+
+        assertEquals(listOf("start", "stop", "dispose"), api.units[0].calls.toList())
+        assertEquals(96_000, api.units[1].spec.sampleRate)
+        assertEquals(96_000, stream.deviceSampleRate)
+        stream.close()
+    }
+
+    @Test
+    fun whatWasCapturedBeforeAChangeIsDeliveredBeforeTheNewSound() = runTest {
+        val gate = Semaphore(0)
+        val entered = Semaphore(0)
+        val heard: LinkedBlockingQueue<Pair<List<Float>, Long?>> = LinkedBlockingQueue()
+        val holding = object : DesktopCaptureSink {
+            private var first = true
+
+            override fun onAudio(buffer: FloatArray, frames: Int, captureTimeNanos: Long?, platformGapFrames: Long) {
+                if (first) {
+                    first = false
+                    entered.release()
+                    check(gate.tryAcquire(HANG_SECONDS, TimeUnit.SECONDS))
+                }
+                heard.put(buffer.copyOf(frames).toList() to captureTimeNanos)
+            }
+
+            override fun onError(error: DesktopAudioException) = Unit
+        }
+        val stream = host().openCapture(request(rate = 48_000), holding)
+        stream.start()
+        runCurrent()
+        api.units[0].capture(1f, 1f, 1f, 1f, hostTimeNanos = 1_000_000_000L)
+        assertTrue(entered.tryAcquire(HANG_SECONDS, TimeUnit.SECONDS))
+        // Two frames of the old device that the thread has not read when the new one takes over.
+        api.units[0].capture(2f, 2f)
+        api.devices = listOf(device(1, "one"), device(2, "two", rate = 96_000))
+        api.default = 2
+        tick()
+        api.units[1].capture(3f, 3f, 3f, 3f, 3f, 3f, 3f, 3f, hostTimeNanos = 2_000_000_000L)
+        gate.release()
+
+        assertEquals(listOf(1f, 1f, 1f, 1f) to 1_000_000_000L, heard.next())
+        assertEquals(listOf(2f, 2f) to 1_000_000_000L + 4L * 1_000_000_000L / 48_000, heard.next())
+        assertEquals(listOf(3f) to 2_000_000_000L, heard.next())
+        assertEquals(listOf(3f, 3f), heard.next().first)
+        stream.close()
+    }
+
+    @Test
+    fun aRateTheSystemCannotConvertFromLosesTheCapture() = runTest {
+        val stream = host().openCapture(request(rate = 48_000), sink)
+        stream.start()
+        runCurrent()
+        api.converterFailure = true
         api.devices = listOf(device(1, "one"), device(2, "two", rate = 44_100))
         api.default = 2
 
@@ -366,6 +446,27 @@ class MacAudioHostTest {
 
         assertEquals(DesktopAudioError.DEVICE_LOST, sink.errors.next().error)
         assertEquals(listOf("dispose"), api.units[1].calls.toList())
+        stream.close()
+    }
+
+    @Test
+    fun cyclesTheUnitRefusesAreAGapAndAreNoProgress() = runTest {
+        val stream = host().openCapture(request(rate = 48_000), sink)
+        val unit: FakeUnit = api.units.single()
+        stream.start()
+        runCurrent()
+
+        unit.capture(0f, 0f, 0f, 0f)
+        unit.io.refused(4800)
+        unit.capture(0f, 0f, 0f, 0f)
+        assertEquals(listOf(0L, 4800L), List(2) { sink.gaps.next() })
+        tick()
+        repeat(4) {
+            unit.io.refused(4)
+            tick()
+        }
+
+        assertEquals(DesktopAudioError.DEVICE_LOST, sink.errors.next().error)
         stream.close()
     }
 
@@ -491,7 +592,7 @@ class MacAudioHostTest {
 
     @Test
     fun framesLostInAnOverflowAreToldWithTheSoundThatFollowsThem() = runTest {
-        // The ring holds half a second, 24000 samples at 48 kHz; blocks are 4.
+        // The ring holds half a second of eight channels, 192000 samples at 48 kHz; blocks are 4.
         val gate = Semaphore(0)
         val entered = Semaphore(0)
         val heard: LinkedBlockingQueue<Pair<Long, Long?>> = LinkedBlockingQueue()
@@ -515,10 +616,10 @@ class MacAudioHostTest {
         unit.capture(0f, 0f, 0f, 0f)
         assertTrue(entered.tryAcquire(HANG_SECONDS, TimeUnit.SECONDS))
 
-        unit.capture(*FloatArray(24_000))
+        unit.capture(*FloatArray(192_000))
         unit.capture(0f, 0f, 0f, 0f)
         gate.release()
-        repeat(6_001) { assertEquals(0L, heard.next().first) }
+        repeat(48_001) { assertEquals(0L, heard.next().first) }
         unit.capture(0f, 0f, 0f, 0f, hostTimeNanos = 7_000_000_000L)
 
         assertEquals(4L to 7_000_000_000L, heard.next())

@@ -153,6 +153,7 @@ internal class MacAudioHost(
             deviceSampleRate = hardware?.nominalRate?.takeIf { it > 0 },
             deviceChannelCount = hardware?.inputChannels?.takeIf { it > 0 },
             outputRate = request.format.sampleRate,
+            hardware = api::describe,
         ).open()
     }
 
@@ -207,9 +208,22 @@ internal class MacAudioHost(
             follow = if (named == null) ({ defaultDevice(input) }) else null,
             initial = first.handle,
             open = { handle, io -> open(request, input, handle, io, paired) },
-            stale = { voice && it.echoDevice != api.defaultDevice(input = false) },
+            stale = { unit, device ->
+                if (voice) {
+                    unit.echoDevice != api.defaultDevice(input = false)
+                } else {
+                    input && changedUnder(unit, request, device)
+                }
+            },
             exclusive = voice,
         )
+    }
+
+    /** Whether the device now runs at another rate or channel count than [unit] was opened for. */
+    private fun changedUnder(unit: MacUnit, request: DesktopStreamRequest, handle: Int): Boolean {
+        if (request.voice.isNotEmpty()) return false
+        val rate: Int = rateFor(handle, request, input = true)
+        return rate != unit.sampleRate || channelsFor(handle, request, input = true) != unit.channelCount
     }
 
     private fun open(

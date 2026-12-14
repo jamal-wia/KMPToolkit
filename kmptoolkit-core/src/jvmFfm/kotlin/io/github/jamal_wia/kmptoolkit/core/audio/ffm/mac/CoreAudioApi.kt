@@ -44,6 +44,9 @@ internal fun interface MacIo {
 
     /** An input cycle of [frames] frames could not be handed over. Real-time thread. */
     fun lost(frames: Int) = Unit
+
+    /** The unit would not hand over a cycle of [frames] frames it announced. Real-time thread. */
+    fun refused(frames: Int) = Unit
 }
 
 /** An initialised, not yet started, unit or device IO procedure. No call of this throws after it was made. */

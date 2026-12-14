@@ -425,7 +425,7 @@ internal class FfmCoreAudioApi : CoreAudioApi {
                 buffers.set(JAVA_INT, 12, frames * channelCount * 4)
                 buffers.set(ADDRESS, 16, samples)
                 val status = renderUnit.invokeExact(instance, flags, time, 1, frames, buffers) as Int
-                if (status == 0) io.process(samples, frames, hostNanos(time))
+                if (status == 0) io.process(samples, frames, hostNanos(time)) else io.refused(frames)
             }
 
         @Suppress("unused", "UNUSED_PARAMETER")
