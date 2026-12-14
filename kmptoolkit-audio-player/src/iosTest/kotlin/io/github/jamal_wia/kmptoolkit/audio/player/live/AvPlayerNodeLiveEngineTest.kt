@@ -2,6 +2,7 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
+import kotlinx.coroutines.Job
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineException
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineInstance
@@ -70,7 +71,9 @@ private class Node : LiveNode {
     var closed: Boolean = false
     var scheduled: Int = 0
     var frames: Int = 0
+    var refuseSchedule: Boolean = false
     override fun schedule(samples: FloatArray, frames: Int, onPlayed: () -> Unit) {
+        if (refuseSchedule) throw AudioEngineException("refused")
         scheduled++
         this.frames = frames
         pending += onPlayed
@@ -208,6 +211,18 @@ class AvPlayerNodeLiveEngineTest {
 
         assertFalse(node.playing)
         assertEquals(3, node.scheduled)
+    }
+
+    @Test
+    fun aBufferTheSystemRefusesToSchedule_isNotWaitedForByDrain() = runTest {
+        started()
+        node.refuseSchedule = true
+        repeat(3) { node.playOne() }
+
+        val drained: Job = launch(UnconfinedTestDispatcher(testScheduler)) { engine.drain() }
+
+        assertTrue(drained.isCompleted)
+        drained.cancel()
     }
 
     @Test

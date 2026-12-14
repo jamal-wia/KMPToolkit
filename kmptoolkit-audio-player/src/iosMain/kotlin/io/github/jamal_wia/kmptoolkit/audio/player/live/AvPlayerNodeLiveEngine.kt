@@ -247,7 +247,9 @@ internal class AvPlayerNodeLiveEngine(
                 try {
                     target.schedule(samples, framesPerBuffer) { lock.submit { onPlayed(scheduled) } }
                 } catch (@Suppress("SwallowedException") refused: AudioEngineException) {
+                    // Counted as played, as a dropped buffer is, or drain() would wait for it for ever.
                     queued--
+                    played.update { it + 1 }
                     return
                 }
             }
