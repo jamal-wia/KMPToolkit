@@ -12,6 +12,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.AudioInputEngine
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EncoderPort
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.MonitorPort
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.PerTrackRates
 import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.PcmFormat
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 
@@ -23,7 +24,9 @@ internal class ReportingInputEngine(
     private val engine: AudioInputEngine,
     private val encoders: EncoderPort,
     private val monitor: MonitorPort,
-) : AudioInputEngine by engine {
+) : AudioInputEngine by engine, PerTrackRates {
+    override val trackRates: List<Int?>? get() = (engine as? PerTrackRates)?.trackRates
+
     override suspend fun support(request: RecordingRequest): SupportReport {
         val report: SupportReport = engine.support(request)
         val pcm = PcmFormat(request.format.sampleRate, request.format.channelCount, request.format.sampleFormat)
