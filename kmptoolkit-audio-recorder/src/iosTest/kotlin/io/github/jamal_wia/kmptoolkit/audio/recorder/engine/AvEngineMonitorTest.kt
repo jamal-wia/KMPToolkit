@@ -93,6 +93,21 @@ class AvEngineMonitorTest {
     }
 
     @Test
+    fun configurationChange_replacesTheNodeAndPlaysItOnARunningEngine() = runTest {
+        val monitor = monitor()
+        monitor.start(Monitoring(), format)
+        port.instances.single().stop()
+        port.changed()
+        monitor.write()
+
+        val (old, new) = platform.nodes
+        assertEquals(true, old.closed)
+        assertEquals(true, new.playing)
+        assertEquals(1, new.played.size)
+        assertEquals(true, port.instances.single().isRunning)
+    }
+
+    @Test
     fun stop_closesTheNodeAndReleasesTheSession() = runTest {
         val monitor = monitor()
         monitor.start(Monitoring(), format)

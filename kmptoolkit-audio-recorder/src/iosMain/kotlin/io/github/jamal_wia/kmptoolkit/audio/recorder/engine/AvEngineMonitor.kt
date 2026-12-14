@@ -148,8 +148,9 @@ internal class AvEngineMonitor(
         override fun onConfigurationChange(engine: AudioEngineInstance) {
             drop()
             onAttach(engine)
-            // The host restarts the engine after telling every client; a node may only play on a running one.
-            if (engine.isRunning) lock.exclusive { node?.play() }
+            // A node may only play on a running engine, and the host restarts it only after every client was told.
+            lease?.start()
+            lock.exclusive { node?.play() }
         }
 
         override fun onEngineFailed(error: Throwable) {
