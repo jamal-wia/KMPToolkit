@@ -11,6 +11,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -458,5 +459,28 @@ class AudioTrackLiveEngineTest {
 
         assertEquals(false, caller.isAlive, "the halting thread and the render thread wait for each other")
         assertEquals(0L, paused.count)
+    }
+
+    @Test
+    fun `an interrupted caller still waits for the render loop to end`() {
+        val ended = MutableStateFlow(false)
+        val seenOnReturn = MutableStateFlow<Pair<Boolean, Boolean>?>(null)
+        lateinit var loop: RenderLoop
+        val caller = Thread {
+            Thread.currentThread().interrupt()
+            loop.join()
+            seenOnReturn.value = ended.value to Thread.currentThread().isInterrupted
+        }.apply { isDaemon = true }
+        loop = ThreadRenderLoops.start {
+            // Ends only once the caller waits in join, or has given up on it.
+            while (caller.state != Thread.State.WAITING && caller.state != Thread.State.TERMINATED) Thread.yield()
+            ended.value = true
+            false
+        }
+
+        caller.start()
+        caller.join(TimeUnit.SECONDS.toMillis(GUARD_SECONDS))
+
+        assertEquals(true to true, seenOnReturn.value, "join gave up, or lost the interrupt")
     }
 }

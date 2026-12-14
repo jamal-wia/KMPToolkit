@@ -56,7 +56,10 @@ internal fun interface RenderLoops {
 }
 
 internal fun interface RenderLoop {
-    /** Waits until the loop has ended. False when called from the loop's own thread, which cannot wait for itself. */
+    /**
+     * Waits until the loop has ended, also when the caller is interrupted: the track is released right after. The
+     * interrupt flag is kept. False when called from the loop's own thread, which cannot wait for itself.
+     */
     fun join(): Boolean
 }
 
@@ -75,9 +78,22 @@ internal object ThreadRenderLoops : RenderLoops {
         thread.start()
         return RenderLoop {
             val own: Boolean = Thread.currentThread() === thread
-            if (!own) thread.join()
+            if (!own) thread.joinThroughInterrupts()
             !own
         }
+    }
+
+    private fun Thread.joinThroughInterrupts() {
+        var interrupted = false
+        while (true) {
+            try {
+                join()
+                break
+            } catch (_: InterruptedException) {
+                interrupted = true
+            }
+        }
+        if (interrupted) Thread.currentThread().interrupt()
     }
 }
 
