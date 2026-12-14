@@ -75,6 +75,8 @@ public abstract interface class io/github/jamal_wia/kmptoolkit/files/FileAccess 
 	public static final field MAX_READ_BYTES J
 	public abstract fun createDirectories (Ljava/lang/String;ZZ)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
 	public static synthetic fun createDirectories$default (Lio/github/jamal_wia/kmptoolkit/files/FileAccess;Ljava/lang/String;ZZILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
+	public abstract fun createWriter (Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/files/WriteOptions;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
+	public static synthetic fun createWriter$default (Lio/github/jamal_wia/kmptoolkit/files/FileAccess;Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/files/WriteOptions;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
 	public abstract fun delete (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
 	public abstract fun deleteRecursively (Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/files/CancellationCheck;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
 	public static synthetic fun deleteRecursively$default (Lio/github/jamal_wia/kmptoolkit/files/FileAccess;Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/files/CancellationCheck;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
@@ -101,6 +103,7 @@ public final class io/github/jamal_wia/kmptoolkit/files/FileAccess$Companion {
 
 public final class io/github/jamal_wia/kmptoolkit/files/FileAccess$DefaultImpls {
 	public static synthetic fun createDirectories$default (Lio/github/jamal_wia/kmptoolkit/files/FileAccess;Ljava/lang/String;ZZILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
+	public static synthetic fun createWriter$default (Lio/github/jamal_wia/kmptoolkit/files/FileAccess;Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/files/WriteOptions;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
 	public static synthetic fun deleteRecursively$default (Lio/github/jamal_wia/kmptoolkit/files/FileAccess;Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/files/CancellationCheck;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
 	public static synthetic fun metadata$default (Lio/github/jamal_wia/kmptoolkit/files/FileAccess;Ljava/lang/String;ZILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileMetadata;
 	public static synthetic fun move$default (Lio/github/jamal_wia/kmptoolkit/files/FileAccess;Ljava/lang/String;Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/files/MoveOptions;Lio/github/jamal_wia/kmptoolkit/files/CancellationCheck;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;

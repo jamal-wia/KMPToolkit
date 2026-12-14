@@ -261,3 +261,10 @@ cancellation are covered in `commonTest`, including stress runs on real threads.
 (Robolectric, test scope only) drives the Android engine against `ShadowMediaPlayer` to check that a
 load cancelled mid-preparation releases its `MediaPlayer`; the engines are otherwise thin enough to be
 verified by reading them against that document.
+
+## Live playback
+
+`FakeLiveAudioPlayer(config)` is the real live player over a `ScriptedLiveOutput`: the test writes audio, then asks
+for what the speaker would with `fake.output.pull(frames)`, and can simulate a route change, an interruption or a
+failure on `fake.output`.
+

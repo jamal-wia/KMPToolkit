@@ -216,7 +216,11 @@ internal object OutputPathOwners {
      */
     fun release(claim: OutputPathClaim) {
         slots.update { map: Map<String, Slot> ->
-            if (map.values.none { slot: Slot -> slot.owner === claim || claim in slot.displaced }) {
+            // A slot can wait for a claim it no longer lists as an owner: its own delete has popped it.
+            if (map.values.none { slot: Slot ->
+                    slot.owner === claim || claim in slot.displaced || claim in slot.finalizing
+                }
+            ) {
                 map
             } else {
                 val next: MutableMap<String, Slot> = map.toMutableMap()

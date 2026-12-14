@@ -59,6 +59,9 @@ internal class ScriptedEngine : AudioInputEngine {
     var supportAnswer: ((RecordingRequest) -> SupportReport)? = null
     var openRefusal: RecorderError? = null
     var openHold: CompletableDeferred<Unit>? = null
+
+    /** The rate the engine says it delivers, when not the requested one. */
+    var resampledFrom: Int? = null
     var supportHold: CompletableDeferred<Unit>? = null
     var onPause: ScriptedEngine.() -> Unit = {}
     var onStop: ScriptedEngine.() -> Unit = {}
@@ -87,7 +90,7 @@ internal class ScriptedEngine : AudioInputEngine {
         this.sink = sink
         generation = spec.generation
         return EngineOpenResult.Opened(
-            ActualFormat(spec.request.format, null, null, CapturePrecision.FLOAT32, null),
+            ActualFormat(spec.request.format, null, null, CapturePrecision.FLOAT32, resampledFrom),
             ActualInput(null, InputKind.BUILT_IN, null),
             AppliedProcessing(Applied.Off, Applied.Off, Applied.Off, Applied.Off, null),
         )
@@ -144,7 +147,17 @@ internal class ScriptedEngine : AudioInputEngine {
     }
 }
 
-internal class FakeSink(val spec: FileSinkSpec, val listener: FileSinkListener, val path: String) : FileSink {
+internal class FakeSink(val spec: FileSinkSpec, reports: FileSinkListener, val path: String) : FileSink {
+    private var reported: OutputError? = null
+
+    /** Like the real sinks, this one marks its open file with the failure it reports. */
+    val listener: FileSinkListener = object : FileSinkListener by reports {
+        override fun onFailed(error: OutputError) {
+            reported = error
+            reports.onFailed(error)
+        }
+    }
+
     val written: MutableList<Float> = mutableListOf()
     var silence: Long = 0
     var finished: Boolean = false
@@ -172,7 +185,8 @@ internal class FakeSink(val spec: FileSinkSpec, val listener: FileSinkListener, 
         finishFailure?.let { throw it }
         finished = true
         closed.complete(Unit)
-        return listOf(RecordedFile(spec.output.id, path, 1, 0, 0, written.size + silence, true, null))
+        val frames: Long = written.size + silence
+        return listOf(RecordedFile(spec.output.id, path, 1, 0, 0, frames, reported == null, reported))
     }
 }
 
@@ -235,12 +249,14 @@ internal class Harness(
     val fileSystem: FakeRecordingFileSystem = FakeRecordingFileSystem(),
     workerContext: CoroutineContext = StandardTestDispatcher(scope.testScheduler),
     fileNameToken: FileNameToken = FileNameToken { "token" },
+    /** Instead of [engine], for tests of an engine made of engines. */
+    input: AudioInputEngine? = null,
 ) {
     val engine: ScriptedEngine = ScriptedEngine()
     val sinks: FakeSinks = FakeSinks(fileSystem)
     val monitor: FakeMonitor = FakeMonitor()
     val recorder: DefaultAudioRecorder = DefaultAudioRecorder(
-        engine = engine,
+        engine = input ?: engine,
         encoders = AnyEncoder,
         monitor = monitor,
         fileSinks = sinks,

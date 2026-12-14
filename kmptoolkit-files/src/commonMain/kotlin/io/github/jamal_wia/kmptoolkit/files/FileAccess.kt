@@ -88,6 +88,21 @@ public interface FileAccess {
     public fun openWriter(path: String, expectedSize: Long? = null): FileResult<FileWriter>
 
     /**
+     * Creates a new empty file at [path] and keeps it open for writing: the file is never closed between its creation
+     * and the writes. That matters for [FileProtection.CompleteUnlessOpen], whose files cannot be opened again while an
+     * iOS device is locked, and it leaves nobody a moment to replace the file before the writer holds it.
+     *
+     * [WriteOptions.protection], [WriteOptions.ownerOnly] and [WriteOptions.createParentDirectories] apply. An existing
+     * file is handled by [WriteOptions.existing]: [ExistingFile.Fail] answers [FileError.AlreadyExists];
+     * [ExistingFile.Replace] removes it first and then creates the new one, which is not atomic (use [writeAtomically]
+     * where a reader must see the old or the new content). The other options concern [writeAtomically] only. Nothing is
+     * synced; see [FileWriter.sync]. The writer behaves as the one of [openWriter].
+     *
+     * @since 8.0.0
+     */
+    public fun createWriter(path: String, options: WriteOptions = WriteOptions()): FileResult<FileWriter>
+
+    /**
      * Replaces the content of [path] with [bytes] atomically: a reader, another process, or the same app after a crash
      * sees the previous content or the whole new content, never a mix, never an empty file in between.
      * The bytes go to a new uniquely named temporary file first (see [FileNames.isTempName]) - in [path]'s directory or

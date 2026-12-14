@@ -9,14 +9,26 @@ internal class PreRollRing(private val sampleRate: Int) {
     private val sizes: MutableMap<Int, Long> = mutableMapOf()
     private val order: ArrayDeque<Int> = ArrayDeque()
 
+    /** For tracks on a common time line: the position each one reached. */
+    private val ends: MutableMap<Int, Long> = mutableMapOf()
+
     fun add(block: FrameBlock, limitFrames: Long) {
         tracks.getOrPut(block.track) { ArrayDeque() }.addLast(block)
         order.addLast(block.track)
         sizes[block.track] = (sizes[block.track] ?: 0L) + block.frameCount
-        trim(block.track, limitFrames)
+        val start: Long? = block.start
+        if (start == null) {
+            trim(block.track, limitFrames)
+        } else {
+            ends[block.track] = start + block.frameCount
+            trimAll(limitFrames)
+        }
     }
 
-    private fun trim(track: Int, limitFrames: Long) {
+    private fun trim(track: Int, limit: Long) {
+        // A track that is behind on the common time line keeps less, so that both begin at the same instant.
+        val behind: Long = ends[track]?.let { ends.values.max() - it } ?: 0L
+        val limitFrames: Long = (limit - behind).coerceAtLeast(0)
         val blocks: ArrayDeque<FrameBlock> = tracks.getValue(track)
         var size: Long = sizes.getValue(track)
         while (size > limitFrames && blocks.isNotEmpty()) {
@@ -53,6 +65,7 @@ internal class PreRollRing(private val sampleRate: Int) {
         tracks.clear()
         sizes.clear()
         order.clear()
+        ends.clear()
     }
 }
 

@@ -82,4 +82,24 @@ class OutputPathOwnersTest {
         OutputPathOwners.release(a)
         OutputPathOwners.release(b)
     }
+
+    @Test
+    fun aClaimThatDeletedItsFileWhileFinalizingBlocksNobodyOnceReleased() = runTest {
+        val path = "/recordings/popped.wav"
+        val older = OutputPathClaim()
+        val newer = OutputPathClaim()
+        OutputPathOwners.claim(path, older)
+        OutputPathOwners.claim(path, newer)
+        OutputPathOwners.finalizing(newer)
+        // The delete hands the path back to the older claim; the slot still waits for the newer one.
+        assertTrue(OutputPathOwners.deleteIfOwner(path, newer) {})
+        OutputPathOwners.release(newer)
+        val next = OutputPathClaim()
+        val claimed: Job = launch { OutputPathOwners.claim(path, next) }
+        testScheduler.runCurrent()
+        assertTrue(claimed.isCompleted)
+        claimed.cancel()
+        OutputPathOwners.release(next)
+        OutputPathOwners.release(older)
+    }
 }
