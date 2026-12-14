@@ -2,6 +2,8 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioError
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioException
@@ -254,7 +256,7 @@ class DesktopLiveEngineTest {
         desktopLiveOutputEngine(DesktopLiveBackend.JavaSound, javaSound)
 
         val refused = assertIs<LiveResult.Failure>(native.open(format, LivePlaybackUsage.Media, 1f))
-        assertEquals(LivePlaybackError.UnsupportedFormat(format, "unsupported_runtime"), refused.error)
+        assertEquals(LivePlaybackError.UnsupportedFormat(format, Unsupported(UnsupportedCode.UNSUPPORTED_RUNTIME)), refused.error)
         assertEquals(listOf(true, true, false), asked)
         val real = desktopLiveOutputEngine(DesktopLiveBackend.Native) { Host(DesktopAudioRuntime.NATIVE_WINDOWS) }
         assertIs<DesktopLiveEngine>(real)

@@ -2,6 +2,8 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import android.os.Process
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
@@ -131,7 +133,7 @@ internal class AudioTrackLiveEngine(
     override fun open(format: LiveAudioFormat, usage: LivePlaybackUsage, volume: Float): LiveResult<Unit> {
         close()
         val track: LiveTrack = tracks.create(format, usage, volume)
-            ?: return LiveResult.Failure(LivePlaybackError.UnsupportedFormat(format, reason = null))
+            ?: return LiveResult.Failure(LivePlaybackError.UnsupportedFormat(format, Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED)))
         val opened = Output(track, format, usage, volume)
         output.value = opened
         track.setRoutingListener {

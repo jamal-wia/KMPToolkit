@@ -12,8 +12,8 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.CombinedSources
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProjectionDeviceSources
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
-import io.github.jamal_wia.kmptoolkit.audio.recorder.Unsupported
-import io.github.jamal_wia.kmptoolkit.audio.recorder.UnsupportedCode
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 
 private const val PLAYBACK_CAPTURE_SDK: Int = 29

@@ -708,12 +708,12 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$I
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$InputUnavailable : io/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError {
-	public fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;)V
-	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;
-	public final fun copy (Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$InputUnavailable;
-	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$InputUnavailable;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$InputUnavailable;
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;)V
+	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;
+	public final fun copy (Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$InputUnavailable;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$InputUnavailable;Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$InputUnavailable;
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun getReason ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;
+	public final fun getReason ()Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -776,62 +776,62 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$S
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedCodec : io/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError {
-	public synthetic fun <init> (Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1-uLSJPK0 ()Ljava/lang/String;
-	public final fun component2 ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;
-	public final fun copy-X-SV1YU (Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedCodec;
-	public static synthetic fun copy-X-SV1YU$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedCodec;Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedCodec;
+	public final fun component2 ()Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;
+	public final fun copy-X-SV1YU (Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedCodec;
+	public static synthetic fun copy-X-SV1YU$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedCodec;Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedCodec;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getOutput-uLSJPK0 ()Ljava/lang/String;
-	public final fun getReason ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;
+	public final fun getReason ()Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedFormat : io/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError {
-	public fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/recorder/CaptureFormat;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;)V
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/recorder/CaptureFormat;Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;)V
 	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/CaptureFormat;
-	public final fun component2 ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;
-	public final fun copy (Lio/github/jamal_wia/kmptoolkit/audio/recorder/CaptureFormat;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedFormat;
-	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedFormat;Lio/github/jamal_wia/kmptoolkit/audio/recorder/CaptureFormat;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedFormat;
+	public final fun component2 ()Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;
+	public final fun copy (Lio/github/jamal_wia/kmptoolkit/audio/recorder/CaptureFormat;Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedFormat;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedFormat;Lio/github/jamal_wia/kmptoolkit/audio/recorder/CaptureFormat;Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedFormat;
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun getReason ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;
+	public final fun getReason ()Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;
 	public final fun getRequested ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/CaptureFormat;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedPlayback : io/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError {
-	public fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;)V
-	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;
-	public final fun copy (Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedPlayback;
-	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedPlayback;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedPlayback;
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;)V
+	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;
+	public final fun copy (Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedPlayback;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedPlayback;Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedPlayback;
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun getReason ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;
+	public final fun getReason ()Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedProcessing : io/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError {
-	public fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/recorder/ProcessingFeature;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;)V
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/recorder/ProcessingFeature;Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;)V
 	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/ProcessingFeature;
-	public final fun component2 ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;
-	public final fun copy (Lio/github/jamal_wia/kmptoolkit/audio/recorder/ProcessingFeature;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedProcessing;
-	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedProcessing;Lio/github/jamal_wia/kmptoolkit/audio/recorder/ProcessingFeature;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedProcessing;
+	public final fun component2 ()Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;
+	public final fun copy (Lio/github/jamal_wia/kmptoolkit/audio/recorder/ProcessingFeature;Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedProcessing;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedProcessing;Lio/github/jamal_wia/kmptoolkit/audio/recorder/ProcessingFeature;Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedProcessing;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getFeature ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/ProcessingFeature;
-	public final fun getReason ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;
+	public final fun getReason ()Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedSource : io/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError {
-	public fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;)V
-	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;
-	public final fun copy (Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedSource;
-	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedSource;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedSource;
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;)V
+	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;
+	public final fun copy (Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedSource;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedSource;Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedSource;
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun getReason ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;
+	public final fun getReason ()Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -1316,12 +1316,12 @@ public abstract interface class io/github/jamal_wia/kmptoolkit/audio/recorder/Su
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/Support$No : io/github/jamal_wia/kmptoolkit/audio/recorder/Support {
-	public fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;)V
-	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;
-	public final fun copy (Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support$No;
-	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support$No;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support$No;
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;)V
+	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;
+	public final fun copy (Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support$No;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support$No;Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support$No;
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun getReason ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;
+	public final fun getReason ()Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -1396,29 +1396,6 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/TrackLayout$Sep
 	public fun equals (Ljava/lang/Object;)Z
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
-}
-
-public final class io/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported {
-	public fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/recorder/UnsupportedCode;Ljava/lang/String;)V
-	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/recorder/UnsupportedCode;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getCode ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/UnsupportedCode;
-	public final fun getMinimumPlatformVersion ()Ljava/lang/String;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class io/github/jamal_wia/kmptoolkit/audio/recorder/UnsupportedCode : java/lang/Enum {
-	public static final field COMBINATION_NOT_OFFERED Lio/github/jamal_wia/kmptoolkit/audio/recorder/UnsupportedCode;
-	public static final field HARDWARE_ABSENT Lio/github/jamal_wia/kmptoolkit/audio/recorder/UnsupportedCode;
-	public static final field NOT_PERMITTED_BY_SOURCE_APP Lio/github/jamal_wia/kmptoolkit/audio/recorder/UnsupportedCode;
-	public static final field OPTIONAL_MODULE_MISSING Lio/github/jamal_wia/kmptoolkit/audio/recorder/UnsupportedCode;
-	public static final field OS_VERSION_TOO_OLD Lio/github/jamal_wia/kmptoolkit/audio/recorder/UnsupportedCode;
-	public static final field PLATFORM_CANNOT Lio/github/jamal_wia/kmptoolkit/audio/recorder/UnsupportedCode;
-	public static final field UNSUPPORTED_RUNTIME Lio/github/jamal_wia/kmptoolkit/audio/recorder/UnsupportedCode;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/UnsupportedCode;
-	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/audio/recorder/UnsupportedCode;
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/WavOutput : io/github/jamal_wia/kmptoolkit/audio/recorder/FileOutput {

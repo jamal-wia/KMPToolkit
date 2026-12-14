@@ -1,5 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
+
 /**
  * Outcome of a [LiveAudioPlayer] operation.
  *
@@ -37,10 +39,10 @@ public sealed interface LivePlaybackError {
 
     public data object AlreadyReleased : LivePlaybackError
 
-    /** [reason] is a diagnostic code, never text to display. */
+    /** The output cannot play [format]; [reason] says why. */
     public class UnsupportedFormat(
         public val format: LiveAudioFormat,
-        public val reason: String?,
+        public val reason: Unsupported,
     ) : LivePlaybackError {
         override fun equals(other: Any?): Boolean =
             this === other || other is UnsupportedFormat &&

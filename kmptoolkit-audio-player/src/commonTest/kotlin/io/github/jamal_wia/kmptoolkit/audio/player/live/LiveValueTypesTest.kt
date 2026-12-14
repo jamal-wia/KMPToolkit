@@ -1,5 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -94,9 +96,9 @@ class LiveValueTypesTest {
             LivePlaybackEvent.InterruptionEnded(1, false),
         )
         assertValue<LivePlaybackError>(
-            { LivePlaybackError.UnsupportedFormat(format, "a") },
-            LivePlaybackError.UnsupportedFormat(LiveAudioFormat(8_000, 1), "a"),
-            LivePlaybackError.UnsupportedFormat(format, null),
+            { LivePlaybackError.UnsupportedFormat(format, Unsupported(UnsupportedCode.PLATFORM_CANNOT)) },
+            LivePlaybackError.UnsupportedFormat(LiveAudioFormat(8_000, 1), Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
+            LivePlaybackError.UnsupportedFormat(format, Unsupported(UnsupportedCode.UNSUPPORTED_RUNTIME)),
         )
         assertValue<LivePlaybackError>(
             { LivePlaybackError.SessionRefused("d", 1) },

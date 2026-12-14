@@ -83,6 +83,8 @@ player joins the audio player, and the iOS audio and video modules share one aud
 - `kmptoolkit-audio-recorder`, `kmptoolkit-audio-player`: `AudioRecorder`, `AudioInputs` and `LiveAudioPlayer` are
   `AutoCloseable` (`close()` is `release()`); `LiveResult` has `getOrNull()`, `errorOrNull()` and `isSuccess`. In every
   factory `managesAudioSession` and `backend` come before `coroutineContext`.
+- `kmptoolkit-core`: `core.audio.Unsupported` and `UnsupportedCode`, the typed reason shared by the recorder and
+  by `LivePlaybackError.UnsupportedFormat`.
 - `kmptoolkit-audio-recorder` (Android): `createAudioRecorder(context)` and `createAudioInputs(context)`: `AudioRecord`
   capture of the microphone and of other apps' playback (`AudioSources.deviceAudio(projection)`), processing,
   WAV, FLAC, AAC and Opus files, monitoring, and the library resampler when allowed. An overrun is reported

@@ -41,8 +41,8 @@ import platform.AVFoundation.AVCaptureMicrophoneModeVoiceIsolation
 import platform.AVFoundation.AVCaptureMicrophoneModeWideSpectrum
 import platform.AVFoundation.activeMicrophoneMode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
-import io.github.jamal_wia.kmptoolkit.audio.recorder.Unsupported
-import io.github.jamal_wia.kmptoolkit.audio.recorder.UnsupportedCode
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import platform.AVFoundation.AVCaptureSystemUserInterfaceMicrophoneModes
 import platform.AVFoundation.showSystemUserInterface
 import platform.Foundation.NSProcessInfo

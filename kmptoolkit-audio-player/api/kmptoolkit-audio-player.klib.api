@@ -239,12 +239,12 @@ sealed interface io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEr
     }
 
     final class UnsupportedFormat : io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedFormat|null[0]
-        constructor <init>(io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioFormat, kotlin/String?) // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedFormat.<init>|<init>(io.github.jamal_wia.kmptoolkit.audio.player.live.LiveAudioFormat;kotlin.String?){}[0]
+        constructor <init>(io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioFormat, io.github.jamal_wia.kmptoolkit.core.audio/Unsupported) // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedFormat.<init>|<init>(io.github.jamal_wia.kmptoolkit.audio.player.live.LiveAudioFormat;io.github.jamal_wia.kmptoolkit.core.audio.Unsupported){}[0]
 
         final val format // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedFormat.format|{}format[0]
             final fun <get-format>(): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioFormat // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedFormat.format.<get-format>|<get-format>(){}[0]
         final val reason // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedFormat.reason|{}reason[0]
-            final fun <get-reason>(): kotlin/String? // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedFormat.reason.<get-reason>|<get-reason>(){}[0]
+            final fun <get-reason>(): io.github.jamal_wia.kmptoolkit.core.audio/Unsupported // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedFormat.reason.<get-reason>|<get-reason>(){}[0]
 
         final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedFormat.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError.UnsupportedFormat.hashCode|hashCode(){}[0]

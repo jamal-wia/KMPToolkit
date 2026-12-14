@@ -104,6 +104,7 @@ applied. `AudioInputs.support` answers `No` for an `IfAvailable` feature that wo
   report it (today: Android and desktop).
 - `RecordingEvent` (all with `recordingId` and `position`): see [the guide](03-guide.md#watching-events).
   `LossCause`: `PlatformOverrun`, `EngineRestart`, `Interruption`, `IngestOverflow`, `SourceStalled`.
+- `Unsupported` and `UnsupportedCode` live in `io.github.jamal_wia.kmptoolkit.core.audio`.
 - `UnsupportedCode`: `PLATFORM_CANNOT`, `OS_VERSION_TOO_OLD` (with `minimumPlatformVersion`), `UNSUPPORTED_RUNTIME`,
   `HARDWARE_ABSENT`, `COMBINATION_NOT_OFFERED`, `NOT_PERMITTED_BY_SOURCE_APP`, `OPTIONAL_MODULE_MISSING`.
 

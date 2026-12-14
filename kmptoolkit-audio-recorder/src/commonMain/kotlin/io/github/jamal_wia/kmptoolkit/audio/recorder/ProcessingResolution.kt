@@ -1,5 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
+
 /**
  * A request whose [Toggle.IfAvailable] features are decided: each one is [Toggle.On] or [Toggle.Off] in
  * [request], which is what an engine is asked for.

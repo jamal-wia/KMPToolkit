@@ -19,7 +19,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingOutputs
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SystemMicrophoneMode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
-import io.github.jamal_wia.kmptoolkit.audio.recorder.UnsupportedCode
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.WavOutput
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineException
@@ -66,7 +66,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioOutputKind
-import io.github.jamal_wia.kmptoolkit.audio.recorder.Unsupported
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull

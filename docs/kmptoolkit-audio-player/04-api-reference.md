@@ -445,7 +445,7 @@ public fun createLiveAudioPlayer(config: LivePlaybackConfig, backend: DesktopLiv
 | `LiveAudioFormat`, `LivePlaybackConfig` | 8000..192000 Hz, 1..8 channels; `startThreshold` in 0..`bufferCapacity`; `volume` 0..1 |
 | `LivePlaybackUsage`, `UnderrunPolicy` | what the playback is for, and what an empty queue does |
 | `LivePlaybackState`, `LivePlaybackEvent`, `LiveOutputRoute` | lifecycle and events with frame positions |
-| `LiveResult`, `LivePlaybackError` | typed outcomes; `getOrNull()`, `errorOrNull()`, `isSuccess` |
+| `LiveResult`, `LivePlaybackError` | typed outcomes (`UnsupportedFormat` carries the `Unsupported` reason of kmptoolkit-core); `getOrNull()`, `errorOrNull()`, `isSuccess` |
 | `DesktopLiveBackend` (`jvm`) | which desktop implementation to use |
 
 `LiveOutputEngine` and `LiveRenderSource` are `@ToolkitInternalApi`.

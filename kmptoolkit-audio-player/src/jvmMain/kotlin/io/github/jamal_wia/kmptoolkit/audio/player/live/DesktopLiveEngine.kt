@@ -2,6 +2,8 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioError
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioException
@@ -53,7 +55,7 @@ internal class DesktopLiveEngine(private val host: DesktopAudioHost) : LiveOutpu
             return LiveResult.Failure(
                 when (error.error) {
                     DesktopAudioError.UNSUPPORTED_FORMAT ->
-                        LivePlaybackError.UnsupportedFormat(format, reason = "unsupported_format")
+                        LivePlaybackError.UnsupportedFormat(format, reason = Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED))
                     DesktopAudioError.FAILED -> LivePlaybackError.EngineFailure(error)
                     else -> LivePlaybackError.OutputUnavailable(platformCode = null)
                 },
@@ -61,7 +63,7 @@ internal class DesktopLiveEngine(private val host: DesktopAudioHost) : LiveOutpu
         }
         if (stream.format.sampleRate != format.sampleRate || stream.format.channelCount != format.channelCount) {
             stream.close()
-            return LiveResult.Failure(LivePlaybackError.UnsupportedFormat(format, reason = "unsupported_format"))
+            return LiveResult.Failure(LivePlaybackError.UnsupportedFormat(format, reason = Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED)))
         }
         opened.stream = stream
         output.value = opened
@@ -163,7 +165,7 @@ private fun DesktopDeviceKind.toRoute(): LiveOutputRoute = when (this) {
 /** The engine of a backend that cannot be had: nothing opens. */
 private class UnavailableLiveEngine : LiveOutputEngine {
     override fun open(format: LiveAudioFormat, usage: LivePlaybackUsage, volume: Float): LiveResult<Unit> =
-        LiveResult.Failure(LivePlaybackError.UnsupportedFormat(format, reason = "unsupported_runtime"))
+        LiveResult.Failure(LivePlaybackError.UnsupportedFormat(format, reason = Unsupported(UnsupportedCode.UNSUPPORTED_RUNTIME)))
 
     override fun setRenderSource(source: LiveRenderSource): Unit = Unit
 

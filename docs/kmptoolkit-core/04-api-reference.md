@@ -134,6 +134,13 @@ Details that tests pin down:
   count as it is when the write runs. A change queued from a background thread therefore never
   overrides a later one made on the main thread.
 
+## `Unsupported`, `UnsupportedCode` (package `...core.audio`)
+
+Why an audio operation cannot be done, shared by the recorder and the live player: `Unsupported(code,
+minimumPlatformVersion)` with `UnsupportedCode` one of `PLATFORM_CANNOT`, `OS_VERSION_TOO_OLD`,
+`UNSUPPORTED_RUNTIME`, `HARDWARE_ABSENT`, `COMBINATION_NOT_OFFERED`, `NOT_PERMITTED_BY_SOURCE_APP`,
+`OPTIONAL_MODULE_MISSING`.
+
 ## `AppAudioBus` (iOS only, package `...core.audio`)
 
 ```kotlin

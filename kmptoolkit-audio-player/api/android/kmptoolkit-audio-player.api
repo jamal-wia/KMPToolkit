@@ -369,10 +369,10 @@ public final class io/github/jamal_wia/kmptoolkit/audio/player/live/LivePlayback
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackError$UnsupportedFormat : io/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackError {
-	public fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFormat;Ljava/lang/String;)V
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFormat;Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;)V
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getFormat ()Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFormat;
-	public final fun getReason ()Ljava/lang/String;
+	public final fun getReason ()Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
