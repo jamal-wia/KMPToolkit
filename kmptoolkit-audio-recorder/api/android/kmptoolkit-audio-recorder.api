@@ -1705,6 +1705,10 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/internal/encode
 	public static synthetic fun open$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/internal/encode/ogg/OggOpusStream$Companion;Lio/github/jamal_wia/kmptoolkit/files/FileWriter;[BLjava/lang/String;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/internal/encode/ogg/OggOpusStream;
 }
 
+public final class io/github/jamal_wia/kmptoolkit/audio/recorder/internal/encode/ogg/OpusHeadersKt {
+	public static final fun opusHead (III)[B
+}
+
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/wav/PcmFormat {
 	public fun <init> (IILio/github/jamal_wia/kmptoolkit/audio/recorder/SampleFormat;)V
 	public fun equals (Ljava/lang/Object;)Z
