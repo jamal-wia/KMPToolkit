@@ -33,8 +33,17 @@ internal class FakeSignal : WinSignal {
         set.put(Unit)
     }
 
-    override fun await() {
+    /** How long each sleep was asked to last, in order; a test that drives retries reads it. */
+    val waits: LinkedBlockingQueue<Int> = LinkedBlockingQueue()
+
+    override fun await(millis: Int) {
+        waits.put(millis)
         set.next()
+    }
+
+    /** Returns when the thread is about to sleep for [millis]. */
+    fun awaitSleepOf(millis: Int) {
+        while (true) if (waits.next() == millis) return
     }
 
     override fun close() {
@@ -124,7 +133,11 @@ internal class FakeRender(spec: WinClientSpec, signal: WinSignal?) : FakeClient(
 
     override fun queuedFrames(): Int = queued.value
 
+    /** Thrown by the next [write] once, as an invalidated device does. */
+    var failNextWrite: DesktopAudioException? = null
+
     override fun write(samples: FloatArray, frames: Int) {
+        failNextWrite?.let { failNextWrite = null; throw it }
         check(queued.updateAndGet { it + frames } <= bufferFrames) { "the buffer overflowed" }
         writes.put(samples.copyOf(frames * channelCount).toList())
     }
@@ -160,6 +173,10 @@ internal class FakeWasapi : WasapiApi {
 
     fun plug(added: WinEndpoint) {
         present.update { it + added }
+    }
+
+    fun unplug(id: String) {
+        present.update { endpoints -> endpoints.filterNot { it.device.id == id } }
     }
 
     var permission: DesktopPermission = DesktopPermission.GRANTED
@@ -223,6 +240,11 @@ internal class RecordingSink : DesktopCaptureSink {
     val blocks: LinkedBlockingQueue<Block> = LinkedBlockingQueue()
     val errors: LinkedBlockingQueue<DesktopAudioException> = LinkedBlockingQueue()
     val routes: LinkedBlockingQueue<String> = LinkedBlockingQueue()
+    val restarts: LinkedBlockingQueue<Long> = LinkedBlockingQueue()
+
+    override fun onRestarted(gapFrames: Long) {
+        restarts.put(gapFrames)
+    }
 
     /** Runs inside [onAudio], on the stream thread. */
     var during: () -> Unit = {}
@@ -259,5 +281,11 @@ internal class CountingSource : DesktopRenderSource {
 
     override fun onRouteChanged(device: DesktopDevice) {
         routes.put(device.id)
+    }
+
+    val restarts: LinkedBlockingQueue<Long> = LinkedBlockingQueue()
+
+    override fun onRestarted(gapFrames: Long) {
+        restarts.put(gapFrames)
     }
 }

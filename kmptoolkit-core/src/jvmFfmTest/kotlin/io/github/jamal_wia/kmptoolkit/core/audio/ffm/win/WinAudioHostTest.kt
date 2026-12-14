@@ -241,10 +241,92 @@ class WinAudioHostTest {
     @Test
     fun anInvalidatedDeviceWithNowhereToGoIsLostWithTheSystemCode() = runTest {
         val (stream, client) = started()
+        api.unplug("mic")
 
         client.fail(DesktopAudioException(DesktopAudioError.DEVICE_LOST, platformCode = 0x88890004L))
 
         assertEquals(0x88890004L, sink.errors.next().platformCode)
+        stream.close()
+    }
+
+    @Test
+    fun anInvalidatedDeviceThatStaysIsOpenedAgainAndTheMissingTimeReported() = runTest {
+        for (named: String? in listOf(null, "mic")) {
+            val stream = host().openCapture(request(rate = 48_000, id = named), sink)
+            stream.start()
+            runCurrent()
+            val old: FakeCapture = api.captures.next()
+            old.emit(9f, 9f, 9f, 9f, 1f, 2f, timeNanos = 1_000_000L)
+            assertEquals(List(4) { 9f }, sink.blocks.next().samples)
+            old.fail(DesktopAudioException(DesktopAudioError.DEVICE_LOST, platformCode = 0x88890004L))
+
+            val fresh: FakeCapture = api.captures.next()
+            assertEquals("mic", fresh.source)
+            // The partial block of the old client goes out before the gap.
+            assertEquals(listOf(1f, 2f), sink.blocks.next().samples.take(2))
+            // 6 frames from 1 000 000 ns end at 1 125 000 ns; 10 ms later is 480 frames at 48 kHz.
+            fresh.emit(3f, 4f, 5f, 6f, timeNanos = 1_125_000L + 10_000_000L)
+
+            assertEquals(480L, sink.restarts.next())
+            assertEquals(listOf(3f, 4f, 5f, 6f), sink.blocks.next().samples)
+            assertNull(sink.routes.peek())
+            assertNull(sink.errors.peek())
+            stream.close()
+        }
+    }
+
+    @Test
+    fun aDeviceThatCannotBeOpenedAgainIsRetriedAndThenLost() = runTest {
+        val (stream, client) = started()
+        val signal: FakeSignal = api.signals.next()
+        api.captureRefused.value = true
+
+        client.fail(DesktopAudioException(DesktopAudioError.DEVICE_LOST, platformCode = 0x88890004L))
+        repeat(REOPEN_ATTEMPTS) {
+            signal.awaitSleepOf(REOPEN_PAUSE_MILLIS)
+            assertNull(sink.errors.peek())
+            signal.set()
+        }
+
+        assertEquals(0x88890004L, sink.errors.next().platformCode)
+        stream.close()
+    }
+
+    @Test
+    fun aRestartedAudioServiceIsWaitedForEvenWhileTheDeviceCannotBeSeen() = runTest {
+        val (stream, client) = started()
+        val signal: FakeSignal = api.signals.next()
+        api.captureRefused.value = true
+        api.unplug("mic")
+
+        client.fail(DesktopAudioException(DesktopAudioError.DEVICE_LOST, platformCode = 0x88890010L))
+        signal.awaitSleepOf(REOPEN_PAUSE_MILLIS)
+        api.plug(anEndpoint("mic", input = true))
+        api.captureRefused.value = false
+        signal.set()
+
+        assertEquals("mic", api.captures.next().source)
+        assertNull(sink.errors.peek())
+        stream.close()
+    }
+
+    @Test
+    fun anInvalidatedPlaybackIsOpenedAgain() = runTest {
+        val source = CountingSource()
+        val stream = host().openRender(request(), source)
+        val old: FakeRender = api.renders.next()
+        val signal: FakeSignal = api.signals.next()
+        stream.start()
+        repeat(2) { old.writes.next() }
+
+        old.failNextWrite = DesktopAudioException(DesktopAudioError.DEVICE_LOST)
+        old.take(5)
+
+        val fresh: FakeRender = api.renders.next()
+        assertEquals("speakers", fresh.source)
+        assertEquals(0L, source.restarts.next())
+        assertNull(source.errors.peek())
+        assertNull(source.routes.peek())
         stream.close()
     }
 
@@ -462,6 +544,8 @@ class WinAudioHostTest {
         assertEquals(DesktopAudioError.BUSY, audioError(AUDCLNT_E_DEVICE_IN_USE, opening = true))
         assertEquals(DesktopAudioError.DEVICE_NOT_FOUND, audioError(AUDCLNT_E_DEVICE_INVALIDATED, opening = true))
         assertEquals(DesktopAudioError.DEVICE_LOST, audioError(AUDCLNT_E_DEVICE_INVALIDATED, opening = false))
+        assertEquals(DesktopAudioError.DEVICE_LOST, audioError(AUDCLNT_E_SERVICE_NOT_RUNNING, opening = false))
+        assertEquals(DesktopAudioError.DEVICE_LOST, audioError(AUDCLNT_E_ENDPOINT_CREATE_FAILED, opening = false))
         assertEquals(DesktopPermission.DENIED, consent(machine = "Allow", user = "Allow", desktopApps = "Deny"))
         assertEquals(DesktopPermission.GRANTED, consent(machine = null, user = "Allow", desktopApps = null))
         assertEquals(DesktopPermission.UNKNOWN, consent(machine = "Allow", user = null, desktopApps = null))

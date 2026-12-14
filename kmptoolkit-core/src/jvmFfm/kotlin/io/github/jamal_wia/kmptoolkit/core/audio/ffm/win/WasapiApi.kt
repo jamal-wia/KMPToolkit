@@ -34,12 +34,15 @@ internal class WinClientSpec(
 /** The rates the voice capture DSP can give. */
 internal val VOICE_RATES: List<Int> = listOf(8_000, 11_025, 16_000, 22_050)
 
+/** How long a stream thread sleeps without an event; a loopback has none while nothing plays. */
+internal const val EVENT_PERIOD_MILLIS: Int = 100
+
 /** An auto-reset event: what a stream thread sleeps on, set by the system or by [set]. */
 internal interface WinSignal {
     fun set()
 
-    /** Returns when the signal was set, or after about a period of the system without it. */
-    fun await()
+    /** Returns when the signal was set, or after [millis] without it. */
+    fun await(millis: Int = EVENT_PERIOD_MILLIS)
 
     fun close()
 }

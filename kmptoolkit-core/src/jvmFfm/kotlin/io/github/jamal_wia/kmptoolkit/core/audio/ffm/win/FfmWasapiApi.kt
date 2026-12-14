@@ -43,9 +43,6 @@ private const val INCLUDE_PROCESS_TREE: Int = 0
 private const val HNS_PER_SECOND: Long = 10_000_000L
 private const val NANOS_PER_HNS: Long = 100L
 
-/** How long a stream thread sleeps without an event; a loopback has none while nothing plays. */
-private const val EVENT_PERIOD_MILLIS: Int = 100
-
 /** A bound on the system's answer to an activation, so that a call that never completes cannot hang the caller. */
 private const val ACTIVATION_LIMIT_MILLIS: Int = 10_000
 
@@ -153,8 +150,8 @@ private class EventSignal : WinSignal {
 
     override fun set(): Unit = Win32.set(handle)
 
-    override fun await() {
-        Win32.await(handle, EVENT_PERIOD_MILLIS)
+    override fun await(millis: Int) {
+        Win32.await(handle, millis)
     }
 
     override fun close(): Unit = Win32.close(handle)
