@@ -46,6 +46,10 @@ internal fun deviceKind(transport: Int, dataSource: Int): DesktopDeviceKind = wh
     else -> DesktopDeviceKind.UNKNOWN
 }
 
+/** Whether the bundle at [path] is an application that does not say what it uses. */
+internal fun isApplicationWithout(path: String, described: Boolean): Boolean =
+    !described && path.trimEnd('/').endsWith(".app")
+
 /** Latency in frames of a device that runs at [deviceRate], counted at the [rate] of a stream. */
 internal fun atRate(frames: Long, rate: Int, deviceRate: Int): Long =
     if (deviceRate > 0) frames * rate / deviceRate else frames
@@ -110,6 +114,11 @@ internal class FfmCoreAudioApi : CoreAudioApi {
     private val createArray = cf.call("CFArrayCreate", ADDRESS, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS)
     private val createDictionary = cf.call("CFDictionaryCreate", ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS)
     private val createUrl = cf.call("CFURLCreateFromFileSystemRepresentation", ADDRESS, ADDRESS, ADDRESS, JAVA_LONG, JAVA_BYTE)
+
+    private val mainBundle = cf.call("CFBundleGetMainBundle", ADDRESS)
+    private val bundleUrl = cf.call("CFBundleCopyBundleURL", ADDRESS, ADDRESS)
+    private val urlPath = cf.call("CFURLGetFileSystemRepresentation", JAVA_BYTE, ADDRESS, JAVA_BYTE, ADDRESS, JAVA_LONG)
+    private val bundleValue = cf.call("CFBundleGetValueForInfoDictionaryKey", ADDRESS, ADDRESS, ADDRESS)
 
     private val objc: MacObjectiveC by lazy { MacObjectiveC() }
 
@@ -795,6 +804,24 @@ internal class FfmCoreAudioApi : CoreAudioApi {
     // endregion
 
     override fun microphoneAuthorization(): Int = withString("soun") { objc.authorizationStatus(it) }
+
+    override fun lacksUsageDescription(key: String): Boolean = Arena.ofConfined().use { arena ->
+        val bundle = mainBundle.invokeWithArguments() as MemorySegment
+        if (bundle == MemorySegment.NULL) return false
+        val url = bundleUrl.invokeWithArguments(bundle) as MemorySegment
+        if (url == MemorySegment.NULL) return false
+        val buffer: MemorySegment = arena.allocate(4096L)
+        val read = try {
+            urlPath.invokeWithArguments(url, 1.toByte(), buffer, buffer.byteSize()) as Byte
+        } finally {
+            release.invokeWithArguments(url)
+        }
+        // A Get call: the value is the bundle's own and is not released.
+        val described: Boolean = withString(key) {
+            bundleValue.invokeWithArguments(bundle, it) as MemorySegment != MemorySegment.NULL
+        }
+        read.toInt() != 0 && isApplicationWithout(buffer.getString(0), described)
+    }
 
     override fun requestMicrophone(done: (Boolean) -> kotlin.Unit) {
         withString("soun") { objc.requestAccess(it, done) }

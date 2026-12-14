@@ -132,7 +132,13 @@ private class FakeCoreAudio : CoreAudioApi {
 
     override fun microphoneAuthorization(): Int = authorization
 
+    var missingDescriptions: Set<String> = emptySet()
+    var asked: Int = 0
+
+    override fun lacksUsageDescription(key: String): Boolean = key in missingDescriptions
+
     override fun requestMicrophone(done: (Boolean) -> Unit) {
+        asked++
         authorization = AUTHORIZATION_DENIED
         done(false)
     }
@@ -625,6 +631,40 @@ class MacAudioHostTest {
         assertEquals(DesktopDeviceKind.BLUETOOTH, deviceKind(fourCc("blue"), 0))
         assertEquals(DesktopDeviceKind.VIRTUAL, deviceKind(fourCc("grup"), 0))
         assertEquals(listOf("one"), host.devices.value.map { it.id })
+    }
+
+    @Test
+    fun aPackagedApplicationWithoutTheUsageDescriptionNeverAsks() = runTest {
+        api.authorization = AUTHORIZATION_NOT_DETERMINED
+        api.missingDescriptions = setOf("NSMicrophoneUsageDescription")
+        val host = host()
+
+        assertEquals(DesktopPermission.DENIED, host.permission())
+        assertEquals(DesktopPermission.DENIED, host.requestPermission())
+        val error = assertFailsWith<DesktopAudioException> { host.openCapture(request(), sink) }
+
+        assertEquals(DesktopAudioError.PERMISSION_DENIED, error.error)
+        assertEquals(0, api.asked)
+        assertTrue(api.units.isEmpty())
+    }
+
+    @Test
+    fun aPackagedApplicationWithoutTheAudioCaptureDescriptionStartsNoTap() = runTest {
+        api.missingDescriptions = setOf("NSAudioCaptureUsageDescription")
+
+        val error = assertFailsWith<DesktopAudioException> {
+            host().openDeviceAudio(DesktopDeviceAudioTarget.WholeSystem, request(), sink)
+        }
+
+        assertEquals(DesktopAudioError.PERMISSION_DENIED, error.error)
+        assertTrue(api.taps.isEmpty())
+    }
+
+    @Test
+    fun onlyAnApplicationBundleWithoutTheKeyLacksIt() {
+        assertTrue(isApplicationWithout("/Applications/Notes.app/", described = false))
+        assertTrue(!isApplicationWithout("/Applications/Notes.app", described = true))
+        assertTrue(!isApplicationWithout("/usr/lib/jvm/jdk-25/bin", described = false))
     }
 
     @Test

@@ -34,6 +34,9 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 private const val TAP_MAJOR: Int = 14
 private const val TAP_MINOR: Int = 2
 
+private const val MICROPHONE_USAGE: String = "NSMicrophoneUsageDescription"
+private const val AUDIO_CAPTURE_USAGE: String = "NSAudioCaptureUsageDescription"
+
 /** The host over the system's CoreAudio, for the process. */
 internal fun macAudioHost(): DesktopAudioHost = MacAudioHost(
     api = FfmCoreAudioApi(),
@@ -96,7 +99,10 @@ internal class MacAudioHost(
             DesktopVoiceFeature.ECHO_CANCELLATION in features
 
     override fun permission(): DesktopPermission = when (api.microphoneAuthorization()) {
-        AUTHORIZATION_NOT_DETERMINED -> DesktopPermission.NOT_DETERMINED
+        // Asking would end the process, so this application cannot be granted it.
+        AUTHORIZATION_NOT_DETERMINED ->
+            if (api.lacksUsageDescription(MICROPHONE_USAGE)) DesktopPermission.DENIED
+            else DesktopPermission.NOT_DETERMINED
         AUTHORIZATION_RESTRICTED, AUTHORIZATION_DENIED -> DesktopPermission.DENIED
         AUTHORIZATION_AUTHORIZED -> DesktopPermission.GRANTED
         else -> DesktopPermission.UNKNOWN
@@ -104,7 +110,9 @@ internal class MacAudioHost(
 
     /**
      * Shows the system prompt when the user was not asked yet. The application that is responsible for the process must
-     * name `NSMicrophoneUsageDescription` in its `Info.plist`: macOS ends a process that asks without it.
+     * name `NSMicrophoneUsageDescription` in its `Info.plist`: macOS ends a process that asks without it. A packaged
+     * application without it is answered [DesktopPermission.DENIED] and nothing is asked; a JVM that is not packaged
+     * asks, because the responsible terminal or IDE cannot be read.
      */
     override suspend fun requestPermission(): DesktopPermission {
         if (permission() != DesktopPermission.NOT_DETERMINED) return permission()
@@ -135,6 +143,8 @@ internal class MacAudioHost(
     }
 
     override fun openCapture(request: DesktopStreamRequest, sink: DesktopCaptureSink): DesktopCaptureStream {
+        // Opening the input asks the user as well.
+        requireDescriptionToAsk()
         val paired: VoicePair? = pair.takeIf { request.voice.isNotEmpty() && !it.hasCapture }
         val route: Route = route(request, input = true, paired)
         val hardware: MacDevice? = api.describe(route.initial)
@@ -159,6 +169,9 @@ internal class MacAudioHost(
     ): DesktopCaptureStream {
         if (withChildren(target)) throw DesktopAudioException(DesktopAudioError.PLATFORM_CANNOT)
         if (!hasTaps()) throw DesktopAudioException(DesktopAudioError.UNSUPPORTED_RUNTIME)
+        if (api.lacksUsageDescription(AUDIO_CAPTURE_USAGE)) {
+            throw DesktopAudioException(DesktopAudioError.PERMISSION_DENIED)
+        }
         // A tap is not tied to a device that can be pulled out, and is silent while nothing plays: no stall watch.
         val tap = Route(follow = null, initial = 0, open = { _, io -> api.openTap(target, io) })
         return MacCaptureStream(
@@ -170,6 +183,14 @@ internal class MacAudioHost(
     override fun createAacWriter(path: String, sampleRate: Int, channelCount: Int, bitRate: Int?): DesktopAacWriter {
         val file: MacAacFile = api.createAacFile(path, sampleRate, channelCount, bitRate)
         return MacAacWriter(file, channelCount)
+    }
+
+    private fun requireDescriptionToAsk() {
+        if (api.microphoneAuthorization() == AUTHORIZATION_NOT_DETERMINED &&
+            api.lacksUsageDescription(MICROPHONE_USAGE)
+        ) {
+            throw DesktopAudioException(DesktopAudioError.PERMISSION_DENIED)
+        }
     }
 
     private fun watch(present: () -> Boolean): DesktopStallWatch = DesktopStallWatch(scope, present = present)

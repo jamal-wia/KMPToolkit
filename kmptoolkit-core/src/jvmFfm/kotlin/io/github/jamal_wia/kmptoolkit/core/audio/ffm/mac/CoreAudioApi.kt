@@ -126,6 +126,13 @@ internal interface CoreAudioApi {
 
     fun microphoneAuthorization(): Int
 
+    /**
+     * Whether the main bundle of the process is an application whose `Info.plist` has no [key], a usage description:
+     * macOS ends such a process when it asks for what [key] describes. `false` for a JVM that is not packaged, where the
+     * application responsible for it, a terminal or an IDE, is the one asked and cannot be read.
+     */
+    fun lacksUsageDescription(key: String): Boolean
+
     /** Asks the user; [done] runs on a system thread. */
     fun requestMicrophone(done: (Boolean) -> Unit)
 

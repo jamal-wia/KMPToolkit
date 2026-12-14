@@ -8,6 +8,7 @@ import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.Assume.assumeTrue
 
@@ -41,6 +42,12 @@ class MacSystemTest {
             assertTrue(it.device.isInput || it.device.isOutput)
         }
         assertTrue(api.microphoneAuthorization() in AUTHORIZATION_NOT_DETERMINED..AUTHORIZATION_AUTHORIZED)
+    }
+
+    @Test
+    fun aTestJvmIsNotAnApplicationWithoutDescriptions() {
+        onMac()
+        assertFalse(FfmCoreAudioApi().lacksUsageDescription("NSMicrophoneUsageDescription"))
     }
 
     @Test
