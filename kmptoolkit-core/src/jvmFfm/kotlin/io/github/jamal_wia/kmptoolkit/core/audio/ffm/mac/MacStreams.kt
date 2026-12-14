@@ -344,29 +344,40 @@ internal class MacCaptureStream(
     // low-level-sync: native-callback - written by the real-time thread
     private val anchorNanos: AtomicLong = AtomicLong(Long.MIN_VALUE)
 
+    /** Host time where the latest IO cycle ended, on this unit or the one before; [NO_HOST_TIME] until one told. */
+    // low-level-sync: native-callback - as for anchorNanos
+    private val endNanos: AtomicLong = AtomicLong(NO_HOST_TIME)
+
     /** Dropped frames that lie before the ring position being read. Stream thread only. */
     private var passed: Long = 0
 
     private val stream: MacStream = object : MacStream("kmptoolkit-mac-capture", api, route, watches) {
         override fun onLost(frames: Int) {
-            dropped.addAndGet(frames.toLong())
-            unnoted.addAndGet(frames.toLong())
+            count(frames.toLong())
+            advance(frames)
         }
 
         override fun onIo(samples: MemorySegment, frames: Int, hostTimeNanos: Long) {
             val channels: Int = format.channelCount
-            if (hostTimeNanos != NO_HOST_TIME) {
+            if (hostTimeNanos == NO_HOST_TIME) {
+                advance(frames)
+            } else {
+                // A hole in the host time is sound that never came: an overload, or a unit opened again.
+                val end: Long = endNanos.get()
+                val hole: Long = hostTimeNanos - end
+                if (end != NO_HOST_TIME && hole > nanosOf(frames.toLong())) count(framesIn(hole))
+                endNanos.set(hostTimeNanos + nanosOf(frames.toLong()))
                 anchorNanos.set(hostTimeNanos - nanosOf(ring.written / channels + dropped.get()))
             }
-            val count: Int = frames * channels
-            if (count > ring.space) {
-                onLost(frames)
+            val length: Int = frames * channels
+            if (length > ring.space) {
+                count(frames.toLong())
                 return
             }
             // Noted before the write, so the reader knows of the gap no later than it sees what follows it.
             val missing: Long = unnoted.get()
             if (missing > 0 && gaps.add(ring.written, missing)) unnoted.set(0)
-            ring.write(samples, count)
+            ring.write(samples, length)
         }
 
         override fun step(): Boolean {
@@ -399,6 +410,7 @@ internal class MacCaptureStream(
         override fun beforeStart() {
             ring.discard()
             anchorNanos.set(Long.MIN_VALUE)
+            endNanos.set(NO_HOST_TIME)
             gaps.clear()
             dropped.set(0)
             unnoted.set(0)
@@ -411,6 +423,19 @@ internal class MacCaptureStream(
     }
 
     private fun nanosOf(frames: Long): Long = frames * NANOS_PER_SECOND / format.sampleRate
+
+    /** The nearest whole number of frames. */
+    private fun framesIn(nanos: Long): Long = (nanos * format.sampleRate + NANOS_PER_SECOND / 2) / NANOS_PER_SECOND
+
+    private fun count(lost: Long) {
+        dropped.addAndGet(lost)
+        unnoted.addAndGet(lost)
+    }
+
+    private fun advance(frames: Int) {
+        val end: Long = endNanos.get()
+        if (end != NO_HOST_TIME) endNanos.set(end + nanosOf(frames.toLong()))
+    }
 
     /** @throws DesktopAudioException when the device cannot be opened. */
     fun open(): MacCaptureStream {

@@ -114,10 +114,12 @@ private class FakeCoreAudio : CoreAudioApi {
 
 private class Sink : DesktopCaptureSink {
     val blocks: LinkedBlockingQueue<Pair<List<Float>, Long?>> = LinkedBlockingQueue()
+    val gaps: LinkedBlockingQueue<Long> = LinkedBlockingQueue()
     val errors: LinkedBlockingQueue<DesktopAudioException> = LinkedBlockingQueue()
     val routes: LinkedBlockingQueue<String> = LinkedBlockingQueue()
 
     override fun onAudio(buffer: FloatArray, frames: Int, captureTimeNanos: Long?, platformGapFrames: Long) {
+        gaps.put(platformGapFrames)
         blocks.put(buffer.copyOf(frames) .toList() to captureTimeNanos)
     }
 
@@ -424,6 +426,73 @@ class MacAudioHostTest {
         unit.capture(0f, 0f, 0f, 0f, hostTimeNanos = 7_000_000_000L)
 
         assertEquals(4L to 7_000_000_000L, heard.next())
+        stream.close()
+    }
+
+    @Test
+    fun aHoleInTheHostTimeIsToldAsLostFrames() = runTest {
+        val stream = host().openCapture(request(), sink)
+        val unit: FakeUnit = api.units.single()
+        stream.start()
+        // Four frames at 48 kHz.
+        val cycle = 83_333L
+        val first = 1_000_000_000L
+        // Late by less than one cycle: jitter.
+        val second = first + cycle + cycle / 2
+
+        unit.capture(0f, 0f, 0f, 0f, hostTimeNanos = first)
+        unit.capture(0f, 0f, 0f, 0f, hostTimeNanos = second)
+        unit.capture(0f, 0f, 0f, 0f, hostTimeNanos = second + cycle + 100_000_000L)
+
+        assertEquals(listOf(0L, 0L, 4800L), List(3) { sink.gaps.next() })
+        stream.close()
+    }
+
+    @Test
+    fun cyclesTheUnitCouldNotHandOverAreNotCountedASecondTime() = runTest {
+        val stream = host().openCapture(request(), sink)
+        val unit: FakeUnit = api.units.single()
+        stream.start()
+
+        unit.capture(0f, 0f, 0f, 0f, hostTimeNanos = 1_000_000_000L)
+        unit.io.lost(4800)
+        unit.capture(0f, 0f, 0f, 0f, hostTimeNanos = 1_100_083_333L)
+
+        assertEquals(listOf(0L, 4800L), List(2) { sink.gaps.next() })
+        stream.close()
+    }
+
+    @Test
+    fun whatAReopenedVoiceUnitMissedIsToldAsLostFrames() = runTest {
+        api.devices = listOf(device(1, "one"), device(2, "two"))
+        val stream = host().openCapture(voiceRequest, sink)
+        stream.start()
+        runCurrent()
+        // Four frames at 16 kHz take 250 us.
+        api.units[0].capture(0f, 0f, 0f, 0f, hostTimeNanos = 1_000_000_000L)
+        assertEquals(0L, sink.gaps.next())
+        api.defaultOutput = 2
+
+        tick()
+        api.units[1].capture(0f, 0f, 0f, 0f, hostTimeNanos = 1_050_250_000L)
+
+        assertEquals(800L, sink.gaps.next())
+        stream.close()
+    }
+
+    @Test
+    fun whatPassedWhileStoppedIsNotLost() = runTest {
+        val stream = host().openCapture(request(), sink)
+        val unit: FakeUnit = api.units.single()
+        stream.start()
+        unit.capture(0f, 0f, 0f, 0f, hostTimeNanos = 1_000_000_000L)
+        assertEquals(0L, sink.gaps.next())
+        stream.stop()
+        stream.start()
+
+        unit.capture(0f, 0f, 0f, 0f, hostTimeNanos = 9_000_000_000L)
+
+        assertEquals(0L, sink.gaps.next())
         stream.close()
     }
 
