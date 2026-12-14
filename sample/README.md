@@ -12,7 +12,7 @@
 ./gradlew :sample:shared:runDistributable                 # the packaged app
 ```
 
-On macOS use `runDistributable` for rows M2 and M3. A JVM started by `run` asks for the privacy permissions as the
+On macOS use `runDistributable` for rows M1c, M2, M2a, M3, M3a, M3b, M4, M7 and M11 of `RELEASING.md`. A JVM started by `run` asks for the privacy permissions as the
 terminal or IDE that started it; only the packaged app carries the lab's own `NSMicrophoneUsageDescription` and
 `NSAudioCaptureUsageDescription`.
 

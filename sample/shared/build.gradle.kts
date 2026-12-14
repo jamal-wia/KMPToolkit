@@ -93,6 +93,11 @@ kotlin {
     }
 }
 
+// ChecklistReleasingTest reads the release document: without this input an edit of it would not rerun the test.
+tasks.withType<Test>().matching { it.name == "desktopTest" }.configureEach {
+    inputs.file(rootProject.file("RELEASING.md")).withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 // `./gradlew :sample:shared:run`. JDK 25 by default, so the native desktop backends of the recorder and of live playback
 // (FFM, JDK 22+) can be checked; native access is granted or they stay silent about it with a JVM warning.
 // -Paudiolab.jdk=21 runs the lab as a JDK 21 consumer would (rows M1/W1/L1); -Paudiolab.javaHome=<path> picks a JDK by hand.

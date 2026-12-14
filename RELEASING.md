@@ -356,41 +356,50 @@ rows are measurements, never test verdicts.
 |---|---|
 | Android | `./gradlew :sample:installDebug`, then "Audio Lab" on the sample's main screen. |
 | iOS | Open `sample/ios-host/AudioLab.xcodeproj` and run `AudioLab` on a device; signing and the App Group are in `sample/ios-host/README.md`. The simulator has no broadcast picker and no Bluetooth. |
-| Desktop | `./gradlew :sample:shared:run` (JDK 25). Add `-Paudiolab.jdk=21` to run as a JDK 21 app does, on Java Sound (rows M1, W1, L1). On macOS rows M1c, M2, M2a, M3, M3a, M3b and M4 need `./gradlew :sample:shared:runDistributable`, the packaged app: under `run`, macOS asks for the permissions as the terminal or IDE. The checklist and exports go to `~/AudioLab`; each recording's path is shown under "Result and files" ("Open"). Details in `sample/README.md`. |
+| Desktop | `./gradlew :sample:shared:run` (JDK 25). Add `-Paudiolab.jdk=21` to run as a JDK 21 app does, on Java Sound (rows M1, W1, L1). On macOS rows M1c, M2, M2a, M3, M3a, M3b, M4, M7 and M11 need `./gradlew :sample:shared:runDistributable`, the packaged app: under `run`, macOS asks for the permissions as the terminal or IDE. The checklist and exports go to `~/AudioLab`; each recording's path is shown under "Result and files" ("Open"). Details in `sample/README.md`. |
 
 The screen's sections are used by name below. "Request" holds the format, sources, input, processing, outputs and
 policies; press "Permission", "Prepare", "Start" and "Stop" under "Recording". "Log" shows every event with its
-position. In "Checklist", fill "Device and OS build", mark each row and press "Export results". The panel lists the rows
-with plain numbers; write the result of a row with a letter (`A5a`, `I17b`) into the note of its number.
+position. In "Checklist", fill "Device and OS build", mark each row and press "Export results". The panel lists the same
+row ids as the tables below (a desktop test keeps them equal). A row marked "Own app" needs a few lines of your own code:
+the lab has no control for that option.
 
-### Android (A1-A16)
+### Android
 
-Run on an API 24-25 device or image for A3a, on API 29-30 and on a current device from two vendors.
+Run on API 29-30 and on a current device from two vendors (A19 also on API 24-25).
 
 | Row | Do | Expect |
 |---|---|---|
 | A1 | 16 kHz, 1 channel, INT16, "Live stream" and WAV. Record 10 minutes, stop, "Compare stream with WAV". | SAME VALUES; no `AudioLost`. |
 | A2 | 48 kHz, 2 channels, FLOAT32, FLAC, AAC and Opus. Record, stop, "Open" each file. | Every file plays in a system player with the right pitch and both channels. |
 | A3 | Record a few seconds at 8000, 11025, 22050, 44100 and 48000. | Each records, or is refused with a typed error; with "Library resampler" on, a refused rate records. |
-| A3a | API 24-25 only: record a WAV for a minute, with "Split every, s" 10. | Parts appear, each with a correct header and playable. |
 | A4 | Start a recording in another app first, then one here; repeat with the other app starting second. | `MicrophoneBusy` or `InputSilenced`, never a silent file reported as good. |
-| A5 | (Also on an Android 9 or older phone, if there is one.) Call the phone from another one during a recording, once with "Continue after interruption" off and once on. | Off: `Interrupted` with a finished file. On: it goes on after the call and `AudioLost` names the gap. |
+| A5 | (Also on an Android 9 or older phone, if there is one.) Call the phone from another one during a recording, once with "Continue after interruption" off and once on. | Off: `Interrupted` with a finished file. On: it goes on after the call and `AudioLost` names the gap; nothing of the call is in the file. |
 | A5a | Start "Tone into live player", then take a call. | The player pauses, `Interrupted` is logged, nothing resumes by itself. |
 | A6 | "Foreground service (mic)", "Pause keeps input", record with the screen off for 30 minutes. | No gap. |
 | A7 | "Start in 5 s" and send the app to the background without the service. | `StartRefused` or `InputSilenced`. |
 | A8 | Plug and unplug a wired and a USB headset during a recording, then again with "Stop on device loss". | Off: the input changes and recording goes on. On: `Interrupted(InputDeviceLost)`. |
 | A9 | Toggle noise suppression, echo cancel, gain control, voice isolation, one by one. | "Support report" and the applied read-back match what you hear; unsupported ones are refused. |
-| A10 | Live player usage `VoiceCommunication`, "Loop the stream", recording with echo cancel. | The echo is audibly removed from the file. Five replies in a row while recording: no gap or pop in the WAV between replies. |
-| A11 | A classic Bluetooth headset (API 30 or older) and a headset on API 31+, with "Bluetooth headset", then "Built-in mic, BT output" while music plays. | The headset microphone records; with the built-in mic the music stays in stereo quality. Say a word right after Start with the headset: it is in the WAV. With the headset, pause for 20 seconds without "Pause keeps input", resume: the input is still the headset. |
-| A11a | Stop, release the players and leave the app after A10 or A11; then take a call and play music. | No communication mode or device is left behind: normal volume keys and routing. |
-| A12 | Load the device (screen recording plus a heavy app) during a long recording. | Every loss is an `AudioLost` with a position; chunk capture times advance with the audio. Record whether overruns are ever told. Then 10 minutes with no added load: no `AudioLost` at all. |
-| A13 | "Monitoring" with wired headphones: clap at the microphone, record the headphone output with another device; then try without headphones. | Note the offset as the latency; wired headphones on Android: at most 200 ms. Without headphones it is refused or reported as stopped. |
+| A10 | Live player usage `VoiceCommunication`, "Loop the stream", recording with echo cancel. No headset. | The echo is audibly removed from the file. The reply comes out of the earpiece (the lab sets no playback policy; A21 is the loudspeaker). Five replies in a row while recording: no gap or pop in the WAV between replies. |
+| A11 | A classic Bluetooth headset (API 30 or older) and a headset on API 31+, with "Bluetooth headset", then "Built-in mic, BT output" while music plays. Once, switch the headset off right before "Prepare". | The headset microphone records; with the built-in mic the music stays in stereo quality. A word said right after Start is in the WAV. After a 20 second pause without "Pause keeps input" the input is still the headset. Switched off: `InputUnavailable` after about 4 seconds. |
+| A11a | Stop, release the players and leave the app after A10, A11 or A21; then take a call and play music. | No communication mode or device is left behind: normal volume keys and routing. |
+| A12 | Load the device (screen recording plus a heavy app) during a long recording. Then 10 minutes with no added load. | Every loss is an `AudioLost` with a position; chunk capture times advance with the audio. Record whether overruns are ever told. Unloaded: no `AudioLost` at all. |
+| A13 | "Monitoring" with wired headphones: clap at the microphone, record the headphone output with another device; then unplug, and try without headphones. | Note the offset as the latency; wired headphones at most 200 ms. Without headphones it is refused or reported as stopped. |
 | A14 | "Loop the stream" for 5 minutes. | Note the number of underruns in the log. |
 | A15 | "Open in a separate process (A15)", record there and rotate the device. | Recording goes on. Both processes save into one checklist; press "Export results" in either after a save. |
 | A16 | "Allow screen capture", sources "Device audio", then "Both, separate" and "Both, mixed", with a media app and a voice-call app. | Media is captured, the call app stays silent, separate tracks stay aligned over a silent stretch. |
 | A16a | Stop the screen capture from the system notification while recording device audio. | `ProjectionStopped`; files are finished. |
+| A17 | Pause 30 seconds and resume with "Pause keeps input" off, then on. | The microphone indicator goes off only with it off; the pause is not in the file. |
+| A18 | "Start on sound" with "Pre-roll, s" 2 in a quiet room, then speak. Tune "Trigger, dBFS". | The recording waits, speech starts it, the 2 seconds before are kept. |
+| A19 | WAV with "Split every, s" 10, then "Split at, KB" 500; on an API 24-25 device or image too. | Each part has a correct header, plays, and the parts join without a gap or a repeat. |
+| A20 | On a fresh install press "Permission", deny, then "Prepare". | `PermissionDenied`; no crash, no indicator. |
+| A21 | Own app (the lab sets no `playback`): record with echo cancel and `PlaybackPolicy(BuiltInOutput.LOUDSPEAKER)`, play replies with a `VoiceCommunication` live player, also while paused; repeat with `EARPIECE`, with a wired headset, and with classic Bluetooth earbuds (built-in microphone). Include an Android 11 or older phone. | Loudspeaker or earpiece as asked, also during the pause; a wired headset wins; classic earbuds play the reply in call quality (note which microphone and output are used). `output` and `OutputChanged` match what is heard. After Stop, speakerphone and Bluetooth are as before. |
+| A22 | Own app: music playing in another app, a recording with `PlaybackPolicy(otherApps = OtherAppsAudio.STOP)`, then `DUCK`, then `MIX`. | Music stops, is lowered, goes on unchanged. The suite's own live player is never paused by it. |
+| A23 | Own app: a live player with each `LivePlaybackConfig.audioFocus` value while music plays; take a call with `MIX`. | Other audio does what the value says; with `MIX` no `Interrupted` is reported. |
+| A24 | Own app, API 30+: `privacySensitive = true`, then start a recorder in another app; API 31+: a declared `attributionTag`, then an undeclared one. | The other app gets no sound; the privacy dashboard names the tag; the undeclared tag is refused (`UnsupportedCaptureOption(ATTRIBUTION)`). |
+| A25 | Open "Input devices" with a wired, USB and Bluetooth headset connected. | Only microphones; built-in ones are told apart by position (API 28+); each headset is listed once. |
 
-### iOS (I1-I20)
+### iOS
 
 Run on the oldest supported and the current iOS.
 
@@ -420,8 +429,6 @@ Run on the oldest supported and the current iOS.
 | I16a | Lock during a recording with "Split every, s" 20, unlock after 2 minutes. | Every part, including those started while locked, is complete and opens. |
 | I17 | Broadcast extension: broadcast another app for 10 minutes; then return to the lab and record "Broadcast: app audio" in the foreground. | The extension's own files are complete, live reading works in the foreground; the extension is not killed for memory. |
 | I17a | In the broadcast, include a minute of silence; then "Broadcast: mixed". | Times stay right over the silence, no false loss; mic and app audio stay aligned. |
-| I17b | Stop the broadcast and open the extension's own WAV and FLAC files (App Group, `broadcast`). | Both tracks play to the end; no `ExtensionFileFailed`. Watch the extension's memory in Xcode. |
-| I17c | Record "This app (tap)" while "Play last WAV" and a video play. | The played sound is captured, playback does not glitch or crash. |
 | I18 | Toggle voice processing; "System microphone mode picker", change the mode while recording. | The read-back follows (within a second or so). |
 | I18a | "Monitoring" with wired headphones. | Note the latency; it stops when the headphones are removed. |
 | I19 | Record a WAV from the lock screen (screen locked right after start). | A complete, readable file. |
@@ -429,15 +436,22 @@ Run on the oldest supported and the current iOS.
 | I20 | Live player `VoiceCommunication`, "Loop the stream", recording with echo cancel. | Echo removed. |
 | I20a | Live player `VoiceCommunication` alone, no recording. | No microphone indicator. |
 | I20b | Record with echo cancel at 16000; while it records, set 48000 and press "Tone into live player". | Both run, or fail with a typed error; nothing hangs. |
+| I21 | "This app (tap)" while "Play last WAV" and the live player play, in Separate and in Mixed. | The played sound is captured in the file; playback does not glitch or crash. |
+| I22 | Pause 30 seconds and resume with "Pause keeps input" off, then on. | The session comes back; the pause is not in the file. |
+| I23 | Broadcast with the app closed, stop, then "Share extension files (I23)" (or the App Group, `broadcast`). | The extension's own WAV and FLAC play to the end; no `ExtensionFileFailed`. Watch the extension's memory in Xcode. |
+| I24 | iPad with a cover: close it during a recording from the built-in microphone. | `Interrupted(BuiltInMicrophoneMuted)`. |
+| I25 | Own app (the lab sets no `playback`): record with `PlaybackPolicy` using `EARPIECE`, then `otherApps` `STOP`, `DUCK` and `MIX` while music plays, with and without echo cancel. | Output as asked; other apps stop, are lowered or go on. Note how quiet they get with echo cancel before iOS 17. |
+| I26 | "Start" during a phone call; then "Start in 5 s" and leave the app, with no recording running. | `StartRefused(BUSY)`, then `StartRefused(BACKGROUND_RESTRICTED)`. |
+| I27 | Live player "Loop the stream" for 5 minutes on AirPods (or AirPlay). | No audible dropout; note the underrun count. |
 
-### macOS (M1-M5), macOS 14.2 or newer
+### macOS, 14.2 or newer
 
 | Row | Do | Expect |
 |---|---|---|
-| M1 | With `-Paudiolab.jdk=21`: record, stop, "Play last WAV"; "Tone into live player". | Records and plays; the tone ends. |
-| M1a | Unplug a USB microphone or headset during a recording, and during the drain of the live player. Also on Windows and Linux. | The loss is reported; a drained answer is not cut. |
+| M1 | With `-Paudiolab.jdk=21`: record, stop, "Play last WAV"; "Tone into live player". Record once with the terminal's microphone permission off. | Records and plays; the tone ends. Denied: `InputSilenced`, the recording is not ended. |
+| M1a | Unplug a USB microphone or headset during a recording, and during the drain of the live player. | The loss is reported; a drained answer is not cut. |
 | M1b | With a Bluetooth headset: start recording while the live player plays. | Records; no false `DEVICE_LOST`. |
-| M1c | First run of the packaged app: leave the permission prompt open for 10 s. | Recording starts after you allow it, with no error. |
+| M1c | First run of the packaged app: leave the permission prompt open for 10 s, allow. Reset the permission, run again and deny. | Recording starts after you allow it, with no error. Denied: `PermissionDenied`. |
 | M2 | Packaged app: record, switch the default input, plug and unplug. | Device events; recording goes on or ends per the policy. |
 | M2a | Request 16000 on hardware at 48000 and record a 1 kHz tone. | 16 kHz file, 1 kHz, `deviceSampleRate` 48000. |
 | M3 | Packaged app: "Device audio" of a music app; then deny the audio capture permission. | The music is captured; denied gives the silence event. |
@@ -445,30 +459,55 @@ Run on the oldest supported and the current iOS.
 | M3b | Device audio with nothing playing; stop after 2 s. | It stops at once, no frames told as lost. |
 | M4 | Live player `VoiceCommunication` plus recording with echo cancel. | Echo removed. |
 | M4a | As I20b: record at 16000, then set 48000 and "Tone into live player". | Both run, or a typed error. |
-| M4b | Voice processing with a named USB microphone picked. | Check which microphone recorded; it is the picked one. |
-| M5 | Record AAC and open it in QuickTime. | It plays. |
+| M4b | Voice processing with a named USB microphone picked. | The picked microphone recorded. |
+| M5 | Record AAC and Opus; open the AAC in QuickTime and the Opus in a player. | Both play. |
+| M6 | Change the input rate in Audio MIDI Setup while recording, then switch the default to a 44.1 kHz USB microphone. | Recording continues in the format it began with. |
+| M7 | Device audio (packaged app) with AirPods or a USB headset as output, unplug it. | It continues on the speakers or ends with an error; it never hangs. |
+| M8 | Mono request on a 2-input interface with the microphone on input 2. | It is heard, at half level. |
+| M9 | 30 minutes on battery, app hidden, display asleep; `pmset -g assertions`. | No gap; an audio assertion is shown. |
+| M10 | Sleep for a minute during a recording, once with "Continue after interruption" off and once on. | Off: `Interrupted(wasSuspended)`, the file holds the audio up to the sleep. On: silence and `AudioLost` for the time asleep. A stream the system ends on waking is `EngineDied` or a changed input. Never a hang. |
+| M11 | Packaged app without `NSMicrophoneUsageDescription` (also run once with `-Paudiolab.jdk=21`). | `PermissionDenied`, no crash. |
+| M12 | Intel Mac or x86_64 JDK under Rosetta: record, unplug the headphone jack. | Capture times are sane; unplugging is told. |
+| M13 | Pause 30 seconds and resume with "Pause keeps input" off, then on. | Audio continues; the pause is not in the file. |
+| M14 | "Monitoring" with "Monitoring needs headphones": wired jack, unplug it, then the built-in speaker. | Monitors on the jack, stops on unplug, refused on the speaker. |
 
-### Windows (W1-W5), a machine with a microphone
+### Windows, a machine with a microphone
 
 | Row | Do | Expect |
 |---|---|---|
 | W1 | With `-Paudiolab.jdk=21`: record, play, "Tone into live player". | Records and plays; the tone ends. |
 | W2 | Native backend: record, then change the default input and unplug it. | Device events; recording goes on on the new default with the same format. |
-| W2a | Request 16000 on a 48000 device and record a 1 kHz tone for 10 minutes. | 16 kHz file, 1 kHz, no false losses. |
-| W3 | "Device audio": "Whole system", then "Process id" (build 20348 or newer). | The system's sound, then only that process. |
+| W2a | Request 16000 on a 48000 device and record a 1 kHz tone for 10 minutes; then repeat under heavy load. | 16 kHz file, 1 kHz, no false losses; under load every gap has a plausible length. |
+| W3 | "Device audio": "Whole system", then "Process id" (documented from build 20348; try 19041 or newer too). | The system's sound, then only that process; where unavailable, a typed refusal. |
 | W4 | Live player `VoiceCommunication` plus recording with echo cancel. | Echo removed. |
-| W4a | During W4, change the default output; then play nothing for 10 s. | The recording goes on and is not reported lost. |
-| W5 | Record AAC and play it. | It plays. |
+| W4a | During W4, change the default output and plug in another microphone; then play nothing for 10 s. | The recording goes on, is not reported lost, and the reported input is the one heard. |
+| W5 | Record AAC and Opus and play them. On an N edition without the Media Feature Pack check the AAC support answer. | Both play; on such an edition AAC is answered `PlatformCannot`. |
+| W6 | Pause 30 seconds and resume with "Pause keeps input" off, then on. | Audio continues; the pause is not in the file. |
+| W7 | Sleep the PC (Modern Standby too) for a minute during a recording, once with "Continue after interruption" off and once on; then leave a long recording on an idle PC. | As M10, or the same device is reopened after waking; never a hang. Note whether an open recording keeps the PC awake. |
+| W8 | Play music, then record, watch the level and "Tone into live player" (usage not `VoiceCommunication`). | The music keeps its volume. |
+| W9 | Change the device's "Default Format", then restart the Windows Audio service during a recording. | The same device opens again within about 5 s; a restart with the missing time is reported, not a lost device. |
+| W10 | Record without processing on a laptop with driver effects (noise suppression, voice focus). | The file has no effects and the report says off (`Unknown` on a device without raw support); note the level. |
+| W11 | "Bluetooth headset" record with the live player playing to the same headphones; open "Input devices" with built-in, USB and Bluetooth microphones. | It records without a false stall; note whether the player moves or dies; each device shows the right kind. |
+| W12 | Switch "Let desktop apps access your microphone" off, then record. | `PermissionDenied` or `InputSilenced`; no crash. Note whether a prompt appears. |
+| W13 | Unplug a USB headset during a recording, and during the drain of the live player. | The loss is reported; a drained answer is not cut. |
+| W14 | "Monitoring" with "Monitoring needs headphones": wired jack, unplug it, then speakers. | Monitors on the jack, stops on unplug, refused on the speakers. |
 
-### Linux (L1-L4), a distribution with glibc and PipeWire
+### Linux, a distribution with glibc and PipeWire
 
 | Row | Do | Expect |
 |---|---|---|
-| L1 | With `-Paudiolab.jdk=21`: record, play, "Tone into live player". | Records and plays; the tone ends. |
+| L1 | With `-Paudiolab.jdk=21`: record, play, "Tone into live player"; switch the default input while recording; then pick a named device while another app uses it. | Records and plays; the tone ends. The default switch moves the sound without notice; a held device gives `StartRefused` or `EngineFailure`. |
 | L2 | `-Paudiolab.backend=Native`: record, switch the default input. | Capture and device events; note `deviceSampleRate` and `deviceChannelCount` of the "prepared" log line, they are the captured device's. |
 | L2a | Pick a USB device, record, unplug it. | The recording reports the loss. |
-| L3 | "Device audio", "Whole system". | The system's sound is captured. |
-| L4 | Record Opus, where it is offered, and FLAC; play both. | Both play (desktop: with `kmptoolkit-audio-recorder-opus`, which the lab passes). |
+| L3 | "Device audio", "Whole system"; then switch and unplug the default output. | The system's sound is captured and follows the new output within a few seconds; missed time is reported as lost. |
+| L4 | Record Opus, where it is offered, and FLAC; play both. | Both play (with `kmptoolkit-audio-recorder-opus`, which the lab passes). |
+| L5 | Pause 30 seconds and resume with "Pause keeps input" off, then on. | Audio continues; the pause is not in the file. |
+| L6 | Suspend for a minute during a recording, once with "Continue after interruption" off and once on. | As M10; never a hang. |
+| L7 | A Bluetooth headset in its headset profile, then in A2DP; start recording while the live player plays. | HSP records; A2DP is `InputUnavailable` unless the system switches the profile; no false loss. |
+| L8 | "Monitoring" with "Monitoring needs headphones" on a laptop: wired headphones, pull them, then speakers. | Monitors, stops within about a second of pulling, refused on speakers. |
+| L9 | Restart PipeWire or PulseAudio during a recording. | `EngineDied`; the next recording works. |
+| L10 | Package the lab or your app as Flatpak (`--socket=pulseaudio`) or Snap (`audio-record`), run with and without the grant. | With it records; without it a typed error, no crash. |
+| L11 | Unplug a USB headset during the drain of the live player. | The loss is reported; a drained answer is not cut. |
 
 On JDK 22+ `Auto` uses the native PulseAudio/PipeWire host. A FAIL of L2 or L3 blocks the release, or moves `Auto`
 back to Java Sound, before publishing. Run one JDK 22 and one JDK 24 app of your own against the published artifacts as
