@@ -958,7 +958,8 @@ class MacAudioHostTest {
 
     @Test
     fun disconnectingTheEchoSlotParksUntilTheCycleInsideHasLeft() {
-        val slot = EchoSlot()
+        val parked = Semaphore(0)
+        val slot = EchoSlot(parking = { parked.release() })
         val entered = Semaphore(0)
         val leave = Semaphore(0)
         val inside = MacIo { _, _, _ ->
@@ -970,12 +971,9 @@ class MacAudioHostTest {
         assertTrue(entered.tryAcquire(HANG_SECONDS, TimeUnit.SECONDS))
         val disconnecting = thread { slot.disconnect(inside) }
 
-        // Waiting, not spinning: a spin stays RUNNABLE and fails on the bound.
-        val bound: Long = System.nanoTime() + TimeUnit.SECONDS.toNanos(HANG_SECONDS)
-        while (disconnecting.state != Thread.State.WAITING) {
-            check(System.nanoTime() < bound) { "disconnect never parked, ${disconnecting.state}" }
-            Thread.yield()
-        }
+        assertTrue(parked.tryAcquire(HANG_SECONDS, TimeUnit.SECONDS), "disconnect never parked")
+        // The cycle is still inside, so the caller cannot have returned.
+        assertTrue(disconnecting.isAlive)
         leave.release()
 
         disconnecting.join(TimeUnit.SECONDS.toMillis(HANG_SECONDS))
