@@ -9,6 +9,10 @@ silently folded into `Changed`, since minor version bumps are not yet a compatib
 
 ## [Unreleased]
 
+### Added
+
+- `kmptoolkit-core` (internal, `@ToolkitInternalApi`): on Android, `AudioModeOwner` and `CommunicationDeviceOwner` (package `core.audio`), the reference-counted owners of the process-wide audio mode and communication device.
+
 ## [7.0.0] - <date at release>
 
 Source and binary breaking for `kmptoolkit-audio-player` and `kmptoolkit-audio-player-testing`, for implementers of `VideoPlayer` or `VideoControlsScope`, and for `kmptoolkit-downloader` (`DownloaderRegistry.current`). The audio player gains the desktop (`jvm`) target and two opt-in desktop engines, and is brought level with the video player. Migration recipe: [`docs/kmptoolkit-audio-player/07-migrating-to-7.md`](docs/kmptoolkit-audio-player/07-migrating-to-7.md).

@@ -5,7 +5,7 @@ promise to you. It exists so that two modules can share a piece of code without 
 publishing it as its own API. The one exception is the public opt-in marker `@ToolkitInheritanceApi`
 (below), which is a promise.
 
-It holds four things:
+It holds:
 
 - **`@ToolkitInheritanceApi`** — the public opt-in marker for interfaces only KMPToolkit implements
   (`AudioPlayer`, `VideoPlayer`, `VideoControlsScope`). One marker means one suite-wide meaning, and
@@ -21,6 +21,8 @@ It holds four things:
 - **`SharedIdleTimer`** (iOS only, with `IdleTimerHolder` and `IdleTimerHold`) is the one
   reference-counted holder of `UIApplication.idleTimerDisabled`. The system-bars wake lock and the
   video surface both keep the screen on through it.
+- **The Android audio owners** (`AudioModeOwner` and `CommunicationDeviceOwner`, package `core.audio`): the only places the
+  suite changes the process-wide audio mode and communication device, reference counted and undoing only their own change.
 
 ## Why it exists
 

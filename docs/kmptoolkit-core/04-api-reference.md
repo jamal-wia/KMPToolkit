@@ -133,3 +133,35 @@ Details that tests pin down:
 - **Last call wins.** The count changes atomically, at the call. Each main-thread write applies the
   count as it is when the write runs. A change queued from a background thread therefore never
   overrides a later one made on the main thread.
+
+## `AudioModeOwner`, `CommunicationDeviceOwner` (Android only)
+
+Package `io.github.jamal_wia.kmptoolkit.core.audio`. `AudioManager.mode` and the communication device are one setting per
+process, so each has one reference-counted owner.
+
+```kotlin
+@ToolkitInternalApi public interface AudioModeOwner { public fun acquire(mode: Int): AudioModeHold }
+@ToolkitInternalApi public interface AudioModeHold { public fun release() }
+@ToolkitInternalApi public fun sharedAudioModeOwner(context: Context): AudioModeOwner
+
+@ToolkitInternalApi public interface CommunicationDeviceOwner {
+    public fun request(device: AudioDeviceInfo): CommunicationDeviceHold
+}
+@ToolkitInternalApi public interface CommunicationDeviceHold { public fun release() }
+@ToolkitInternalApi public enum class CommunicationDeviceRefusal { UNSUPPORTED, REFUSED, FAILED }
+@ToolkitInternalApi public class CommunicationDeviceRefusedException : RuntimeException { val reason: CommunicationDeviceRefusal }
+@ToolkitInternalApi public fun sharedCommunicationDeviceOwner(context: Context): CommunicationDeviceOwner
+```
+
+| Behaviour | Contract |
+|---|---|
+| Snapshot and restore (mode) | The first live hold remembers the mode it found; the last release sets it back. |
+| Nested holds | The newest live hold's mode or device is in force; releasing it returns to the previous one. |
+| Foreign change | A mode or device that somebody else set meanwhile is left alone on release. For the device, a different device only counts once ours was seen in force and is still available; a disconnected device is not a foreign change. |
+| Device restore | The last release calls `clearCommunicationDevice()`, which removes only this process's request. |
+| Below API 31 | `request` throws `UNSUPPORTED`; Bluetooth SCO there is the caller's job. |
+| Refusal | A refused or failing request throws and counts nothing. |
+| `release()` | Idempotent. Safe from any thread. |
+
+The library declares no permission. Both calls need `MODIFY_AUDIO_SETTINGS` in the app's manifest to have an effect.
+
