@@ -557,4 +557,32 @@ class DesktopCaptureEngineTest {
             assertEquals(EngineEvent.Died(null), sink.kinds().last(), "$failure")
         }
     }
+
+    @Test
+    fun `processing that the running stream reads back later is reported once per change`() = runTest {
+        val engine = engine()
+        engine.opened()
+        engine.start()
+        val stream = host.captures.single()
+
+        stream.applied.value = mapOf(DesktopVoiceFeature.ECHO_CANCELLATION to true)
+        stream.applied.value = mapOf(DesktopVoiceFeature.ECHO_CANCELLATION to true)
+
+        val changed = assertIs<EngineEvent.ProcessingChanged>(sink.kinds().single())
+        assertEquals(Applied.On, changed.applied.echoCancellation)
+        engine.close()
+        stream.applied.value = emptyMap()
+        assertEquals(1, sink.events.size)
+    }
+
+    @Test
+    fun `a stream that dies carries the platform's error code`() = runTest {
+        val engine = engine()
+        engine.opened()
+        engine.start()
+
+        host.captures.single().die(DesktopAudioError.FAILED, platformCode = -10_863)
+
+        assertEquals(-10_863, assertIs<EngineEvent.Died>(sink.kinds().single()).platformCode)
+    }
 }

@@ -86,7 +86,8 @@ internal class FakeDesktopAudioHost(
 
         fun zeros(frames: Int) = sink.onAudio(FloatArray(frames), frames, null, 0)
 
-        fun die(error: DesktopAudioError) = sink.onError(DesktopAudioException(error))
+        fun die(error: DesktopAudioError, platformCode: Long? = null) =
+            sink.onError(DesktopAudioException(error, platformCode = platformCode))
     }
 
     class Render(val request: DesktopStreamRequest, val source: DesktopRenderSource, format: DesktopStreamFormat) :

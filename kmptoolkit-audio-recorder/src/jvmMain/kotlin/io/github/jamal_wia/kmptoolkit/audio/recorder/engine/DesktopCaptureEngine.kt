@@ -45,15 +45,20 @@ import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamFormat
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamRequest
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopVoiceFeature
 import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** A microphone that has delivered nothing but exact zeros for this long is reported as silenced. */
@@ -78,6 +83,8 @@ internal class DesktopCaptureEngine(
     private val encoders: EncoderPort,
     private val monitor: MonitorPort,
     private val openContext: CoroutineContext = Dispatchers.IO,
+    /** Where a stream's processing read-back is watched; unconfined reports a change on the thread that made it. */
+    private val watchContext: CoroutineContext = Dispatchers.Unconfined,
 ) : AudioInputEngine {
 
     private val session: MutableStateFlow<Session?> = MutableStateFlow(null)
@@ -236,6 +243,24 @@ internal class DesktopCaptureEngine(
         // Set by stop(): nothing reaches the sink afterwards, whatever thread a late callback comes from.
         private val stopped: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
+        private val watchers: CoroutineScope = CoroutineScope(SupervisorJob() + watchContext)
+        private val processingWatch: MutableStateFlow<Job?> = MutableStateFlow(null)
+
+        // What was last told: by the open result, then by events.
+        private val told: MutableStateFlow<AppliedProcessing?> = MutableStateFlow(null)
+
+        /** Reports later changes of what [stream] reads back; many hosts only know it once the stream runs. */
+        private fun watchProcessing(stream: DesktopCaptureStream) {
+            val watching: Job = watchers.launch {
+                stream.applied.collect { read ->
+                    val now: AppliedProcessing = read.toProcessing()
+                    val before: AppliedProcessing? = told.getAndUpdate { now }
+                    if (before != null && before != now) emit(0, EngineEvent.ProcessingChanged(now))
+                }
+            }
+            processingWatch.getAndUpdate { watching }?.cancel()
+        }
+
         /** Opens every track; the reason of the first one that cannot be opened, or `null`. */
         fun build(): RecorderError? = tracks.firstNotNullOfOrNull { it.open(RecorderOperation.PREPARE) }
 
@@ -253,9 +278,11 @@ internal class DesktopCaptureEngine(
         fun input(): ActualInput = tracks.first().input()
 
         /** What the microphone's stream reads back; a device-audio track is not processed. */
-        fun processing(): AppliedProcessing {
-            val told: Map<DesktopVoiceFeature, Boolean> = tracks.first().applied()
-            fun of(feature: DesktopVoiceFeature): Applied = when (told[feature]) {
+        fun processing(): AppliedProcessing = tracks.first().applied().toProcessing()
+            .also { now -> told.compareAndSet(null, now) }
+
+        private fun Map<DesktopVoiceFeature, Boolean>.toProcessing(): AppliedProcessing {
+            fun of(feature: DesktopVoiceFeature): Applied = when (this[feature]) {
                 true -> Applied.On
                 false -> Applied.Off
                 null -> Applied.Unknown
@@ -314,6 +341,7 @@ internal class DesktopCaptureEngine(
         fun dispose() {
             if (!disposed.compareAndSet(expect = false, update = true)) return
             stop()
+            watchers.cancel()
             tracks.forEach { it.release() }
         }
 
@@ -376,6 +404,8 @@ internal class DesktopCaptureEngine(
                     sampleFormat = opened.format.sampleFormat
                     reader.sampleFormat = sampleFormat
                     stream.value = opened
+                    // The microphone's stream only: device audio is not processed.
+                    if (index == 0 && scope == null) watchProcessing(opened)
                     null
                 }
             } catch (error: DesktopAudioException) {
@@ -438,7 +468,7 @@ internal class DesktopCaptureEngine(
                 if (gone && request.deviceLoss == DeviceLossPolicy.Stop) {
                     emit(index, EngineEvent.DeviceLost)
                 } else if (!gone || scope != null || !reader.delivered || !followDefault(dead)) {
-                    emit(index, EngineEvent.Died(null))
+                    emit(index, EngineEvent.Died(error.platformCode?.toInt()))
                 }
             }
 
@@ -464,6 +494,7 @@ internal class DesktopCaptureEngine(
                     return stream.value !== dead
                 }
                 dead.close()
+                if (index == 0) watchProcessing(fresh)
                 emit(index, EngineEvent.InputChanged(input()))
                 emit(index, EngineEvent.Restarted(gapFrames = 0))
                 if (started.value) {
