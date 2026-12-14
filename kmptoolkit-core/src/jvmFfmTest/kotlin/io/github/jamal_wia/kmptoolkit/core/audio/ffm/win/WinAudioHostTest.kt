@@ -48,14 +48,14 @@ class WinAudioHostTest {
     }
 
     private fun TestScope.started(): Pair<DesktopCaptureStream, FakeCapture> {
-        val stream = host().openCapture(request(), sink)
+        val stream = host().openCapture(request(rate = 48_000), sink)
         stream.start()
         runCurrent()
         return stream to api.captures.next()
     }
 
     @Test
-    fun captureRunsAtTheMixRateAndCutsPacketsIntoBlocksWithTheirTimes() = runTest {
+    fun captureRunsAtTheRequestedRateAndCutsPacketsIntoBlocksWithTheirTimes() = runTest {
         val (stream, client) = started()
         assertEquals(DesktopStreamFormat(48_000, 1, DesktopSampleFormat.FLOAT32), stream.format)
 
@@ -69,6 +69,16 @@ class WinAudioHostTest {
         assertEquals(listOf(5f, 6f, 7f, 8f), second.samples)
         // One frame of the second packet belongs to the first block: 20 833 ns at 48 kHz.
         assertEquals(1_062_500L + 20_833L, second.timeNanos)
+        stream.close()
+    }
+
+    @Test
+    fun theSystemConvertsFromTheHardwareRateAlreadyOnTheFirstOpen() = runTest {
+        val stream = host().openCapture(request(), sink)
+
+        assertEquals(16_000, stream.format.sampleRate)
+        assertEquals(16_000, api.captures.next().sampleRate)
+        assertEquals(48_000, stream.deviceSampleRate)
         stream.close()
     }
 
@@ -114,9 +124,9 @@ class WinAudioHostTest {
 
         assertEquals("headset", sink.routes.next())
         val fresh: FakeCapture = api.captures.next()
-        assertEquals(48_000, fresh.sampleRate)
+        assertEquals(16_000, fresh.sampleRate)
         assertEquals(2, fresh.channelCount)
-        assertEquals(DesktopStreamFormat(48_000, 2, DesktopSampleFormat.FLOAT32), stream.format)
+        assertEquals(DesktopStreamFormat(16_000, 2, DesktopSampleFormat.FLOAT32), stream.format)
         assertNull(sink.errors.peek())
         stream.close()
     }
@@ -135,7 +145,7 @@ class WinAudioHostTest {
         assertEquals("headset", sink.routes.next())
         val fresh: FakeCapture = api.captures.next()
         assertEquals("headset loopback", fresh.source)
-        assertEquals(48_000, fresh.sampleRate)
+        assertEquals(16_000, fresh.sampleRate)
         assertEquals(2, fresh.channelCount)
         assertNull(sink.errors.peek())
         stream.close()
@@ -262,7 +272,7 @@ class WinAudioHostTest {
         val keeper: FakeRender = api.renders.next()
 
         assertEquals("speakers loopback", loopback.source)
-        assertEquals(DesktopStreamFormat(48_000, 2, DesktopSampleFormat.FLOAT32), stream.format)
+        assertEquals(DesktopStreamFormat(16_000, 2, DesktopSampleFormat.FLOAT32), stream.format)
         assertEquals("speakers", keeper.source)
         assertEquals(List(16) { 0f }, keeper.writes.next())
         repeat(10) {
@@ -278,7 +288,7 @@ class WinAudioHostTest {
     }
 
     @Test
-    fun aProcessTreeIsCapturedAtTheOutputRateFromTheBuildThatCan() = runTest {
+    fun aProcessTreeIsCapturedAtTheRequestedRateFromTheBuildThatCan() = runTest {
         val host = host()
 
         val own = host.openDeviceAudio(DesktopDeviceAudioTarget.OwnProcess, request(), sink)
@@ -286,7 +296,7 @@ class WinAudioHostTest {
 
         assertEquals("process $OWN_PID", api.captures.next().source)
         assertEquals("process 7", api.captures.next().source)
-        assertEquals(48_000, own.format.sampleRate)
+        assertEquals(16_000, own.format.sampleRate)
         assertNull(api.renders.peek())
         own.close()
         other.close()

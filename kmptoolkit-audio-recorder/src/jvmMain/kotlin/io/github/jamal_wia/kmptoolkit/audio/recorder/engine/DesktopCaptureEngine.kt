@@ -301,8 +301,8 @@ internal class DesktopCaptureEngine(
 
         fun format(): ActualFormat = ActualFormat(
             requested = request.format,
-            deviceSampleRate = null,
-            deviceChannelCount = null,
+            deviceSampleRate = tracks.first().hardwareRate(),
+            deviceChannelCount = tracks.first().sourceChannels(),
             capturePrecision = when (tracks.first().sampleFormat) {
                 DesktopSampleFormat.INT16 -> CapturePrecision.INT16
                 DesktopSampleFormat.FLOAT32 -> CapturePrecision.FLOAT32
@@ -453,13 +453,14 @@ internal class DesktopCaptureEngine(
                 val opened: DesktopCaptureStream = openAtSomeRate(reader)
                 reader.stream = opened
                 val delivered: Int = opened.format.sampleRate
-                if (opened.format.channelCount != request.format.channelCount || !acceptable(delivered)) {
+                if (!acceptable(delivered)) {
                     opened.close()
                     formatRefusal()
                 } else {
                     rate.value = delivered
                     sampleFormat = opened.format.sampleFormat
                     reader.sampleFormat = sampleFormat
+                    reader.channels = opened.format.channelCount
                     stream.value = opened
                     // The microphone's stream only: device audio is not processed.
                     if (index == 0 && scope == null) watchProcessing(opened)
@@ -489,14 +490,14 @@ internal class DesktopCaptureEngine(
             private fun openAtSomeRate(reader: Reader): DesktopCaptureStream {
                 val first: Int = rate.value ?: request.format.sampleRate
                 try {
-                    return openStream(reader, first)
+                    return openAtSomeLayout(reader, first)
                 } catch (refused: DesktopAudioException) {
                     if (refused.error != DesktopAudioError.UNSUPPORTED_FORMAT || rate.value != null || !mayResample) {
                         throw refused
                     }
                     for (other in FALLBACK_RATES - first) {
                         try {
-                            return openStream(reader, other)
+                            return openAtSomeLayout(reader, other)
                         } catch (again: DesktopAudioException) {
                             if (again.error != DesktopAudioError.UNSUPPORTED_FORMAT) throw again
                         }
@@ -505,10 +506,28 @@ internal class DesktopCaptureEngine(
                 }
             }
 
-            private fun openStream(sink: DesktopCaptureSink, sampleRate: Int): DesktopCaptureStream {
+            /** The requested channel count, then mono and stereo: the recorder converts what a line delivers. */
+            private fun openAtSomeLayout(reader: Reader, sampleRate: Int): DesktopCaptureStream {
+                var refused: DesktopAudioException? = null
+                for (channels in listOf(request.format.channelCount, 1, 2).distinct()) {
+                    try {
+                        return openStream(reader, sampleRate, channels)
+                    } catch (error: DesktopAudioException) {
+                        if (error.error != DesktopAudioError.UNSUPPORTED_FORMAT) throw error
+                        if (refused == null) refused = error
+                    }
+                }
+                throw checkNotNull(refused)
+            }
+
+            private fun openStream(
+                sink: DesktopCaptureSink,
+                sampleRate: Int,
+                channelCount: Int,
+            ): DesktopCaptureStream {
                 val format: CaptureFormat = request.format
                 val wanted = DesktopStreamRequest(
-                    DesktopStreamFormat(sampleRate, format.channelCount, DesktopSampleFormat.FLOAT32),
+                    DesktopStreamFormat(sampleRate, channelCount, DesktopSampleFormat.FLOAT32),
                     deviceId = if (scope == null) deviceId.value else null,
                     voice = if (scope == null) request.asked().map { it.voice() }.toSet() else emptySet(),
                 )
@@ -529,6 +548,14 @@ internal class DesktopCaptureEngine(
             /** Ends delivery of the current stream; it stays open. */
             fun halt() {
                 stream.value?.stop()
+            }
+
+            fun hardwareRate(): Int? = stream.value?.deviceSampleRate
+
+            /** What the hardware has where the host tells, otherwise a count the recorder converts from. */
+            fun sourceChannels(): Int? = stream.value?.let { open ->
+                open.deviceChannelCount
+                    ?: open.format.channelCount.takeIf { it != request.format.channelCount }
             }
 
             fun release() {
@@ -572,16 +599,16 @@ internal class DesktopCaptureEngine(
                 deviceId.value = null
                 val reader = Reader()
                 val fresh: DesktopCaptureStream = try {
-                    openStream(reader, rate.value ?: request.format.sampleRate)
+                    openAtSomeLayout(reader, rate.value ?: request.format.sampleRate)
                 } catch (_: DesktopAudioException) {
                     deviceId.value = before
                     return false
                 }
                 reader.stream = fresh
                 reader.sampleFormat = fresh.format.sampleFormat
+                reader.channels = fresh.format.channelCount
                 val format: DesktopStreamFormat = fresh.format
                 if (format.sampleRate != (rate.value ?: request.format.sampleRate) ||
-                    format.channelCount != request.format.channelCount ||
                     // A pause or a release took the dead one meanwhile: whoever did it opens its own.
                     !stream.compareAndSet(dead, fresh)
                 ) {
@@ -614,12 +641,14 @@ internal class DesktopCaptureEngine(
                 var delivered: Boolean = false
                     private set
 
+                /** Set before the stream is started, like [sampleFormat]. */
+                var channels: Int = 1
+
                 override fun onAudio(buffer: FloatArray, frames: Int, captureTimeNanos: Long?, platformGapFrames: Long) {
                     if (stopped.value || disposed.value) return
                     // A kept input is read on; the audio is dropped.
                     if (paused.value) return
                     if (frames <= 0 && platformGapFrames <= 0) return
-                    val channels: Int = request.format.channelCount
                     if (frames > 0 && (announce.compareAndSet(expect = true, update = false) || !delivered)) {
                         delivered = true
                         emit(index, EngineEvent.FirstAudio)

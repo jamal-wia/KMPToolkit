@@ -119,7 +119,8 @@ public sealed interface EngineCallResult {
 public interface EngineSink {
     /**
      * Audio of [track]. [buffer] holds [frames] interleaved frames from [offset] (an index into the array) and is
-     * copied before this returns, so the engine may reuse it.
+     * copied before this returns, so the engine may reuse it. [channelCount] is what [buffer] holds: an engine whose
+     * source cannot deliver the requested count delivers its own, and the recorder converts it.
      *
      * A source the platform delivers nothing for while it is silent (device audio with nothing playing) delivers
      * zeros for that time or names it in [platformGapFrames]: positions would otherwise drift against the other track.

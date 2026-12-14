@@ -76,7 +76,8 @@ public enum class RateConversion {
  *
  * @param requested the format the request asked for.
  * @param deviceSampleRate hardware rate, or null when the platform does not tell.
- * @param deviceChannelCount hardware channel count, or null when the platform does not tell.
+ * @param deviceChannelCount channel count of the source, or null when the platform does not tell. Where it differs
+ *   from the requested one the library converts: many channels to one by averaging, one to many by copying.
  * @param capturePrecision what the platform delivered before quantisation.
  * @param resampledFrom the rate the library resampled from, or null when it did not resample.
  * @since 8.0.0

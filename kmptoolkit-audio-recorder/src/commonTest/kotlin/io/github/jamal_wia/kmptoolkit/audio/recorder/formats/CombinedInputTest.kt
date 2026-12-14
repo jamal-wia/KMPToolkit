@@ -109,6 +109,20 @@ class CombinedInputEngineTest {
     }
 
     @Test
+    fun aMonoMicrophoneAndAStereoDeviceMixIntoTheRequestedMono() = runTest {
+        val harness = Harness(this, input = engine)
+        harness.recorder.prepare(mixedRequest(TrackLayout.Mixed()))
+        harness.recorder.start()
+        microphone.audio(floatArrayOf(0.25f, 0.25f), nanos = 0)
+        device.audio(floatArrayOf(0.5f, 0.25f, 0f, 0.5f), nanos = 0, channels = 2)
+        harness.settle()
+        harness.recorder.stop()
+        harness.settle()
+
+        assertEquals(listOf(0.625f, 0.5f), harness.stream)
+    }
+
+    @Test
     fun aSourceThatStartedLaterIsAlignedAndTheMissingAudioReported() = runTest {
         val harness = Harness(this, input = engine)
         harness.recorder.prepare(mixedRequest(TrackLayout.Mixed()))

@@ -241,14 +241,14 @@ Behavior to know about:
 
 ### Windows native (JDK 22+)
 
-- **The microphone is captured at the device's mix rate** (usually 48 kHz). A request for another rate is
-  `UnsupportedFormat`.
+- The system converts the microphone to the requested rate; `ActualFormat.deviceSampleRate` is the device's mix
+  rate (usually 48 kHz). A processed capture is the exception, see below.
 - A recording on the default device follows it to another one, keeping the rate and channels it started with.
 - A processed (voice) capture holds the microphone only while it records, and its audio carries no capture time.
 - Noise suppression, echo cancellation and gain control come from the Voice Capture DSP, which gives mono at 8000,
   11025, 16000 or 22050 Hz only; a processed request at another rate or in stereo is `UnsupportedFormat`. Voice
   isolation is unsupported.
-- A choice of input by kind works. Device audio delivers the mix rate of the output device; one process needs build
+- A choice of input by kind works. Device audio is converted to the requested rate the same way; one process needs build
   20348 and is captured with its children only (`includeChildren = false` is unsupported). The system scope includes
   this app's own sound.
 - The permission is read from the privacy switches; Windows shows no prompt.

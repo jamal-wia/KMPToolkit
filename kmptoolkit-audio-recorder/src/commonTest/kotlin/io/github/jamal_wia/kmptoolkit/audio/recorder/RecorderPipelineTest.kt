@@ -349,6 +349,19 @@ class RecorderPipelineTest {
         assertEquals(emptyList(), harness.events<RecordingEvent.AudioLost>())
     }
 
+    @Test
+    fun aSourceWithMoreChannelsThanAskedIsAveraged() = runTest {
+        val harness = Harness(this)
+        harness.record()
+        harness.engine.audio(floatArrayOf(0.5f, 0.25f, -0.5f, 0f), channels = 2)
+        val result = harness.recorder.stop().getOrNull()!!
+        harness.settle()
+
+        assertEquals(listOf(0.375f, -0.25f), harness.stream)
+        assertEquals(2L, result.frames)
+        assertEquals(0L, result.lostFrames)
+    }
+
     private fun separate(): RecordingRequest = request(
         sources = AudioSources.combined(
             AudioSources.microphone(), AudioSources.deviceAudio(DeviceAudioScope.ThisApp), TrackLayout.Separate,

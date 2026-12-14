@@ -236,6 +236,17 @@ public interface DesktopCaptureStream : DesktopStream {
     /** Which processing is on (`true`) or off (`false`), as the platform reads it back; a missing feature is unknown. */
     public val applied: StateFlow<Map<DesktopVoiceFeature, Boolean>>
         get() = NOTHING_TOLD
+
+    /**
+     * The rate the hardware runs at, which the OS converts to [format] where they differ; `null` where the host does
+     * not tell.
+     */
+    public val deviceSampleRate: Int?
+        get() = null
+
+    /** The channel count of the hardware, `null` where the host does not tell. */
+    public val deviceChannelCount: Int?
+        get() = null
 }
 
 private val NOTHING_TOLD: StateFlow<Map<DesktopVoiceFeature, Boolean>> = MutableStateFlow(emptyMap())

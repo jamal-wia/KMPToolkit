@@ -119,7 +119,10 @@ internal class WinAudioHost(
         ) { id, keep, signal ->
             openMicrophone(known(id, first, input = true), request, keep, signal)
         }
-        return WinCaptureStream(api, route, ::watch, request.framesPerBuffer, counts = true, sink)
+        return WinCaptureStream(
+            api, route, ::watch, request.framesPerBuffer, counts = true, sink,
+            deviceSampleRate = first.mixRate, deviceChannelCount = first.mixChannels,
+        )
     }
 
     override fun openRender(request: DesktopStreamRequest, source: DesktopRenderSource): DesktopRenderStream {
@@ -151,15 +154,21 @@ internal class WinAudioHost(
                 processRoute(target.pid, request)
             }
         }
-        return WinCaptureStream(api, route, ::watch, request.framesPerBuffer, counts = false, sink)
+        // What the captured audio is mixed in: the named output, or the default one.
+        val output: WinEndpoint? = (request.deviceId ?: api.defaultEndpointId(false))
+            ?.let { api.endpoint(it, input = false) }
+        return WinCaptureStream(
+            api, route, ::watch, request.framesPerBuffer, counts = false, sink,
+            deviceSampleRate = output?.mixRate, deviceChannelCount = output?.mixChannels,
+        )
     }
 
     private fun systemRoute(request: DesktopStreamRequest): WinRoute<WinCaptureClient> {
         val first: WinEndpoint = endpoint(request.deviceId, input = false)
         return WinRoute(follow(request.deviceId, input = false), first.device.id, keeps = true) { id, keep, signal ->
             val output: WinEndpoint = known(id, first, input = false)
-            // A later output is opened in the format of the first: the system converts, the stream stays what it was.
-            val rate: Int = keep?.sampleRate ?: output.mixRate
+            // The system converts to the requested rate; a later output keeps the format of the first client.
+            val rate: Int = keep?.sampleRate ?: request.format.sampleRate
             val spec = WinClientSpec(
                 source = WinSource.Endpoint(output.device.id, loopback = true),
                 input = true,
@@ -174,9 +183,8 @@ internal class WinAudioHost(
 
     private fun processRoute(pid: Long, request: DesktopStreamRequest): WinRoute<WinCaptureClient> {
         if (api.osBuild() < PROCESS_LOOPBACK_BUILD) throw DesktopAudioException(DesktopAudioError.UNSUPPORTED_RUNTIME)
-        // The system mixes a process tree into whatever format is asked: the default output's rate is the true one.
-        val rate: Int = api.defaultEndpointId(false)?.let { api.endpoint(it, input = false) }?.mixRate
-            ?: request.format.sampleRate
+        // The system mixes a process tree into whatever format is asked.
+        val rate: Int = request.format.sampleRate
         return WinRoute(follow = null, initial = null) { _, _, signal ->
             val spec = WinClientSpec(
                 source = WinSource.Process(pid),
@@ -196,9 +204,9 @@ internal class WinAudioHost(
         signal: WinSignal,
     ): WinOpened<WinCaptureClient> {
         val voice: Set<DesktopVoiceFeature> = request.voice
-        // The first client runs at the device's own rate; a later one keeps it, converted by the system.
+        // The system converts from the device's rate; a later client keeps the format of the first.
         val rate: Int = keep?.sampleRate ?: when {
-            voice.isEmpty() -> input.mixRate
+            voice.isEmpty() -> request.format.sampleRate
             request.format.sampleRate in VOICE_RATES -> request.format.sampleRate
             else -> 16_000
         }

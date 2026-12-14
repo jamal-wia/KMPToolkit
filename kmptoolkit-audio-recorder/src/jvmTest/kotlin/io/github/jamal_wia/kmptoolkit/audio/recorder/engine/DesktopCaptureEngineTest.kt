@@ -137,15 +137,24 @@ class DesktopCaptureEngineTest {
     }
 
     @Test
-    fun `another rate or channel count than asked is refused and the line closed`() = runTest {
-        for (wrong in listOf<(DesktopStreamFormat) -> DesktopStreamFormat>(
-            { DesktopStreamFormat(44_100, it.channelCount, it.sampleFormat) },
-            { DesktopStreamFormat(it.sampleRate, 2, it.sampleFormat) },
-        )) {
-            host.granted = wrong
-            assertIs<RecorderError.UnsupportedFormat>(engine().refused())
-            assertTrue(host.captures.last().closed)
-        }
+    fun `another rate than asked is refused and the line closed`() = runTest {
+        host.granted = { DesktopStreamFormat(44_100, it.channelCount, it.sampleFormat) }
+
+        assertIs<RecorderError.UnsupportedFormat>(engine().refused())
+        assertTrue(host.captures.last().closed)
+    }
+
+    @Test
+    fun `another channel count than asked is delivered as it is and named`() = runTest {
+        host.granted = { DesktopStreamFormat(it.sampleRate, 2, it.sampleFormat) }
+        val engine = engine()
+
+        val opened = engine.opened()
+        engine.start()
+        host.captures.single().deliver(0.5f, 0.25f)
+
+        assertEquals(2, opened.format.deviceChannelCount)
+        assertContentEquals(listOf(0.5f, 0.25f), sink.audio.single().samples)
     }
 
     @Test

@@ -456,6 +456,8 @@ internal class WinCaptureStream(
     private val framesPerBuffer: Int,
     private val counts: Boolean,
     private val sink: DesktopCaptureSink,
+    override val deviceSampleRate: Int? = null,
+    override val deviceChannelCount: Int? = null,
 ) : DesktopCaptureStream {
 
     private lateinit var block: FloatArray

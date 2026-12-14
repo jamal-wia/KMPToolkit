@@ -136,7 +136,12 @@ internal class MacAudioHost(
     override fun openCapture(request: DesktopStreamRequest, sink: DesktopCaptureSink): DesktopCaptureStream {
         val paired: VoicePair? = pair.takeIf { request.voice.isNotEmpty() && !it.hasCapture }
         val route: Route = route(request, input = true, paired)
-        return MacCaptureStream(api, route, ::watch, request.framesPerBuffer, sink, paired).open()
+        val hardware: MacDevice? = api.describe(route.initial)
+        return MacCaptureStream(
+            api, route, ::watch, request.framesPerBuffer, sink, paired,
+            deviceSampleRate = hardware?.nominalRate?.takeIf { it > 0 },
+            deviceChannelCount = hardware?.inputChannels?.takeIf { it > 0 },
+        ).open()
     }
 
     override fun openRender(request: DesktopStreamRequest, source: DesktopRenderSource): DesktopRenderStream {

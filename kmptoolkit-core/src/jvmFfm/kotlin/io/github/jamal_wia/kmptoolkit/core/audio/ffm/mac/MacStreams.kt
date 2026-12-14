@@ -319,6 +319,8 @@ internal class MacCaptureStream(
     private val framesPerBuffer: Int,
     private val sink: DesktopCaptureSink,
     private val pair: VoicePair? = null,
+    override val deviceSampleRate: Int? = null,
+    override val deviceChannelCount: Int? = null,
 ) : DesktopCaptureStream {
 
     private lateinit var ring: SampleRing

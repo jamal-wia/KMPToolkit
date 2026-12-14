@@ -102,21 +102,23 @@ internal class FrameIngest(
     ) {
         if (generation != this.generation || !open.value) return
         if (frames <= 0 && platformGapFrames <= 0) return
-        // A block in another layout than agreed cannot be used; its frames are lost audio.
-        if (channelCount != this.channelCount) {
-            lost.update { it + (track to (it[track] ?: 0L) + frames + platformGapFrames) }
-            return
+        // A source with another channel count than the recording's is converted here, on every platform.
+        val source: FloatArray = if (channelCount == this.channelCount) {
+            buffer
+        } else {
+            convertChannels(buffer, offset, frames, channelCount, this.channelCount)
         }
+        val start: Int = if (source === buffer) offset else 0
         val conversion: Conversion? = conversions.getOrNull(track)
         var time: Long? = captureTimeNanos
         var gap: Long = platformGapFrames
         val samples: FloatArray = if (conversion == null) {
-            buffer.copyOfRange(offset, offset + frames * channelCount)
+            if (source === buffer) source.copyOfRange(start, start + frames * this.channelCount) else source
         } else {
             // The first frame that comes out now can be older than this block: the filter holds some back.
             time = captureTimeNanos?.minus(conversion.resampler.pendingNanos())
             gap = conversion.gap(platformGapFrames)
-            conversion.resampler.process(buffer, offset, frames)
+            conversion.resampler.process(source, start, frames)
         }
         if (samples.isEmpty() && gap <= 0) return
         quantizeInPlace(samples, 0, samples.size, format)
@@ -147,4 +149,23 @@ internal class FrameIngest(
         messages.trySend(PipelineMessage.Engine(track, event))
         onEvent(track, event)
     }
+}
+
+/**
+ * [frames] interleaved frames of [from] channels as [to] channels: many to one is their average, one to many copies it.
+ * Between two layouts of several channels the first ones are kept, and missing ones repeat them in turn.
+ */
+private fun convertChannels(buffer: FloatArray, offset: Int, frames: Int, from: Int, to: Int): FloatArray {
+    val result = FloatArray(frames * to)
+    for (frame in 0 until frames) {
+        val first: Int = offset + frame * from
+        if (to == 1) {
+            var sum = 0f
+            for (channel in 0 until from) sum += buffer[first + channel]
+            result[frame] = sum / from
+        } else {
+            for (channel in 0 until to) result[frame * to + channel] = buffer[first + channel % from]
+        }
+    }
+    return result
 }
