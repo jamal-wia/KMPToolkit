@@ -15,6 +15,7 @@ The shared contracts of 8.0.0. The types below are public and complete, but noth
 
 - `kmptoolkit-audio-recorder`: the value types of a recording request (`RecordingRequest`, `AudioSources`, `CaptureFormat`, `ProcessingRequest`, `InputSelection`, `RecordingOutputs`, the policies), of its read-back and results (`PreparedRecording`, `RecordingEvent`, `RecordingResult`, `AudioChunk`, `LevelReading`, `SupportReport`), `AudioInputs`, `wav.PcmFormat`, the Android `AudioSources.deviceAudio(projection)` and iOS `AudioSources.broadcastExtension` sources, and the internal engine, encoder and monitor ports.
 - `kmptoolkit-audio-recorder` and `-testing`: the `jvm` target. There is no desktop capture yet: `prepare` fails with a typed error.
+- `kmptoolkit-audio-player`: the live player types (`live.LiveAudioPlayer`, `LivePlaybackConfig`, states, events, errors and the internal `LiveOutputEngine`). There is no factory yet.
 - `kmptoolkit-files`: the `FileWriter` interface. Nothing returns one yet.
 
 ### Changed
