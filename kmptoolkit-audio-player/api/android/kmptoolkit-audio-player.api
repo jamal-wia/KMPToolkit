@@ -230,6 +230,17 @@ public final class io/github/jamal_wia/kmptoolkit/audio/player/live/DefaultLiveA
 	public static synthetic fun createLiveAudioPlayer$default (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveOutputEngine;Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackConfig;Lkotlin/coroutines/CoroutineContext;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer;
 }
 
+public final class io/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFocus : java/lang/Enum {
+	public static final field BY_USAGE Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFocus;
+	public static final field DUCK_OTHERS Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFocus;
+	public static final field MIX Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFocus;
+	public static final field PAUSE_OTHERS Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFocus;
+	public static final field STOP_OTHERS Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFocus;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFocus;
+	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFocus;
+}
+
 public final class io/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFormat {
 	public fun <init> (II)V
 	public fun equals (Ljava/lang/Object;)Z
@@ -285,8 +296,13 @@ public abstract interface class io/github/jamal_wia/kmptoolkit/audio/player/live
 	public abstract fun flush ()V
 	public abstract fun open (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFormat;Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackUsage;F)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
 	public abstract fun pause ()Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
+	public fun setAudioFocus (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFocus;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
 	public abstract fun setRenderSource (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveRenderSource;)V
 	public abstract fun start ()Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/audio/player/live/LiveOutputEngine$DefaultImpls {
+	public static fun setAudioFocus (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveOutputEngine;Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFocus;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/player/live/LiveOutputRoute : java/lang/Enum {
@@ -303,9 +319,10 @@ public final class io/github/jamal_wia/kmptoolkit/audio/player/live/LiveOutputRo
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackConfig {
-	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFormat;JJLio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackUsage;Lio/github/jamal_wia/kmptoolkit/audio/player/live/UnderrunPolicy;FILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFormat;JJLio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackUsage;Lio/github/jamal_wia/kmptoolkit/audio/player/live/UnderrunPolicy;FLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFormat;JJLio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackUsage;Lio/github/jamal_wia/kmptoolkit/audio/player/live/UnderrunPolicy;FLio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFocus;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFormat;JJLio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackUsage;Lio/github/jamal_wia/kmptoolkit/audio/player/live/UnderrunPolicy;FLio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFocus;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAudioFocus ()Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFocus;
 	public final fun getBufferCapacity-UwyO8pc ()J
 	public final fun getFormat ()Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFormat;
 	public final fun getStartThreshold-UwyO8pc ()J
@@ -364,6 +381,19 @@ public final class io/github/jamal_wia/kmptoolkit/audio/player/live/LivePlayback
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCode ()Ljava/lang/Long;
 	public final fun getDomain ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackError$UnsupportedAudioFocus : io/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackError {
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFocus;Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;)V
+	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFocus;
+	public final fun component2 ()Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;
+	public final fun copy (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFocus;Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackError$UnsupportedAudioFocus;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackError$UnsupportedAudioFocus;Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFocus;Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackError$UnsupportedAudioFocus;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getFocus ()Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFocus;
+	public final fun getReason ()Lio/github/jamal_wia/kmptoolkit/core/audio/Unsupported;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }

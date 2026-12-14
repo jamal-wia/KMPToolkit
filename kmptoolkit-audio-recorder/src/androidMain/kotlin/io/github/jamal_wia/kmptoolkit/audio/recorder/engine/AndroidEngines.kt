@@ -69,6 +69,7 @@ internal fun androidAudioInputEngine(
                 sharedAudioModeOwner(application).acquire(AudioManager.MODE_IN_COMMUNICATION)
             AutoCloseable { hold.release() }
         },
+        playback = AndroidPlayback(application, catalog),
     )
 }
 

@@ -64,7 +64,8 @@ public enum class OtherAppsAudio {
  * no headset is connected. Playback the device plays aloud is heard by the microphone unless echo cancellation is
  * on. Echo cancellation can lower other audio whatever is asked here.
  *
- * The app's own players are never stopped by a recording.
+ * The suite's players in the app are never stopped by a recording. On Android a player of your own that handles
+ * audio focus sees [OtherAppsAudio.STOP] and [OtherAppsAudio.DUCK] as another application's request.
  *
  * @since 8.0.0
  */

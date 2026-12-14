@@ -38,14 +38,14 @@ class SyncT3KnobCellBreakerTest {
     @Test
     fun `the wipe proof still fails for a block freed with bytes left in it, also when another thread frees it`() {
         val dirty = RecordingScratch()
-        val block = dirty.allocate(8L)
+        val block = dirty.allocate(8L).also { it.clear() } // fresh native memory is whatever the heap held
         block.setByte(3L, 0x11)
         onWorker { block.close() }
         assertFalse((block as RecordingMemory).wipedAtClose.value, "a block freed with a non-zero byte is not wiped")
         assertFailsWith<AssertionError>("the wipe proof must reject an unwiped block") { dirty.assertAllFreedAndWiped("dirty") }
 
         val clean = RecordingScratch()
-        val zeroed = clean.allocate(8L)
+        val zeroed = clean.allocate(8L).also { it.clear() }
         zeroed.setByte(3L, 0x11)
         zeroed.setByte(3L, 0)
         onWorker { zeroed.close() }
@@ -56,6 +56,7 @@ class SyncT3KnobCellBreakerTest {
     fun `the wipe verdict is taken at the first free only, a later free of a since-dirtied block does not change it`() {
         val scratch = RecordingScratch()
         val block = scratch.allocate(4L) as RecordingMemory
+        block.clear()
         onWorker { block.close() }
         assertTrue(block.wipedAtClose.value, "control: the zero block was wiped at its first free")
         assertFailsWith<AssertionError>("a second free is still caught by the exactly-once rule") {

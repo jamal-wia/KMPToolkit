@@ -34,6 +34,8 @@ internal class RecordSpec(
     val encoding: PcmEncoding,
     val source: Int?,
     val playback: PlaybackCaptureSpec?,
+    val privacySensitive: Boolean = false,
+    val attributionTag: String? = null,
 )
 
 /** The playback to capture: the projection handle and the usage values of `AudioAttributes`. */
@@ -119,6 +121,9 @@ internal interface RecordFactory {
 
     /** Whether the device declares an unprocessed input source. */
     fun supportsUnprocessedSource(): Boolean
+
+    /** Whether the app's manifest declares [tag] with `<attribution>`; asked from API 31. */
+    fun declaresAttribution(tag: String): Boolean
 
     /** Whether the platform answers a minimum buffer size for this format. */
     fun supports(sampleRate: Int, channelCount: Int, encoding: PcmEncoding): Boolean

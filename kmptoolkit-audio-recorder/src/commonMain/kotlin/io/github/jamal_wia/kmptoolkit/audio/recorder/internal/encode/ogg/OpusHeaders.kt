@@ -29,8 +29,7 @@ public fun opusHead(channelCount: Int, preSkip: Int, inputSampleRate: Int): Byte
  *
  * @since 8.0.0
  */
-@ToolkitInternalApi
-public fun opusTags(vendor: String): ByteArray {
+internal fun opusTags(vendor: String): ByteArray {
     val name: ByteArray = vendor.encodeToByteArray()
     val tags = ByteArray(8 + 4 + name.size + 4)
     "OpusTags".forEachIndexed { index, char -> tags[index] = char.code.toByte() }

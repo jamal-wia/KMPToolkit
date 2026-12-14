@@ -68,6 +68,8 @@ internal class CombinedInputEngine(
             silenceReporting = mic.silenceReporting,
             captureTimestamps = mic.captureTimestamps,
             playback = mic.playback,
+            privacySensitive = mic.privacySensitive,
+            attribution = mic.attribution,
         )
     }
 

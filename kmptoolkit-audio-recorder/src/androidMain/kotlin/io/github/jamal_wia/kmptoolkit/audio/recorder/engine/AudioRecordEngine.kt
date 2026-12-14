@@ -8,6 +8,10 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.PerTrackRates
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceId
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioOutputKind
+import io.github.jamal_wia.kmptoolkit.audio.recorder.BuiltInOutput
+import io.github.jamal_wia.kmptoolkit.audio.recorder.OtherAppsAudio
+import io.github.jamal_wia.kmptoolkit.audio.recorder.PlaybackPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AppliedProcessing
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Applied
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
@@ -64,6 +68,7 @@ internal class AudioRecordEngine(
         { emptyMap() },
     private val monitoringSupport: (RecordingRequest) -> Support = { Support.Unknown },
     private val communicationMode: () -> AutoCloseable = { AutoCloseable {} },
+    private val playback: PlaybackPort = NoPlaybackPort,
 ) : AudioInputEngine, PerTrackRates {
 
     private val session: MutableStateFlow<Session?> = MutableStateFlow(null)
@@ -102,7 +107,39 @@ internal class AudioRecordEngine(
             silenceReporting = if (records.sdk >= 29) Support.Supported else Support.Unknown,
             // Some audio HALs have no capture position; only a running record shows it.
             captureTimestamps = Support.Unknown,
+            playback = playbackSupport(request),
+            privacySensitive = when {
+                records.sdk < 30 -> Support.No(Unsupported(UnsupportedCode.OS_VERSION_TOO_OLD, "30"))
+                // Playback capture has no such setting.
+                microphone == null -> no(UnsupportedCode.COMBINATION_NOT_OFFERED)
+                else -> Support.Supported
+            },
+            attribution = attributionSupport(request.attributionTag),
         )
+    }
+
+    private fun attributionSupport(tag: String?): Support = when {
+        records.sdk < 31 -> Support.No(Unsupported(UnsupportedCode.OS_VERSION_TOO_OLD, "31"))
+        // The system refuses a tag the manifest does not declare only once a record is built or started.
+        tag != null && !records.declaresAttribution(tag) -> no(UnsupportedCode.COMBINATION_NOT_OFFERED)
+        else -> Support.Supported
+    }
+
+    /** Whether the record of [request] holds the communication mode, the only one in which playback can be routed. */
+    private fun communicates(request: RecordingRequest): Boolean = request.sources.microphoneInput != null &&
+        processing.source(request.processing) == MediaRecorder.AudioSource.VOICE_COMMUNICATION
+
+    private fun playbackSupport(request: RecordingRequest): Support {
+        val policy: PlaybackPolicy = request.playback ?: return Support.Supported
+        // Stopping or ducking other apps would silence the very audio a device recording is after.
+        val capturesDevice: Boolean = request.sources.microphoneInput == null || request.sources.layout != null
+        if (capturesDevice && policy.otherApps != OtherAppsAudio.MIX) return no(UnsupportedCode.COMBINATION_NOT_OFFERED)
+        // Media playback comes out of the loudspeaker by itself; the earpiece exists only for a call.
+        if (policy.builtInOutput == BuiltInOutput.EARPIECE) {
+            if (!communicates(request)) return no(UnsupportedCode.COMBINATION_NOT_OFFERED)
+            if (!playback.hasEarpiece()) return no(UnsupportedCode.HARDWARE_ABSENT)
+        }
+        return Support.Supported
     }
 
     override suspend fun open(spec: EngineOpenSpec, sink: EngineSink): EngineOpenResult {
@@ -116,7 +153,7 @@ internal class AudioRecordEngine(
             val input: ActualInput? = opening.build()
             session.value = opening
             opened = true
-            return EngineOpenResult.Opened(opening.format(), input, opening.applied())
+            return EngineOpenResult.Opened(opening.format(), input, opening.applied(), opening.watchOutput())
         } catch (refused: CaptureRefusedException) {
             return EngineOpenResult.Refused(refused.error)
         } finally {
@@ -211,6 +248,15 @@ internal class AudioRecordEngine(
         private var mode: AutoCloseable? = null // the communication mode, while a communication record runs
         private var deviceTrack: DeviceTrack? = null
         private var deviceInput: ActualInput? = null // the input of a recording without a microphone
+
+        // The focus of the playback policy; only the caller touches it.
+        private var focus: AutoCloseable? = null
+        // The wish for a built-in output: it lives as long as the recording, also over a pause, so that a reply
+        // played meanwhile in the call mode comes out of it too.
+        private var builtIn: RouteWish? = null
+        private val inCommunication: MutableStateFlow<Boolean> = MutableStateFlow(false)
+        private val told: MutableStateFlow<AudioOutputKind?> = MutableStateFlow(null)
+        private var watching: AutoCloseable? = null
         private val paused: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
         /** The processing last told to the recorder; also updated from a platform callback. */
@@ -222,7 +268,47 @@ internal class AudioRecordEngine(
         // Set by stop(): nothing reaches the sink afterwards, whatever thread a late callback comes from.
         private val stopped: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
+        /** Takes the focus the policy asks for; false when the system refuses it. */
+        private fun holdFocus(): Boolean {
+            val others: OtherAppsAudio = request.playback?.otherApps ?: return true
+            if (others == OtherAppsAudio.MIX || focus != null) return true
+            focus = playback.holdFocus(others)
+            return focus != null
+        }
+
+        private fun releaseFocus() {
+            focus?.close()
+            focus = null
+        }
+
+        /** Where playback goes now, and from now on every change as an event. */
+        fun watchOutput(): AudioOutputKind? {
+            val now: AudioOutputKind? = playback.output(inCommunication.value)
+            told.value = now
+            watching = playback.observeOutput { tellOutput() }
+            return now
+        }
+
+        private fun tellOutput() {
+            val now: AudioOutputKind = playback.output(inCommunication.value) ?: return
+            if (told.getAndUpdate { now } != now) emit(0, EngineEvent.OutputChanged(now))
+        }
+
+        /** Wishes the built-in output of the policy, unless the input is a Bluetooth headset, which carries both. */
+        private fun wishBuiltIn() {
+            val policy: PlaybackPolicy = request.playback ?: return
+            if (request.sources.microphoneInput is InputSelection.BluetoothHeadset) return
+            builtIn = playback.wishBuiltIn(policy.builtInOutput)
+        }
+
+        private fun dropBuiltIn() {
+            builtIn?.close()
+            builtIn = null
+        }
+
         suspend fun build(): ActualInput? {
+            if (!holdFocus()) throw CaptureRefusedException(SESSION_REFUSED)
+            wishBuiltIn()
             val selection: InputSelection? = request.sources.microphoneInput
             var input: ActualInput? = null
             if (selection != null) {
@@ -287,22 +373,37 @@ internal class AudioRecordEngine(
          * whoever else holds it, as a player that pauses between replies, and each switch reopens the input under the
          * running recording. Echo cancellation needs that mode too.
          */
-        private fun holdMode() {
-            if (mode != null || request.sources.microphoneInput == null) return
-            if (processing.source(request.processing) != MediaRecorder.AudioSource.VOICE_COMMUNICATION) return
+        private fun holdMode(): Boolean {
+            if (mode != null || !communicates(request)) return true
             // Below API 29 asking for it during a phone call would take the mode away from the call.
-            if (records.sdk < 29 && records.isInCall()) return
+            if (records.sdk < 29 && records.isInCall()) return true
+            // The route of the wish is requested as the mode is taken.
             mode = communicationMode()
+            inCommunication.value = true
+            tellOutput()
+            return builtIn?.refused != true
         }
 
         private fun releaseMode() {
-            mode?.close()
+            val held: AutoCloseable = mode ?: return
+            inCommunication.value = false
+            held.close()
             mode = null
+            tellOutput()
+        }
+
+        /** Gives back what a start or resume took for the policy, after the records are halted. */
+        private fun releasePlayback() {
+            releaseMode()
+            releaseFocus()
         }
 
         fun start(): EngineCallResult {
             paused.value = false
-            holdMode()
+            if (!holdFocus() || !holdMode()) {
+                releasePlayback()
+                return EngineCallResult.Failure(SESSION_REFUSED)
+            }
             val failure: RecorderError? = tracks.firstNotNullOfOrNull { it.start(RecorderOperation.START) }
             if (failure != null) {
                 tracks.forEach { it.halt() }
@@ -318,6 +419,7 @@ internal class AudioRecordEngine(
             if (request.pause == PauseBehavior.RELEASE_INPUT) {
                 tracks.forEach { it.halt() }
                 tracks.forEach { it.release() }
+                releaseFocus()
             }
             releaseMode()
             return EngineCallResult.Success
@@ -326,12 +428,18 @@ internal class AudioRecordEngine(
         fun resume(): EngineCallResult {
             // Also after an interruption that paused nothing: the records that run are kept.
             if (request.pause == PauseBehavior.KEEP_INPUT || !paused.value) {
-                if (paused.value) holdMode()
+                if (paused.value && !holdMode()) {
+                    releaseMode()
+                    return EngineCallResult.Failure(SESSION_REFUSED)
+                }
                 paused.value = false
                 return EngineCallResult.Success
             }
             route?.resumed()
-            holdMode()
+            if (!holdFocus() || !holdMode()) {
+                releasePlayback()
+                return EngineCallResult.Failure(SESSION_REFUSED)
+            }
             try {
                 tracks.forEach { it.create() }
             } catch (refused: CaptureRefusedException) {
@@ -371,12 +479,15 @@ internal class AudioRecordEngine(
         fun stop() {
             stopped.value = true
             tracks.forEach { it.halt() }
-            releaseMode()
+            releasePlayback()
+            dropBuiltIn()
         }
 
         fun dispose() {
             if (!disposed.compareAndSet(expect = false, update = true)) return
             stop()
+            dropBuiltIn()
+            watching?.close()
             tracks.forEach { it.release() }
             route?.close()
             deviceTrack?.close()
@@ -433,7 +544,15 @@ internal class AudioRecordEngine(
                 for (from: Int? in sources) {
                     for ((count: Int, candidate: Int) in layouts) {
                         for (tried in ladder(request.format.sampleFormat, from)) {
-                            val spec = RecordSpec(candidate, count, tried, from, playback)
+                            val spec = RecordSpec(
+                                candidate,
+                                count,
+                                tried,
+                                from,
+                                playback,
+                                privacySensitive = isMicrophone && request.privacySensitive,
+                                attributionTag = request.attributionTag,
+                            )
                             val record: AudioRecordPort = when (val creation: RecordCreation = records.create(spec)) {
                                 is RecordCreation.Created -> creation.record
                                 RecordCreation.FormatRefused -> continue
@@ -654,6 +773,7 @@ internal class AudioRecordEngine(
 
     private companion object {
         val PROJECTION: InterruptionReason = InterruptionReason.ProjectionStopped
+        val SESSION_REFUSED: RecorderError = RecorderError.StartRefused(StartRefusal.SESSION_REFUSED)
     }
 }
 

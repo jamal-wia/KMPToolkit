@@ -21,11 +21,15 @@ public sealed interface InterruptionReason {
      * the time the app was suspended; stop the recording when the app goes to the background if
      * that matters.
      *
+     * On a desktop it is the reason, with `wasSuspended`, when the computer slept or hibernated while the input
+     * was open: it is noticed once the input delivers again, and with [InterruptionPolicy.CONTINUE] the time
+     * asleep is carried as lost audio ([LossCause.INTERRUPTION]).
+     *
      * With [InterruptionPolicy.STOP], the default, the recording is over and the files hold the audio up to when
      * the library observed the interruption; [InterruptionPolicy.CONTINUE] carries on when the system allows it.
      *
      * @param wasSuspended whether the system reports that the interruption is the app having been
-     *   suspended (iOS only), rather than another client taking the session.
+     *   suspended (iOS) or the computer having slept (desktop), rather than another client taking the session.
      * @since 2.2.0
      */
     public data class AudioSessionInterrupted(public val wasSuspended: Boolean) : InterruptionReason

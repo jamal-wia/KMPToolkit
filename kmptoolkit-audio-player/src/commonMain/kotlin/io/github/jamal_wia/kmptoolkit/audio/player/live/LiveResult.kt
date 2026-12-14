@@ -54,6 +54,12 @@ public sealed interface LivePlaybackError {
         override fun toString(): String = "UnsupportedFormat(format=$format, reason=$reason)"
     }
 
+    /** The platform cannot follow [focus]; [reason] says why. */
+    public data class UnsupportedAudioFocus(
+        public val focus: LiveAudioFocus,
+        public val reason: Unsupported,
+    ) : LivePlaybackError
+
     public data class OutputUnavailable(public val platformCode: Int?) : LivePlaybackError
 
     /** The audio session refused the playback. */

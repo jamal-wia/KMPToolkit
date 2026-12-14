@@ -4,15 +4,15 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.joinAll
@@ -34,12 +34,11 @@ import kotlinx.coroutines.yield
 class AudioPlayerThrowingEngineStormAdvP3Test {
 
     @Test
-    fun `refused engine calls under four threads never leave a state that contradicts the engine`() = runTest {
+    fun `refused engine calls under four threads never leave a state that contradicts the engine`() = runTest(timeout = HANG_GUARD) {
         val refusals: MutableStateFlow<Int> = MutableStateFlow(0)
-        val settledOnError: MutableStateFlow<Int> = MutableStateFlow(0)
         withContext(Dispatchers.Default) {
-            withTimeout(150.seconds) {
-                for (seed in 1L..16L) {
+            for (seed in 1L..16L) {
+                withTimeout(SEED_HANG_GUARD) {
                     val engine = OracleEngine()
                     engine.plan = { path: String -> OracleEngine.LoadPlan((path.length % 3).toLong()) }
                     val calls: MutableStateFlow<Long> = MutableStateFlow(0L)
@@ -93,7 +92,9 @@ class AudioPlayerThrowingEngineStormAdvP3Test {
                                         else -> player.setRepeatMode(RepeatMode.entries[random.nextInt(2)])
                                     }
                                 }
-                                delay(random.nextLong(0L, 2L))
+                                // Paced on the event the player publishes, never on the clock: a delay of a
+                                // millisecond costs a full timer tick on Windows and pushed the run past its bound.
+                                if (random.nextInt(2) == 1) player.stateFlow.first { it !is PlayerState.Preparing }
                             }
                         }
                     }
@@ -106,7 +107,6 @@ class AudioPlayerThrowingEngineStormAdvP3Test {
                     scope.cancel()
 
                     val state: PlayerState = player.stateFlow.value
-                    if (state is PlayerState.Error) settledOnError.update { it + 1 }
                     val full = "$label state=$state started=${engine.started.value} holding=${engine.holding.value} refusals=${refusals.value}"
                     assertEquals(emptyList(), foreign.value, "a caller heard an exception that is not the engine's; $full")
                     assertEquals(emptyList(), engine.violations.value, "engine contract breached by the player; $full")
@@ -118,6 +118,22 @@ class AudioPlayerThrowingEngineStormAdvP3Test {
                         PlayerState.Idle -> assertTrue(!engine.holding.value, "Idle with a source loaded; $full")
                         else -> Unit
                     }
+                    // Control by construction, not by how the storm happened to end: a prepared player whose engine
+                    // starts and then refuses the rate hears the refusal and settles on Error.
+                    engine.plan = { OracleEngine.LoadPlan(0L) } // the control load must not race a load timeout
+                    player.prepare(AudioSource.File("/m/quick-control.mp3"))
+                    val before: Int = refusals.value
+                    engine.refuse = { name: String ->
+                        val refused: Boolean = name == "setSpeed"
+                        if (refused) refusals.update { it + 1 }
+                        refused
+                    }
+                    guarded { player.play() }
+                    assertTrue(refusals.value > before, "control: the engine refused the play; $full")
+                    assertTrue(player.stateFlow.value is PlayerState.Error, "a refused play did not settle on Error: ${player.stateFlow.value}; $full")
+                    engine.refuse = null
+                    assertEquals(emptyList(), engine.violations.value, "engine contract breached by the forced refusal; $full")
+
                     player.release()
                     guarded { player.setMuted(false) }
                     assertEquals(1, engine.disposeCount.value, "dispose exactly once; $full")
@@ -125,7 +141,11 @@ class AudioPlayerThrowingEngineStormAdvP3Test {
                 }
             }
         }
-        assertTrue(refusals.value > 500, "control: the engine refused calls, saw ${refusals.value}")
-        assertTrue(settledOnError.value > 0, "control: some seed settled on Error, saw ${settledOnError.value}")
+    }
+
+    private companion object {
+        /** Turns a wedged player into a failure that names its seed; never how a healthy run is judged. */
+        val SEED_HANG_GUARD = 2.minutes
+        val HANG_GUARD = 10.minutes
     }
 }

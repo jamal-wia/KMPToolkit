@@ -95,6 +95,7 @@ applied. `AudioInputs.support` answers `No` for an `IF_AVAILABLE` feature that w
   `UnsupportedFormat(requested, reason)`, `EngineFailure(operation, cause)`, `MicrophoneBusy(owner)`,
   `UnsupportedProcessing(feature, reason)`, `UnsupportedSource(reason)`, `UnsupportedCodec(output, reason)`,
   `InputUnavailable(reason)`, `OutputOpenFailed(output, error)`, `UnsupportedPlayback(reason)`,
+  `UnsupportedCaptureOption(option, reason)` (`CaptureOption`: `PRIVACY_SENSITIVE`, `ATTRIBUTION`),
   `StartRefused(reason)`.
 - `RecorderOperation`: `PREPARE`, `START`, `PAUSE`, `RESUME`, `STOP`, `CANCEL`.
 - `InterruptionReason`: `AudioSessionInterrupted(wasSuspended)`, `BuiltInMicrophoneMuted` (iOS), `MicrophoneSilenced`,
@@ -103,11 +104,11 @@ applied. `AudioInputs.support` answers `No` for an `IF_AVAILABLE` feature that w
   `BuiltInOutput`: `LOUDSPEAKER` (default), `EARPIECE`; used only when no headset is connected. `OtherAppsAudio`:
   `STOP` (default), `DUCK`, `MIX`. A request with a policy is honoured or refused: `SupportReport.playback` says in
   advance, `prepare` fails with `UnsupportedPlayback` (cannot) or `StartRefused(SESSION_REFUSED)` (the system said
-  no). Android and desktop cannot apply a policy yet and refuse one; iOS applies it unless
-  `managesAudioSession = false`, and app-audio capture alone does not offer the earpiece.
+  no). iOS applies it unless `managesAudioSession = false`, and app-audio capture alone does not offer the earpiece;
+  Android and desktop answer per request (see the platform notes).
 - `AudioOutputKind`: `SPEAKER`, `EARPIECE`, `WIRED`, `USB`, `BLUETOOTH`, `OTHER`, `UNKNOWN`: where playback goes,
   from `PreparedRecording.output` and `RecordingEvent.OutputChanged`. Null / never told where the platform does not
-  report it (today: Android and desktop).
+  report it (Java Sound; Android outside a call before API 33).
 - `RecordingEvent` (all with `recordingId` and `position`): see [the guide](03-guide.md#watching-events).
   `LossCause`: `PLATFORM_OVERRUN`, `ENGINE_RESTART`, `INTERRUPTION`, `INGEST_OVERFLOW`, `SOURCE_STALLED`.
 - `Unsupported` and `UnsupportedCode` live in `io.github.jamal_wia.kmptoolkit.core.audio`.
@@ -126,6 +127,8 @@ applied. `AudioInputs.support` answers `No` for an `IF_AVAILABLE` feature that w
 | `level` | 50 ms window, floor -50 dBFS, silence below -50 dBFS for 1 s |
 | `storage` | app-private directory, prefix `recording` |
 | `minimumFreeSpaceBytes` | 8 MiB (0 turns the checks off) |
+| `privacySensitive` | `false`: the platform's choice. `true` keeps other apps from recording beside this one (Android 11+); `SupportReport.privacySensitive` answers |
+| `attributionTag` | `null`. A tag declared with `<attribution>` in the manifest, under which the system records the microphone use (Android 12+); `SupportReport.attribution` answers |
 | `playback` | null: the platform's own behaviour (iOS: headset or loudspeaker, other apps stopped) |
 
 `RecordingStorage(directoryPath, directoryName, fileNamePrefix)`: see its KDoc for the rules of the three.

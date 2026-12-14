@@ -112,8 +112,11 @@ internal enum class FocusChange {
 }
 
 internal fun interface LiveFocus {
-    /** Null when the platform refuses. [listener] is called on a platform thread until the request is closed. */
-    fun request(usage: LivePlaybackUsage, listener: (FocusChange) -> Unit): AutoCloseable?
+    /**
+     * Null when the platform refuses. [listener] is called on a platform thread until the request is closed. With
+     * [LiveAudioFocus.MIX] nothing is asked of the platform and nothing is told.
+     */
+    fun request(usage: LivePlaybackUsage, focus: LiveAudioFocus, listener: (FocusChange) -> Unit): AutoCloseable?
 }
 
 /**
@@ -145,6 +148,12 @@ internal class AudioTrackLiveEngine(
     private var focus: AutoCloseable? = null
     private var listening: Any? = null // identifies the request whose changes still count
     private var interrupted: Boolean = false
+    private var asked: LiveAudioFocus = LiveAudioFocus.BY_USAGE
+
+    override fun setAudioFocus(focus: LiveAudioFocus): LiveResult<Unit> {
+        lock.exclusive { asked = focus }
+        return LiveResult.Success(Unit)
+    }
 
     override fun open(format: LiveAudioFormat, usage: LivePlaybackUsage, volume: Float): LiveResult<Unit> {
         close()
@@ -241,7 +250,7 @@ internal class AudioTrackLiveEngine(
         val token = Any()
         val previous: Any? = listening
         listening = token
-        val granted: AutoCloseable? = audioFocus.request(usage) { onFocus(token, it) }
+        val granted: AutoCloseable? = audioFocus.request(usage, asked) { onFocus(token, it) }
         if (granted == null) listening = previous
         return granted
     }

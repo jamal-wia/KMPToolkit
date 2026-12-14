@@ -9,6 +9,7 @@ import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CompletableDeferred
@@ -145,6 +146,28 @@ class RecorderStateMachineTest {
         val unasked = RecordingRequest(outputs = RecordingOutputs(stream = StreamOutput()))
         assertTrue(harness.recorder.prepare(unasked).isSuccess)
         harness.recorder.release()
+    }
+
+    @Test
+    fun aCaptureOptionThePlatformCannotApply_isRefusedByName() = runTest {
+        val harness = Harness(this)
+        fun asked(privacy: Boolean, tag: String?) = RecordingRequest(
+            outputs = RecordingOutputs(stream = StreamOutput()),
+            privacySensitive = privacy,
+            attributionTag = tag,
+        )
+        val cannot = Unsupported(UnsupportedCode.PLATFORM_CANNOT)
+
+        assertEquals(
+            RecorderError.UnsupportedCaptureOption(CaptureOption.PRIVACY_SENSITIVE, cannot),
+            harness.recorder.prepare(asked(privacy = true, tag = null)).errorOrNull(),
+        )
+        assertEquals(
+            RecorderError.UnsupportedCaptureOption(CaptureOption.ATTRIBUTION, cannot),
+            harness.recorder.prepare(asked(privacy = false, tag = "dictation")).errorOrNull(),
+        )
+        assertTrue(harness.engine.calls.none { it == "open" })
+        assertFailsWith<IllegalArgumentException> { asked(privacy = false, tag = " ") }
     }
 
     @Test

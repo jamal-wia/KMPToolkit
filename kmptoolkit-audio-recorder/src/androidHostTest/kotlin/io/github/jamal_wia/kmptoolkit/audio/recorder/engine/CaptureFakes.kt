@@ -125,6 +125,10 @@ internal class FakeRecordFactory(private val log: CallLog) : RecordFactory {
 
     override fun supportsUnprocessedSource(): Boolean = unprocessed
 
+    var declaredTags: Set<String> = setOf("dictation")
+
+    override fun declaresAttribution(tag: String): Boolean = tag in declaredTags
+
     override fun supports(sampleRate: Int, channelCount: Int, encoding: PcmEncoding): Boolean =
         !refused(RecordSpec(sampleRate, channelCount, encoding, source = 1, playback = null))
 
@@ -269,6 +273,7 @@ internal class CaptureHarness(
     var modeHeld: Int = 0
     var listed: List<io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo> = emptyList()
     var deviceChange: (() -> Unit)? = null
+    var playback: PlaybackPort = NoPlaybackPort
 
     fun engine(
         processing: CaptureProcessing = this.processing,
@@ -295,6 +300,7 @@ internal class CaptureHarness(
             modeHeld++
             AutoCloseable { modeHeld-- }
         },
+        playback = playback,
     )
 }
 
@@ -312,6 +318,9 @@ internal class RequestBuilder {
         io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior.RELEASE_INPUT
     var deviceLoss: DeviceLossPolicy = DeviceLossPolicy.FOLLOW_SYSTEM
     var monitoring: io.github.jamal_wia.kmptoolkit.audio.recorder.Monitoring? = null
+    var playback: io.github.jamal_wia.kmptoolkit.audio.recorder.PlaybackPolicy? = null
+    var privacySensitive: Boolean = false
+    var attributionTag: String? = null
 
     fun build(): RecordingRequest = RecordingRequest(
         outputs = RecordingOutputs(stream = StreamOutput()),
@@ -321,5 +330,8 @@ internal class RequestBuilder {
         pause = pause,
         deviceLoss = deviceLoss,
         monitoring = monitoring,
+        playback = playback,
+        privacySensitive = privacySensitive,
+        attributionTag = attributionTag,
     )
 }

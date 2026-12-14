@@ -20,6 +20,9 @@ import kotlin.test.assertTrue
  * on the fake engine). 200 prepare/play/release/dispose cycles and 1000 source swaps on one engine: one
  * ExoPlayer per engine and only the one the swaps share, every ExoPlayer released, no playback thread left
  * behind, nothing left queued on the main looper, and no listener call after the engine let go.
+ *
+ * A released `ExoPlayer` ends its playback thread on its own, and a live one keeps posting to the main
+ * looper, so the looper is only looked at once every playback thread has ended.
  */
 @RunWith(AndroidJUnit4::class)
 class Media3ResourceBudgetR8AdversarialTest {
@@ -28,6 +31,16 @@ class Media3ResourceBudgetR8AdversarialTest {
 
     private fun exoPlayerThreads(): Int = Thread.getAllStackTraces().keys.count { thread: Thread ->
         thread.isAlive && thread.name.startsWith("ExoPlayer")
+    }
+
+    /** Waits for the playback threads to end (a hang bound, not a measurement), then drains what they posted. */
+    private fun awaitPlaybackThreadsEnded(players: List<ExoPlayer>) {
+        players.forEachIndexed { index: Int, player: ExoPlayer ->
+            val thread: Thread = player.playbackLooper.thread
+            thread.join(THREAD_END_HANG_GUARD_MS)
+            assertFalse(thread.isAlive, "the playback thread of player $index did not end after its release")
+        }
+        ShadowLooper.idleMainLooper()
     }
 
     @Test
@@ -55,6 +68,7 @@ class Media3ResourceBudgetR8AdversarialTest {
             assertEquals(completionsBeforeRelease, listener.completions.size, "cycle $cycle completions after release ${listener.completions}")
         }
         assertTrue(created.all { player: ExoPlayer -> player.isReleased })
+        awaitPlaybackThreadsEnded(created)
         assertTrue(
             exoPlayerThreads() <= threadsBefore + THREAD_SLACK,
             "ExoPlayer threads grew from $threadsBefore to ${exoPlayerThreads()} over $CYCLES cycles",
@@ -84,18 +98,20 @@ class Media3ResourceBudgetR8AdversarialTest {
             assertEquals(Media3TestSupport.SOURCE_DURATION_MS, engine.durationMs())
             assertTrue(listener.failures.isEmpty(), "failures ${listener.failures}")
             assertTrue(exoPlayerThreads() <= threadsBefore + THREAD_SLACK, "threads grew over $SWAPS swaps")
-            assertTrue(shadowOf(Looper.getMainLooper()).isIdle, "work is still queued on the main looper")
         } finally {
             engine.release()
             engine.dispose()
             ShadowLooper.idleMainLooper()
         }
         assertTrue(created.single().isReleased)
+        awaitPlaybackThreadsEnded(created)
+        assertTrue(shadowOf(Looper.getMainLooper()).isIdle, "work is still queued on the main looper")
     }
 
     private companion object {
         const val CYCLES: Int = 200
         const val SWAPS: Int = 1_000
         const val THREAD_SLACK: Int = 2
+        const val THREAD_END_HANG_GUARD_MS: Long = 60_000L
     }
 }

@@ -104,7 +104,11 @@ private class FakeFocus : LiveFocus {
     val listeners: MutableList<(FocusChange) -> Unit> = mutableListOf()
     var held: Int = 0
 
-    override fun request(usage: LivePlaybackUsage, listener: (FocusChange) -> Unit): AutoCloseable? {
+    override fun request(
+        usage: LivePlaybackUsage,
+        focus: LiveAudioFocus,
+        listener: (FocusChange) -> Unit,
+    ): AutoCloseable? {
         if (refuses) return null
         listeners.add(listener)
         held++
