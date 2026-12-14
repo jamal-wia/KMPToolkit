@@ -192,6 +192,16 @@ class RecorderStateMachineTest {
     }
 
     @Test
+    fun aDeathReportedWhilePreparingIsNotLost() = runTest {
+        val harness = Harness(this)
+        harness.engine.onStart = { event(EngineEvent.Died(3)) }
+        assertTrue(harness.recorder.prepare(request(preRollFrames = 16)).isSuccess)
+        harness.settle()
+        assertEquals(InterruptionReason.EngineDied(3), harness.interrupted.reason)
+        assertNull(harness.owners.current)
+    }
+
+    @Test
     fun silenceEndsTheRecordingOnlyWhenItLasts() = runTest {
         val harness = Harness(this)
         harness.record()

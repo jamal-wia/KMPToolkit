@@ -189,6 +189,9 @@ internal class DefaultAudioRecorder(
         var waitingAtPause: Boolean = false
         var pauseToken: Long = 0
 
+        /** What the engine reported before the recording was published; handled right after. Guarded by the gate. */
+        val early: MutableList<EngineEvent> = mutableListOf()
+
         override fun onChunk(chunk: AudioChunk) {
             stream.offer(chunk, request.outputs.stream?.bufferedChunks ?: return)
         }
@@ -287,6 +290,8 @@ internal class DefaultAudioRecorder(
                             RecorderState.Ready(session.request.id)
                         }
                         prepared = result
+                        session.early.forEach { onEngineEvent(session, it) }
+                        session.early.clear()
                     }
                 }
             }
@@ -886,7 +891,11 @@ internal class DefaultAudioRecorder(
 
     /** Lock held. */
     private fun onEngineEvent(session: Session, event: EngineEvent) {
-        if (released || finalizing != null || current !== session) return
+        if (released || finalizing != null) return
+        if (current !== session) {
+            if (_state.value == RecorderState.Preparing && session.token == generation) session.early += event
+            return
+        }
         val state: RecorderState = _state.value
         val capturing: Boolean =
             state is RecorderState.Recording || state is RecorderState.WaitingForSound

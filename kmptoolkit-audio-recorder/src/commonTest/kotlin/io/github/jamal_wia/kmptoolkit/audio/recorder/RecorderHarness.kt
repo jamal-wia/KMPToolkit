@@ -40,6 +40,7 @@ internal class ScriptedEngine : AudioInputEngine {
     var openRefusal: RecorderError? = null
     var openHold: CompletableDeferred<Unit>? = null
     var startFailure: RecorderError? = null
+    var onStart: ScriptedEngine.() -> Unit = {}
     var pauseFailure: RecorderError? = null
     var resumeFailure: RecorderError? = null
     val calls: MutableList<String> = mutableListOf()
@@ -71,7 +72,10 @@ internal class ScriptedEngine : AudioInputEngine {
         return failure?.let(EngineCallResult::Failure) ?: EngineCallResult.Success
     }
 
-    override fun start(): EngineCallResult = call("start", startFailure)
+    override fun start(): EngineCallResult {
+        onStart()
+        return call("start", startFailure)
+    }
     override fun pause(): EngineCallResult = call("pause", pauseFailure)
     override fun resume(): EngineCallResult = call("resume", resumeFailure)
 
