@@ -172,7 +172,8 @@ internal class AudioRecordEngine(
                 sampleRate = microphone.rate
                 input = opened.actualInput(microphone.record())
             }
-            if (request.sources.deviceAudioScope != null || selection == null) {
+            // A platform source has no scope, so the shape of the sources decides.
+            if (selection == null || request.sources.layout != null) {
                 val index: Int = tracks.size
                 deviceTrack = deviceAudio.open(request.sources) { emit(index, EngineEvent.Interrupted(PROJECTION)) }
                 val rates: List<Int> = if (tracks.isEmpty()) rates(request.format) else listOf(sampleRate)
