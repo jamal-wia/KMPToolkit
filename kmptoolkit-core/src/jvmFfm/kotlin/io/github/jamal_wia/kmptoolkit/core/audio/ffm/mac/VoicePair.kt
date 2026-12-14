@@ -117,7 +117,10 @@ internal class VoicePair {
 }
 
 /** The IO procedure of the voice unit's output: silence until a playback is connected. */
-internal class EchoSlot : MacIo {
+internal class EchoSlot(
+    /** Called each time [disconnect] is about to park; a test learns from it that the caller waits. */
+    private val parking: () -> Unit = {},
+) : MacIo {
     /** Read by the real-time thread: reading a cell takes no lock, and only other threads write it. */
     private val connected: MutableStateFlow<MacIo?> = MutableStateFlow(null)
 
@@ -138,6 +141,7 @@ internal class EchoSlot : MacIo {
         var interrupted = false
         waiters.update { it + caller }
         while (inside.get() > 0) {
+            parking()
             // low-level-sync: native-callback - the IO thread must not block, so it wakes this thread by unpark
             LockSupport.park(this)
             if (Thread.interrupted()) interrupted = true
