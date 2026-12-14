@@ -18,7 +18,7 @@ import org.junit.Assume.assumeTrue
 internal class RecorderRealFilesJvmTest : RecorderRealFilesTests() {
     override val files: FileAccess = createFileAccess()
 
-    override fun newRoot(): String = Files.createTempDirectory("recorder").toRealPath().toString().replace('\\', '/')
+    override fun newRoot(): String = Files.createTempDirectory("recorder").toRealPath().toString()
 
     override fun deleteTree(path: String) {
         // Links are removed, never followed.
