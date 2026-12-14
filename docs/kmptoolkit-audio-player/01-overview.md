@@ -40,8 +40,8 @@ The donor module this was ported from carried a lot that does not belong in a pu
 None of it survived, and the omissions are deliberate:
 
 - **Not a media session, notification, or background-playback stack.** No `MediaSession`, no
-  `MediaBrowserService`, no lock-screen controls, no now-playing metadata, no `AVAudioSession`
-  interruption or route-change handling. Playback continues in the background only as far as the
+  `MediaBrowserService`, no lock-screen controls, no now-playing metadata. `AudioPlayer` handles no `AVAudioSession`
+  interruption or route change (the [live player](#live-playback) reports both). Playback continues in the background only as far as the
   platform lets it with no session declared. An app that needs a real background player needs
   Media3 `MediaSession` on Android and its own session handling on iOS — this module deliberately
   does not pretend to be that.
@@ -69,6 +69,13 @@ None of it survived, and the omissions are deliberate:
   transition is serialized — your calls, the player's position poll and the platform's events — so a
   poll can never overwrite `Paused` or `Completed`, and `release()` cannot double-free; but the order
   in which `play()` and `seekTo()` from two threads apply is theirs to decide, not yours.
+
+## Live playback
+
+Besides files and URLs, the module plays PCM the app pushes, through a separate `LiveAudioPlayer`: a bounded queue,
+a start threshold, underrun reporting, `drain` and `flush`. It works on Android, iOS and desktop without an engine
+artifact, and can run next to a recording of `kmptoolkit-audio-recorder`. See
+[`03-guide.md`](03-guide.md#live-playback).
 
 ## Desktop
 
@@ -105,6 +112,7 @@ non-goals, as on mobile.
 | `AudioPlayerLoadTimeoutException` | The `PlayerState.Error` cause when a load outlasts `loadTimeout` |
 | `volumeFlow`, `isMutedFlow`, `repeatModeFlow`, `isBufferingFlow`, `playbackSpeedFlow` | Observable settings and stall state of the player |
 | `PlaybackEngine` | The platform seam; implement it to bring your own backend |
+| `LiveAudioPlayer`, `createLiveAudioPlayer(...)` | Playback of PCM the app pushes, see [Live playback](#live-playback) |
 | `createAudioPlayer(...)` | Factory — `Context` on Android, bundle options on iOS, `createJavaFxAudioPlayer` / `createVlcjAudioPlayer` on the desktop |
 
 ## When to use it

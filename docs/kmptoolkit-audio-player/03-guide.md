@@ -401,6 +401,41 @@ The player takes ownership of the engine you pass: it installs itself as the lis
 the engine from its own `release()`, then calls `dispose()`. Do not release the engine yourself, and do not share one
 engine between two players.
 
+## Live playback
+
+`LiveAudioPlayer` (since 8.0.0, package `...audio.player.live`) plays PCM the app pushes: a network stream, synthesized
+speech, or the chunks of a recording. It is independent of `AudioPlayer`, which plays files and URLs, and it needs no
+engine artifact on any platform.
+
+```kotlin
+val config = LivePlaybackConfig(
+    format = LiveAudioFormat(sampleRate = 24_000, channelCount = 1),
+    startThreshold = 100.milliseconds,
+)
+val player: LiveAudioPlayer = createLiveAudioPlayer(context, config) // no context on iOS and desktop
+
+player.start()                        // Buffering until startThreshold is queued, then Playing
+incoming.collect { samples: FloatArray -> player.writeAll(samples) }
+player.drain()                        // play what is queued, then Ended
+player.release()
+```
+
+- **Feeding it.** Samples are interleaved `Float` or `Short`, in whole frames. `write` never blocks and returns how
+  many frames it accepted, which is fewer than offered when the queue (`bufferCapacity`) is full; `writeAll` (`Float`
+  samples only) suspends until everything is queued. You may write before `start`.
+- **A queue that runs dry** is reported as `LivePlaybackEvent.Underrun`. `UnderrunPolicy.PlaySilence` keeps the output
+  running; `PauseUntilThreshold` goes back to `Buffering` until the start threshold is queued again.
+- **Stopping.** `pause` and `resume` keep the queue, `flush` drops it (for example when the user interrupts an
+  answer), `drain` plays it out, `release` is final.
+- **Interruptions** (a phone call, another app taking the output) pause the player and emit `Interrupted`. It never
+  resumes by itself: call `resume` when the app decides to. A `drain` in progress then returns
+  `IllegalState(Paused)`.
+- **Errors** are values: the control calls return a `LiveResult`, and a failure of the output later is the state
+  `Failed`.
+- **Events** carry the position in frames and are not replayed: collect `events` before `start`.
+- **Two-way conversation.** `LivePlaybackUsage.VoiceCommunication` lets the platform's echo cancellation see what is
+  played; see the [platform notes](05-platform-notes.md#live-playback) for what each system does with it.
+
 ## Common mistakes
 
 - **Holding a player in a DI singleton and never unloading it.** Nothing then frees the loaded
