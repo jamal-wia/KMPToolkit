@@ -64,4 +64,45 @@ class LiveValueTypesTest {
             assertNotEquals(config().toString(), variant.toString())
         }
     }
+
+    private fun <T : Any> assertValue(base: () -> T, vararg variants: T) {
+        assertEquals(base(), base())
+        assertEquals(base().hashCode(), base().hashCode())
+        assertEquals(base().toString(), base().toString())
+        for (variant: T in variants) {
+            assertNotEquals(base(), variant)
+            assertNotEquals(base().toString(), variant.toString())
+        }
+    }
+
+    @Test
+    fun formatEventAndErrorEquality() {
+        assertValue({ LiveAudioFormat(16_000, 1) }, LiveAudioFormat(8_000, 1), LiveAudioFormat(16_000, 2))
+        assertValue<LivePlaybackEvent>(
+            { LivePlaybackEvent.Underrun(1, 2) },
+            LivePlaybackEvent.Underrun(3, 2),
+            LivePlaybackEvent.Underrun(1, 3),
+        )
+        assertValue<LivePlaybackEvent>(
+            { LivePlaybackEvent.RouteChanged(1, LiveOutputRoute.USB) },
+            LivePlaybackEvent.RouteChanged(2, LiveOutputRoute.USB),
+            LivePlaybackEvent.RouteChanged(1, LiveOutputRoute.WIRED),
+        )
+        assertValue<LivePlaybackEvent>(
+            { LivePlaybackEvent.InterruptionEnded(1, true) },
+            LivePlaybackEvent.InterruptionEnded(2, true),
+            LivePlaybackEvent.InterruptionEnded(1, false),
+        )
+        assertValue<LivePlaybackError>(
+            { LivePlaybackError.UnsupportedFormat(format, "a") },
+            LivePlaybackError.UnsupportedFormat(LiveAudioFormat(8_000, 1), "a"),
+            LivePlaybackError.UnsupportedFormat(format, null),
+        )
+        assertValue<LivePlaybackError>(
+            { LivePlaybackError.SessionRefused("d", 1) },
+            LivePlaybackError.SessionRefused(null, 1),
+            LivePlaybackError.SessionRefused("d", 2),
+        )
+    }
 }
+

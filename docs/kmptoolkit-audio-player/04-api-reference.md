@@ -432,7 +432,7 @@ What the player relies on, written down since 7.0.0 so that an engine can be bui
 
 | Type | Meaning |
 |---|---|
-| `LiveAudioPlayer` | plays PCM the app pushes: `start`, `write`, `writeAll`, `pause`, `resume`, `flush`, `drain`, `release`; `state`, `bufferedFrames`, `events` |
+| `LiveAudioPlayer` | plays PCM the app pushes: `start`, `write`, `writeAll`, `pause`, `resume`, `flush`, `drain`, `release`; `state`, `bufferedFrames`, `events`; implementing it needs `@OptIn(ToolkitInheritanceApi::class)` |
 | `LiveAudioFormat`, `LivePlaybackConfig` | 8000..192000 Hz, 1..8 channels; `startThreshold` in 0..`bufferCapacity`; `volume` 0..1 |
 | `LivePlaybackUsage`, `UnderrunPolicy` | what the playback is for, and what an empty queue does |
 | `LivePlaybackState`, `LivePlaybackEvent`, `LiveOutputRoute` | lifecycle and events with frame positions |

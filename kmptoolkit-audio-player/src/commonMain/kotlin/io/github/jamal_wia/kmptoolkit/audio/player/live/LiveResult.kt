@@ -22,12 +22,36 @@ public sealed interface LivePlaybackError {
     public data object AlreadyReleased : LivePlaybackError
 
     /** [reason] is a diagnostic code, never text to display. */
-    public data class UnsupportedFormat(public val format: LiveAudioFormat, public val reason: String?) :
-        LivePlaybackError
+    public class UnsupportedFormat(
+        public val format: LiveAudioFormat,
+        public val reason: String?,
+    ) : LivePlaybackError {
+        override fun equals(other: Any?): Boolean =
+            this === other || other is UnsupportedFormat &&
+                format == other.format &&
+                reason == other.reason
+
+        override fun hashCode(): Int = listOf(format, reason).hashCode()
+
+        override fun toString(): String = "UnsupportedFormat(format=$format, reason=$reason)"
+    }
 
     public data class OutputUnavailable(public val platformCode: Int?) : LivePlaybackError
 
-    public data class SessionRefused(public val domain: String?, public val code: Long?) : LivePlaybackError
+    /** The audio session refused the playback. */
+    public class SessionRefused(
+        public val domain: String?,
+        public val code: Long?,
+    ) : LivePlaybackError {
+        override fun equals(other: Any?): Boolean =
+            this === other || other is SessionRefused &&
+                domain == other.domain &&
+                code == other.code
+
+        override fun hashCode(): Int = listOf(domain, code).hashCode()
+
+        override fun toString(): String = "SessionRefused(domain=$domain, code=$code)"
+    }
 
     public data class EngineFailure(public val cause: Throwable?) : LivePlaybackError
 }

@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInheritanceApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -7,8 +8,12 @@ import kotlinx.coroutines.flow.StateFlow
  * Plays PCM the app pushes (a network stream, synthesis, a recorder's stream). Independent of the player of files and
  * URLs.
  *
+ * Implementing it needs an opt-in, because members may be added in a minor release; in tests use the
+ * `FakeLiveAudioPlayer` of `kmptoolkit-audio-player-testing` once it ships.
+ *
  * @since 8.0.0
  */
+@SubclassOptInRequired(ToolkitInheritanceApi::class)
 public interface LiveAudioPlayer {
     public val state: StateFlow<LivePlaybackState>
 

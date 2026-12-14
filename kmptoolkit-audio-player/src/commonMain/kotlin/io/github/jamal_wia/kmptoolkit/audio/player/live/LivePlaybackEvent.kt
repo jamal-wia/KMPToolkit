@@ -10,18 +10,52 @@ public sealed interface LivePlaybackEvent {
     public val position: Long
 
     /** The queue ran dry and [frames] of silence were played. */
-    public data class Underrun(override val position: Long, public val frames: Long) : LivePlaybackEvent
+    public class Underrun(
+        override val position: Long,
+        public val frames: Long,
+    ) : LivePlaybackEvent {
+        override fun equals(other: Any?): Boolean =
+            this === other || other is Underrun &&
+                position == other.position &&
+                frames == other.frames
+
+        override fun hashCode(): Int = listOf(position, frames).hashCode()
+
+        override fun toString(): String = "Underrun(position=$position, frames=$frames)"
+    }
 
     /** The sound moved to another output. */
-    public data class RouteChanged(override val position: Long, public val output: LiveOutputRoute) :
-        LivePlaybackEvent
+    public class RouteChanged(
+        override val position: Long,
+        public val output: LiveOutputRoute,
+    ) : LivePlaybackEvent {
+        override fun equals(other: Any?): Boolean =
+            this === other || other is RouteChanged &&
+                position == other.position &&
+                output == other.output
+
+        override fun hashCode(): Int = listOf(position, output).hashCode()
+
+        override fun toString(): String = "RouteChanged(position=$position, output=$output)"
+    }
 
     /** The system interrupted the playback. */
     public data class Interrupted(override val position: Long) : LivePlaybackEvent
 
     /** An interruption ended; [resumed] says whether playback continues. */
-    public data class InterruptionEnded(override val position: Long, public val resumed: Boolean) :
-        LivePlaybackEvent
+    public class InterruptionEnded(
+        override val position: Long,
+        public val resumed: Boolean,
+    ) : LivePlaybackEvent {
+        override fun equals(other: Any?): Boolean =
+            this === other || other is InterruptionEnded &&
+                position == other.position &&
+                resumed == other.resumed
+
+        override fun hashCode(): Int = listOf(position, resumed).hashCode()
+
+        override fun toString(): String = "InterruptionEnded(position=$position, resumed=$resumed)"
+    }
 }
 
 /**
