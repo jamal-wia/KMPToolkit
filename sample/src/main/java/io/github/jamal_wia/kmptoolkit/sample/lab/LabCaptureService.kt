@@ -26,7 +26,10 @@ internal object LabProjection {
  * The app's foreground service for rows A6 (background recording) and A16 (playback capture). The library starts no
  * service: that is the app's job, and this is the sample of it.
  */
-class LabCaptureService : Service() {
+open class LabCaptureService : Service() {
+
+    /** Distinct per process: both processes of the lab post their notification under the same app. */
+    protected open val notificationId: Int = 41
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -81,7 +84,7 @@ class LabCaptureService : Service() {
             types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
         }
         // Android 14 throws here when RECORD_AUDIO is not granted: ask for the permission first.
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, types)
+        ServiceCompat.startForeground(this, notificationId, notification, types)
     }
 
     private fun projectionData(intent: Intent): Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -93,13 +96,25 @@ class LabCaptureService : Service() {
 
     companion object {
         private const val CHANNEL: String = "audio-lab"
-        private const val NOTIFICATION_ID: Int = 41
         private const val EXTRA_CODE: String = "code"
         private const val EXTRA_DATA: String = "data"
 
-        fun microphoneIntent(context: Context): Intent = Intent(context, LabCaptureService::class.java)
+        fun microphoneIntent(context: Context, service: Class<out LabCaptureService>): Intent =
+            Intent(context, service)
 
-        fun projectionIntent(context: Context, resultCode: Int, data: Intent): Intent =
-            microphoneIntent(context).putExtra(EXTRA_CODE, resultCode).putExtra(EXTRA_DATA, data)
+        fun projectionIntent(
+            context: Context,
+            service: Class<out LabCaptureService>,
+            resultCode: Int,
+            data: Intent,
+        ): Intent = microphoneIntent(context, service).putExtra(EXTRA_CODE, resultCode).putExtra(EXTRA_DATA, data)
     }
+}
+
+/**
+ * The same service in the `:capture` process of the manifest (row A15): the projection and the recording it serves
+ * have to live in one process.
+ */
+class IsolatedLabCaptureService : LabCaptureService() {
+    override val notificationId: Int = 42
 }

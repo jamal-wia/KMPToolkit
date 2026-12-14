@@ -54,6 +54,11 @@
             android:name=".lab.LabCaptureService"
             android:exported="false"
             android:foregroundServiceType="microphone|mediaProjection" />
+        <service
+            android:name=".lab.IsolatedLabCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|mediaProjection"
+            android:process=":capture" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

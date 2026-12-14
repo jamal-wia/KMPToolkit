@@ -4,6 +4,8 @@
 //
 // A module of its own because AGP 9 does not let the Android application plugin share a module with the Kotlin
 // Multiplatform plugin; :sample stays the Android application, so the publication smoke commands are unchanged.
+import org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType
+
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.kotlin.multiplatform.library)
@@ -28,7 +30,8 @@ kotlin {
     }
 
     listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
-        target.binaries.framework {
+        // Debug only: the lab is never shipped, and release links would lengthen every `build` by minutes.
+        target.binaries.framework(listOf(NativeBuildType.DEBUG)) {
             baseName = "SampleShared"
             isStatic = true
         }
@@ -65,6 +68,16 @@ kotlin {
         commonTest.dependencies {
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)
+            // The fakes the lab is driven with in its own tests.
+            if (usePublishedArtifacts) {
+                implementation("io.github.jamal-wia:kmptoolkit-audio-recorder-testing")
+                implementation("io.github.jamal-wia:kmptoolkit-audio-player-testing")
+                implementation("io.github.jamal-wia:kmptoolkit-files-testing")
+            } else {
+                implementation(project(":kmptoolkit-audio-recorder-testing"))
+                implementation(project(":kmptoolkit-audio-player-testing"))
+                implementation(project(":kmptoolkit-files-testing"))
+            }
         }
         getByName("desktopMain") {
             dependencies {
@@ -74,13 +87,33 @@ kotlin {
     }
 }
 
-// `./gradlew :sample:shared:run`. JDK 25, so the native desktop backends of the recorder and of live playback
+// `./gradlew :sample:shared:run`. JDK 25 by default, so the native desktop backends of the recorder and of live playback
 // (FFM, JDK 22+) can be checked; native access is granted or they stay silent about it with a JVM warning.
+// -Paudiolab.jdk=21 runs the lab as a JDK 21 consumer would (rows M1/W1/L1); -Paudiolab.javaHome=<path> picks a JDK by hand.
+val labJdk: Int = providers.gradleProperty("audiolab.jdk").orNull?.toInt() ?: 25
+
+// Resolved only when the lab is run or packaged: resolving a toolchain at configuration would make every Gradle
+// invocation of the repository need that JDK.
+val labJavaHome: Provider<String> = providers.gradleProperty("audiolab.javaHome").orElse(
+    javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(labJdk)) }
+        .map { it.metadata.installationPath.asFile.absolutePath },
+)
+gradle.taskGraph.whenReady {
+    val labTasks: List<Task> = allTasks.filter { task: Task ->
+        task.project === project && (task.name.startsWith("run") || task.name.contains("Distributable"))
+    }
+    if (labTasks.isNotEmpty()) {
+        val home: String = labJavaHome.get()
+        compose.desktop.application.javaHome = home
+        // The plugin's `run` task takes its executable when it is created, which is before this point.
+        val launcher: String = if (System.getProperty("os.name").startsWith("Windows")) "java.exe" else "java"
+        labTasks.filterIsInstance<JavaExec>().forEach { it.setExecutable(File(home, "bin/$launcher")) }
+    }
+}
+
 compose.desktop {
     application {
         mainClass = "io.github.jamal_wia.kmptoolkit.sample.lab.MainKt"
-        javaHome = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) }
-            .get().metadata.installationPath.asFile.absolutePath
         jvmArgs("--enable-native-access=ALL-UNNAMED")
         // ./gradlew :sample:shared:run -Paudiolab.backend=JavaSound
         providers.gradleProperty("audiolab.backend").orNull?.let { jvmArgs("-Daudiolab.backend=$it") }

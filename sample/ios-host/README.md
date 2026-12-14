@@ -24,4 +24,6 @@ xcodebuild -project sample/ios-host/AudioLab.xcodeproj -scheme AudioLab -sdk iph
   -destination "generic/platform=iOS Simulator" build
 ```
 
+Both Xcode configurations link the debug Kotlin frameworks; the lab is never shipped.
+
 The simulator has no broadcast picker and no Bluetooth, so those rows need a device.

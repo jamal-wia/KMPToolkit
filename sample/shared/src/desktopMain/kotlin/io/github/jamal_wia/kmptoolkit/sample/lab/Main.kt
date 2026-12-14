@@ -28,8 +28,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
 /**
- * The desktop Audio Lab. `-Paudiolab.backend=Auto|Native|JavaSound` on the Gradle `run` picks the recorder backend (rows M1/W1/L1 want
- * Java Sound); the live player follows its own default.
+ * The desktop Audio Lab. `-Paudiolab.backend=Auto|Native|JavaSound` on the Gradle `run` picks the recorder backend; the live player
+ * follows its own default. Rows M1/W1/L1 want `-Paudiolab.jdk=21`, where only Java Sound exists.
  */
 private class DesktopLabPlatform : LabPlatform {
     private val backend: DesktopAudioBackend = DesktopAudioBackend.entries.firstOrNull {

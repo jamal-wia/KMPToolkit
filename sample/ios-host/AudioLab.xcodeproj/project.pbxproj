@@ -162,7 +162,7 @@
 			name = "Build the Kotlin framework";
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "# Builds the static SampleShared framework for the SDK being built. Gradle, the JDK and the Android SDK location\n# come from the environment of whoever runs the build.\ncd \"$SRCROOT/../..\" || exit 1\nexport ANDROID_HOME=\"${ANDROID_HOME:-$HOME/Library/Android/sdk}\"\ncase \"$PLATFORM_NAME\" in iphonesimulator) target=IosSimulatorArm64 ;; *) target=IosArm64 ;; esac\n./gradlew --console=plain :sample:shared:link${CONFIGURATION}Framework$target\n";
+			shellScript = "# Builds the static SampleShared framework for the SDK being built. Gradle, the JDK and the Android SDK location\n# come from the environment of whoever runs the build.\ncd \"$SRCROOT/../..\" || exit 1\nexport ANDROID_HOME=\"${ANDROID_HOME:-$HOME/Library/Android/sdk}\"\ncase \"$PLATFORM_NAME\" in iphonesimulator) target=IosSimulatorArm64 ;; *) target=IosArm64 ;; esac\n./gradlew --console=plain :sample:shared:linkDebugFramework$target\n";
 		};
 		A50000000000000000000011 /* Build the Kotlin framework */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -173,7 +173,7 @@
 			name = "Build the Kotlin framework";
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "# Builds the static SampleBroadcast framework for the SDK being built. Gradle, the JDK and the Android SDK location\n# come from the environment of whoever runs the build.\ncd \"$SRCROOT/../..\" || exit 1\nexport ANDROID_HOME=\"${ANDROID_HOME:-$HOME/Library/Android/sdk}\"\ncase \"$PLATFORM_NAME\" in iphonesimulator) target=IosSimulatorArm64 ;; *) target=IosArm64 ;; esac\n./gradlew --console=plain :sample:broadcast:link${CONFIGURATION}Framework$target\n";
+			shellScript = "# Builds the static SampleBroadcast framework for the SDK being built. Gradle, the JDK and the Android SDK location\n# come from the environment of whoever runs the build.\ncd \"$SRCROOT/../..\" || exit 1\nexport ANDROID_HOME=\"${ANDROID_HOME:-$HOME/Library/Android/sdk}\"\ncase \"$PLATFORM_NAME\" in iphonesimulator) target=IosSimulatorArm64 ;; *) target=IosArm64 ;; esac\n./gradlew --console=plain :sample:broadcast:linkDebugFramework$target\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -296,8 +296,8 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
-				"FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]" = "$(SRCROOT)/../shared/build/bin/iosArm64/releaseFramework";
-				"FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(SRCROOT)/../shared/build/bin/iosSimulatorArm64/releaseFramework";
+				"FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]" = "$(SRCROOT)/../shared/build/bin/iosArm64/debugFramework";
+				"FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(SRCROOT)/../shared/build/bin/iosSimulatorArm64/debugFramework";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = AudioLab/Info.plist;
 				MARKETING_VERSION = 1.0;
@@ -323,8 +323,8 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
-				"FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]" = "$(SRCROOT)/../broadcast/build/bin/iosArm64/releaseFramework";
-				"FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(SRCROOT)/../broadcast/build/bin/iosSimulatorArm64/releaseFramework";
+				"FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]" = "$(SRCROOT)/../broadcast/build/bin/iosArm64/debugFramework";
+				"FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(SRCROOT)/../broadcast/build/bin/iosSimulatorArm64/debugFramework";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = AudioLabBroadcast/Info.plist;
 				MARKETING_VERSION = 1.0;
