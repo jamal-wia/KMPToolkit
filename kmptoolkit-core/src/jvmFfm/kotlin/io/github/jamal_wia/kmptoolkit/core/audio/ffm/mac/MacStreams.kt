@@ -516,7 +516,7 @@ internal class MacCaptureStream(
                 val left: Long = change.next.start - ring.consumed
                 if (left <= 0) {
                     turnTo(change.next)
-                    changes.update { it.drop(1) }
+                    changes.update { if (it.firstOrNull() === change) it.drop(1) else it }
                     return true
                 }
                 wanted = minOf(wanted.toLong(), left).toInt()
