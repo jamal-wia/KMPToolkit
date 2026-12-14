@@ -95,6 +95,8 @@ internal class AndroidBluetooth(private val context: Context) : BluetoothPort {
         return object : CommunicationLink {
             override val state: StateFlow<LinkState> = reported
 
+            override fun reassert() = held.reassert()
+
             override fun close() {
                 watching.close()
                 hold.release()
@@ -144,6 +146,8 @@ internal class AndroidBluetooth(private val context: Context) : BluetoothPort {
         audioManager.startBluetoothSco()
         return object : ScoLink {
             override val connected: StateFlow<Boolean> = state
+
+            override fun reassert() = mode.reassert()
 
             override fun close() {
                 audioManager.stopBluetoothSco()

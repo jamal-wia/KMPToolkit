@@ -361,7 +361,8 @@ could not open or play the source, without detail; VLC's own log has it).
 does not grant it; `pause` gives the focus back, except during an interruption, so that its end is still heard. A loss
 of focus pauses the player and is reported as an interruption; the end of a passing loss is only reported
 (`InterruptionEnded`, `resumed = false`), and a loss that only asks to duck is left to the system. With
-`VoiceCommunication` the player holds `MODE_IN_COMMUNICATION` while the output is open, through the owner the suite
+`VoiceCommunication` the player holds `MODE_IN_COMMUNICATION` while it is started (not while paused, interrupted or only
+open), through the owner the suite
 shares with the recorder; the app has to declare `MODIFY_AUDIO_SETTINGS` for the mode to change. A format the device
 cannot build a track for is `UnsupportedFormat`.
 

@@ -151,6 +151,19 @@ class AudioModeOwnerTest {
     }
 
     @Test
+    fun reassertWritesTheModeInForceAgainOnlyWhileTheHoldIsLive() {
+        val hold: AudioModeHold = owner.acquire(AudioManager.MODE_IN_COMMUNICATION)
+        audioManager.mode = AudioManager.MODE_NORMAL
+
+        hold.reassert()
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audioManager.mode)
+
+        hold.release()
+        hold.reassert()
+        assertEquals(AudioManager.MODE_NORMAL, audioManager.mode)
+    }
+
+    @Test
     fun theSharedOwnerIsOnePerProcess() {
         assertSame(sharedAudioModeOwner(context), sharedAudioModeOwner(context))
     }

@@ -223,6 +223,30 @@ class AudioTrackLiveEngineTest {
     }
 
     @Test
+    fun `the communication mode is held only while started`() {
+        engine.setRenderSource(source)
+        engine.open(MONO, LivePlaybackUsage.VoiceCommunication, 1f)
+        assertEquals(0, modeHeld)
+
+        engine.start()
+        assertEquals(1, modeHeld)
+        engine.flush()
+        assertEquals(1, modeHeld)
+        engine.pause()
+        assertEquals(0, modeHeld)
+        engine.start()
+        assertEquals(1, modeHeld)
+
+        focus.change(FocusChange.LOST)
+        assertEquals(0, modeHeld)
+        focus.change(FocusChange.REGAINED)
+        engine.start()
+        assertEquals(1, modeHeld)
+        focus.change(FocusChange.LOST_FOR_GOOD)
+        assertEquals(0, modeHeld)
+    }
+
+    @Test
     fun `a failed write is reported once and ends the loop`() {
         openAndStart()
         track.takes.add(-6)

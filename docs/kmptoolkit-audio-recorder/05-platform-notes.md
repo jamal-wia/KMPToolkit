@@ -59,7 +59,8 @@ written as the audio arrives.
 - **Bluetooth headset:** `prepare` waits up to 4 seconds for the link (the communication device from API 31, plus the
   call link for a classic headset; the SCO link below 31) and otherwise fails with
   `InputUnavailable(HARDWARE_ABSENT)`. If the platform tells only one of the two signals of a classic headset, that
-  one is accepted after the wait.
+  one is accepted after the wait. The route stays held over a pause that releases the input, and the mode is asked for
+  again on resume, as Android 12 and newer set aside the mode of an app that plays and records nothing.
 - **Communication device:** when the last holder releases, the library clears its own communication-device request and
   restores the mode. It does not re-request an earlier device: **a choice your app made before recording is withdrawn**,
   also if another party changed the device meanwhile. Set it again afterwards if you need it.

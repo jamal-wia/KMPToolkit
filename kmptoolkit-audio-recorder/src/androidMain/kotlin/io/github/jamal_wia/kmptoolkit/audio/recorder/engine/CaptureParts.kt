@@ -62,6 +62,9 @@ internal interface MicrophoneRoute {
     /** The input [record] delivers now; waits a moment while the platform has not said. */
     suspend fun actualInput(record: AudioRecordPort): ActualInput
 
+    /** The input is about to be taken again after a pause that released it. */
+    fun resumed() {}
+
     fun unbind()
 
     /** Removes everything this route set on the platform. Idempotent. */

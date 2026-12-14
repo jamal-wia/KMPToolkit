@@ -66,6 +66,8 @@ private class FakeBluetooth(private val log: CallLog) : BluetoothPort {
         return object : CommunicationLink {
             override val state: StateFlow<LinkState> = link
 
+            override fun reassert() = log.add("communication($deviceId).reassert")
+
             override fun close() = log.add("communication($deviceId).close")
         }
     }
@@ -74,6 +76,8 @@ private class FakeBluetooth(private val log: CallLog) : BluetoothPort {
         log.add("sco.start")
         return object : ScoLink {
             override val connected: StateFlow<Boolean> = sco
+
+            override fun reassert() = log.add("sco.reassert")
 
             override fun close() = log.add("sco.stop")
         }
@@ -317,6 +321,18 @@ class AndroidRoutingTest {
 
         assertEquals(4_000, currentTime)
         assertEquals(SCO.id, record.preferred)
+    }
+
+    @Test
+    fun `a bluetooth route asks for its mode again after a released pause`() = runTest {
+        bluetooth.offered = listOf(BLE)
+        val route = open(FakeCatalog(BUILT_IN, BLE), InputSelection.BluetoothHeadset())
+
+        route.resumed()
+        route.close()
+        route.resumed()
+
+        assertEquals(1, log.calls.count { it == "communication(5).reassert" })
     }
 
     @Test

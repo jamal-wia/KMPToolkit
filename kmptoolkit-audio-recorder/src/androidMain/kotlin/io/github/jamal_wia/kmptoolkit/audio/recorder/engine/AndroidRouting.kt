@@ -75,8 +75,14 @@ internal interface DeviceCatalog {
     fun observe(onChange: () -> Unit): AutoCloseable
 }
 
+/** A Bluetooth route held on the platform until closed. */
+internal interface BluetoothHold : AutoCloseable {
+    /** Asks for the communication mode again, after the input was released for a while. */
+    fun reassert()
+}
+
 /** The classic Bluetooth call link, below API 31. */
-internal interface ScoLink : AutoCloseable {
+internal interface ScoLink : BluetoothHold {
     val connected: StateFlow<Boolean>
 }
 
@@ -89,7 +95,7 @@ internal data class LinkState(
 )
 
 /** A requested communication device (API 31). The link behind it comes up after the request, not with it. */
-internal interface CommunicationLink : AutoCloseable {
+internal interface CommunicationLink : BluetoothHold {
     val state: StateFlow<LinkState>
 }
 
@@ -125,7 +131,7 @@ internal class AndroidRouting(
     }
 
     override suspend fun open(selection: InputSelection, deviceLoss: DeviceLossPolicy): MicrophoneRoute {
-        var held: AutoCloseable? = null
+        var held: BluetoothHold? = null
         val pinned: PlatformDevice? = when (selection) {
             InputSelection.SystemDefault -> null
             InputSelection.PreferWired -> wired()
@@ -218,7 +224,7 @@ internal class AndroidRouting(
         private val selection: InputSelection,
         private val deviceLoss: DeviceLossPolicy,
         pinned: PlatformDevice?,
-        held: AutoCloseable?,
+        held: BluetoothHold?,
     ) : MicrophoneRoute {
         // Device and routing callbacks arrive on a platform thread; the cells are what they share with the engine.
         private val pinned: MutableStateFlow<PlatformDevice?> = MutableStateFlow(pinned)
@@ -228,7 +234,7 @@ internal class AndroidRouting(
         private val lost: MutableStateFlow<Boolean> = MutableStateFlow(false)
         private val routed: MutableStateFlow<Int?> = MutableStateFlow(null)
         private val reported: MutableStateFlow<ActualInput?> = MutableStateFlow(null)
-        private val held: MutableStateFlow<AutoCloseable?> = MutableStateFlow(held)
+        private val held: MutableStateFlow<BluetoothHold?> = MutableStateFlow(held)
         private val observing: MutableStateFlow<AutoCloseable?> = MutableStateFlow(devices.observe(::onDevices))
 
         override fun bind(record: AudioRecordPort, emit: (EngineEvent) -> Unit) {
@@ -276,6 +282,10 @@ internal class AndroidRouting(
             val device: PlatformDevice? = known
                 ?: withTimeoutOrNull(ROUTE_WAIT) { find(routed.filterNotNull().first()) }
             return describe(device, record).also { reported.value = it }
+        }
+
+        override fun resumed() {
+            held.value?.reassert()
         }
 
         override fun unbind() {

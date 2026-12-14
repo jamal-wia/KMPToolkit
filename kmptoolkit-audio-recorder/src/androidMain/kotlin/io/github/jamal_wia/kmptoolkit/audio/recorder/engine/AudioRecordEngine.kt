@@ -299,6 +299,7 @@ internal class AudioRecordEngine(
                 paused.value = false
                 return EngineCallResult.Success
             }
+            route?.resumed()
             try {
                 tracks.forEach { it.create() }
             } catch (refused: CaptureRefusedException) {
