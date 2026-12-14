@@ -1,7 +1,5 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder.internal.encode.ogg
 
-import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
-
 /**
  * The identification packet of Opus in Ogg (RFC 7845 § 5.1), for mono or stereo. [preSkip] is in 48 kHz samples,
  * [inputSampleRate] is informational.
@@ -9,8 +7,7 @@ import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
  * @throws IllegalArgumentException when [channelCount] is not 1 or 2 or [preSkip] is not in 0..65535.
  * @since 8.0.0
  */
-@ToolkitInternalApi
-public fun opusHead(channelCount: Int, preSkip: Int, inputSampleRate: Int): ByteArray {
+internal fun opusHead(channelCount: Int, preSkip: Int, inputSampleRate: Int): ByteArray {
     require(channelCount in 1..2) { "channelCount must be 1 or 2, was $channelCount" }
     require(preSkip in 0..0xFFFF) { "preSkip must be in 0..65535, was $preSkip" }
     val head = ByteArray(19)
@@ -29,8 +26,7 @@ public fun opusHead(channelCount: Int, preSkip: Int, inputSampleRate: Int): Byte
  *
  * @since 8.0.0
  */
-@ToolkitInternalApi
-public fun opusTags(vendor: String): ByteArray {
+internal fun opusTags(vendor: String): ByteArray {
     val name: ByteArray = vendor.encodeToByteArray()
     val tags = ByteArray(8 + 4 + name.size + 4)
     "OpusTags".forEachIndexed { index, char -> tags[index] = char.code.toByte() }
