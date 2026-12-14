@@ -428,7 +428,16 @@ What the player relies on, written down since 7.0.0 so that an engine can be bui
 
 ## Live playback types (`...audio.player.live`)
 
-*Since 8.0.0.* There is no platform factory yet.
+*Since 8.0.0.* Factories:
+
+```kotlin
+// Android
+public fun createLiveAudioPlayer(context: Context, config: LivePlaybackConfig): LiveAudioPlayer
+// iOS
+public fun createLiveAudioPlayer(config: LivePlaybackConfig, managesAudioSession: Boolean = true): LiveAudioPlayer
+// desktop JVM
+public fun createLiveAudioPlayer(config: LivePlaybackConfig, backend: DesktopLiveBackend = DesktopLiveBackend.Auto): LiveAudioPlayer
+```
 
 | Type | Meaning |
 |---|---|

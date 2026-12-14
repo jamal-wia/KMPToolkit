@@ -11,16 +11,14 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineOpenSpec
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineSink
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.MonitorPort
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.PermissionState
-import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.outputs.FileSinkFactory
-import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.outputs.FileSinkOpening
 import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.PcmFormat
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-// Stand-ins of the platform factories until the platform engines, the encoders and the file writers exist: every
-// question is answered as unsupported and nothing is opened or written.
+// Stand-ins where a port does not exist: the native desktop backend asked for without a native host, a recorder made
+// without a monitor. Every question is answered as unsupported and nothing is opened or written.
 
 private val UNSUPPORTED: Unsupported = Unsupported(UnsupportedCode.UNSUPPORTED_RUNTIME)
 private val NO: Support = Support.No(UNSUPPORTED)
@@ -69,10 +67,4 @@ internal object UnavailableMonitorPort : MonitorPort {
     override fun start(monitoring: Monitoring, format: PcmFormat, onLost: () -> Unit): Support = NO
     override fun write(samples: FloatArray, offset: Int, frames: Int): Unit = Unit
     override fun stop(): Unit = Unit
-}
-
-internal val UnavailableFileSinks: FileSinkFactory = FileSinkFactory { spec, _ ->
-    FileSinkOpening.Refused(
-        RecorderError.OutputOpenFailed(spec.output.id, OutputError.Encoder("unavailable", platformCode = null)),
-    )
 }
