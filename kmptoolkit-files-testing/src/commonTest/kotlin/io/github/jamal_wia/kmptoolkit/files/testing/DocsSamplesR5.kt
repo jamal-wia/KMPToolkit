@@ -304,10 +304,12 @@ internal suspend fun runGuideSamples(files: FileAccess, root: String, join: (Str
         assertEquals(FileError.InvalidPath(bad), files.readBytes(bad, 1).errorOrNull(), "a relative or empty or NUL path is InvalidPath")
     }
     assertEquals(listOf("/d/x.db-wal", "/d/x.db-shm", "/d/x.db-journal"), SqliteFiles.sidecarsOf("/d/x.db"))
-    assertEquals("/a/b/c", Paths.join("/a/b", "c"))
-    assertEquals("/a/c", Paths.normalizeLexically("/a/b/../c"))
+    // `Paths` follows the host: a Windows host joins and normalizes with a backslash.
+    val s: Char = hostSeparator
+    assertEquals("/a/b${s}c", Paths.join("/a/b", "c"))
+    assertEquals("${s}a${s}c", Paths.normalizeLexically("/a/b/../c"))
     assertEquals(null, Paths.resolveInside("/base", "../x"))
-    assertEquals("/base/x/y", Paths.resolveInside("/base", "x/./y"))
+    assertEquals("${s}base${s}x${s}y", Paths.resolveInside("/base", "x/./y"))
     // trailing separators: d/ and d name the same entry
     val dirWithSlash: String = join(root, "counters") + "/"
     assertEquals(FileKind.Directory, files.metadata(dirWithSlash)?.kind)
