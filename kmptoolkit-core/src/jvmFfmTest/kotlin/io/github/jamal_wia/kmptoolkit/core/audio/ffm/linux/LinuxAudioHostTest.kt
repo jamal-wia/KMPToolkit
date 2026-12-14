@@ -356,6 +356,35 @@ class LinuxAudioHostTest {
     }
 
     @Test
+    fun aPinnedStreamTheServerReroutesIsLostAndDeliversNothingOfTheOtherDevice() = runTest {
+        val stream = host().openCapture(request(id = "mic"), sink)
+        val pulse: FakeStream = api.streams.single()
+        stream.start()
+        pulse.awaitRun()
+
+        pulse.node.value = "other"
+        pulse.deliver(1f, 2f, 3f, 4f)
+
+        assertEquals(DesktopAudioError.DEVICE_LOST, sink.errors.next().error)
+        stream.close()
+        assertTrue(sink.routes.isEmpty())
+        assertTrue(sink.blocks.isEmpty())
+    }
+
+    @Test
+    fun aPinnedStreamReroutedWhileStoppedIsLostOnTheNextStart() = runTest {
+        val stream = host().openCapture(request(id = "mic"), sink)
+        val pulse: FakeStream = api.streams.single()
+
+        pulse.node.value = "other"
+        stream.start()
+
+        assertEquals(DesktopAudioError.DEVICE_LOST, sink.errors.next().error)
+        stream.close()
+        assertTrue(sink.routes.isEmpty())
+    }
+
+    @Test
     fun onlyTheWholeSystemCanBeCaptured() = runTest {
         val host = host()
 

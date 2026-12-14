@@ -72,6 +72,9 @@ internal abstract class LinuxStream(
         moved.update { it + 1 }
     }
 
+    /** The node a stream that must stay where it was opened is on; `null` for one that may move. */
+    private var pinnedTo: String? = null
+
     // Guarded by [lock].
     private var connection: PulseStream? = null
     private var worker: Worker? = null
@@ -108,6 +111,8 @@ internal abstract class LinuxStream(
             node.value = pulse.deviceName
             while (!halt.value) {
                 failure.value?.let { return die(it) }
+                // Looked at before anything is taken: nothing of another device is delivered.
+                if (rerouted(pulse)) return die(DesktopAudioException(DesktopAudioError.DEVICE_LOST))
                 target.value?.let { wanted ->
                     target.value = null
                     if (node.value != wanted) pulse = moveTo(pulse, wanted) ?: return
@@ -118,7 +123,7 @@ internal abstract class LinuxStream(
                     return die(DesktopAudioException(DesktopAudioError.DEVICE_LOST, platformCode = error.toLong()))
                 }
                 val now: String? = pulse.deviceName
-                if (now != node.value && now != null) {
+                if (pinnedTo == null && now != node.value && now != null) {
                     node.value = now
                     movedTo(now)
                 }
@@ -172,9 +177,17 @@ internal abstract class LinuxStream(
 
     private fun current(): PulseStream? = lock.exclusive { connection }
 
+    /** A server may move a pinned stream off a removed node instead of ending it. */
+    private fun rerouted(pulse: PulseStream): Boolean {
+        val opened: String = pinnedTo ?: return false
+        val now: String = pulse.deviceName ?: return false
+        return now != opened
+    }
+
     /** Connects; called once, by the factory. @throws DesktopAudioException when it cannot. */
     fun prepare() {
         val opened: PulseStream = api.open(route.spec)
+        if (route.spec.pinned && route.follow == null) pinnedTo = opened.deviceName
         lock.exclusive { connection = opened }
     }
 
