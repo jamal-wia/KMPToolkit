@@ -2,7 +2,10 @@
 
 package io.github.jamal_wia.kmptoolkit.core.audio
 
+import io.github.jamal_wia.kmptoolkit.core.ReentrantLockHandle
+import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.newReentrantLock
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -20,7 +23,6 @@ import platform.AVFAudio.AVAudioSessionRouteChangeNotification
 import platform.AVFAudio.AVAudioSessionRouteChangePreviousRouteKey
 import platform.AVFAudio.AVAudioSessionRouteChangeReasonKey
 import platform.AVFAudio.AVAudioSessionRouteDescription
-import platform.Foundation.NSLock
 import platform.Foundation.NSNotification
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSNumber
@@ -228,8 +230,26 @@ internal class DefaultAudioSessionCoordinator(
     private val onContended: () -> Unit = {},
 ) : AudioSessionCoordinator {
 
-    // low-level-sync: native-callback - acquire and release are synchronous (release runs on cleanup paths that cannot suspend), and the lock is held across the platform call so a last release cannot deactivate the session another caller was just given
-    private val lock: NSLock = NSLock()
+    /**
+     * Blocking: acquire and release are synchronous. It is held across the platform call, so a last release
+     * cannot deactivate the session another caller was just given.
+     */
+    private val lock: StateMachineLock = StateMachineLock(
+        object : ReentrantLockHandle {
+            private val delegate: ReentrantLockHandle = newReentrantLock()
+
+            override fun lock() {
+                if (!delegate.tryLock()) {
+                    onContended()
+                    delegate.lock()
+                }
+            }
+
+            override fun unlock() = delegate.unlock()
+
+            override fun tryLock(): Boolean = delegate.tryLock()
+        },
+    )
 
     // Guarded by `lock`.
     private val holds: MutableList<Hold> = mutableListOf()
@@ -250,16 +270,16 @@ internal class DefaultAudioSessionCoordinator(
     override val events: Flow<AudioSessionEvent> = eventFlow.asSharedFlow()
 
     /** How many holds are live, for the module's own tests. */
-    internal val holdCount: Int get() = locked { holds.size }
+    internal val holdCount: Int get() = lock.exclusive { holds.size }
 
     /** How many times putting the saved configuration back was refused, for the module's own tests. */
-    internal val restoreFailureCount: Int get() = locked { restoreFailures }
+    internal val restoreFailureCount: Int get() = lock.exclusive { restoreFailures }
 
     init {
         observe(notificationCenter)
     }
 
-    override fun acquire(need: AudioSessionNeed): AudioSessionHold = locked {
+    override fun acquire(need: AudioSessionNeed): AudioSessionHold = lock.exclusive {
         val other: Hold? = holds.firstOrNull { it.need.input }
         if (need.input && other != null) {
             throw AudioSessionRefusedException(
@@ -282,8 +302,8 @@ internal class DefaultAudioSessionCoordinator(
     }
 
     private fun release(hold: Hold) {
-        locked {
-            if (!holds.remove(hold)) return@locked
+        lock.exclusive {
+            if (!holds.remove(hold)) return@exclusive
             consumeReset()
             if (preferredBy === hold) {
                 preferredBy = null
@@ -300,8 +320,8 @@ internal class DefaultAudioSessionCoordinator(
     }
 
     private fun setPreferredInput(hold: Hold, port: String?) {
-        locked {
-            if (hold !in holds) return@locked
+        lock.exclusive {
+            if (hold !in holds) return@exclusive
             control.setPreferredInput(port)
             preferredBy = if (port != null) hold else null
             preferredPort = port
@@ -309,12 +329,12 @@ internal class DefaultAudioSessionCoordinator(
     }
 
     private fun reactivate(hold: Hold) {
-        locked {
-            if (hold !in holds) return@locked
+        lock.exclusive {
+            if (hold !in holds) return@exclusive
             consumeReset()
             apply(merge(holds.map { it.need }))
             control.activate()
-            if (preferredBy !== hold) return@locked
+            if (preferredBy !== hold) return@exclusive
             try {
                 control.setPreferredInput(preferredPort)
             } catch (refusal: Throwable) {
@@ -382,18 +402,6 @@ internal class DefaultAudioSessionCoordinator(
         return AudioSessionEvent.InterruptionEnded(
             shouldResume = bits and AVAudioSessionInterruptionOptionShouldResume != 0uL,
         )
-    }
-
-    private inline fun <T> locked(block: () -> T): T {
-        if (!lock.tryLock()) {
-            onContended()
-            lock.lock()
-        }
-        try {
-            return block()
-        } finally {
-            lock.unlock()
-        }
     }
 
     private inner class Hold(val need: AudioSessionNeed) : AudioSessionHold {
