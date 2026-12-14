@@ -1,5 +1,6 @@
 package = io.github.jamal_wia.kmptoolkit.core.audio.objc.tap
 language = Objective-C
+linkerOpts = -framework AVFoundation -framework MediaToolbox -framework CoreMedia -framework CoreFoundation
 
 ---
 // The processing tap of an AVPlayer item. Its process callback runs on the player's realtime render thread,

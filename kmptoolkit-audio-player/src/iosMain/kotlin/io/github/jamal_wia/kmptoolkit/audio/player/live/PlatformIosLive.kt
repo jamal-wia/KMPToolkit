@@ -25,7 +25,9 @@ import platform.AVFAudio.AVAudioSessionPortBuiltInSpeaker
 import platform.AVFAudio.AVAudioSessionPortDescription
 import platform.AVFAudio.AVAudioSessionPortHeadphones
 import platform.AVFAudio.AVAudioSessionPortUSBAudio
+import platform.AVFAudio.IOBufferDuration
 import platform.AVFAudio.currentRoute
+import platform.AVFAudio.outputLatency
 
 /** Kotlin does not export the layout tag macro `kAudioChannelLayoutTag_DiscreteInOrder`. */
 private const val DISCRETE_IN_ORDER_TAG: UInt = 0x00930000u
@@ -62,6 +64,11 @@ internal object PlatformIosLive : IosLivePlatform {
                 LiveOutputRoute.BLUETOOTH
             else -> LiveOutputRoute.OTHER
         }
+    }
+
+    override fun outputDelaySeconds(): Double {
+        val session: AVAudioSession = AVAudioSession.sharedInstance()
+        return session.outputLatency + session.IOBufferDuration
     }
 
     override fun createNode(engine: AudioEngineInstance, format: LiveAudioFormat, volume: Float): LiveNode {

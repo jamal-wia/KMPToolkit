@@ -22,6 +22,7 @@ import platform.AVFAudio.AVAudioSessionInterruptionNotification
 import platform.AVFAudio.AVAudioSessionInterruptionTypeBegan
 import platform.AVFAudio.AVAudioSessionInterruptionTypeEnded
 import platform.AVFAudio.AVAudioSessionInterruptionTypeKey
+import platform.AVFAudio.AVAudioSessionRouteChangeNotification
 import platform.Foundation.NSNotificationCenter
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -90,6 +91,8 @@ private class Platform : IosLivePlatform {
     override fun createNode(engine: AudioEngineInstance, format: LiveAudioFormat, volume: Float): LiveNode =
         Node().also { nodes += it }
     override fun outputRoute(): LiveOutputRoute = LiveOutputRoute.SPEAKER
+    var delay: Double = 0.0
+    override fun outputDelaySeconds(): Double = delay
 }
 
 private class Source : LiveRenderSource {
@@ -197,6 +200,19 @@ class AvPlayerNodeLiveEngineTest {
             val format = livePlaybackFormat(48_000, channels)
             assertEquals(channels.toUInt(), format.channelCount)
         }
+    }
+
+    @Test
+    fun theQueueCoversTheDelayOfTheOutput() {
+        platform.delay = 0.2
+        started()
+        // Three buffers of 20 ms ahead, plus the 200 ms between rendering a buffer and hearing it.
+        assertEquals(13, node.scheduled)
+
+        platform.delay = 0.0
+        center.postNotificationName(AVAudioSessionRouteChangeNotification, null, null)
+        repeat(11) { node.playOne() }
+        assertEquals(3, node.pending.size)
     }
 
     @Test

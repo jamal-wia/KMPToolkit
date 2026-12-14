@@ -1,5 +1,6 @@
 package = io.github.jamal_wia.kmptoolkit.core.audio.objc
 language = Objective-C
+linkerOpts = -framework AVFAudio -framework Foundation
 
 ---
 // AVFAudio reports an invalid graph operation by raising an NSException, which Kotlin/Native cannot catch:
