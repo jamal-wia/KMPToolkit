@@ -99,11 +99,11 @@ applied. `AudioInputs.support` answers `No` for an `IF_AVAILABLE` feature that w
   `BuiltInOutput`: `LOUDSPEAKER` (default), `EARPIECE`; used only when no headset is connected. `OtherAppsAudio`:
   `STOP` (default), `DUCK`, `MIX`. A request with a policy is honoured or refused: `SupportReport.playback` says in
   advance, `prepare` fails with `UnsupportedPlayback` (cannot) or `StartRefused(SESSION_REFUSED)` (the system said
-  no). Android and desktop cannot apply a policy yet and refuse one; iOS applies it unless
-  `managesAudioSession = false`, and app-audio capture alone does not offer the earpiece.
+  no). iOS applies it unless `managesAudioSession = false`, and app-audio capture alone does not offer the earpiece;
+  Android and desktop answer per request (see the platform notes).
 - `AudioOutputKind`: `SPEAKER`, `EARPIECE`, `WIRED`, `USB`, `BLUETOOTH`, `OTHER`, `UNKNOWN`: where playback goes,
   from `PreparedRecording.output` and `RecordingEvent.OutputChanged`. Null / never told where the platform does not
-  report it (today: Android and desktop).
+  report it (Java Sound; Android outside a call before API 33).
 - `RecordingEvent` (all with `recordingId` and `position`): see [the guide](03-guide.md#watching-events).
   `LossCause`: `PLATFORM_OVERRUN`, `ENGINE_RESTART`, `INTERRUPTION`, `INGEST_OVERFLOW`, `SOURCE_STALLED`.
 - `Unsupported` and `UnsupportedCode` live in `io.github.jamal_wia.kmptoolkit.core.audio`.

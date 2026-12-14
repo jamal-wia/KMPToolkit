@@ -86,6 +86,19 @@ written as the audio arrives.
   only to the platform buffer (half a second or more). Where the platform gives no timestamp nothing is detected.
 - The silencing monitor is best effort: a device that refuses to register it records as below API 29.
 - Monitoring takes mono or stereo. No foreground service or wake lock is created.
+- **Playback (`RecordingRequest.playback`).** Without a policy nothing is asked: a recording with echo cancellation or
+  noise suppression holds the call mode, in which call playback comes out of the **earpiece**. With a policy:
+  - `builtInOutput` applies while the recording holds the call mode and no wired, USB, LE Audio headset or hearing aid
+    is connected, and not with `InputSelection.BluetoothHeadset`. `LOUDSPEAKER` needs nothing otherwise; `EARPIECE`
+    needs the call mode (`COMBINATION_NOT_OFFERED` without it) and an earpiece (`HARDWARE_ABSENT`). It does not move
+    media-usage players. A player that holds the call mode while the recording is paused plays to the system's choice.
+  - `STOP` and `DUCK` hold the audio focus from `prepare` until the recording ends, released by a pause with
+    `RELEASE_INPUT`. The suite's players share that request and go on; a player of your own that handles audio focus
+    sees another application's request. They are not offered for a recording of device audio, which they would
+    silence. `MIX` asks for no focus.
+  - A refusal by the system is `StartRefused(SESSION_REFUSED)`.
+- `PreparedRecording.output` and `OutputChanged`: from API 31 the communication device while the call mode is held;
+  otherwise from API 33 where media goes; `null` elsewhere.
 - **Monitoring is not low latency.** It goes through `AudioRecord` and `AudioTrack` at the recording rate (the fast
   output path needs the device rate): expect roughly 80 to 200 ms with a wired or USB headset and 200 to 300 ms or
   more over Bluetooth A2DP or LE, which counts as headphones. Fit for checking what is recorded, not for singing to.
