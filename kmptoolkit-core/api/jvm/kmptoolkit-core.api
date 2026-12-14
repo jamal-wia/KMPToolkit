@@ -223,6 +223,8 @@ public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopRenderStream
 public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopSampleFormat : java/lang/Enum {
 	public static final field FLOAT32 Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopSampleFormat;
 	public static final field INT16 Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopSampleFormat;
+	public static final field INT24 Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopSampleFormat;
+	public static final field INT32 Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopSampleFormat;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopSampleFormat;
 	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopSampleFormat;

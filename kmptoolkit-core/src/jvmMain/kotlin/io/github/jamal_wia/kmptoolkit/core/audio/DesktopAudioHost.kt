@@ -79,7 +79,7 @@ public class DesktopDeviceAudioSupport(
 
 /** How the platform stores one sample; streams always hand the library interleaved `Float` values. */
 @ToolkitInternalApi
-public enum class DesktopSampleFormat { INT16, FLOAT32 }
+public enum class DesktopSampleFormat { INT16, INT24, INT32, FLOAT32 }
 
 /** The format of a stream. */
 @ToolkitInternalApi
@@ -102,8 +102,8 @@ public class DesktopStreamFormat(
 }
 
 /**
- * What to open: [format] is what is wanted ([DesktopSampleFormat.FLOAT32] falls back to 16-bit when the device has no float
- * line), [deviceId] a [DesktopDevice.id] or `null` for the system default, [framesPerBuffer] the size of one block.
+ * What to open: [format] is what is wanted ([DesktopSampleFormat.FLOAT32] falls back to an integer format when the device
+ * has no float line), [deviceId] a [DesktopDevice.id] or `null` for the system default, [framesPerBuffer] the size of one block.
  *
  * [voice] is the processing wanted: on a capture, the features to apply to the microphone (only ones
  * [DesktopAudioHost.voiceFeatures] names); on a playback, a non-empty set says this is the output of a two-way

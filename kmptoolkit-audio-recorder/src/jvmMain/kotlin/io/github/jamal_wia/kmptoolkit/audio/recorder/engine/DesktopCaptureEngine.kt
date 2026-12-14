@@ -304,10 +304,7 @@ internal class DesktopCaptureEngine(
             requested = request.format,
             deviceSampleRate = tracks.first().hardwareRate(),
             deviceChannelCount = tracks.first().sourceChannels(),
-            capturePrecision = when (tracks.first().sampleFormat) {
-                DesktopSampleFormat.INT16 -> CapturePrecision.INT16
-                DesktopSampleFormat.FLOAT32 -> CapturePrecision.FLOAT32
-            },
+            capturePrecision = tracks.first().sampleFormat.precision(),
             resampledFrom = tracks.first().converted(),
         )
 
@@ -664,11 +661,7 @@ internal class DesktopCaptureEngine(
                         offset = 0,
                         frames = frames,
                         channelCount = channels,
-                        precision = if (sampleFormat == DesktopSampleFormat.INT16) {
-                            CapturePrecision.INT16
-                        } else {
-                            CapturePrecision.FLOAT32
-                        },
+                        precision = sampleFormat.precision(),
                         captureTimeNanos = captureTimeNanos,
                         platformGapFrames = platformGapFrames,
                     )
@@ -720,6 +713,13 @@ internal fun DesktopDevice.toInfo(): AudioDeviceInfo = AudioDeviceInfo(
     sampleRates = sampleRates,
     maxChannelCount = maxChannelCount,
 )
+
+private fun DesktopSampleFormat.precision(): CapturePrecision = when (this) {
+    DesktopSampleFormat.INT16 -> CapturePrecision.INT16
+    DesktopSampleFormat.INT24 -> CapturePrecision.INT24
+    DesktopSampleFormat.INT32 -> CapturePrecision.INT32
+    DesktopSampleFormat.FLOAT32 -> CapturePrecision.FLOAT32
+}
 
 private fun DesktopDeviceKind.toInputKind(): InputKind = when (this) {
     DesktopDeviceKind.BUILT_IN -> InputKind.BUILT_IN

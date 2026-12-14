@@ -20,6 +20,11 @@ import kotlinx.coroutines.launch
 
 private val NUMBERED_SUFFIX = Regex(" #\\d+$")
 
+/** A microphone interface may deliver more than 16 bits; playback has nothing to gain from asking. */
+private val CAPTURE_INTEGERS: List<DesktopSampleFormat> =
+    listOf(DesktopSampleFormat.INT32, DesktopSampleFormat.INT24, DesktopSampleFormat.INT16)
+private val RENDER_INTEGERS: List<DesktopSampleFormat> = listOf(DesktopSampleFormat.INT16)
+
 /** The hosts of this process. */
 internal object ProcessHosts {
     val javaSound: DesktopAudioHost by lazy {
@@ -80,14 +85,14 @@ internal class JavaSoundHost(
         if (isPackagedWithoutMicrophoneDescription(javaHome)) {
             throw DesktopAudioException(DesktopAudioError.PERMISSION_DENIED)
         }
-        val (line: CaptureLine, format: DesktopStreamFormat) = openFirst(request) { candidate ->
+        val (line: CaptureLine, format: DesktopStreamFormat) = openFirst(request, CAPTURE_INTEGERS) { candidate ->
             catalog.openCapture(request.deviceId, candidate, request.framesPerBuffer)
         }
         return JavaSoundCaptureStream(line, format, request.framesPerBuffer, sink, watch(request.deviceId))
     }
 
     override fun openRender(request: DesktopStreamRequest, source: DesktopRenderSource): DesktopRenderStream {
-        val (line: RenderLine, format: DesktopStreamFormat) = openFirst(request) { candidate ->
+        val (line: RenderLine, format: DesktopStreamFormat) = openFirst(request, RENDER_INTEGERS) { candidate ->
             catalog.openRender(request.deviceId, candidate, request.framesPerBuffer)
         }
         return JavaSoundRenderStream(line, format, request.framesPerBuffer, source, watch(request.deviceId))
@@ -99,20 +104,35 @@ internal class JavaSoundHost(
         sink: DesktopCaptureSink,
     ): DesktopCaptureStream = throw DesktopAudioException(DesktopAudioError.UNSUPPORTED_RUNTIME)
 
-    /** Float is tried first when it was asked for; 16-bit is what every line can be expected to take. */
+    /**
+     * Float is tried first when it was asked for, then [integers] in turn; the last one, 16-bit, is what every line can
+     * be expected to take. A driver refuses a format it cannot do in more than one way, so any failure that is not
+     * about the device or the permission moves on.
+     */
     private fun <L> openFirst(
         request: DesktopStreamRequest,
+        integers: List<DesktopSampleFormat>,
         open: (DesktopStreamFormat) -> L,
     ): Pair<L, DesktopStreamFormat> {
         val wanted: DesktopStreamFormat = request.format
-        if (wanted.sampleFormat == DesktopSampleFormat.FLOAT32) {
+        // A request for 16-bit is taken at its word.
+        val tried: List<DesktopSampleFormat> = if (wanted.sampleFormat == DesktopSampleFormat.FLOAT32) {
+            listOf(DesktopSampleFormat.FLOAT32) + integers
+        } else {
+            listOf(DesktopSampleFormat.INT16)
+        }
+        val candidates: List<DesktopStreamFormat> = tried.map {
+            DesktopStreamFormat(wanted.sampleRate, wanted.channelCount, it)
+        }
+        for (candidate: DesktopStreamFormat in candidates.dropLast(1)) {
             try {
-                return open(wanted) to wanted
+                return open(candidate) to candidate
             } catch (error: DesktopAudioException) {
-                if (error.error != DesktopAudioError.UNSUPPORTED_FORMAT) throw error
+                if (error.error != DesktopAudioError.UNSUPPORTED_FORMAT && error.error != DesktopAudioError.FAILED) {
+                    throw error
+                }
             }
         }
-        val integer = DesktopStreamFormat(wanted.sampleRate, wanted.channelCount, DesktopSampleFormat.INT16)
-        return open(integer) to integer
+        return open(candidates.last()) to candidates.last()
     }
 }

@@ -3,6 +3,8 @@
 package io.github.jamal_wia.kmptoolkit.core.audio
 
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.LinkedBlockingQueue
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -63,6 +65,21 @@ class JavaSoundStreamsTest {
 
         assertEquals(listOf(0.5f, -1f, 0f), sink.blocks.next())
         stream.close()
+    }
+
+    @Test
+    fun packedTwentyFourAndThirtyTwoBitSamplesReachTheSinkAsFloats() {
+        val packed = byteArrayOf(0, 0, 0x40, 0, 0, 0x80.toByte(), 0, 0, 0)
+        val wide: ByteArray = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(1 shl 30).putInt(Int.MIN_VALUE).putInt(0).array()
+        for ((sampleFormat, bytes) in listOf(DesktopSampleFormat.INT24 to packed, DesktopSampleFormat.INT32 to wide)) {
+            val stream: JavaSoundCaptureStream = capture(DesktopStreamFormat(8_000, 1, sampleFormat))
+            stream.start()
+            line.script.put(bytes)
+
+            assertEquals(listOf(0.5f, -1f, 0f), sink.blocks.next())
+            stream.close()
+        }
     }
 
     @Test
