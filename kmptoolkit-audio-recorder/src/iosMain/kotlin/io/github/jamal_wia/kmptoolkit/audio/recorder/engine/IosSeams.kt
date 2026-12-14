@@ -1,0 +1,61 @@
+@file:OptIn(ToolkitInternalApi::class)
+
+package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
+
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
+import io.github.jamal_wia.kmptoolkit.audio.recorder.SystemMicrophoneMode
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineInstance
+
+/** Interleaved Float32 audio of one tap buffer, already in the requested rate and channel count. */
+internal class CaptureBlock(
+    val samples: FloatArray,
+    val frames: Int,
+    /** Time of the first frame on the host clock, `null` when the platform gave none. */
+    val hostTimeNanos: Long?,
+)
+
+internal interface InputTap {
+    /** Format of the input bus the tap reads. */
+    val deviceSampleRate: Int
+    val deviceChannelCount: Int
+
+    /** Idempotent, never throws. */
+    fun remove()
+}
+
+/** Every platform call of the capture engine. The tap functions run on the shared engine's queue. */
+internal interface IosCapturePlatform {
+    fun permission(): PermissionState
+
+    /** Input ports the session offers now. */
+    fun inputs(): List<AudioDeviceInfo>
+
+    /** The input port of the current route. */
+    fun currentInput(): AudioDeviceInfo?
+
+    /** For a session the app configures itself. */
+    fun categoryAllowsRecording(): Boolean
+
+    fun microphoneMode(): SystemMicrophoneMode?
+
+    /**
+     * Taps the input node and converts to [sampleRate] and [channelCount].
+     *
+     * @throws io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineException when the input has no usable format.
+     * @throws UnsupportedChannelCount when the input has fewer channels than asked.
+     */
+    fun installTap(
+        engine: AudioEngineInstance,
+        sampleRate: Int,
+        channelCount: Int,
+        onBlock: (CaptureBlock) -> Unit,
+    ): InputTap
+
+    fun voiceProcessingActive(engine: AudioEngineInstance): Boolean
+
+    fun setGainControl(engine: AudioEngineInstance, enabled: Boolean)
+}
+
+internal class UnsupportedChannelCount(val available: Int) :
+    IllegalStateException("The input has only $available channel(s).")
