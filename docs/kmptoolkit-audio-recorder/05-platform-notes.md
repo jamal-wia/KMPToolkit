@@ -269,9 +269,9 @@ silent playback, loopback and process loopback, the settings of the Voice Captur
 - The permission is not reported; there is no AAC encoder.
 
 None of the desktop behaviour has been observed on a real microphone: the tests drive fakes. On one Mac, device listing,
-the permission read, silent playback and AAC writing were run for real. The Linux host was run against a real
-PulseAudio server with null sinks in a container (no sound hardware, not PipeWire): devices, capture, playback,
-following the default output, device removal and server loss.
+the permission read, silent playback and AAC writing were run for real. The Linux host was run in containers
+with null sinks and no sound hardware, against PulseAudio and against PipeWire 1.4 through `pipewire-pulse`: devices,
+capture, playback, following the default output, device removal and server loss.
 
 ## When the system ends a recording
 
