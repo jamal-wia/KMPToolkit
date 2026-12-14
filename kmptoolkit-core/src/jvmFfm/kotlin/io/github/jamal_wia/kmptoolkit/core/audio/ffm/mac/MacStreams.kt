@@ -404,11 +404,13 @@ internal class MacCaptureStream(
     private val reportsRoute: Boolean = true,
 ) : DesktopCaptureStream {
 
-    override var deviceSampleRate: Int? = deviceSampleRate
-        private set
+    // Cells: the stream thread and the thread of a move write them, any thread may read.
+    private val hardwareRate: MutableStateFlow<Int?> = MutableStateFlow(deviceSampleRate)
+    private val hardwareChannels: MutableStateFlow<Int?> = MutableStateFlow(deviceChannelCount)
 
-    override var deviceChannelCount: Int? = deviceChannelCount
-        private set
+    override val deviceSampleRate: Int? get() = hardwareRate.value
+
+    override val deviceChannelCount: Int? get() = hardwareChannels.value
 
     /**
      * What one unit puts into the ring, from sample [start] on; [droppedBase] is the count of dropped frames that lie
@@ -600,11 +602,11 @@ internal class MacCaptureStream(
             }
             // Without a hardware to ask, the rate of the unit is the one the sound has.
             if (hardware == null && this@MacCaptureStream.deviceSampleRate != null) {
-                this@MacCaptureStream.deviceSampleRate = fresh.sampleRate
+                hardwareRate.value = fresh.sampleRate
             }
             hardware?.invoke(target)?.let { device ->
-                if (device.nominalRate > 0) this@MacCaptureStream.deviceSampleRate = device.nominalRate
-                if (device.inputChannels > 0) this@MacCaptureStream.deviceChannelCount = device.inputChannels
+                if (device.nominalRate > 0) hardwareRate.value = device.nominalRate
+                if (device.inputChannels > 0) hardwareChannels.value = device.inputChannels
             }
             val old: Input = written.value
             if (old.rate == fresh.sampleRate && old.channels == fresh.channelCount) return true
@@ -666,7 +668,7 @@ internal class MacCaptureStream(
         if (rate == format.sampleRate) return null
         converters.value[rate]?.let { return it }
         val converter: MacRateConverter = api.createRateConverter(rate, format.sampleRate, format.channelCount)
-        if (deviceSampleRate == null) deviceSampleRate = rate
+        hardwareRate.compareAndSet(null, rate)
         return Converting(converter, rate, format.sampleRate, format.channelCount)
             .also { made -> converters.update { it + (rate to made) } }
     }
