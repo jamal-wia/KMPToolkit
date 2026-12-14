@@ -1,0 +1,149 @@
+@file:OptIn(ToolkitInternalApi::class, ExperimentalForeignApi::class, BetaInteropApi::class)
+
+package io.github.jamal_wia.kmptoolkit.core.audio
+
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import kotlinx.cinterop.BetaInteropApi
+import kotlinx.cinterop.CValue
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.ObjCObjectVar
+import kotlinx.cinterop.alloc
+import kotlinx.cinterop.cValue
+import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.ptr
+import kotlinx.cinterop.value
+import platform.AVFAudio.AVAudioSession
+import platform.AVFAudio.AVAudioSessionCategoryOptionAllowBluetooth
+import platform.AVFAudio.AVAudioSessionCategoryOptionAllowBluetoothA2DP
+import platform.AVFAudio.AVAudioSessionCategoryOptionDefaultToSpeaker
+import platform.AVFAudio.AVAudioSessionCategoryOptionMixWithOthers
+import platform.AVFAudio.AVAudioSessionCategoryPlayAndRecord
+import platform.AVFAudio.AVAudioSessionCategoryPlayback
+import platform.AVFAudio.AVAudioSessionModeDefault
+import platform.AVFAudio.AVAudioSessionModeMeasurement
+import platform.AVFAudio.AVAudioSessionModeMoviePlayback
+import platform.AVFAudio.AVAudioSessionModeVoiceChat
+import platform.AVFAudio.AVAudioSessionPortDescription
+import platform.AVFAudio.AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation
+import platform.AVFAudio.availableInputs
+import platform.AVFAudio.setActive
+import platform.Foundation.NSError
+import platform.Foundation.NSOperatingSystemVersion
+import platform.Foundation.NSProcessInfo
+
+/**
+ * `AVAudioSessionCategoryOptionBluetoothHighQualityRecording`, as the value of the SDK header: it exists
+ * from iOS 26, so it is only set there.
+ */
+private const val BLUETOOTH_HIGH_QUALITY_RECORDING: ULong = 0x80000uL
+
+private const val HIGH_QUALITY_RECORDING_MAJOR_VERSION: Long = 26L
+
+/** The category-option bits of [this]; [highQualityAvailable] says whether the system knows the iOS 26 bit. */
+internal fun AudioSessionOptions.toCategoryOptionBits(highQualityAvailable: Boolean): ULong {
+    var bits: ULong = 0uL
+    if (bluetoothHfp) bits = bits or AVAudioSessionCategoryOptionAllowBluetooth
+    if (bluetoothA2dp) bits = bits or AVAudioSessionCategoryOptionAllowBluetoothA2DP
+    if (bluetoothHighQualityRecording && highQualityAvailable) bits = bits or BLUETOOTH_HIGH_QUALITY_RECORDING
+    if (defaultToSpeaker) bits = bits or AVAudioSessionCategoryOptionDefaultToSpeaker
+    if (mixWithOthers) bits = bits or AVAudioSessionCategoryOptionMixWithOthers
+    return bits
+}
+
+/** The real `AVAudioSession.sharedInstance()`. Every `NSError` is captured and thrown. */
+internal object PlatformAudioSessionControl : AudioSessionControl {
+
+    private val session: AVAudioSession get() = AVAudioSession.sharedInstance()
+
+    override fun snapshot(): SessionSnapshot =
+        SessionSnapshot(category = session.category, mode = session.mode, options = session.categoryOptions)
+
+    override fun configure(category: AudioSessionCategory, mode: AudioSessionMode, options: AudioSessionOptions) {
+        val highQuality: Boolean = NSProcessInfo.processInfo.isOperatingSystemAtLeastVersion(highQualityVersion())
+        setCategory(
+            category = when (category) {
+                AudioSessionCategory.PLAY_AND_RECORD -> AVAudioSessionCategoryPlayAndRecord
+                AudioSessionCategory.PLAYBACK -> AVAudioSessionCategoryPlayback
+            },
+            mode = when (mode) {
+                AudioSessionMode.DEFAULT -> AVAudioSessionModeDefault
+                AudioSessionMode.MEASUREMENT -> AVAudioSessionModeMeasurement
+                AudioSessionMode.VOICE_CHAT -> AVAudioSessionModeVoiceChat
+                AudioSessionMode.MOVIE_PLAYBACK -> AVAudioSessionModeMoviePlayback
+            },
+            options = options.toCategoryOptionBits(highQuality),
+        )
+    }
+
+    override fun activate() {
+        refusing(AudioSessionRefusedException.Stage.ACTIVATE, "activated") { errorRef ->
+            session.setActive(true, error = errorRef.ptr)
+        }
+    }
+
+    override fun deactivate() {
+        // NotifyOthersOnDeactivation: without it another app's music stays paused until it notices.
+        session.setActive(
+            active = false,
+            withOptions = AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation,
+            error = null,
+        )
+    }
+
+    override fun restore(snapshot: SessionSnapshot) {
+        setCategory(
+            category = snapshot.category ?: return,
+            mode = snapshot.mode ?: AVAudioSessionModeDefault,
+            options = snapshot.options,
+        )
+    }
+
+    override fun setPreferredInput(port: String?) {
+        val description: AVAudioSessionPortDescription? = port?.let { uid: String ->
+            session.availableInputs.orEmpty()
+                .filterIsInstance<AVAudioSessionPortDescription>()
+                .firstOrNull { it.UID == uid }
+                ?: throw AudioSessionRefusedException(
+                    stage = AudioSessionRefusedException.Stage.PREFERRED_INPUT,
+                    errorDomain = null,
+                    errorCode = null,
+                    message = "The audio input '$uid' is not among the available inputs.",
+                )
+        }
+        refusing(AudioSessionRefusedException.Stage.PREFERRED_INPUT, "given the preferred input") { errorRef ->
+            session.setPreferredInput(description, error = errorRef.ptr)
+        }
+    }
+
+    private fun setCategory(category: String?, mode: String?, options: ULong) {
+        refusing(AudioSessionRefusedException.Stage.SET_CATEGORY, "configured") { errorRef ->
+            session.setCategory(category = category, mode = mode, options = options, error = errorRef.ptr)
+        }
+    }
+
+    private fun highQualityVersion(): CValue<NSOperatingSystemVersion> = cValue {
+        majorVersion = HIGH_QUALITY_RECORDING_MAJOR_VERSION
+        minorVersion = 0
+        patchVersion = 0
+    }
+
+    private inline fun refusing(
+        stage: AudioSessionRefusedException.Stage,
+        verb: String,
+        call: (ObjCObjectVar<NSError?>) -> Boolean,
+    ) {
+        memScoped {
+            val errorRef: ObjCObjectVar<NSError?> = alloc()
+            val done: Boolean = call(errorRef)
+            val error: NSError? = errorRef.value
+            if (!done || error != null) {
+                throw AudioSessionRefusedException(
+                    stage = stage,
+                    errorDomain = error?.domain,
+                    errorCode = error?.code,
+                    message = "AVAudioSession could not be $verb: ${error?.localizedDescription}",
+                )
+            }
+        }
+    }
+}

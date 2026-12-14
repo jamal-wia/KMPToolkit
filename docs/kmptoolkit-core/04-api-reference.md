@@ -133,3 +133,62 @@ Details that tests pin down:
 - **Last call wins.** The count changes atomically, at the call. Each main-thread write applies the
   count as it is when the write runs. A change queued from a background thread therefore never
   overrides a later one made on the main thread.
+
+## `SharedAudioSession` (iOS only, package `...core.audio`)
+
+```kotlin
+public val SharedAudioSession: AudioSessionCoordinator
+public fun newAudioSessionCoordinator(control: AudioSessionControl, notificationCenter: NSNotificationCenter = ...): AudioSessionCoordinator
+
+public interface AudioSessionCoordinator {
+    public fun acquire(need: AudioSessionNeed): AudioSessionHold
+    public val events: Flow<AudioSessionEvent>
+}
+public interface AudioSessionHold {
+    public fun release()
+    public fun setPreferredInput(port: String?)
+}
+public class AudioSessionNeed(input: Boolean, mode: AudioSessionMode, options: AudioSessionOptions = ..., owner: String)
+```
+
+Reference-counted holds on the process-wide `AVAudioSession`. All `@ToolkitInternalApi`, as are the types they use
+(`AudioSessionMode`, `AudioSessionCategory`, `AudioSessionOptions`, `AudioSessionRefusedException`,
+`AudioSessionEvent`, `SessionSnapshot`, `AudioSessionControl`).
+
+| Rule | Contract |
+|---|---|
+| Category | `PlayAndRecord` while any input hold lives, otherwise `Playback`. |
+| Mode | The most recent input hold's; with no input hold, the most recent playback hold's. |
+| Options | Bluetooth HFP and high-quality recording (iOS 26) from the input hold; A2DP, default-to-speaker and mix-with-others are the OR over the live holds. In `Playback` only mix-with-others applies. |
+| Applying | `setCategory` only when the configuration changes or is unknown (first use, after the last release, after a media-services reset). The session is activated on every `acquire`. |
+| Single input | A second input hold is refused (`SET_CATEGORY`, domain `kmptoolkit`, code 1) and not counted. |
+| Restore | The category, mode and options found before the first hold are put back at the last release. |
+| Deactivation | Only when the hold released last is an input hold. |
+| Refusal | `acquire` throws `AudioSessionRefusedException` and counts nothing; `release` never throws. |
+| Preferred input | Set by port UID on a hold; cleared when that hold is released. |
+| Events | Interruption began and ended, route change, media-services reset, observed for any sender. Only events that happen while collecting are delivered. |
+
+## `SharedAudioEngine` (iOS only, package `...core.audio`)
+
+```kotlin
+public val SharedAudioEngine: AudioEngineHost
+public fun newAudioEngineHost(port: AudioEnginePort): AudioEngineHost
+
+public interface AudioEngineHost { public fun attach(client: AudioEngineClient): AudioEngineLease }
+public interface AudioEngineLease {
+    public fun start()
+    public fun stop()
+    public fun release()
+}
+```
+
+One `AVAudioEngine` for the process, used only on one private serial queue. All `@ToolkitInternalApi`, as are
+`AudioEngineClient`, `AudioEngineClientKind`, `AudioEngineInstance`, `AudioEnginePort` and `AudioEngineException`.
+
+| Behaviour | Contract |
+|---|---|
+| Lifetime | Created by the first `attach`, stopped and dropped by the last `release`. |
+| Running | While at least one lease has `start`ed and not `stop`ped. |
+| Clients | `INPUT` (one at a time), `PLAYER`, `MONITOR`. `onAttach`, `onDetach`, `onConfigurationChange` and `onEngineFailed` run on the engine queue and may call their lease. |
+| Voice processing | Follows the input client; changed only with the engine stopped, and switched off when that client leaves. |
+| Configuration change | Every client is told once, then the engine is restarted if needed; a failure goes to `onEngineFailed`. |

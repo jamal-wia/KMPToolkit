@@ -6,8 +6,9 @@ plugins {
 kmptoolkitPublish {
     pomName.set("KMPToolkit Core")
     pomDescription.set(
-        "Internal support artifact of the KMPToolkit suite: the cross-module internal API marker " +
-            "and the state-machine lock the suite's players and recorder share. Not meant to be " +
+        "Internal support artifact of the KMPToolkit suite: the cross-module internal API marker, " +
+            "the state-machine lock the suite's players and recorder share, and the shared iOS audio " +
+            "session and engine. Not meant to be " +
             "depended on directly — it is pulled in transitively by the modules that need it, and " +
             "nothing in it carries a compatibility promise."
     )
@@ -26,6 +27,10 @@ kotlin {
     jvm()
 
     sourceSets {
+        iosMain.dependencies {
+            // api: the audio-session coordinator exposes its events as a Flow.
+            api(libs.kotlinx.coroutines.core)
+        }
         commonTest.dependencies {
             implementation(libs.kotlinx.coroutines.test)
         }

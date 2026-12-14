@@ -9,6 +9,10 @@ silently folded into `Changed`, since minor version bumps are not yet a compatib
 
 ## [Unreleased]
 
+### Added
+
+- `kmptoolkit-core` (iOS, internal `@ToolkitInternalApi`, no compatibility promise): a coordinator of the process-wide `AVAudioSession` that merges what its holders need and restores the previous configuration, and a shared `AVAudioEngine` host. The artifact now exposes `kotlinx-coroutines-core` on iOS.
+
 ## [7.0.0] - <date at release>
 
 Source and binary breaking for `kmptoolkit-audio-player` and `kmptoolkit-audio-player-testing`, for implementers of `VideoPlayer` or `VideoControlsScope`, and for `kmptoolkit-downloader` (`DownloaderRegistry.current`). The audio player gains the desktop (`jvm`) target and two opt-in desktop engines, and is brought level with the video player. Migration recipe: [`docs/kmptoolkit-audio-player/07-migrating-to-7.md`](docs/kmptoolkit-audio-player/07-migrating-to-7.md).
