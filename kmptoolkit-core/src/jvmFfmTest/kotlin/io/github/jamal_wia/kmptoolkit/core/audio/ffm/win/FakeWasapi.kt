@@ -103,6 +103,13 @@ internal class FakeCapture(spec: WinClientSpec, signal: WinSignal) : FakeClient(
         signal!!.set()
     }
 
+    /** The outputs the client was told to listen to, in order. */
+    val references: LinkedBlockingQueue<String> = LinkedBlockingQueue()
+
+    override fun listenTo(outputId: String?) {
+        references.put(outputId ?: "none")
+    }
+
     override fun reset() {
         calls.put("reset")
     }

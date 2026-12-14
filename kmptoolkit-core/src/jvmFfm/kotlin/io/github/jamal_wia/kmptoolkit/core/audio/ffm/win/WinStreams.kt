@@ -41,7 +41,9 @@ internal class WinKeeper(
     private val target: () -> String?,
     private val open: (String) -> WinRenderClient?,
 ) {
-    private var device: String? = null
+    /** The device the silence plays on. */
+    var device: String? = null
+        private set
     private var output: WinRenderClient? = null
     private var running: Boolean = false
     private var silence: FloatArray = FloatArray(0)
@@ -119,9 +121,11 @@ internal class WinOpened<C : WinClient>(
     private val followsKeeper: Boolean = false,
 ) {
     fun start() {
+        // The device the silence plays on may have changed since the client was opened.
+        keeper?.renew()
         keeper?.start()
         try {
-            client.start()
+            startClient()
         } catch (error: DesktopAudioException) {
             keeper?.stop()
             throw error
@@ -132,12 +136,17 @@ internal class WinOpened<C : WinClient>(
         keeper?.feed()
     }
 
+    private fun startClient() {
+        if (followsKeeper) client.listenTo(keeper?.device)
+        client.start()
+    }
+
     /** @throws DesktopAudioException when the client cannot start again. */
     fun renew() {
         val moved: Boolean = keeper?.renew() ?: return
         if (moved && followsKeeper) {
             client.stop()
-            client.start()
+            startClient()
         }
     }
 

@@ -203,6 +203,8 @@ class WinAudioHostTest {
         assertEquals("headphones", second.source)
         assertEquals(listOf("start", "dispose"), first.calls.toList())
         assertEquals(listOf("start"), second.calls.toList())
+        // Each start names the output the silence plays on.
+        assertEquals(listOf("speakers", "headphones"), client.references.toList())
         stream.close()
     }
 

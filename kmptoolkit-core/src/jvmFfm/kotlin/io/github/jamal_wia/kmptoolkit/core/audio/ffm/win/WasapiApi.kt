@@ -54,6 +54,9 @@ internal interface WinClient {
 
     fun start()
 
+    /** The output a voice client's echo canceller has to listen to, `null` for none. Only while stopped. */
+    fun listenTo(outputId: String?) = Unit
+
     /** Never throws. */
     fun stop()
 

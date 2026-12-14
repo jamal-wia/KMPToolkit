@@ -55,14 +55,15 @@ internal class FfmVoiceCapture(private val api: FfmWasapiApi, private val com: C
         val source: WinSource.Endpoint = spec.source as WinSource.Endpoint
         val microphone: Int = api.endpointIds(input = true).indexOf(source.id)
         if (microphone < 0) throw DesktopAudioException(DesktopAudioError.DEVICE_NOT_FOUND)
-        return create(spec, microphone)
+        return create(spec, microphone, source.id)
     }
 
     /**
      * A DSP set up for the capture device at [microphone] ([DEFAULT_DEVICE] for the default one) and the default
-     * output. It opens no device until it is started.
+     * output. It opens no device until it is started. With [microphoneId] the positions of the devices are looked up
+     * again before every start, since they move when a device comes or goes.
      */
-    fun create(spec: WinClientSpec, microphone: Int): VoiceCaptureClient =
+    fun create(spec: WinClientSpec, microphone: Int, microphoneId: String? = null): VoiceCaptureClient =
         Arena.ofConfined().use { arena ->
             val dmo: MemorySegment = Win32.create(arena, CLSID_VOICE_CAPTURE, IID_MEDIA_OBJECT)
             var store: MemorySegment = NULL
@@ -73,21 +74,34 @@ internal class FfmVoiceCapture(private val api: FfmWasapiApi, private val com: C
                 configure(arena, store, microphone, spec)
                 check(comCall(dmo, 9, 0, mediaType(arena, spec.sampleRate), 0))
                 val applied: Map<DesktopVoiceFeature, Boolean> = readBack(arena, store, spec.voice)
-                VoiceCaptureClient(FfmVoiceDmo(dmo, spec.sampleRate, com), spec.sampleRate, applied)
+                // The DSP keeps its property store for as long as it lives.
+                VoiceCaptureClient(
+                    FfmVoiceDmo(dmo, store, spec.sampleRate, com, ::selectDevices),
+                    spec.sampleRate,
+                    applied,
+                    microphoneId?.let { VoiceDevices(it) { input -> com.run { api.endpointIds(input) } } },
+                )
             } catch (error: DesktopAudioException) {
+                release(store)
                 release(dmo)
                 throw error
-            } finally {
-                release(store)
             }
+        }
+
+    /** The speaker in the high half, the microphone in the low one; [DEFAULT_DEVICE] is the default. */
+    private fun selectDevices(store: MemorySegment, speaker: Int, microphone: Int): Int =
+        Arena.ofConfined().use { arena ->
+            val variant: MemorySegment = arena.allocate(24, 8)
+            variant.set(SHORT, 0, VT_I4)
+            variant.set(INT, 8, (speaker shl 16) or microphone)
+            comCall(store, 6, key(arena, DEVICE_INDEXES), variant)
         }
 
     private fun configure(arena: Arena, store: MemorySegment, microphone: Int, spec: WinClientSpec) {
         val echo: Boolean = DesktopVoiceFeature.ECHO_CANCELLATION in spec.voice
         set(arena, store, SOURCE_MODE, VT_BOOL, VARIANT_TRUE)
         set(arena, store, SYSTEM_MODE, VT_I4, if (echo) MODE_ECHO_CANCELLATION else MODE_NOISE_AND_GAIN)
-        // The speaker in the high half, the microphone in the low one; all ones is the default.
-        set(arena, store, DEVICE_INDEXES, VT_I4, (0xFFFF shl 16) or microphone)
+        check(selectDevices(store, DEFAULT_DEVICE, microphone))
         set(arena, store, FEATURE_MODE, VT_BOOL, VARIANT_TRUE)
         val noise: Boolean = DesktopVoiceFeature.NOISE_SUPPRESSION in spec.voice
         set(arena, store, NOISE_SUPPRESSION, VT_I4, if (noise) 1 else 0)
@@ -234,8 +248,14 @@ internal class MediaBuffer(private val arena: Arena, capacity: Int) {
 /** What one `ProcessOutput` gave: its `HRESULT`, the frames it wrote and whether more are waiting. */
 internal class VoiceOutput(val result: Int, val frames: Int = 0, val more: Boolean = false)
 
+/** The microphone of a voice capture, and the active endpoints of a direction in the order the DSP counts in. */
+internal class VoiceDevices(val microphone: String, val endpoints: (input: Boolean) -> List<String>)
+
 /** The calls on a set-up voice capture DSP. */
 internal interface VoiceDmo {
+    /** The devices, by position among the active ones; only while the streaming resources are free. */
+    fun select(speaker: Int, microphone: Int): Int
+
     /** `AllocateStreamingResources`: the DSP opens its devices and captures from here. */
     fun allocate(): Int
 
@@ -250,8 +270,10 @@ internal interface VoiceDmo {
 
 private class FfmVoiceDmo(
     private val dmo: MemorySegment,
+    private val store: MemorySegment,
     sampleRate: Int,
     private val com: ComThread,
+    private val selectDevices: (store: MemorySegment, speaker: Int, microphone: Int) -> Int,
 ) : VoiceDmo {
     private val arena: Arena = Arena.ofShared()
     private val buffer = MediaBuffer(arena, sampleRate * 2) // one second
@@ -264,6 +286,8 @@ private class FfmVoiceDmo(
     override fun free() {
         com.run { comCall(dmo, 19) }
     }
+
+    override fun select(speaker: Int, microphone: Int): Int = com.run { selectDevices(store, speaker, microphone) }
 
     override fun process(floats: MemorySegment): VoiceOutput {
         buffer.length = 0
@@ -280,6 +304,7 @@ private class FfmVoiceDmo(
     }
 
     override fun dispose() {
+        release(store)
         release(dmo)
         arena.close()
     }
@@ -293,7 +318,10 @@ internal class VoiceCaptureClient(
     private val dmo: VoiceDmo,
     override val sampleRate: Int,
     private val applied: Map<DesktopVoiceFeature, Boolean>,
+    private val devices: VoiceDevices? = null,
 ) : WinCaptureClient {
+    /** The output the echo canceller listens to, the one the silent playback runs on. */
+    private var reference: String? = null
     override val channelCount: Int = 1
 
     private val arena: Arena = Arena.ofShared()
@@ -302,10 +330,24 @@ internal class VoiceCaptureClient(
 
     override fun applied(): Map<DesktopVoiceFeature, Boolean> = applied
 
+    override fun listenTo(outputId: String?) {
+        reference = outputId
+    }
+
     override fun start() {
         if (allocated) return
+        devices?.let(::select)
         check(dmo.allocate(), opening = false)
         allocated = true
+    }
+
+    // The default speaker is left to the DSP only where there is no output to name: it may take another one than the
+    // silent playback does.
+    private fun select(devices: VoiceDevices) {
+        val microphone: Int = devices.endpoints(true).indexOf(devices.microphone)
+        if (microphone < 0) throw DesktopAudioException(DesktopAudioError.DEVICE_LOST)
+        val speaker: Int = reference?.let { devices.endpoints(false).indexOf(it) }?.takeIf { it >= 0 } ?: DEFAULT_DEVICE
+        check(dmo.select(speaker, microphone), opening = false)
     }
 
     override fun stop() {
