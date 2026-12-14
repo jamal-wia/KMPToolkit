@@ -127,12 +127,11 @@ internal class FrameIngest(
     }
 
     private fun queue(track: Int, samples: FloatArray, captureTimeNanos: Long?, platformGapFrames: Long) {
-        if (queued.value >= capacity) {
+        if (!reservePlace()) {
             val frames: Long = (samples.size / channelCount).toLong()
             lost.update { it + (track to (it[track] ?: 0L) + frames + platformGapFrames) }
             return
         }
-        queued.update { it + 1 }
         val ingestLost: Long = lost.getAndUpdate { it - track }[track] ?: 0L
         messages.trySend(
             PipelineMessage.Audio(
@@ -142,6 +141,18 @@ internal class FrameIngest(
                 ),
             ),
         )
+    }
+
+    /**
+     * Takes one of the [capacity] places of the queue, `false` when none is free. The check and the count are one step:
+     * two tracks deliver from two threads.
+     */
+    private fun reservePlace(): Boolean {
+        while (true) {
+            val taken: Int = queued.value
+            if (taken >= capacity) return false
+            if (queued.compareAndSet(taken, taken + 1)) return true
+        }
     }
 
     override fun onEvent(generation: Long, track: Int, event: EngineEvent) {
