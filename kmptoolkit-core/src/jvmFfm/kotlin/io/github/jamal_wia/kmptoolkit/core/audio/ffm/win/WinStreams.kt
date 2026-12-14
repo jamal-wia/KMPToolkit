@@ -228,7 +228,7 @@ internal abstract class WinStream<C : WinClient>(
         val failure: MutableStateFlow<DesktopAudioException?> = MutableStateFlow(null)
         val disposes: MutableStateFlow<Boolean> = MutableStateFlow(false)
         val thread: Thread = Thread(this, name).apply { isDaemon = true }
-        var watching: Job? = null
+        var watching: Job? = null // under [lock] while the thread runs
 
         /** Stream thread: set while a move to another default runs. */
         private var moving: Boolean = false
@@ -253,7 +253,8 @@ internal abstract class WinStream<C : WinClient>(
                         moving = false
                         if (stalled) {
                             failure.value = null
-                            guard(this)
+                            // A stop that came meanwhile has cancelled the watch it saw; none may follow it.
+                            lock.exclusive { if (!halt.value) guard(this@Worker) }
                         }
                     }
                 }
