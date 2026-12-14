@@ -7,7 +7,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineEvent
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineOpenResult
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineOpenSpec
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.MonitorPort
-import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.CombinedInputEngine
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.PerTrackRates
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.TrackAligner
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.TrackMixer
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.PermissionState
@@ -421,7 +421,7 @@ internal class DefaultAudioRecorder(
         session.format = opened.format
         if (isReleased()) return releasedWhilePreparing
         // The engine names the rate it delivers when that is not the requested one; the ingest converts.
-        val trackRates: List<Int?>? = (engine as? CombinedInputEngine)?.trackRates
+        val trackRates: List<Int?>? = (engine as? PerTrackRates)?.trackRates
         if (trackRates == null) {
             opened.format.resampledFrom?.let { session.ingest.resample(it, request.format.sampleRate) }
         } else {

@@ -2,6 +2,8 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
+import io.github.jamal_wia.kmptoolkit.audio.recorder.RateConversion
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.PerTrackRates
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceId
@@ -36,13 +38,15 @@ private const val READ_DURATION_DIVISOR: Int = 100 // a read of 10 ms
 private val NO_PROCESSING: AppliedProcessing =
     AppliedProcessing(Applied.Off, Applied.Off, Applied.Off, Applied.Off, systemMicrophoneMode = null)
 
+/** Rates tried, in order, when the requested one is refused and the recorder may resample. */
+private val FALLBACK_RATES: List<Int> = listOf(48_000, 44_100)
+
 /**
  * Android capture over `AudioRecord`: one record per source, each read by a loop of its own. It reports what the platform
  * does and decides no policy.
  *
- * Records open at the requested rate only. Nothing downstream resamples yet, so
- * [io.github.jamal_wia.kmptoolkit.audio.recorder.RateConversion.AllowLibraryResampler] behaves as `PlatformOnly`: a
- * refused rate is an unsupported format, never audio at another rate.
+ * When the requested rate is refused and [RateConversion.AllowLibraryResampler] is set, audio is delivered at the rate
+ * the platform opened and `ActualFormat.resampledFrom` names it; resampling is the recorder's job.
  */
 internal class AudioRecordEngine(
     private val records: RecordFactory,
@@ -55,9 +59,11 @@ internal class AudioRecordEngine(
     private val encoderSupport: (RecordingRequest) -> Map<OutputId, Support> =
         { emptyMap() },
     private val monitoringSupport: (RecordingRequest) -> Support = { Support.Unknown },
-) : AudioInputEngine {
+) : AudioInputEngine, PerTrackRates {
 
     private val session: MutableStateFlow<Session?> = MutableStateFlow(null)
+
+    override val trackRates: List<Int?>? get() = session.value?.rates()
 
     override val devices: StateFlow<List<AudioDeviceInfo>> = DeviceListFlow(catalog, observeDevices)
 
@@ -67,8 +73,9 @@ internal class AudioRecordEngine(
     override suspend fun support(request: RecordingRequest): SupportReport {
         val microphone: InputSelection? = request.sources.microphoneInput
         val format: CaptureFormat = request.format
-        val opens: Boolean =
-            ladder(format.sampleFormat).any { records.supports(format.sampleRate, format.channelCount, it) }
+        val opens: Boolean = rates(format).any { rate ->
+            ladder(format.sampleFormat).any { records.supports(rate, format.channelCount, it) }
+        }
         val needsDevice: Boolean = microphone == null || request.sources.layout != null
         return SupportReport(
             format = if (opens) Support.Supported else no(UnsupportedCode.COMBINATION_NOT_OFFERED),
@@ -149,6 +156,11 @@ internal class AudioRecordEngine(
         }
     }
 
+    private fun rates(format: CaptureFormat): List<Int> = when (format.rateConversion) {
+        RateConversion.PlatformOnly -> listOf(format.sampleRate)
+        RateConversion.AllowLibraryResampler -> (listOf(format.sampleRate) + FALLBACK_RATES).distinct()
+    }
+
     /** Float first; a high-precision request prefers 32 and 24 bit over 16 bit when float is refused. */
     private fun ladder(requested: SampleFormat): List<PcmEncoding> {
         val encodings: List<PcmEncoding> = when (requested) {
@@ -200,6 +212,9 @@ internal class AudioRecordEngine(
             return input
         }
 
+        fun rates(): List<Int?>? =
+            if (tracks.size < 2) null else tracks.map { track -> track.converted() }
+
         fun format(): ActualFormat {
             val first: Track = tracks.first()
             return ActualFormat(
@@ -207,7 +222,7 @@ internal class AudioRecordEngine(
                 deviceSampleRate = first.record().deviceSampleRate,
                 deviceChannelCount = null,
                 capturePrecision = first.encoding.precision,
-                resampledFrom = null,
+                resampledFrom = first.converted(),
             )
         }
 
@@ -302,6 +317,13 @@ internal class AudioRecordEngine(
             var encoding: PcmEncoding = PcmEncoding.INT16
                 private set
 
+            /** What the records run at; chosen by the first one built, kept by every rebuild. */
+            private var rate: Int = request.format.sampleRate
+            private var built: Boolean = false
+
+            /** The rate the recorder has to convert from, or `null` when the records run at the requested one. */
+            fun converted(): Int? = rate.takeIf { it != request.format.sampleRate }
+
             fun record(): AudioRecordPort = checkNotNull(current)
 
             fun create() {
@@ -309,23 +331,28 @@ internal class AudioRecordEngine(
                 val source: Int? = if (isMicrophone) processing.source(request.processing) else null
                 val playback: PlaybackCaptureSpec? = if (isMicrophone) null else deviceTrack?.spec
                 var initFailed = false
-                for (tried in ladder(request.format.sampleFormat)) {
-                    val spec = RecordSpec(request.format.sampleRate, channels, tried, source, playback)
-                    val record: AudioRecordPort = when (val creation: RecordCreation = records.create(spec)) {
-                        is RecordCreation.Created -> creation.record
-                        RecordCreation.FormatRefused -> continue
-                        RecordCreation.InitFailed -> {
-                            initFailed = true
-                            continue
+                // A record rebuilt after a pause keeps the rate the format was reported with.
+                for (candidate in if (built) listOf(rate) else rates(request.format)) {
+                    for (tried in ladder(request.format.sampleFormat)) {
+                        val spec = RecordSpec(candidate, channels, tried, source, playback)
+                        val record: AudioRecordPort = when (val creation: RecordCreation = records.create(spec)) {
+                            is RecordCreation.Created -> creation.record
+                            RecordCreation.FormatRefused -> continue
+                            RecordCreation.InitFailed -> {
+                                initFailed = true
+                                continue
+                            }
                         }
+                        current = record
+                        encoding = tried
+                        rate = candidate
+                        built = true
+                        if (isMicrophone) {
+                            effects = processing.attach(record.sessionId, request.processing)
+                            route?.bind(record) { emit(index, it) }
+                        }
+                        return
                     }
-                    current = record
-                    encoding = tried
-                    if (isMicrophone) {
-                        effects = processing.attach(record.sessionId, request.processing)
-                        route?.bind(record) { emit(index, it) }
-                    }
-                    return
                 }
                 throw CaptureRefusedException(if (initFailed) initFailure() else formatRefusal())
             }
@@ -354,7 +381,7 @@ internal class AudioRecordEngine(
                 if (isMicrophone && record.isSilenced == true) emit(index, EngineEvent.Silenced(true))
                 val stopping = MutableStateFlow(false)
                 halting = stopping
-                val reader = Reader(record, stopping)
+                val reader = Reader(record, stopping, rate)
                 loop = loops.start("kmptoolkit-capture-$index", reader::step)
                 return null
             }
@@ -392,9 +419,9 @@ internal class AudioRecordEngine(
             private inner class Reader(
                 private val record: AudioRecordPort,
                 private val stopping: MutableStateFlow<Boolean>,
+                private val rate: Int,
             ) {
                 private val channels: Int = request.format.channelCount
-                private val rate: Int = request.format.sampleRate
                 private val frameCapacity: Int = maxOf(1, rate / READ_DURATION_DIVISOR)
                 private val samples: FloatArray = FloatArray(frameCapacity * channels)
                 private val shorts: ShortArray =

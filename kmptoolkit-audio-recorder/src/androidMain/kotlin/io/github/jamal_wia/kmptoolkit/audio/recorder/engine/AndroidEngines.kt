@@ -9,10 +9,23 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.Monitoring
 import io.github.jamal_wia.kmptoolkit.audio.recorder.OutputId
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.encode.CommonEncoderPort
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.encode.ogg.OggOpusStream
 import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.PcmFormat
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 
 /* The Android engines over the real platform. Only application contexts are kept. */
+
+/** Opus over `MediaCodec` goes into the recorder's own Ogg stream. */
+internal val oggOpusContainers: OpusContainerFactory = OpusContainerFactory { writer, head ->
+    OggOpusStream.open(writer, head)?.let { stream ->
+        object : OpusContainer {
+            override fun write(packet: ByteArray, endFrames: Long): Boolean = stream.write(packet, endFrames)
+
+            override fun finish(): Boolean = stream.finish()
+        }
+    }
+}
 
 /** AAC and, with an [opus] container, Opus over `MediaCodec`. */
 internal fun androidEncoderPort(opus: OpusContainerFactory?): EncoderPort = AndroidEncoderPort(AndroidCodecs, opus)
@@ -26,7 +39,7 @@ internal fun androidMonitorPort(context: Context): MonitorPort =
  */
 internal fun androidAudioInputEngine(
     context: Context,
-    encoders: EncoderPort = androidEncoderPort(opus = null),
+    encoders: EncoderPort = CommonEncoderPort(androidEncoderPort(oggOpusContainers)),
     monitor: MonitorPort = androidMonitorPort(context),
 ): AudioInputEngine {
     val application: Context = context.applicationContext

@@ -39,12 +39,13 @@ private const val DEVICE: Int = 1
 internal class CombinedInputEngine(
     private val microphone: AudioInputEngine,
     private val device: AudioInputEngine,
-) : AudioInputEngine {
+) : AudioInputEngine, PerTrackRates {
+    override val silenceEndsRecording: Boolean get() = microphone.silenceEndsRecording
+
     /** The engines of the open input, the microphone first when there is one. */
     private var open: List<AudioInputEngine> = emptyList()
 
-    /** For two sources the rate each track arrives at where it is not the requested one; else `null`. */
-    var trackRates: List<Int?>? = null
+    override var trackRates: List<Int?>? = null
         private set
 
     override val devices: StateFlow<List<AudioDeviceInfo>> get() = microphone.devices
