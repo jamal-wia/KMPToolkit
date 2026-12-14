@@ -20,6 +20,27 @@ public abstract interface annotation class io/github/jamal_wia/kmptoolkit/core/T
 public abstract interface annotation class io/github/jamal_wia/kmptoolkit/core/ToolkitInternalApi : java/lang/annotation/Annotation {
 }
 
+public final class io/github/jamal_wia/kmptoolkit/core/audio/AudioFocusClaim {
+	public fun <init> (IIII)V
+	public final fun getContentType ()I
+	public final fun getGain ()I
+	public final fun getStream ()I
+	public final fun getUsage ()I
+}
+
+public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/AudioFocusHold {
+	public abstract fun release ()V
+}
+
+public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/AudioFocusOwner {
+	public abstract fun acquire (Lio/github/jamal_wia/kmptoolkit/core/audio/AudioFocusClaim;Lkotlin/jvm/functions/Function1;)Lio/github/jamal_wia/kmptoolkit/core/audio/AudioFocusHold;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/AudioFocusOwnerKt {
+	public static final fun createAudioFocusOwner (Landroid/content/Context;)Lio/github/jamal_wia/kmptoolkit/core/audio/AudioFocusOwner;
+	public static final fun sharedAudioFocusOwner (Landroid/content/Context;)Lio/github/jamal_wia/kmptoolkit/core/audio/AudioFocusOwner;
+}
+
 public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/AudioModeHold {
 	public abstract fun reassert ()V
 	public abstract fun release ()V

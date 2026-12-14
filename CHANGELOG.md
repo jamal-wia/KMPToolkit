@@ -142,7 +142,7 @@ player joins the audio player, and the iOS audio and video modules share one aud
   `FileAccess.createWriter` creates a new file and keeps it open.
 - `kmptoolkit-core` (internal, `@ToolkitInternalApi`, no compatibility promise): on iOS a coordinator of the
   process-wide `AVAudioSession`, a shared `AVAudioEngine` host and `AppAudioBus` (app-audio capture of what the
-  `AVPlayer`s play); on Android the owners of the audio mode and communication device; on desktop `DesktopAudioHost`
+  `AVPlayer`s play); on Android the owners of the audio mode, communication device and audio focus; on desktop `DesktopAudioHost`
   over Java Sound with native CoreAudio, WASAPI and PulseAudio hosts on JDK 22+. The artifact now exposes
   `kotlinx-coroutines-core` on iOS and `jvm`.
 

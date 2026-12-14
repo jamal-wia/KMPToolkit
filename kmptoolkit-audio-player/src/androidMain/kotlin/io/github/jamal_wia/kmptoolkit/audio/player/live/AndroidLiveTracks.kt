@@ -2,11 +2,9 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
-import android.annotation.TargetApi
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
-import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRouting
@@ -15,6 +13,10 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioFocusClaim
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioFocusHold
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioFocusOwner
+import io.github.jamal_wia.kmptoolkit.core.audio.sharedAudioFocusOwner
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioModeHold
 import io.github.jamal_wia.kmptoolkit.core.audio.sharedAudioModeOwner
 
@@ -34,54 +36,39 @@ internal fun androidLiveEngine(context: Context): AudioTrackLiveEngine {
 }
 
 /**
- * The audio focus of the system. From API 26 the system ducks media by itself and says nothing; it asks the app to
- * where it does not, as for speech or below API 26.
+ * The audio focus of the system, held through the owner the suite shares, so that a recording of the same app does not
+ * take it from the player. From API 26 the system ducks media by itself and says nothing; it asks the app to where it
+ * does not, as for speech or below API 26.
  */
-internal class AndroidLiveFocus(context: Context) : LiveFocus {
-    private val audioManager: AudioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+internal class AndroidLiveFocus(
+    context: Context,
+    private val owner: AudioFocusOwner = sharedAudioFocusOwner(context),
+) : LiveFocus {
 
     override fun request(usage: LivePlaybackUsage, listener: (FocusChange) -> Unit): AutoCloseable? {
-        val platform = AudioManager.OnAudioFocusChangeListener { change ->
+        val hold: AudioFocusHold = owner.acquire(focusClaim(usage)) { change ->
             when (change) {
                 AudioManager.AUDIOFOCUS_LOSS -> listener(FocusChange.LOST_FOR_GOOD)
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> listener(FocusChange.LOST)
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> listener(FocusChange.DUCK)
                 AudioManager.AUDIOFOCUS_GAIN -> listener(FocusChange.REGAINED)
             }
-        }
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            requestSince26(usage, platform)
-        } else {
-            requestBefore26(usage, platform)
-        }
+        } ?: return null
+        return AutoCloseable { hold.release() }
     }
+}
 
-    @TargetApi(Build.VERSION_CODES.O)
-    private fun requestSince26(
-        usage: LivePlaybackUsage,
-        listener: AudioManager.OnAudioFocusChangeListener,
-    ): AutoCloseable? {
-        val request: AudioFocusRequest = AudioFocusRequest.Builder(focusGain(usage))
-            .setAudioAttributes(liveAttributes(usage))
-            .setOnAudioFocusChangeListener(listener, Handler(Looper.getMainLooper()))
-            .build()
-        if (audioManager.requestAudioFocus(request) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return null
-        return AutoCloseable { audioManager.abandonAudioFocusRequest(request) }
-    }
-
-    @Suppress("DEPRECATION") // AudioFocusRequest does not exist below API 26.
-    private fun requestBefore26(
-        usage: LivePlaybackUsage,
-        listener: AudioManager.OnAudioFocusChangeListener,
-    ): AutoCloseable? {
-        val stream: Int = when (usage) {
+private fun focusClaim(usage: LivePlaybackUsage): AudioFocusClaim {
+    val attributes: AudioAttributes = liveAttributes(usage)
+    return AudioFocusClaim(
+        gain = focusGain(usage),
+        usage = attributes.usage,
+        contentType = attributes.contentType,
+        stream = when (usage) {
             LivePlaybackUsage.MEDIA -> AudioManager.STREAM_MUSIC
             LivePlaybackUsage.VOICE_COMMUNICATION -> AudioManager.STREAM_VOICE_CALL
-        }
-        val answer: Int = audioManager.requestAudioFocus(listener, stream, focusGain(usage))
-        if (answer != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return null
-        return AutoCloseable { audioManager.abandonAudioFocus(listener) }
-    }
+        },
+    )
 }
 
 /**
