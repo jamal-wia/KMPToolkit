@@ -517,6 +517,20 @@ class LinuxAudioHostTest {
     }
 
     @Test
+    fun aCaptureTellsWhatItsNodeRunsAt() = runTest {
+        val host = host()
+        val named = host.openCapture(request(id = "mic"), sink)
+        val unnamed = host.openCapture(request(), sink)
+        val monitor = host.openDeviceAudio(DesktopDeviceAudioTarget.WholeSystem, request(), sink)
+
+        // The default source of the fake server, then the monitor of its default sink.
+        assertEquals(44_100 to 1, named.deviceSampleRate to named.deviceChannelCount)
+        assertEquals(44_100 to 1, unnamed.deviceSampleRate to unnamed.deviceChannelCount)
+        assertEquals(44_100 to 1, monitor.deviceSampleRate to monitor.deviceChannelCount)
+        listOf(named, unnamed, monitor).forEach { it.close() }
+    }
+
+    @Test
     fun followingTheDefaultSendsOutThePartialBlockAndReportsWhatWasMissed() = runTest {
         val stream = deviceAudio()
         val first: FakeStream = api.streams.single()

@@ -94,7 +94,7 @@ internal class LinuxAudioHost(
     override fun openCapture(request: DesktopStreamRequest, sink: DesktopCaptureSink): DesktopCaptureStream {
         requireNode(request.deviceId, isSink = false)
         val route = route(request, capture = true)
-        return LinuxCaptureStream(api, route, ::watch, ::describe, nanoTime, request.framesPerBuffer, sink).open()
+        return capture(route, request.deviceId ?: known.value.defaultSource, request.framesPerBuffer, sink)
     }
 
     override fun openRender(request: DesktopStreamRequest, source: DesktopRenderSource): DesktopRenderStream {
@@ -124,7 +124,17 @@ internal class LinuxAudioHost(
             // An idle output may send nothing at all: that is not a loss while its monitor exists.
             mayBeSilent = { node -> known.value.nodes.any { it.name == node } },
         )
-        return LinuxCaptureStream(api, route, ::watch, ::describe, nanoTime, request.framesPerBuffer, sink).open()
+        return capture(route, monitor, request.framesPerBuffer, sink)
+    }
+
+    /** The server converts; what [node] itself runs at is told beside the stream. */
+    private fun capture(route: Route, node: String?, framesPerBuffer: Int, sink: DesktopCaptureSink): LinuxCaptureStream {
+        val hardware: PulseNode? = known.value.nodes.firstOrNull { it.name == node }
+        return LinuxCaptureStream(
+            api, route, ::watch, ::describe, nanoTime, framesPerBuffer, sink,
+            deviceSampleRate = hardware?.sampleRate?.takeIf { it > 0 },
+            deviceChannelCount = hardware?.channelCount?.takeIf { it > 0 },
+        ).open()
     }
 
     private fun watch(present: () -> Boolean): DesktopStallWatch = DesktopStallWatch(scope, present = present)

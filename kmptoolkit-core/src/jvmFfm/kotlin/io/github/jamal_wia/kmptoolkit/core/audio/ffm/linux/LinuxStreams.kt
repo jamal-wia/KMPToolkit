@@ -291,6 +291,8 @@ internal class LinuxCaptureStream(
     private val nanoTime: () -> Long,
     private val framesPerBuffer: Int,
     private val sink: DesktopCaptureSink,
+    override val deviceSampleRate: Int? = null,
+    override val deviceChannelCount: Int? = null,
 ) : DesktopCaptureStream {
 
     override val format: DesktopStreamFormat =
