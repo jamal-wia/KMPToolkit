@@ -153,6 +153,18 @@ abstract interface io.github.jamal_wia.kmptoolkit.files/FileAccess { // io.githu
     }
 }
 
+abstract interface io.github.jamal_wia.kmptoolkit.files/FileWriter { // io.github.jamal_wia.kmptoolkit.files/FileWriter|null[0]
+    abstract val path // io.github.jamal_wia.kmptoolkit.files/FileWriter.path|{}path[0]
+        abstract fun <get-path>(): kotlin/String // io.github.jamal_wia.kmptoolkit.files/FileWriter.path.<get-path>|<get-path>(){}[0]
+    abstract val size // io.github.jamal_wia.kmptoolkit.files/FileWriter.size|{}size[0]
+        abstract fun <get-size>(): kotlin/Long // io.github.jamal_wia.kmptoolkit.files/FileWriter.size.<get-size>|<get-size>(){}[0]
+
+    abstract fun append(kotlin/ByteArray, kotlin/Int = ..., kotlin/Int = ...): io.github.jamal_wia.kmptoolkit.files/FileResult<kotlin/Long> // io.github.jamal_wia.kmptoolkit.files/FileWriter.append|append(kotlin.ByteArray;kotlin.Int;kotlin.Int){}[0]
+    abstract fun close(): io.github.jamal_wia.kmptoolkit.files/FileResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.files/FileWriter.close|close(){}[0]
+    abstract fun sync(io.github.jamal_wia.kmptoolkit.files/Durability = ...): io.github.jamal_wia.kmptoolkit.files/FileResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.files/FileWriter.sync|sync(io.github.jamal_wia.kmptoolkit.files.Durability){}[0]
+    abstract fun writeAt(kotlin/Long, kotlin/ByteArray, kotlin/Int = ..., kotlin/Int = ...): io.github.jamal_wia.kmptoolkit.files/FileResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.files/FileWriter.writeAt|writeAt(kotlin.Long;kotlin.ByteArray;kotlin.Int;kotlin.Int){}[0]
+}
+
 sealed interface <#A: out kotlin/Any?> io.github.jamal_wia.kmptoolkit.files/FileResult { // io.github.jamal_wia.kmptoolkit.files/FileResult|null[0]
     final class <#A1: out kotlin/Any?> Success : io.github.jamal_wia.kmptoolkit.files/FileResult<#A1> { // io.github.jamal_wia.kmptoolkit.files/FileResult.Success|null[0]
         constructor <init>(#A1) // io.github.jamal_wia.kmptoolkit.files/FileResult.Success.<init>|<init>(1:0){}[0]
