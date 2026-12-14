@@ -1,0 +1,92 @@
+package io.github.jamal_wia.kmptoolkit.audio.recorder.internal.pipeline
+
+import kotlin.math.abs
+import kotlin.math.log10
+
+/** The blocks kept while armed or waiting for sound, newest last, each track trimmed to a number of frames. */
+internal class PreRollRing(private val sampleRate: Int) {
+    private val tracks: MutableMap<Int, ArrayDeque<FrameBlock>> = mutableMapOf()
+    private val sizes: MutableMap<Int, Long> = mutableMapOf()
+    private val order: ArrayDeque<Int> = ArrayDeque()
+
+    fun add(block: FrameBlock, limitFrames: Long) {
+        tracks.getOrPut(block.track) { ArrayDeque() }.addLast(block)
+        order.addLast(block.track)
+        sizes[block.track] = (sizes[block.track] ?: 0L) + block.frameCount
+        trim(block.track, limitFrames)
+    }
+
+    private fun trim(track: Int, limitFrames: Long) {
+        val blocks: ArrayDeque<FrameBlock> = tracks.getValue(track)
+        var size: Long = sizes.getValue(track)
+        while (size > limitFrames && blocks.isNotEmpty()) {
+            val first: FrameBlock = blocks.first()
+            val excess: Long = size - limitFrames
+            if (first.frameCount <= excess) {
+                blocks.removeFirst()
+                order.removeAt(order.indexOf(track))
+                size -= first.frameCount
+            } else {
+                blocks[0] = first.dropFirst(excess.toInt(), sampleRate)
+                size = limitFrames
+            }
+        }
+        sizes[track] = size
+    }
+
+    /** Empties the ring in arrival order. The first block of each track carries no loss: it is frame 0. */
+    fun drain(): List<FrameBlock> {
+        val started: MutableSet<Int> = mutableSetOf()
+        val result: List<FrameBlock> = order.map { track ->
+            val block: FrameBlock = tracks.getValue(track).removeFirst()
+            if (started.add(track)) block.withoutLosses() else block
+        }
+        clear()
+        return result
+    }
+
+    fun clear() {
+        tracks.clear()
+        sizes.clear()
+        order.clear()
+    }
+}
+
+/**
+ * Fires when the peak of consecutive level windows stays above [thresholdDbfs] for [holdFrames]. Counted in frames,
+ * so the outcome does not depend on how the audio was cut into blocks.
+ */
+internal class SoundTrigger(
+    private val thresholdDbfs: Float,
+    private val holdFrames: Long,
+    private val windowFrames: Int,
+) {
+    private var inWindow: Int = 0
+    private var peak: Float = 0f
+    private var run: Long = 0
+
+    /** Frames the ring has to keep beyond the pre-roll, so that the onset is not lost. */
+    val retainFrames: Long get() = run + inWindow
+
+    fun feed(samples: FloatArray, channelCount: Int): Boolean {
+        for (frame in 0 until samples.size / channelCount) {
+            for (channel in 0 until channelCount) {
+                peak = maxOf(peak, abs(samples[frame * channelCount + channel]))
+            }
+            if (++inWindow == windowFrames) {
+                val loud: Boolean = 20f * log10(peak) > thresholdDbfs
+                run = if (loud) run + inWindow else 0
+                inWindow = 0
+                peak = 0f
+                if (loud && run >= holdFrames) return true
+            }
+        }
+        return false
+    }
+
+    fun reset() {
+        inWindow = 0
+        peak = 0f
+        run = 0
+    }
+}
