@@ -12,10 +12,18 @@ import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
  */
 @ToolkitInternalApi
 public interface MonitorPort {
-    public fun support(): Support
+    /** Whether [monitoring] can be done now; the answer may depend on the current route. */
+    public fun support(monitoring: Monitoring, format: PcmFormat): Support
 
     /** Starts monitoring; anything but [Support.Supported] means it did not start. */
     public fun start(monitoring: Monitoring, format: PcmFormat): Support
+
+    /**
+     * The recorded audio to be heard: [frames] interleaved frames from [offset], an index into [samples], already
+     * quantised. The recorder calls it from the thread that delivers audio; it never blocks and copies before it
+     * returns. An implementation that is wired to the input by the platform itself ignores it.
+     */
+    public fun write(samples: FloatArray, offset: Int, frames: Int)
 
     public fun stop()
 }

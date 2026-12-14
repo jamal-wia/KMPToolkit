@@ -19,6 +19,8 @@ public interface EncoderPort {
     /**
      * Opens an encoder writing to [target], container included. FLAC and Opus/Ogg take [EncoderTarget.Writer]
      * (crash-safe page by page); AAC/M4A takes [EncoderTarget.Path] because the platform muxers own their file.
+     * An Opus encoder that lives outside this module needs the recorder to expose its Ogg page writer as
+     * `@ToolkitInternalApi`.
      */
     public fun open(codec: Codec, format: PcmFormat, target: EncoderTarget): EncoderResult<AudioEncoder>
 }

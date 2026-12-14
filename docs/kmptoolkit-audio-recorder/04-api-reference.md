@@ -438,6 +438,14 @@ public sealed interface RecorderError {
     public data class UnsupportedFormat(val format: AudioFormat) : RecorderError
     public data class EngineFailure(val operation: RecorderOperation, val cause: Throwable? = null) : RecorderError
     public data class RecordingLost(val reason: InterruptionReason, val cause: Throwable? = null) : RecorderError
+    // Since 8.0.0, not yet returned by the recorder:
+    public data class MicrophoneBusy(val owner: RecordingId?) : RecorderError
+    public data class UnsupportedProcessing(val feature: ProcessingFeature, val reason: Unsupported) : RecorderError
+    public data class UnsupportedSource(val reason: Unsupported) : RecorderError
+    public data class UnsupportedCodec(val output: OutputId, val reason: Unsupported) : RecorderError
+    public data class InputUnavailable(val reason: Unsupported?) : RecorderError
+    public data class OutputOpenFailed(val output: OutputId, val error: OutputError) : RecorderError
+    public data class StartRefused(val reason: StartRefusal) : RecorderError
 }
 
 public enum class RecorderOperation { PREPARE, START, PAUSE, RESUME, STOP, CANCEL }
@@ -469,6 +477,8 @@ public sealed interface InterruptionReason {
     public data object AudioSessionInterrupted : InterruptionReason
     public data object MicrophoneSilenced : InterruptionReason
     public data object StorageLow : InterruptionReason
+    public data object InputDeviceLost : InterruptionReason      // since 8.0.0, not yet reported
+    public data object ProjectionStopped : InterruptionReason    // since 8.0.0, not yet reported
     public data class EngineDied(public val platformCode: Int? = null) : InterruptionReason
 }
 ```
@@ -563,8 +573,8 @@ Public since 8.0.0 and **not yet used by the recorder**: `prepare` still takes a
 | `CaptureFormat`, `ActualFormat`, `wav.PcmFormat` | requested and delivered format | capture 8000..192000 Hz, 1..8 channels, chunk 1 ms..1 s |
 | `ProcessingRequest`, `AppliedProcessing` | processing asked for and applied | off by default |
 | `InputSelection`, `AudioDeviceId`, `AudioDeviceInfo`, `ActualInput` | which microphone | |
-| `RecordingOutputs`, `StreamOutput`, `WavOutput`, `EncodedOutput`, `Codec`, `AudioProcessor` | where the audio goes | at least one output, distinct `OutputId`s; AAC 16000..320000, Opus 6000..510000 and complexity 0..10, FLAC 0..8 |
-| `SplitPolicy`, `StartTrigger`, `Monitoring`, `LevelSettings`, policy enums | how it behaves | at least one positive split limit |
+| `RecordingOutputs`, `StreamOutput`, `WavOutput`, `EncodedOutput`, `ProcessorOutput`, `Codec`, `AudioProcessor` | where the audio goes | at least one output, distinct `OutputId`s; AAC 16000..320000, Opus 6000..510000 and complexity 0..10, FLAC 0..8 |
+| `SplitPolicy`, `StartTrigger`, `Monitoring`, `LevelSettings`, policy enums | how it behaves | a split limit of at least 1 s or 64 KiB; level window 1 ms..10 s |
 | `PreparedRecording`, `PlannedFile`, `RecordingResult` | what was opened and produced | |
 | `AudioChunk`, `LevelReading`, `RecordingEvent`, `LossCause`, `OutputError` | live audio and events | `AudioChunk` has identity equality |
 | `AudioInputs`, `Support`, `Unsupported`, `SupportReport`, `ProcessingFeature`, `StartRefusal` | advance answers | |

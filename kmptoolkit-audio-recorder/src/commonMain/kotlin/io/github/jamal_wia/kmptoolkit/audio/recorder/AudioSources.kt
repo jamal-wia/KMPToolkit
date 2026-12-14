@@ -7,6 +7,29 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder
  * @since 8.0.0
  */
 public abstract class AudioSources internal constructor() {
+    /** The microphone selection; null when no microphone is recorded. */
+    public val microphoneInput: InputSelection?
+        get() = when (this) {
+            is MicrophoneSources -> input
+            is CombinedSources -> microphone.input
+            else -> null
+        }
+
+    /**
+     * Whose device audio is recorded; null without device audio and for platform sources (a projection, a broadcast),
+     * which carry no scope.
+     */
+    public val deviceAudioScope: DeviceAudioScope?
+        get() = when (this) {
+            is ScopedDeviceSources -> scope
+            is CombinedSources -> deviceAudio.deviceAudioScope
+            else -> null
+        }
+
+    /** How microphone and device audio are combined; null for a single source. */
+    public val layout: TrackLayout?
+        get() = (this as? CombinedSources)?.combinedLayout
+
     public companion object {
         /** The microphone through [input]; the system chooses by default. */
         public fun microphone(input: InputSelection = InputSelection.SystemDefault): AudioSources =
@@ -51,14 +74,16 @@ internal class ScopedDeviceSources(val scope: DeviceAudioScope) : DeviceSources(
 internal class CombinedSources(
     val microphone: MicrophoneSources,
     val deviceAudio: DeviceSources,
-    val layout: TrackLayout,
+    val combinedLayout: TrackLayout,
 ) : AudioSources() {
     override fun equals(other: Any?): Boolean =
         other is CombinedSources && microphone == other.microphone && deviceAudio == other.deviceAudio &&
-            layout == other.layout
+            combinedLayout == other.combinedLayout
 
-    override fun hashCode(): Int = 31 * (31 * microphone.hashCode() + deviceAudio.hashCode()) + layout.hashCode()
-    override fun toString(): String = "AudioSources.combined($microphone, $deviceAudio, $layout)"
+    override fun hashCode(): Int =
+        31 * (31 * microphone.hashCode() + deviceAudio.hashCode()) + combinedLayout.hashCode()
+
+    override fun toString(): String = "AudioSources.combined($microphone, $deviceAudio, $combinedLayout)"
 }
 
 /**

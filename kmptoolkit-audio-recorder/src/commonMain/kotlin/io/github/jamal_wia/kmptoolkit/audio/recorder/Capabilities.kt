@@ -51,6 +51,8 @@ public sealed interface Support {
 /**
  * What of a request the platform can do.
  *
+ * @param silenceReporting whether the platform tells when it silences the input.
+ * @param captureTimestamps whether chunks carry a capture time.
  * @since 8.0.0
  */
 public class SupportReport(
@@ -61,9 +63,12 @@ public class SupportReport(
     public val input: Support,
     public val monitoring: Support,
     public val pauseKeepInput: Support,
+    public val silenceReporting: Support,
+    public val captureTimestamps: Support,
 ) {
-    private fun fields(): List<Any?> =
-        listOf(format, sources, processing, codecs, input, monitoring, pauseKeepInput)
+    private fun fields(): List<Any?> = listOf(
+        format, sources, processing, codecs, input, monitoring, pauseKeepInput, silenceReporting, captureTimestamps,
+    )
 
     override fun equals(other: Any?): Boolean =
         this === other || other is SupportReport && fields() == other.fields()
@@ -72,5 +77,6 @@ public class SupportReport(
 
     override fun toString(): String =
         "SupportReport(format=$format, sources=$sources, processing=$processing, codecs=$codecs, input=$input, " +
-            "monitoring=$monitoring, pauseKeepInput=$pauseKeepInput)"
+            "monitoring=$monitoring, pauseKeepInput=$pauseKeepInput, silenceReporting=$silenceReporting, " +
+            "captureTimestamps=$captureTimestamps)"
 }

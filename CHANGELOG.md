@@ -11,6 +11,10 @@ silently folded into `Changed`, since minor version bumps are not yet a compatib
 
 The shared contracts of 8.0.0. The types below are public and complete, but nothing records, plays or writes through them yet.
 
+### Breaking
+
+- `kmptoolkit-audio-recorder`: new `RecorderError` cases (`MicrophoneBusy`, `UnsupportedProcessing`, `UnsupportedSource`, `UnsupportedCodec`, `InputUnavailable`, `OutputOpenFailed`, `StartRefused`) and `InterruptionReason` cases (`InputDeviceLost`, `ProjectionStopped`); nothing reports them yet. An exhaustive `when` over either type no longer compiles without them.
+
 ### Added
 
 - `kmptoolkit-audio-recorder`: the value types of a recording request (`RecordingRequest`, `AudioSources`, `CaptureFormat`, `ProcessingRequest`, `InputSelection`, `RecordingOutputs`, the policies), of its read-back and results (`PreparedRecording`, `RecordingEvent`, `RecordingResult`, `AudioChunk`, `LevelReading`, `SupportReport`), `AudioInputs`, `wav.PcmFormat`, the Android `AudioSources.deviceAudio(projection)` and iOS `AudioSources.broadcastExtension` sources, and the internal engine, encoder and monitor ports.

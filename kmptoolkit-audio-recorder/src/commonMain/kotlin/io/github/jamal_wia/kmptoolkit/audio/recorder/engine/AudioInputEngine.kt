@@ -24,6 +24,17 @@ public enum class PermissionState { Granted, Denied, NotDetermined, Unknown }
  * The platform input, reduced to the calls the recorder needs. An engine decides no policy and reports only what the
  * platform tells it.
  *
+ * Calls come in this order, from one caller at a time:
+ * - [open] opens the platform input; no audio is delivered yet. A refused open leaves nothing open.
+ * - [start] makes audio flow. The recorder calls it from its own start, or already at prepare when the request has
+ *   pre-roll or a trigger.
+ * - [pause] stops delivery; with [io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior.ReleaseInput] in
+ *   `spec.request` the engine also releases the platform input, with `KeepInput` it keeps it open. [resume] continues,
+ *   reopening where needed. Blocks already in flight may still arrive after [pause]; the recorder discards them.
+ * - [stop] ends delivery: nothing reaches the sink after it returns. A stopped engine is not started again.
+ * - [close] releases everything. [stop] and [close] may be called in any state and repeatedly; after [close] the engine
+ *   may be opened again.
+ *
  * @since 8.0.0
  */
 @ToolkitInternalApi
@@ -116,7 +127,11 @@ public interface EngineSink {
         platformGapFrames: Long,
     )
 
-    public fun onEvent(generation: Long, event: EngineEvent)
+    /**
+     * Something the platform reported about [track]; 0 for what belongs to no particular track
+     * (interruption, processing).
+     */
+    public fun onEvent(generation: Long, track: Int, event: EngineEvent)
 }
 
 /**

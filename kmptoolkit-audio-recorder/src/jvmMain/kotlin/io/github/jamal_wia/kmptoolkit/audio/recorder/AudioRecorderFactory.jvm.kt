@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInheritanceApi
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,6 +39,7 @@ public fun createAudioRecorder(
 public fun createAudioInputs(backend: DesktopAudioBackend = DesktopAudioBackend.Auto): AudioInputs =
     UnavailableAudioInputs()
 
+@OptIn(ToolkitInheritanceApi::class)
 private class UnavailableAudioInputs : AudioInputs {
     override val devices: StateFlow<List<AudioDeviceInfo>> =
         MutableStateFlow(emptyList<AudioDeviceInfo>()).asStateFlow()
@@ -52,6 +54,8 @@ private class UnavailableAudioInputs : AudioInputs {
             input = no,
             monitoring = no,
             pauseKeepInput = no,
+            silenceReporting = no,
+            captureTimestamps = no,
         )
     }
 

@@ -69,7 +69,21 @@ class RecorderValueTypesTest {
         rejected { RecordingOutputs() }
         rejected { RecordingOutputs(files = listOf(WavOutput(), WavOutput())) }
         RecordingOutputs(files = listOf(WavOutput(), WavOutput(OutputId("second"))))
-        RecordingOutputs(processors = listOf(AudioProcessor { }))
+        RecordingOutputs(processors = listOf(ProcessorOutput(OutputId("p"), AudioProcessor { })))
+        rejected {
+            RecordingOutputs(
+                processors = listOf(
+                    ProcessorOutput(OutputId("p"), AudioProcessor { }),
+                    ProcessorOutput(OutputId("p"), AudioProcessor { }),
+                ),
+            )
+        }
+        rejected {
+            RecordingOutputs(
+                files = listOf(WavOutput(OutputId("p"))),
+                processors = listOf(ProcessorOutput(OutputId("p"), AudioProcessor { })),
+            )
+        }
         rejected { StreamOutput(0) }
         StreamOutput(1)
         rejected { OutputId("") }
@@ -103,14 +117,19 @@ class RecorderValueTypesTest {
     fun policyAndSourceBounds() {
         rejected { SplitPolicy() }
         rejected { SplitPolicy(maxDuration = Duration.ZERO) }
-        rejected { SplitPolicy(maxBytes = 0) }
-        SplitPolicy(maxBytes = 1)
+        rejected { SplitPolicy(maxBytes = 65_535) }
+        SplitPolicy(maxBytes = 65_536)
+        rejected { SplitPolicy(maxDuration = 999.milliseconds) }
+        SplitPolicy(maxDuration = 1.seconds)
         rejected { StartTrigger.OnSound(thresholdDbfs = 0.1f) }
         rejected { StartTrigger.OnSound(thresholdDbfs = Float.NaN) }
         rejected { StartTrigger.OnSound(hold = (-1).milliseconds) }
         rejected { Monitoring(gain = -0.1f) }
         rejected { Monitoring(gain = Float.POSITIVE_INFINITY) }
-        rejected { LevelSettings(window = Duration.ZERO) }
+        rejected { LevelSettings(window = 999.microseconds) }
+        LevelSettings(window = 1.milliseconds)
+        LevelSettings(window = 10.seconds)
+        rejected { LevelSettings(window = 10_001.milliseconds) }
         rejected { LevelSettings(floorDbfs = 0f) }
         rejected { LevelSettings(silenceThresholdDbfs = 1f) }
         rejected { LevelSettings(silenceHold = (-1).milliseconds) }
@@ -174,7 +193,7 @@ class RecorderValueTypesTest {
             request(pause = PauseBehavior.KeepInput),
             request(preRoll = 1.seconds),
             request(trigger = StartTrigger.OnSound()),
-            request(split = SplitPolicy(maxBytes = 1)),
+            request(split = SplitPolicy(maxBytes = 65_536)),
             request(monitoring = Monitoring()),
             request(level = LevelSettings(window = 1.seconds)),
             request(storage = RecordingStorage(fileNamePrefix = "other")),
@@ -263,4 +282,264 @@ class RecorderValueTypesTest {
             LevelReading(1, -1f, -2f, 0.25f),
         )
     }
+
+    @Test
+    fun sourcesAreReadable() {
+        val microphone: AudioSources = AudioSources.microphone(InputSelection.BuiltIn)
+        val device: AudioSources = AudioSources.deviceAudio(DeviceAudioScope.ThisApp)
+        val both: AudioSources = AudioSources.combined(microphone, device, TrackLayout.Separate)
+        fun read(sources: AudioSources): List<Any?> =
+            listOf(sources.microphoneInput, sources.deviceAudioScope, sources.layout)
+        assertEquals(listOf<Any?>(InputSelection.BuiltIn, null, null), read(microphone))
+        assertEquals(listOf<Any?>(null, DeviceAudioScope.ThisApp, null), read(device))
+        assertEquals(
+            listOf<Any?>(InputSelection.BuiltIn, DeviceAudioScope.ThisApp, TrackLayout.Separate),
+            read(both),
+        )
+    }
+
+    @Test
+    fun settingsEquality() {
+        assertValue(
+            { ProcessingRequest(Toggle.Off, Toggle.Off, Toggle.Off, Toggle.Off) },
+            ProcessingRequest(noiseSuppression = Toggle.On),
+            ProcessingRequest(echoCancellation = Toggle.On),
+            ProcessingRequest(gainControl = Toggle.On),
+            ProcessingRequest(voiceIsolation = Toggle.On),
+        )
+        assertValue<TrackLayout>(
+            { TrackLayout.Mixed(1f, 1f) },
+            TrackLayout.Mixed(2f, 1f),
+            TrackLayout.Mixed(1f, 2f),
+        )
+        assertValue<DeviceAudioScope>(
+            { DeviceAudioScope.Process(1, true) },
+            DeviceAudioScope.Process(2, true),
+            DeviceAudioScope.Process(1, false),
+        )
+        assertValue(
+            { LevelSettings(1.seconds, -40f, -40f, 1.seconds) },
+            LevelSettings(2.seconds, -40f, -40f, 1.seconds),
+            LevelSettings(1.seconds, -30f, -40f, 1.seconds),
+            LevelSettings(1.seconds, -40f, -30f, 1.seconds),
+            LevelSettings(1.seconds, -40f, -40f, 2.seconds),
+        )
+        assertValue(
+            { SplitPolicy(1.seconds, 65_536) },
+            SplitPolicy(2.seconds, 65_536),
+            SplitPolicy(1.seconds, 65_537),
+        )
+        assertValue(
+            { Monitoring(1f, true) },
+            Monitoring(0.5f, true),
+            Monitoring(1f, false),
+        )
+        assertValue<StartTrigger>(
+            { StartTrigger.OnSound(-40f, 1.seconds) },
+            StartTrigger.OnSound(-30f, 1.seconds),
+            StartTrigger.OnSound(-40f, 2.seconds),
+        )
+        val processor = AudioProcessor { }
+        assertValue(
+            { ProcessorOutput(OutputId("p"), processor) },
+            ProcessorOutput(OutputId("q"), processor),
+        )
+        assertNotEquals(
+            ProcessorOutput(OutputId("p"), processor),
+            ProcessorOutput(OutputId("p"), AudioProcessor { }),
+        )
+    }
+
+    private val format: CaptureFormat = CaptureFormat()
+    private val actual: ActualFormat = ActualFormat(format, 48_000, 1, CapturePrecision.FLOAT32, null)
+    private val applied: AppliedProcessing = applied()
+    private val input: ActualInput = ActualInput(null, InputKind.BUILT_IN, 48_000)
+
+    private fun applied(
+        noise: Applied = Applied.Off,
+        echo: Applied = Applied.Off,
+        gain: Applied = Applied.Off,
+        isolation: Applied = Applied.Off,
+        mode: SystemMicrophoneMode? = null,
+    ): AppliedProcessing = AppliedProcessing(noise, echo, gain, isolation, mode)
+
+    @Test
+    fun deviceAndReadBackEquality() {
+        fun device(
+            id: String = "1",
+            kind: InputKind = InputKind.USB,
+            name: String? = "n",
+            isInput: Boolean = true,
+            isOutput: Boolean = false,
+            rates: List<Int> = listOf(48_000),
+            channels: Int? = 1,
+        ): AudioDeviceInfo = AudioDeviceInfo(AudioDeviceId(id), kind, name, isInput, isOutput, rates, channels)
+        assertValue(
+            { device() },
+            device(id = "2"),
+            device(kind = InputKind.OTHER),
+            device(name = null),
+            device(isInput = false),
+            device(isOutput = true),
+            device(rates = listOf(16_000)),
+            device(channels = 2),
+        )
+        assertValue(
+            { ActualInput(device(), InputKind.USB, 48_000) },
+            ActualInput(null, InputKind.USB, 48_000),
+            ActualInput(device(), InputKind.OTHER, 48_000),
+            ActualInput(device(), InputKind.USB, 16_000),
+        )
+        assertValue(
+            { applied() },
+            applied(noise = Applied.On),
+            applied(echo = Applied.On),
+            applied(gain = Applied.On),
+            applied(isolation = Applied.On),
+            applied(mode = SystemMicrophoneMode.Standard),
+        )
+        fun report(
+            formatAnswer: Support = Support.Supported,
+            sources: Support = Support.Supported,
+            processing: Map<ProcessingFeature, Support> = emptyMap(),
+            codecs: Map<OutputId, Support> = emptyMap(),
+            inputAnswer: Support = Support.Supported,
+            monitoring: Support = Support.Supported,
+            pause: Support = Support.Supported,
+            silence: Support = Support.Supported,
+            timestamps: Support = Support.Supported,
+        ): SupportReport = SupportReport(
+            formatAnswer, sources, processing, codecs, inputAnswer, monitoring, pause, silence, timestamps,
+        )
+        val no: Support = Support.Unknown
+        assertValue(
+            { report() },
+            report(formatAnswer = no),
+            report(sources = no),
+            report(processing = mapOf(ProcessingFeature.GAIN_CONTROL to no)),
+            report(codecs = mapOf(OutputId("e") to no)),
+            report(inputAnswer = no),
+            report(monitoring = no),
+            report(pause = no),
+            report(silence = no),
+            report(timestamps = no),
+        )
+    }
+
+    @Test
+    fun preparedAndResultEquality() {
+        fun prepared(
+            recordingId: RecordingId = id,
+            captured: ActualFormat = actual,
+            actualInput: ActualInput? = input,
+            processing: AppliedProcessing = applied,
+            files: List<PlannedFile> = emptyList(),
+        ): PreparedRecording = PreparedRecording(recordingId, captured, actualInput, processing, files)
+        val otherFormat = ActualFormat(format, 1, 1, CapturePrecision.FLOAT32, null)
+        assertValue(
+            { prepared() },
+            prepared(recordingId = RecordingId("b")),
+            prepared(captured = otherFormat),
+            prepared(actualInput = null),
+            prepared(processing = applied(noise = Applied.On)),
+            prepared(files = listOf(PlannedFile(OutputId("w"), "/a", 0))),
+        )
+        fun result(
+            recordingId: RecordingId = id,
+            frames: Long = 1,
+            duration: Duration = 1.seconds,
+            captured: ActualFormat = actual,
+            files: List<RecordedFile> = emptyList(),
+            lost: Long = 0,
+        ): RecordingResult = RecordingResult(recordingId, frames, duration, captured, files, lost)
+        assertValue(
+            { result() },
+            result(recordingId = RecordingId("b")),
+            result(frames = 2),
+            result(duration = 2.seconds),
+            result(captured = otherFormat),
+            result(files = listOf(RecordedFile("/a", 1.seconds))),
+            result(lost = 1),
+        )
+    }
+
+    /** Every event, checked against a copy with each of its fields changed in turn. */
+    @Test
+    fun eventEquality() {
+        val b = RecordingId("b")
+        val out = OutputId("w")
+        val other = OutputId("x")
+        val otherFormat = ActualFormat(format, 1, 1, CapturePrecision.FLOAT32, null)
+        val otherInput = ActualInput(null, InputKind.USB, 48_000)
+        assertValue<RecordingEvent>(
+            { RecordingEvent.InputStarted(id, 1, input, actual) },
+            RecordingEvent.InputStarted(b, 1, input, actual),
+            RecordingEvent.InputStarted(id, 2, input, actual),
+            RecordingEvent.InputStarted(id, 1, null, actual),
+            RecordingEvent.InputStarted(id, 1, input, otherFormat),
+        )
+        assertValue<RecordingEvent>(
+            { RecordingEvent.InputChanged(id, 1, input) },
+            RecordingEvent.InputChanged(b, 1, input),
+            RecordingEvent.InputChanged(id, 2, input),
+            RecordingEvent.InputChanged(id, 1, otherInput),
+        )
+        assertValue<RecordingEvent>(
+            { RecordingEvent.InputSilenced(id, 1, true) },
+            RecordingEvent.InputSilenced(b, 1, true),
+            RecordingEvent.InputSilenced(id, 2, true),
+            RecordingEvent.InputSilenced(id, 1, false),
+        )
+        assertValue<RecordingEvent>(
+            { RecordingEvent.Interrupted(id, 1, InterruptionReason.InputDeviceLost) },
+            RecordingEvent.Interrupted(b, 1, InterruptionReason.InputDeviceLost),
+            RecordingEvent.Interrupted(id, 2, InterruptionReason.InputDeviceLost),
+            RecordingEvent.Interrupted(id, 1, InterruptionReason.ProjectionStopped),
+        )
+        assertValue<RecordingEvent>(
+            { RecordingEvent.InterruptionEnded(id, 1, true) },
+            RecordingEvent.InterruptionEnded(b, 1, true),
+            RecordingEvent.InterruptionEnded(id, 2, true),
+            RecordingEvent.InterruptionEnded(id, 1, false),
+        )
+        assertValue<RecordingEvent>(
+            { RecordingEvent.ProcessingChanged(id, 1, applied) },
+            RecordingEvent.ProcessingChanged(b, 1, applied),
+            RecordingEvent.ProcessingChanged(id, 2, applied),
+            RecordingEvent.ProcessingChanged(id, 1, applied(noise = Applied.On)),
+        )
+        assertValue<RecordingEvent>(
+            { RecordingEvent.SilenceChanged(id, 1, true) },
+            RecordingEvent.SilenceChanged(b, 1, true),
+            RecordingEvent.SilenceChanged(id, 2, true),
+            RecordingEvent.SilenceChanged(id, 1, false),
+        )
+        assertValue<RecordingEvent>(
+            { RecordingEvent.TriggerFired(id, 1) },
+            RecordingEvent.TriggerFired(b, 1),
+            RecordingEvent.TriggerFired(id, 2),
+        )
+        assertValue<RecordingEvent>(
+            { RecordingEvent.OutputFailed(id, 1, out, OutputError.StorageLow) },
+            RecordingEvent.OutputFailed(b, 1, out, OutputError.StorageLow),
+            RecordingEvent.OutputFailed(id, 2, out, OutputError.StorageLow),
+            RecordingEvent.OutputFailed(id, 1, other, OutputError.StorageLow),
+            RecordingEvent.OutputFailed(id, 1, out, OutputError.Backlog(1)),
+        )
+        val file = RecordedFile("/a", 1.seconds)
+        assertValue<RecordingEvent>(
+            { RecordingEvent.PartCompleted(id, 1, out, file) },
+            RecordingEvent.PartCompleted(b, 1, out, file),
+            RecordingEvent.PartCompleted(id, 2, out, file),
+            RecordingEvent.PartCompleted(id, 1, other, file),
+            RecordingEvent.PartCompleted(id, 1, out, RecordedFile("/b", 1.seconds)),
+        )
+        assertValue<RecordingEvent>(
+            { RecordingEvent.EventsLost(id, 1, 2) },
+            RecordingEvent.EventsLost(b, 1, 2),
+            RecordingEvent.EventsLost(id, 2, 2),
+            RecordingEvent.EventsLost(id, 1, 3),
+        )
+    }
 }
+

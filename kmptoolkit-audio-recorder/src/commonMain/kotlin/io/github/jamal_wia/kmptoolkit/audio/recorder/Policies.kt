@@ -64,7 +64,9 @@ public abstract class StartTrigger internal constructor() {
 /**
  * Splitting of file outputs into parts. The live stream never splits.
  *
- * @throws IllegalArgumentException when both limits are null or one is not positive.
+ * @param maxDuration longest part, at least 1 s.
+ * @param maxBytes largest part, at least 64 KiB.
+ * @throws IllegalArgumentException when both limits are null or one is below its floor.
  * @since 8.0.0
  */
 public class SplitPolicy(
@@ -73,8 +75,10 @@ public class SplitPolicy(
 ) {
     init {
         require(maxDuration != null || maxBytes != null) { "at least one limit is required" }
-        require(maxDuration == null || maxDuration > Duration.ZERO) { "maxDuration must be positive" }
-        require(maxBytes == null || maxBytes > 0) { "maxBytes must be positive, was $maxBytes" }
+        require(maxDuration == null || maxDuration >= 1.seconds) {
+            "maxDuration must be at least 1s, was $maxDuration"
+        }
+        require(maxBytes == null || maxBytes >= 64L * 1024) { "maxBytes must be at least 65536, was $maxBytes" }
     }
 
     override fun equals(other: Any?): Boolean =
@@ -113,7 +117,7 @@ public class Monitoring(
 /**
  * Level metering and silence detection.
  *
- * @param window length of one level reading; positive.
+ * @param window length of one level reading, 1 ms..10 s.
  * @param floorDbfs the loudness shown as 0; negative.
  * @param silenceThresholdDbfs quieter than this counts as silence; at most 0.
  * @param silenceHold how long it has to stay quiet before silence is reported; not negative.
@@ -127,7 +131,7 @@ public class LevelSettings(
     public val silenceHold: Duration = 1.seconds,
 ) {
     init {
-        require(window > Duration.ZERO) { "window must be positive, was $window" }
+        require(window >= 1.milliseconds && window <= 10.seconds) { "window must be in 1ms..10s, was $window" }
         require(floorDbfs.isFinite() && floorDbfs < 0f) { "floorDbfs must be finite and negative, was $floorDbfs" }
         require(silenceThresholdDbfs.isFinite() && silenceThresholdDbfs <= 0f) {
             "silenceThresholdDbfs must be finite and at most 0, was $silenceThresholdDbfs"

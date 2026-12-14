@@ -9,19 +9,20 @@ import kotlin.time.Duration.Companion.seconds
  * Where the audio of one recording goes: any combination of a live stream, files and processors. The level is
  * always available.
  *
- * @throws IllegalArgumentException when all three are empty, or two file outputs share an [OutputId].
+ * @throws IllegalArgumentException when all three are empty, or two outputs, files or processors, share an [OutputId].
  * @since 8.0.0
  */
 public class RecordingOutputs(
     public val stream: StreamOutput? = null,
     public val files: List<FileOutput> = emptyList(),
-    public val processors: List<AudioProcessor> = emptyList(),
+    public val processors: List<ProcessorOutput> = emptyList(),
 ) {
     init {
         require(stream != null || files.isNotEmpty() || processors.isNotEmpty()) {
             "at least one of stream, files or processors is required"
         }
-        require(files.distinctBy { it.id }.size == files.size) { "file outputs must have distinct ids" }
+        val ids: List<OutputId> = files.map { it.id } + processors.map { it.id }
+        require(ids.distinct().size == ids.size) { "outputs must have distinct ids" }
     }
 
     override fun equals(other: Any?): Boolean =
@@ -218,6 +219,23 @@ public abstract class Codec internal constructor() {
  * @since 8.0.0
  */
 public enum class OpusApplication { VOIP, AUDIO, LOW_DELAY }
+
+/**
+ * An [AudioProcessor] as an output of a recording, named like any other so that its failure can be told apart.
+ *
+ * @since 8.0.0
+ */
+public class ProcessorOutput(
+    public val id: OutputId,
+    public val processor: AudioProcessor,
+) {
+    override fun equals(other: Any?): Boolean =
+        this === other || other is ProcessorOutput && id == other.id && processor == other.processor
+
+    override fun hashCode(): Int = 31 * id.hashCode() + processor.hashCode()
+
+    override fun toString(): String = "ProcessorOutput(id=$id, processor=$processor)"
+}
 
 /**
  * Consumer code that sees every chunk, in order, on the recorder's pipeline thread. It must not block for long,
