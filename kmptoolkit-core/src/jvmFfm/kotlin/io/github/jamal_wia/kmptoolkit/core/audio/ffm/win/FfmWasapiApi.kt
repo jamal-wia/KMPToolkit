@@ -5,6 +5,7 @@ import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioException
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDevice
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDeviceKind
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopPermission
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopVoiceFeature
 import java.lang.foreign.Arena
 import java.lang.foreign.MemorySegment
 import java.lang.foreign.ValueLayout
@@ -16,10 +17,15 @@ import java.util.concurrent.ConcurrentHashMap
 
 private const val CLSCTX_ALL: Int = 0x17
 private const val STGM_READ: Int = 0
+private const val VT_BOOL_PROPERTY: Short = 11
+private const val VT_CLSID: Short = 72
+private const val STREAM_RAW: Int = 1
+private const val CATEGORY_OTHER: Int = 0
 private const val DEVICE_STATE_ACTIVE: Int = 1
 private const val RENDER: Int = 0
 private const val CAPTURE: Int = 1
 private const val CONSOLE: Int = 0
+private const val COMMUNICATIONS: Int = 2
 
 private const val SHARED: Int = 0
 private const val LOOPBACK: Int = 0x00020000
@@ -42,9 +48,6 @@ private const val INCLUDE_PROCESS_TREE: Int = 0
 
 private const val HNS_PER_SECOND: Long = 10_000_000L
 private const val NANOS_PER_HNS: Long = 100L
-
-/** How long a stream thread sleeps without an event; a loopback has none while nothing plays. */
-private const val EVENT_PERIOD_MILLIS: Int = 100
 
 /** A bound on the system's answer to an activation, so that a call that never completes cannot hang the caller. */
 private const val ACTIVATION_LIMIT_MILLIS: Int = 10_000
@@ -153,8 +156,8 @@ private class EventSignal : WinSignal {
 
     override fun set(): Unit = Win32.set(handle)
 
-    override fun await() {
-        Win32.await(handle, EVENT_PERIOD_MILLIS)
+    override fun await(millis: Int) {
+        Win32.await(handle, millis)
     }
 
     override fun close(): Unit = Win32.close(handle)
@@ -351,10 +354,12 @@ internal class FfmWasapiApi : WasapiApi {
         val name: String?
         val enumeratorName: String?
         val formFactor: Int?
+        val builtIn: Boolean
         try {
             name = text(arena, properties, "a45c254e-df1c-4efd-8020-67d146a850e0", 14)
             enumeratorName = text(arena, properties, "a45c254e-df1c-4efd-8020-67d146a850e0", 24)
             formFactor = number(arena, properties, "1da5d803-d492-4edd-8c23-e0c0ffee7f0e", 0)
+            builtIn = inMachineContainer(arena, properties)
         } finally {
             release(properties)
         }
@@ -377,7 +382,7 @@ internal class FfmWasapiApi : WasapiApi {
                 name = name ?: id,
                 isInput = input,
                 isOutput = !input,
-                kind = windowsDeviceKind(enumeratorName, formFactor, input),
+                kind = windowsDeviceKind(enumeratorName, formFactor, input, builtIn),
                 isDefaultInput = input && id == defaultInput,
                 isDefaultOutput = !input && id == defaultOutput,
                 sampleRates = listOf(rate),
@@ -408,17 +413,30 @@ internal class FfmWasapiApi : WasapiApi {
         return if (value.get(SHORT, 0).toInt() == 19) value.get(INT, 8) else null
     }
 
+    // DEVPKEY_Device_ContainerId: the machine's own container holds what is part of it, whatever bus found it.
+    private fun inMachineContainer(arena: Arena, store: MemorySegment): Boolean {
+        val value: MemorySegment = property(arena, store, "8c7ed206-3f8a-4827-b3ab-ae9e1faefc6c", 2) ?: return false
+        if (value.get(SHORT, 0) != VT_CLSID) return false
+        val container: MemorySegment = value.get(PTR, 8).reinterpret(16)
+        val machine: MemorySegment = arena.guid("00000000-0000-0000-FFFF-FFFFFFFFFFFF")
+        val same: Boolean = container.toArray(ValueLayout.JAVA_BYTE)
+            .contentEquals(machine.toArray(ValueLayout.JAVA_BYTE))
+        Win32.clear(value)
+        return same
+    }
+
     private fun activate(arena: Arena, device: MemorySegment): MemorySegment {
         val out: MemorySegment = arena.out()
         check(comCall(device, 3, arena.guid(IID_AUDIO_CLIENT), CLSCTX_ALL, NULL, out))
         return out.pointer()
     }
 
-    override fun defaultEndpointId(input: Boolean): String? = com.run {
+    override fun defaultEndpointId(input: Boolean, communications: Boolean): String? = com.run {
         Win32.initialize()
         Arena.ofConfined().use { arena ->
             val out: MemorySegment = arena.out()
-            if (comCall(enumerator, 4, if (input) CAPTURE else RENDER, CONSOLE, out) < 0) return@use null
+            val role: Int = if (communications) COMMUNICATIONS else CONSOLE
+            if (comCall(enumerator, 4, if (input) CAPTURE else RENDER, role, out) < 0) return@use null
             val device: MemorySegment = out.pointer()
             try {
                 idOf(arena, device)
@@ -435,6 +453,15 @@ internal class FfmWasapiApi : WasapiApi {
     }
 
     override fun isActive(id: String): Boolean = com.run { active(id) }
+
+    override fun exists(id: String): Boolean = com.run {
+        Arena.ofConfined().use { arena ->
+            val out: MemorySegment = arena.out()
+            val found: Boolean = comCall(enumerator, 5, arena.wide(id), out) >= 0
+            if (found) release(out.pointer())
+            found
+        }
+    }
 
     private fun active(id: String): Boolean = Arena.ofConfined().use { arena ->
         val out: MemorySegment = arena.out()
@@ -454,9 +481,21 @@ internal class FfmWasapiApi : WasapiApi {
 
     private fun capture(spec: WinClientSpec, signal: WinSignal): WinCaptureClient {
         if (spec.voice.isNotEmpty()) return voice.open(spec)
-        val client: MemorySegment = initialized(spec, signal as EventSignal)
+        var raw: Boolean = spec.raw
+        val client: MemorySegment = if (raw) {
+            try {
+                initialized(spec, signal as EventSignal) { raw = it }
+            } catch (_: DesktopAudioException) {
+                // A device that will not take a raw stream is opened as any other, and says nothing of its processing.
+                raw = false
+                initialized(spec, signal as EventSignal)
+            }
+        } else {
+            initialized(spec, signal as EventSignal)
+        }
         return try {
-            WasapiCaptureClient(client, service(client, "C8ADBD64-E71E-48a0-A4DE-185C395CD317"), spec)
+            val applied: Map<DesktopVoiceFeature, Boolean> = if (raw) RAW_PROCESSING else emptyMap()
+            WasapiCaptureClient(client, service(client, "C8ADBD64-E71E-48a0-A4DE-185C395CD317"), spec, applied)
         } catch (error: DesktopAudioException) {
             release(client)
             throw error
@@ -477,7 +516,12 @@ internal class FfmWasapiApi : WasapiApi {
         }
     }
 
-    private fun initialized(spec: WinClientSpec, signal: EventSignal?): MemorySegment {
+    /** A client ready to start; [onRaw], when given, asks for a raw stream and says whether the device took that. */
+    private fun initialized(
+        spec: WinClientSpec,
+        signal: EventSignal?,
+        onRaw: ((Boolean) -> Unit)? = null,
+    ): MemorySegment {
         Win32.initialize()
         return Arena.ofConfined().use { arena ->
             val source: WinSource = spec.source
@@ -485,7 +529,9 @@ internal class FfmWasapiApi : WasapiApi {
                 is WinSource.Endpoint -> {
                     val device: MemorySegment = device(arena, source.id)
                     try {
-                        activate(arena, device)
+                        activate(arena, device).also { client ->
+                            onRaw?.invoke(rawSupported(arena, device) && requestRaw(arena, client))
+                        }
                     } finally {
                         release(device)
                     }
@@ -501,10 +547,116 @@ internal class FfmWasapiApi : WasapiApi {
                 val duration: Long = spec.bufferFrames * HNS_PER_SECOND / spec.sampleRate
                 check(comCall(client, 3, SHARED, flags, duration, 0L, format(arena, spec), NULL))
                 if (signal != null) check(comCall(client, 13, signal.handle))
+                // Refused by nothing that matters: the stream then ducks as it would have.
+                if (!spec.conversation) withSession(arena, client) { setDuckingPreference(it) }
                 client
             } catch (error: DesktopAudioException) {
                 release(client)
                 throw error
+            }
+        }
+    }
+
+    // PKEY_Devices_AudioDevice_RawProcessingSupported.
+    private fun rawSupported(arena: Arena, device: MemorySegment): Boolean {
+        val store: MemorySegment = arena.out()
+        if (comCall(device, 4, STGM_READ, store) < 0) return false
+        val properties: MemorySegment = store.pointer()
+        try {
+            val value: MemorySegment = property(arena, properties, "8943b373-388c-4395-b557-bc6dbaffafdb", 2)
+                ?: return false
+            return value.get(SHORT, 0) == VT_BOOL_PROPERTY && value.get(SHORT, 8).toInt() != 0
+        } finally {
+            release(properties)
+        }
+    }
+
+    private fun requestRaw(arena: Arena, client: MemorySegment): Boolean =
+        setClientProperties(arena, client, STREAM_RAW) >= 0
+
+    // IAudioClient2::SetClientProperties, before Initialize; the HRESULT.
+    private fun setClientProperties(arena: Arena, client: MemorySegment, options: Int): Int {
+        val out: MemorySegment = arena.out()
+        val queried: Int = comCall(client, 0, arena.guid("726778CD-F60A-4eda-82DE-E47610CD78AA"), out)
+        if (queried < 0) return queried
+        val second: MemorySegment = out.pointer()
+        try {
+            val properties: MemorySegment = arena.allocate(16, 4) // AudioClientProperties
+            properties.set(INT, 0, 16)
+            properties.set(INT, 4, 0) // not offloaded
+            properties.set(INT, 8, CATEGORY_OTHER)
+            properties.set(INT, 12, options)
+            return comCall(second, 16, properties)
+        } finally {
+            release(second)
+        }
+    }
+
+    /**
+     * Runs [block] on the `IAudioSessionControl2` of an initialized [client] and returns its answer, or the `HRESULT`
+     * that refused the interface.
+     */
+    private fun withSession(arena: Arena, client: MemorySegment, block: (MemorySegment) -> Int): Int {
+        val out: MemorySegment = arena.out()
+        val served: Int = comCall(client, 14, arena.guid("f4b1a599-7266-4319-a8ca-e70acb11e8cd"), out)
+        if (served < 0) return served
+        val session: MemorySegment = out.pointer()
+        try {
+            val second: MemorySegment = arena.out()
+            val queried: Int = comCall(session, 0, arena.guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), second)
+            if (queried < 0) return queried
+            val extended: MemorySegment = second.pointer()
+            try {
+                return block(extended)
+            } finally {
+                release(extended)
+            }
+        } finally {
+            release(session)
+        }
+    }
+
+    // IAudioSessionControl2::SetDuckingPreference(TRUE): opt out. Slot 16: after IAudioSessionControl's twelve come
+    // GetSessionIdentifier, GetSessionInstanceIdentifier, GetProcessId and IsSystemSoundsSession.
+    private fun setDuckingPreference(session: MemorySegment): Int = comCall(session, 16, 1)
+
+    /**
+     * For the binding's test, on a stream of the output [id] that is never started: the process id its session reports
+     * (`GetProcessId`, two slots before `SetDuckingPreference`) and the `HRESULT` of the opt-out.
+     */
+    internal fun duckingOptOutResult(id: String, sampleRate: Int, channelCount: Int): Pair<Long, Int> = com.run {
+        val client: MemorySegment = initialized(
+            WinClientSpec(WinSource.Endpoint(id), false, sampleRate, channelCount, sampleRate / 10),
+            signal = null,
+        )
+        try {
+            Arena.ofConfined().use { arena ->
+                val process: MemorySegment = arena.allocate(INT)
+                check(withSession(arena, client) { comCall(it, 14, process) })
+                process.get(INT, 0).toLong() to withSession(arena, client) { setDuckingPreference(it) }
+            }
+        } finally {
+            release(client)
+        }
+    }
+
+    /**
+     * What setting the client properties with [raw] on a client of the device [id] answers, whatever the device says
+     * it supports: an `HRESULT`.
+     */
+    internal fun clientPropertiesResult(id: String, raw: Boolean): Int = com.run {
+        Win32.initialize()
+        Arena.ofConfined().use { arena ->
+            val device: MemorySegment = device(arena, id)
+            val client: MemorySegment = try {
+                activate(arena, device)
+            } finally {
+                release(device)
+            }
+            try {
+                setClientProperties(arena, client, if (raw) STREAM_RAW else 0)
+            } finally {
+                release(client)
             }
         }
     }
@@ -590,10 +742,18 @@ internal class FfmWasapiApi : WasapiApi {
         "CurrentBuildNumber",
     )?.toIntOrNull() ?: 0
 
+    override fun hasAacEncoder(): Boolean = com.run { aacEncoderPresent() }
+
     override fun createAacFile(path: String, sampleRate: Int, channelCount: Int, bytesPerSecond: Int): WinAacFile =
         com.run { openAacFile(path, sampleRate, channelCount, bytesPerSecond) }
 
     private companion object {
+        /** What a raw stream has no processing of. */
+        private val RAW_PROCESSING: Map<DesktopVoiceFeature, Boolean> = mapOf(
+            DesktopVoiceFeature.NOISE_SUPPRESSION to false,
+            DesktopVoiceFeature.ECHO_CANCELLATION to false,
+            DesktopVoiceFeature.GAIN_CONTROL to false,
+        )
         private const val IID_AUDIO_CLIENT: String = "1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"
     }
 }
@@ -619,15 +779,24 @@ internal fun speakerMask(channels: Int): Int = when (channels) {
     else -> 0
 }
 
-/** From the bus that found the device and the form factor of the endpoint (`EndpointFormFactor`). */
-internal fun windowsDeviceKind(enumeratorName: String?, formFactor: Int?, input: Boolean): DesktopDeviceKind {
+/**
+ * From the bus that found the device, the form factor of the endpoint (`EndpointFormFactor`) and whether the device is
+ * part of the machine. A microphone on a combo jack reports the form of a microphone, so it counts as built in.
+ */
+internal fun windowsDeviceKind(
+    enumeratorName: String?,
+    formFactor: Int?,
+    input: Boolean,
+    inMachine: Boolean = false,
+): DesktopDeviceKind {
     val bus: String = enumeratorName.orEmpty().uppercase(Locale.ROOT)
     return when {
         bus.startsWith("BTH") -> DesktopDeviceKind.BLUETOOTH
         bus == "USB" -> DesktopDeviceKind.USB
-        bus == "ROOT" || bus == "SW" || bus == "SWD" -> DesktopDeviceKind.VIRTUAL
+        // Drivers installed by hand sit in the machine's container too; only `SWD` is also used by real hardware.
+        bus == "ROOT" || bus == "SW" || bus == "SWD" && !inMachine -> DesktopDeviceKind.VIRTUAL
         formFactor == 2 && input -> DesktopDeviceKind.LINE_IN
-        bus != "HDAUDIO" && bus != "INTELAUDIO" -> DesktopDeviceKind.UNKNOWN
+        !inMachine && bus != "HDAUDIO" && bus != "INTELAUDIO" -> DesktopDeviceKind.UNKNOWN
         formFactor == 3 || formFactor == 5 -> DesktopDeviceKind.WIRED
         formFactor == 1 || formFactor == 4 -> DesktopDeviceKind.BUILT_IN
         else -> DesktopDeviceKind.UNKNOWN
@@ -638,6 +807,7 @@ private class WasapiCaptureClient(
     private val client: MemorySegment,
     private val capture: MemorySegment,
     spec: WinClientSpec,
+    private val applied: Map<DesktopVoiceFeature, Boolean>,
 ) : WinCaptureClient {
     override val sampleRate: Int = spec.sampleRate
     override val channelCount: Int = spec.channelCount
@@ -650,6 +820,8 @@ private class WasapiCaptureClient(
     private val position: MemorySegment = arena.allocate(LONG)
     private val time: MemorySegment = arena.allocate(LONG)
     private var silence: MemorySegment = arena.allocate(4)
+
+    override fun applied(): Map<DesktopVoiceFeature, Boolean> = applied
 
     override fun start() {
         check(comCall(client, 10), opening = false)

@@ -5,10 +5,12 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Codec
 import io.github.jamal_wia.kmptoolkit.audio.recorder.OutputError
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
-import io.github.jamal_wia.kmptoolkit.audio.recorder.Unsupported
-import io.github.jamal_wia.kmptoolkit.audio.recorder.UnsupportedCode
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.PcmFormat
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.files.FileError
+import io.github.jamal_wia.kmptoolkit.files.FileResult
 import io.github.jamal_wia.kmptoolkit.files.FileWriter
 import java.io.IOException
 import kotlin.math.roundToInt
@@ -87,17 +89,17 @@ internal interface CodecPort {
 /** Where Opus packets go: an Ogg stream over the recorder's crash-safe writer. */
 internal interface OpusContainer {
     /**
-     * Writes one Opus packet; false when the file cannot be written. [endFrames] is the Ogg Opus granule position
+     * Writes one Opus packet; a failure when the file cannot be written. [endFrames] is the Ogg Opus granule position
      * after this packet (RFC 7845): samples of all packets so far, at 48 kHz whatever the input rate, pre-skip
      * included.
      */
-    fun write(packet: ByteArray, endFrames: Long): Boolean
+    fun write(packet: ByteArray, endFrames: Long): FileResult<Unit>
 
-    fun finish(): Boolean
+    fun finish(): FileResult<Unit>
 }
 
 internal fun interface OpusContainerFactory {
-    fun open(writer: FileWriter, head: ByteArray): OpusContainer?
+    fun open(writer: FileWriter, head: ByteArray): FileResult<OpusContainer>
 }
 
 /**
@@ -204,21 +206,29 @@ private class OggSink(private val writer: FileWriter, private val factory: OpusC
 
     override fun format(format: Any, codecConfig: ByteArray?) {
         val head: ByteArray = opusHead(checkNotNull(codecConfig) { "the Opus encoder gave no header" })
-        container = factory.open(writer, head) ?: throw IOException("the Ogg stream cannot be written")
+        container = factory.open(writer, head).orThrow()
     }
 
     override fun packet(bytes: ByteArray, presentationTimeUs: Long) {
         val stream: OpusContainer = checkNotNull(container) { "packet before the output format" }
         granule += opusPacketSamples(bytes)
-        if (!stream.write(bytes, granule)) throw IOException("the Ogg stream cannot be written")
+        stream.write(bytes, granule).orThrow()
     }
 
     override fun finish() {
         val stream: OpusContainer = container ?: return
-        if (!stream.finish()) throw IOException("the Ogg stream cannot be written")
+        stream.finish().orThrow()
     }
 
     override fun release() = Unit
+}
+
+/** The Ogg file could not be written: told apart from a failing codec, so that the file error reaches the app. */
+private class ContainerWriteException(val error: FileError) : IOException("the Ogg stream cannot be written")
+
+private fun <T> FileResult<T>.orThrow(): T = when (this) {
+    is FileResult.Success -> value
+    is FileResult.Failure -> throw ContainerWriteException(error)
 }
 
 private class MediaCodecEncoder(
@@ -305,6 +315,9 @@ private class MediaCodecEncoder(
             // MediaCodec.CodecException is an IllegalStateException.
             failed = true
             failure()
+        } catch (unwritable: ContainerWriteException) {
+            failed = true
+            EncoderResult.Failure(OutputError.File(unwritable.error))
         } catch (@Suppress("SwallowedException") broken: IOException) {
             failed = true
             failure()

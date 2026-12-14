@@ -34,6 +34,9 @@ public class LiveAudioFormat(
  * @param bufferCapacity most audio that can be queued.
  * @param startThreshold audio queued before playback begins, not above [bufferCapacity].
  * @param volume 0..1.
+ * @param audioFocus what starting the player asks of other apps' audio. Only Android has the choice between all of
+ *   these; elsewhere a value the platform cannot follow fails `start` with
+ *   [LivePlaybackError.UnsupportedAudioFocus].
  * @throws IllegalArgumentException when a value is out of range.
  * @since 8.0.0
  */
@@ -41,9 +44,10 @@ public class LivePlaybackConfig(
     public val format: LiveAudioFormat,
     public val bufferCapacity: Duration = 2.seconds,
     public val startThreshold: Duration = 100.milliseconds,
-    public val usage: LivePlaybackUsage = LivePlaybackUsage.Media,
-    public val underrun: UnderrunPolicy = UnderrunPolicy.PlaySilence,
+    public val usage: LivePlaybackUsage = LivePlaybackUsage.MEDIA,
+    public val underrun: UnderrunPolicy = UnderrunPolicy.PLAY_SILENCE,
     public val volume: Float = 1f,
+    public val audioFocus: LiveAudioFocus = LiveAudioFocus.BY_USAGE,
 ) {
     init {
         require(bufferCapacity > Duration.ZERO) { "bufferCapacity must be positive, was $bufferCapacity" }
@@ -56,13 +60,41 @@ public class LivePlaybackConfig(
     override fun equals(other: Any?): Boolean =
         this === other || other is LivePlaybackConfig && format == other.format &&
             bufferCapacity == other.bufferCapacity && startThreshold == other.startThreshold &&
-            usage == other.usage && underrun == other.underrun && volume.equals(other.volume)
+            usage == other.usage && underrun == other.underrun && volume.equals(other.volume) &&
+            audioFocus == other.audioFocus
 
-    override fun hashCode(): Int = listOf(format, bufferCapacity, startThreshold, usage, underrun, volume).hashCode()
+    override fun hashCode(): Int =
+        listOf(format, bufferCapacity, startThreshold, usage, underrun, volume, audioFocus).hashCode()
 
     override fun toString(): String =
         "LivePlaybackConfig(format=$format, bufferCapacity=$bufferCapacity, startThreshold=$startThreshold, " +
-            "usage=$usage, underrun=$underrun, volume=$volume)"
+            "usage=$usage, underrun=$underrun, volume=$volume, audioFocus=$audioFocus)"
+}
+
+/**
+ * What playing asks of the audio of other apps (the Android audio focus). The suite's recorder and players of one app
+ * share the request and never take it from each other.
+ *
+ * @since 8.0.0
+ */
+public enum class LiveAudioFocus {
+    /** As the [LivePlaybackUsage] says: media stops other audio for good, a conversation pauses it for a while. */
+    BY_USAGE,
+
+    /** Other audio stops and does not come back by itself. */
+    STOP_OTHERS,
+
+    /** Other audio pauses and may come back afterwards. */
+    PAUSE_OTHERS,
+
+    /** Other audio goes on, lowered. */
+    DUCK_OTHERS,
+
+    /**
+     * Nothing is asked: other audio goes on as it was, and the player is not told when something else, a phone call
+     * included, takes the audio, so it reports no interruption.
+     */
+    MIX,
 }
 
 /**
@@ -70,11 +102,11 @@ public class LivePlaybackConfig(
  *
  * @since 8.0.0
  */
-public enum class LivePlaybackUsage { Media, VoiceCommunication }
+public enum class LivePlaybackUsage { MEDIA, VOICE_COMMUNICATION }
 
 /**
  * What happens when the queue runs dry.
  *
  * @since 8.0.0
  */
-public enum class UnderrunPolicy { PlaySilence, PauseUntilThreshold }
+public enum class UnderrunPolicy { PLAY_SILENCE, PAUSE_UNTIL_THRESHOLD }

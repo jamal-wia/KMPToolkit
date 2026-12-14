@@ -122,7 +122,7 @@ public class LabController(
     private val _feed: MutableStateFlow<LiveFeed> = MutableStateFlow(LiveFeed.OFF)
     public val feed: StateFlow<LiveFeed> = _feed.asStateFlow()
 
-    private val _liveUsage: MutableStateFlow<LivePlaybackUsage> = MutableStateFlow(LivePlaybackUsage.Media)
+    private val _liveUsage: MutableStateFlow<LivePlaybackUsage> = MutableStateFlow(LivePlaybackUsage.MEDIA)
     public val liveUsage: StateFlow<LivePlaybackUsage> = _liveUsage.asStateFlow()
 
     private val checkLock: Mutex = Mutex()

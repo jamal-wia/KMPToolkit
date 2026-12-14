@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -12,8 +13,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
@@ -36,12 +37,12 @@ import kotlinx.coroutines.yield
 class AudioPlayerEngineReentryThreadsAdvP3Test {
 
     @Test
-    fun `an engine calling the player back from every call under real threads leaves state and engine in agreement`() = runTest {
+    fun `an engine calling the player back from every call under real threads leaves state and engine in agreement`() = runTest(timeout = HANG_GUARD) {
         val tallies: MutableStateFlow<Long> = MutableStateFlow(0L)
         val reentries: MutableStateFlow<Long> = MutableStateFlow(0L)
         withContext(Dispatchers.Default) {
-            withTimeout(150.seconds) {
-                for (seed in 1L..20L) {
+            for (seed in 1L..20L) {
+                withTimeout(SEED_HANG_GUARD) {
                     val engine = OracleEngine()
                     engine.allowNested = true
                     engine.plan = { path: String -> OracleEngine.LoadPlan(if (path.contains("slow")) 6L else (path.length % 3).toLong()) }
@@ -154,7 +155,9 @@ class AudioPlayerEngineReentryThreadsAdvP3Test {
                             val random = Random(seed * 131L + id)
                             repeat(500) {
                                 act(random)
-                                delay(random.nextLong(0L, 2L))
+                                // Paced on the event the player publishes, never on the clock: a delay of a
+                                // millisecond costs a full timer tick on Windows and pushed the run past its bound.
+                                if (random.nextInt(2) == 1) player.stateFlow.first { it !is PlayerState.Preparing }
                             }
                         }
                     }
@@ -197,6 +200,22 @@ class AudioPlayerEngineReentryThreadsAdvP3Test {
                         assertEquals(player.repeatModeFlow.value == RepeatMode.One, engine.appliedLooping.value, "engine looping; $full")
                     }
                     if (state is PlayerState.Playing) assertEquals(player.playbackSpeedFlow.value, engine.appliedSpeed.value, "engine speed; $full")
+                    // Control by construction, not by how often the storm happened to re-enter: a prepared player told to
+                    // play calls the engine, and the engine calls it back from inside that very call.
+                    val before: Long = reentries.value
+                    engine.plan = { OracleEngine.LoadPlan(0L) } // the control load must not race a load timeout
+                    player.prepare(AudioSource.File("/m/quick-control.mp3"))
+                    engine.inside = { name: String ->
+                        if (name == "start") {
+                            reentries.update { it + 1 }
+                            player.pause()
+                        }
+                    }
+                    player.play()
+                    engine.inside = null
+                    assertEquals(before + 1L, reentries.value, "control: the engine re-entered the player; $full")
+                    assertEquals(emptyList(), engine.violations.value, "engine contract breached by the forced re-entry; $full")
+
                     player.release()
                     repeat(2) { player.setMuted(false) }
                     assertEquals(1, engine.disposeCount.value, "dispose exactly once; $full")
@@ -205,7 +224,12 @@ class AudioPlayerEngineReentryThreadsAdvP3Test {
                 }
             }
         }
-        assertTrue(tallies.value > 35_000L, "control: operations ran, saw ${tallies.value}")
-        assertTrue(reentries.value > 1_000L, "control: the engine re-entered the player, saw ${reentries.value}")
+        assertTrue(tallies.value >= 40_000L, "control: every driver operation ran, saw ${tallies.value}")
+    }
+
+    private companion object {
+        /** Turns a wedged player into a failure that names its seed; never how a healthy run is judged. */
+        val SEED_HANG_GUARD = 2.minutes
+        val HANG_GUARD = 10.minutes
     }
 }

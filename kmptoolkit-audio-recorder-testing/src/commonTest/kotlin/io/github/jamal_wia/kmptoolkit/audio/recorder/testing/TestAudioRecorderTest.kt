@@ -120,7 +120,7 @@ class TestAudioRecorderTest {
             val id: RecordingId = fakeRecorder.requests.single().id
             fakeRecorder.emitChunk(FloatArray(frames) { 0.5f })
             fakeRecorder.emitEvent(
-                RecordingEvent.AudioLost(id, frames.toLong(), 0, frames.toLong(), LossCause.PlatformOverrun),
+                RecordingEvent.AudioLost(id, frames.toLong(), 0, frames.toLong(), LossCause.PLATFORM_OVERRUN),
             )
             fakeRecorder.emitChunk(FloatArray(frames) { 0.5f }, droppedFrames = frames.toLong())
             fakeRecorder.simulateInterruption(reason)

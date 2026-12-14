@@ -10,16 +10,17 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
+import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Microphone permission as the platform reports it; [Unknown] on desktop.
+ * Microphone permission as the platform reports it; [UNKNOWN] on desktop.
  *
  * @since 8.0.0
  */
 @ToolkitInternalApi
-public enum class PermissionState { Granted, Denied, NotDetermined, Unknown }
+public enum class PermissionState { GRANTED, DENIED, NOT_DETERMINED, UNKNOWN }
 
 /**
  * The platform input, reduced to the calls the recorder needs. An engine decides no policy and reports only what the
@@ -29,10 +30,12 @@ public enum class PermissionState { Granted, Denied, NotDetermined, Unknown }
  * - [open] opens the platform input; no audio is delivered yet. A refused open leaves nothing open.
  * - [start] makes audio flow. The recorder calls it from its own start, or already at prepare when the request has
  *   pre-roll or a trigger.
- * - [pause] stops delivery; with [io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior.ReleaseInput] in
- *   `spec.request` the engine also releases the platform input, with `KeepInput` it keeps it open. [resume] continues,
+ * - [pause] stops delivery; with [io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior.RELEASE_INPUT] in
+ *   `spec.request` the engine also releases the platform input, with `KEEP_INPUT` it keeps it open. [resume] continues,
  *   reopening where needed. Blocks already in flight may still arrive after [pause]; the recorder discards them.
  * - [stop] ends delivery: nothing reaches the sink after it returns. A stopped engine is not started again.
+ * - A request given to [support] and [open] never carries [Toggle.IF_AVAILABLE]: the recorder decides those first, so an
+ *   engine only sees [Toggle.ON] and [Toggle.OFF].
  * - [close] releases everything. [stop] and [close] may be called in any state and repeatedly; after [close] the engine
  *   may be opened again.
  *
@@ -64,7 +67,7 @@ public interface AudioInputEngine {
 
     /**
      * Whether [EngineEvent.Silenced] of this engine is the platform's word, which
-     * [io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionPolicy.Stop] ends a recording on. `false` where the
+     * [io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionPolicy.STOP] ends a recording on. `false` where the
      * engine only guesses silence from the signal: it is then reported and never ends a recording.
      */
     public val silenceEndsRecording: Boolean

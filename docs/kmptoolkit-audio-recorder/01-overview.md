@@ -11,18 +11,20 @@ val request = RecordingRequest(
     outputs = RecordingOutputs(stream = StreamOutput(), files = listOf(WavOutput())),
     format = CaptureFormat(sampleRate = 16_000, sampleFormat = SampleFormat.INT16),
 )
-when (val prepared = recorder.prepare(request)) {
-    is RecorderResult.Success -> recorder.start()
-    is RecorderResult.Failure -> handle(prepared.error)
+val prepared: PreparedRecording = when (val result = recorder.prepare(request)) {
+    is RecorderResult.Success -> result.value
+    is RecorderResult.Failure -> return handle(result.error)
 }
-// in another coroutine, started before start(): recorder.audio.collect { chunk -> send(chunk.samples) }
+// Buffered since prepare, completes after the last chunk of this recording.
+scope.launch { prepared.audio?.collect { chunk -> send(chunk.samples) } }
+recorder.start().errorOrNull()?.let(::handle)    // StartRefused, MicrophoneBusy: nothing is recording
 ```
 
 ## What it does
 
 | Scenario | What you use |
 |---|---|
-| Speech recognition and dictation | `audio` (float chunks with positions and reported losses) and a `WavOutput` with the same values |
+| Speech recognition and dictation | `PreparedRecording.audio` (float chunks with positions and reported losses) and a `WavOutput` with the same values |
 | Two-way conversation | `ProcessingRequest.VoiceCommunication` and a `LiveAudioPlayer` of `kmptoolkit-audio-player` |
 | Music and studio | rate, 1 to 8 channels, 16/24-bit or float, no processing by default, `Monitoring` |
 | Long recording | `SplitPolicy`, pre-roll, `StartTrigger.OnSound`, FLAC, free-space watch |
@@ -39,7 +41,7 @@ Common to all of them:
 - **One microphone owner per process.** A second recording is refused with `MicrophoneBusy`; one recording may have
   many outputs.
 - **Lost audio is reported** with its position and length, and the files keep it as silence, so positions stay valid.
-  The one exception is desktop Java Sound (JDK 21, or `DesktopAudioBackend.JavaSound`): it cannot tell that the system
+  The one exception is desktop Java Sound (JDK 21, or `DesktopAudioBackend.JAVA_SOUND`): it cannot tell that the system
   dropped audio, so what it drops is missing from the recording without a report.
 - **An output failing does not stop the others.** A full disk ends the file outputs and the stream goes on.
 - **A recording the system ends is a value too:** `RecorderState.Interrupted` with a result and a reason.
@@ -56,9 +58,10 @@ Common to all of them:
   extension, voice calls are never capturable on Android, and Linux gives only the whole system, through the native
   host (JDK 22+).
 - **Not a player.** Live playback is in `kmptoolkit-audio-player`.
-- **Not a resumer by default.** `InterruptionPolicy.Stop` ends the recording on a system interruption; `Continue` is
+- **Not a resumer by default.** `InterruptionPolicy.STOP` ends the recording on a system interruption; `CONTINUE` is
   opt-in.
-- **Not safe to drive from several threads.** Call the operations from one thread; collect the flows from anywhere.
+- **Not a scheduler of your calls.** Any thread may call the operations and transitions are serialised, but their order
+  is yours: do not race `start`, `stop` and `release` against each other. Collect the flows from anywhere.
 - **Not self-releasing.** Call `release()`.
 
 Much of the platform behaviour is **not observed on a device**: the tests drive fakes. See "Verified on a device" in the

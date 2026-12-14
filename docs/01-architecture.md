@@ -244,11 +244,11 @@ Twenty-one artifacts also publish `jvm`: `kmptoolkit-systembars`, `kmptoolkit-st
 with `kmptoolkit-language-compose`, `kmptoolkit-hardware-keys`, `kmptoolkit-hijri`, `kmptoolkit-logging`,
 `kmptoolkit-video-player` with its `-testing` and `-compose` companions, `kmptoolkit-audio-player` with its
 `-testing` fixtures, `kmptoolkit-audio-recorder` with its `-testing` fixtures, and the internal support artifact
-`kmptoolkit-core`. Six more are **JVM-only** — the desktop
+`kmptoolkit-core`. Seven more are **JVM-only** — the desktop
 video engines `kmptoolkit-video-player-vlcj` and `kmptoolkit-video-player-javafx`, the desktop audio engines
 `kmptoolkit-audio-player-javafx` and `kmptoolkit-audio-player-vlcj` with their internal adapter
-`kmptoolkit-audio-player-video-bridge`, and the optional JDK 21 key-store bridge
-`kmptoolkit-storage-jna`, built with the `kmptoolkit.library.jvm` convention. Every other module stays Android + iOS,
+`kmptoolkit-audio-player-video-bridge`, the desktop Opus encoder `kmptoolkit-audio-recorder-opus`, and the optional
+JDK 21 key-store bridge `kmptoolkit-storage-jna`, built with the `kmptoolkit.library.jvm` convention. Every other module stays Android + iOS,
 and the exception is narrow and deliberate.
 
 All of them are compiled to one bytecode level, Java 21, so a desktop consumer needs JDK 21 or
@@ -349,6 +349,8 @@ in **shared** code:
   on Java Sound on JDK 21, and on JDK 22+ loads the CoreAudio, WASAPI or PulseAudio host of its own `ffm` compilation
   (`kmptoolkit.ffm`) by one class name behind the same runtime gate. The consumer adds no dependency and no native
   library. Where a system or a runtime cannot do something, the answer is a typed unsupported, never a silent gap.
+  The one codec the desktop systems do not offer, Opus, is the separate JVM-only `kmptoolkit-audio-recorder-opus`: it
+  brings a third-party dependency (Concentus, BSD-3), which only an app that passes it to the recorder inherits.
 - **Core.** `kmptoolkit-core` is not a capability at all: it holds the cross-module internal API
   (`@ToolkitInternalApi`, `StateMachineLock`). It publishes `jvm` only because
   `kmptoolkit-video-player`, `kmptoolkit-audio-player`, `kmptoolkit-location`, `kmptoolkit-files`, the `jvm` source set of

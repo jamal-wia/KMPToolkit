@@ -468,7 +468,7 @@ Run on the oldest supported and the current iOS.
 | L2 | `-Paudiolab.backend=Native`: record, switch the default input. | Capture and device events; note `deviceSampleRate` and `deviceChannelCount` of the "prepared" log line, they are the captured device's. |
 | L2a | Pick a USB device, record, unplug it. | The recording reports the loss. |
 | L3 | "Device audio", "Whole system". | The system's sound is captured. |
-| L4 | Record Opus, where it is offered, and FLAC; play both. | Both play; where Opus is not offered it is refused as unsupported. |
+| L4 | Record Opus, where it is offered, and FLAC; play both. | Both play (desktop: with `kmptoolkit-audio-recorder-opus`, which the lab passes). |
 
 On JDK 22+ `Auto` uses the native PulseAudio/PipeWire host. A FAIL of L2 or L3 blocks the release, or moves `Auto`
 back to Java Sound, before publishing. Run one JDK 22 and one JDK 24 app of your own against the published artifacts as
@@ -479,7 +479,7 @@ well (`-Paudiolab.jdk=22` or `24` runs the lab itself on such a runtime).
 `smoke-audio-desktop` is a non-published JVM program (not in the BOM) that proves the desktop audio engines resolve and run. It
 creates both players (creation touches no native code), prints both availability probes, and for every engine whose probe says it
 can run, plays a generated one-second WAV through prepare, play, `Completed` and release. It then records two seconds with
-the recorder to WAV and FLAC and checks both files, and plays a tone through the live player; a machine without a
+the recorder to WAV, FLAC and Opus (with `kmptoolkit-audio-recorder-opus`) and checks the files, and plays a tone through the live player; a machine without a
 microphone, the permission or a usable output reports that step as skipped. It runs on a JDK 25 launcher.
 
 1. **Before the release, against project dependencies:** `./gradlew :smoke-audio-desktop:smokeAudioDesktop`. It first runs the
@@ -491,7 +491,7 @@ microphone, the permission or a usable output reports that step as skipped. It r
    ./gradlew :smoke-audio-desktop:smokeAudioDesktop -PusePublishedArtifacts
    ```
 
-   This resolves `kmptoolkit-bom`, `kmptoolkit-audio-player`, `-javafx`, `-vlcj` and `kmptoolkit-audio-recorder` by coordinate at `kmptoolkit.version`, the
+   This resolves `kmptoolkit-bom`, `kmptoolkit-audio-player`, `-javafx`, `-vlcj`, `kmptoolkit-audio-recorder` and `-recorder-opus` by coordinate at `kmptoolkit.version`, the
    same switch as the sample.
 3. **Read the verdict line.** `SMOKE-RESULT: PASS`: every engine played the file to `Completed`, the recorder step (`recorder`) recorded and the live player step (`live`) played. `SMOKE-RESULT: PASS-WITH-SKIP
    (<engines>)`: the named engines were unavailable on this machine (for example no VLC 3.x matching the JVM's CPU

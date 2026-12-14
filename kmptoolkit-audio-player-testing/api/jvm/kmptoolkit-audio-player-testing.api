@@ -1,6 +1,7 @@
 public final class io/github/jamal_wia/kmptoolkit/audio/player/testing/FakeLiveAudioPlayer : io/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer {
 	public fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackConfig;Lkotlin/coroutines/CoroutineContext;)V
 	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackConfig;Lkotlin/coroutines/CoroutineContext;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun close ()V
 	public fun drain (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun flush ()Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
 	public fun getBufferedFrames ()Lkotlinx/coroutines/flow/StateFlow;
@@ -14,6 +15,9 @@ public final class io/github/jamal_wia/kmptoolkit/audio/player/testing/FakeLiveA
 	public fun write ([FII)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
 	public fun write ([SII)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
 	public fun writeAll ([FIILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun writeAll ([SIILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun writeAllPcm16 ([BIILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun writePcm16 ([BII)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/player/testing/FakePlaybackEngine : io/github/jamal_wia/kmptoolkit/audio/player/PlaybackEngine {
@@ -70,6 +74,7 @@ public final class io/github/jamal_wia/kmptoolkit/audio/player/testing/ScriptedL
 	public fun open (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFormat;Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackUsage;F)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
 	public fun pause ()Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
 	public final fun pull (I)[F
+	public fun setAudioFocus (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFocus;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
 	public final fun setDrainGate (Lkotlinx/coroutines/CompletableDeferred;)V
 	public final fun setOpenFailure (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackError;)V
 	public fun setRenderSource (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveRenderSource;)V

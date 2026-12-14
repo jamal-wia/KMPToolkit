@@ -35,9 +35,10 @@ public class RecordingOutputs(
 }
 
 /**
- * The live stream of [AudioRecorder.audio].
+ * The live stream of [PreparedRecording.audio] and [AudioRecorder.audio].
  *
- * @param bufferedChunks chunks each collector may fall behind before the oldest are lost; at least 1.
+ * @param bufferedChunks chunks each collector may fall behind before the oldest are lost; at least 1. It counts in
+ *   addition to the chunks of the pre-roll and of the sound that fired a [StartTrigger.OnSound], which arrive at once.
  * @throws IllegalArgumentException when [bufferedChunks] is below 1.
  * @since 8.0.0
  */
@@ -170,7 +171,8 @@ public abstract class Codec internal constructor() {
     }
 
     /**
-     * Opus in Ogg (.opus).
+     * Opus in Ogg (.opus). Android and iOS encode it with the system codec; on desktop it needs `OpusEncoding` of the
+     * `kmptoolkit-audio-recorder-opus` artifact passed to `createAudioRecorder`.
      *
      * @param bitRate bits per second, 6000..510000.
      * @param complexity 0..10.

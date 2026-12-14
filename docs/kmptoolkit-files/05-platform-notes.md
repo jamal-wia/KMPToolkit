@@ -50,7 +50,9 @@ differently:
   drive — are coordinated like another process: the bounded retry, then `AccessDenied`. The gate is fair — a waiting
   replace blocks later readers, so readers that never pause cannot starve it. The waits of a read and of a
   rename are interruptible: an interrupted thread gets `AccessDenied` with its interrupt flag set again. The waits
-  of a delete, a link, a stat, a listing and the open of a writer are uninterruptible.
+  of a delete, a link, a stat, a listing and the open of a writer are uninterruptible. A `FileAccess` call
+  blocks its thread, so cancelling the coroutine it runs in does not end a wait either: a call in an
+  uninterruptible wait returns only once the holder of the path has released it.
 - **Deletes, links and stats are coordinated too.** While a name is being removed or replaced, Windows
   refuses a new open or a stat of it (`AccessDenied`), or reports it absent for a moment. A `delete`
   and a no-replace `move` (a hard link) therefore take the exclusive permit of their paths, so they

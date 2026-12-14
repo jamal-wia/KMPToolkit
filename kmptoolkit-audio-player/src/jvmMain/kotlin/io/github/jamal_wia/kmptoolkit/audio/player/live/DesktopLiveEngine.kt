@@ -2,6 +2,9 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioBackend
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioError
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioException
@@ -36,6 +39,16 @@ internal class DesktopLiveEngine(
     private val source: MutableStateFlow<LiveRenderSource?> = MutableStateFlow(null)
     private val output: MutableStateFlow<Output?> = MutableStateFlow(null)
 
+    // A desktop asks nothing of other applications' audio, which is what MIX says.
+    override fun setAudioFocus(focus: LiveAudioFocus): LiveResult<Unit> =
+        if (focus == LiveAudioFocus.BY_USAGE || focus == LiveAudioFocus.MIX) {
+            LiveResult.Success(Unit)
+        } else {
+            LiveResult.Failure(
+                LivePlaybackError.UnsupportedAudioFocus(focus, Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
+            )
+        }
+
     override fun open(format: LiveAudioFormat, usage: LivePlaybackUsage, volume: Float): LiveResult<Unit> {
         close()
         val opened = Output(volume, format.sampleRate / 50, format.channelCount)
@@ -44,7 +57,7 @@ internal class DesktopLiveEngine(
                 DesktopStreamRequest(
                     DesktopStreamFormat(format.sampleRate, format.channelCount, DesktopSampleFormat.FLOAT32),
                     framesPerBuffer = opened.blockFrames,
-                    voice = if (usage == LivePlaybackUsage.VoiceCommunication) {
+                    voice = if (usage == LivePlaybackUsage.VOICE_COMMUNICATION) {
                         setOf(DesktopVoiceFeature.ECHO_CANCELLATION)
                     } else {
                         emptySet()
@@ -57,7 +70,7 @@ internal class DesktopLiveEngine(
             return LiveResult.Failure(
                 when (error.error) {
                     DesktopAudioError.UNSUPPORTED_FORMAT ->
-                        LivePlaybackError.UnsupportedFormat(format, reason = "unsupported_format")
+                        LivePlaybackError.UnsupportedFormat(format, reason = Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED))
                     DesktopAudioError.FAILED -> LivePlaybackError.EngineFailure(error)
                     else -> LivePlaybackError.OutputUnavailable(platformCode = null)
                 },
@@ -65,7 +78,7 @@ internal class DesktopLiveEngine(
         }
         if (stream.format.sampleRate != format.sampleRate || stream.format.channelCount != format.channelCount) {
             stream.close()
-            return LiveResult.Failure(LivePlaybackError.UnsupportedFormat(format, reason = "unsupported_format"))
+            return LiveResult.Failure(LivePlaybackError.UnsupportedFormat(format, reason = Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED)))
         }
         opened.stream = stream
         output.value = opened
@@ -167,7 +180,7 @@ private fun DesktopDeviceKind.toRoute(): LiveOutputRoute = when (this) {
 /** The engine of a backend that cannot be had: nothing opens. */
 private class UnavailableLiveEngine : LiveOutputEngine {
     override fun open(format: LiveAudioFormat, usage: LivePlaybackUsage, volume: Float): LiveResult<Unit> =
-        LiveResult.Failure(LivePlaybackError.UnsupportedFormat(format, reason = "unsupported_runtime"))
+        LiveResult.Failure(LivePlaybackError.UnsupportedFormat(format, reason = Unsupported(UnsupportedCode.UNSUPPORTED_RUNTIME)))
 
     override fun setRenderSource(source: LiveRenderSource): Unit = Unit
 
@@ -185,13 +198,13 @@ private class UnavailableLiveEngine : LiveOutputEngine {
 
 /** The output behind [backend], for the platform factory of the live player. */
 internal fun desktopLiveOutputEngine(
-    backend: DesktopLiveBackend,
+    backend: DesktopAudioBackend,
     applicationName: String? = null,
     host: (preferNative: Boolean) -> DesktopAudioHost = ::desktopAudioHost,
 ): LiveOutputEngine = when (backend) {
-    DesktopLiveBackend.Auto -> DesktopLiveEngine(host(true), applicationName)
-    DesktopLiveBackend.JavaSound -> DesktopLiveEngine(host(false), applicationName)
-    DesktopLiveBackend.Native -> host(true)
+    DesktopAudioBackend.AUTO -> DesktopLiveEngine(host(true), applicationName)
+    DesktopAudioBackend.JAVA_SOUND -> DesktopLiveEngine(host(false), applicationName)
+    DesktopAudioBackend.NATIVE -> host(true)
         .takeIf { it.runtime != DesktopAudioRuntime.JAVA_SOUND_ONLY }
         ?.let { DesktopLiveEngine(it, applicationName) }
         ?: UnavailableLiveEngine()

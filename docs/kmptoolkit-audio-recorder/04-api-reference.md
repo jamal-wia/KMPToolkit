@@ -7,16 +7,20 @@ Package `io.github.jamal_wia.kmptoolkit.audio.recorder`. Everything here is sinc
 | Platform | Recorder | Inputs |
 |---|---|---|
 | Android | `createAudioRecorder(context, coroutineContext = Dispatchers.Default)` | `createAudioInputs(context)` |
-| iOS | `createAudioRecorder(coroutineContext = Dispatchers.Default, managesAudioSession = true)` | `createAudioInputs(managesAudioSession = true)` |
-| Desktop JVM | `createAudioRecorder(coroutineContext = Dispatchers.Default, backend = DesktopAudioBackend.Auto, applicationName = null)` | `createAudioInputs(backend = DesktopAudioBackend.Auto)` |
+| iOS | `createAudioRecorder(managesAudioSession = true, coroutineContext = Dispatchers.Default)` | `createAudioInputs(managesAudioSession = true)` |
+| Desktop JVM | `createAudioRecorder(backend = DesktopAudioBackend.AUTO, coroutineContext = Dispatchers.Default, applicationName = null, encoders = emptyList())` | `createAudioInputs(backend = DesktopAudioBackend.AUTO, encoders = emptyList())` |
 
 A `Job` in `coroutineContext` is ignored. `applicationName` is what a Linux sound server shows the app as and remembers
 its volume and device under; `null` is the program name (the `jpackage` launcher, else the jar or main class); set it for a packaged app, because a
 main class such as `MainKt` is shared by many. `managesAudioSession = false`: the app owns the `AVAudioSession`; the library
 never configures or activates it, its category must allow recording and only `InputSelection.SystemDefault` can be
-chosen. `DesktopAudioBackend`: `Auto` uses the native host where there is one (JDK 22+: macOS, Windows, and Linux
-with a PulseAudio or PipeWire server) and Java Sound elsewhere; `JavaSound` forces it; `Native` answers everything as
-unsupported when there is no native host.
+chosen. `core.audio.DesktopAudioBackend` (of kmptoolkit-core): `AUTO` uses the native host where there is one (JDK 22+: macOS, Windows, and Linux
+with a PulseAudio or PipeWire server) and Java Sound elsewhere; `JAVA_SOUND` forces it; `NATIVE` answers everything as
+unsupported when there is no native host. `encoders` takes `DesktopEncoder` add-ons; only artifacts of this suite
+implement it (today `OpusEncoding` of [`kmptoolkit-audio-recorder-opus`](../kmptoolkit-audio-recorder-opus/04-api-reference.md)).
+For one codec the first add-on that supports it encodes. Give `createAudioInputs` the same list, so that its
+support answers match the recorder's. Without it desktop answers `Codec.Opus` with
+`UnsupportedCode.OPTIONAL_MODULE_MISSING`.
 
 ## `AudioRecorder`
 
@@ -45,19 +49,28 @@ the second time with the exact elapsed.
 | `state: StateFlow<RecorderState>` | the lifecycle, starting at `Idle` |
 | `elapsed: StateFlow<Duration>` | recorded audio in frames: without pauses and pre-roll, with lost audio; keeps the final value |
 | `level: StateFlow<Float>` | peak `0f..1f` of the last window while recording or waiting for sound, else `0f` |
-| `levelReadings: Flow<LevelReading>` | every window of recorded audio with its position; hot, a collector 64 behind loses the oldest |
+| `levelReadings: Flow<LevelReading>` | every window of recorded audio with its position; hot, a collector more than 64 behind (plus the windows of the pre-roll) loses the oldest |
 | `input: StateFlow<ActualInput?>` | the microphone in use |
-| `processing: StateFlow<AppliedProcessing?>` | what is applied; `Applied.Unknown` where the platform does not tell |
-| `audio: Flow<AudioChunk>` | hot, never completes; a buffer of `bufferedChunks` per collector; empty without `outputs.stream` |
+| `processing: StateFlow<AppliedProcessing?>` | what is applied; `Applied.UNKNOWN` where the platform does not tell |
+| `audio: Flow<AudioChunk>` | all recordings; hot, never completes; a buffer of `bufferedChunks` (plus the pre-roll) per collector; empty without `outputs.stream` |
 | `events: Flow<RecordingEvent>` | hot; a collector 256 events behind loses the oldest and receives `EventsLost` |
 | `suspend prepare(request): RecorderResult<PreparedRecording>` | checks and opens everything; a failure leaves nothing open and no file |
 | `start()`, `pause()`, `resume(): RecorderResult<Unit>` | a refused `resume` leaves the state `Paused` |
 | `suspend stop(): RecorderResult<RecordingResult>` | finishes every output; undelivered chunks still arrive |
 | `suspend cancel(): RecorderResult<Unit>` | closes the input and deletes every created file |
-| `release()` | idempotent, never throws; an active recording is stopped and kept, its last writes may finish just after |
+| `release()`, `close()` | idempotent, never throws; an active recording is stopped and kept, its last writes may finish just after |
 
-Call the operations from one thread. Only `IllegalArgumentException` (request constructors) and
+Operations may be called from any thread, one at a time in the order you mean. Only `IllegalArgumentException` (request constructors) and
 `CancellationException` are thrown.
+
+## Processing
+
+`ProcessingRequest(noiseSuppression, echoCancellation, gainControl, voiceIsolation)`, each a `Toggle`: `OFF` (default),
+`ON` (required: a platform without it refuses with `UnsupportedProcessing`) or `IF_AVAILABLE` (applied where the platform
+can, left off where it cannot; where features come only together the largest offered set of those asked is applied).
+Presets: `Off`, `VoiceCommunication` (noise suppression, echo cancellation and gain control, `IF_AVAILABLE`) and
+`VoiceCommunicationStrict` (the same, `ON`). `AudioRecorder.processing` and `PreparedRecording.processing` tell what is
+applied. `AudioInputs.support` answers `No` for an `IF_AVAILABLE` feature that would be left off.
 
 ## `RecorderState`
 
@@ -68,29 +81,37 @@ Call the operations from one thread. Only `IllegalArgumentException` (request co
 ## Results and errors
 
 - `RecorderResult`: `Success(value)` or `Failure(error)`; `getOrNull()`, `errorOrNull()`, `isSuccess`.
-- `PreparedRecording(id, format, input, processing, files: List<PlannedFile>, output: AudioOutputKind?)`; `PlannedFile(output, path, track)`.
-- `RecordingResult(id, frames, duration, format, files, lostFrames)`: `frames` and `duration` include the pre-roll.
+- `PreparedRecording(id, format, input, processing, files: List<PlannedFile>, output: AudioOutputKind?, audio: Flow<AudioChunk>?)`;
+  `audio` is this recording's stream, buffered from `prepare` and completed after its last chunk, `null` without `outputs.stream`.
+  `PlannedFile(output, path, track)`.
+- `RecordingResult(id, frames, duration, format, files, lostFrames, preRollFrames)`: `frames` and `duration` include the pre-roll;
+  `preRollFrames` (and `preRoll`) tell where `start` was in every file.
+- `AudioChunk(recordingId, track, samples, channelCount, sampleRate, startFrame, droppedFrames, captureTimeNanos)` with
+  `frameCount` and `startTime`; `toPcm16LittleEndian()` and `toShortArray()` give the 16-bit values of the WAV.
+  `captureTimeNanos` is on `System.nanoTime()` on Android and desktop and on the system uptime on iOS.
 - `RecordedFile(output, path, part, track, startFrame, frames, complete, error)`: one file or one part.
 - `RecorderError`: `PermissionDenied`, `IllegalState(state, operation)`, `AlreadyReleased(operation)`,
   `DirectoryNotWritable(path, cause)`, `InsufficientStorage(path, requiredBytes, availableBytes)` (`-1` unknown),
   `UnsupportedFormat(requested, reason)`, `EngineFailure(operation, cause)`, `MicrophoneBusy(owner)`,
   `UnsupportedProcessing(feature, reason)`, `UnsupportedSource(reason)`, `UnsupportedCodec(output, reason)`,
   `InputUnavailable(reason)`, `OutputOpenFailed(output, error)`, `UnsupportedPlayback(reason)`,
+  `UnsupportedCaptureOption(option, reason)` (`CaptureOption`: `PRIVACY_SENSITIVE`, `ATTRIBUTION`),
   `StartRefused(reason)`.
 - `RecorderOperation`: `PREPARE`, `START`, `PAUSE`, `RESUME`, `STOP`, `CANCEL`.
 - `InterruptionReason`: `AudioSessionInterrupted(wasSuspended)`, `BuiltInMicrophoneMuted` (iOS), `MicrophoneSilenced`,
   `EngineDied(platformCode)`, `InputDeviceLost`, `ProjectionStopped`.
 - `PlaybackPolicy(builtInOutput, otherApps)`: the app's wish for playback while the recording holds the microphone.
-  `BuiltInOutput`: `Loudspeaker` (default), `Earpiece`; used only when no headset is connected. `OtherAppsAudio`:
-  `Stop` (default), `Duck`, `Mix`. A request with a policy is honoured or refused: `SupportReport.playback` says in
+  `BuiltInOutput`: `LOUDSPEAKER` (default), `EARPIECE`; used only when no headset is connected. `OtherAppsAudio`:
+  `STOP` (default), `DUCK`, `MIX`. A request with a policy is honoured or refused: `SupportReport.playback` says in
   advance, `prepare` fails with `UnsupportedPlayback` (cannot) or `StartRefused(SESSION_REFUSED)` (the system said
-  no). Android and desktop cannot apply a policy yet and refuse one; iOS applies it unless
-  `managesAudioSession = false`, and app-audio capture alone does not offer the earpiece.
+  no). iOS applies it unless `managesAudioSession = false`, and app-audio capture alone does not offer the earpiece;
+  Android and desktop answer per request (see the platform notes).
 - `AudioOutputKind`: `SPEAKER`, `EARPIECE`, `WIRED`, `USB`, `BLUETOOTH`, `OTHER`, `UNKNOWN`: where playback goes,
   from `PreparedRecording.output` and `RecordingEvent.OutputChanged`. Null / never told where the platform does not
-  report it (today: Android and desktop).
+  report it (Java Sound; Android outside a call before API 33).
 - `RecordingEvent` (all with `recordingId` and `position`): see [the guide](03-guide.md#watching-events).
-  `LossCause`: `PlatformOverrun`, `EngineRestart`, `Interruption`, `IngestOverflow`, `SourceStalled`.
+  `LossCause`: `PLATFORM_OVERRUN`, `ENGINE_RESTART`, `INTERRUPTION`, `INGEST_OVERFLOW`, `SOURCE_STALLED`.
+- `Unsupported` and `UnsupportedCode` live in `io.github.jamal_wia.kmptoolkit.core.audio`.
 - `UnsupportedCode`: `PLATFORM_CANNOT`, `OS_VERSION_TOO_OLD` (with `minimumPlatformVersion`), `UNSUPPORTED_RUNTIME`,
   `HARDWARE_ABSENT`, `COMBINATION_NOT_OFFERED`, `NOT_PERMITTED_BY_SOURCE_APP`, `OPTIONAL_MODULE_MISSING`.
 
@@ -99,13 +120,15 @@ Call the operations from one thread. Only `IllegalArgumentException` (request co
 | Parameter | Default |
 |---|---|
 | `sources` | the microphone, `SystemDefault` |
-| `format` | 48000 Hz, mono, `FLOAT32`, `PlatformOnly`, 100 ms chunks |
+| `format` | 48000 Hz, mono, `FLOAT32`, `ALLOW_LIBRARY_RESAMPLER` (`PLATFORM_ONLY` is the strict opt-in), 100 ms chunks |
 | `processing` | off |
-| `interruption`, `deviceLoss`, `pause` | `Stop`, `FollowSystem`, `ReleaseInput` |
+| `interruption`, `deviceLoss`, `pause` | `STOP`, `FOLLOW_SYSTEM`, `RELEASE_INPUT` |
 | `preRoll`, `trigger`, `split`, `monitoring` | none, `Immediate`, none, none |
 | `level` | 50 ms window, floor -50 dBFS, silence below -50 dBFS for 1 s |
 | `storage` | app-private directory, prefix `recording` |
 | `minimumFreeSpaceBytes` | 8 MiB (0 turns the checks off) |
+| `privacySensitive` | `false`: the platform's choice. `true` keeps other apps from recording beside this one (Android 11+); `SupportReport.privacySensitive` answers |
+| `attributionTag` | `null`. A tag declared with `<attribution>` in the manifest, under which the system records the microphone use (Android 12+); `SupportReport.attribution` answers |
 | `playback` | null: the platform's own behaviour (iOS: headset or loudspeaker, other apps stopped) |
 
 `RecordingStorage(directoryPath, directoryName, fileNamePrefix)`: see its KDoc for the rules of the three.
@@ -161,10 +184,10 @@ Invalid literal arguments throw `IllegalArgumentException`.
 
 A system encoder records with its own defaults where it has no setting, and the recording is not refused:
 
-| Option | iOS | Android |
-|---|---|---|
-| `application` | not used | not used |
-| `complexity` | not used | passed to the encoder |
+| Option | iOS | Android | Desktop (`-opus`) |
+|---|---|---|---|
+| `application` | not used | not used | used |
+| `complexity` | not used | passed to the encoder | used |
 
 On iOS `bitRate` becomes the nearest rate the encoder offers for the format.
 
@@ -190,7 +213,7 @@ With `TrackLayout.Mixed` the two sources are added in the recorder, after conver
 engines may deliver different rates. The sources are aligned once, by the capture time of their first blocks (by the
 arrival time where an engine gives none): the later one is preceded by silence, the earlier one loses its head. What one
 source lacks while the mix goes on is silence in the file and a `RecordingEvent.AudioLost` naming its `track`
-(0 microphone, 1 device audio). `LossCause.SourceStalled` covers a source that delivers nothing for a while or started
+(0 microphone, 1 device audio). `LossCause.SOURCE_STALLED` covers a source that delivers nothing for a while or started
 late: it is told once per stall, when the source is back or at stop, with the position where the stall began. A source
 that comes back is aligned again by its capture time, so none of the audio it delivers afterwards is dropped. The
 monitor hears the microphone only.
@@ -202,7 +225,7 @@ the mix is then lined up by arrival time, and separate tracks are not lined up.
 
 With `TrackLayout.Separate` both tracks are positions on one time line, taken from the capture time of their first
 blocks (again after a pause): frame 0 is the same instant in both files, the track that started later is preceded by
-silence and reported as `LossCause.SourceStalled`. An engine that gives no capture time cannot be lined up: its track
+silence and reported as `LossCause.SOURCE_STALLED`. An engine that gives no capture time cannot be lined up: its track
 starts at its first frame.
 
 ## `BroadcastAudioForwarder` (iOS only)

@@ -314,6 +314,7 @@ internal class FakeLinuxLibraries {
             if (spec.retrieveReturnsNull) return null
             val bytes: ByteArray = spec.secret!!
             val memory = Memory(maxOf(1L, bytes.size.toLong()))
+            memory.clear() // the padding byte of an empty block would otherwise be whatever the heap held
             memory.write(0L, bytes, 0, bytes.size)
             values[Pointer.nativeValue(memory)] = memory
             created.incrementAndGet()

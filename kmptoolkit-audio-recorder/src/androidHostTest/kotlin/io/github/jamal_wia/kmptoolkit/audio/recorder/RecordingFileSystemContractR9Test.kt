@@ -28,7 +28,9 @@ class RecordingFileSystemContractR9Test {
 
     @Before
     fun setUp() {
-        root = java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(), "r9fs-").toFile()
+        // Not under cacheDir: Robolectric names it after the test, and on a Windows host the JDK answers "not writable"
+        // for a link to a directory past 259 characters, so the verdict would depend on the length of the host's paths.
+        root = Files.createTempDirectory("r9fs-").toFile()
     }
 
     @After

@@ -15,7 +15,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
 import io.github.jamal_wia.kmptoolkit.audio.recorder.TrackLayout
-import io.github.jamal_wia.kmptoolkit.audio.recorder.UnsupportedCode
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.deviceAudio
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlin.test.Test
@@ -134,7 +134,7 @@ class PlaybackCaptureSourceTest {
             EngineOpenSpec(
                 request {
                     sources = deviceOnly
-                    processing = ProcessingRequest(noiseSuppression = Toggle.On)
+                    processing = ProcessingRequest(noiseSuppression = Toggle.ON)
                 },
                 1,
             ),

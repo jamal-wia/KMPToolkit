@@ -10,7 +10,6 @@ import io.github.jamal_wia.kmptoolkit.files.testing.FakeFileAccess
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
 
 class OggOpusStreamTest {
 
@@ -35,9 +34,9 @@ class OggOpusStreamTest {
         val files = FakeFileAccess()
         val path = "/opus.ogg"
         val writer = assertNotNull(files.createWriter(path).getOrNull())
-        val stream = assertNotNull(OggOpusStream.open(writer, opusHead(1, 312, 48_000)))
-        for (i in 1..packets) assertTrue(stream.write(ByteArray(10), i * 960L))
-        if (finish) assertTrue(stream.finish())
+        val stream = assertNotNull(OggOpusStream.open(writer, opusHead(1, 312, 48_000)).getOrNull())
+        for (i in 1..packets) assertNotNull(stream.write(ByteArray(10), i * 960L).getOrNull())
+        if (finish) assertNotNull(stream.finish().getOrNull())
         writer.close()
         return pages(assertNotNull(files.readBytes(path, 1L shl 20).getOrNull()))
     }

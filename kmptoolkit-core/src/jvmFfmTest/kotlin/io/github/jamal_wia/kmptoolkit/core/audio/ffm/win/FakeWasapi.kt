@@ -33,8 +33,17 @@ internal class FakeSignal : WinSignal {
         set.put(Unit)
     }
 
-    override fun await() {
+    /** How long each sleep was asked to last, in order; a test that drives retries reads it. */
+    val waits: LinkedBlockingQueue<Int> = LinkedBlockingQueue()
+
+    override fun await(millis: Int) {
+        waits.put(millis)
         set.next()
+    }
+
+    /** Returns when the thread is about to sleep for [millis]. */
+    fun awaitSleepOf(millis: Int) {
+        while (true) if (waits.next() == millis) return
     }
 
     override fun close() {
@@ -94,6 +103,13 @@ internal class FakeCapture(spec: WinClientSpec, signal: WinSignal) : FakeClient(
         signal!!.set()
     }
 
+    /** The outputs the client was told to listen to, in order. */
+    val references: LinkedBlockingQueue<String> = LinkedBlockingQueue()
+
+    override fun listenTo(outputId: String?) {
+        references.put(outputId ?: "none")
+    }
+
     override fun reset() {
         calls.put("reset")
     }
@@ -124,7 +140,11 @@ internal class FakeRender(spec: WinClientSpec, signal: WinSignal?) : FakeClient(
 
     override fun queuedFrames(): Int = queued.value
 
+    /** Thrown by the next [write] once, as an invalidated device does. */
+    var failNextWrite: DesktopAudioException? = null
+
     override fun write(samples: FloatArray, frames: Int) {
+        failNextWrite?.let { failNextWrite = null; throw it }
         check(queued.updateAndGet { it + frames } <= bufferFrames) { "the buffer overflowed" }
         writes.put(samples.copyOf(frames * channelCount).toList())
     }
@@ -162,6 +182,19 @@ internal class FakeWasapi : WasapiApi {
         present.update { it + added }
     }
 
+    /** Endpoints the system knows that are not active, as while a driver reloads. */
+    val inactive: MutableStateFlow<Set<String>> = MutableStateFlow(emptySet())
+
+    override fun exists(id: String): Boolean = present.value.any { it.device.id == id }
+
+    /** Forgets the endpoint. */
+    fun unplug(id: String) {
+        present.update { endpoints -> endpoints.filterNot { it.device.id == id } }
+    }
+
+    /** Thrown by every capture opened while set. */
+    var captureFailure: DesktopAudioException? = null
+
     var permission: DesktopPermission = DesktopPermission.GRANTED
     var build: Int = 26_100
     var voiceCapture: Boolean = true
@@ -186,17 +219,26 @@ internal class FakeWasapi : WasapiApi {
         return present.value.firstOrNull { it.device.id == id && it.device.isInput == input }
     }
 
-    override fun defaultEndpointId(input: Boolean): String? {
+    /** The devices for calls; the plain default stands where none is set. */
+    val callInput: MutableStateFlow<String?> = MutableStateFlow(null)
+    val callOutput: MutableStateFlow<String?> = MutableStateFlow(null)
+
+    override fun defaultEndpointId(input: Boolean, communications: Boolean): String? {
         if (broken.value) throw DesktopAudioException(DesktopAudioError.FAILED)
-        return if (input) defaultInput.value else defaultOutput.value
+        val chosen: String? = if (communications) (if (input) callInput else callOutput).value else null
+        return chosen ?: if (input) defaultInput.value else defaultOutput.value
     }
 
-    override fun isActive(id: String): Boolean = present.value.any { it.device.id == id }
+    override fun isActive(id: String): Boolean = id !in inactive.value && exists(id)
 
     override fun signal(): WinSignal = FakeSignal().also(signals::put)
 
     override fun openCapture(spec: WinClientSpec, signal: WinSignal): WinCaptureClient {
+        captureFailure?.let { throw it }
         if (captureRefused.value) throw DesktopAudioException(DesktopAudioError.BUSY)
+        if ((spec.source as? WinSource.Endpoint)?.id in inactive.value) {
+            throw DesktopAudioException(DesktopAudioError.DEVICE_NOT_FOUND)
+        }
         return FakeCapture(spec, signal).also(captures::put)
     }
 
@@ -211,6 +253,14 @@ internal class FakeWasapi : WasapiApi {
 
     override fun osBuild(): Int = build
 
+    val now: MutableStateFlow<Long> = MutableStateFlow(1_000_000_000L)
+
+    override fun nanoTime(): Long = now.value
+
+    var aacEncoder: Boolean = true
+
+    override fun hasAacEncoder(): Boolean = aacEncoder
+
     override fun createAacFile(path: String, sampleRate: Int, channelCount: Int, bytesPerSecond: Int): WinAacFile {
         aacRequests.add(listOf(path, sampleRate, channelCount, bytesPerSecond))
         return aacFile
@@ -223,6 +273,11 @@ internal class RecordingSink : DesktopCaptureSink {
     val blocks: LinkedBlockingQueue<Block> = LinkedBlockingQueue()
     val errors: LinkedBlockingQueue<DesktopAudioException> = LinkedBlockingQueue()
     val routes: LinkedBlockingQueue<String> = LinkedBlockingQueue()
+    val restarts: LinkedBlockingQueue<Long> = LinkedBlockingQueue()
+
+    override fun onRestarted(gapFrames: Long) {
+        restarts.put(gapFrames)
+    }
 
     /** Runs inside [onAudio], on the stream thread. */
     var during: () -> Unit = {}
@@ -259,5 +314,11 @@ internal class CountingSource : DesktopRenderSource {
 
     override fun onRouteChanged(device: DesktopDevice) {
         routes.put(device.id)
+    }
+
+    val restarts: LinkedBlockingQueue<Long> = LinkedBlockingQueue()
+
+    override fun onRestarted(gapFrames: Long) {
+        restarts.put(gapFrames)
     }
 }

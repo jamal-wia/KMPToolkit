@@ -1,6 +1,5 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder.internal.encode.ogg
 
-import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.files.FileResult
 import io.github.jamal_wia.kmptoolkit.files.FileWriter
 
@@ -24,12 +23,9 @@ internal fun oggCrc(bytes: ByteArray, offset: Int = 0, length: Int = bytes.size 
  * flushed, so a cut-off file keeps every whole page. It does not close [writer]. After a failed write every later
  * call returns that failure.
  *
- * Public for the optional encoder modules of this suite only.
- *
  * @since 8.0.0
  */
-@ToolkitInternalApi
-public class OggPageWriter(
+internal class OggPageWriter(
     private val writer: FileWriter,
     private val serialNumber: Int,
 ) {
@@ -47,7 +43,7 @@ public class OggPageWriter(
      * Adds one [packet]. [granulePosition] is the position after it, written on the page on which it ends.
      * [flush] ends the page after the packet; [endOfStream] also marks it as the last one.
      */
-    public fun writePacket(
+    fun writePacket(
         packet: ByteArray,
         granulePosition: Long,
         flush: Boolean = false,

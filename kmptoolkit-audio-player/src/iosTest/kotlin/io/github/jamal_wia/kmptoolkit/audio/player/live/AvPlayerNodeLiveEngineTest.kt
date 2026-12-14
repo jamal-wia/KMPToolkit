@@ -143,14 +143,14 @@ class AvPlayerNodeLiveEngineTest {
             managesAudioSession = false,
             eventDispatcher = UnconfinedTestDispatcher(),
         )
-        assertIs<LiveResult.Success<Unit>>(unmanaged.open(LiveAudioFormat(16_000, 1), LivePlaybackUsage.Media, 1f))
+        assertIs<LiveResult.Success<Unit>>(unmanaged.open(LiveAudioFormat(16_000, 1), LivePlaybackUsage.MEDIA, 1f))
         unmanaged.close()
 
         assertEquals(emptyList<String>(), control.log.toList())
     }
 
     private fun started() {
-        assertIs<LiveResult.Success<Unit>>(engine.open(LiveAudioFormat(16_000, 1), LivePlaybackUsage.Media, 1f))
+        assertIs<LiveResult.Success<Unit>>(engine.open(LiveAudioFormat(16_000, 1), LivePlaybackUsage.MEDIA, 1f))
         engine.setRenderSource(source)
         assertIs<LiveResult.Success<Unit>>(engine.start())
     }

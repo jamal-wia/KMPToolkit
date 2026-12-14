@@ -78,6 +78,16 @@ public class BroadcastAudioForwarder internal constructor(
         outputs: BroadcastOutputs = BroadcastOutputs(),
     ) : this(channel, outputs, { appGroupDirectory(channel.appGroupIdentifier) })
 
+    /**
+     * For a Swift `RPBroadcastSampleHandler`, which can build neither a `Duration` nor use default arguments: the
+     * channel of [appGroupIdentifier] with its default name and ring, and the files the extension writes itself.
+     */
+    public constructor(
+        appGroupIdentifier: String,
+        writeWav: Boolean,
+        writeFlac: Boolean,
+    ) : this(BroadcastAudioChannel(appGroupIdentifier), BroadcastOutputs(wav = writeWav, flac = writeFlac))
+
     // Guarded by `lock`.
     private val files: BroadcastFiles =
         BroadcastFiles(fileAccess, outputs, channel.channelName, startMillis, directory, maxWavDataBytes)
@@ -92,7 +102,11 @@ public class BroadcastAudioForwarder internal constructor(
     private var formatGeneration: Long = 0
     private var finished: Boolean = false
 
-    /** Call with every `audioApp` and `audioMic` sample buffer; other types are ignored. */
+    /**
+     * Call with every `audioApp` and `audioMic` sample buffer; other types are ignored. The buffer is used during the
+     * call only. From Swift: `forward(sampleBuffer: Unmanaged.passUnretained(sampleBuffer).toOpaque(),
+     * type: Int64(sampleBufferType.rawValue))`.
+     */
     public fun forward(sampleBuffer: CMSampleBufferRef, type: RPSampleBufferType) {
         val track: BroadcastTrack = when (type) {
             RPSampleBufferTypeAudioApp -> BroadcastTrack.APP_AUDIO

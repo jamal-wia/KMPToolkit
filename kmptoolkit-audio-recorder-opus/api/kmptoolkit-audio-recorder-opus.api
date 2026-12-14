@@ -1,0 +1,4 @@
+public final class io/github/jamal_wia/kmptoolkit/audio/recorder/opus/OpusEncoding : io/github/jamal_wia/kmptoolkit/audio/recorder/DesktopEncoder {
+	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/audio/recorder/opus/OpusEncoding;
+}
+

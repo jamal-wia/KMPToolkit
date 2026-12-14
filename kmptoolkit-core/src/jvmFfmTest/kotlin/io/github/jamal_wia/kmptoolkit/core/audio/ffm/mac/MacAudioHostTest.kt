@@ -83,6 +83,7 @@ private class FakeUnit(val spec: MacUnitSpec, val io: MacIo, override val ioFram
 private class HalvingConverter : MacRateConverter {
     private var held: FloatArray = FloatArray(0)
     var disposed: Boolean = false
+    val disposals: LinkedBlockingQueue<Thread> = LinkedBlockingQueue()
     var resets: Int = 0
 
     override fun convert(samples: FloatArray, frames: Int): FloatArray {
@@ -100,6 +101,7 @@ private class HalvingConverter : MacRateConverter {
 
     override fun dispose() {
         disposed = true
+        disposals.put(Thread.currentThread())
     }
 }
 
@@ -163,7 +165,11 @@ private class Sink : DesktopCaptureSink {
     val errors: LinkedBlockingQueue<DesktopAudioException> = LinkedBlockingQueue()
     val routes: LinkedBlockingQueue<String> = LinkedBlockingQueue()
 
+    /** Runs on the stream thread, inside the delivery of a block. */
+    var onBlock: () -> Unit = {}
+
     override fun onAudio(buffer: FloatArray, frames: Int, captureTimeNanos: Long?, platformGapFrames: Long) {
+        onBlock()
         gaps.put(platformGapFrames)
         blocks.put(buffer.copyOf(frames) .toList() to captureTimeNanos)
     }
@@ -933,6 +939,28 @@ class MacAudioHostTest {
     }
 
     @Test
+    fun aCaptureClosedFromItsOwnCallbackKeepsItsConverterUntilTheThreadLeaves() = runTest {
+        val stream = host().openCapture(request(rate = 24_000), sink)
+        val unit: FakeUnit = api.units.single()
+        val converter: HalvingConverter = api.converters.single()
+        val disposedInside = LinkedBlockingQueue<Boolean>()
+        val streamThread = LinkedBlockingQueue<Thread>()
+        sink.onBlock = {
+            stream.close()
+            streamThread.put(Thread.currentThread())
+            disposedInside.put(converter.disposed)
+        }
+        stream.start()
+
+        unit.capture(0.1f, 0.2f, 0.3f, 0.4f)
+
+        assertEquals(false, disposedInside.next())
+        assertEquals(streamThread.next(), converter.disposals.next())
+        stream.close()
+        assertNull(converter.disposals.peek())
+    }
+
+    @Test
     fun aTapThatNoLongerServesIsOpenedAgain() = runTest {
         val stream = host().openDeviceAudio(DesktopDeviceAudioTarget.WholeSystem, request(rate = 48_000), sink)
         stream.start()
@@ -958,7 +986,8 @@ class MacAudioHostTest {
 
     @Test
     fun disconnectingTheEchoSlotParksUntilTheCycleInsideHasLeft() {
-        val slot = EchoSlot()
+        val parked = Semaphore(0)
+        val slot = EchoSlot(parking = { parked.release() })
         val entered = Semaphore(0)
         val leave = Semaphore(0)
         val inside = MacIo { _, _, _ ->
@@ -970,12 +999,9 @@ class MacAudioHostTest {
         assertTrue(entered.tryAcquire(HANG_SECONDS, TimeUnit.SECONDS))
         val disconnecting = thread { slot.disconnect(inside) }
 
-        // Waiting, not spinning: a spin stays RUNNABLE and fails on the bound.
-        val bound: Long = System.nanoTime() + TimeUnit.SECONDS.toNanos(HANG_SECONDS)
-        while (disconnecting.state != Thread.State.WAITING) {
-            check(System.nanoTime() < bound) { "disconnect never parked, ${disconnecting.state}" }
-            Thread.yield()
-        }
+        assertTrue(parked.tryAcquire(HANG_SECONDS, TimeUnit.SECONDS), "disconnect never parked")
+        // The cycle is still inside, so the caller cannot have returned.
+        assertTrue(disconnecting.isAlive)
         leave.release()
 
         disconnecting.join(TimeUnit.SECONDS.toMillis(HANG_SECONDS))

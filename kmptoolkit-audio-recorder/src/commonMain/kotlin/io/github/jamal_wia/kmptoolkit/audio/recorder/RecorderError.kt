@@ -1,5 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
+
 /**
  * Why an [AudioRecorder] operation failed.
  *
@@ -106,6 +108,12 @@ public sealed interface RecorderError {
     /** The platform cannot honour the request's [PlaybackPolicy]. @since 8.0.0 */
     public data class UnsupportedPlayback(public val reason: Unsupported) : RecorderError
 
+    /** The platform cannot apply an option of the request. @since 8.0.0 */
+    public data class UnsupportedCaptureOption(
+        public val option: CaptureOption,
+        public val reason: Unsupported,
+    ) : RecorderError
+
     /** The system refused to start capturing. @since 8.0.0 */
     public data class StartRefused(public val reason: StartRefusal) : RecorderError
 }
@@ -140,6 +148,13 @@ public enum class RecorderOperation {
  * @since 8.0.0
  */
 public enum class ProcessingFeature { NOISE_SUPPRESSION, ECHO_CANCELLATION, GAIN_CONTROL, VOICE_ISOLATION }
+
+/**
+ * A capture option of a request, as named by [RecorderError.UnsupportedCaptureOption].
+ *
+ * @since 8.0.0
+ */
+public enum class CaptureOption { PRIVACY_SENSITIVE, ATTRIBUTION }
 
 /**
  * Why the system refused to start capturing.

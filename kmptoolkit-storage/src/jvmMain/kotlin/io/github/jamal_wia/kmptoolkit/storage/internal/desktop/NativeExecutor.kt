@@ -112,7 +112,14 @@ internal class NativeExecutor(
         REFUSED,
     }
 
-    private class Task<T>(val block: () -> T, val discard: (T) -> Unit, val beforeDelivery: () -> Unit) {
+    private class Task<T>(
+        val block: () -> T,
+        val discard: (T) -> Unit,
+        val beforeDelivery: () -> Unit,
+        /** The executor's "a call is running" cell: cleared before an outcome becomes visible to the caller. */
+        // low-level-sync: blocking-thread - see NativeExecutor.running
+        val running: AtomicBoolean,
+    ) {
         // low-level-sync: blocking-thread - the task state machine of the blocking native thread; its CAS also publishes [result]
         val state: AtomicInteger = AtomicInteger(QUEUED)
         val done: CompletableDeferred<NativeOutcome<T>> = CompletableDeferred()
@@ -147,7 +154,7 @@ internal class NativeExecutor(
                 beforeDelivery()
                 val outcome: NativeOutcome.Completed<T> = NativeOutcome.Completed(value)
                 result = outcome
-                if (state.compareAndSet(RUNNING, FINISHED)) {
+                if (finish()) {
                     // From here the caller owns the value: it reads `result` on a limit or a cancellation (see `call`).
                     handedOver = true
                     done.complete(outcome)
@@ -161,7 +168,19 @@ internal class NativeExecutor(
         private fun settle(outcome: NativeOutcome<Nothing>) {
             beforeDelivery()
             result = outcome
-            if (state.compareAndSet(RUNNING, FINISHED)) done.complete(outcome)
+            if (finish()) done.complete(outcome)
+        }
+
+        /**
+         * RUNNING to FINISHED, `false` when the caller already left. The executor stops counting the call as running
+         * first: a caller resumed by the outcome (inline, on an unconfined dispatcher, or on another core at once)
+         * must not still find its own answered call pending. An abandoned call keeps counting until it is discarded.
+         */
+        private fun finish(): Boolean {
+            running.set(false)
+            if (state.compareAndSet(RUNNING, FINISHED)) return true
+            running.set(true)
+            return false
         }
 
         /** The native thread met an error outside [execute]'s own handling: never leave a caller waiting for it. */
@@ -229,7 +248,7 @@ internal class NativeExecutor(
             // the next call tries again.
             return NativeOutcome.Threw(error)
         }
-        val task: Task<T> = Task(block, discard, beforeDelivery)
+        val task: Task<T> = Task(block, discard, beforeDelivery, running)
         // Every watch is registered BEFORE the task is queued, so there is no moment at which the task is visible to the native
         // thread and the cancellation of its caller, or the passing of its limit, is not watched. A limited call is therefore
         // queued INSIDE the scope of its limit, after the watch on that scope.

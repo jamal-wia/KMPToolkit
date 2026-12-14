@@ -138,7 +138,7 @@ class CombinedInputEngineTest {
         val lost: RecordingEvent.AudioLost = harness.events<RecordingEvent.AudioLost>().single()
         assertEquals(1, lost.track)
         assertEquals(4_800L, lost.frames)
-        assertEquals(LossCause.SourceStalled, lost.cause)
+        assertEquals(LossCause.SOURCE_STALLED, lost.cause)
     }
 
     @Test

@@ -133,14 +133,52 @@ internal fun flacFrames(image: ByteArray): Long? {
     return total
 }
 
-/** Whether the recording's WAV and FLAC hold the same, non-zero number of frames as the result says. */
-internal fun judgeRecording(recordedFrames: Long, wav: ByteArray, flac: ByteArray): EngineOutcome {
+/**
+ * The samples a player plays from an Ogg Opus file, at 48 kHz: the last page's position less the pre-skip; null when
+ * [image] is not a complete stream.
+ */
+internal fun opusFrames(image: ByteArray): Long? {
+    var at = 0
+    var preSkip: Long? = null
+    var granule = 0L
+    var ended = false
+    while (at + 27 <= image.size && String(image, at, 4, Charsets.US_ASCII) == "OggS") {
+        val segments: Int = image[at + 26].toInt() and 0xFF
+        if (at + 27 + segments > image.size) return null
+        val body: Int = (0 until segments).sumOf { image[at + 27 + it].toInt() and 0xFF }
+        val end: Int = at + 27 + segments + body
+        if (end > image.size) return null
+        // The first page holds OpusHead alone; the pre-skip is its bytes 10..11.
+        if (preSkip == null) {
+            if (body < 19) return null
+            preSkip = littleEndian(image, at + 27 + segments + 10, 2)
+        }
+        granule = littleEndian(image, at + 6, 8)
+        ended = image[at + 5].toInt() and 4 != 0
+        at = end
+    }
+    val skip: Long = preSkip ?: return null
+    return if (ended && at == image.size) granule - skip else null
+}
+
+private fun littleEndian(bytes: ByteArray, at: Int, size: Int): Long {
+    var value = 0L
+    for (index in size - 1 downTo 0) value = (value shl 8) or (bytes[at + index].toLong() and 0xFF)
+    return value
+}
+
+/**
+ * Whether the recording's WAV and FLAC, and its Opus file when there is one, hold the same, non-zero number of frames
+ * as the result says. [opus] is judged for a recording at 48 kHz, the default.
+ */
+internal fun judgeRecording(recordedFrames: Long, wav: ByteArray, flac: ByteArray, opus: ByteArray? = null): EngineOutcome {
     val inWav: Long? = wavFrames(wav)
     val inFlac: Long? = flacFrames(flac)
-    return if (recordedFrames > 0 && inWav == recordedFrames && inFlac == recordedFrames) {
+    val inOpus: Long? = if (opus == null) recordedFrames else opusFrames(opus)
+    return if (recordedFrames > 0 && inWav == recordedFrames && inFlac == recordedFrames && inOpus == recordedFrames) {
         EngineOutcome.Passed
     } else {
-        EngineOutcome.Failed("frames differ: recorded=$recordedFrames wav=$inWav flac=$inFlac")
+        EngineOutcome.Failed("frames differ: recorded=$recordedFrames wav=$inWav flac=$inFlac opus=$inOpus")
     }
 }
 
@@ -150,15 +188,20 @@ private fun refused(step: String, error: RecorderError): EngineOutcome = when (e
     else -> EngineOutcome.Failed("$step: $error")
 }
 
-/** Records two seconds of the default input into a WAV and a FLAC file in [directory] and compares their lengths. */
-internal suspend fun recordToWavAndFlac(recorder: AudioRecorder, directory: File): EngineOutcome {
+/**
+ * Records two seconds of the default input into a WAV, a FLAC and an Opus file in [directory] and compares their
+ * lengths. [recorder] has the Opus add-on.
+ */
+internal suspend fun recordToFiles(recorder: AudioRecorder, directory: File): EngineOutcome {
     val wav = File(directory, "recording.wav")
     val flac = File(directory, "recording.flac")
+    val opus = File(directory, "recording.opus")
     val request = RecordingRequest(
         outputs = RecordingOutputs(
             files = listOf(
                 WavOutput(path = wav.absolutePath),
                 EncodedOutput(OutputId("flac"), Codec.Flac(), path = flac.absolutePath),
+                EncodedOutput(OutputId("opus"), Codec.Opus(), path = opus.absolutePath),
             ),
         ),
     )
@@ -176,6 +219,6 @@ internal suspend fun recordToWavAndFlac(recorder: AudioRecorder, directory: File
     if (ended is RecorderState.Interrupted) return EngineOutcome.Failed("interrupted: ${ended.reason}")
     return when (val stopped: RecorderResult<RecordingResult> = recorder.stop()) {
         is RecorderResult.Failure -> refused("stop", stopped.error)
-        is RecorderResult.Success -> judgeRecording(stopped.value.frames, wav.readBytes(), flac.readBytes())
+        is RecorderResult.Success -> judgeRecording(stopped.value.frames, wav.readBytes(), flac.readBytes(), opus.readBytes())
     }
 }

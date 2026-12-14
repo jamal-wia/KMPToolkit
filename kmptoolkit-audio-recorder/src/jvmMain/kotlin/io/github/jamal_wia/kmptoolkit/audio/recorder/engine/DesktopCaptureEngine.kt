@@ -10,6 +10,8 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.Applied
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AppliedProcessing
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceId
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioOutputKind
+import io.github.jamal_wia.kmptoolkit.audio.recorder.BuiltInOutput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceAudioScope
@@ -17,8 +19,12 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.EncodedOutput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionPolicy
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Monitoring
+import io.github.jamal_wia.kmptoolkit.audio.recorder.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior
+import io.github.jamal_wia.kmptoolkit.audio.recorder.PlaybackPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingFeature
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderOperation
@@ -27,8 +33,8 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.StartRefusal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
-import io.github.jamal_wia.kmptoolkit.audio.recorder.Unsupported
-import io.github.jamal_wia.kmptoolkit.audio.recorder.UnsupportedCode
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.PcmFormat
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioError
@@ -60,11 +66,31 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** A microphone that has delivered nothing but exact zeros for this long is reported as silenced. */
 internal const val SILENCE_HEURISTIC_SECONDS: Int = 2
+
+/** A pause in the delivery longer than this is time the computer slept, not a slow thread. */
+internal const val SUSPENSION_SECONDS: Int = 5
+
+private const val NANOS_PER_SECOND: Long = 1_000_000_000
+
+/** The two clocks a system suspend is told apart by. */
+internal interface DesktopClocks {
+    /** Wall time, which goes on while the computer sleeps. */
+    fun wallMillis(): Long
+
+    /** `System.nanoTime`: stands still during sleep on macOS and Linux, goes on on Windows. */
+    fun monotonicNanos(): Long
+
+    object System : DesktopClocks {
+        override fun wallMillis(): Long = java.lang.System.currentTimeMillis()
+        override fun monotonicNanos(): Long = java.lang.System.nanoTime()
+    }
+}
 
 /**
  * The desktop input over a [DesktopAudioHost].
@@ -74,7 +100,7 @@ internal const val SILENCE_HEURISTIC_SECONDS: Int = 2
  * [SILENCE_HEURISTIC_SECONDS] of them from the start the engine reports [EngineEvent.Silenced], and takes it back when
  * sound arrives. A muted or idle virtual input looks the same, so this never ends a recording.
  *
- * A lost input is reopened on the system default under [DeviceLossPolicy.FollowSystem], but only when the lost stream
+ * A lost input is reopened on the system default under [DeviceLossPolicy.FOLLOW_SYSTEM], but only when the lost stream
  * had delivered sound, so that a broken device cannot be reopened for ever.
  *
  * [open] talks to the platform on [openContext]. `pause` with a released input, `stop` and `close` wait for the stream
@@ -91,6 +117,7 @@ internal class DesktopCaptureEngine(
     /** Where a stream's processing read-back is watched; unconfined reports a change on the thread that made it. */
     private val watchContext: CoroutineContext = Dispatchers.Unconfined,
     private val applicationName: String? = null,
+    private val clocks: DesktopClocks = DesktopClocks.System,
 ) : AudioInputEngine, PerTrackRates {
 
     private val session: MutableStateFlow<Session?> = MutableStateFlow(null)
@@ -109,10 +136,10 @@ internal class DesktopCaptureEngine(
     override val trackRates: List<Int?>? get() = session.value?.rates()
 
     override fun permission(): PermissionState = when (host.permission()) {
-        DesktopPermission.GRANTED -> PermissionState.Granted
-        DesktopPermission.DENIED -> PermissionState.Denied
-        DesktopPermission.NOT_DETERMINED -> PermissionState.NotDetermined
-        DesktopPermission.UNKNOWN -> PermissionState.Unknown
+        DesktopPermission.GRANTED -> PermissionState.GRANTED
+        DesktopPermission.DENIED -> PermissionState.DENIED
+        DesktopPermission.NOT_DETERMINED -> PermissionState.NOT_DETERMINED
+        DesktopPermission.UNKNOWN -> PermissionState.UNKNOWN
     }
 
     override val silenceEndsRecording: Boolean get() = false
@@ -139,8 +166,29 @@ internal class DesktopCaptureEngine(
             pauseKeepInput = Support.Supported,
             silenceReporting = Support.Unknown,
             captureTimestamps = if (javaSoundOnly) no(UnsupportedCode.UNSUPPORTED_RUNTIME) else Support.Unknown,
+            playback = playbackSupport(request.playback),
         )
     }
+
+    // A desktop recording leaves playback as it is: the default output, mixed with what other applications play.
+    private fun playbackSupport(policy: PlaybackPolicy?): Support = if (
+        policy == null || policy.builtInOutput == BuiltInOutput.LOUDSPEAKER && policy.otherApps == OtherAppsAudio.MIX
+    ) {
+        Support.Supported
+    } else {
+        no(UnsupportedCode.PLATFORM_CANNOT)
+    }
+
+    /** Where playback goes: the default output of the system, `null` where the host does not tell its kind. */
+    private fun outputKind(devices: List<DesktopDevice>): AudioOutputKind? =
+        when (devices.firstOrNull { it.isDefaultOutput }?.kind) {
+            DesktopDeviceKind.BUILT_IN -> AudioOutputKind.SPEAKER
+            DesktopDeviceKind.WIRED -> AudioOutputKind.WIRED
+            DesktopDeviceKind.USB -> AudioOutputKind.USB
+            DesktopDeviceKind.BLUETOOTH -> AudioOutputKind.BLUETOOTH
+            DesktopDeviceKind.LINE_IN, DesktopDeviceKind.VIRTUAL -> AudioOutputKind.OTHER
+            DesktopDeviceKind.UNKNOWN, null -> null
+        }
 
     private fun sourcesSupport(request: RecordingRequest): Support {
         if (request.sources.microphoneInput != null && request.sources.layout == null) return Support.Supported
@@ -225,7 +273,12 @@ internal class DesktopCaptureEngine(
             withContext(openContext) { opening.build() }?.let { return EngineOpenResult.Refused(it) }
             session.value = opening
             opened = true
-            return EngineOpenResult.Opened(opening.format(), opening.input(), opening.processing())
+            return EngineOpenResult.Opened(
+                opening.format(),
+                opening.input(),
+                opening.processing(),
+                opening.watchOutput(),
+            )
         } finally {
             if (!opened) opening.dispose()
         }
@@ -277,6 +330,12 @@ internal class DesktopCaptureEngine(
         // Set by stop(): nothing reaches the sink afterwards, whatever thread a late callback comes from.
         private val stopped: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
+        /** Wall time of the last suspension told: one sleep is told once, whatever the number of tracks. */
+        private val suspensionToldAt: MutableStateFlow<Long> = MutableStateFlow(Long.MIN_VALUE)
+
+        /** The recording is over after a suspension under [InterruptionPolicy.STOP]: nothing more is delivered. */
+        private val over: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
         private val watchers: CoroutineScope = CoroutineScope(SupervisorJob() + watchContext)
         private val processingWatch: MutableStateFlow<Job?> = MutableStateFlow(null)
 
@@ -293,6 +352,20 @@ internal class DesktopCaptureEngine(
                 }
             }
             processingWatch.getAndUpdate { watching }?.cancel()
+        }
+
+        /** Where playback goes now; later changes are events. Java Sound tells no kinds, so nothing is watched there. */
+        fun watchOutput(): AudioOutputKind? {
+            if (javaSoundOnly) return null
+            val last: MutableStateFlow<AudioOutputKind?> = MutableStateFlow(outputKind(host.devices.value))
+            val opened: AudioOutputKind? = last.value
+            watchers.launch {
+                host.devices.collect { devices ->
+                    val now: AudioOutputKind = outputKind(devices) ?: return@collect
+                    if (last.getAndUpdate { now } != now) emit(0, EngineEvent.OutputChanged(now))
+                }
+            }
+            return opened
         }
 
         /** Opens every track; the reason of the first one that cannot be opened, or `null`. */
@@ -316,9 +389,9 @@ internal class DesktopCaptureEngine(
 
         private fun Map<DesktopVoiceFeature, Boolean>.toProcessing(): AppliedProcessing {
             fun of(feature: DesktopVoiceFeature): Applied = when (this[feature]) {
-                true -> Applied.On
-                false -> Applied.Off
-                null -> Applied.Unknown
+                true -> Applied.ON
+                false -> Applied.OFF
+                null -> Applied.UNKNOWN
             }
             return AppliedProcessing(
                 noiseSuppression = of(DesktopVoiceFeature.NOISE_SUPPRESSION),
@@ -330,6 +403,7 @@ internal class DesktopCaptureEngine(
         }
 
         fun start(): EngineCallResult {
+            tracks.forEach { it.forgetDelivery() }
             paused.value = false
             started.value = true
             val failure: RecorderError? = startTracks(RecorderOperation.START)
@@ -338,12 +412,15 @@ internal class DesktopCaptureEngine(
 
         fun pause(): EngineCallResult {
             paused.value = true
-            if (request.pause == PauseBehavior.ReleaseInput) tracks.forEach { it.release() }
+            if (request.pause == PauseBehavior.RELEASE_INPUT) tracks.forEach { it.release() }
             return EngineCallResult.Success
         }
 
         fun resume(): EngineCallResult {
-            if (request.pause == PauseBehavior.KeepInput) {
+            // Also after an interruption that paused nothing, such as a suspension: the streams that run are kept.
+            if (!paused.value) return EngineCallResult.Success
+            tracks.forEach { it.forgetDelivery() }
+            if (request.pause == PauseBehavior.KEEP_INPUT) {
                 tracks.forEach { it.announceNextAudio() }
                 paused.value = false
                 return EngineCallResult.Success
@@ -382,6 +459,23 @@ internal class DesktopCaptureEngine(
             if (!disposed.value && !stopped.value) sink.onEvent(spec.generation, track, event)
         }
 
+        /**
+         * Tells a suspension that began after [since] (wall time), unless another track already has. Under
+         * [InterruptionPolicy.CONTINUE] the recording goes on and the time is the gap of the interruption.
+         */
+        private fun tellSuspension(since: Long, now: Long) {
+            val told: Long = suspensionToldAt.getAndUpdate { if (since >= it) now else it }
+            if (since < told) return
+            val carriesOn: Boolean = request.interruption == InterruptionPolicy.CONTINUE
+            // Set first: no other track delivers the sleep as silence into a recording that ends.
+            if (!carriesOn) over.value = true
+            emit(0, EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = true)))
+            if (carriesOn) emit(0, EngineEvent.InterruptionEnded(shouldResume = true))
+        }
+
+        /** When a track last delivered, on both clocks. */
+        private inner class Delivery(val wallMillis: Long, val monotonicNanos: Long)
+
         /** One stream. A pause that releases the input, and a lost device, replace it. */
         private inner class Track(
             private val index: Int,
@@ -408,6 +502,38 @@ internal class DesktopCaptureEngine(
 
             fun announceNextAudio() {
                 announce.value = true
+            }
+
+            private val delivery: MutableStateFlow<Delivery?> = MutableStateFlow(null)
+
+            /** Frames the host said it lost by restarting, since the last delivery. */
+            private val restartFrames: MutableStateFlow<Long> = MutableStateFlow(0)
+
+            fun forgetDelivery() {
+                delivery.value = null
+                restartFrames.value = 0
+            }
+
+            /**
+             * The frames of this block missing to a system suspend, 0 when there was none. A microphone delivers all
+             * the time, so what the wall clock moved beyond the block is missing; a source that may be silent (device
+             * audio) is judged by how far the wall clock ran ahead of the monotonic one instead, which is what a
+             * sleep does on macOS and Linux.
+             */
+            private fun suspended(frames: Int): Long {
+                val now = Delivery(clocks.wallMillis(), clocks.monotonicNanos())
+                val before: Delivery = delivery.getAndUpdate { now } ?: return 0
+                val restarted: Long = restartFrames.getAndUpdate { 0 }
+                val hertz: Int = rate.value ?: request.format.sampleRate
+                val wall: Long = (now.wallMillis - before.wallMillis) * (NANOS_PER_SECOND / 1_000)
+                val missing: Long = wall - if (scope == null) {
+                    frames * NANOS_PER_SECOND / hertz
+                } else {
+                    now.monotonicNanos - before.monotonicNanos
+                }
+                if (missing <= SUSPENSION_SECONDS * NANOS_PER_SECOND) return 0
+                tellSuspension(before.wallMillis, now.wallMillis)
+                return maxOf(0, missing / (NANOS_PER_SECOND / 1_000) * hertz / 1_000 - restarted)
             }
 
             // The silence heuristic. Touched by one stream thread at a time; thread start and join order them.
@@ -470,7 +596,7 @@ internal class DesktopCaptureEngine(
             }
 
             private val mayResample: Boolean
-                get() = request.format.rateConversion == RateConversion.AllowLibraryResampler
+                get() = request.format.rateConversion == RateConversion.ALLOW_LIBRARY_RESAMPLER
 
             /** A rate other than the requested one is converted by the recorder; it is chosen once per track. */
             private fun acceptable(delivered: Int): Boolean {
@@ -567,10 +693,22 @@ internal class DesktopCaptureEngine(
                 Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED),
             )
 
+            // Where the host could not say in advance whether the system has the capture, a refusal as unsupported is the
+            // system's version, and the host named the one that would do.
+            private fun missing(): Unsupported {
+                val answer: DesktopDeviceAudioSupport? = scope?.let { host.deviceAudioSupport(target(it)) }
+                val version: String? = answer?.minimumOsVersion
+                return if (answer?.status == DesktopDeviceAudioSupport.Status.UNKNOWN && version != null) {
+                    Unsupported(UnsupportedCode.OS_VERSION_TOO_OLD, version)
+                } else {
+                    Unsupported(UnsupportedCode.UNSUPPORTED_RUNTIME)
+                }
+            }
+
             private fun errorOf(error: DesktopAudioException, operation: RecorderOperation): RecorderError =
                 when (error.error) {
                     DesktopAudioError.UNSUPPORTED_RUNTIME ->
-                        RecorderError.UnsupportedSource(Unsupported(UnsupportedCode.UNSUPPORTED_RUNTIME))
+                        RecorderError.UnsupportedSource(missing())
                     DesktopAudioError.DEVICE_NOT_FOUND ->
                         RecorderError.InputUnavailable(Unsupported(UnsupportedCode.HARDWARE_ABSENT))
                     DesktopAudioError.UNSUPPORTED_FORMAT -> formatRefusal()
@@ -587,7 +725,7 @@ internal class DesktopCaptureEngine(
                 val dead: DesktopCaptureStream = reader.stream ?: return
                 if (stopped.value || disposed.value || stream.value !== dead) return
                 val gone: Boolean = error.error == DesktopAudioError.DEVICE_LOST
-                if (gone && request.deviceLoss == DeviceLossPolicy.Stop) {
+                if (gone && request.deviceLoss == DeviceLossPolicy.STOP) {
                     emit(index, EngineEvent.DeviceLost)
                 } else if (!gone || scope != null || !reader.delivered || !followDefault(dead)) {
                     emit(index, EngineEvent.Died(error.platformCode?.toInt()))
@@ -645,10 +783,15 @@ internal class DesktopCaptureEngine(
                 var channels: Int = 1
 
                 override fun onAudio(buffer: FloatArray, frames: Int, captureTimeNanos: Long?, platformGapFrames: Long) {
-                    if (stopped.value || disposed.value) return
+                    if (stopped.value || disposed.value || over.value) return
                     // A kept input is read on; the audio is dropped.
-                    if (paused.value) return
+                    if (paused.value) {
+                        forgetDelivery()
+                        return
+                    }
                     if (frames <= 0 && platformGapFrames <= 0) return
+                    val asleep: Long = suspended(frames)
+                    if (over.value) return
                     if (frames > 0 && (announce.compareAndSet(expect = true, update = false) || !delivered)) {
                         delivered = true
                         emit(index, EngineEvent.FirstAudio)
@@ -663,7 +806,7 @@ internal class DesktopCaptureEngine(
                         channelCount = channels,
                         precision = sampleFormat.precision(),
                         captureTimeNanos = captureTimeNanos,
-                        platformGapFrames = platformGapFrames,
+                        platformGapFrames = maxOf(platformGapFrames, asleep),
                     )
                 }
 
@@ -691,7 +834,9 @@ internal class DesktopCaptureEngine(
                 }
 
                 override fun onRestarted(gapFrames: Long) {
-                    if (current()) emit(index, EngineEvent.Restarted(gapFrames))
+                    if (!current()) return
+                    restartFrames.update { it + gapFrames }
+                    emit(index, EngineEvent.Restarted(gapFrames))
                 }
 
                 private fun current(): Boolean = this@Track.stream.value === stream
@@ -737,7 +882,7 @@ private fun RecordingRequest.asked(): List<ProcessingFeature> = with(processing)
         ProcessingFeature.ECHO_CANCELLATION to echoCancellation,
         ProcessingFeature.GAIN_CONTROL to gainControl,
         ProcessingFeature.VOICE_ISOLATION to voiceIsolation,
-    ).filter { it.second == Toggle.On }.map { it.first }
+    ).filter { it.second == Toggle.ON }.map { it.first }
 }
 
 private fun ProcessingFeature.voice(): DesktopVoiceFeature = when (this) {
