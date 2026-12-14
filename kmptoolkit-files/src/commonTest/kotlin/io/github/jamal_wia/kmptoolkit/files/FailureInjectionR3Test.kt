@@ -295,15 +295,14 @@ class FailureInjectionR3Test {
                     ops.failNext(op, error, count = if (op == Op.Close) 1 else 1000)
                     val files: FileAccess = fileAccessOver(ops)
                     val label: String = "$name with $op failing as ${error::class.simpleName}"
-                    val fdBefore: Long? = TestEnv.openDescriptorCount()
                     val result: Any? = try {
                         call(files)
                     } catch (e: Throwable) {
                         problems += "$label threw $e"
                         continue
                     }
-                    val fdAfter: Long? = TestEnv.openDescriptorCount()
-                    if (fdBefore != null && fdAfter != null && fdAfter > fdBefore) problems += "$label leaked descriptors $fdBefore to $fdAfter"
+                    // Counted at the ops, not by the process: other threads of the JVM open descriptors of their own.
+                    if (ops.openHandles != 0) problems += "$label left ${ops.openHandles} handles open"
                     if (result is FileResult<*> && result is FileResult.Failure && result.error == FileError.Cancelled) {
                         problems += "$label answered Cancelled without a cancellation"
                     }
