@@ -568,9 +568,10 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/PlaybackPolicy 
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/PreparedRecording {
-	public synthetic fun <init> (Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/audio/recorder/ActualFormat;Lio/github/jamal_wia/kmptoolkit/audio/recorder/ActualInput;Lio/github/jamal_wia/kmptoolkit/audio/recorder/AppliedProcessing;Ljava/util/List;Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioOutputKind;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/audio/recorder/ActualFormat;Lio/github/jamal_wia/kmptoolkit/audio/recorder/ActualInput;Lio/github/jamal_wia/kmptoolkit/audio/recorder/AppliedProcessing;Ljava/util/List;Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioOutputKind;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/audio/recorder/ActualFormat;Lio/github/jamal_wia/kmptoolkit/audio/recorder/ActualInput;Lio/github/jamal_wia/kmptoolkit/audio/recorder/AppliedProcessing;Ljava/util/List;Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioOutputKind;Lkotlinx/coroutines/flow/Flow;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/audio/recorder/ActualFormat;Lio/github/jamal_wia/kmptoolkit/audio/recorder/ActualInput;Lio/github/jamal_wia/kmptoolkit/audio/recorder/AppliedProcessing;Ljava/util/List;Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioOutputKind;Lkotlinx/coroutines/flow/Flow;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAudio ()Lkotlinx/coroutines/flow/Flow;
 	public final fun getFiles ()Ljava/util/List;
 	public final fun getFormat ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/ActualFormat;
 	public final fun getId-yBB3z-E ()Ljava/lang/String;

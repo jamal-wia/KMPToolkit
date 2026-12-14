@@ -43,10 +43,10 @@ the second time with the exact elapsed.
 | `state: StateFlow<RecorderState>` | the lifecycle, starting at `Idle` |
 | `elapsed: StateFlow<Duration>` | recorded audio in frames: without pauses and pre-roll, with lost audio; keeps the final value |
 | `level: StateFlow<Float>` | peak `0f..1f` of the last window while recording or waiting for sound, else `0f` |
-| `levelReadings: Flow<LevelReading>` | every window of recorded audio with its position; hot, a collector 64 behind loses the oldest |
+| `levelReadings: Flow<LevelReading>` | every window of recorded audio with its position; hot, a collector more than 64 behind (plus the windows of the pre-roll) loses the oldest |
 | `input: StateFlow<ActualInput?>` | the microphone in use |
 | `processing: StateFlow<AppliedProcessing?>` | what is applied; `Applied.Unknown` where the platform does not tell |
-| `audio: Flow<AudioChunk>` | hot, never completes; a buffer of `bufferedChunks` per collector; empty without `outputs.stream` |
+| `audio: Flow<AudioChunk>` | all recordings; hot, never completes; a buffer of `bufferedChunks` (plus the pre-roll) per collector; empty without `outputs.stream` |
 | `events: Flow<RecordingEvent>` | hot; a collector 256 events behind loses the oldest and receives `EventsLost` |
 | `suspend prepare(request): RecorderResult<PreparedRecording>` | checks and opens everything; a failure leaves nothing open and no file |
 | `start()`, `pause()`, `resume(): RecorderResult<Unit>` | a refused `resume` leaves the state `Paused` |
@@ -66,7 +66,9 @@ Call the operations from one thread. Only `IllegalArgumentException` (request co
 ## Results and errors
 
 - `RecorderResult`: `Success(value)` or `Failure(error)`; `getOrNull()`, `errorOrNull()`, `isSuccess`.
-- `PreparedRecording(id, format, input, processing, files: List<PlannedFile>, output: AudioOutputKind?)`; `PlannedFile(output, path, track)`.
+- `PreparedRecording(id, format, input, processing, files: List<PlannedFile>, output: AudioOutputKind?, audio: Flow<AudioChunk>?)`;
+  `audio` is this recording's stream, buffered from `prepare` and completed after its last chunk, `null` without `outputs.stream`.
+  `PlannedFile(output, path, track)`.
 - `RecordingResult(id, frames, duration, format, files, lostFrames)`: `frames` and `duration` include the pre-roll.
 - `RecordedFile(output, path, part, track, startFrame, frames, complete, error)`: one file or one part.
 - `RecorderError`: `PermissionDenied`, `IllegalState(state, operation)`, `AlreadyReleased(operation)`,

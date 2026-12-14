@@ -50,7 +50,10 @@ public interface AudioRecorder {
      */
     public val level: StateFlow<Float>
 
-    /** Every level window as a reading with its position. Hot; a collector 64 readings behind loses the oldest. */
+    /**
+     * Every level window as a reading with its position. Hot; a collector more than 64 readings behind, on top of
+     * the windows of the pre-roll, loses the oldest.
+     */
     public val levelReadings: Flow<LevelReading>
 
     /** The microphone in use, `null` when there is none. */
@@ -60,12 +63,13 @@ public interface AudioRecorder {
     public val processing: StateFlow<AppliedProcessing?>
 
     /**
-     * The live stream. Hot; it never completes. Each collector has its own buffer of
-     * [StreamOutput.bufferedChunks]; a slow collector loses the oldest chunks and the next chunk it receives says
-     * how many frames it lost ([AudioChunk.droppedFrames]). Chunks flow only for recorded audio, pre-roll
-     * included. The last, shorter chunk is produced by [stop]; [cancel] discards what a collector has not taken.
-     * Empty when the request has no [RecordingOutputs.stream]. With several collectors every collector gets the
-     * same array: treat it as read-only.
+     * The live stream of all recordings. Hot; it never completes. A collector gets only what is produced after it
+     * started collecting: use [PreparedRecording.audio] to get one recording from its first frame to its end.
+     * Each collector has its own buffer of [StreamOutput.bufferedChunks], on top of the chunks of the pre-roll; a
+     * slow collector loses the oldest chunks and the next chunk it receives says how many frames it lost
+     * ([AudioChunk.droppedFrames]). Chunks flow only for recorded audio, pre-roll included. The last, shorter chunk
+     * is produced by [stop]; [cancel] discards what a collector has not taken. Empty when the request has no
+     * [RecordingOutputs.stream]. With several collectors every collector gets the same array: treat it as read-only.
      */
     public val audio: Flow<AudioChunk>
 
@@ -115,6 +119,13 @@ public interface AudioRecorder {
  * @param files the first part of each file output.
  * @param output where playback goes now; null where the platform does not tell. A later change is
  *   [RecordingEvent.OutputChanged].
+ * @param audio the live stream of this recording, null when the request has no [RecordingOutputs.stream]. It buffers
+ *   from [AudioRecorder.prepare], so nothing is lost before it is collected, and completes after the last chunk
+ *   once the recording ends by [AudioRecorder.stop], [AudioRecorder.cancel] (which discards what was not taken),
+ *   [AudioRecorder.release], an interruption or a failure. It has one buffer, meant for one collector: two split the
+ *   chunks between them, so use [AudioRecorder.audio] for several. A collector more than
+ *   [StreamOutput.bufferedChunks] behind, on top of the pre-roll, loses the oldest chunks
+ *   ([AudioChunk.droppedFrames]). Not part of [equals].
  * @since 8.0.0
  */
 public class PreparedRecording(
@@ -124,6 +135,7 @@ public class PreparedRecording(
     public val processing: AppliedProcessing,
     public val files: List<PlannedFile>,
     public val output: AudioOutputKind? = null,
+    public val audio: Flow<AudioChunk>? = null,
 ) {
     override fun equals(other: Any?): Boolean =
         this === other || other is PreparedRecording && id == other.id && format == other.format &&

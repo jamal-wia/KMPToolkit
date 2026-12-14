@@ -28,8 +28,21 @@ val request = RecordingRequest(
 )
 ```
 
-Collect `audio` before `start()`. Each collector has its own buffer of `bufferedChunks`; a slow one loses the oldest and
-the next chunk carries `droppedFrames`:
+```kotlin
+val prepared = recorder.prepare(request).getOrNull() ?: return
+val audio: Flow<AudioChunk> = prepared.audio ?: return   // null only without a StreamOutput
+scope.launch {
+    audio.collect { chunk -> recognizer.send(chunk.samples) }
+    recognizer.finish()                                 // the flow completed: the last chunk is in
+}
+recorder.start().errorOrNull()?.let(::handle)
+```
+
+`PreparedRecording.audio` buffers from `prepare`, so nothing is lost before the first `collect`, and completes after the
+last chunk once the recording ends (stop, cancel, release, interruption or failure). It is meant for one collector.
+`AudioRecorder.audio` is the hot stream of all recordings: a collector gets only what is produced after it started, and
+it never completes. A slow collector loses the oldest chunks of its own buffer (`bufferedChunks`, on top of the chunks
+of the pre-roll) and the next chunk carries `droppedFrames`:
 `next.startFrame == previous.startFrame + previous.frameCount + next.droppedFrames`. The WAV is unaffected by a slow
 collector. With several collectors the sample array is shared: treat it as read-only. `AllowLibraryResampler` matters on
 hardware and desktop hosts that do not open at 16 kHz.

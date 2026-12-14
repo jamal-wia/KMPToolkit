@@ -70,6 +70,9 @@ player joins the audio player, and the iOS audio and video modules share one aud
   `AudioInputs`, `wav.PcmFormat`). One recording gives any mix of a live chunk stream, WAV, FLAC, AAC and Opus files
   (split by duration or size, one file per separate track), level and silence readings, a custom processor and
   monitoring, with pause, pre-roll and start-on-sound. Generated Opus files are named `.opus`.
+- `kmptoolkit-audio-recorder`: `PreparedRecording.audio` is the stream of that one recording, buffered from `prepare`
+  and completed after its last chunk. The chunks of a pre-roll or of the sound that fired a trigger no longer
+  overflow the buffer of a collector: `StreamOutput.bufferedChunks` counts on top of them.
 - `kmptoolkit-audio-recorder` (Android): `createAudioRecorder(context)` and `createAudioInputs(context)`: `AudioRecord`
   capture of the microphone and of other apps' playback (`AudioSources.deviceAudio(projection)`), processing,
   WAV, FLAC, AAC and Opus files, monitoring, and the library resampler when allowed. An overrun is reported
