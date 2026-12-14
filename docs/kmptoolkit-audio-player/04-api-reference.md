@@ -447,6 +447,6 @@ What the player relies on, written down since 7.0.0 so that an engine can be bui
 `bufferCapacity`; `write` never blocks and returns the frames it accepted, `writeAll` suspends until all are
 queued. `start` leads to `Buffering` until `startThreshold` is queued, then `Playing`. A pull that finds too little
 emits `Underrun(position, frames)`; with `PauseUntilThreshold` the player then buffers again. `drain` plays what is
-queued and ends in `Ended`; `flush` drops it. An interruption pauses the player; it is reported and never resumed
-by itself. Control calls are thread-safe.
+queued and ends in `Ended`; `flush` drops it. An interruption pauses the player, a draining one too (`drain` then
+returns `IllegalState(Paused)`); it is reported and never resumed by itself. Control calls are thread-safe.
 

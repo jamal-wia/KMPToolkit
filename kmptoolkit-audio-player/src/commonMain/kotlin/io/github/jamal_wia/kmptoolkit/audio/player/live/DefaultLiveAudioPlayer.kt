@@ -7,6 +7,9 @@ import io.github.jamal_wia.kmptoolkit.core.ToolkitInheritanceApi
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
@@ -113,7 +116,13 @@ private class DefaultLiveAudioPlayer(
         return enqueue(length) { frames -> FloatArray(frames * channels) { samples[offset + it] / 32_768f } }
     }
 
-    private fun enqueue(length: Int, copy: (frames: Int) -> FloatArray): LiveResult<Int> {
+    // Under the gate, where flush() and release() run too: no block of before a flush can be queued after it and
+    // stay counted. The render callback takes no part in the gate.
+    private fun enqueue(length: Int, copy: (frames: Int) -> FloatArray): LiveResult<Int> = gate.exclusive {
+        enqueueExclusively(length, copy)
+    }
+
+    private fun enqueueExclusively(length: Int, copy: (frames: Int) -> FloatArray): LiveResult<Int> {
         val now: LivePlaybackState = mutableState.value
         if (now is LivePlaybackState.Released || now is LivePlaybackState.Failed || now == LivePlaybackState.Draining) {
             return refused(now)
@@ -203,7 +212,7 @@ private class DefaultLiveAudioPlayer(
             combine(queued, mutableState) { waiting, now -> waiting == 0L || now != LivePlaybackState.Draining }
                 .first { it }
             if (mutableState.value == LivePlaybackState.Draining) {
-                withContext(coroutineContext) { engine.drain() }
+                withContext(coroutineContext) { drainOutput() }
             }
         } catch (cancellation: CancellationException) {
             mutableState.compareAndSet(LivePlaybackState.Draining, LivePlaybackState.Playing)
@@ -221,6 +230,17 @@ private class DefaultLiveAudioPlayer(
                 else -> refused(now)
             }
         }
+    }
+
+    /** The platform may hold its drain forever once something else paused the output: end it with the state. */
+    private suspend fun drainOutput(): Unit = coroutineScope {
+        val output: Job = launch { engine.drain() }
+        val watcher: Job = launch {
+            mutableState.first { it != LivePlaybackState.Draining }
+            output.cancel()
+        }
+        output.join()
+        watcher.cancel()
     }
 
     override fun release() {
@@ -274,9 +294,11 @@ private class DefaultLiveAudioPlayer(
 
     /** Another app or a call took the output: pause, and leave resuming to the app. */
     override fun onInterrupted() {
+        // A drain() in progress ends with IllegalState(Paused): the tail must not play into the call.
         val wasRunning: Boolean =
             mutableState.compareAndSet(LivePlaybackState.Playing, LivePlaybackState.Paused) ||
-                mutableState.compareAndSet(LivePlaybackState.Buffering, LivePlaybackState.Paused)
+                mutableState.compareAndSet(LivePlaybackState.Buffering, LivePlaybackState.Paused) ||
+                mutableState.compareAndSet(LivePlaybackState.Draining, LivePlaybackState.Paused)
         if (wasRunning) mutableEvents.tryEmit(LivePlaybackEvent.Interrupted(played.value))
     }
 

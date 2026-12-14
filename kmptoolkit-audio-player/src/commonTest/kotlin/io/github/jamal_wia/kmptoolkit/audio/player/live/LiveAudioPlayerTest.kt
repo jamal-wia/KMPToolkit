@@ -157,6 +157,35 @@ class LiveAudioPlayerTest {
     }
 
     @Test
+    fun anInterruptionEndsADrainThatIsWaiting() = runTest {
+        val player = FakeLiveAudioPlayer(config())
+        val events: List<LivePlaybackEvent> = events(player)
+        player.write(ramp(0, 30))
+        player.start()
+        // Waiting for the queue, which an interrupted output no longer takes.
+        val queued = async(UnconfinedTestDispatcher(testScheduler)) { player.drain() }
+        player.output.simulateInterruption()
+        assertEquals(LiveResult.Failure(LivePlaybackError.IllegalState(LivePlaybackState.Paused)), queued.await())
+        assertIs<LivePlaybackEvent.Interrupted>(events.last())
+        assertContentEquals(FloatArray(8), player.output.pull(8))
+        assertEquals(30L, player.bufferedFrames.value)
+    }
+
+    @Test
+    fun anInterruptionEndsAPlatformDrainThatNeverReturns() = runTest {
+        val player = FakeLiveAudioPlayer(config())
+        player.output.drainGate = CompletableDeferred()
+        player.write(ramp(0, 30))
+        player.start()
+        val drained = async(UnconfinedTestDispatcher(testScheduler)) { player.drain() }
+        player.output.pull(30)
+        assertFalse(drained.isCompleted)
+        player.output.simulateInterruption()
+        testScheduler.runCurrent()
+        assertEquals(LiveResult.Failure(LivePlaybackError.IllegalState(LivePlaybackState.Paused)), drained.await())
+    }
+
+    @Test
     fun failureAndReleaseAreTypedAndReleaseIsIdempotent() {
         val player = FakeLiveAudioPlayer(config())
         player.output.openFailure = LivePlaybackError.OutputUnavailable(5)

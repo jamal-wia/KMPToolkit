@@ -21,6 +21,7 @@ import kotlinx.coroutines.CompletableDeferred
 public class ScriptedLiveOutput : LiveOutputEngine {
     private var source: LiveRenderSource? = null
     private var channelCount: Int = 1
+    private var running: Boolean = false
 
     /** The format of the last [open], `null` before it. */
     public var format: LiveAudioFormat? = null
@@ -57,11 +58,13 @@ public class ScriptedLiveOutput : LiveOutputEngine {
 
     override fun start(): LiveResult<Unit> {
         startCount++
+        running = true
         return LiveResult.Success(Unit)
     }
 
     override fun pause(): LiveResult<Unit> {
         pauseCount++
+        running = false
         return LiveResult.Success(Unit)
     }
 
@@ -75,13 +78,18 @@ public class ScriptedLiveOutput : LiveOutputEngine {
 
     override fun close() {
         closeCount++
+        running = false
         source = null
     }
 
-    /** Asks for [frames] frames, as the audio callback would; silence where nothing is queued. */
+    /**
+     * Asks for [frames] frames, as the audio callback would; silence where nothing is queued. Like a platform output
+     * it asks only while started: before [start], after [pause] and after an interruption the result is silence and
+     * the player is not asked.
+     */
     public fun pull(frames: Int): FloatArray {
         val buffer = FloatArray(frames * channelCount)
-        source?.render(buffer, 0, frames)
+        if (running) source?.render(buffer, 0, frames)
         return buffer
     }
 
@@ -90,6 +98,7 @@ public class ScriptedLiveOutput : LiveOutputEngine {
     }
 
     public fun simulateInterruption() {
+        running = false
         source?.onInterrupted()
     }
 
