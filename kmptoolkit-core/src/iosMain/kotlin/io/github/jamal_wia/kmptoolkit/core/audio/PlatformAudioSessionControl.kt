@@ -26,6 +26,7 @@ import platform.AVFAudio.AVAudioSessionModeMoviePlayback
 import platform.AVFAudio.AVAudioSessionModeVoiceChat
 import platform.AVFAudio.AVAudioSessionPortDescription
 import platform.AVFAudio.AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation
+import platform.AVFAudio.IOBufferDuration
 import platform.AVFAudio.availableInputs
 import platform.AVFAudio.preferredIOBufferDuration
 import platform.AVFAudio.setPreferredIOBufferDuration
@@ -41,6 +42,13 @@ import platform.Foundation.NSProcessInfo
 private const val BLUETOOTH_HIGH_QUALITY_RECORDING: ULong = 0x80000uL
 
 private const val HIGH_QUALITY_RECORDING_MAJOR_VERSION: Long = 26L
+
+/**
+ * What to put back once the suite's wish for a short IO cycle ends. With no preference set, the system reports 0,
+ * and asking for 0 would ask for the shortest cycle there is, so the cycle it actually ran is put back.
+ */
+internal fun ioBufferToRestore(preferred: Double, actual: Double): Double? =
+    preferred.takeIf { it > 0.0 } ?: actual.takeIf { it > 0.0 }
 
 /** The category-option bits of [this]; [highQualityAvailable] says whether the system knows the iOS 26 bit. */
 internal fun AudioSessionOptions.toCategoryOptionBits(highQualityAvailable: Boolean): ULong {
@@ -124,7 +132,9 @@ internal object PlatformAudioSessionControl : AudioSessionControl {
 
     override fun setPreferredIoBufferDuration(seconds: Double?) {
         if (seconds != null) {
-            if (ioBufferBefore == null) ioBufferBefore = session.preferredIOBufferDuration
+            if (ioBufferBefore == null) {
+                ioBufferBefore = ioBufferToRestore(session.preferredIOBufferDuration, session.IOBufferDuration)
+            }
             session.setPreferredIOBufferDuration(seconds, error = null)
         } else {
             val before: Double = ioBufferBefore ?: return
