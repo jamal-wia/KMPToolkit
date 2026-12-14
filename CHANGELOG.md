@@ -76,6 +76,8 @@ player joins the audio player, and the iOS audio and video modules share one aud
 - `kmptoolkit-audio-recorder`: `CaptureFormat.rateConversion` defaults to `RateConversion.AllowLibraryResampler`, so
   a request for a rate the hardware does not open works everywhere and `ActualFormat.resampledFrom` tells;
   `RateConversion.PlatformOnly` is the strict mode.
+- `kmptoolkit-audio-recorder`: `Toggle.IfAvailable` applies a processing feature where the platform has it and is never
+  refused; `ProcessingRequest.VoiceCommunication` asks that way, `VoiceCommunicationStrict` keeps the refusal.
 - `kmptoolkit-audio-recorder` (Android): `createAudioRecorder(context)` and `createAudioInputs(context)`: `AudioRecord`
   capture of the microphone and of other apps' playback (`AudioSources.deviceAudio(projection)`), processing,
   WAV, FLAC, AAC and Opus files, monitoring, and the library resampler when allowed. An overrun is reported

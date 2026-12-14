@@ -226,7 +226,7 @@ class DesktopCaptureEngineTest {
     fun `processing that was asked for is refused before anything is opened`() = runTest {
         val asked = RecordingRequest(
             outputs = request(files = emptyList()).outputs,
-            processing = ProcessingRequest.VoiceCommunication,
+            processing = ProcessingRequest.VoiceCommunicationStrict,
         )
 
         val error = assertIs<RecorderError.UnsupportedProcessing>(engine().refused(asked))
@@ -455,7 +455,7 @@ class DesktopCaptureEngineTest {
         )
         val asked = RecordingRequest(
             outputs = request(files = emptyList()).outputs,
-            processing = ProcessingRequest.VoiceCommunication,
+            processing = ProcessingRequest.VoiceCommunicationStrict,
         )
 
         val opened = engine(native).opened(asked)

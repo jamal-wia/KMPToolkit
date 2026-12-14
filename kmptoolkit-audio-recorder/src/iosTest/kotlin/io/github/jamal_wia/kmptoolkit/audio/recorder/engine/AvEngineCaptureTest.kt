@@ -437,7 +437,7 @@ class AvEngineCaptureTest {
 
     @Test
     fun voiceProcessing_isAskedOfTheEngineAndReadBack() = runTest {
-        val opened = engine().opened(request(ProcessingRequest.VoiceCommunication))
+        val opened = engine().opened(request(ProcessingRequest.VoiceCommunicationStrict))
 
         assertEquals("configure PLAY_AND_RECORD VOICE_CHAT hfp=false", control.log.first())
         assertEquals(true, platform.gain)

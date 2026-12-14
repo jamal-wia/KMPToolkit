@@ -115,7 +115,7 @@ class AndroidProcessingTest {
         effects.uncreatable = setOf(ProcessingFeature.NOISE_SUPPRESSION)
         effects.reports = { feature, set -> if (feature == ProcessingFeature.GAIN_CONTROL) null else set }
 
-        val applied = attach(ProcessingRequest.VoiceCommunication).applied
+        val applied = attach(ProcessingRequest.VoiceCommunicationStrict).applied
 
         assertEquals(Applied.Unknown, applied.noiseSuppression)
         assertEquals(Applied.Unknown, applied.gainControl)
@@ -126,7 +126,7 @@ class AndroidProcessingTest {
     fun `the read back is what the platform reports, not what was asked`() {
         effects.reports = { _, _ -> false }
 
-        assertEquals(Applied.Unknown, attach(ProcessingRequest.VoiceCommunication).applied.echoCancellation)
+        assertEquals(Applied.Unknown, attach(ProcessingRequest.VoiceCommunicationStrict).applied.echoCancellation)
         // Gain control alone records from the recognition source, which cannot bring it by itself.
         assertEquals(Applied.Off, attach(ProcessingRequest(gainControl = Toggle.On)).applied.gainControl)
     }
@@ -136,11 +136,11 @@ class AndroidProcessingTest {
         effects.available = emptySet()
         effects.uncreatable = ProcessingFeature.entries.toSet()
 
-        assertNull(processing.refusal(ProcessingRequest.VoiceCommunication))
+        assertNull(processing.refusal(ProcessingRequest.VoiceCommunicationStrict))
         assertNull(processing.refusal(ProcessingRequest(noiseSuppression = Toggle.On)))
         assertEquals(Support.Unknown, processing.support(ProcessingFeature.ECHO_CANCELLATION))
         assertEquals(Support.Unknown, processing.support(ProcessingFeature.NOISE_SUPPRESSION))
-        assertEquals(Applied.Unknown, attach(ProcessingRequest.VoiceCommunication).applied.echoCancellation)
+        assertEquals(Applied.Unknown, attach(ProcessingRequest.VoiceCommunicationStrict).applied.echoCancellation)
     }
 
     @Test
@@ -181,7 +181,7 @@ class AndroidProcessingTest {
 
         val opened = assertIs<EngineOpenResult.Opened>(
             engine.open(
-                EngineOpenSpec(request { this.processing = ProcessingRequest.VoiceCommunication }, 1),
+                EngineOpenSpec(request { this.processing = ProcessingRequest.VoiceCommunicationStrict }, 1),
                 harness.sink,
             ),
         )

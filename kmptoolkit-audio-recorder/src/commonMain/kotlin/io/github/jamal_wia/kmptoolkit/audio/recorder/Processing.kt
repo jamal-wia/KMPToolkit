@@ -1,8 +1,9 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
 /**
- * Platform processing to apply to the input. Everything is off by default; what a platform cannot do is answered
- * as unsupported, never replaced by something else.
+ * Platform processing to apply to the input. Everything is off by default. A feature asked with [Toggle.On] that a
+ * platform cannot give is answered as unsupported and never replaced by something else; one asked with
+ * [Toggle.IfAvailable] is left off instead, and [AudioRecorder.processing] tells what is applied.
  *
  * @since 8.0.0
  */
@@ -34,8 +35,18 @@ public class ProcessingRequest(
         /** No processing. */
         public val Off: ProcessingRequest = ProcessingRequest()
 
-        /** Noise suppression, echo cancellation and gain control, for two-way conversation. */
+        /**
+         * Noise suppression, echo cancellation and gain control, for two-way conversation, each where the platform
+         * has it ([Toggle.IfAvailable]): never refused for a missing feature.
+         */
         public val VoiceCommunication: ProcessingRequest = ProcessingRequest(
+            noiseSuppression = Toggle.IfAvailable,
+            echoCancellation = Toggle.IfAvailable,
+            gainControl = Toggle.IfAvailable,
+        )
+
+        /** [VoiceCommunication] that a platform without one of the three features refuses. */
+        public val VoiceCommunicationStrict: ProcessingRequest = ProcessingRequest(
             noiseSuppression = Toggle.On,
             echoCancellation = Toggle.On,
             gainControl = Toggle.On,
@@ -48,7 +59,19 @@ public class ProcessingRequest(
  *
  * @since 8.0.0
  */
-public enum class Toggle { Off, On }
+public enum class Toggle {
+    Off,
+
+    /** Required: a platform that cannot give it refuses the request. */
+    On,
+
+    /**
+     * Applied where the platform can, left off where it cannot. Where features come only together (noise
+     * suppression and echo cancellation on iOS and macOS, gain control only with both), the largest set the
+     * platform offers among those asked is applied.
+     */
+    IfAvailable,
+}
 
 /**
  * What is applied, per feature.

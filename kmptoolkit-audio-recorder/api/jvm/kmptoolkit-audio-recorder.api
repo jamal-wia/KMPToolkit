@@ -600,6 +600,7 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/ProcessingReque
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/ProcessingRequest$Companion {
 	public final fun getOff ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/ProcessingRequest;
 	public final fun getVoiceCommunication ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/ProcessingRequest;
+	public final fun getVoiceCommunicationStrict ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/ProcessingRequest;
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/ProcessorOutput {
@@ -1348,6 +1349,7 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/SystemMicrophon
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/Toggle : java/lang/Enum {
+	public static final field IfAvailable Lio/github/jamal_wia/kmptoolkit/audio/recorder/Toggle;
 	public static final field Off Lio/github/jamal_wia/kmptoolkit/audio/recorder/Toggle;
 	public static final field On Lio/github/jamal_wia/kmptoolkit/audio/recorder/Toggle;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;

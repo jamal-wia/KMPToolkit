@@ -57,6 +57,15 @@ the second time with the exact elapsed.
 Call the operations from one thread. Only `IllegalArgumentException` (request constructors) and
 `CancellationException` are thrown.
 
+## Processing
+
+`ProcessingRequest(noiseSuppression, echoCancellation, gainControl, voiceIsolation)`, each a `Toggle`: `Off` (default),
+`On` (required: a platform without it refuses with `UnsupportedProcessing`) or `IfAvailable` (applied where the platform
+can, left off where it cannot; where features come only together the largest offered set of those asked is applied).
+Presets: `Off`, `VoiceCommunication` (noise suppression, echo cancellation and gain control, `IfAvailable`) and
+`VoiceCommunicationStrict` (the same, `On`). `AudioRecorder.processing` and `PreparedRecording.processing` tell what is
+applied. `AudioInputs.support` answers `No` for an `IfAvailable` feature that would be left off.
+
 ## `RecorderState`
 
 `Idle`, `Preparing`, `Ready(id)`, `Armed(id)`, `Recording(id)`, `WaitingForSound(id)`, `Paused(id, elapsed)`,

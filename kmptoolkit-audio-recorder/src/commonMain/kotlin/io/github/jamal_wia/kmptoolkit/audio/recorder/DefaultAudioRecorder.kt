@@ -410,7 +410,9 @@ internal class DefaultAudioRecorder(
                 return RecorderError.PermissionDenied
             }
         }
-        checkSupport(request)?.let { return it }
+        val resolved: ResolvedProcessing = resolveProcessing(request, engine::support)
+        var asked: RecordingRequest = resolved.request
+        checkSupport(asked, resolved.report)?.let { return it }
         if (usesMicrophone) {
             session.microphone = owners.claim(request.id) ?: return RecorderError.MicrophoneBusy(owners.current)
         }
@@ -438,11 +440,20 @@ internal class DefaultAudioRecorder(
         // A release() that already landed must not be followed by the microphone opening.
         if (isReleased()) return releasedWhilePreparing
 
-        val opened: EngineOpenResult.Opened =
-            when (val result: EngineOpenResult = engine.open(EngineOpenSpec(request, session.token), session.ingest)) {
-                is EngineOpenResult.Refused -> return result.error
-                is EngineOpenResult.Opened -> result
+        val opened: EngineOpenResult.Opened
+        while (true) {
+            val result: EngineOpenResult = engine.open(EngineOpenSpec(asked, session.token), session.ingest)
+            if (result is EngineOpenResult.Opened) {
+                opened = result
+                break
             }
+            // An engine may learn only by trying that a best-effort feature is not there.
+            val error: RecorderError = (result as EngineOpenResult.Refused).error
+            val feature: ProcessingFeature = (error as? RecorderError.UnsupportedProcessing)?.feature ?: return error
+            if (request.processing.toggle(feature) != Toggle.IfAvailable) return error
+            if (asked.processing.toggle(feature) != Toggle.On) return error
+            asked = asked.withProcessing(asked.processing.with(listOf(feature), Toggle.Off))
+        }
         session.format = opened.format
         if (isReleased()) return releasedWhilePreparing
         // The engine names the rate it delivers when that is not the requested one; the ingest converts.
@@ -517,20 +528,13 @@ internal class DefaultAudioRecorder(
     private val releasedWhilePreparing: RecorderError
         get() = RecorderError.AlreadyReleased(RecorderOperation.PREPARE)
 
-    private suspend fun checkSupport(request: RecordingRequest): RecorderError? {
-        val report: SupportReport = engine.support(request)
+    private suspend fun checkSupport(request: RecordingRequest, report: SupportReport): RecorderError? {
         (report.format as? Support.No)?.let { return RecorderError.UnsupportedFormat(request.format, it.reason) }
         (report.sources as? Support.No)?.let { return RecorderError.UnsupportedSource(it.reason) }
         (report.input as? Support.No)?.let { return RecorderError.InputUnavailable(it.reason) }
-        val wanted: Map<ProcessingFeature, Toggle> = mapOf(
-            ProcessingFeature.NOISE_SUPPRESSION to request.processing.noiseSuppression,
-            ProcessingFeature.ECHO_CANCELLATION to request.processing.echoCancellation,
-            ProcessingFeature.GAIN_CONTROL to request.processing.gainControl,
-            ProcessingFeature.VOICE_ISOLATION to request.processing.voiceIsolation,
-        )
-        for ((feature, toggle) in wanted) {
+        for (feature in ProcessingFeature.entries) {
             val answer: Support.No = report.processing[feature] as? Support.No ?: continue
-            if (toggle == Toggle.On) return RecorderError.UnsupportedProcessing(feature, answer.reason)
+            if (request.processing.toggle(feature) == Toggle.On) return RecorderError.UnsupportedProcessing(feature, answer.reason)
         }
         if (request.pause == PauseBehavior.KeepInput) {
             (report.pauseKeepInput as? Support.No)?.let { return RecorderError.UnsupportedSource(it.reason) }

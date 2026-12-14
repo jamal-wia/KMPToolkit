@@ -252,6 +252,7 @@ final enum class io.github.jamal_wia.kmptoolkit.audio.recorder/SystemMicrophoneM
 }
 
 final enum class io.github.jamal_wia.kmptoolkit.audio.recorder/Toggle : kotlin/Enum<io.github.jamal_wia.kmptoolkit.audio.recorder/Toggle> { // io.github.jamal_wia.kmptoolkit.audio.recorder/Toggle|null[0]
+    enum entry IfAvailable // io.github.jamal_wia.kmptoolkit.audio.recorder/Toggle.IfAvailable|null[0]
     enum entry Off // io.github.jamal_wia.kmptoolkit.audio.recorder/Toggle.Off|null[0]
     enum entry On // io.github.jamal_wia.kmptoolkit.audio.recorder/Toggle.On|null[0]
 
@@ -1889,6 +1890,8 @@ final class io.github.jamal_wia.kmptoolkit.audio.recorder/ProcessingRequest { //
             final fun <get-Off>(): io.github.jamal_wia.kmptoolkit.audio.recorder/ProcessingRequest // io.github.jamal_wia.kmptoolkit.audio.recorder/ProcessingRequest.Companion.Off.<get-Off>|<get-Off>(){}[0]
         final val VoiceCommunication // io.github.jamal_wia.kmptoolkit.audio.recorder/ProcessingRequest.Companion.VoiceCommunication|{}VoiceCommunication[0]
             final fun <get-VoiceCommunication>(): io.github.jamal_wia.kmptoolkit.audio.recorder/ProcessingRequest // io.github.jamal_wia.kmptoolkit.audio.recorder/ProcessingRequest.Companion.VoiceCommunication.<get-VoiceCommunication>|<get-VoiceCommunication>(){}[0]
+        final val VoiceCommunicationStrict // io.github.jamal_wia.kmptoolkit.audio.recorder/ProcessingRequest.Companion.VoiceCommunicationStrict|{}VoiceCommunicationStrict[0]
+            final fun <get-VoiceCommunicationStrict>(): io.github.jamal_wia.kmptoolkit.audio.recorder/ProcessingRequest // io.github.jamal_wia.kmptoolkit.audio.recorder/ProcessingRequest.Companion.VoiceCommunicationStrict.<get-VoiceCommunicationStrict>|<get-VoiceCommunicationStrict>(){}[0]
     }
 }
 

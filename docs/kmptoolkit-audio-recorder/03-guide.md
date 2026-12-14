@@ -70,7 +70,10 @@ connected headset, Bluetooth keeping its music quality, or else the loudspeaker,
 first, since a platform that cannot do it refuses the request. `PreparedRecording.output` and the `OutputChanged`
 event tell where the sound really goes.
 
-Not every platform gives all three processing features (see the platform notes); ask `AudioInputs.support` first.
+Not every platform gives all three processing features (see the platform notes). `VoiceCommunication` asks for each with
+`Toggle.IfAvailable`: it is never refused for a missing one, and `recorder.processing.value` tells what is applied (on
+iOS and macOS echo cancellation and noise suppression come together). `VoiceCommunicationStrict`, or `Toggle.On`, is
+refused with `UnsupportedProcessing` instead; `AudioInputs.support` tells in advance.
 Neither the player nor, by default, the recorder resumes by itself after a phone call.
 
 ### Studio: 48 kHz stereo 24-bit and hearing yourself
@@ -203,7 +206,7 @@ is queued.
 | `IllegalState`, `AlreadyReleased` | a wiring bug, or the system is just ending the recording |
 | `DirectoryNotWritable`, `InsufficientStorage` | choose another path or free space |
 | `UnsupportedFormat` | change rate or channels, or drop `RateConversion.PlatformOnly` |
-| `UnsupportedProcessing`, `UnsupportedSource`, `UnsupportedCodec` | read `reason.code`; drop the feature or pick another |
+| `UnsupportedProcessing`, `UnsupportedSource`, `UnsupportedCodec` | read `reason.code`; drop the feature (or ask it `IfAvailable`) or pick another |
 | `InputUnavailable` | the chosen device is not there; fall back to `SystemDefault` with the user's knowledge |
 | `OutputOpenFailed` | the file or encoder of `output` could not be opened |
 | `MicrophoneBusy` | another recording (`owner`) or another app (`owner == null`) holds it |

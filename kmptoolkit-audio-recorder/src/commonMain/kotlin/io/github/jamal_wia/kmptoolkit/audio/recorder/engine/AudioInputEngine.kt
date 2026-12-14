@@ -10,6 +10,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
+import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlinx.coroutines.flow.StateFlow
 
@@ -33,6 +34,8 @@ public enum class PermissionState { Granted, Denied, NotDetermined, Unknown }
  *   `spec.request` the engine also releases the platform input, with `KeepInput` it keeps it open. [resume] continues,
  *   reopening where needed. Blocks already in flight may still arrive after [pause]; the recorder discards them.
  * - [stop] ends delivery: nothing reaches the sink after it returns. A stopped engine is not started again.
+ * - A request given to [support] and [open] never carries [Toggle.IfAvailable]: the recorder decides those first, so an
+ *   engine only sees [Toggle.On] and [Toggle.Off].
  * - [close] releases everything. [stop] and [close] may be called in any state and repeatedly; after [close] the engine
  *   may be opened again.
  *

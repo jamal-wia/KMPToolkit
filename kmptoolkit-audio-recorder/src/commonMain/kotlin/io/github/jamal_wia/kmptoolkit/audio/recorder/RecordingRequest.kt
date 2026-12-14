@@ -77,6 +77,26 @@ public class RecordingRequest(
         }
     }
 
+    /** A copy with [processing]; every constructor parameter has to be passed on here. */
+    internal fun withProcessing(processing: ProcessingRequest): RecordingRequest = RecordingRequest(
+        outputs = outputs,
+        sources = sources,
+        format = format,
+        processing = processing,
+        id = id,
+        interruption = interruption,
+        deviceLoss = deviceLoss,
+        pause = pause,
+        preRoll = preRoll,
+        trigger = trigger,
+        split = split,
+        monitoring = monitoring,
+        level = level,
+        storage = storage,
+        minimumFreeSpaceBytes = minimumFreeSpaceBytes,
+        playback = playback,
+    )
+
     private fun fields(): List<Any?> = listOf(
         outputs, sources, format, processing, id, interruption, deviceLoss, pause, preRoll, trigger, split,
         monitoring, level, storage, minimumFreeSpaceBytes, playback,

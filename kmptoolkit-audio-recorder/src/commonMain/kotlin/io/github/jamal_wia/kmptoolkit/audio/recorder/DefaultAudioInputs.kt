@@ -17,7 +17,23 @@ internal class DefaultAudioInputs(
 ) : AudioInputs {
     override val devices: StateFlow<List<AudioDeviceInfo>> get() = engine.devices
 
-    override suspend fun support(request: RecordingRequest): SupportReport = engine.support(request)
+    override suspend fun support(request: RecordingRequest): SupportReport {
+        val resolved: ResolvedProcessing = resolveProcessing(request, engine::support)
+        val report: SupportReport = resolved.report
+        if (resolved.refused.isEmpty()) return report
+        return SupportReport(
+            format = report.format,
+            sources = report.sources,
+            processing = report.processing + resolved.refused,
+            codecs = report.codecs,
+            input = report.input,
+            monitoring = report.monitoring,
+            pauseKeepInput = report.pauseKeepInput,
+            silenceReporting = report.silenceReporting,
+            captureTimestamps = report.captureTimestamps,
+            playback = report.playback,
+        )
+    }
 
     override fun showSystemMicrophoneModePicker(): Support = picker()
 
