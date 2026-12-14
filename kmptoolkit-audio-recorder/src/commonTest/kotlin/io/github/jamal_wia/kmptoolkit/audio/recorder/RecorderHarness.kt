@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
+import io.github.jamal_wia.kmptoolkit.files.Paths
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.AudioEncoder
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.AudioInputEngine
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EncoderPort
@@ -301,6 +302,12 @@ internal class Harness(
 internal fun CoroutineScope.launchEager(scheduler: TestCoroutineScheduler, block: suspend CoroutineScope.() -> Unit): Job =
     launch(UnconfinedTestDispatcher(scheduler), block = block)
 
+/**
+ * The configured directory of the scripted recorders. [RecordingStorage] takes only a path the host calls
+ * absolute, so where "/recordings" is not one (a Windows JVM) it gets a drive; nothing is ever created there.
+ */
+internal val RECORDINGS: String = if (Paths.isAbsolute("/recordings")) "/recordings" else "C:\\recordings"
+
 /** 16 kHz mono float with 100-sample chunks unless said otherwise. */
 internal fun request(
     files: List<FileOutput> = listOf(WavOutput()),
@@ -326,5 +333,5 @@ internal fun request(
     pause = pause,
     monitoring = monitoring,
     level = LevelSettings(window = 100.milliseconds / 16),
-    storage = RecordingStorage(directoryPath = "/recordings"),
+    storage = RecordingStorage(directoryPath = RECORDINGS),
 )

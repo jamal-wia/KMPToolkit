@@ -7,6 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
@@ -29,7 +30,8 @@ import kotlinx.coroutines.test.runTest
  * authorization at once (the first revocation or grant is a real decision on the flag), and ONE unchanged report
  * (nothing flipped) already leaves location running exactly while authorized, because the unknown flag makes every
  * report repair the manager. Deterministic: exhaustive loops, an inline confine (the main queue), an unconfined collector, no
- * randomness, no sleeps, no wall clock.
+ * randomness, no sleeps, no wall clock in any verdict (the two exhaustive scripts carry a generous hang bound, because
+ * tens of thousands of scenarios outlast the default one-minute bound of `runTest` on a loaded machine).
  */
 class HeadingIosRound8Test {
 
@@ -344,7 +346,7 @@ class HeadingIosRound8Test {
      * call included. 2 x 2 x 12^4 scenarios.
      */
     @Test
-    fun `every script of nested deliveries and failing calls leaves location on what the device does`() = runTest {
+    fun `every script of nested deliveries and failing calls leaves location on what the device does`() = runTest(timeout = 300.seconds) {
         val all: List<Step> = steps()
         val tally = Tally()
         for (authorizedAtOpen: Boolean in listOf(false, true)) {
@@ -363,7 +365,7 @@ class HeadingIosRound8Test {
 
     /** The same model with an `Error` as the failure (it leaves through the nesting instead of being logged), depth three. */
     @Test
-    fun `every script of three nested steps that fail with an Error leaves location on what the device does`() = runTest {
+    fun `every script of three nested steps that fail with an Error leaves location on what the device does`() = runTest(timeout = 300.seconds) {
         val all: List<Step> = steps()
         val tally = Tally()
         for (authorizedAtOpen: Boolean in listOf(false, true)) {
