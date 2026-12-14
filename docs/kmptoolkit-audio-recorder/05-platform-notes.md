@@ -24,8 +24,11 @@ while the permission is undecided).
 | | Android (min API 24) | iOS | Desktop JDK 21 | macOS / Windows JDK 22+ | Linux |
 |---|---|---|---|---|---|
 | Live stream, WAV, FLAC | yes | yes | yes | yes | yes |
-| AAC (`.m4a`) | yes | yes, up to 2 channels | no | yes, up to 2 channels | no |
-| Opus (`.opus`) | API 29+ | yes, up to 2 channels | no | no | no |
+| AAC (`.m4a`) | yes | yes, AAC rates, up to 2 channels | no | yes, up to 2 channels | no |
+| Opus (`.opus`) | API 29+ | yes, 8/12/16/24/48 kHz, up to 2 channels | no | no | no |
+
+The AAC rates on iOS are 8, 11.025, 12, 16, 22.05, 24, 32, 44.1 and 48 kHz. A rate or channel count the iOS encoder
+does not take is `UnsupportedCodec` at `prepare`; ask `AudioInputs.support` first.
 
 M4A is written by the platform muxer to its path and is not readable if the process dies. WAV, FLAC and Opus files are
 written as the audio arrives.
@@ -191,7 +194,7 @@ Nothing below has been observed on a device or a real microphone; the tests driv
 | Area | Status |
 |---|---|
 | Android capture, effects, codecs, muxer, routing, Bluetooth, projection, monitoring, live playback | not observed |
-| iOS capture, converter, voice processing, routes, monitoring, app-audio tap, broadcast across processes, locked-device writing | not observed |
+| iOS capture, converter, voice processing, routes, monitoring, app-audio tap, broadcast across processes, locked-device writing, Opus encoding, extension-written WAV/FLAC | not observed |
 | macOS microphone, voice processing, process tap | not observed (device listing, permission read, silent playback and AAC writing ran on one Mac) |
 | Windows microphone and capture DSP | not observed (device listing, permission read, silent playback, loopback, DSP settings and AAC writing ran on one PC without a microphone) |
 | Linux on sound hardware, JDK 22 and 24 runtimes | not observed (Linux ran in containers with null sinks) |
