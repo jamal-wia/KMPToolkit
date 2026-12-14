@@ -75,6 +75,9 @@ internal fun interface WinPackets {
 }
 
 internal interface WinCaptureClient : WinClient {
+    /** Discards what was captured and not yet read; only while stopped. Never throws. */
+    fun reset() = Unit
+
     /** Hands over every packet that is waiting; returns at once when there is none. */
     fun read(packets: WinPackets)
 
@@ -106,6 +109,9 @@ internal interface WinAacFile {
 /** The system calls of the Windows host. */
 internal interface WasapiApi {
     fun endpoints(): List<WinEndpoint>
+
+    /** The active endpoint [id] of one direction, `null` when there is none; no other endpoint is opened for it. */
+    fun endpoint(id: String, input: Boolean): WinEndpoint?
 
     /** The id of the default endpoint, `null` when there is none. */
     fun defaultEndpointId(input: Boolean): String?

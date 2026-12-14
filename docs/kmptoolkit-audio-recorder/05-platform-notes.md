@@ -227,6 +227,8 @@ Behavior to know about:
 
 - **The microphone is captured at the device's mix rate** (usually 48 kHz). A request for another rate is
   `UnsupportedFormat`.
+- A recording on the default device follows it to another one, keeping the rate and channels it started with.
+- A processed (voice) capture holds the microphone only while it records, and its audio carries no capture time.
 - Noise suppression, echo cancellation and gain control come from the Voice Capture DSP, which gives mono at 8000,
   11025, 16000 or 22050 Hz only; a processed request at another rate or in stereo is `UnsupportedFormat`. Voice
   isolation is unsupported.

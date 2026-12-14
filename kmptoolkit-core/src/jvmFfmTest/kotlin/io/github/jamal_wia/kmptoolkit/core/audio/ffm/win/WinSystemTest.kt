@@ -83,12 +83,16 @@ class WinSystemTest {
         println("voice capture DSP present: $present")
         assumeTrue(present)
 
-        val applied = voice.probe(
+        // Set up for the default devices and never started, so no device is opened.
+        val client: VoiceCaptureClient = voice.create(
             WinClientSpec(
                 WinSource.Endpoint("default"), input = true, sampleRate = 16_000, channelCount = 1, bufferFrames = 8_000,
                 voice = setOf(DesktopVoiceFeature.ECHO_CANCELLATION, DesktopVoiceFeature.NOISE_SUPPRESSION),
             ),
+            microphone = DEFAULT_DEVICE,
         )
+        val applied = client.applied()
+        client.dispose()
 
         assertEquals(true, applied[DesktopVoiceFeature.ECHO_CANCELLATION])
         assertEquals(true, applied[DesktopVoiceFeature.NOISE_SUPPRESSION])

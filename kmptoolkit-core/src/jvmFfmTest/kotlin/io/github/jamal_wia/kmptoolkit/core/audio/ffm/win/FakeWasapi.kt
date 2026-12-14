@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.core.audio.ffm.win
 
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioError
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioException
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopCaptureSink
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDevice
@@ -20,7 +21,7 @@ private const val HANG_SECONDS: Long = 60L
 internal fun <T : Any> LinkedBlockingQueue<T>.next(): T =
     checkNotNull(poll(HANG_SECONDS, TimeUnit.SECONDS)) { "nothing arrived within $HANG_SECONDS s" }
 
-internal fun endpoint(id: String, input: Boolean, rate: Int = 48_000, channels: Int = 2): WinEndpoint =
+internal fun anEndpoint(id: String, input: Boolean, rate: Int = 48_000, channels: Int = 2): WinEndpoint =
     WinEndpoint(DesktopDevice(id, id, isInput = input, isOutput = !input), rate, channels)
 
 /** A stream thread sleeps here until the test, or the host, has something for it. */
@@ -93,6 +94,10 @@ internal class FakeCapture(spec: WinClientSpec, signal: WinSignal) : FakeClient(
         signal!!.set()
     }
 
+    override fun reset() {
+        calls.put("reset")
+    }
+
     override fun read(packets: WinPackets) {
         failures.poll()?.let { throw it }
         while (true) {
@@ -149,7 +154,7 @@ internal class FakeAacFile(var writeResult: Int = 0) : WinAacFile {
 
 internal class FakeWasapi : WasapiApi {
     private val present: MutableStateFlow<List<WinEndpoint>> =
-        MutableStateFlow(listOf(endpoint("mic", input = true), endpoint("speakers", input = false)))
+        MutableStateFlow(listOf(anEndpoint("mic", input = true), anEndpoint("speakers", input = false)))
     val defaultInput: MutableStateFlow<String?> = MutableStateFlow("mic")
     val defaultOutput: MutableStateFlow<String?> = MutableStateFlow("speakers")
 
@@ -166,19 +171,39 @@ internal class FakeWasapi : WasapiApi {
     val aacRequests: MutableList<List<Any>> = mutableListOf()
     val aacFile: FakeAacFile = FakeAacFile()
 
+    /** Set to make every question about the default fail, as a broken audio service does. */
+    val broken: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    val renderRefused: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    val captureRefused: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
+    /** Endpoints that were opened to be described. */
+    val described: MutableStateFlow<Int> = MutableStateFlow(0)
+
     override fun endpoints(): List<WinEndpoint> = present.value
 
-    override fun defaultEndpointId(input: Boolean): String? = if (input) defaultInput.value else defaultOutput.value
+    override fun endpoint(id: String, input: Boolean): WinEndpoint? {
+        described.update { it + 1 }
+        return present.value.firstOrNull { it.device.id == id && it.device.isInput == input }
+    }
+
+    override fun defaultEndpointId(input: Boolean): String? {
+        if (broken.value) throw DesktopAudioException(DesktopAudioError.FAILED)
+        return if (input) defaultInput.value else defaultOutput.value
+    }
 
     override fun isActive(id: String): Boolean = present.value.any { it.device.id == id }
 
     override fun signal(): WinSignal = FakeSignal().also(signals::put)
 
-    override fun openCapture(spec: WinClientSpec, signal: WinSignal): WinCaptureClient =
-        FakeCapture(spec, signal).also(captures::put)
+    override fun openCapture(spec: WinClientSpec, signal: WinSignal): WinCaptureClient {
+        if (captureRefused.value) throw DesktopAudioException(DesktopAudioError.BUSY)
+        return FakeCapture(spec, signal).also(captures::put)
+    }
 
-    override fun openRender(spec: WinClientSpec, signal: WinSignal?): WinRenderClient =
-        FakeRender(spec, signal).also(renders::put)
+    override fun openRender(spec: WinClientSpec, signal: WinSignal?): WinRenderClient {
+        if (renderRefused.value) throw DesktopAudioException(DesktopAudioError.BUSY)
+        return FakeRender(spec, signal).also(renders::put)
+    }
 
     override fun hasVoiceCapture(): Boolean = voiceCapture
 

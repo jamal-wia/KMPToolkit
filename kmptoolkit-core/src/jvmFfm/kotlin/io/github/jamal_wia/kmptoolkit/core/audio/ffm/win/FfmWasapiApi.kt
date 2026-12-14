@@ -246,6 +246,24 @@ internal class FfmWasapiApi : WasapiApi {
         }
     }
 
+    override fun endpoint(id: String, input: Boolean): WinEndpoint? {
+        if (id !in endpointIds(input)) return null
+        val defaultInput: String? = if (input) defaultEndpointId(true) else null
+        val defaultOutput: String? = if (input) null else defaultEndpointId(false)
+        return Arena.ofConfined().use { arena ->
+            val out: MemorySegment = arena.out()
+            if (comCall(enumerator, 5, arena.wide(id), out) < 0) return@use null
+            val device: MemorySegment = out.pointer()
+            try {
+                describe(arena, device, input, defaultInput, defaultOutput)
+            } catch (_: DesktopAudioException) {
+                null // it went away while it was read
+            } finally {
+                release(device)
+            }
+        }
+    }
+
     /** The ids of the active endpoints of one direction, in the system's order, which the voice capture DSP counts in. */
     fun endpointIds(input: Boolean): List<String> =
         eachDevice(if (input) CAPTURE else RENDER) { arena, device -> idOf(arena, device) }
@@ -579,6 +597,11 @@ private class WasapiCaptureClient(
 
     override fun stop() {
         comCall(client, 11)
+    }
+
+    // Some clients refuse; what is left then is only old sound, not a reason to fail.
+    override fun reset() {
+        comCall(client, 12)
     }
 
     override fun read(packets: WinPackets) {

@@ -30,7 +30,10 @@ private const val VT_I4: Short = 3
 private const val VT_BOOL: Short = 11
 private const val VARIANT_TRUE: Int = 0xFFFF
 
-private const val DEFAULT_DEVICE: Int = 0xFFFF
+internal const val DEFAULT_DEVICE: Int = 0xFFFF
+
+/** `WMAAECMA_E_NO_ACTIVE_RENDER_STREAM`: nothing plays on the output the echo canceller listens to. */
+internal const val AEC_E_NO_ACTIVE_RENDER_STREAM: Int = 0x87CC000A.toInt()
 
 /** `DMO_OUTPUT_DATA_BUFFERF_INCOMPLETE`: more output is waiting. */
 private const val INCOMPLETE: Int = 0x01000000
@@ -48,23 +51,18 @@ internal class FfmVoiceCapture(private val api: FfmWasapiApi) {
         false
     }
 
-    /**
-     * Sets a DSP up for the default devices as [open] would, without starting it, so that no device is opened, and reads
-     * it back.
-     */
-    fun probe(spec: WinClientSpec): Map<DesktopVoiceFeature, Boolean> {
-        val client: VoiceCaptureClient = create(spec, microphone = DEFAULT_DEVICE, stream = false)
-        return client.applied().also { client.dispose() }
-    }
-
     fun open(spec: WinClientSpec): WinCaptureClient {
         val source: WinSource.Endpoint = spec.source as WinSource.Endpoint
         val microphone: Int = api.endpointIds(input = true).indexOf(source.id)
         if (microphone < 0) throw DesktopAudioException(DesktopAudioError.DEVICE_NOT_FOUND)
-        return create(spec, microphone, stream = true)
+        return create(spec, microphone)
     }
 
-    private fun create(spec: WinClientSpec, microphone: Int, stream: Boolean): VoiceCaptureClient =
+    /**
+     * A DSP set up for the capture device at [microphone] ([DEFAULT_DEVICE] for the default one) and the default
+     * output. It opens no device until it is started.
+     */
+    fun create(spec: WinClientSpec, microphone: Int): VoiceCaptureClient =
         Arena.ofConfined().use { arena ->
             val dmo: MemorySegment = Win32.create(arena, CLSID_VOICE_CAPTURE, IID_MEDIA_OBJECT)
             var store: MemorySegment = NULL
@@ -74,8 +72,8 @@ internal class FfmVoiceCapture(private val api: FfmWasapiApi) {
                 store = out.pointer()
                 configure(arena, store, microphone, spec)
                 check(comCall(dmo, 9, 0, mediaType(arena, spec.sampleRate), 0))
-                if (stream) check(comCall(dmo, 18))
-                VoiceCaptureClient(dmo, spec.sampleRate, readBack(arena, store, spec.voice))
+                val applied: Map<DesktopVoiceFeature, Boolean> = readBack(arena, store, spec.voice)
+                VoiceCaptureClient(FfmVoiceDmo(dmo, spec.sampleRate), spec.sampleRate, applied)
             } catch (error: DesktopAudioException) {
                 release(dmo)
                 throw error
@@ -152,10 +150,15 @@ internal class FfmVoiceCapture(private val api: FfmWasapiApi) {
     }
 }
 
+private const val IID_UNKNOWN: String = "00000000-0000-0000-C000-000000000046"
+private const val IID_MEDIA_BUFFER: String = "59eff8b9-938c-4a26-82f2-95cb84cdc837"
+
 /** The one output buffer the DSP writes to: an `IMediaBuffer` of this process. */
-private class MediaBuffer(private val arena: Arena, capacity: Int) {
+internal class MediaBuffer(private val arena: Arena, capacity: Int) {
     val data: MemorySegment = arena.allocate(capacity.toLong(), 8)
     private val capacityBytes: Int = capacity
+    private val accepted: List<ByteArray> =
+        listOf(IID_UNKNOWN, IID_MEDIA_BUFFER).map { arena.guid(it).toArray(ValueLayout.JAVA_BYTE) }
 
     // Written by the DSP inside ProcessOutput, read by the same thread after it.
     var length: Int = 0
@@ -190,9 +193,16 @@ private class MediaBuffer(private val arena: Arena, capacity: Int) {
             arena,
         )
 
-    // The DSP never asks a buffer for another interface.
-    @Suppress("unused", "UNUSED_PARAMETER")
-    fun query(self: MemorySegment, id: MemorySegment, out: MemorySegment): Int = E_NOINTERFACE
+    // An exception that leaves an upcall ends the process.
+    @Suppress("unused")
+    fun query(self: MemorySegment, id: MemorySegment, out: MemorySegment): Int = try {
+        val asked: ByteArray = id.reinterpret(16).toArray(ValueLayout.JAVA_BYTE)
+        val known: Boolean = accepted.any { it.contentEquals(asked) }
+        out.reinterpret(PTR.byteSize()).set(PTR, 0, if (known) self else NULL)
+        if (known) 0 else E_NOINTERFACE
+    } catch (_: Throwable) {
+        E_NOINTERFACE
+    }
 
     @Suppress("unused", "UNUSED_PARAMETER")
     fun count(self: MemorySegment): Int = 1
@@ -203,7 +213,6 @@ private class MediaBuffer(private val arena: Arena, capacity: Int) {
         return 0
     }
 
-    // An exception that leaves an upcall ends the process.
     @Suppress("unused", "UNUSED_PARAMETER")
     fun maxLength(self: MemorySegment, out: MemorySegment): Int = try {
         out.reinterpret(4).set(INT, 0, capacityBytes)
@@ -222,53 +231,101 @@ private class MediaBuffer(private val arena: Arena, capacity: Int) {
     }
 }
 
-private class VoiceCaptureClient(
-    private val dmo: MemorySegment,
+/** What one `ProcessOutput` gave: its `HRESULT`, the frames it wrote and whether more are waiting. */
+internal class VoiceOutput(val result: Int, val frames: Int = 0, val more: Boolean = false)
+
+/** The calls on a set-up voice capture DSP. */
+internal interface VoiceDmo {
+    /** `AllocateStreamingResources`: the DSP opens its devices and captures from here. */
+    fun allocate(): Int
+
+    /** `FreeStreamingResources`: the devices are let go of. */
+    fun free()
+
+    /** `ProcessOutput`, with what it gave converted into [floats]. */
+    fun process(floats: MemorySegment): VoiceOutput
+
+    fun dispose()
+}
+
+private class FfmVoiceDmo(private val dmo: MemorySegment, sampleRate: Int) : VoiceDmo {
+    private val arena: Arena = Arena.ofShared()
+    private val buffer = MediaBuffer(arena, sampleRate * 2) // one second
+    private val output: MemorySegment = arena.allocate(32, 8)
+    private val status: MemorySegment = arena.allocate(INT)
+
+    override fun allocate(): Int = comCall(dmo, 18)
+
+    override fun free() {
+        comCall(dmo, 19)
+    }
+
+    override fun process(floats: MemorySegment): VoiceOutput {
+        buffer.length = 0
+        output.fill(0)
+        output.set(PTR, 0, buffer.pointer)
+        val result: Int = comCall(dmo, 22, 0, 1, output, status)
+        if (result < 0) return VoiceOutput(result)
+        val frames: Int = buffer.length / 2
+        for (i in 0 until frames) {
+            val value: Short = buffer.data.getAtIndex(ValueLayout.JAVA_SHORT, i.toLong())
+            floats.setAtIndex(ValueLayout.JAVA_FLOAT, i.toLong(), value / 32_768f)
+        }
+        return VoiceOutput(result, frames, output.get(INT, 8) and INCOMPLETE != 0)
+    }
+
+    override fun dispose() {
+        release(dmo)
+        arena.close()
+    }
+}
+
+/**
+ * The capture client over a [VoiceDmo]. The DSP holds the microphone only from [start] to [stop]. It gives no capture
+ * time that is known to be in the `System.nanoTime` domain and no count of lost frames, so neither is reported.
+ */
+internal class VoiceCaptureClient(
+    private val dmo: VoiceDmo,
     override val sampleRate: Int,
     private val applied: Map<DesktopVoiceFeature, Boolean>,
 ) : WinCaptureClient {
     override val channelCount: Int = 1
 
     private val arena: Arena = Arena.ofShared()
-    private val buffer = MediaBuffer(arena, sampleRate * 2) // one second
-    private val output: MemorySegment = arena.allocate(32, 8)
-    private val status: MemorySegment = arena.allocate(INT)
     private val floats: MemorySegment = arena.allocate(sampleRate.toLong() * Float.SIZE_BYTES, 4)
+    private var allocated: Boolean = false
 
     override fun applied(): Map<DesktopVoiceFeature, Boolean> = applied
 
-    // The DSP captures from the moment it is made: what waited while stopped is stale, and is thrown away.
     override fun start() {
-        drain(null)
+        if (allocated) return
+        check(dmo.allocate(), opening = false)
+        allocated = true
     }
 
-    override fun stop() = Unit
+    override fun stop() {
+        if (!allocated) return
+        allocated = false
+        dmo.free()
+    }
 
     override fun read(packets: WinPackets) {
-        drain(packets)
-    }
-
-    private fun drain(packets: WinPackets?) {
         do {
-            buffer.length = 0
-            output.fill(0)
-            output.set(PTR, 0, buffer.pointer)
-            check(comCall(dmo, 22, 0, 1, output, status), opening = false)
-            val frames: Int = buffer.length / 2
-            var more: Boolean = output.get(INT, 8) and INCOMPLETE != 0
-            if (frames > 0 && packets != null) {
-                for (i in 0 until frames) {
-                    val value: Short = buffer.data.getAtIndex(ValueLayout.JAVA_SHORT, i.toLong())
-                    floats.setAtIndex(ValueLayout.JAVA_FLOAT, i.toLong(), value / 32_768f)
-                }
-                more = packets.packet(floats, frames, null, null, false) && more
+            val output: VoiceOutput = dmo.process(floats)
+            // The canceller has nothing to listen to right now: no sound this round. If that lasts, the stall watch
+            // ends the capture like any other that delivers nothing.
+            if (output.result == AEC_E_NO_ACTIVE_RENDER_STREAM) return
+            check(output.result, opening = false)
+            var more: Boolean = output.more
+            if (output.frames > 0) {
+                more = packets.packet(floats, output.frames, null, null, false) && more
             }
         } while (more)
     }
 
     override fun dispose() {
-        comCall(dmo, 19)
-        release(dmo)
+        stop()
+        dmo.dispose()
         arena.close()
     }
 }

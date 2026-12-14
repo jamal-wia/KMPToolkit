@@ -88,7 +88,7 @@ class WinAudioHostTest {
     @Test
     fun aDefaultStreamMovesWithTheDefaultDevice() = runTest {
         val (stream, old) = started()
-        api.plug(endpoint("usb", input = true))
+        api.plug(anEndpoint("usb", input = true))
         api.defaultInput.value = "usb"
 
         tick()
@@ -96,28 +96,129 @@ class WinAudioHostTest {
         assertEquals("usb", sink.routes.next())
         val fresh: FakeCapture = api.captures.next()
         assertEquals("usb", fresh.source)
-        assertEquals(listOf("start", "stop", "dispose"), old.calls.toList())
+        assertEquals(listOf("reset", "start", "stop", "dispose"), old.calls.toList())
         assertEquals(listOf("start"), fresh.calls.toList())
         stream.close()
     }
 
     @Test
-    fun aNewDefaultOfAnotherRateLosesTheCapture() = runTest {
+    fun aNewDefaultOfAnotherRateKeepsTheStreamsFormatAndReportsTheRouteChange() = runTest {
+        val stream = host().openCapture(request(channels = 2), sink)
+        stream.start()
+        runCurrent()
+        api.captures.next()
+        api.plug(anEndpoint("headset", input = true, rate = 16_000, channels = 1))
+        api.defaultInput.value = "headset"
+
+        tick()
+
+        assertEquals("headset", sink.routes.next())
+        val fresh: FakeCapture = api.captures.next()
+        assertEquals(48_000, fresh.sampleRate)
+        assertEquals(2, fresh.channelCount)
+        assertEquals(DesktopStreamFormat(48_000, 2, DesktopSampleFormat.FLOAT32), stream.format)
+        assertNull(sink.errors.peek())
+        stream.close()
+    }
+
+    @Test
+    fun aSystemCaptureKeepsItsFormatOnAnOutputOfAnotherRate() = runTest {
+        val stream = host().openDeviceAudio(DesktopDeviceAudioTarget.WholeSystem, request(channels = 2), sink)
+        stream.start()
+        runCurrent()
+        api.captures.next()
+        api.plug(anEndpoint("headset", input = false, rate = 44_100, channels = 1))
+        api.defaultOutput.value = "headset"
+
+        tick()
+
+        assertEquals("headset", sink.routes.next())
+        val fresh: FakeCapture = api.captures.next()
+        assertEquals("headset loopback", fresh.source)
+        assertEquals(48_000, fresh.sampleRate)
+        assertEquals(2, fresh.channelCount)
+        assertNull(sink.errors.peek())
+        stream.close()
+    }
+
+    @Test
+    fun aNewDefaultThatCannotBeOpenedLosesTheCapture() = runTest {
         val (stream, _) = started()
-        api.plug(endpoint("usb", input = true, rate = 44_100))
+        api.plug(anEndpoint("usb", input = true))
+        api.captureRefused.value = true
         api.defaultInput.value = "usb"
 
         tick()
 
         assertEquals(DesktopAudioError.DEVICE_LOST, sink.errors.next().error)
-        assertEquals(listOf("dispose"), api.captures.next().calls.toList())
+        stream.close()
+    }
+
+    @Test
+    fun whileTheDefaultStaysNoEndpointIsOpenedToBeDescribed() = runTest {
+        val (stream, _) = started()
+        val before: Int = api.described.value
+
+        repeat(3) { tick() }
+
+        assertEquals(before, api.described.value)
+        stream.close()
+    }
+
+    @Test
+    fun aSystemThatCannotBeAskedForTheDefaultLosesTheStream() = runTest {
+        val (stream, _) = started()
+
+        api.broken.value = true
+        tick()
+
+        assertEquals(DesktopAudioError.DEVICE_LOST, sink.errors.next().error)
+        stream.close()
+    }
+
+    @Test
+    fun theCancellersPlaybackAndTheCancellerMoveWithTheDefaultOutput() = runTest {
+        val stream = host().openCapture(request(voice = setOf(DesktopVoiceFeature.ECHO_CANCELLATION)), sink)
+        stream.start()
+        val client: FakeCapture = api.captures.next()
+        val first: FakeRender = api.renders.next()
+        assertEquals(listOf("reset", "start"), List(2) { client.calls.next() })
+        api.plug(anEndpoint("headphones", input = false))
+        api.defaultOutput.value = "headphones"
+
+        tick()
+
+        assertEquals(listOf("stop", "start"), List(2) { client.calls.next() })
+        val second: FakeRender = api.renders.next()
+        assertEquals("headphones", second.source)
+        assertEquals(listOf("start", "dispose"), first.calls.toList())
+        assertEquals(listOf("start"), second.calls.toList())
+        stream.close()
+    }
+
+    @Test
+    fun aPlaybackThatCouldNotBeOpenedForTheCancellerIsTriedAgain() = runTest {
+        api.renderRefused.value = true
+        val stream = host().openCapture(request(voice = setOf(DesktopVoiceFeature.ECHO_CANCELLATION)), sink)
+        stream.start()
+        runCurrent()
+        val client: FakeCapture = api.captures.next()
+        assertNull(api.renders.peek())
+        api.renderRefused.value = false
+
+        tick()
+
+        val keeper: FakeRender = api.renders.next()
+        assertEquals("speakers", keeper.source)
+        assertEquals("start", keeper.calls.next())
+        assertEquals(listOf("reset", "start"), client.calls.toList())
         stream.close()
     }
 
     @Test
     fun anInvalidatedDeviceMovesToTheNewDefaultAtOnce() = runTest {
         val (stream, client) = started()
-        api.plug(endpoint("usb", input = true))
+        api.plug(anEndpoint("usb", input = true))
         api.defaultInput.value = "usb"
 
         client.fail(DesktopAudioException(DesktopAudioError.DEVICE_LOST))
@@ -278,7 +379,7 @@ class WinAudioHostTest {
         client.emit(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
 
         signal.closed.next()
-        assertEquals(listOf("start", "stop", "stop", "dispose"), client.calls.toList())
+        assertEquals(listOf("reset", "start", "stop", "stop", "dispose"), client.calls.toList())
         assertEquals(1, sink.blocks.size)
         stream.close()
     }
