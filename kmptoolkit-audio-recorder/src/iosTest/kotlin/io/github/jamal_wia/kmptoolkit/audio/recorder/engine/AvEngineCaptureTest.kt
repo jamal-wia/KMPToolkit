@@ -85,10 +85,10 @@ internal class Port : AudioEnginePort {
     override fun observeMediaServicesReset(onReset: () -> Unit) { reset = onReset }
 }
 
-private fun device(id: String, kind: InputKind): AudioDeviceInfo =
+internal fun device(id: String, kind: InputKind): AudioDeviceInfo =
     AudioDeviceInfo(AudioDeviceId(id), kind, id, true, false, emptyList(), 1)
 
-private class Platform : IosCapturePlatform {
+internal class CaptureFake : IosCapturePlatform {
     var granted: PermissionState = PermissionState.Granted
     var ports: List<AudioDeviceInfo> = listOf(device("mic", InputKind.BUILT_IN))
     var current: AudioDeviceInfo? = ports.first()
@@ -126,7 +126,7 @@ private class Platform : IosCapturePlatform {
     override fun setGainControl(engine: AudioEngineInstance, enabled: Boolean) { gain = enabled }
 }
 
-private class Sink : EngineSink {
+internal class SinkFake : EngineSink {
     val events: MutableList<EngineEvent> = mutableListOf()
     val audio: MutableList<String> = mutableListOf()
     override fun onAudio(
@@ -149,8 +149,8 @@ class AvEngineCaptureTest {
 
     private val control = Control()
     private val port = Port()
-    private val platform = Platform()
-    private val sink = Sink()
+    private val platform = CaptureFake()
+    private val sink = SinkFake()
     private val center = NSNotificationCenter()
 
     private fun engine(manages: Boolean = true): AvEngineCapture = AvEngineCapture(
