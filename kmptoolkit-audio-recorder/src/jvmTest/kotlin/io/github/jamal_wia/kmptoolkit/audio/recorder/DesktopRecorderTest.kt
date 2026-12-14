@@ -135,9 +135,14 @@ class DesktopRecorderTest {
         fun path(vararg parts: String) = parts.fold(File(home)) { file, part -> File(file, part) }.path
 
         assertEquals(path("Library", "Application Support"), fileSystem("Mac OS X", home).appPrivateDirectory())
-        assertEquals(path("AppData", "Roaming"), fileSystem("Windows 11", home).appPrivateDirectory())
+        assertEquals(path("AppData", "Local"), fileSystem("Windows 11", home).appPrivateDirectory())
         assertEquals(
             data,
+            fileSystem("Windows 11", home, environment = mapOf("LOCALAPPDATA" to data)).appPrivateDirectory(),
+        )
+        // The roaming profile is not used.
+        assertEquals(
+            path("AppData", "Local"),
             fileSystem("Windows 11", home, environment = mapOf("APPDATA" to data)).appPrivateDirectory(),
         )
         assertEquals(path(".local", "share"), fileSystem("Linux", home).appPrivateDirectory())

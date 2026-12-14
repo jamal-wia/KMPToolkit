@@ -24,12 +24,19 @@ internal val NULL: MemorySegment = MemorySegment.NULL
 // HRESULT values (winerror.h, audioclient.h).
 internal const val E_ACCESSDENIED: Int = 0x80070005.toInt()
 internal const val E_NOT_FOUND: Int = 0x80070490.toInt()
+internal const val E_NOTIMPL: Int = 0x80004001.toInt()
+internal const val REGDB_E_CLASSNOTREG: Int = 0x80040154.toInt()
 internal const val E_NOINTERFACE: Int = 0x80004002.toInt()
 internal const val AUDCLNT_E_DEVICE_INVALIDATED: Int = 0x88890004.toInt()
 internal const val AUDCLNT_E_UNSUPPORTED_FORMAT: Int = 0x88890008.toInt()
 internal const val AUDCLNT_E_DEVICE_IN_USE: Int = 0x8889000A.toInt()
 internal const val AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED: Int = 0x8889000E.toInt()
 internal const val AUDCLNT_E_RESOURCES_INVALIDATED: Int = 0x88890026.toInt()
+internal const val AUDCLNT_E_ENDPOINT_CREATE_FAILED: Int = 0x8889000F.toInt()
+internal const val AUDCLNT_E_SERVICE_NOT_RUNNING: Int = 0x88890010.toInt()
+
+/** An `HRESULT` as [DesktopAudioException.platformCode] carries it. */
+internal fun hresult(result: Int): Long = result.toLong() and 0xFFFFFFFFL
 
 /** What a failed call means; a device that vanishes [opening] was not there, a running one was lost. */
 internal fun audioError(result: Int, opening: Boolean): DesktopAudioError = when (result) {
@@ -37,6 +44,8 @@ internal fun audioError(result: Int, opening: Boolean): DesktopAudioError = when
     E_NOT_FOUND -> DesktopAudioError.DEVICE_NOT_FOUND
     AUDCLNT_E_DEVICE_INVALIDATED, AUDCLNT_E_RESOURCES_INVALIDATED ->
         if (opening) DesktopAudioError.DEVICE_NOT_FOUND else DesktopAudioError.DEVICE_LOST
+    AUDCLNT_E_SERVICE_NOT_RUNNING, AUDCLNT_E_ENDPOINT_CREATE_FAILED ->
+        if (opening) DesktopAudioError.FAILED else DesktopAudioError.DEVICE_LOST
     AUDCLNT_E_UNSUPPORTED_FORMAT -> DesktopAudioError.UNSUPPORTED_FORMAT
     AUDCLNT_E_DEVICE_IN_USE, AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED -> DesktopAudioError.BUSY
     else -> DesktopAudioError.FAILED

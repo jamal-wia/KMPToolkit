@@ -33,6 +33,8 @@ internal class DesktopEncoderPort(private val host: DesktopAudioHost?) : Encoder
             DesktopAudioRuntime.NATIVE_LINUX -> return no(UnsupportedCode.PLATFORM_CANNOT)
             DesktopAudioRuntime.JAVA_SOUND_ONLY, null -> return no(UnsupportedCode.UNSUPPORTED_RUNTIME)
         }
+        // An edition of Windows without the media features has no encoder.
+        if (!host.aacAvailable()) return no(UnsupportedCode.PLATFORM_CANNOT)
         return if (format.sampleRate in rates && format.channelCount <= 2) {
             Support.Supported
         } else {

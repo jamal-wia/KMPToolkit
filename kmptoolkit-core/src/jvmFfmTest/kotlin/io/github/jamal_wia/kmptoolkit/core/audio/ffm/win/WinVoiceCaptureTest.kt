@@ -15,6 +15,11 @@ private class FakeDmo : VoiceDmo {
     val rounds: ArrayDeque<VoiceOutput> = ArrayDeque()
     var allocateResult: Int = 0
 
+    override fun select(speaker: Int, microphone: Int): Int {
+        calls.add("select $speaker $microphone")
+        return 0
+    }
+
     override fun allocate(): Int {
         calls.add("allocate")
         return allocateResult
@@ -49,6 +54,35 @@ class WinVoiceCaptureTest {
         client.dispose()
 
         assertEquals(listOf("allocate", "free", "allocate", "free", "dispose"), dmo.calls)
+    }
+
+    @Test
+    fun theDspIsDrainedEveryTenMilliseconds() {
+        assertEquals(10, client.pollMillis)
+        client.dispose()
+    }
+
+    @Test
+    fun theDevicesAreLookedUpAgainBeforeEveryStart() {
+        var microphones: List<String> = listOf("other", "mic")
+        var speakers: List<String> = listOf("speakers", "headset")
+        val devices = VoiceDevices("mic") { input -> if (input) microphones else speakers }
+        val named = VoiceCaptureClient(dmo, sampleRate = 16_000, applied = emptyMap(), devices = devices)
+
+        named.listenTo("headset")
+        named.start()
+        named.stop()
+        // A device plugged in comes first in the list.
+        microphones = listOf("new", "other", "mic")
+        speakers = listOf("headset")
+        named.start()
+        named.stop()
+        microphones = listOf("new", "other")
+        val error = assertFailsWith<DesktopAudioException> { named.start() }
+        named.dispose()
+
+        assertEquals(DesktopAudioError.DEVICE_LOST, error.error)
+        assertEquals(listOf("select 1 1", "allocate", "free", "select 0 2", "allocate", "free", "dispose"), dmo.calls)
     }
 
     @Test

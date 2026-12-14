@@ -523,6 +523,18 @@ class DesktopCaptureEngineTest {
     }
 
     @Test
+    fun `a try the system turns down after an unknown answer names the version that would do`() = runTest {
+        val native = FakeDesktopAudioHost(DesktopAudioRuntime.NATIVE_WINDOWS)
+        native.deviceAudio = DesktopDeviceAudioSupport(DesktopDeviceAudioSupport.Status.UNKNOWN, "10.0.20348")
+        native.deviceAudioFailure = DesktopAudioError.UNSUPPORTED_RUNTIME
+        val scoped = request(files = emptyList(), sources = AudioSources.deviceAudio(DeviceAudioScope.ThisApp))
+
+        val refused = assertIs<RecorderError.UnsupportedSource>(engine(native).refused(scoped))
+
+        assertEquals(Unsupported(UnsupportedCode.OS_VERSION_TOO_OLD, "10.0.20348"), refused.reason)
+    }
+
+    @Test
     fun `a stream the host moved or restarted itself is reported without reopening`() = runTest {
         val engine = engine()
         engine.opened()
