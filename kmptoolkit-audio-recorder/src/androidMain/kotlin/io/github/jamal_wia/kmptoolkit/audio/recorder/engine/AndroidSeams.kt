@@ -52,6 +52,9 @@ internal interface AudioRecordPort {
     val sessionId: Int
     val isRecording: Boolean
 
+    /** How many frames the platform buffers for this record before it has to drop audio. */
+    val bufferFrames: Int
+
     /** The device the platform routes this record from, or null while it does not say. */
     val routedDeviceId: Int?
 

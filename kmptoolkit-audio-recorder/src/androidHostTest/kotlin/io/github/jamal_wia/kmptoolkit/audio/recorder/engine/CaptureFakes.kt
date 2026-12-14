@@ -51,7 +51,12 @@ internal class FakeRecord(
     var time: RecordTimestamp? = null
     var released: Boolean = false
 
+    /** What registering or removing the silencing callback throws, as an OEM or old device may. */
+    var silenceRegisterThrows: Throwable? = null
+    var silenceUnregisterThrows: Throwable? = null
+
     override val sessionId: Int get() = 100 + number
+    override var bufferFrames: Int = 24_000
     override val isRecording: Boolean get() = recording
     override val routedDeviceId: Int? get() = routed
     override var deviceSampleRate: Int? = null
@@ -62,6 +67,7 @@ internal class FakeRecord(
     }
 
     override fun setSilenceListener(listener: ((silenced: Boolean) -> Unit)?) {
+        (if (listener != null) silenceRegisterThrows else silenceUnregisterThrows)?.let { throw it }
         silence = listener
         log.add("record$number.silenceListener(${listener != null})")
     }
@@ -164,6 +170,7 @@ internal class Block(
     val precision: CapturePrecision,
     val captureTimeNanos: Long?,
     val generation: Long,
+    val gapFrames: Long = 0,
 )
 
 internal class RecordingSink : EngineSink {
@@ -182,7 +189,7 @@ internal class RecordingSink : EngineSink {
         platformGapFrames: Long,
     ) {
         val samples: List<Float> = buffer.copyOfRange(offset, offset + frames * channelCount).toList()
-        blocks.add(Block(track, samples, precision, captureTimeNanos, generation))
+        blocks.add(Block(track, samples, precision, captureTimeNanos, generation, platformGapFrames))
     }
 
     override fun onEvent(generation: Long, track: Int, event: EngineEvent) {

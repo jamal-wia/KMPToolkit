@@ -65,7 +65,8 @@ player joins the audio player, and the iOS audio and video modules share one aud
   monitoring, with pause, pre-roll and start-on-sound. Generated Opus files are named `.opus`.
 - `kmptoolkit-audio-recorder` (Android): `createAudioRecorder(context)` and `createAudioInputs(context)`: `AudioRecord`
   capture of the microphone and of other apps' playback (`AudioSources.deviceAudio(projection)`), processing,
-  WAV, FLAC, AAC and Opus files, monitoring, and the library resampler when allowed.
+  WAV, FLAC, AAC and Opus files, monitoring, and the library resampler when allowed. An overrun is reported
+  as lost audio.
 - `kmptoolkit-audio-recorder` (iOS): `createAudioRecorder()` and `createAudioInputs()`: capture on the shared engine,
   the app's own playback and a broadcast upload extension. `BroadcastAudioForwarder` puts app and microphone audio into
   the App Group for `AudioSources.broadcastExtension`; with `BroadcastOutputs` the extension also writes its own WAV
