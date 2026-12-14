@@ -19,13 +19,18 @@ The shared contracts of 8.0.0 and the recorder core over them. No platform captu
 - `kmptoolkit-audio-recorder`: `createAudioRecorder` no longer takes a configuration: `createAudioRecorder(context, coroutineContext)` on Android, `createAudioRecorder(coroutineContext)` on iOS. The `MediaRecorder` and `AVAudioRecorder` engines are removed.
 - `RecorderError.UnsupportedFormat` now carries `requested: CaptureFormat` and `reason: Unsupported`, and `InterruptionReason.AudioSessionInterrupted` is a class carrying `wasSuspended`.
 - `kmptoolkit-audio-recorder`: new `RecorderError` cases (`MicrophoneBusy`, `UnsupportedProcessing`, `UnsupportedSource`, `UnsupportedCodec`, `InputUnavailable`, `OutputOpenFailed`, `StartRefused`) and `InterruptionReason` cases (`InputDeviceLost`, `ProjectionStopped`).
+- `kmptoolkit-audio-recorder`: new `RecorderError` cases (`MicrophoneBusy`, `UnsupportedProcessing`, `UnsupportedSource`, `UnsupportedCodec`, `InputUnavailable`, `OutputOpenFailed`, `StartRefused`) and `InterruptionReason` cases (`InputDeviceLost`, `ProjectionStopped`); nothing reports them yet. An exhaustive `when` over either type no longer compiles without them.
+- `kmptoolkit-files`: `FileAccess` gains the abstract `openWriter(path, expectedSize)`. A custom implementation must add it; a decorator written with `by delegate` forwards it. The `@ToolkitInternalApi` SPI gains `FileSystemOps.openForWrite` and `WritableFile.writeAt` and `size`.
+- `kmptoolkit-files-testing`: `FakeOperation` gains `OpenForWrite` (an exhaustive `when` over it needs a branch), and `FileAccessContract` checks `openWriter`, so a custom implementation that runs the contract must keep it.
 
 ### Added
 
 - `kmptoolkit-audio-recorder`: the value types of a recording request (`RecordingRequest`, `AudioSources`, `CaptureFormat`, `ProcessingRequest`, `InputSelection`, `RecordingOutputs`, the policies), of its read-back and results (`PreparedRecording`, `RecordingEvent`, `RecordingResult`, `AudioChunk`, `LevelReading`, `SupportReport`), `AudioInputs`, `wav.PcmFormat`, the Android `AudioSources.deviceAudio(projection)` and iOS `AudioSources.broadcastExtension` sources, and the internal engine, encoder and monitor ports.
 - `kmptoolkit-audio-recorder` and `-testing`: the `jvm` target. There is no desktop capture yet: `prepare` fails with a typed error.
 - `kmptoolkit-audio-player`: the live player types (`live.LiveAudioPlayer`, `LivePlaybackConfig`, states, events, errors and the internal `LiveOutputEngine`). There is no factory yet.
-- `kmptoolkit-files`: the `FileWriter` interface. Nothing returns one yet.
+- `kmptoolkit-core` (internal, `@ToolkitInternalApi`): on Android, `AudioModeOwner` and `CommunicationDeviceOwner` (package `core.audio`), the reference-counted owners of the process-wide audio mode and communication device.
+- `kmptoolkit-core` (internal, `@ToolkitInternalApi`): on desktop, `DesktopAudioHost` over Java Sound with a runtime gate for native hosts on JDK 22+ (none is implemented yet); the `jvm` variant now exposes `kotlinx-coroutines-core`.
+- `kmptoolkit-files` (Android, iOS, `jvm`): `FileAccess.openWriter` returns a `FileWriter` for writing an existing file in place (`append`, `writeAt`, `sync`, `size`, `close`), with `UnexpectedSizeException` and `ClosedException`.
 
 ### Changed
 

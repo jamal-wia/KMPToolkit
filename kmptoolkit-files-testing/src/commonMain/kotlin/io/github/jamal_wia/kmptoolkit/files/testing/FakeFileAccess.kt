@@ -223,13 +223,13 @@ public enum class FakeOperation {
     /** Opening a file for reading. */
     OpenForRead,
 
-    /** One write call on a file being created. */
+    /** One write call on a file open for writing. */
     Write,
 
-    /** Making the content of a file being created durable. */
+    /** Making the content of a file open for writing durable. */
     Sync,
 
-    /** Closing a file being created. */
+    /** Closing a file open for writing. */
     Close,
 
     /** An atomic rename. */
@@ -246,6 +246,13 @@ public enum class FakeOperation {
 
     /** Asking for the free space of a volume. */
     UsableSpace,
+
+    /**
+     * Opening an existing file for writing in place.
+     *
+     * @since 8.0.0
+     */
+    OpenForWrite,
 }
 
 /**
@@ -267,7 +274,7 @@ public enum class CrashKind {
  * @property operation which low-level operation was attempted; it is recorded whether the attempt succeeded or failed.
  * @property path the path the operation names. For [FakeOperation.Rename] the source; for [FakeOperation.Link] the new
  *   name; for the operations on an open file ([FakeOperation.Write], [FakeOperation.Sync], [FakeOperation.Close]) the
- *   path it was created at.
+ *   path it was created or opened at.
  * @property secondPath the destination of a rename and the existing file of a link; `null` for every other operation.
  * @since 5.0.0
  */

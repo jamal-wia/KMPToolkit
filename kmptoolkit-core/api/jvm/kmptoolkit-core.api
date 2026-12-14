@@ -20,3 +20,136 @@ public abstract interface annotation class io/github/jamal_wia/kmptoolkit/core/T
 public abstract interface annotation class io/github/jamal_wia/kmptoolkit/core/ToolkitInternalApi : java/lang/annotation/Annotation {
 }
 
+public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError : java/lang/Enum {
+	public static final field BUSY Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError;
+	public static final field DEVICE_LOST Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError;
+	public static final field DEVICE_NOT_FOUND Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError;
+	public static final field FAILED Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError;
+	public static final field PERMISSION_DENIED Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError;
+	public static final field UNSUPPORTED_FORMAT Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError;
+	public static final field UNSUPPORTED_RUNTIME Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError;
+	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioException : java/lang/RuntimeException {
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError;Ljava/lang/Throwable;)V
+	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getError ()Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError;
+}
+
+public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHost {
+	public abstract fun getDevices ()Lkotlinx/coroutines/flow/StateFlow;
+	public fun getNativeFailure ()Ljava/lang/Throwable;
+	public abstract fun getRuntime ()Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioRuntime;
+	public abstract fun openCapture (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopStreamRequest;Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopCaptureSink;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopCaptureStream;
+	public abstract fun openDeviceAudio (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopDeviceAudioTarget;Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopStreamRequest;Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopCaptureSink;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopCaptureStream;
+	public abstract fun openRender (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopStreamRequest;Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopRenderSource;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopRenderStream;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHost$DefaultImpls {
+	public static fun getNativeFailure (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHost;)Ljava/lang/Throwable;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHostKt {
+	public static final fun desktopAudioHost (Z)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHost;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioRuntime : java/lang/Enum {
+	public static final field JAVA_SOUND_ONLY Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioRuntime;
+	public static final field NATIVE_LINUX Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioRuntime;
+	public static final field NATIVE_MACOS Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioRuntime;
+	public static final field NATIVE_WINDOWS Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioRuntime;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioRuntime;
+	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioRuntime;
+}
+
+public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/DesktopCaptureSink {
+	public abstract fun onAudio ([FILjava/lang/Long;J)V
+	public abstract fun onError (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioException;)V
+}
+
+public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/DesktopCaptureStream : io/github/jamal_wia/kmptoolkit/core/audio/DesktopStream {
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopDevice {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;ZZ)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getId ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public fun hashCode ()I
+	public final fun isInput ()Z
+	public final fun isOutput ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/DesktopDeviceAudioTarget {
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopDeviceAudioTarget$OtherProcess : io/github/jamal_wia/kmptoolkit/core/audio/DesktopDeviceAudioTarget {
+	public fun <init> (J)V
+	public final fun getPid ()J
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopDeviceAudioTarget$OwnProcess : io/github/jamal_wia/kmptoolkit/core/audio/DesktopDeviceAudioTarget {
+	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopDeviceAudioTarget$OwnProcess;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopDeviceAudioTarget$WholeSystem : io/github/jamal_wia/kmptoolkit/core/audio/DesktopDeviceAudioTarget {
+	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopDeviceAudioTarget$WholeSystem;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/DesktopRenderSource {
+	public abstract fun onError (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioException;)V
+	public abstract fun read ([FI)I
+}
+
+public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/DesktopRenderStream : io/github/jamal_wia/kmptoolkit/core/audio/DesktopStream {
+	public abstract fun flush ()V
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopSampleFormat : java/lang/Enum {
+	public static final field FLOAT32 Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopSampleFormat;
+	public static final field INT16 Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopSampleFormat;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopSampleFormat;
+	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopSampleFormat;
+}
+
+public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/DesktopStream {
+	public abstract fun close ()V
+	public abstract fun getFormat ()Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopStreamFormat;
+	public abstract fun start ()V
+	public abstract fun stop ()V
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopStreamFormat {
+	public fun <init> (IILio/github/jamal_wia/kmptoolkit/core/audio/DesktopSampleFormat;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getChannelCount ()I
+	public final fun getSampleFormat ()Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopSampleFormat;
+	public final fun getSampleRate ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopStreamRequest {
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopStreamFormat;Ljava/lang/String;I)V
+	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopStreamFormat;Ljava/lang/String;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getDeviceId ()Ljava/lang/String;
+	public final fun getFormat ()Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopStreamFormat;
+	public final fun getFramesPerBuffer ()I
+}
+
+public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/NativeAudioHostProvider {
+	public abstract fun create (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHost;
+}
+

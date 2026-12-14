@@ -2,6 +2,7 @@ package io.github.jamal_wia.kmptoolkit.files.internal
 
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.files.CancellationCheck
+import io.github.jamal_wia.kmptoolkit.files.ClosedException
 import io.github.jamal_wia.kmptoolkit.files.Durability
 import io.github.jamal_wia.kmptoolkit.files.ExistingFile
 import io.github.jamal_wia.kmptoolkit.files.FileAccess
@@ -12,7 +13,9 @@ import io.github.jamal_wia.kmptoolkit.files.FileMetadata
 import io.github.jamal_wia.kmptoolkit.files.FileNames
 import io.github.jamal_wia.kmptoolkit.files.FileProtection
 import io.github.jamal_wia.kmptoolkit.files.FileResult
+import io.github.jamal_wia.kmptoolkit.files.FileWriter
 import io.github.jamal_wia.kmptoolkit.files.MoveOptions
+import io.github.jamal_wia.kmptoolkit.files.UnexpectedSizeException
 import io.github.jamal_wia.kmptoolkit.files.WriteOptions
 import io.github.jamal_wia.kmptoolkit.files.spi.FileOpException
 import io.github.jamal_wia.kmptoolkit.files.spi.FileSystemOps
@@ -353,6 +356,114 @@ internal class FileEngine(
             } finally {
                 if (!settled) removeQuietly(temp)
             }
+        }
+    }
+
+    // ---- writing in place -------------------------------------------------------------------------
+
+    override fun openWriter(path: String, expectedSize: Long?): FileResult<FileWriter> {
+        require(expectedSize == null || expectedSize >= 0) { "expectedSize must not be negative, was $expectedSize" }
+        if (!isValid(path)) return invalid(path)
+        val target: String = rules.withoutTrailingSeparators(path)
+        return attempt(target) {
+            val found: FileMetadata = ops.metadata(target, true) ?: return FileResult.Failure(FileError.NotFound(target))
+            when (found.kind) {
+                FileKind.Directory -> return FileResult.Failure(FileError.IsADirectory(target))
+                FileKind.RegularFile -> Unit
+                // Opening a pipe or a device could block forever.
+                else -> return FileResult.Failure(FileError.Unsupported(target))
+            }
+            val file: WritableFile = ops.openForWrite(target)
+            var handedOver: Boolean = false
+            try {
+                val size: Long = labeled(target) { file.size() }
+                if (expectedSize != null && size != expectedSize) {
+                    return FileResult.Failure(FileError.Io(target, null, UnexpectedSizeException(expectedSize, size)))
+                }
+                handedOver = true
+                FileResult.Success(EngineFileWriter(target, file, size))
+            } finally {
+                if (!handedOver) closeQuietly(file)
+            }
+        }
+    }
+
+    /** The one handle of the module: tracks the size and turns the failures of [file] into typed results. */
+    private inner class EngineFileWriter(
+        override val path: String,
+        private val file: WritableFile,
+        initialSize: Long,
+    ) : FileWriter {
+        private var writtenSize: Long = initialSize
+        private var closed: Boolean = false
+
+        override val size: Long
+            get() = writtenSize
+
+        override fun append(bytes: ByteArray, offset: Int, length: Int): FileResult<Long> {
+            requireRange(bytes, offset, length)
+            return whileOpen {
+                put(writtenSize, bytes, offset, length)
+                FileResult.Success(writtenSize)
+            }
+        }
+
+        override fun writeAt(position: Long, bytes: ByteArray, offset: Int, length: Int): FileResult<Unit> {
+            requireRange(bytes, offset, length)
+            require(position >= 0 && position <= Long.MAX_VALUE - length) {
+                "position must be in 0..${Long.MAX_VALUE - length}, was $position"
+            }
+            return whileOpen {
+                put(position, bytes, offset, length)
+                FileResult.Success(Unit)
+            }
+        }
+
+        override fun sync(durability: Durability): FileResult<Unit> {
+            return whileOpen {
+                when (durability) {
+                    Durability.Buffered -> Unit
+                    Durability.Synced -> file.sync(false)
+                    Durability.SyncedWithDirectory -> {
+                        file.sync(true)
+                        val parent: String? = rules.parentOf(path)
+                        if (parent != null) {
+                            try {
+                                ops.syncDirectory(parent, true)
+                            } catch (e: FileOpException) {
+                                return FileResult.Failure(FileError.Io(parent, (e.error as? FileError.Io)?.platformCode, e))
+                            }
+                        }
+                    }
+                }
+                FileResult.Success(Unit)
+            }
+        }
+
+        override fun close(): FileResult<Unit> {
+            if (closed) return FileResult.Success(Unit)
+            closed = true
+            return attempt(path) {
+                labeled(path) { file.close() }
+                FileResult.Success(Unit)
+            }
+        }
+
+        private fun put(position: Long, bytes: ByteArray, offset: Int, length: Int) {
+            if (length == 0) return
+            file.writeAt(position, bytes, offset, length)
+            writtenSize = maxOf(writtenSize, position + length)
+        }
+
+        private fun requireRange(bytes: ByteArray, offset: Int, length: Int) {
+            require(offset >= 0 && length >= 0 && offset <= bytes.size - length) {
+                "offset $offset and length $length are not a range of ${bytes.size} bytes"
+            }
+        }
+
+        private inline fun <T> whileOpen(block: () -> FileResult<T>): FileResult<T> {
+            if (closed) return FileResult.Failure(FileError.Io(path, null, ClosedException()))
+            return attempt(path) { labeled(path, block) }
         }
     }
 

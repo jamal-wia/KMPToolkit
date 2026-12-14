@@ -64,6 +64,14 @@ public interface FileSystemOps {
      */
     public fun createNew(path: String, protection: FileProtection, ownerOnly: Boolean): WritableFile
 
+    /**
+     * Opens the existing file for writing in place, following links: never creates it (NotFound), never truncates it and
+     * never appends (O_APPEND would defeat [WritableFile.writeAt]).
+     *
+     * @since 8.0.0
+     */
+    public fun openForWrite(path: String): WritableFile
+
     /** Opens an existing file for reading, following links. */
     public fun openForRead(path: String): ReadableFile
 
@@ -84,7 +92,7 @@ public interface FileSystemOps {
 }
 
 /**
- * A file open for writing, created by [FileSystemOps.createNew].
+ * A file open for writing, created by [FileSystemOps.createNew] or [FileSystemOps.openForWrite].
  *
  * @since 5.0.0
  */
@@ -92,6 +100,21 @@ public interface FileSystemOps {
 public interface WritableFile {
     /** Writes all [length] bytes or throws. */
     public fun write(bytes: ByteArray, offset: Int, length: Int)
+
+    /**
+     * Writes all [length] bytes at [position] (pwrite) or throws. Writing past the end extends the file with zeros
+     * before [position].
+     *
+     * @since 8.0.0
+     */
+    public fun writeAt(position: Long, bytes: ByteArray, offset: Int, length: Int)
+
+    /**
+     * The current size of the open file (fstat).
+     *
+     * @since 8.0.0
+     */
+    public fun size(): Long
 
     /** fsync; [full] = F_FULLFSYNC where available. */
     public fun sync(full: Boolean)

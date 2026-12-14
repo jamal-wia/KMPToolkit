@@ -294,6 +294,8 @@ in **shared** code:
     warning on JDK 24 and newer), and it is deliberately a **bridge**, deprecated when the suite's desktop baseline reaches
     JDK 22. A JDK 21 app without the artifact still has the plain and the app-key stores; the OS-key store answers
     `Unsupported(UNSUPPORTED_RUNTIME)`.
+  - **The desktop audio host uses the same mechanism.** `kmptoolkit-core` applies `kmptoolkit.ffm` too: its
+    `DesktopAudioHost` loads the native hosts of its `ffm` compilation by one class name behind the same gate.
   - **The bar is met by the types, not by the native code.** The desktop target exists because the secure store's *types* sit in
     shared code. A native binding on desktop is the implementation of a capability that type already promises, so it
     ships with the module that owns the type or, where it needs a dependency the core must not carry, as an opt-in artifact

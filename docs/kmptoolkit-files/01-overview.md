@@ -65,9 +65,11 @@ What follows from that shape, and why the module exists:
   iCloud container. These need a UI hand-off or a permission and cannot be hidden behind a path.
 - **Not a document picker.** It never asks the user for a file.
 - **Not streaming I/O.** There is no `Source`/`Sink`, no `InputStream`. A read returns the whole
-  file as a `ByteArray` up to a limit you state; a write takes the whole content. A file that does
-  not fit in memory wants [kotlinx-io](https://github.com/Kotlin/kotlinx-io) or Okio next to this
-  module — they combine well, because both use plain paths.
+  file as a `ByteArray` up to a limit you state; `writeAtomically` takes the whole content. One handle
+  exists: `openWriter`, for writing into an existing file in place (appending, patching a header, syncing);
+  it is closed by its owner. There is no read handle. A file that must be read in pieces wants
+  [kotlinx-io](https://github.com/Kotlin/kotlinx-io) or Okio next to this module — they combine well,
+  because both use plain paths.
 - **Not a file watcher.** Nothing observes changes.
 - **Not a hashing or compression library.** No digests, no ZIP.
 - **Not a database.** Two files are two files; no operation groups several of them. Anything with

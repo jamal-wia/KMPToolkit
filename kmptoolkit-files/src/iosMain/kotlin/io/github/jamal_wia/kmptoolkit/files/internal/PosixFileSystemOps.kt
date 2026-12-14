@@ -57,11 +57,13 @@ import platform.posix.dirent
 import platform.posix.closedir
 import platform.posix.errno
 import platform.posix.fcntl
+import platform.posix.fstat
 import platform.posix.fsync
 import platform.posix.lstat
 import platform.posix.mkdir
 import platform.posix.open
 import platform.posix.opendir
+import platform.posix.pwrite
 import platform.posix.read
 import platform.posix.readdir
 import platform.posix.rmdir
@@ -165,6 +167,12 @@ internal class PosixFileSystemOps : FileSystemOps {
         FileProtection.CompleteUntilFirstUserAuthentication -> NSFileProtectionCompleteUntilFirstUserAuthentication
     }
 
+    override fun openForWrite(path: String): WritableFile {
+        val descriptor: Int = retryInterrupted { open(path, O_WRONLY or O_CLOEXEC) }
+        if (descriptor < 0) throw FileOpException(posixError(errno, path))
+        return PosixWritableFile(descriptor, path)
+    }
+
     override fun openForRead(path: String): ReadableFile {
         val descriptor: Int = retryInterrupted { open(path, O_RDONLY or O_CLOEXEC) }
         if (descriptor < 0) throw FileOpException(posixError(errno, path))
@@ -246,6 +254,27 @@ private class PosixWritableFile(private val descriptor: Int, private val path: S
             }
             done += count.toInt()
         }
+    }
+
+    override fun writeAt(position: Long, bytes: ByteArray, offset: Int, length: Int) {
+        var done: Int = 0
+        while (done < length) {
+            val count: Long = bytes.usePinned { pinned ->
+                pwrite(descriptor, pinned.addressOf(offset + done), (length - done).convert(), position + done)
+            }
+            if (count < 0) {
+                val code: Int = errno
+                if (code == EINTR) continue
+                throw FileOpException(posixError(code, path))
+            }
+            done += count.toInt()
+        }
+    }
+
+    override fun size(): Long = memScoped {
+        val info: stat = alloc<stat>()
+        if (retryInterrupted { fstat(descriptor, info.ptr) } != 0) throw FileOpException(posixError(errno, path))
+        info.st_size
     }
 
     override fun sync(full: Boolean) {

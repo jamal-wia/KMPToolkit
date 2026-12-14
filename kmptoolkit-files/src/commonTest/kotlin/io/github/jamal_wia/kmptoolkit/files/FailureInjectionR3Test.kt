@@ -277,6 +277,11 @@ class FailureInjectionR3Test {
                     "write Fail" to { f: FileAccess -> f.writeAtomically(p("fresh"), byteArrayOf(1), WriteOptions(existing = ExistingFile.Fail)) },
                     "move" to { f: FileAccess -> f.move(p("file"), p("moved")) },
                     "move Fail" to { f: FileAccess -> f.move(p("dir/b"), p("moved2"), MoveOptions(existing = ExistingFile.Fail)) },
+                    "openWriter" to { f: FileAccess ->
+                        f.openWriter(p("file")).getOrNull()?.let { writer: FileWriter ->
+                            listOf(writer.append(byteArrayOf(1)), writer.sync(Durability.SyncedWithDirectory), writer.close())
+                        }
+                    },
                     "delete" to { f: FileAccess -> f.delete(p("dir/b")) },
                     "deleteRecursively" to { f: FileAccess -> f.deleteRecursively(p("dir")) },
                     "treeSize" to { f: FileAccess -> f.treeSize(p("dir")) },

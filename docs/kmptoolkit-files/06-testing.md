@@ -96,9 +96,10 @@ files.failNext(FakeOperation.Rename, FileError.AccessDenied("/d"), count = 2, pa
 `failNext(operation, error, count = 1, path = { true })`: the next `count` low-level `operation`s whose
 path satisfies the filter (the filter runs outside the fake's lock, so it may block or call back into the fake) fail with `error` and have **no effect**. The path is the one of
 `FakeOperationRecord.path`: for `Rename` the source, for `Link` the new name, for `Write`/`Sync`/`Close`
-the path the file was created at. The operations are `Metadata`, `List`, `CreateDirectory`,
+the path the file was created or opened at. The operations are `Metadata`, `List`, `CreateDirectory`,
 `CreateNew`, `OpenForRead`, `Write`, `Sync`, `Close`, `Rename`, `Link`, `Remove`, `SyncDirectory`,
-`UsableSpace`. `CrossDevice` is produced only by injecting it — `failNext(Rename, CrossDevice(..))` —
+`UsableSpace`, `OpenForWrite` (8.0.0: opening a writer; its writes, syncs and close are `Write`, `Sync`
+and `Close`, and `crashAfter` with `CrashKind.PowerLoss` keeps only what was synced). `CrossDevice` is produced only by injecting it — `failNext(Rename, CrossDevice(..))` —
 which sends `move` down its copy path.
 
 An exception thrown by `beforeOperation` is reported like any file-system failure (`FileError.Io` with

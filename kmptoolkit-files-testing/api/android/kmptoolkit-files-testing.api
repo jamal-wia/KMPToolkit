@@ -61,6 +61,7 @@ public final class io/github/jamal_wia/kmptoolkit/files/testing/FakeFileAccess :
 	public final fun markAllDurable ()V
 	public fun metadata (Ljava/lang/String;Z)Lio/github/jamal_wia/kmptoolkit/files/FileMetadata;
 	public fun move (Ljava/lang/String;Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/files/MoveOptions;Lio/github/jamal_wia/kmptoolkit/files/CancellationCheck;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
+	public fun openWriter (Ljava/lang/String;Ljava/lang/Long;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
 	public fun readBytes (Ljava/lang/String;J)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
 	public final fun restartAfterCrash (Lio/github/jamal_wia/kmptoolkit/files/testing/CrashKind;Z)Lio/github/jamal_wia/kmptoolkit/files/testing/FakeFileAccess;
 	public static synthetic fun restartAfterCrash$default (Lio/github/jamal_wia/kmptoolkit/files/testing/FakeFileAccess;Lio/github/jamal_wia/kmptoolkit/files/testing/CrashKind;ZILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/testing/FakeFileAccess;
@@ -82,6 +83,7 @@ public final class io/github/jamal_wia/kmptoolkit/files/testing/FakeOperation : 
 	public static final field List Lio/github/jamal_wia/kmptoolkit/files/testing/FakeOperation;
 	public static final field Metadata Lio/github/jamal_wia/kmptoolkit/files/testing/FakeOperation;
 	public static final field OpenForRead Lio/github/jamal_wia/kmptoolkit/files/testing/FakeOperation;
+	public static final field OpenForWrite Lio/github/jamal_wia/kmptoolkit/files/testing/FakeOperation;
 	public static final field Remove Lio/github/jamal_wia/kmptoolkit/files/testing/FakeOperation;
 	public static final field Rename Lio/github/jamal_wia/kmptoolkit/files/testing/FakeOperation;
 	public static final field Sync Lio/github/jamal_wia/kmptoolkit/files/testing/FakeOperation;
@@ -110,6 +112,7 @@ public final class io/github/jamal_wia/kmptoolkit/files/testing/FakeOperationRec
 
 public final class io/github/jamal_wia/kmptoolkit/files/testing/FileAccessContract {
 	public fun <init> (Lkotlin/jvm/functions/Function0;)V
+	public final fun aClosedWriterRefusesEveryCall ()V
 	public final fun aTrailingSeparatorNamesTheEntryItself ()V
 	public final fun concurrentWritersOfOnePathAllSucceedAndLeaveOneWholePayload ()V
 	public final fun createDirectoriesByConcurrentCreatorsAllSucceed ()V
@@ -146,6 +149,11 @@ public final class io/github/jamal_wia/kmptoolkit/files/testing/FileAccessContra
 	public final fun moveWithAMissingParentIsNotFound ()V
 	public final fun moveWithFailNeverReplaces ()V
 	public final fun moveWithFailOfADirectoryOrALinkIsUnsupported ()V
+	public final fun openWriterAppendsAndPatches ()V
+	public final fun openWriterChecksTheExpectedSize ()V
+	public final fun openWriterFollowsASymbolicLink ()V
+	public final fun openWriterOfADirectoryIsADirectory ()V
+	public final fun openWriterOfAnAbsentPathIsNotFoundAndCreatesNothing ()V
 	public final fun readBytesFollowsSymbolicLinks ()V
 	public final fun readBytesLargerThanMaxIsTooLargeAndExactMaxIsRead ()V
 	public final fun readBytesOfADirectoryIsADirectory ()V
@@ -180,6 +188,9 @@ public final class io/github/jamal_wia/kmptoolkit/files/testing/FileAccessContra
 	public final fun writeAtomicallyWithAMissingParentIsNotFound ()V
 	public final fun writeAtomicallyWithFailRefusesADanglingLink ()V
 	public final fun writeAtomicallyWithFailRefusesAnExistingTarget ()V
+	public final fun writerRejectsBadArguments ()V
+	public final fun writerSyncsAtEveryDurability ()V
+	public final fun writerWritingPastTheEndFillsWithZeros ()V
 }
 
 public final class io/github/jamal_wia/kmptoolkit/files/testing/FileAccessContractViolation : java/lang/AssertionError {

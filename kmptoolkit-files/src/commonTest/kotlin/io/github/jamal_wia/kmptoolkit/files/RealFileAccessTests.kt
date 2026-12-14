@@ -54,6 +54,41 @@ abstract class RealFileAccessTests {
         TestEnv.deleteTree(rootPath)
     }
 
+    // ---- writer -----------------------------------------------------------------------------------
+
+    @Test
+    fun `a writer appends patches and syncs a real file`() {
+        val path: String = put("f", ByteArray(0))
+        val writer: FileWriter = assertNotNull(fs.openWriter(path, 0L).getOrNull())
+        try {
+            assertEquals(FileResult.Success(200_000L), writer.append(ByteArray(200_000) { 1 }))
+            assertOk(writer.writeAt(4L, ByteArray(4) { 2 }))
+            assertEquals(FileResult.Success(200_010L), writer.append(ByteArray(10) { 3 }))
+            assertOk(writer.writeAt(200_015L, ByteArray(1) { 4 }))
+            assertEquals(200_016L, writer.size)
+            for (durability: Durability in Durability.entries) assertOk(writer.sync(durability), "$durability")
+        } finally {
+            assertOk(writer.close())
+        }
+        val expected: ByteArray = ByteArray(200_016) { index: Int -> if (index < 200_000) 1 else 0 }
+        for (i: Int in 4..7) expected[i] = 2
+        for (i: Int in 200_000 until 200_010) expected[i] = 3
+        expected[200_015] = 4
+        assertContentEquals(expected, fs.readBytes(path, 1L shl 20).getOrNull())
+    }
+
+    @Test
+    fun `openWriter never creates and refuses a directory and a wrong size`() {
+        failure<FileError.NotFound>(fs.openWriter(p("absent")))
+        assertNull(fs.metadata(p("absent")))
+        assertOk(fs.createDirectories(p("sub")))
+        failure<FileError.IsADirectory>(fs.openWriter(p("sub")))
+        val path: String = put("f", ByteArray(3))
+        val error: FileError.Io = failure<FileError.Io>(fs.openWriter(path, 4L))
+        assertTrue(error.cause is UnexpectedSizeException, "cause ${error.cause}")
+        assertEquals(3L, fs.metadata(path)?.sizeBytes)
+    }
+
     // ---- helpers ----------------------------------------------------------------------------------
 
     protected fun p(relative: String): String = TestPaths.join(root, relative)

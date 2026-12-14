@@ -56,7 +56,7 @@ public expect fun newReentrantLock(): ReentrantLockHandle
 public class StateMachineLock {
 
     // A platform lock, not a coroutine Mutex: exclusive() backs the players' non-suspending API and must block
-    // until the transition is done; this module has no coroutines dependency.
+    // until the transition is done; common code of this module has no coroutines dependency.
     private val lock: ReentrantLockHandle
 
     /** A lock backed by the platform's own reentrant lock. */
