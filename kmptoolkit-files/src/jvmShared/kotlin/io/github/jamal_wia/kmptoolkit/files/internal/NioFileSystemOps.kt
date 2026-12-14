@@ -31,7 +31,7 @@ private const val WRITE_SLICE_BYTES: Int = 64 * 1024
  * `ExtendedOpenOption.NOSHARE_DELETE`, looked up by name: `com.sun.nio.file` is absent on Android and in a runtime
  * image without the `jdk.unsupported` module.
  */
-private val noShareDelete: OpenOption? by lazy {
+internal val noShareDelete: OpenOption? by lazy {
     try {
         Class.forName("com.sun.nio.file.ExtendedOpenOption").enumConstants
             ?.firstOrNull { (it as Enum<*>).name == "NOSHARE_DELETE" } as? OpenOption
