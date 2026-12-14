@@ -600,7 +600,8 @@ public class BroadcastAudioForwarder(channel: BroadcastAudioChannel, outputs: Br
 The broadcast upload extension's side of `BroadcastAudioChannel`. Create one in the extension's
 `RPBroadcastSampleHandler`, pass every sample buffer to `forward` (only `audioApp` and `audioMic` are used) and call
 `broadcastFinished` at the end. It writes a ring file per track into the App Group container. Calls come from one
-thread at a time. It never throws while forwarding: without the App Group, or for a format other than 16-bit or Float32
+thread at a time. While it forwards it writes a heartbeat into the ring every 500 ms, so a silent broadcast is not
+taken for a dead one; `broadcastFinished` stops it. It never throws while forwarding: without the App Group, or for a format other than 16-bit or Float32
 linear PCM with one or two channels, the audio is dropped. `outputs` asking for WAV or FLAC files is refused with
 `IllegalArgumentException`: the extension does not write its own files yet. Nothing in the app records from the channel
 yet.

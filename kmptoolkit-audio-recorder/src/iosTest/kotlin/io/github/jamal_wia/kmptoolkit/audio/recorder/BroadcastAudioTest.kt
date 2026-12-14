@@ -12,6 +12,7 @@ import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -68,7 +69,20 @@ class BroadcastAudioTest {
         NSFileManager.defaultManager.removeItemAtPath(directory, null)
     }
 
-    private fun forwarder() = BroadcastAudioForwarder(channel, BroadcastOutputs()) { directory }
+    /** A forwarder whose heartbeat runs on the test's virtual time. */
+    private fun TestScope.forwarder(of: BroadcastAudioChannel = channel) = BroadcastAudioForwarder(
+        of,
+        BroadcastOutputs(),
+        { directory },
+        StandardTestDispatcher(testScheduler),
+        { testScheduler.currentTime * 1_000_000 },
+    )
+
+    private fun TestScope.reader() = BroadcastRingReader(
+        { directory },
+        StandardTestDispatcher(testScheduler),
+        { testScheduler.currentTime * 1_000_000 },
+    )
 
     private fun request(track: BroadcastTrack) = RecordingRequest(
         outputs = RecordingOutputs(files = listOf(WavOutput(path = "$directory/a.wav"))),
@@ -92,8 +106,8 @@ class BroadcastAudioTest {
     @Test
     fun aLappedReader_reportsExactlyWhatItLost_andDeletesTheEndedRing() = runTest {
         val short = BroadcastAudioChannel("group.test", ringDuration = 1.milliseconds)
-        val reader = BroadcastRingReader({ directory }, StandardTestDispatcher(testScheduler))
-        val forwarder = BroadcastAudioForwarder(short, BroadcastOutputs()) { directory }
+        val reader = reader()
+        val forwarder = forwarder(short)
         reader.open(EngineOpenSpec(request(BroadcastTrack.APP_AUDIO), 1), sink)
         reader.start()
         runCurrent()
@@ -111,8 +125,8 @@ class BroadcastAudioTest {
     }
 
     @Test
-    fun mixed_aSilentTrackStopsHoldingTheOtherBack_andASilentBroadcastIsDead() = runTest {
-        val reader = BroadcastRingReader({ directory }, StandardTestDispatcher(testScheduler))
+    fun mixed_aSilentTrackStopsHoldingTheOtherBack_andASilentBroadcastGoesOn() = runTest {
+        val reader = reader()
         val forwarder = forwarder()
         reader.open(EngineOpenSpec(request(BroadcastTrack.MIXED), 1), sink)
         reader.start()
@@ -131,7 +145,12 @@ class BroadcastAudioTest {
         assertEquals(listOf(0.5f) + List(20) { 0.125f }, delivered)
         assertEquals(setOf(0L), gaps.toSet())
 
-        advanceTimeBy(5_000)
+        // Both tracks silent, the extension alive: nothing ends.
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertEquals(listOf<EngineEvent>(EngineEvent.FirstAudio), events)
+        forwarder.broadcastFinished()
+        advanceTimeBy(100)
         runCurrent()
         reader.close()
 
@@ -142,9 +161,55 @@ class BroadcastAudioTest {
     }
 
     @Test
+    fun aHeartbeatThatStops_endsTheBroadcastOnce() = runTest {
+        val extension = StandardTestDispatcher()
+        val forwarder = BroadcastAudioForwarder(
+            channel,
+            BroadcastOutputs(),
+            { directory },
+            // A scheduler nothing advances: the process that stopped beating.
+            extension,
+            { testScheduler.currentTime * 1_000_000 },
+        )
+        val reader = reader()
+        reader.open(EngineOpenSpec(request(BroadcastTrack.APP_AUDIO), 1), sink)
+        reader.start()
+        runCurrent()
+        forwarder.write(BroadcastTrack.APP_AUDIO, block(0.25f))
+        advanceTimeBy(2_900)
+        runCurrent()
+        assertEquals(listOf<EngineEvent>(EngineEvent.FirstAudio), events)
+
+        advanceTimeBy(5_000)
+        runCurrent()
+        reader.close()
+        forwarder.broadcastFinished()
+
+        assertEquals(
+            listOf(EngineEvent.FirstAudio, EngineEvent.Interrupted(InterruptionReason.ProjectionStopped)),
+            events,
+        )
+    }
+
+    @Test
+    fun deletingAnEndedRing_leavesTheOneThatReplacedIt() {
+        val first = checkNotNull(BroadcastRingWriter.create(path, 48_000, 1, capacityFrames = 4, sessionId = 1))
+        val following = RingFile(path)
+        assertEquals(1, following.header()?.sessionId)
+        val second = checkNotNull(BroadcastRingWriter.create(path, 48_000, 1, capacityFrames = 4, sessionId = 2))
+
+        following.delete()
+
+        assertEquals(2, readRingHeader(path)?.sessionId)
+        first.finish()
+        second.finish()
+    }
+
+    @Test
     fun aRingLeftByADeadExtension_endsNothingBeforeABroadcastRuns() = runTest {
-        forwarder().write(BroadcastTrack.APP_AUDIO, block(0.9f))
-        val reader = BroadcastRingReader({ directory }, StandardTestDispatcher(testScheduler))
+        val dead = checkNotNull(BroadcastRingWriter.create(path, 48_000, 1, capacityFrames = 4, sessionId = 1))
+        dead.write(floatArrayOf(0.9f), 1)
+        val reader = reader()
         reader.open(EngineOpenSpec(request(BroadcastTrack.APP_AUDIO), 1), sink)
         reader.start()
         advanceTimeBy(10_000)
@@ -203,8 +268,7 @@ class BroadcastAudioTest {
 
     @Test
     fun reader_deliversWhatFollowsItsStart_andReportsTheEnd() = runTest {
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        val reader = BroadcastRingReader({ directory }, dispatcher)
+        val reader = reader()
         val forwarder = forwarder()
         forwarder.write(BroadcastTrack.APP_AUDIO, block(0.9f))
         val request = RecordingRequest(

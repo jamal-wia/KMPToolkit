@@ -21,6 +21,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.Unsupported
 import io.github.jamal_wia.kmptoolkit.audio.recorder.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RingFile
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ringPath
+import io.github.jamal_wia.kmptoolkit.audio.recorder.uptimeNanos
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -36,26 +37,28 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 private val POLL: Duration = 20.milliseconds
 
 /** Polls without new audio after which a running track no longer holds the mix back: 200 ms. */
 private const val STALE_POLLS: Int = 10
 
-/** Polls without new audio on any running track after which the broadcast is taken for dead: 3 s. */
-private const val DEAD_POLLS: Int = 150
+/** A heartbeat older than this means the extension is gone; it writes one every 500 ms, silent or not. */
+private val DEAD_AFTER: Duration = 3.seconds
 
 /**
  * The app side of a broadcast extension: reads the rings the `BroadcastAudioForwarder` fills, converted to the
  * requested format. A broadcast that ends is reported as `ProjectionStopped`.
  *
  * With [BroadcastTrack.MIXED] the tracks are added frame by frame as they arrive, without aligning their clocks. A
- * track that stops arriving is mixed as silence after 200 ms; when every running track has been silent for 3 s, the
- * extension is taken for dead. A ring is deleted once its broadcast has ended and was read.
+ * track that stops arriving is mixed as silence after 200 ms. A silent broadcast goes on: the extension is taken for
+ * dead only when its heartbeat is older than 3 s. A ring is deleted once its broadcast has ended and was read.
  */
 internal class BroadcastRingReader(
     private val directory: (appGroup: String) -> String?,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val clock: () -> Long = ::uptimeNanos,
 ) : AudioInputEngine {
 
     private val lock: StateMachineLock = StateMachineLock()
@@ -126,7 +129,7 @@ internal class BroadcastRingReader(
         }
         reading.job = CoroutineScope(dispatcher).launch {
             while (isActive) {
-                lock.exclusive { if (current === reading) reading.poll() }
+                lock.exclusive { if (current === reading) reading.poll(clock()) }
                 delay(POLL)
             }
         }
@@ -181,6 +184,9 @@ internal class BroadcastRingReader(
         var live: Boolean = false
         var ended: Boolean = false
 
+        /** The writer's last heartbeat seen. */
+        var heartbeatNanos: Long = 0
+
         /** Polls since the last new audio. */
         var idlePolls: Int = 0
 
@@ -199,6 +205,7 @@ internal class BroadcastRingReader(
                 return
             }
             sessionId = header.sessionId
+            heartbeatNanos = header.heartbeatNanos
             position = header.writtenFrames
             open(header.sampleRate, header.channelCount)
             limit = header.capacityFrames * request.format.sampleRate / header.sampleRate
@@ -214,6 +221,7 @@ internal class BroadcastRingReader(
                 position = 0
                 found = file.read(0) ?: return
             }
+            heartbeatNanos = found.header.heartbeatNanos
             val fresh: Boolean = found.nextPosition > position || found.lostFrames > 0
             position = found.nextPosition
             if (fresh) {
@@ -256,13 +264,14 @@ internal class BroadcastRingReader(
         }
 
         /** Called with `lock` held. */
-        fun poll() {
+        fun poll(nowNanos: Long) {
             if (!delivering) return
             rings.forEach { it.read() }
             deliver()
             // Over once every track that ran has finished.
             val ran: List<Ring> = rings.filter { it.live }
-            val over: Boolean = ran.isNotEmpty() && ran.all { it.ended || it.idlePolls >= DEAD_POLLS }
+            val over: Boolean = ran.isNotEmpty() &&
+                ran.all { it.ended || nowNanos - it.heartbeatNanos > DEAD_AFTER.inWholeNanoseconds }
             if (!reportedEnd && over) {
                 reportedEnd = true
                 sink.onEvent(generation, 0, EngineEvent.Interrupted(InterruptionReason.ProjectionStopped))

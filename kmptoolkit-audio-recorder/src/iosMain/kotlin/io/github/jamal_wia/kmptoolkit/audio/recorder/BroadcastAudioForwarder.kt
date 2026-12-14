@@ -1,7 +1,9 @@
-@file:OptIn(ExperimentalForeignApi::class)
+@file:OptIn(ExperimentalForeignApi::class, ToolkitInternalApi::class)
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
+import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.alloc
@@ -12,6 +14,13 @@ import kotlinx.cinterop.ptr
 import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.sizeOf
 import kotlinx.cinterop.value
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import platform.CoreAudioTypes.AudioBufferList
 import platform.CoreAudioTypes.kAudioFormatFlagIsBigEndian
 import platform.CoreAudioTypes.kAudioFormatFlagIsFloat
@@ -25,10 +34,13 @@ import platform.CoreMedia.CMSampleBufferGetFormatDescription
 import platform.CoreMedia.CMSampleBufferGetNumSamples
 import platform.CoreMedia.CMSampleBufferRef
 import platform.Foundation.NSFileManager
+import platform.Foundation.NSProcessInfo
 import platform.ReplayKit.RPSampleBufferType
 import platform.ReplayKit.RPSampleBufferTypeAudioApp
 import platform.ReplayKit.RPSampleBufferTypeAudioMic
 import kotlin.random.Random
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.DurationUnit
 
 /**
@@ -36,7 +48,8 @@ import kotlin.time.DurationUnit
  * sample buffer and call [broadcastFinished] at the end. The app records them with
  * [AudioSources.Companion.broadcastExtension].
  *
- * Calls come from one thread at a time, as ReplayKit delivers. Nothing here throws: without access to the App Group,
+ * Calls come from one thread at a time, as ReplayKit delivers. While it forwards, the object also writes a heartbeat
+ * the app reads to tell a silent broadcast from a dead one; [broadcastFinished] ends it. Nothing here throws: without access to the App Group,
  * or for a sample format it does not read, the audio is dropped.
  *
  * @throws IllegalArgumentException when [outputs] asks for files, which the extension does not write yet.
@@ -46,6 +59,8 @@ public class BroadcastAudioForwarder internal constructor(
     private val channel: BroadcastAudioChannel,
     outputs: BroadcastOutputs,
     private val directory: () -> String?,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val clock: () -> Long = ::uptimeNanos,
 ) {
     public constructor(
         channel: BroadcastAudioChannel,
@@ -56,6 +71,11 @@ public class BroadcastAudioForwarder internal constructor(
         require(!outputs.wav && !outputs.flac) { "The extension cannot write its own files yet." }
     }
 
+    /** The heartbeat runs on another thread than ReplayKit's calls. */
+    private val lock: StateMachineLock = StateMachineLock()
+
+    // Guarded by `lock`, as are the three below.
+    private var heartbeat: Job? = null
     private val sessionId: Long = Random.nextLong()
     private val writers: MutableMap<BroadcastTrack, BroadcastRingWriter> = mutableMapOf()
     private var formatGeneration: Long = 0
@@ -74,12 +94,26 @@ public class BroadcastAudioForwarder internal constructor(
 
     /** Tells the app the broadcast is over. Idempotent; later buffers are dropped. */
     public fun broadcastFinished() {
-        finished = true
-        writers.values.forEach { it.finish() }
-        writers.clear()
+        lock.exclusive {
+            finished = true
+            heartbeat?.cancel()
+            writers.values.forEach { it.finish() }
+            writers.clear()
+        }
     }
 
     internal fun write(track: BroadcastTrack, block: PcmBlock) {
+        lock.exclusive { writeLocked(track, block) }
+    }
+
+    private fun beat() {
+        lock.exclusive {
+            val now: Long = clock()
+            writers.values.forEach { it.beat(now) }
+        }
+    }
+
+    private fun writeLocked(track: BroadcastTrack, block: PcmBlock) {
         if (finished) return
         var writer: BroadcastRingWriter? = writers[track]
         if (writer == null || writer.sampleRate != block.sampleRate || writer.channelCount != block.channelCount) {
@@ -93,8 +127,17 @@ public class BroadcastAudioForwarder internal constructor(
                 block.channelCount,
                 capacity,
                 sessionId + formatGeneration++,
+                clock(),
             ) ?: return
             writers[track] = writer
+            if (heartbeat == null) {
+                heartbeat = CoroutineScope(dispatcher).launch {
+                    while (isActive) {
+                        delay(HEARTBEAT)
+                        beat()
+                    }
+                }
+            }
         }
         writer.write(block.samples, block.frames)
     }
@@ -141,6 +184,11 @@ public class BroadcastAudioForwarder internal constructor(
         }
     }
 }
+
+private val HEARTBEAT: Duration = 500.milliseconds
+
+/** Nanoseconds since boot, the same clock in the extension and the app. */
+internal fun uptimeNanos(): Long = (NSProcessInfo.processInfo.systemUptime * 1e9).toLong()
 
 /** Interleaved Float32 audio as it goes into the ring. */
 internal class PcmBlock(val samples: FloatArray, val frames: Int, val channelCount: Int, val sampleRate: Int)

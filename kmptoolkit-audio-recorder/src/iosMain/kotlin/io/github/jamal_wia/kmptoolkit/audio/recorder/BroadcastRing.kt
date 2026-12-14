@@ -29,15 +29,16 @@ import platform.posix.rename
  * pwrite and pread rather than a mapping, so the kernel orders the samples before the cursor that announces them.
  * Layout, little endian: magic, version, sample rate, channel count (4 bytes each); capacity in frames, session id,
  * frames written (8 bytes each); finished flag (4 bytes); at 48 the frame the write in progress reaches (8 bytes);
- * then capacity * channels Float32 samples.
+ * at 56 the writer's last heartbeat, host nanoseconds since boot (8 bytes); then capacity * channels Float32 samples.
  */
 
 private const val MAGIC: Int = 0x42524B4D
-private const val VERSION: Int = 1
+private const val VERSION: Int = 2
 private const val HEADER_BYTES: Int = 64
 private const val WRITTEN_OFFSET: Int = 32
 private const val FINISHED_OFFSET: Int = 40
 private const val WRITING_OFFSET: Int = 48
+private const val HEARTBEAT_OFFSET: Int = 56
 private const val FILE_MODE: Int = 420
 
 /** The ring of one track of a channel inside [directory]. */
@@ -53,6 +54,8 @@ internal class RingHeader(
     val finished: Boolean,
     /** Frames the write in progress reaches; the samples it replaces are no longer readable. */
     val writingFrames: Long,
+    /** When the writing process last said it is alive. */
+    val heartbeatNanos: Long,
 )
 
 internal class BroadcastRingWriter private constructor(
@@ -66,6 +69,10 @@ internal class BroadcastRingWriter private constructor(
     /** Published before the samples, so that a reader copying at the same time drops what is being replaced. */
     fun announce(upToFrames: Long) {
         if (descriptor >= 0) putBytes(descriptor, WRITING_OFFSET, littleEndian(upToFrames, Long.SIZE_BYTES))
+    }
+
+    fun beat(nowNanos: Long) {
+        if (descriptor >= 0) putBytes(descriptor, HEARTBEAT_OFFSET, littleEndian(nowNanos, Long.SIZE_BYTES))
     }
 
     fun write(samples: FloatArray, frames: Int) {
@@ -106,6 +113,7 @@ internal class BroadcastRingWriter private constructor(
             channelCount: Int,
             capacityFrames: Long,
             sessionId: Long,
+            heartbeatNanos: Long = 0,
         ): BroadcastRingWriter? {
             val temporary = "$path.new"
             val descriptor: Int = open(temporary, O_RDWR or O_CREAT or O_TRUNC, FILE_MODE)
@@ -116,6 +124,7 @@ internal class BroadcastRingWriter private constructor(
             }
             littleEndian(capacityFrames, Long.SIZE_BYTES).copyInto(header, 16)
             littleEndian(sessionId, Long.SIZE_BYTES).copyInto(header, 24)
+            littleEndian(heartbeatNanos, Long.SIZE_BYTES).copyInto(header, HEARTBEAT_OFFSET)
             putBytes(descriptor, 0, header)
             // Readable after the screen locks, by an app that opens it then.
             NSFileManager.defaultManager.setAttributes(
@@ -164,9 +173,18 @@ internal class RingFile(private val path: String) {
     /** Reads what follows [position]; `null` when there is no ring. */
     fun read(position: Long): RingRead? = opened()?.let { readRing(it, position) }
 
-    /** Removes the file that was read, unless the writer already put another one in its place. */
+    /**
+     * Removes the file that was read, never one the writer put in its place. The name is taken aside first: a check
+     * of the name followed by an unlink of it could remove a ring created in between.
+     */
     fun delete() {
-        if (descriptor >= 0 && inodeAt(path) == inode) unlink(path)
+        if (descriptor >= 0) {
+            val aside = "$path.dead.$inode"
+            if (rename(path, aside) == 0) {
+                // A newer ring was caught: it goes back, unless an even newer one already has the name.
+                if (inodeAt(aside) != inode && inodeAt(path) == null) rename(aside, path) else unlink(aside)
+            }
+        }
         close()
     }
 
@@ -251,6 +269,7 @@ private fun header(descriptor: Int): RingHeader? {
         writtenFrames = number(bytes, WRITTEN_OFFSET, 8),
         finished = number(bytes, FINISHED_OFFSET, 4) != 0L,
         writingFrames = number(bytes, WRITING_OFFSET, 8),
+        heartbeatNanos = number(bytes, HEARTBEAT_OFFSET, 8),
     )
 }
 
