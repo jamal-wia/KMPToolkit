@@ -45,16 +45,9 @@ public sealed interface InterruptionReason {
     public data object MicrophoneSilenced : InterruptionReason
 
     /**
-     * The platform's media service died or reported an error: Android `MEDIA_ERROR_SERVER_DIED` or
-     * `MEDIA_RECORDER_ERROR_UNKNOWN`, iOS `audioRecorderEncodeErrorDidOccur`, a recorder that
-     * finished unsuccessfully without being asked to stop, or an `AVAudioSession` media-services
-     * reset.
-     *
-     * @param platformCode the platform's own code where it gave one, `null` otherwise. Android: the
-     *   error's `what`, except `MEDIA_RECORDER_ERROR_UNKNOWN` with a non-zero `extra`, where it is
-     *   `extra`. iOS: the `NSError` code of an encode error; `null` for a recording that finished
-     *   unsuccessfully and for a media-services reset. Diagnostic, not a stable contract.
-     *
+     * The platform's media service or capture stream failed.
+     * @param platformCode the platform's own code where it gave one, `null` otherwise. Diagnostic, not a stable
+     *   contract.
      * @since 2.2.0
      */
     public data class EngineDied(public val platformCode: Int? = null) : InterruptionReason

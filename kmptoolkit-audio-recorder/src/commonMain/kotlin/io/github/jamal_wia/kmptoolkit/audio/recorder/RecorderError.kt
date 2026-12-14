@@ -67,9 +67,8 @@ public sealed interface RecorderError {
     ) : RecorderError
 
     /**
-     * The platform recorder rejected [operation]. [cause] is the underlying exception where the
-     * platform gave one — `null` when the platform API reports failure by returning `false` rather
-     * than throwing, which `AVAudioRecorder` does.
+     * The platform rejected [operation]. [cause] is the underlying exception where the platform gave one,
+     * `null` when it reports failure without throwing.
      *
      * This is always the result of a call *you* made. A recording the system ends on its own — the
      * microphone taken by a phone call, the media server dying — is reported through
