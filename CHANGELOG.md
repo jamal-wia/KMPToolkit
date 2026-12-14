@@ -9,6 +9,12 @@ silently folded into `Changed`, since minor version bumps are not yet a compatib
 
 ## [Unreleased]
 
+The shared contracts of 8.0.0. The types below are public and complete, but nothing records, plays or writes through them yet.
+
+### Added
+
+- `kmptoolkit-files`: the `FileWriter` interface. Nothing returns one yet.
+
 ## [7.0.0] - <date at release>
 
 Source and binary breaking for `kmptoolkit-audio-player` and `kmptoolkit-audio-player-testing`, for implementers of `VideoPlayer` or `VideoControlsScope`, and for `kmptoolkit-downloader` (`DownloaderRegistry.current`). The audio player gains the desktop (`jvm`) target and two opt-in desktop engines, and is brought level with the video player. Migration recipe: [`docs/kmptoolkit-audio-player/07-migrating-to-7.md`](docs/kmptoolkit-audio-player/07-migrating-to-7.md).
