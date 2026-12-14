@@ -18,12 +18,13 @@ import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
  * recording's or a player's), the output of the newest wish is requested:
  *
  * - with a wired, USB or LE Audio headset or a hearing aid connected, nothing is requested: the system uses it;
- * - with a classic Bluetooth headset, its call link is requested (call quality), which the system does not do itself;
+ * - with a classic Bluetooth headset, its call link is requested (call quality), which the system does not do itself,
+ *   and where the system refuses that, the wished built-in output;
  * - otherwise the wished built-in output.
  *
  * From API 31 this is a request of the [CommunicationDeviceOwner]; below it, the speakerphone and SCO switches, which
- * are global there: they are put back once, at the last withdrawal, and the speakerphone only while it still has the
- * value written here. A process that dies meanwhile leaves them as they are.
+ * are global there: they are put back once, at the last withdrawal, and only while they still have the value written
+ * here. A process that dies meanwhile leaves them as they are.
  *
  * Obtained from [sharedCommunicationRouteOwner]. Safe to call from any thread.
  */
@@ -99,12 +100,26 @@ internal class DefaultCommunicationRouteOwner(
         if (wanted == null) failed = false
         if (wanted == target) return
         // The new route is requested before the old one is given up, so that the earpiece is not heard in between.
-        val next: AutoCloseable? = wanted?.let { platform.route(it) }
+        var reached: RouteTarget? = wanted
+        var next: AutoCloseable? = wanted?.let { platform.route(it) }
+        // The headset's link is this owner's choice, not the app's wish: refused, the wish itself is served.
+        if (next == null && wanted == RouteTarget.CLASSIC_BLUETOOTH) {
+            val builtIn: RouteTarget = builtIn(wishes.last())
+            reached = builtIn
+            if (builtIn == target) {
+                failed = false
+                return
+            }
+            next = platform.route(builtIn)
+        }
         routed?.close()
         routed = next
-        target = wanted.takeIf { next != null }
+        target = reached.takeIf { next != null }
         failed = wanted != null && next == null
     }
+
+    private fun builtIn(wish: Wish): RouteTarget =
+        if (wish.output == CommunicationOutput.SPEAKER) RouteTarget.SPEAKER else RouteTarget.EARPIECE
 
     private fun wanted(): RouteTarget? {
         val wish: Wish = wishes.lastOrNull() ?: return null
@@ -112,11 +127,7 @@ internal class DefaultCommunicationRouteOwner(
         return when (platform.headset()) {
             CallHeadset.SYSTEM_ROUTED -> null
             CallHeadset.CLASSIC_BLUETOOTH -> RouteTarget.CLASSIC_BLUETOOTH
-            CallHeadset.NONE -> if (wish.output == CommunicationOutput.SPEAKER) {
-                RouteTarget.SPEAKER
-            } else {
-                RouteTarget.EARPIECE
-            }
+            CallHeadset.NONE -> builtIn(wish)
         }
     }
 
@@ -158,6 +169,10 @@ internal class AndroidRoutePlatform(
     private var speakerRoutes: Int = 0
     private var speakerBefore: Boolean = false
     private var speakerWritten: Boolean = false
+
+    // The same for the switch that sends call audio to the SCO link.
+    private var scoRoutes: Int = 0
+    private var scoBefore: Boolean = false
 
     override fun headset(): CallHeadset {
         val types: List<Int> = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type }
@@ -202,11 +217,20 @@ internal class AndroidRoutePlatform(
         }
     }
 
-    // The system counts the SCO requests of its clients, so this does not take the link from another one.
-    @Suppress("DEPRECATION") // startBluetoothSco is the only way to the call link below API 31.
+    // The system counts the SCO requests of its clients, so stopping does not take the link from another one. The link
+    // alone does not move call audio to it: that is what the SCO switch says, which is global.
+    @Suppress("DEPRECATION") // The SCO calls are the only way to the call link below API 31.
     private fun routeSco(): AutoCloseable {
+        if (scoRoutes == 0) scoBefore = audioManager.isBluetoothScoOn
+        scoRoutes++
         audioManager.startBluetoothSco()
-        return AutoCloseable { audioManager.stopBluetoothSco() }
+        audioManager.isBluetoothScoOn = true
+        return AutoCloseable {
+            scoRoutes--
+            // Somebody else who switched it off meanwhile keeps that.
+            if (scoRoutes == 0 && audioManager.isBluetoothScoOn) audioManager.isBluetoothScoOn = scoBefore
+            audioManager.stopBluetoothSco()
+        }
     }
 
     override fun observeDevices(onChange: () -> Unit): AutoCloseable {

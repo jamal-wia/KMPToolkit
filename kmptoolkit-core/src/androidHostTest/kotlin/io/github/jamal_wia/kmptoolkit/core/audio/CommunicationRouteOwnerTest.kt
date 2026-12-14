@@ -15,13 +15,16 @@ import org.robolectric.annotation.Config
 private class FakeRoutes : RoutePlatform {
     var connected: CallHeadset = CallHeadset.NONE
     var refuse: Boolean = false
+    var refusedTargets: Set<RouteTarget> = emptySet()
+    var requests: Int = 0
     val routed: MutableList<RouteTarget> = mutableListOf()
     var change: (() -> Unit)? = null
 
     override fun headset(): CallHeadset = connected
 
     override fun route(target: RouteTarget): AutoCloseable? {
-        if (refuse) return null
+        if (refuse || target in refusedTargets) return null
+        requests++
         routed.add(target)
         return AutoCloseable { routed.remove(target) }
     }
@@ -95,6 +98,50 @@ class CommunicationRouteOwnerTest {
 
         assertEquals(emptyList(), platform.routed)
         assertEquals(true, owner.wish(CommunicationOutput.SPEAKER).refused)
+    }
+
+    @Test
+    fun aRefusedHeadsetLinkFallsBackToTheWishedOutput() {
+        platform.connected = CallHeadset.CLASSIC_BLUETOOTH
+        platform.refusedTargets = setOf(RouteTarget.CLASSIC_BLUETOOTH)
+        call()
+
+        val wish: CommunicationRouteWish = owner.wish(CommunicationOutput.SPEAKER)
+
+        assertEquals(listOf(RouteTarget.SPEAKER), platform.routed)
+        assertEquals(false, wish.refused)
+        platform.change?.invoke()
+        assertEquals(1, platform.requests)
+
+        platform.refusedTargets = emptySet()
+        platform.change?.invoke()
+        assertEquals(listOf(RouteTarget.CLASSIC_BLUETOOTH), platform.routed)
+    }
+
+    @Test
+    fun aHeadsetLinkAndAWishedOutputBothRefusedShow() {
+        platform.connected = CallHeadset.CLASSIC_BLUETOOTH
+        platform.refuse = true
+        call()
+
+        assertEquals(true, owner.wish(CommunicationOutput.SPEAKER).refused)
+    }
+
+    @Test
+    @Config(sdk = [30])
+    fun theScoSwitchIsSetWithTheLinkAndPutBackOnce() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val audioManager: AudioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val real = AndroidRoutePlatform(audioManager, DefaultCommunicationDeviceOwner(audioManager))
+
+        val first: AutoCloseable? = real.route(RouteTarget.CLASSIC_BLUETOOTH)
+        val second: AutoCloseable? = real.route(RouteTarget.CLASSIC_BLUETOOTH)
+        assertEquals(true, audioManager.isBluetoothScoOn)
+        first?.close()
+        assertEquals(true, audioManager.isBluetoothScoOn)
+        second?.close()
+
+        assertEquals(false, audioManager.isBluetoothScoOn)
     }
 
     @Test
