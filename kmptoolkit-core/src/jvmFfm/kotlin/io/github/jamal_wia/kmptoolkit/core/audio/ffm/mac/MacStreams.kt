@@ -528,6 +528,8 @@ internal class MacCaptureStream(
         }
 
         override fun step(): Boolean {
+            // The sound first: the anchor of what is counted here was written before it.
+            val there: Int = ring.available
             // Before the look for a change: with none, this anchor is of the input being read.
             val latest: Long = anchorNanos.get()
             val change: Change? = changes.value.firstOrNull()
@@ -542,7 +544,7 @@ internal class MacCaptureStream(
                 }
                 wanted = minOf(wanted.toLong(), left).toInt()
             }
-            if (ring.available < wanted) return false
+            if (there < wanted) return false
             val start: Long = ring.consumed
             ring.read(block, wanted)
             var gap = 0L
