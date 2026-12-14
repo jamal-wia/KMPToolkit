@@ -1,0 +1,363 @@
+@file:OptIn(ToolkitInternalApi::class)
+
+package io.github.jamal_wia.kmptoolkit.audio.player.live
+
+import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
+
+private const val BLOCK_DIVISOR: Int = 100 // blocks of 10 ms
+
+/** One streaming output track in float. */
+internal interface LiveTrack {
+    fun play()
+
+    /** Keeps what is queued; a blocked [write] returns early. */
+    fun pause()
+
+    /** Drops what is queued; only while paused. */
+    fun flush()
+
+    /** Blocks until the samples are taken and returns how many, fewer when paused, negative on an error. */
+    fun write(samples: FloatArray, offset: Int, size: Int): Int
+
+    /** Frames played since the last flush, wrapping at 32 bits. */
+    val playbackHeadFrames: Int
+
+    /** The route as far as the platform says, or null. */
+    val route: LiveOutputRoute?
+
+    fun setRoutingListener(listener: (() -> Unit)?)
+
+    fun release()
+}
+
+internal fun interface LiveTrackFactory {
+    /** Null when the platform cannot build a track in [format]. */
+    fun create(format: LiveAudioFormat, usage: LivePlaybackUsage, volume: Float): LiveTrack?
+}
+
+/** Runs a render step on a thread of its own until it answers false. */
+internal fun interface RenderLoops {
+    fun start(step: () -> Boolean): RenderLoop
+}
+
+internal fun interface RenderLoop {
+    /** Waits until the loop has ended. False when called from the loop's own thread, which cannot wait for itself. */
+    fun join(): Boolean
+}
+
+internal object ThreadRenderLoops : RenderLoops {
+    override fun start(step: () -> Boolean): RenderLoop {
+        val thread = Thread(
+            {
+                while (step()) {
+                    // The step does the work.
+                }
+            },
+            "kmptoolkit-live-output",
+        )
+        thread.start()
+        return RenderLoop {
+            val own: Boolean = Thread.currentThread() === thread
+            if (!own) thread.join()
+            !own
+        }
+    }
+}
+
+/** What the platform says about the audio focus of a request. */
+internal enum class FocusChange {
+    /** Taken for a while, as by a phone call; [REGAINED] follows. */
+    LOST,
+
+    /** Taken for good; nothing follows. */
+    LOST_FOR_GOOD,
+
+    REGAINED,
+}
+
+internal fun interface LiveFocus {
+    /** Null when the platform refuses. [listener] is called on a platform thread until the request is closed. */
+    fun request(usage: LivePlaybackUsage, listener: (FocusChange) -> Unit): AutoCloseable?
+}
+
+/**
+ * Live playback over `AudioTrack`. Calls come from one caller at a time; a render loop pulls while started. With
+ * [LivePlaybackUsage.VoiceCommunication] it holds the communication mode while the output is open.
+ *
+ * It holds the audio focus while started. A loss pauses the output and is reported as an interruption; nothing starts
+ * again by itself, the end of a passing loss is only reported. A [pause] during an interruption keeps the focus
+ * request, so that the end is still heard: it stays registered until the end arrives, a later [pause] or [close].
+ *
+ * The render thread is never waited for under the engine's lock, so a [LiveRenderSource] may call [pause] or [close]
+ * from that thread's callbacks.
+ */
+internal class AudioTrackLiveEngine(
+    private val tracks: LiveTrackFactory,
+    private val loops: RenderLoops,
+    private val communicationMode: () -> AutoCloseable,
+    private val audioFocus: LiveFocus,
+) : LiveOutputEngine {
+
+    private val output: MutableStateFlow<Output?> = MutableStateFlow(null)
+    private var source: LiveRenderSource? = null
+
+    // Focus changes arrive on a platform thread; this orders them with the caller. The three fields below, and the
+    // loop of an [Output], are its. Nothing waits for the render thread while holding it: that thread may want it.
+    private val lock: StateMachineLock = StateMachineLock()
+    private var focus: AutoCloseable? = null
+    private var listening: Any? = null // identifies the request whose changes still count
+    private var interrupted: Boolean = false
+
+    override fun open(format: LiveAudioFormat, usage: LivePlaybackUsage, volume: Float): LiveResult<Unit> {
+        close()
+        val track: LiveTrack = tracks.create(format, usage, volume)
+            ?: return LiveResult.Failure(LivePlaybackError.UnsupportedFormat(format, reason = null))
+        var mode: AutoCloseable? = null
+        if (usage == LivePlaybackUsage.VoiceCommunication) {
+            var held = false
+            try {
+                mode = communicationMode()
+                held = true
+            } finally {
+                if (!held) track.release()
+            }
+        }
+        val opened = Output(track, mode, format, usage)
+        output.value = opened
+        track.setRoutingListener {
+            // A report already posted to the platform thread may run after close.
+            if (output.value === opened) track.route?.let { source?.onRouteChanged(it) }
+        }
+        return LiveResult.Success(Unit)
+    }
+
+    override fun setRenderSource(source: LiveRenderSource) {
+        this.source = source
+    }
+
+    override fun start(): LiveResult<Unit> = lock.exclusive {
+        val opened: Output = output.value ?: return@exclusive closed()
+        if (focus == null || interrupted) {
+            val granted: AutoCloseable = requestFocus(opened.usage)
+                ?: return@exclusive LiveResult.Failure(
+                    LivePlaybackError.SessionRefused(domain = "android.audio_focus", code = null),
+                )
+            focus?.close()
+            focus = granted
+            interrupted = false
+        }
+        opened.run()
+        LiveResult.Success(Unit)
+    }
+
+    override fun pause(): LiveResult<Unit> {
+        var opened: Output? = null
+        var retired: RenderLoop? = null
+        lock.exclusive {
+            val current: Output = output.value ?: return@exclusive
+            opened = current
+            retired = current.halt()
+            // While interrupted the request stays, or the end of the interruption would never be heard of.
+            if (!interrupted) abandonFocus()
+        }
+        val halted: Output = opened ?: return closed()
+        halted.await(retired)
+        return LiveResult.Success(Unit)
+    }
+
+    override fun flush() {
+        var opened: Output? = null
+        var retired: RenderLoop? = null
+        var wasRunning = false
+        lock.exclusive {
+            val current: Output = output.value ?: return@exclusive
+            opened = current
+            wasRunning = current.running
+            retired = current.halt()
+        }
+        val halted: Output = opened ?: return
+        halted.await(retired)
+        lock.exclusive {
+            if (output.value !== halted) return@exclusive
+            halted.drop()
+            // A focus lost while the loop was being waited for keeps the output paused.
+            if (wasRunning && focus != null && !interrupted) halted.run()
+        }
+    }
+
+    override suspend fun drain() {
+        val opened: Output = output.value ?: return
+        val target: Int = opened.rendered.value
+        // Wrap-safe: the difference of two 32 bit positions. A failed output never plays the rest.
+        while (output.value === opened && !opened.failed.value && target - opened.track.playbackHeadFrames > 0) {
+            delay(10.milliseconds)
+        }
+    }
+
+    override fun close() {
+        var closing: Output? = null
+        var retired: RenderLoop? = null
+        lock.exclusive {
+            abandonFocus()
+            closing = output.getAndUpdate { null }
+            retired = closing?.halt()
+        }
+        val closed: Output = closing ?: return
+        closed.await(retired)
+        closed.release()
+    }
+
+    private fun requestFocus(usage: LivePlaybackUsage): AutoCloseable? {
+        val token = Any()
+        val previous: Any? = listening
+        listening = token
+        val granted: AutoCloseable? = audioFocus.request(usage) { onFocus(token, it) }
+        if (granted == null) listening = previous
+        return granted
+    }
+
+    private fun abandonFocus() {
+        listening = null
+        interrupted = false
+        focus?.close()
+        focus = null
+    }
+
+    private fun onFocus(token: Any, change: FocusChange) {
+        var halted: Output? = null
+        var retired: RenderLoop? = null
+        // The source is told outside the lock, so that it may take locks of its own.
+        val report: Report? = lock.exclusive {
+            val opened: Output? = output.value
+            if (opened == null || listening !== token) return@exclusive null
+            val wasInterrupted: Boolean = interrupted
+            when (change) {
+                FocusChange.LOST -> {
+                    interrupted = true
+                    halted = opened
+                    retired = opened.halt()
+                }
+                FocusChange.LOST_FOR_GOOD -> {
+                    halted = opened
+                    retired = opened.halt()
+                    abandonFocus()
+                }
+                FocusChange.REGAINED -> interrupted = false
+            }
+            when {
+                change != FocusChange.REGAINED && !wasInterrupted -> Report.INTERRUPTED
+                change == FocusChange.REGAINED && wasInterrupted -> Report.ENDED
+                else -> null
+            }
+        }
+        // Nothing is pulled after the interruption has been reported.
+        halted?.await(retired)
+        when (report) {
+            Report.INTERRUPTED -> source?.onInterrupted()
+            Report.ENDED -> source?.onInterruptionEnded(shouldResume = true)
+            null -> Unit
+        }
+    }
+
+    private enum class Report { INTERRUPTED, ENDED }
+
+    private fun closed(): LiveResult<Unit> = LiveResult.Failure(LivePlaybackError.OutputUnavailable(platformCode = null))
+
+    private inner class Output(
+        val track: LiveTrack,
+        private val mode: AutoCloseable?,
+        format: LiveAudioFormat,
+        val usage: LivePlaybackUsage,
+    ) {
+        val failed: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
+        private val channels: Int = format.channelCount
+        private val blockFrames: Int = maxOf(1, format.sampleRate / BLOCK_DIVISOR)
+        private val block: FloatArray = FloatArray(blockFrames * channels)
+
+        // Owned by the loop while it runs, by whoever waited for its end afterwards. A block cut short by a pause is
+        // finished by the next loop, so that nothing taken from the queue is lost.
+        private var pendingOffset: Int = 0
+        private var pendingSize: Int = 0
+
+        /** Frames pulled from the source since the last flush, as the 32 bit position the track counts in. */
+        val rendered: MutableStateFlow<Int> = MutableStateFlow(0)
+
+        private var loop: RenderLoop? = null
+        private var ending: RenderLoop? = null // told to stop and not yet known to have ended
+        private var halting: MutableStateFlow<Boolean> = MutableStateFlow(false) // replaced by every run
+
+        val running: Boolean get() = loop != null
+
+        fun run() {
+            if (loop != null) return
+            val stopping = MutableStateFlow(false)
+            var predecessor: RenderLoop? = ending
+            halting = stopping
+            track.play()
+            loop = loops.start {
+                // Two loops never share the block: the new one first sees the old one out, on its own thread.
+                predecessor?.join()
+                predecessor = null
+                step(stopping)
+            }
+        }
+
+        /** Under the lock: tells the loop to stop and returns what [await] has to wait for, once unlocked. */
+        fun halt(): RenderLoop? {
+            val current: RenderLoop = loop ?: return ending
+            loop = null
+            ending = current
+            halting.value = true
+            // Unblocks a write in progress.
+            track.pause()
+            return current
+        }
+
+        /** Never under the lock. */
+        fun await(retired: RenderLoop?) {
+            if (retired == null || !retired.join()) return
+            lock.exclusive { if (ending === retired) ending = null }
+        }
+
+        /** Under the lock, with the loop ended: drops what was pulled and not played. */
+        fun drop() {
+            track.pause()
+            track.flush()
+            pendingSize = 0
+            rendered.value = 0
+        }
+
+        fun release() {
+            track.setRoutingListener(null)
+            track.release()
+            mode?.close()
+        }
+
+        private fun step(stopping: MutableStateFlow<Boolean>): Boolean {
+            if (stopping.value) return false
+            if (pendingSize == 0) {
+                val from: LiveRenderSource = source ?: return false
+                from.render(block, 0, blockFrames)
+                pendingOffset = 0
+                pendingSize = block.size
+                rendered.update { it + blockFrames }
+            }
+            val written: Int = track.write(block, pendingOffset, pendingSize)
+            if (written < 0) {
+                failed.value = true
+                if (!stopping.value) source?.onFailed(LivePlaybackError.OutputUnavailable(written))
+                return false
+            }
+            pendingOffset += written
+            pendingSize -= written
+            return true
+        }
+    }
+}
