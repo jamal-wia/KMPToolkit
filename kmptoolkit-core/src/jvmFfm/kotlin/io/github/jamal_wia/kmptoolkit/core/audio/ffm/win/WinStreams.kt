@@ -27,6 +27,9 @@ private const val NANOS_PER_SECOND: Long = 1_000_000_000L
 internal const val REOPEN_ATTEMPTS: Int = 20
 internal const val REOPEN_PAUSE_MILLIS: Int = 250
 
+/** How many of them a stream on the default device waits for its own, absent device before it takes another default. */
+internal const val FOLLOW_GRACE_ATTEMPTS: Int = 8
+
 /** How far behind the clock a source that says nothing is filled with silence: later packets are not that late. */
 internal const val FILL_LAG_NANOS: Long = 200_000_000L
 
@@ -210,6 +213,9 @@ internal abstract class WinStream<C : WinClient>(
     // Set while the thread opens an invalidated device again, which the stall watch must not count against it.
     private val recovering: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
+    // Set by the stall watch's look when the device was not there, as opposed to there and silent.
+    private val absent: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
     // Written by the running thread, or with no run alive.
     private var current: WinOpened<C>? = null
 
@@ -238,15 +244,16 @@ internal abstract class WinStream<C : WinClient>(
                         if (halt.value) break
                         if (error.error != DesktopAudioError.DEVICE_LOST) throw error
                         val stalled: Boolean = failure.value === error
-                        if (stalled || moving) {
-                            // The stall watch gave the device up, or the new default failed: only a default can take over.
+                        // A device that is there and silent, or a new default that failed: only a default can take over.
+                        if (moving || (stalled && !absent.value)) {
                             if (!moveToDefault()) throw error
-                            if (stalled) {
-                                failure.value = null
-                                guard(this)
-                            }
                         } else if (!recover(error, halt)) {
                             throw error
+                        }
+                        moving = false
+                        if (stalled) {
+                            failure.value = null
+                            guard(this)
                         }
                     }
                 }
@@ -352,9 +359,12 @@ internal abstract class WinStream<C : WinClient>(
     }
 
     /**
-     * The client was invalidated. The default device may have changed; if not, and the device is still there (its format
-     * changed, its driver or the audio service restarted, the machine woke up) the same one is opened again, a few times
-     * since drivers take a while. Stream thread. Returns `false` when there is nothing to take over.
+     * The client was invalidated, or the device was not there when the stall watch looked. While the system still knows
+     * the device (its format changed, its driver or the audio service restarted, the machine woke up) it is opened again,
+     * a few times since drivers take a while and are not active meanwhile. A stream on the default device takes another
+     * default at once when its own device is active or forgotten, and otherwise only after waiting for it a little: the
+     * system points the default elsewhere while a driver reloads. Stream thread. Returns `false` when there is nothing to
+     * take over.
      */
     private fun recover(error: DesktopAudioException, halt: StateFlow<Boolean>): Boolean {
         // With the audio service gone no device can be asked about, so the attempts are all made.
@@ -362,15 +372,18 @@ internal abstract class WinStream<C : WinClient>(
             error.platformCode == hresult(AUDCLNT_E_ENDPOINT_CREATE_FAILED)
         recovering.value = true
         try {
-            repeat(REOPEN_ATTEMPTS) {
+            repeat(REOPEN_ATTEMPTS) { attempt ->
                 if (halt.value) return true
-                try {
-                    if (moveToDefault()) return true
-                } catch (_: DesktopAudioException) {
-                    // The new default is not ready yet.
-                }
                 val id: String? = endpoint.value
-                if (!serviceGone && id != null && !active(id)) return false
+                val gone: Boolean = id != null && !serviceGone && !known(id)
+                if (gone || attempt >= FOLLOW_GRACE_ATTEMPTS || id == null || active(id)) {
+                    try {
+                        if (moveToDefault()) return true
+                    } catch (_: DesktopAudioException) {
+                        // The new default is not ready yet.
+                    }
+                }
+                if (gone) return false
                 if (reopen()) return true
                 signal.await(REOPEN_PAUSE_MILLIS)
             }
@@ -382,6 +395,12 @@ internal abstract class WinStream<C : WinClient>(
 
     private fun active(id: String): Boolean = try {
         api.isActive(id)
+    } catch (_: DesktopAudioException) {
+        false
+    }
+
+    private fun known(id: String): Boolean = try {
+        api.exists(id)
     } catch (_: DesktopAudioException) {
         false
     }
@@ -446,6 +465,7 @@ internal abstract class WinStream<C : WinClient>(
     }
 
     private fun guard(run: Worker) {
+        absent.value = false
         run.watching = watches(::present).watch(progress = { progress.value }, waiting = { !recovering.value }) {
             onStall(run)
         }
@@ -458,8 +478,10 @@ internal abstract class WinStream<C : WinClient>(
      */
     fun present(): Boolean = if (recovering.value) true else try {
         if (route.keeps) tell { renewKeeper.value = true }
-        look()
+        look().also { absent.value = !it }
     } catch (_: DesktopAudioException) {
+        // Nothing says the device is away, only that nothing can be said: that is no reason to open it again.
+        absent.value = false
         false
     }
 

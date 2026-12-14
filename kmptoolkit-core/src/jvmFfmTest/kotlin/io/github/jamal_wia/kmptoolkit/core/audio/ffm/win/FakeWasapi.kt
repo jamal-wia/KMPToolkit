@@ -182,9 +182,18 @@ internal class FakeWasapi : WasapiApi {
         present.update { it + added }
     }
 
+    /** Endpoints the system knows that are not active, as while a driver reloads. */
+    val inactive: MutableStateFlow<Set<String>> = MutableStateFlow(emptySet())
+
+    override fun exists(id: String): Boolean = present.value.any { it.device.id == id }
+
+    /** Forgets the endpoint. */
     fun unplug(id: String) {
         present.update { endpoints -> endpoints.filterNot { it.device.id == id } }
     }
+
+    /** Thrown by every capture opened while set. */
+    var captureFailure: DesktopAudioException? = null
 
     var permission: DesktopPermission = DesktopPermission.GRANTED
     var build: Int = 26_100
@@ -220,12 +229,16 @@ internal class FakeWasapi : WasapiApi {
         return chosen ?: if (input) defaultInput.value else defaultOutput.value
     }
 
-    override fun isActive(id: String): Boolean = present.value.any { it.device.id == id }
+    override fun isActive(id: String): Boolean = id !in inactive.value && exists(id)
 
     override fun signal(): WinSignal = FakeSignal().also(signals::put)
 
     override fun openCapture(spec: WinClientSpec, signal: WinSignal): WinCaptureClient {
+        captureFailure?.let { throw it }
         if (captureRefused.value) throw DesktopAudioException(DesktopAudioError.BUSY)
+        if ((spec.source as? WinSource.Endpoint)?.id in inactive.value) {
+            throw DesktopAudioException(DesktopAudioError.DEVICE_NOT_FOUND)
+        }
         return FakeCapture(spec, signal).also(captures::put)
     }
 

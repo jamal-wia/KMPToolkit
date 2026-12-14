@@ -108,8 +108,9 @@ internal class WinAudioHost(
         target == DesktopDeviceAudioTarget.WholeSystem || api.osBuild() >= PROCESS_LOOPBACK_BUILD ->
             DesktopDeviceAudioSupport(DesktopDeviceAudioSupport.Status.SUPPORTED)
 
+        // The version is what would do for certain, told when the try fails.
         api.osBuild() >= PROCESS_LOOPBACK_TRIED_BUILD ->
-            DesktopDeviceAudioSupport(DesktopDeviceAudioSupport.Status.UNKNOWN)
+            DesktopDeviceAudioSupport(DesktopDeviceAudioSupport.Status.UNKNOWN, "10.0.$PROCESS_LOOPBACK_BUILD")
 
         else -> DesktopDeviceAudioSupport(
             DesktopDeviceAudioSupport.Status.OS_VERSION_TOO_OLD,
@@ -149,6 +150,7 @@ internal class WinAudioHost(
                 sampleRate = request.format.sampleRate,
                 channelCount = request.format.channelCount,
                 bufferFrames = maxOf(request.framesPerBuffer * 3, request.format.sampleRate / 25),
+                conversation = calls,
             )
             WinOpened(api.openRender(spec, signal))
         }
@@ -216,7 +218,10 @@ internal class WinAudioHost(
             val client: WinCaptureClient = try {
                 api.openCapture(spec, signal)
             } catch (error: DesktopAudioException) {
-                if (build >= PROCESS_LOOPBACK_BUILD) throw error
+                // Only these two say that the system has no such capture; a dead process or a refusal keeps its reason.
+                val missing: Boolean = error.platformCode == hresult(E_NOTIMPL) ||
+                    error.platformCode == hresult(REGDB_E_CLASSNOTREG)
+                if (build >= PROCESS_LOOPBACK_BUILD || !missing) throw error
                 throw DesktopAudioException(DesktopAudioError.UNSUPPORTED_RUNTIME, error, error.platformCode)
             }
             WinOpened(client, if (own) outputKeeper() else null)
@@ -251,6 +256,7 @@ internal class WinAudioHost(
             channelCount = channels,
             bufferFrames = rate / 2,
             voice = voice,
+            conversation = voice.isNotEmpty(),
             raw = voice.isEmpty(),
         )
         val client: WinCaptureClient = api.openCapture(spec, signal)

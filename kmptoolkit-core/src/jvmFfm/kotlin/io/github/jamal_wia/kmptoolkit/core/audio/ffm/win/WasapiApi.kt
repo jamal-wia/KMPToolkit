@@ -29,6 +29,11 @@ internal class WinClientSpec(
     val channelCount: Int,
     val bufferFrames: Int,
     val voice: Set<DesktopVoiceFeature> = emptySet(),
+    /**
+     * A stream of a call. Every other one asks the system not to turn other sound down for it
+     * (`SetDuckingPreference`).
+     */
+    val conversation: Boolean = false,
     /** A microphone without the driver's and the system's processing, where the device can give that. */
     val raw: Boolean = false,
 )
@@ -131,6 +136,9 @@ internal interface WasapiApi {
     fun defaultEndpointId(input: Boolean, communications: Boolean = false): String?
 
     fun isActive(id: String): Boolean
+
+    /** Whether the system still knows the endpoint [id], active or not. */
+    fun exists(id: String): Boolean
 
     /** The clock the packets are timed with, that of `System.nanoTime`. */
     fun nanoTime(): Long = System.nanoTime()

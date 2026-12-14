@@ -454,6 +454,15 @@ internal class FfmWasapiApi : WasapiApi {
 
     override fun isActive(id: String): Boolean = com.run { active(id) }
 
+    override fun exists(id: String): Boolean = com.run {
+        Arena.ofConfined().use { arena ->
+            val out: MemorySegment = arena.out()
+            val found: Boolean = comCall(enumerator, 5, arena.wide(id), out) >= 0
+            if (found) release(out.pointer())
+            found
+        }
+    }
+
     private fun active(id: String): Boolean = Arena.ofConfined().use { arena ->
         val out: MemorySegment = arena.out()
         if (comCall(enumerator, 5, arena.wide(id), out) < 0) return@use false
@@ -538,6 +547,8 @@ internal class FfmWasapiApi : WasapiApi {
                 val duration: Long = spec.bufferFrames * HNS_PER_SECOND / spec.sampleRate
                 check(comCall(client, 3, SHARED, flags, duration, 0L, format(arena, spec), NULL))
                 if (signal != null) check(comCall(client, 13, signal.handle))
+                // Refused by nothing that matters: the stream then ducks as it would have.
+                if (!spec.conversation) withSession(arena, client) { setDuckingPreference(it) }
                 client
             } catch (error: DesktopAudioException) {
                 release(client)
@@ -578,6 +589,54 @@ internal class FfmWasapiApi : WasapiApi {
             return comCall(second, 16, properties)
         } finally {
             release(second)
+        }
+    }
+
+    /**
+     * Runs [block] on the `IAudioSessionControl2` of an initialized [client] and returns its answer, or the `HRESULT`
+     * that refused the interface.
+     */
+    private fun withSession(arena: Arena, client: MemorySegment, block: (MemorySegment) -> Int): Int {
+        val out: MemorySegment = arena.out()
+        val served: Int = comCall(client, 14, arena.guid("f4b1a599-7266-4319-a8ca-e70acb11e8cd"), out)
+        if (served < 0) return served
+        val session: MemorySegment = out.pointer()
+        try {
+            val second: MemorySegment = arena.out()
+            val queried: Int = comCall(session, 0, arena.guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), second)
+            if (queried < 0) return queried
+            val extended: MemorySegment = second.pointer()
+            try {
+                return block(extended)
+            } finally {
+                release(extended)
+            }
+        } finally {
+            release(session)
+        }
+    }
+
+    // IAudioSessionControl2::SetDuckingPreference(TRUE): opt out. Slot 16: after IAudioSessionControl's twelve come
+    // GetSessionIdentifier, GetSessionInstanceIdentifier, GetProcessId and IsSystemSoundsSession.
+    private fun setDuckingPreference(session: MemorySegment): Int = comCall(session, 16, 1)
+
+    /**
+     * For the binding's test, on a stream of the output [id] that is never started: the process id its session reports
+     * (`GetProcessId`, two slots before `SetDuckingPreference`) and the `HRESULT` of the opt-out.
+     */
+    internal fun duckingOptOutResult(id: String, sampleRate: Int, channelCount: Int): Pair<Long, Int> = com.run {
+        val client: MemorySegment = initialized(
+            WinClientSpec(WinSource.Endpoint(id), false, sampleRate, channelCount, sampleRate / 10),
+            signal = null,
+        )
+        try {
+            Arena.ofConfined().use { arena ->
+                val process: MemorySegment = arena.allocate(INT)
+                check(withSession(arena, client) { comCall(it, 14, process) })
+                process.get(INT, 0).toLong() to withSession(arena, client) { setDuckingPreference(it) }
+            }
+        } finally {
+            release(client)
         }
     }
 

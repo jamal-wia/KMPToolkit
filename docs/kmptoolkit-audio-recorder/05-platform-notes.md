@@ -154,7 +154,7 @@ Behavior to know about:
   `Unknown`; only the user can turn them off then. A raw signal can be much quieter than the processed one.
 - A recording on the default device follows it to another one, keeping the rate and channels it started with.
 - When Windows invalidates a device that is still there (its "Default Format" or enhancements were changed, its driver
-  or the audio service restarted, the PC woke up), the same device is opened again for about 5 s, a named one too: the
+  or the audio service restarted, the PC woke up), the same device is opened again for about 5 s, a named one too, also while it is briefly not active: the
   recording reports a restart with the missing time, not a lost device or another input.
 - A processed (voice) capture, and a `VoiceCommunication` player, use the devices you chose for calls ("Default
   Communications Device"), as calling applications do; the recording reports the input it took.
@@ -179,7 +179,10 @@ Behavior to know about:
   time, or another input.
 - Windows treats any stream on the default communications device (often the only microphone or headset) as a call and,
   by default, turns other applications down by 80 % while it is open: a recording, a level meter or a tuner included.
-  No documented API lets an application that opens the stream avoid that. The user changes it in Sound settings, "Communications".
+  The library asks Windows, on every stream that is not a conversation, to leave ducking out
+  (`SetDuckingPreference`); whether that keeps the others' volume has not been observed on a device. The user can also
+  turn it off in Sound settings, "Communications". The request is made on the application's audio session on that
+  device, so its other sound there is not turned down for calls either.
 
 On one Windows PC (build 26300, over SSH, no microphone and only a virtual output), device listing, the permission read,
 silent playback, loopback and process loopback, the settings of the Voice Capture DSP and AAC writing were run for real.

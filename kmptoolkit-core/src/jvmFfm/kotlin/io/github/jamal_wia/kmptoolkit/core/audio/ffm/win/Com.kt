@@ -24,6 +24,8 @@ internal val NULL: MemorySegment = MemorySegment.NULL
 // HRESULT values (winerror.h, audioclient.h).
 internal const val E_ACCESSDENIED: Int = 0x80070005.toInt()
 internal const val E_NOT_FOUND: Int = 0x80070490.toInt()
+internal const val E_NOTIMPL: Int = 0x80004001.toInt()
+internal const val REGDB_E_CLASSNOTREG: Int = 0x80040154.toInt()
 internal const val E_NOINTERFACE: Int = 0x80004002.toInt()
 internal const val AUDCLNT_E_DEVICE_INVALIDATED: Int = 0x88890004.toInt()
 internal const val AUDCLNT_E_UNSUPPORTED_FORMAT: Int = 0x88890008.toInt()

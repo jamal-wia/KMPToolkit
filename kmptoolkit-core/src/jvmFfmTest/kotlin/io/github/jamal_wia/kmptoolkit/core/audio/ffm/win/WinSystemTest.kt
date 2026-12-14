@@ -88,6 +88,19 @@ class WinSystemTest {
         println("raw option on the default output: ${Integer.toHexString(api.clientPropertiesResult(output, raw = true))}")
     }
 
+    // The process id comes from the slot two before the opt-out, so it shows the slots are counted right.
+    @Test
+    fun theDuckingOptOutReachesTheSession() {
+        withDevices()
+        val api = FfmWasapiApi()
+        val output: WinEndpoint = checkNotNull(api.endpoint(checkNotNull(api.defaultEndpointId(false)), input = false))
+
+        val (process: Long, result: Int) = api.duckingOptOutResult(output.device.id, output.mixRate, output.mixChannels)
+
+        assertEquals(ProcessHandle.current().pid(), process)
+        assertEquals(0, result)
+    }
+
     @Test
     fun theVoiceCaptureDspTakesTheSettingsAndTellsThemBack() {
         withDevices()
