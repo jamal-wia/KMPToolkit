@@ -149,7 +149,8 @@ Never carries display text; `path` is the path the operation was working on (the
 without trailing separators, not a temporary file's; for `move`, see its row). `AccessDenied` covers `EACCES`, `EPERM`, `EROFS` and a Windows access-denied after
 the retries; `NoSpace` is `ENOSPC` or `EDQUOT`; `CrossDevice` is `EXDEV` or the JVM refusing an atomic
 move; `Unsupported` is a file system or platform that cannot do this (no hard links; backup exclusion
-on Android); `InvalidPath` is relative, empty, NUL-containing, or (Windows) a reserved device name, a
+on Android; Windows replacing a link to a directory, see
+[platform notes](05-platform-notes.md#what-windows-refuses-differently)); `InvalidPath` is relative, empty, NUL-containing, or (Windows) a reserved device name, a
 segment ending in `.` or space, or a path in the extended-length or device namespace (`\\?\...`, `\\.\...`;
 plain paths of any length work, the JDK adds `\\?\` itself); `Io.platformCode` is the `errno`/Win32 code when known.
 

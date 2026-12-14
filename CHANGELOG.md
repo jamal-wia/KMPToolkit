@@ -30,6 +30,11 @@ The shared contracts of 8.0.0. The types below are public and complete, but noth
 
 - `kmptoolkit-audio-recorder`: `kmptoolkit-core` and `kmptoolkit-files` are now `api` dependencies.
 
+### Fixed
+
+- `kmptoolkit-files` on a Windows JVM: a rename onto a directory or an open of a directory is `IsADirectory` or `DirectoryNotEmpty` (was `AccessDenied`); a path below a regular file is `NotADirectory` (was `NotFound`, `Io` or an empty listing); `move` of a directory onto a file is `NotADirectory` (it used to replace the file); replacing a link to a directory is `Unsupported` (was `AccessDenied`).
+- `kmptoolkit-files` on a Windows JVM: within one process, `delete`, no-replace `move`, stats and listings no longer fail or lose a name because of a concurrent read, replace or removal of the same path.
+
 ## [7.0.0] - <date at release>
 
 Source and binary breaking for `kmptoolkit-audio-player` and `kmptoolkit-audio-player-testing`, for implementers of `VideoPlayer` or `VideoControlsScope`, and for `kmptoolkit-downloader` (`DownloaderRegistry.current`). The audio player gains the desktop (`jvm`) target and two opt-in desktop engines, and is brought level with the video player. Migration recipe: [`docs/kmptoolkit-audio-player/07-migrating-to-7.md`](docs/kmptoolkit-audio-player/07-migrating-to-7.md).

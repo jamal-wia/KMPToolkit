@@ -59,6 +59,9 @@ internal class NioFileSystemOps(private val ownerOnlyAttributes: OwnerOnlyAttrib
         /** Shared by every FileAccess of the process; used only by ops with Windows path syntax. */
         val gate: PathAccessGate = PathAccessGate()
 
+        /** Keeps a listing apart from the renames into or out of its directory; same users as [gate]. */
+        val directoryGate: PathAccessGate = PathAccessGate()
+
         private val NO_ATTRIBUTES: Array<FileAttribute<*>> = emptyArray()
     }
 
@@ -73,6 +76,16 @@ internal class NioFileSystemOps(private val ownerOnlyAttributes: OwnerOnlyAttrib
 
     override fun metadata(path: String, followLinks: Boolean): FileMetadata? {
         val p: Path = pathOf(path)
+        // A name being replaced or removed can look absent or refuse the query for a moment (Windows only).
+        val permit: PathAccessGate.Permit? = if (windowsPaths) gate.shared(path, interruptible = false) else null
+        try {
+            return query(p, path, followLinks)
+        } finally {
+            permit?.release()
+        }
+    }
+
+    private fun query(p: Path, path: String, followLinks: Boolean): FileMetadata? {
         val attributes: BasicFileAttributes = try {
             if (followLinks) {
                 Files.readAttributes(p, BasicFileAttributes::class.java)
@@ -103,17 +116,29 @@ internal class NioFileSystemOps(private val ownerOnlyAttributes: OwnerOnlyAttrib
 
     override fun list(directory: String): List<String>? {
         val p: Path = pathOf(directory)
+        val permit: PathAccessGate.Permit? =
+            if (windowsPaths) directoryGate.exclusive(directory, interruptible = false) else null
+        try {
+            return entriesOf(p, directory)
+        } finally {
+            permit?.release()
+        }
+    }
+
+    private fun entriesOf(p: Path, directory: String): List<String>? {
         val names: MutableList<String> = mutableListOf()
         try {
             Files.newDirectoryStream(p).use { stream ->
                 for (entry: Path in stream) names += entry.fileName.toString()
             }
         } catch (e: NoSuchFileException) {
+            // Windows answers "path not found" for a path below a regular file, which is not an absent directory.
+            if (windowsPaths && isBelowNonDirectory(p)) throw FileOpException(FileError.NotADirectory(directory))
             return null
         } catch (e: FileOpException) {
             throw e
         } catch (e: Exception) {
-            throw FileOpException(mapNioError(e, directory))
+            throw failure(e, directory, p)
         }
         return names
     }
@@ -123,7 +148,7 @@ internal class NioFileSystemOps(private val ownerOnlyAttributes: OwnerOnlyAttrib
         // The attribute goes to the creating call. A refusal (UnsupportedOperationException, FileError.Unsupported) fails
         // closed: no retry without the attribute, which could only create the directory with wider access.
         val attributes: Array<FileAttribute<*>> = if (ownerOnly) ownerOnlyAttributes.forDirectory(p) else NO_ATTRIBUTES
-        nio(path) { Files.createDirectory(p, *attributes) }
+        refined(path, p) { Files.createDirectory(p, *attributes) }
     }
 
     override fun createNew(path: String, protection: FileProtection, ownerOnly: Boolean): WritableFile {
@@ -131,7 +156,7 @@ internal class NioFileSystemOps(private val ownerOnlyAttributes: OwnerOnlyAttrib
         val options: Set<OpenOption> = setOf(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
         // Same as createDirectory: the attribute goes to the creating call and a refusal is never retried without it.
         val attributes: Array<FileAttribute<*>> = if (ownerOnly) ownerOnlyAttributes.forFile(p) else NO_ATTRIBUTES
-        val channel: FileChannel = nio(path) { FileChannel.open(p, options, *attributes) }
+        val channel: FileChannel = refined(path, p) { FileChannel.open(p, options, *attributes) }
         return NioWritableFile(channel, path)
     }
 
@@ -141,7 +166,13 @@ internal class NioFileSystemOps(private val ownerOnlyAttributes: OwnerOnlyAttrib
         // Without FILE_SHARE_DELETE a replace, move or delete of the open file fails instead of depending on the
         // Windows version and volume what happens to the name.
         if (windowsPaths) noShareDelete?.let { options += it }
-        val channel: FileChannel = nio(path) { FileChannel.open(p, options) }
+        // The permit covers the open only: an open writer is documented to refuse a replace, move or delete.
+        val permit: PathAccessGate.Permit? = if (windowsPaths) gate.shared(path, interruptible = false) else null
+        val channel: FileChannel = try {
+            opening(path, p) { FileChannel.open(p, options) }
+        } finally {
+            permit?.release()
+        }
         return NioWritableFile(channel, path)
     }
 
@@ -159,7 +190,7 @@ internal class NioFileSystemOps(private val ownerOnlyAttributes: OwnerOnlyAttrib
             null
         }
         val channel: FileChannel = try {
-            nio(path) { FileChannel.open(p, StandardOpenOption.READ) }
+            opening(path, p) { FileChannel.open(p, StandardOpenOption.READ) }
         } catch (t: Throwable) {
             permit?.release()
             throw t
@@ -170,20 +201,27 @@ internal class NioFileSystemOps(private val ownerOnlyAttributes: OwnerOnlyAttrib
     override fun rename(from: String, to: String) {
         val source: Path = pathOf(from)
         val target: Path = pathOf(to)
-        val permit: PathAccessGate.Permit? = if (windowsPaths) {
-            try {
-                gate.exclusive(from, to)
-            } catch (interrupted: InterruptedException) {
-                // Same as an interrupted retry sleep below.
-                Thread.currentThread().interrupt()
-                throw FileOpException(FileError.AccessDenied(to))
-            }
-        } else {
-            null
-        }
+        var permit: PathAccessGate.Permit? = null
+        var directories: PathAccessGate.Permit? = null
         try {
+            if (windowsPaths) {
+                try {
+                    permit = gate.exclusive(from, to)
+                    val parents: List<String> = listOfNotNull(source.parent?.toString(), target.parent?.toString())
+                    directories = directoryGate.shared(*parents.toTypedArray())
+                } catch (interrupted: InterruptedException) {
+                    // Same as an interrupted retry sleep below.
+                    Thread.currentThread().interrupt()
+                    throw FileOpException(FileError.AccessDenied(to))
+                }
+                // Windows would replace a file by a directory; every other platform refuses that.
+                if (isRealDirectory(source) && Files.exists(target, LinkOption.NOFOLLOW_LINKS) && !isRealDirectory(target)) {
+                    throw FileOpException(FileError.NotADirectory(to))
+                }
+            }
             moveWithRetries(source, target, from, to)
         } finally {
+            directories?.release()
             permit?.release()
         }
     }
@@ -197,6 +235,10 @@ internal class NioFileSystemOps(private val ownerOnlyAttributes: OwnerOnlyAttrib
             } catch (e: AccessDeniedException) {
                 // A reader, an indexer or an antivirus holds the target without FILE_SHARE_DELETE: only on Windows
                 // and only for this exception the move is retried; never remove-then-move.
+                if (windowsPaths) {
+                    // Refusals no retry can change: Windows answers access-denied for a directory at the target.
+                    directoryRefusal(source, target, to)?.let { throw FileOpException(it) }
+                }
                 if (!windowsPaths || attempt >= WINDOWS_RENAME_BACKOFF_MILLIS.size) {
                     throw FileOpException(FileError.AccessDenied(to))
                 }
@@ -208,34 +250,109 @@ internal class NioFileSystemOps(private val ownerOnlyAttributes: OwnerOnlyAttrib
                 }
                 attempt++
             } catch (e: Exception) {
-                throw FileOpException(mapNioError(e, from, also = listOf(to)))
+                val error: FileError = mapNioError(e, from, also = listOf(to))
+                throw FileOpException(belowNonDirectory(error, from, target, source))
             }
         }
     }
 
+    /** What an access-denied rename onto a directory, or a link to one, means; `null` when [target] is neither. */
+    private fun directoryRefusal(source: Path, target: Path, to: String): FileError? = when {
+        isRealDirectory(target) ->
+            if (isRealDirectory(source) && hasEntries(target)) FileError.DirectoryNotEmpty(to) else FileError.IsADirectory(to)
+        // A symbolic link or junction to a directory is a directory entry to Windows: no rename can replace it.
+        Files.isDirectory(target) -> FileError.Unsupported(to)
+        else -> null
+    }
+
+    private fun isRealDirectory(path: Path): Boolean = Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)
+
+    private fun hasEntries(directory: Path): Boolean = try {
+        Files.newDirectoryStream(directory).use { it.iterator().hasNext() }
+    } catch (_: Exception) {
+        false
+    }
+
+    /** Whether the nearest existing ancestor of [path] is something other than a directory. */
+    private fun isBelowNonDirectory(path: Path): Boolean {
+        var ancestor: Path? = path.parent
+        while (ancestor != null) {
+            val attributes: BasicFileAttributes? = try {
+                Files.readAttributes(ancestor, BasicFileAttributes::class.java)
+            } catch (_: Exception) {
+                null
+            }
+            if (attributes != null) return !attributes.isDirectory
+            ancestor = ancestor.parent
+        }
+        return false
+    }
+
+    /**
+     * Windows has no "not a directory" answer: a path below a regular file is "path not found" or an untyped
+     * "invalid parameter". Turns such an [error] into [FileError.NotADirectory] after the fact, by the file system.
+     */
+    private fun belowNonDirectory(error: FileError, path: String, vararg named: Path): FileError =
+        if (windowsPaths && (error is FileError.NotFound || error is FileError.Io) && named.any(::isBelowNonDirectory)) {
+            FileError.NotADirectory(path)
+        } else {
+            error
+        }
+
+    private fun failure(e: Exception, path: String, p: Path): FileOpException =
+        e as? FileOpException ?: FileOpException(belowNonDirectory(mapNioError(e, path), path, p))
+
+    private inline fun <T> refined(path: String, p: Path, block: () -> T): T =
+        try {
+            block()
+        } catch (e: Exception) {
+            throw failure(e, path, p)
+        }
+
+    /** [refined] for an open of an existing file: Windows refuses to open a directory as access-denied. */
+    private inline fun <T> opening(path: String, p: Path, block: () -> T): T =
+        try {
+            refined(path, p, block)
+        } catch (e: FileOpException) {
+            if (windowsPaths && e.error is FileError.AccessDenied && Files.isDirectory(p)) {
+                throw FileOpException(FileError.IsADirectory(path))
+            }
+            throw e
+        }
+
     override fun link(existing: String, newPath: String) {
         val source: Path = pathOf(existing)
         val target: Path = pathOf(newPath)
+        // A name being removed or replaced refuses a link to or from it (Windows only).
+        val permit: PathAccessGate.Permit? =
+            if (windowsPaths) gate.exclusive(existing, newPath, interruptible = false) else null
         try {
             Files.createLink(target, source)
         } catch (e: FileOpException) {
             throw e
         } catch (e: Exception) {
-            throw FileOpException(
-                classifyLinkFailure(
-                    e,
-                    newPath,
-                    sourceStore = { Files.getFileStore(source) },
-                    targetStore = { Files.getFileStore(target.parent) },
-                    also = listOf(existing),
-                ),
+            val error: FileError = classifyLinkFailure(
+                e,
+                newPath,
+                sourceStore = { Files.getFileStore(source) },
+                targetStore = { Files.getFileStore(target.parent) },
+                also = listOf(existing),
             )
+            throw FileOpException(belowNonDirectory(error, newPath, target, source))
+        } finally {
+            permit?.release()
         }
     }
 
     override fun remove(path: String) {
         val p: Path = pathOf(path)
-        nio(path) { Files.delete(p) }
+        // A file being removed refuses a new open and a stat for a moment (Windows only): wait for the readers.
+        val permit: PathAccessGate.Permit? = if (windowsPaths) gate.exclusive(path, interruptible = false) else null
+        try {
+            refined(path, p) { Files.delete(p) }
+        } finally {
+            permit?.release()
+        }
     }
 
     override fun syncDirectory(directory: String, full: Boolean) {
