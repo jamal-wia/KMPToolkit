@@ -18,6 +18,9 @@ typedef struct {
     atomic_int references;
     atomic_llong written;
     atomic_llong taken;
+    // Samples before this position are of an earlier format and are never read; formats counts the changes.
+    atomic_llong formatFrom;
+    atomic_int formats;
     atomic_int sampleRate;
     atomic_int channels;
     int planar;
@@ -46,6 +49,8 @@ static inline void kmpt_ring_release(void * _Nonnull handle) {
 static inline void kmpt_ring_set_format(void * _Nonnull handle, int sampleRate, int channels, int planar,
                                         int readable) {
     kmpt_ring *ring = (kmpt_ring *)handle;
+    atomic_store(&ring->formatFrom, atomic_load(&ring->written));
+    atomic_fetch_add(&ring->formats, 1);
     atomic_store(&ring->sampleRate, sampleRate);
     atomic_store(&ring->channels, channels);
     ring->planar = planar;
@@ -89,9 +94,18 @@ static inline void kmpt_ring_write(void * _Nonnull handle, const AudioBufferList
     atomic_store_explicit(&ring->written, written + count, memory_order_release);
 }
 
-// The consumer: the number of samples that wait.
+static inline int kmpt_ring_formats(void * _Nonnull handle) {
+    return atomic_load(&((kmpt_ring *)handle)->formats);
+}
+
+// The consumer: the number of samples that wait, after dropping those of an earlier format, which also frees
+// their room for the producer.
 static inline int kmpt_ring_available(void * _Nonnull handle) {
     kmpt_ring *ring = (kmpt_ring *)handle;
+    long long from = atomic_load(&ring->formatFrom);
+    if (atomic_load_explicit(&ring->taken, memory_order_relaxed) < from) {
+        atomic_store_explicit(&ring->taken, from, memory_order_release);
+    }
     return (int)(atomic_load_explicit(&ring->written, memory_order_acquire) -
                  atomic_load_explicit(&ring->taken, memory_order_relaxed));
 }

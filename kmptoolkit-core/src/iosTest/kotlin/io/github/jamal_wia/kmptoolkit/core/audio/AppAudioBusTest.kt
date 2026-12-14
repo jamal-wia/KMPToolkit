@@ -82,6 +82,20 @@ class AppAudioBusTest {
     }
 
     @Test
+    fun aNewFormat_dropsWhatWasNotReadOfTheOldOne_andFreesItsRoom() {
+        val ring = ring(capacity = 4)
+        val subscription = AppAudioBus.subscribe()
+        ring.play(0.1f, 0.2f, 0.3f, 0.4f)
+
+        kmpt_ring_set_format(ring.handle, 48_000, 1, 1, 1)
+
+        assertEquals(emptyList(), subscription.heard())
+        ring.play(0.5f, 0.6f, 0.7f, 0.8f)
+        assertEquals(listOf(listOf(0.5f, 0.6f, 0.7f, 0.8f)), subscription.heard())
+        subscription.close()
+    }
+
+    @Test
     fun planarTapBuffers_areReadAsInterleavedFrames() = memScoped {
         val ring = ring(capacity = 8, channels = 2)
         val subscription = AppAudioBus.subscribe()

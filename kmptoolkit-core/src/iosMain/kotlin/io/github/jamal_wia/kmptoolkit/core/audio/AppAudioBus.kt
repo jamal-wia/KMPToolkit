@@ -7,6 +7,7 @@ import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.objc.tap.kmpt_ring_available
 import io.github.jamal_wia.kmptoolkit.core.audio.objc.tap.kmpt_ring_channels
 import io.github.jamal_wia.kmptoolkit.core.audio.objc.tap.kmpt_ring_create
+import io.github.jamal_wia.kmptoolkit.core.audio.objc.tap.kmpt_ring_formats
 import io.github.jamal_wia.kmptoolkit.core.audio.objc.tap.kmpt_ring_read
 import io.github.jamal_wia.kmptoolkit.core.audio.objc.tap.kmpt_ring_release
 import io.github.jamal_wia.kmptoolkit.core.audio.objc.tap.kmpt_ring_sample_rate
@@ -60,12 +61,15 @@ public interface AppAudioSubscription {
 internal class TapRing(val handle: COpaquePointer) {
 
     fun drain(): AppAudioFrames? {
+        val formats: Int = kmpt_ring_formats(handle)
         val available: Int = kmpt_ring_available(handle)
         if (available <= 0) return null
         val samples = FloatArray(available)
         val read: Int = samples.usePinned { kmpt_ring_read(handle, it.addressOf(0), available) }
         if (read <= 0) return null
         val channels: Int = kmpt_ring_channels(handle)
+        // The format changed while reading: what was read cannot be told apart, so it is dropped.
+        if (kmpt_ring_formats(handle) != formats) return null
         return AppAudioFrames(
             samples = if (read == available) samples else samples.copyOf(read),
             frames = read / channels,
