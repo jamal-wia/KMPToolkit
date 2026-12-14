@@ -144,6 +144,12 @@ Elsewhere `AUTO` and `JAVA_SOUND` behave the same and `NATIVE` answers everythin
 What works: the live stream, levels, custom processors, pause and resume, the device list, the choice of the system
 default or a named device (`InputSelection.Device`), monitoring with `requireHeadphones = false`.
 
+**Playback (`RecordingRequest.playback`).** A desktop recording leaves playback alone: it goes to the default output,
+mixed with what other applications play. So `PlaybackPolicy(BuiltInOutput.LOUDSPEAKER, OtherAppsAudio.MIX)` is
+supported and every other policy is refused (`UnsupportedPlayback(PLATFORM_CANNOT)`); without a policy nothing is
+asked. `PreparedRecording.output` and `OutputChanged` follow the default output on the native hosts; Java Sound does
+not tell what kind of device it is (`null`).
+
 **System suspend (every desktop host).** A computer that sleeps or hibernates while the input is open is noticed when
 the input delivers again, and reported as `InterruptionReason.AudioSessionInterrupted(wasSuspended = true)`, subject
 to `RecordingRequest.interruption` like any interruption:

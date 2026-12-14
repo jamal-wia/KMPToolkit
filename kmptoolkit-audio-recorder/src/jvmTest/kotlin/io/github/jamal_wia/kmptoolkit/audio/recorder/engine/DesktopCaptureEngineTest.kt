@@ -42,6 +42,10 @@ import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamFormat
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopVoiceFeature
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioOutputKind
+import io.github.jamal_wia.kmptoolkit.audio.recorder.BuiltInOutput
+import io.github.jamal_wia.kmptoolkit.audio.recorder.OtherAppsAudio
+import io.github.jamal_wia.kmptoolkit.audio.recorder.PlaybackPolicy
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.CoroutineContext
@@ -896,5 +900,35 @@ class DesktopCaptureEngineTest {
 
         assertEquals(listOf(suspended, EngineEvent.InterruptionEnded(shouldResume = true)), interruptions())
         assertEquals(listOf(60L * 16_000 - 160, 60L * 16_000), sink.audio.takeLast(2).map { it.gapFrames })
+    }
+
+    @Test
+    fun `only the policy a desktop follows anyway is supported`() = runTest {
+        val engine = engine()
+        fun asked(policy: PlaybackPolicy?) =
+            RecordingRequest(outputs = RecordingOutputs(stream = StreamOutput()), playback = policy)
+
+        assertEquals(Support.Supported, engine.support(asked(null)).playback)
+        for (output in BuiltInOutput.entries) {
+            for (others in OtherAppsAudio.entries) {
+                val follows = output == BuiltInOutput.LOUDSPEAKER && others == OtherAppsAudio.MIX
+                val answer = engine.support(asked(PlaybackPolicy(output, others))).playback
+                assertEquals(follows, answer == Support.Supported, "$output $others")
+            }
+        }
+    }
+
+    @Test
+    fun `the default output is reported and its changes told`() = runTest {
+        val native = FakeDesktopAudioHost(DesktopAudioRuntime.NATIVE_MACOS)
+        fun output(kind: DesktopDeviceKind) =
+            DesktopDevice("out", "Out", isInput = false, isOutput = true, kind = kind, isDefaultOutput = true)
+        native.devices.value = listOf(output(DesktopDeviceKind.BUILT_IN))
+
+        val opened = engine(native).opened()
+        native.devices.value = listOf(output(DesktopDeviceKind.BLUETOOTH))
+
+        assertEquals(AudioOutputKind.SPEAKER, opened.output)
+        assertEquals(listOf<EngineEvent>(EngineEvent.OutputChanged(AudioOutputKind.BLUETOOTH)), sink.kinds())
     }
 }

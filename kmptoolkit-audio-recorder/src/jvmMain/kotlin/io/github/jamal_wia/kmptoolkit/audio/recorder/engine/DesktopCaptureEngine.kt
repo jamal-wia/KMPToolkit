@@ -10,6 +10,8 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.Applied
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AppliedProcessing
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceId
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioOutputKind
+import io.github.jamal_wia.kmptoolkit.audio.recorder.BuiltInOutput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceAudioScope
@@ -20,7 +22,9 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Monitoring
+import io.github.jamal_wia.kmptoolkit.audio.recorder.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior
+import io.github.jamal_wia.kmptoolkit.audio.recorder.PlaybackPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingFeature
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderOperation
@@ -162,8 +166,29 @@ internal class DesktopCaptureEngine(
             pauseKeepInput = Support.Supported,
             silenceReporting = Support.Unknown,
             captureTimestamps = if (javaSoundOnly) no(UnsupportedCode.UNSUPPORTED_RUNTIME) else Support.Unknown,
+            playback = playbackSupport(request.playback),
         )
     }
+
+    // A desktop recording leaves playback as it is: the default output, mixed with what other applications play.
+    private fun playbackSupport(policy: PlaybackPolicy?): Support = if (
+        policy == null || policy.builtInOutput == BuiltInOutput.LOUDSPEAKER && policy.otherApps == OtherAppsAudio.MIX
+    ) {
+        Support.Supported
+    } else {
+        no(UnsupportedCode.PLATFORM_CANNOT)
+    }
+
+    /** Where playback goes: the default output of the system, `null` where the host does not tell its kind. */
+    private fun outputKind(devices: List<DesktopDevice>): AudioOutputKind? =
+        when (devices.firstOrNull { it.isDefaultOutput }?.kind) {
+            DesktopDeviceKind.BUILT_IN -> AudioOutputKind.SPEAKER
+            DesktopDeviceKind.WIRED -> AudioOutputKind.WIRED
+            DesktopDeviceKind.USB -> AudioOutputKind.USB
+            DesktopDeviceKind.BLUETOOTH -> AudioOutputKind.BLUETOOTH
+            DesktopDeviceKind.LINE_IN, DesktopDeviceKind.VIRTUAL -> AudioOutputKind.OTHER
+            DesktopDeviceKind.UNKNOWN, null -> null
+        }
 
     private fun sourcesSupport(request: RecordingRequest): Support {
         if (request.sources.microphoneInput != null && request.sources.layout == null) return Support.Supported
@@ -248,7 +273,12 @@ internal class DesktopCaptureEngine(
             withContext(openContext) { opening.build() }?.let { return EngineOpenResult.Refused(it) }
             session.value = opening
             opened = true
-            return EngineOpenResult.Opened(opening.format(), opening.input(), opening.processing())
+            return EngineOpenResult.Opened(
+                opening.format(),
+                opening.input(),
+                opening.processing(),
+                opening.watchOutput(),
+            )
         } finally {
             if (!opened) opening.dispose()
         }
@@ -322,6 +352,20 @@ internal class DesktopCaptureEngine(
                 }
             }
             processingWatch.getAndUpdate { watching }?.cancel()
+        }
+
+        /** Where playback goes now; later changes are events. Java Sound tells no kinds, so nothing is watched there. */
+        fun watchOutput(): AudioOutputKind? {
+            if (javaSoundOnly) return null
+            val last: MutableStateFlow<AudioOutputKind?> = MutableStateFlow(outputKind(host.devices.value))
+            val opened: AudioOutputKind? = last.value
+            watchers.launch {
+                host.devices.collect { devices ->
+                    val now: AudioOutputKind = outputKind(devices) ?: return@collect
+                    if (last.getAndUpdate { now } != now) emit(0, EngineEvent.OutputChanged(now))
+                }
+            }
+            return opened
         }
 
         /** Opens every track; the reason of the first one that cannot be opened, or `null`. */
