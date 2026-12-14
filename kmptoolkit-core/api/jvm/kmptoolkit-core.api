@@ -34,9 +34,10 @@ public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError :
 }
 
 public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioException : java/lang/RuntimeException {
-	public fun <init> (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError;Ljava/lang/Throwable;)V
-	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError;Ljava/lang/Throwable;Ljava/lang/Long;)V
+	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError;Ljava/lang/Throwable;Ljava/lang/Long;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getError ()Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError;
+	public final fun getPlatformCode ()Ljava/lang/Long;
 }
 
 public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHost {
@@ -205,6 +206,13 @@ public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopSampleFormat
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopSampleFormat;
 	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopSampleFormat;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopStallWatch {
+	public synthetic fun <init> (Lkotlinx/coroutines/CoroutineScope;JJLkotlin/jvm/functions/Function0;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Lkotlinx/coroutines/CoroutineScope;JJLkotlin/jvm/functions/Function0;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun watch (Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;)Lkotlinx/coroutines/Job;
+	public static synthetic fun watch$default (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopStallWatch;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lkotlinx/coroutines/Job;
 }
 
 public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/DesktopStream {

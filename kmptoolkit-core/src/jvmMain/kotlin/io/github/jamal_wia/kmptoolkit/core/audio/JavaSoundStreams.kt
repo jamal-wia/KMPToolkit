@@ -22,21 +22,6 @@ internal const val MAX_EMPTY_TRANSFERS: Int = 200
 
 private const val EMPTY_TRANSFER_BACKOFF_MILLIS: Long = 10L
 
-/** A running line that moves nothing for this many ticks in a row, without returning, is treated as lost. */
-internal const val STALL_TICKS: Int = 2
-
-internal val STALL_TICK: Duration = 1.seconds
-
-/**
- * Watches the running streams of a host for a line that neither moves sound nor fails: a Java Sound `read` or `write`
- * on a device that was pulled out may wait for ever. [present] answers whether the device of the stream still exists.
- */
-internal class StallWatch(
-    val scope: CoroutineScope,
-    val tick: Duration = STALL_TICK,
-    val present: () -> Boolean = { true },
-)
-
 internal val DesktopSampleFormat.bytes: Int
     get() = when (this) {
         DesktopSampleFormat.INT16 -> 2
@@ -130,7 +115,7 @@ private class Pump(name: String, previous: Pump?, body: (Pump) -> Unit) {
 }
 
 /** Start, stop and close of a stream that moves sound on its own [Pump] thread. */
-private abstract class PumpedStream(private val name: String, private val watch: StallWatch?) : DesktopStream {
+private abstract class PumpedStream(private val name: String, private val watch: DesktopStallWatch?) : DesktopStream {
 
     private val lock: StateMachineLock = StateMachineLock()
 
@@ -169,19 +154,11 @@ private abstract class PumpedStream(private val name: String, private val watch:
     }
 
     /** Stopping the line makes the blocked call return; the stream's own thread then reports the loss. */
-    private fun watchStall(current: Pump, watch: StallWatch): Job = watch.scope.launch {
-        var seen = 0L
-        var strikes = 0
-        while (strikes < STALL_TICKS) {
-            delay(watch.tick)
-            if (!watch.present()) break
-            val now: Long = current.progress
-            strikes = if (current.waitsForLine && now == seen) strikes + 1 else 0
-            seen = now
+    private fun watchStall(current: Pump, watch: DesktopStallWatch): Job =
+        watch.watch(progress = { current.progress }, waiting = { current.waitsForLine }) {
+            current.stall()
+            lock.exclusive { if (pump === current && running) quietly { stopLine() } }
         }
-        current.stall()
-        lock.exclusive { if (pump === current && running) quietly { stopLine() } }
-    }
 
     private fun run(current: Pump) {
         try {
@@ -260,7 +237,7 @@ internal class JavaSoundCaptureStream(
     override val format: DesktopStreamFormat,
     framesPerBuffer: Int,
     sink: DesktopCaptureSink,
-    watch: StallWatch? = null,
+    watch: DesktopStallWatch? = null,
 ) : DesktopCaptureStream {
 
     private val stream = object : PumpedStream("kmptoolkit-capture", watch) {
@@ -315,7 +292,7 @@ internal class JavaSoundRenderStream(
     override val format: DesktopStreamFormat,
     framesPerBuffer: Int,
     source: DesktopRenderSource,
-    watch: StallWatch? = null,
+    watch: DesktopStallWatch? = null,
 ) : DesktopRenderStream {
 
     /** Bumped by [flush]: a block read before it must not be played after it. */
@@ -350,8 +327,10 @@ internal class JavaSoundRenderStream(
             played.value = pulled
         }
 
+        // A driver may report a frozen or zero position. A frame followed by a whole line buffer of others has left the
+        // line for certain, so what was handed over bounds the position from below.
         private fun advance() {
-            val reached: Long = anchorFrames + (line.framePosition - anchorPosition)
+            val reached: Long = maxOf(anchorFrames + (line.framePosition - anchorPosition), handed - line.bufferFrames)
             played.value = maxOf(played.value, minOf(reached, handed))
         }
 

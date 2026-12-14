@@ -153,7 +153,9 @@ public enum class DesktopAudioError {
 public class DesktopAudioException(
     public val error: DesktopAudioError,
     cause: Throwable? = null,
-) : RuntimeException("desktop audio: $error", cause)
+    /** The operating system's own error code (`OSStatus`, `HRESULT`, PulseAudio error), when it gave one. */
+    public val platformCode: Long? = null,
+) : RuntimeException("desktop audio: $error" + platformCode?.let { " ($it)" }.orEmpty(), cause)
 
 /**
  * Receives captured sound on the stream's own thread; must not block for long.

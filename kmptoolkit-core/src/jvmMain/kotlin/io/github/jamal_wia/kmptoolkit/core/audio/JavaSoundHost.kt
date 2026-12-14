@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+private val NUMBERED_SUFFIX = Regex(" #\\d+$")
+
 /** The hosts of this process. */
 internal object ProcessHosts {
     val javaSound: DesktopAudioHost by lazy {
@@ -65,10 +67,12 @@ internal class JavaSoundHost(
     }
 
     // A named device that left the list is gone; the default one can only be watched by what it moves. A failing look
-    // tells nothing.
-    private fun watch(deviceId: String?): StallWatch = StallWatch(scope) {
-        deviceId == null || runCatching { catalog.devices() }.getOrNull()?.any { it.id == deviceId } != false
-    }
+    // tells nothing. A numbered id counts as present while its name is: removing one of two twins renumbers the other.
+    private fun watch(deviceId: String?): DesktopStallWatch = DesktopStallWatch(scope, present = present@{
+        if (deviceId == null) return@present true
+        val names: List<String> = runCatching { catalog.deviceNames() }.getOrNull() ?: return@present true
+        deviceId in names || deviceId.replace(NUMBERED_SUFFIX, "") in names
+    })
 
     override fun openCapture(request: DesktopStreamRequest, sink: DesktopCaptureSink): DesktopCaptureStream {
         val (line: CaptureLine, format: DesktopStreamFormat) = openFirst(request) { candidate ->

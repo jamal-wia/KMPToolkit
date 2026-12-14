@@ -350,8 +350,8 @@ class JavaSoundStreamsTest {
         stream.close()
     }
 
-    private fun TestScope.watch(present: () -> Boolean = { true }): StallWatch =
-        StallWatch(backgroundScope, 1.seconds, present)
+    private fun TestScope.watch(present: () -> Boolean = { true }): DesktopStallWatch =
+        DesktopStallWatch(backgroundScope, present = present)
 
     private fun TestScope.tick() {
         advanceTimeBy(1.seconds)
@@ -359,13 +359,13 @@ class JavaSoundStreamsTest {
     }
 
     @Test
-    fun aReadThatNeverReturnsIsReportedAsLostAfterTheSecondEmptyTick() = runTest {
+    fun aReadThatNeverReturnsIsReportedAsLostAfterFourSecondsWithoutProgress() = runTest {
         val stream = JavaSoundCaptureStream(line, mono16, 4, sink, watch())
         stream.start()
         line.reads.next()
         runCurrent()
 
-        tick()
+        repeat(3) { tick() }
         assertEquals(listOf("flush", "start"), line.calls.toList())
         tick()
 
@@ -401,8 +401,7 @@ class JavaSoundStreamsTest {
         output.writes.next()
         runCurrent()
 
-        tick()
-        tick()
+        repeat(4) { tick() }
 
         assertEquals(DesktopAudioError.DEVICE_LOST, source.errors.next().error)
         stream.close()
@@ -466,6 +465,23 @@ class JavaSoundStreamsTest {
         output.permits.put(8)
         output.writes.next()
         assertEquals(10L, stream.playedFrames.value)
+        stream.close()
+    }
+
+    @Test
+    fun aPositionThatNeverMovesStillAdvancesByWhatTheLineCannotHold() {
+        val output = FakeRenderLine()
+        output.bufferFrames = 4
+        val stream = JavaSoundRenderStream(output, mono16, 4, QueueSource())
+        stream.start()
+        output.writes.next()
+        output.permits.put(8)
+        output.writes.next()
+        assertEquals(0L, stream.playedFrames.value)
+
+        output.permits.put(8)
+        output.writes.next()
+        assertEquals(4L, stream.playedFrames.value)
         stream.close()
     }
 }

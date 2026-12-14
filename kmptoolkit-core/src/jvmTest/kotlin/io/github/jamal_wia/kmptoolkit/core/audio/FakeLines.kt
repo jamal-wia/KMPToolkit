@@ -62,6 +62,8 @@ internal class FakeRenderLine : RenderLine {
 
     override val framePosition: Long get() = position.value
 
+    override var bufferFrames: Long = 1_000_000L
+
     override fun start() {
         permits.clear()
     }
@@ -92,6 +94,8 @@ internal class FakeLineCatalog(
     var rejected: Map<DesktopSampleFormat, DesktopAudioError> = emptyMap(),
 ) : LineCatalog {
     var looks: Int = 0
+
+    override fun deviceNames(): List<String> = current.map { it.name }
 
     override fun devices(): List<DesktopDevice> {
         looks++
