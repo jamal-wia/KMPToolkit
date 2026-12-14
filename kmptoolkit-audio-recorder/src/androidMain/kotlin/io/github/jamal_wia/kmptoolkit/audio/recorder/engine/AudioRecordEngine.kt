@@ -15,7 +15,6 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.OutputId
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingFeature
-import io.github.jamal_wia.kmptoolkit.audio.recorder.RateConversion
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderOperation
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest
@@ -23,15 +22,13 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.SampleFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.StartRefusal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
+import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Unsupported
 import io.github.jamal_wia.kmptoolkit.audio.recorder.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.getAndUpdate
-
-/** Rates tried, in order, when the requested one is refused and the recorder may resample. */
-private val FALLBACK_RATES: List<Int> = listOf(48_000, 44_100)
 
 private const val READ_DURATION_DIVISOR: Int = 100 // a read of 10 ms
 
@@ -43,8 +40,9 @@ private val NO_PROCESSING: AppliedProcessing =
  * Android capture over `AudioRecord`: one record per source, each read by a loop of its own. It reports what the platform
  * does and decides no policy.
  *
- * When the requested rate is refused and [RateConversion.AllowLibraryResampler] is set, audio is delivered at the rate
- * the platform opened and `ActualFormat.resampledFrom` names it; resampling is the recorder's job.
+ * Records open at the requested rate only. Nothing downstream resamples yet, so
+ * [io.github.jamal_wia.kmptoolkit.audio.recorder.RateConversion.AllowLibraryResampler] behaves as `PlatformOnly`: a
+ * refused rate is an unsupported format, never audio at another rate.
  */
 internal class AudioRecordEngine(
     private val records: RecordFactory,
@@ -52,17 +50,16 @@ internal class AudioRecordEngine(
     private val processing: CaptureProcessing,
     private val routing: CaptureRouting,
     private val deviceAudio: DeviceTrackSource,
-    private val catalog: () -> List<AudioDeviceInfo>,
-    private val observeDevices: (onChange: () -> Unit) -> AutoCloseable,
+    catalog: () -> List<AudioDeviceInfo>,
+    observeDevices: (onChange: () -> Unit) -> AutoCloseable,
     private val encoderSupport: (RecordingRequest) -> Map<OutputId, Support> =
         { emptyMap() },
     private val monitoringSupport: (RecordingRequest) -> Support = { Support.Unknown },
 ) : AudioInputEngine {
 
     private val session: MutableStateFlow<Session?> = MutableStateFlow(null)
-    private val deviceList: MutableStateFlow<List<AudioDeviceInfo>> = MutableStateFlow(catalog())
 
-    override val devices: StateFlow<List<AudioDeviceInfo>> = deviceList
+    override val devices: StateFlow<List<AudioDeviceInfo>> = DeviceListFlow(catalog, observeDevices)
 
     override fun permission(): PermissionState =
         if (records.hasRecordPermission()) PermissionState.Granted else PermissionState.Denied
@@ -70,17 +67,23 @@ internal class AudioRecordEngine(
     override suspend fun support(request: RecordingRequest): SupportReport {
         val microphone: InputSelection? = request.sources.microphoneInput
         val format: CaptureFormat = request.format
-        val opens: Boolean = rates(format).any { rate ->
-            ladder(format.sampleFormat).any { records.supports(rate, format.channelCount, it) }
-        }
+        val opens: Boolean =
+            ladder(format.sampleFormat).any { records.supports(format.sampleRate, format.channelCount, it) }
         val needsDevice: Boolean = microphone == null || request.sources.layout != null
         return SupportReport(
             format = if (opens) Support.Supported else no(UnsupportedCode.COMBINATION_NOT_OFFERED),
             sources = if (needsDevice) deviceAudio.support(request.sources) else Support.Supported,
-            processing = ProcessingFeature.entries.associateWith { processing.support(it) },
+            processing = ProcessingFeature.entries.associateWith {
+                if (microphone == null) no(UnsupportedCode.COMBINATION_NOT_OFFERED) else processing.support(it)
+            },
             codecs = encoderSupport(request),
             input = if (microphone == null) Support.Supported else routing.support(microphone),
-            monitoring = monitoringSupport(request),
+            // Without a microphone the monitor would play device audio back into what is being captured.
+            monitoring = if (microphone == null) {
+                no(UnsupportedCode.COMBINATION_NOT_OFFERED)
+            } else {
+                monitoringSupport(request)
+            },
             pauseKeepInput = Support.Supported,
             silenceReporting = if (records.sdk >= 29) Support.Supported else Support.Unknown,
             captureTimestamps = Support.Supported,
@@ -91,18 +94,13 @@ internal class AudioRecordEngine(
         close()
         if (!records.hasRecordPermission()) return EngineOpenResult.Refused(RecorderError.PermissionDenied)
         val request: RecordingRequest = spec.request
-        if (request.sources.microphoneInput != null) {
-            processing.refusal(request.processing)?.let { return EngineOpenResult.Refused(it) }
-        }
+        refusal(request)?.let { return EngineOpenResult.Refused(it) }
         val opening = Session(spec, sink)
         var opened = false
         try {
             val input: ActualInput? = opening.build()
             session.value = opening
             opened = true
-            val closer: AutoCloseable = observeDevices { deviceList.value = catalog() }
-            opening.devicesCloser = closer
-            deviceList.value = catalog()
             return EngineOpenResult.Opened(opening.format(), input, opening.applied())
         } catch (refused: CaptureRefusedException) {
             return EngineOpenResult.Refused(refused.error)
@@ -129,9 +127,26 @@ internal class AudioRecordEngine(
         session.getAndUpdate { null }?.dispose()
     }
 
-    private fun rates(format: CaptureFormat): List<Int> = when (format.rateConversion) {
-        RateConversion.PlatformOnly -> listOf(format.sampleRate)
-        RateConversion.AllowLibraryResampler -> (listOf(format.sampleRate) + FALLBACK_RATES).distinct()
+    /** What cannot be met whatever the platform answers. */
+    private fun refusal(request: RecordingRequest): RecorderError? {
+        if (request.sources.microphoneInput != null) return processing.refusal(request.processing)
+        val asked: ProcessingFeature? = with(request.processing) {
+            listOf(
+                ProcessingFeature.NOISE_SUPPRESSION to noiseSuppression,
+                ProcessingFeature.ECHO_CANCELLATION to echoCancellation,
+                ProcessingFeature.GAIN_CONTROL to gainControl,
+                ProcessingFeature.VOICE_ISOLATION to voiceIsolation,
+            ).firstOrNull { it.second == Toggle.On }?.first
+        }
+        return when {
+            asked != null -> RecorderError.UnsupportedProcessing(
+                asked,
+                Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED),
+            )
+            request.monitoring != null ->
+                RecorderError.UnsupportedSource(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED))
+            else -> null
+        }
     }
 
     /** Float first; a high-precision request prefers 32 and 24 bit over 16 bit when float is refused. */
@@ -152,13 +167,12 @@ internal class AudioRecordEngine(
         private val tracks: MutableList<Track> = mutableListOf()
         private var route: MicrophoneRoute? = null
         private var deviceTrack: DeviceTrack? = null
-        private var sampleRate: Int = request.format.sampleRate
+        private var deviceInput: ActualInput? = null // the input of a recording without a microphone
         private val paused: MutableStateFlow<Boolean> = MutableStateFlow(false)
         private val disposed: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
         // Set by stop(): nothing reaches the sink afterwards, whatever thread a late callback comes from.
         private val stopped: MutableStateFlow<Boolean> = MutableStateFlow(false)
-        var devicesCloser: AutoCloseable? = null
 
         suspend fun build(): ActualInput? {
             val selection: InputSelection? = request.sources.microphoneInput
@@ -166,22 +180,22 @@ internal class AudioRecordEngine(
             if (selection != null) {
                 val opened: MicrophoneRoute = routing.open(selection, request.deviceLoss)
                 route = opened
-                val microphone = Track(index = 0, isMicrophone = true, rateCandidates = rates(request.format))
+                val microphone = Track(index = 0, isMicrophone = true)
                 tracks.add(microphone)
                 microphone.create()
-                sampleRate = microphone.rate
                 input = opened.actualInput(microphone.record())
             }
             // A platform source has no scope, so the shape of the sources decides.
             if (selection == null || request.sources.layout != null) {
                 val index: Int = tracks.size
                 deviceTrack = deviceAudio.open(request.sources) { emit(index, EngineEvent.Interrupted(PROJECTION)) }
-                val rates: List<Int> = if (tracks.isEmpty()) rates(request.format) else listOf(sampleRate)
-                val device = Track(index = index, isMicrophone = false, rateCandidates = rates)
+                val device = Track(index = index, isMicrophone = false)
                 tracks.add(device)
                 device.create()
-                sampleRate = device.rate
-                if (input == null) input = ActualInput(null, InputKind.DEVICE_AUDIO, device.record().deviceSampleRate)
+                if (input == null) {
+                    input = ActualInput(null, InputKind.DEVICE_AUDIO, device.record().deviceSampleRate)
+                    deviceInput = input
+                }
             }
             return input
         }
@@ -193,7 +207,7 @@ internal class AudioRecordEngine(
                 deviceSampleRate = first.record().deviceSampleRate,
                 deviceChannelCount = null,
                 capturePrecision = first.encoding.precision,
-                resampledFrom = sampleRate.takeIf { it != request.format.sampleRate },
+                resampledFrom = null,
             )
         }
 
@@ -206,6 +220,7 @@ internal class AudioRecordEngine(
                 tracks.forEach { it.halt() }
                 return EngineCallResult.Failure(failure)
             }
+            refreshInput()
             return EngineCallResult.Success
         }
 
@@ -237,7 +252,24 @@ internal class AudioRecordEngine(
                 paused.value = true
                 return EngineCallResult.Failure(failure)
             }
+            refreshInput()
             return EngineCallResult.Success
+        }
+
+        /** The platform names the device rate only once a record runs, so the input is described again. */
+        private fun refreshInput() {
+            val record: AudioRecordPort = tracks.first().record()
+            val microphone: MicrophoneRoute? = route
+            if (microphone != null) {
+                microphone.refresh(record)
+                return
+            }
+            val rate: Int = record.deviceSampleRate ?: return
+            val input = ActualInput(null, InputKind.DEVICE_AUDIO, rate)
+            if (input != deviceInput) {
+                deviceInput = input
+                emit(0, EngineEvent.InputChanged(input))
+            }
         }
 
         fun stop() {
@@ -251,7 +283,6 @@ internal class AudioRecordEngine(
             tracks.forEach { it.release() }
             route?.close()
             deviceTrack?.close()
-            devicesCloser?.close()
         }
 
         private fun emit(track: Int, event: EngineEvent) {
@@ -262,15 +293,11 @@ internal class AudioRecordEngine(
         private inner class Track(
             private val index: Int,
             private val isMicrophone: Boolean,
-            private val rateCandidates: List<Int>,
         ) {
             private var current: AudioRecordPort? = null
             private var loop: ReaderLoop? = null
-            private var built: Boolean = false
             private var halting: MutableStateFlow<Boolean> = MutableStateFlow(false) // replaced by every start
             var effects: AttachedProcessing? = null
-                private set
-            var rate: Int = rateCandidates.first()
                 private set
             var encoding: PcmEncoding = PcmEncoding.INT16
                 private set
@@ -281,28 +308,37 @@ internal class AudioRecordEngine(
                 val channels: Int = request.format.channelCount
                 val source: Int? = if (isMicrophone) processing.source(request.processing) else null
                 val playback: PlaybackCaptureSpec? = if (isMicrophone) null else deviceTrack?.spec
-                // A record rebuilt after a pause keeps the rate the format was reported with.
-                for (candidate in if (built) listOf(rate) else rateCandidates) {
-                    for (tried in ladder(request.format.sampleFormat)) {
-                        val record: AudioRecordPort =
-                            records.create(RecordSpec(candidate, channels, tried, source, playback)) ?: continue
-                        current = record
-                        built = true
-                        rate = candidate
-                        encoding = tried
-                        if (isMicrophone) {
-                            effects = processing.attach(record.sessionId, request.processing)
-                            route?.bind(record) { emit(index, it) }
+                var initFailed = false
+                for (tried in ladder(request.format.sampleFormat)) {
+                    val spec = RecordSpec(request.format.sampleRate, channels, tried, source, playback)
+                    val record: AudioRecordPort = when (val creation: RecordCreation = records.create(spec)) {
+                        is RecordCreation.Created -> creation.record
+                        RecordCreation.FormatRefused -> continue
+                        RecordCreation.InitFailed -> {
+                            initFailed = true
+                            continue
                         }
-                        return
                     }
+                    current = record
+                    encoding = tried
+                    if (isMicrophone) {
+                        effects = processing.attach(record.sessionId, request.processing)
+                        route?.bind(record) { emit(index, it) }
+                    }
+                    return
                 }
-                throw CaptureRefusedException(
-                    RecorderError.UnsupportedFormat(
-                        request.format,
-                        Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED),
-                    ),
-                )
+                throw CaptureRefusedException(if (initFailed) initFailure() else formatRefusal())
+            }
+
+            private fun formatRefusal(): RecorderError = RecorderError.UnsupportedFormat(
+                request.format,
+                Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED),
+            )
+
+            private fun initFailure(): RecorderError = if (isMicrophone) {
+                RecorderError.InputUnavailable(reason = null)
+            } else {
+                RecorderError.UnsupportedSource(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
             }
 
             fun start(operation: RecorderOperation): RecorderError? {
@@ -313,7 +349,7 @@ internal class AudioRecordEngine(
                 } catch (error: IllegalStateException) {
                     return RecorderError.EngineFailure(operation, error)
                 }
-                if (!record.isRecording) return RecorderError.StartRefused(StartRefusal.UNKNOWN)
+                if (!record.isRecording) return startRefusal()
                 // A silenced start has no configuration change to wait for.
                 if (isMicrophone && record.isSilenced == true) emit(index, EngineEvent.Silenced(true))
                 val stopping = MutableStateFlow(false)
@@ -321,6 +357,14 @@ internal class AudioRecordEngine(
                 val reader = Reader(record, stopping)
                 loop = loops.start("kmptoolkit-capture-$index", reader::step)
                 return null
+            }
+
+            // Below API 29 a microphone held by another process makes the start fail; later the platform starts it
+            // silenced instead, so there a failed start has no cause to name.
+            private fun startRefusal(): RecorderError = if (isMicrophone && records.sdk < 29) {
+                RecorderError.MicrophoneBusy(owner = null)
+            } else {
+                RecorderError.StartRefused(StartRefusal.UNKNOWN)
             }
 
             /** Ends delivery: after it returns, nothing more of this record reaches the sink. */
@@ -350,6 +394,7 @@ internal class AudioRecordEngine(
                 private val stopping: MutableStateFlow<Boolean>,
             ) {
                 private val channels: Int = request.format.channelCount
+                private val rate: Int = request.format.sampleRate
                 private val frameCapacity: Int = maxOf(1, rate / READ_DURATION_DIVISOR)
                 private val samples: FloatArray = FloatArray(frameCapacity * channels)
                 private val shorts: ShortArray =

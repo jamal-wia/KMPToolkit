@@ -66,10 +66,12 @@ internal class FakeRecord(
         log.add("record$number.silenceListener(${listener != null})")
     }
 
+    var refusesPreferred: Boolean = false
+
     override fun setPreferredDevice(deviceId: Int?): Boolean {
         preferred = deviceId
         log.add("record$number.preferred($deviceId)")
-        return true
+        return !refusesPreferred
     }
 
     override fun start() {
@@ -115,13 +117,17 @@ internal class FakeRecordFactory(private val log: CallLog) : RecordFactory {
     override fun supports(sampleRate: Int, channelCount: Int, encoding: PcmEncoding): Boolean =
         !refused(RecordSpec(sampleRate, channelCount, encoding, source = 1, playback = null))
 
-    override fun create(spec: RecordSpec): AudioRecordPort? {
-        if (refused(spec)) return null
+    /** Formats that are offered but whose record never comes up. */
+    var broken: (RecordSpec) -> Boolean = { false }
+
+    override fun create(spec: RecordSpec): RecordCreation {
+        if (refused(spec)) return RecordCreation.FormatRefused
+        if (broken(spec)) return RecordCreation.InitFailed
         val record = FakeRecord(spec, built.size, log)
         built.add(record)
         onBuild(record)
         log.add("record${record.number}.create")
-        return record
+        return RecordCreation.Created(record)
     }
 }
 
@@ -214,6 +220,8 @@ internal class FakeRouting(private val log: CallLog) : CaptureRouting {
         return object : MicrophoneRoute {
             override fun bind(record: AudioRecordPort, emit: (EngineEvent) -> Unit) = log.add("route.bind")
 
+            override fun refresh(record: AudioRecordPort) = log.add("route.refresh")
+
             override suspend fun actualInput(record: AudioRecordPort): ActualInput {
                 gate?.invoke()
                 return ActualInput(null, InputKind.BUILT_IN, record.deviceSampleRate)
@@ -242,20 +250,30 @@ internal class CaptureHarness(
     val routing = FakeRouting(log)
     val sink = RecordingSink()
     var devicesClosed: Int = 0
+    var listed: List<io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo> = emptyList()
+    var deviceChange: (() -> Unit)? = null
 
     fun engine(
         processing: CaptureProcessing = this.processing,
         routing: CaptureRouting = this.routing,
         encoders: (RecordingRequest) -> Map<OutputId, Support> = { emptyMap() },
+        monitoring: (RecordingRequest) -> Support = { Support.Unknown },
     ): AudioRecordEngine = AudioRecordEngine(
         records = records,
         loops = loops,
         processing = processing,
         routing = routing,
         deviceAudio = deviceAudio,
-        catalog = { emptyList() },
-        observeDevices = { AutoCloseable { devicesClosed++ } },
+        catalog = { listed },
+        observeDevices = { onChange ->
+            deviceChange = onChange
+            AutoCloseable {
+                deviceChange = null
+                devicesClosed++
+            }
+        },
         encoderSupport = encoders,
+        monitoringSupport = monitoring,
     )
 }
 
@@ -264,20 +282,23 @@ internal fun request(
 ): RecordingRequest = RequestBuilder().apply(build).build()
 
 internal class RequestBuilder {
-    var sources: AudioSources = AudioSources.microphone()
+    var selection: InputSelection? = null
+    var sources: AudioSources? = null
     var format: io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureFormat =
         io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureFormat()
     var processing: ProcessingRequest = ProcessingRequest.Off
     var pause: io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior =
         io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior.ReleaseInput
     var deviceLoss: DeviceLossPolicy = DeviceLossPolicy.FollowSystem
+    var monitoring: io.github.jamal_wia.kmptoolkit.audio.recorder.Monitoring? = null
 
     fun build(): RecordingRequest = RecordingRequest(
         outputs = RecordingOutputs(stream = StreamOutput()),
-        sources = sources,
+        sources = sources ?: AudioSources.microphone(selection ?: InputSelection.SystemDefault),
         format = format,
         processing = processing,
         pause = pause,
         deviceLoss = deviceLoss,
+        monitoring = monitoring,
     )
 }

@@ -23,7 +23,7 @@ import android.os.Looper
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import java.util.concurrent.Executor
 
-private const val BUFFER_DURATION_DIVISOR: Int = 10 // at least 100 ms of audio buffered by the platform
+private const val BUFFER_DURATION_DIVISOR: Int = 2 // at least 500 ms of audio buffered by the platform
 
 /** The real `AudioRecord` factory. Only the application context is kept by callers. */
 internal class AndroidRecordFactory(private val context: Context) : RecordFactory {
@@ -44,9 +44,9 @@ internal class AndroidRecordFactory(private val context: Context) : RecordFactor
 
     // The engine checks RECORD_AUDIO before it asks for a record.
     @SuppressLint("MissingPermission")
-    override fun create(spec: RecordSpec): AudioRecordPort? {
+    override fun create(spec: RecordSpec): RecordCreation {
         val minimum: Int = minimumBufferBytes(spec.sampleRate, spec.channelCount, spec.encoding)
-        if (minimum <= 0) return null
+        if (minimum <= 0) return RecordCreation.FormatRefused
         val wanted: Int = spec.sampleRate / BUFFER_DURATION_DIVISOR * spec.channelCount * spec.encoding.bytesPerSample
         return try {
             val builder: AudioRecord.Builder = AudioRecord.Builder()
@@ -59,19 +59,21 @@ internal class AndroidRecordFactory(private val context: Context) : RecordFactor
             } else if (playback != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 builder.setAudioPlaybackCaptureConfig(captureConfiguration(playback))
             } else {
-                return null
+                return RecordCreation.InitFailed
             }
             val record: AudioRecord = builder.build()
             if (record.state != AudioRecord.STATE_INITIALIZED) {
                 record.release()
-                null
+                RecordCreation.InitFailed
             } else {
-                AndroidRecordPort(record, audioManager)
+                RecordCreation.Created(AndroidRecordPort(record, audioManager))
             }
         } catch (@Suppress("SwallowedException") refused: IllegalArgumentException) {
-            null
+            RecordCreation.FormatRefused
         } catch (@Suppress("SwallowedException") refused: UnsupportedOperationException) {
-            null
+            // For a microphone the builder throws this for parameters the device lacks; playback capture also
+            // throws it when the projection can no longer capture.
+            if (spec.playback != null) RecordCreation.InitFailed else RecordCreation.FormatRefused
         }
     }
 

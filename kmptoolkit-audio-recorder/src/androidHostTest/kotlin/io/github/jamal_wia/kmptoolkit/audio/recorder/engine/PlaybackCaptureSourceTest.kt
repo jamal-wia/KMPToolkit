@@ -4,6 +4,10 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
 import android.media.AudioAttributes
 import android.media.projection.MediaProjection
+import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
+import io.github.jamal_wia.kmptoolkit.audio.recorder.Monitoring
+import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
+import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingRequest
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturedUsage
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceAudioScope
@@ -18,6 +22,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -117,5 +122,49 @@ class PlaybackCaptureSourceTest {
         assertEquals(listOf(0, 1), harness.sink.blocks.map { it.track })
         assertEquals(listOf(listOf(0f), listOf(1f)), harness.sink.blocks.map { it.samples })
         engine.close()
+    }
+
+    @Test
+    fun `processing on a recording without a microphone is refused and not offered`() = runTest {
+        val harness = harness()
+        val engine = harness.engine()
+        val deviceOnly = AudioSources.deviceAudio(projection)
+
+        val result = engine.open(
+            EngineOpenSpec(
+                request {
+                    sources = deviceOnly
+                    processing = ProcessingRequest(noiseSuppression = Toggle.On)
+                },
+                1,
+            ),
+            harness.sink,
+        )
+        val report = engine.support(request { sources = deviceOnly })
+
+        assertIs<RecorderError.UnsupportedProcessing>(assertIs<EngineOpenResult.Refused>(result).error)
+        assertTrue(report.processing.values.all { it is Support.No })
+    }
+
+    @Test
+    fun `monitoring without a microphone is refused and not offered`() = runTest {
+        val harness = harness()
+        val engine = harness.engine(monitoring = { Support.Supported })
+        val deviceOnly = AudioSources.deviceAudio(projection)
+
+        val result = engine.open(
+            EngineOpenSpec(
+                request {
+                    sources = deviceOnly
+                    monitoring = Monitoring()
+                },
+                1,
+            ),
+            harness.sink,
+        )
+
+        assertIs<RecorderError.UnsupportedSource>(assertIs<EngineOpenResult.Refused>(result).error)
+        assertIs<Support.No>(engine.support(request { sources = deviceOnly }).monitoring)
+        assertEquals(Support.Supported, engine.support(request()).monitoring)
     }
 }

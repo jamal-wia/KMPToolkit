@@ -12,6 +12,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.StartRefusal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -23,9 +24,17 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 private const val FLOAT_FRAMES: Int = 480
 
+/** A hang guard: it only turns a regression that would hang into a failure. */
+private const val GUARD_SECONDS: Long = 60
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class AudioRecordEngineTest {
 
     private val harness = CaptureHarness()
@@ -109,30 +118,65 @@ class AudioRecordEngineTest {
     }
 
     @Test
-    fun `a refused rate is delivered at a fallback rate only when resampling is allowed`() = runTest {
+    fun `a refused rate is unsupported even when resampling is allowed`() = runTest {
         harness.records.refused = { it.sampleRate == 96_000 }
-        val engine = harness.engine()
         val format = CaptureFormat(sampleRate = 96_000, rateConversion = RateConversion.AllowLibraryResampler)
+        val engine = harness.engine()
 
-        val opened = assertIs<EngineOpenResult.Opened>(open(engine) { this.format = format })
+        val result = open(engine) { this.format = format }
 
-        assertEquals(48_000, opened.format.resampledFrom)
-        assertIs<EngineOpenResult.Refused>(open(engine) { this.format = CaptureFormat(sampleRate = 96_000) })
+        assertIs<RecorderError.UnsupportedFormat>(assertIs<EngineOpenResult.Refused>(result).error)
+        assertTrue(harness.records.built.isEmpty())
+        val report = engine.support(request { this.format = format })
+        assertIs<Support.No>(report.format)
     }
 
     @Test
-    fun `a record rebuilt on resume keeps the reported rate`() = runTest {
-        harness.records.refused = { it.sampleRate == 96_000 }
+    fun `a format that is offered but never comes up is an unavailable input`() = runTest {
+        harness.records.broken = { true }
+
+        val result = open(harness.engine())
+
+        assertEquals(RecorderError.InputUnavailable(null), assertIs<EngineOpenResult.Refused>(result).error)
+    }
+
+    @Test
+    fun `a broken encoding does not stop the ladder`() = runTest {
+        harness.records.broken = { it.encoding == PcmEncoding.FLOAT32 }
+
+        assertIs<EngineOpenResult.Opened>(open(harness.engine()))
+
+        assertEquals(PcmEncoding.INT32, harness.records.built.single().spec.encoding)
+    }
+
+    @Test
+    fun `below api 29 a record that does not start means the microphone is busy`() = runTest {
+        harness.records.sdk = 28
+        harness.records.onBuild = { it.stays = true }
         val engine = harness.engine()
-        val format = CaptureFormat(sampleRate = 96_000, rateConversion = RateConversion.AllowLibraryResampler)
-        open(engine) { this.format = format }
-        engine.start()
-        engine.pause()
-        harness.records.refused = { it.sampleRate == 48_000 }
+        open(engine)
 
-        val result = engine.resume()
+        assertEquals(EngineCallResult.Failure(RecorderError.MicrophoneBusy(null)), engine.start())
+    }
 
-        assertIs<RecorderError.UnsupportedFormat>(assertIs<EngineCallResult.Failure>(result).error)
+    @Test
+    fun `the device list follows the platform only while someone watches it`() = runTest {
+        val engine = harness.engine()
+        assertNull(harness.deviceChange)
+        val seen = mutableListOf<Int>()
+
+        val watching = launch { engine.devices.collect { seen.add(it.size) } }
+        runCurrent()
+        harness.listed = listOf(PlatformDevice(1, 15, "mic", isSource = true, isSink = false).toPublic())
+        harness.deviceChange!!.invoke()
+        runCurrent()
+        watching.cancelAndJoin()
+
+        assertEquals(listOf(0, 1), seen)
+        assertEquals(1, harness.devicesClosed)
+        assertNull(harness.deviceChange)
+        harness.listed = emptyList()
+        assertEquals(0, engine.devices.value.size)
     }
 
     @Test
@@ -229,7 +273,6 @@ class AudioRecordEngineTest {
         assertTrue(log.indexOf("effects(100).release") < log.indexOf("record0.release"))
         assertEquals(1, log.calls.count { it == "record0.release" })
         assertEquals(1, log.calls.count { it == "route.close" })
-        assertEquals(1, harness.devicesClosed)
     }
 
     @Test
@@ -319,12 +362,12 @@ class AudioRecordEngineTest {
         val unblock = CountDownLatch(1)
         val order = mutableListOf<String>()
         val blocking = object : RecordFactory by harness.records {
-            override fun create(spec: RecordSpec): AudioRecordPort {
-                val inner = harness.records.create(spec)!!
-                return object : AudioRecordPort by inner {
+            override fun create(spec: RecordSpec): RecordCreation {
+                val inner = (harness.records.create(spec) as RecordCreation.Created).record
+                val gated = object : AudioRecordPort by inner {
                     override fun readFloats(destination: FloatArray, length: Int): Int {
                         entered.countDown()
-                        unblock.await()
+                        check(unblock.await(GUARD_SECONDS, TimeUnit.SECONDS)) { "nobody stopped the record" }
                         synchronized(order) { order.add("read returned") }
                         return 0
                     }
@@ -339,6 +382,7 @@ class AudioRecordEngineTest {
                         inner.release()
                     }
                 }
+                return RecordCreation.Created(gated)
             }
         }
         val engine = AudioRecordEngine(
@@ -352,7 +396,7 @@ class AudioRecordEngineTest {
         )
         engine.open(EngineOpenSpec(request(), generation = 1), harness.sink)
         engine.start()
-        entered.await()
+        assertTrue(entered.await(GUARD_SECONDS, TimeUnit.SECONDS), "the reader never read")
 
         engine.close()
 

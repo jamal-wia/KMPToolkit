@@ -53,6 +53,9 @@ internal interface MicrophoneRoute {
      */
     fun bind(record: AudioRecordPort, emit: (EngineEvent) -> Unit)
 
+    /** Reports the input again if what the platform says about the running [record] has changed. */
+    fun refresh(record: AudioRecordPort)
+
     /** The input [record] delivers now; waits a moment while the platform has not said. */
     suspend fun actualInput(record: AudioRecordPort): ActualInput
 

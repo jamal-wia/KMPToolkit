@@ -2,6 +2,7 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
+import android.os.Process
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 
@@ -86,6 +87,17 @@ internal interface AudioRecordPort {
     fun timestamp(): RecordTimestamp?
 }
 
+/** What building a record came to. */
+internal sealed interface RecordCreation {
+    class Created(val record: AudioRecordPort) : RecordCreation
+
+    /** The platform does not offer this format. */
+    data object FormatRefused : RecordCreation
+
+    /** The format is offered, but no working record came up: the audio server failed or the projection is gone. */
+    data object InitFailed : RecordCreation
+}
+
 /** Builds records and answers what the platform offers. */
 internal interface RecordFactory {
     val sdk: Int
@@ -98,8 +110,7 @@ internal interface RecordFactory {
     /** Whether the platform answers a minimum buffer size for this format. */
     fun supports(sampleRate: Int, channelCount: Int, encoding: PcmEncoding): Boolean
 
-    /** Null when the platform cannot build an initialised record for [spec]. */
-    fun create(spec: RecordSpec): AudioRecordPort?
+    fun create(spec: RecordSpec): RecordCreation
 }
 
 /** Runs one reading step again and again on a thread of its own, until the step answers false. */
@@ -117,6 +128,8 @@ internal object ThreadReaderLoops : ReaderLoops {
     override fun start(name: String, step: () -> Boolean): ReaderLoop {
         val thread = Thread(
             {
+                // Ahead of ordinary work: audio not read in time is audio lost.
+                Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
                 while (step()) {
                     // The step does the work.
                 }

@@ -145,6 +145,74 @@ class AndroidRoutingTest {
     }
 
     @Test
+    fun `a device lost while the input is released is reported when the next record is bound`() = runTest {
+        val catalog = FakeCatalog(BUILT_IN, WIRED)
+        val route = open(catalog, InputSelection.Device(deviceIdOf(WIRED.id)), DeviceLossPolicy.Stop)
+
+        route.unbind()
+        catalog.present.remove(WIRED)
+        catalog.changed()
+        assertTrue(events.isEmpty())
+        route.bind(record) { events.add(it) }
+
+        assertEquals(listOf<EngineEvent>(EngineEvent.DeviceLost), events)
+    }
+
+    @Test
+    fun `a pinned device the platform refuses at bind is lost under the policy`() = runTest {
+        record.refusesPreferred = true
+        val stopping = FakeCatalog(BUILT_IN, WIRED)
+
+        open(stopping, InputSelection.Device(deviceIdOf(WIRED.id)), DeviceLossPolicy.Stop)
+
+        assertEquals(listOf<EngineEvent>(EngineEvent.DeviceLost), events)
+        events.clear()
+        open(FakeCatalog(BUILT_IN, WIRED), InputSelection.Device(deviceIdOf(WIRED.id)))
+        assertTrue(events.isEmpty())
+        assertNull(record.preferred)
+    }
+
+    @Test
+    fun `a pinned device removed during a releasing pause ends the recording on resume`() = runTest {
+        val catalog = FakeCatalog(BUILT_IN, WIRED)
+        val harness = CaptureHarness()
+        val engine = harness.engine(routing = routing(catalog))
+        engine.open(
+            EngineOpenSpec(
+                request {
+                    deviceLoss = DeviceLossPolicy.Stop
+                    this.selection = InputSelection.Device(deviceIdOf(WIRED.id))
+                },
+                1,
+            ),
+            harness.sink,
+        )
+        engine.start()
+
+        engine.pause()
+        catalog.present.remove(WIRED)
+        catalog.changed()
+        engine.resume()
+
+        assertEquals(listOf<Pair<Int, EngineEvent>>(0 to EngineEvent.DeviceLost), harness.sink.events)
+    }
+
+    @Test
+    fun `the device rate the platform names only after the start is reported`() = runTest {
+        val harness = CaptureHarness()
+        harness.records.onBuild = { it.routed = BUILT_IN.id }
+        val engine = harness.engine(routing = routing(FakeCatalog(BUILT_IN)))
+        engine.open(EngineOpenSpec(request(), 1), harness.sink)
+        harness.records.built.single().deviceSampleRate = 44_100
+
+        engine.start()
+
+        val changed = assertIs<EngineEvent.InputChanged>(harness.sink.events.single().second)
+        assertEquals(44_100, changed.input.sampleRate)
+        assertEquals(InputKind.BUILT_IN, changed.input.kind)
+    }
+
+    @Test
     fun `a wired microphone that arrives is taken up`() = runTest {
         val catalog = FakeCatalog(BUILT_IN)
         open(catalog, InputSelection.PreferWired)

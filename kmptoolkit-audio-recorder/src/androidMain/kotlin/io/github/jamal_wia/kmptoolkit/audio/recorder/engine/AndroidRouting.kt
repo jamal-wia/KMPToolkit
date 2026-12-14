@@ -191,15 +191,52 @@ internal class AndroidRouting(
         // Device and routing callbacks arrive on a platform thread; the cells are what they share with the engine.
         private val pinned: MutableStateFlow<PlatformDevice?> = MutableStateFlow(pinned)
         private val bound: MutableStateFlow<Binding?> = MutableStateFlow(null)
+
+        // A loss under DeviceLossPolicy.Stop that no binding has been told about yet, as during a released pause.
+        private val lost: MutableStateFlow<Boolean> = MutableStateFlow(false)
         private val routed: MutableStateFlow<Int?> = MutableStateFlow(null)
         private val reported: MutableStateFlow<ActualInput?> = MutableStateFlow(null)
         private val held: MutableStateFlow<AutoCloseable?> = MutableStateFlow(held)
         private val observing: MutableStateFlow<AutoCloseable?> = MutableStateFlow(devices.observe(::onDevices))
 
         override fun bind(record: AudioRecordPort, emit: (EngineEvent) -> Unit) {
-            bound.value = Binding(record, emit)
-            pinned.value?.let { record.setPreferredDevice(it.id) }
+            val binding = Binding(record, emit)
+            bound.value = binding
+            val wanted: PlatformDevice? = pinned.value
+            // A device that vanished between open and bind is refused by the platform: it is lost like any other.
+            if (wanted != null && !record.setPreferredDevice(wanted.id)) lose(wanted)
+            tellLoss()
             record.setRoutingListener(::onRouting)
+        }
+
+        override fun refresh(record: AudioRecordPort) {
+            val binding: Binding = bound.value ?: return
+            val previous: ActualInput = reported.value ?: return
+            val device: PlatformDevice? = find(record.routedDeviceId) ?: pinned.value
+            val input: ActualInput = if (device == null) {
+                ActualInput(previous.device, previous.kind, record.deviceSampleRate)
+            } else {
+                describe(device, record)
+            }
+            report(binding, input)
+        }
+
+        /** Unpins [device] under the loss policy. False when another thread already did. */
+        private fun lose(device: PlatformDevice): Boolean {
+            if (!pinned.compareAndSet(device, null)) return false
+            if (deviceLoss == DeviceLossPolicy.Stop) {
+                lost.value = true
+            } else {
+                held.getAndUpdate { null }?.close()
+                bound.value?.record?.setPreferredDevice(null)
+            }
+            return true
+        }
+
+        // [bind] and a loss may run on different threads: each publishes its side first and then looks at the other's.
+        private fun tellLoss() {
+            val binding: Binding = bound.value ?: return
+            if (lost.compareAndSet(expect = true, update = false)) binding.emit(EngineEvent.DeviceLost)
         }
 
         override suspend fun actualInput(record: AudioRecordPort): ActualInput {
@@ -228,18 +265,16 @@ internal class AndroidRouting(
         }
 
         private fun onDevices() {
-            val binding: Binding? = bound.value
             val current: PlatformDevice? = pinned.value
             if (current != null && devices.inputs().none { it.id == current.id }) {
-                if (!pinned.compareAndSet(current, null)) return
+                if (!lose(current)) return
                 if (deviceLoss == DeviceLossPolicy.Stop) {
-                    binding?.emit?.invoke(EngineEvent.DeviceLost)
+                    tellLoss()
                     return
                 }
-                held.getAndUpdate { null }?.close()
-                binding?.record?.setPreferredDevice(null)
-                binding?.let { report(it, describe(find(it.record.routedDeviceId), it.record)) }
+                bound.value?.let { report(it, describe(find(it.record.routedDeviceId), it.record)) }
             }
+            val binding: Binding? = bound.value
             // A preferred wired microphone is taken up whenever one is there.
             if (selection == InputSelection.PreferWired && pinned.value == null) {
                 val arrived: PlatformDevice = wired() ?: return
