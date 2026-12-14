@@ -4,8 +4,6 @@ import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlin.concurrent.AtomicInt
 import kotlin.experimental.ExperimentalNativeApi
 import kotlin.native.ref.WeakReference
-import kotlin.native.runtime.GC
-import kotlin.native.runtime.NativeRuntimeApi
 import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -32,7 +30,7 @@ import platform.AVFoundation.AVPlayerItem
  * so nothing keeps its item reachable): the engine contract "The player never runs two loads on one engine at once"
  * and "release frees the loaded source".
  */
-@OptIn(ToolkitInternalApi::class, ExperimentalForeignApi::class, ExperimentalNativeApi::class, NativeRuntimeApi::class)
+@OptIn(ToolkitInternalApi::class, ExperimentalForeignApi::class, ExperimentalNativeApi::class)
 class AvPlayerEnginePlayerStormAdvI2Test {
 
     private lateinit var movie: SilentMovieFixture
@@ -117,10 +115,7 @@ class AvPlayerEnginePlayerStormAdvI2Test {
         val polledItems: List<WeakReference<AVPlayerItem>> = seen.value
         assertFalse(engine.hasPlayer, "seed $seed: a session stayed loaded after release()")
         awaitCondition("one teardown per polled session (seed $seed)") { tearDowns.value >= polledItems.size }
-        repeat(4) {
-            GC.collect()
-            drainMain()
-        }
+        collectGarbageUntil { polledItems.none { it.value != null } }
         val retained: Int = polledItems.count { it.value != null }
         assertEquals(0, retained, "seed $seed: $retained of ${polledItems.size} polled items are still reachable after release (a session leaked)")
         return polledItems.size

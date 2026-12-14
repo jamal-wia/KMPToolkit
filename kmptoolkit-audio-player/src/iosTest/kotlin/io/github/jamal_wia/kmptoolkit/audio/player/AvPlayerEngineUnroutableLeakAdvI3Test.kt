@@ -6,8 +6,6 @@ package io.github.jamal_wia.kmptoolkit.audio.player
 
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlin.concurrent.AtomicInt
-import kotlin.native.runtime.GC
-import kotlin.native.runtime.NativeRuntimeApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -25,7 +23,7 @@ import platform.Foundation.NSHashTable
  * load ends it at once and frees the `AVPlayer`". The native liveness of the abandoned objects is counted with Objective-C
  * zeroing weak tables (control: a session that is still loading is counted alive).
  */
-@OptIn(ToolkitInternalApi::class, ExperimentalForeignApi::class, NativeRuntimeApi::class)
+@OptIn(ToolkitInternalApi::class, ExperimentalForeignApi::class)
 class AvPlayerEngineUnroutableLeakAdvI3Test {
 
     private val players: NSHashTable = NSHashTable.weakObjectsHashTable()
@@ -72,19 +70,11 @@ class AvPlayerEngineUnroutableLeakAdvI3Test {
         drainMain()
         var alivePlayers = -1
         var aliveItems = -1
-        // A bounded poll of an observed native count (15 s): the claim is "at once", not "eventually".
-        try {
-            kotlinx.coroutines.withTimeout(FREE_BOUND_MS) {
-                while (!(alivePlayers == 1 && aliveItems == 1)) {
-                    GC.collect()
-                    drainMain()
-                    alivePlayers = players.allObjects.size
-                    aliveItems = items.allObjects.size
-                    kotlinx.coroutines.delay(100)
-                }
-            }
-        } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
-            // fall through to the assertions below, which carry the counts
+        // A bounded wait on an observed native count (15 s): the claim is "at once", not "eventually".
+        collectGarbageUntil(boundMs = FREE_BOUND_MS) {
+            alivePlayers = liveObjects(players)
+            aliveItems = liveObjects(items)
+            alivePlayers == 1 && aliveItems == 1
         }
         assertEquals(1, alivePlayers, "native AVPlayers alive ${FREE_BOUND_MS / 1000} s after $ABANDONED abandoned unroutable loads: only the control may live")
         assertEquals(1, aliveItems, "native AVPlayerItems alive ${FREE_BOUND_MS / 1000} s after $ABANDONED abandoned unroutable loads: only the control may live")

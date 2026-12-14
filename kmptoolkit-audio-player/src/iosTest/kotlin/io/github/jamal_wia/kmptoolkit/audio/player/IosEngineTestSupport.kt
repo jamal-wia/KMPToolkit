@@ -1,8 +1,12 @@
 package io.github.jamal_wia.kmptoolkit.audio.player
 
 import kotlin.concurrent.AtomicInt
+import kotlin.native.runtime.GC
+import kotlin.native.runtime.NativeRuntimeApi
+import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.alloc
+import kotlinx.cinterop.autoreleasepool
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.readValue
@@ -17,7 +21,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import platform.AVFoundation.AVAssetWriter
 import platform.AVFoundation.AVAssetWriterInput
 import platform.AVFoundation.AVAssetWriterInputPixelBufferAdaptor
@@ -45,6 +51,7 @@ import platform.Foundation.NSDate
 import platform.Foundation.NSDefaultRunLoopMode
 import platform.Foundation.NSError
 import platform.Foundation.NSFileManager
+import platform.Foundation.NSHashTable
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSRunLoop
 import platform.Foundation.NSTemporaryDirectory
@@ -132,6 +139,34 @@ internal suspend fun awaitCondition(message: String, condition: () -> Boolean) {
         throw AssertionError("Timed out: $message")
     }
 }
+
+/** The hang bound of [collectGarbageUntil]; below the bound of [runPumped], so its failure carries the counts. */
+private const val COLLECT_BOUND_MS: Long = 20_000L
+
+/**
+ * Collects garbage, turning the main queue after every collection (Kotlin/Native releases Objective-C objects there),
+ * until [condition] holds: the wait for "released", which no fixed number of collections can promise. Returns after the
+ * hang bound too, so that the caller's assertion reports what is still alive.
+ *
+ * [condition] is deliberately not suspending: what a suspending function has read can stay in its saved state across its
+ * next suspension. A loop that read `allObjects` (an array retaining every object in it) and suspended in one function
+ * was observed to keep alive for good every object it had once counted alive, so the count made the leak it reported.
+ */
+@OptIn(NativeRuntimeApi::class)
+internal suspend fun collectGarbageUntil(boundMs: Long = COLLECT_BOUND_MS, condition: () -> Boolean) {
+    withTimeoutOrNull(boundMs) {
+        do {
+            GC.collect()
+            repeat(5) { withContext(Dispatchers.Main) { } }
+            val done: Boolean = condition()
+            if (!done) delay(5)
+        } while (!done)
+    }
+}
+
+/** The number of live objects of a weak [table]; a plain function on purpose, see [collectGarbageUntil]. */
+@OptIn(BetaInteropApi::class)
+internal fun liveObjects(table: NSHashTable): Int = autoreleasepool { table.allObjects.size }
 
 /**
  * Suspends until a second, live engine's monitor has ticked [intervals] times (it reads [AvPlayerEngine.stalledOf]
