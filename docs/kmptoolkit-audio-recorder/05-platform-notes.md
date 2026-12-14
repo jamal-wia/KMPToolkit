@@ -166,6 +166,9 @@ Behavior to know about:
 - While a captured process plays nothing, its track is silence of the same length (nothing is cut out of the time).
 - AAC is written by Media Foundation at 44.1 or 48 kHz, one or two channels.
 - The permission is read from the privacy switches; Windows shows no prompt.
+- Windows treats any stream on the default communications device (often the only microphone or headset) as a call and,
+  by default, turns other applications down by 80 % while it is open: a recording, a level meter or a tuner included.
+  No API lets an application avoid that. The user changes it in Sound settings, "Communications".
 
 On one Windows PC (build 26300, over SSH, no microphone and only a virtual output), device listing, the permission read,
 silent playback, loopback and process loopback, the settings of the Voice Capture DSP and AAC writing were run for real.
