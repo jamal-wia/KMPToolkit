@@ -125,6 +125,10 @@ internal class FakeRecordFactory(private val log: CallLog) : RecordFactory {
 
     override fun supportsUnprocessedSource(): Boolean = unprocessed
 
+    var declaredTags: Set<String> = setOf("dictation")
+
+    override fun declaresAttribution(tag: String): Boolean = tag in declaredTags
+
     override fun supports(sampleRate: Int, channelCount: Int, encoding: PcmEncoding): Boolean =
         !refused(RecordSpec(sampleRate, channelCount, encoding, source = 1, playback = null))
 

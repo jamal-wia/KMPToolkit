@@ -81,6 +81,27 @@ public final class io/github/jamal_wia/kmptoolkit/core/audio/CommunicationDevice
 	public final fun getReason ()Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationDeviceRefusal;
 }
 
+public final class io/github/jamal_wia/kmptoolkit/core/audio/CommunicationOutput : java/lang/Enum {
+	public static final field EARPIECE Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationOutput;
+	public static final field SPEAKER Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationOutput;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationOutput;
+	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationOutput;
+}
+
+public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteOwner {
+	public abstract fun wish (Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationOutput;)Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteWish;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteOwnerKt {
+	public static final fun sharedCommunicationRouteOwner (Landroid/content/Context;)Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteOwner;
+}
+
+public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteWish {
+	public abstract fun getRefused ()Z
+	public abstract fun release ()V
+}
+
 public final class io/github/jamal_wia/kmptoolkit/core/audio/Unsupported {
 	public fun <init> (Lio/github/jamal_wia/kmptoolkit/core/audio/UnsupportedCode;Ljava/lang/String;)V
 	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/core/audio/UnsupportedCode;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V

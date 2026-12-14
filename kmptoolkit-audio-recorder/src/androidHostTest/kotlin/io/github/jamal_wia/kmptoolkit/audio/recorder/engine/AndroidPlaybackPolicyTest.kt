@@ -25,11 +25,11 @@ import org.robolectric.annotation.Config
 
 private class FakePlayback : PlaybackPort {
     var earpiece: Boolean = true
-    var headset: Boolean = false
     var refuseFocus: Boolean = false
     var refuseRoute: Boolean = false
     val focus: MutableList<OtherAppsAudio> = mutableListOf()
-    var routed: BuiltInOutput? = null
+    var wished: BuiltInOutput? = null
+    var output: AudioOutputKind = AudioOutputKind.SPEAKER
     var change: (() -> Unit)? = null
 
     override fun holdFocus(otherApps: OtherAppsAudio): AutoCloseable? {
@@ -40,19 +40,18 @@ private class FakePlayback : PlaybackPort {
 
     override fun hasEarpiece(): Boolean = earpiece
 
-    override fun hasCallHeadset(): Boolean = headset
+    override fun wishBuiltIn(output: BuiltInOutput): RouteWish {
+        wished = output
+        return object : RouteWish {
+            override val refused: Boolean get() = refuseRoute
 
-    override fun routeBuiltIn(output: BuiltInOutput): AutoCloseable? {
-        if (refuseRoute) return null
-        routed = output
-        return AutoCloseable { routed = null }
+            override fun close() {
+                wished = null
+            }
+        }
     }
 
-    override fun output(inCommunicationMode: Boolean): AudioOutputKind = when {
-        headset -> AudioOutputKind.WIRED
-        !inCommunicationMode || routed == BuiltInOutput.LOUDSPEAKER -> AudioOutputKind.SPEAKER
-        else -> AudioOutputKind.EARPIECE
-    }
+    override fun output(inCommunicationMode: Boolean): AudioOutputKind = output
 
     override fun observeOutput(onChange: () -> Unit): AutoCloseable {
         change = onChange
@@ -140,51 +139,39 @@ class AndroidPlaybackPolicyTest {
     }
 
     @Test
-    fun `a conversation goes to the loudspeaker while recording and the output is told`() = runTest {
+    fun `the built-in output stays wished over a pause and is given back at the end`() = runTest {
+        conversation()
+        for (behaviour in PauseBehavior.entries) {
+            val engine = harness.engine()
+            engine.opened {
+                playback = PlaybackPolicy(BuiltInOutput.LOUDSPEAKER)
+                pause = behaviour
+            }
+            engine.start()
+
+            engine.pause()
+
+            assertEquals(BuiltInOutput.LOUDSPEAKER, this@AndroidPlaybackPolicyTest.playback.wished, "$behaviour")
+            assertEquals(0, harness.modeHeld)
+            engine.stop()
+            assertEquals(null, this@AndroidPlaybackPolicyTest.playback.wished, "$behaviour")
+            engine.close()
+        }
+    }
+
+    @Test
+    fun `without a policy nothing is wished and a change of output is told`() = runTest {
         conversation()
         val engine = harness.engine()
-        val opened = assertIs<EngineOpenResult.Opened>(
-            engine.opened { playback = PlaybackPolicy(BuiltInOutput.LOUDSPEAKER) },
-        )
+        val opened = assertIs<EngineOpenResult.Opened>(engine.opened { })
         assertEquals(AudioOutputKind.SPEAKER, opened.output)
-
         engine.start()
 
-        assertEquals(BuiltInOutput.LOUDSPEAKER, playback.routed)
-        engine.pause()
-        assertEquals(null, playback.routed)
-        engine.close()
-    }
+        playback.output = AudioOutputKind.EARPIECE
+        playback.change?.invoke()
 
-    @Test
-    fun `without a policy nothing is routed and the earpiece of the call is told`() = runTest {
-        conversation()
-        val engine = harness.engine()
-        engine.opened { }
-
-        engine.start()
-
-        assertEquals(null, playback.routed)
+        assertEquals(null, playback.wished)
         assertEquals(listOf(AudioOutputKind.EARPIECE), outputs())
-        engine.close()
-    }
-
-    @Test
-    fun `a headset takes over the built-in route and gives it back when it goes`() = runTest {
-        conversation()
-        val engine = harness.engine()
-        engine.opened { playback = PlaybackPolicy() }
-        engine.start()
-
-        playback.headset = true
-        playback.change?.invoke()
-        assertEquals(null, playback.routed)
-
-        playback.headset = false
-        playback.change?.invoke()
-        assertEquals(BuiltInOutput.LOUDSPEAKER, playback.routed)
-        assertEquals(AudioOutputKind.WIRED, outputs().first())
-        assertEquals(AudioOutputKind.SPEAKER, outputs().last())
         engine.close()
     }
 
@@ -199,7 +186,7 @@ class AndroidPlaybackPolicyTest {
 
         engine.start()
 
-        assertEquals(null, playback.routed)
+        assertEquals(null, playback.wished)
         engine.close()
     }
 
@@ -234,6 +221,13 @@ class AndroidPlaybackPolicyTest {
         assertEquals(true, spec.privacySensitive)
         assertEquals("dictation", spec.attributionTag)
         engine.close()
+    }
+
+    @Test
+    fun `a tag the manifest does not declare is refused in advance`() = runTest {
+        val report = harness.engine().support(request { attributionTag = "unknown" })
+
+        assertEquals(no(UnsupportedCode.COMBINATION_NOT_OFFERED), report.attribution)
     }
 
     @Test
