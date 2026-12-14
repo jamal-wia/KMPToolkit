@@ -626,6 +626,9 @@ late: it is told once per stall, when the source is back or at stop, with the po
 that comes back is aligned again by its capture time, so none of the audio it delivers afterwards is dropped. The
 monitor hears the microphone only.
 
+Capture times of the two sources more than 2 s apart at their first blocks are taken to come from different clocks:
+the mix is then lined up by arrival time, and separate tracks are not lined up.
+
 ## Separate tracks of combined sources (8.0.0)
 
 With `TrackLayout.Separate` both tracks are positions on one time line, taken from the capture time of their first

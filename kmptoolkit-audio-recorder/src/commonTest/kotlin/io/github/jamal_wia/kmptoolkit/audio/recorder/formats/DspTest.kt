@@ -2,6 +2,8 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.formats
 
+import kotlin.test.assertFalse
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.captureTimesComparable
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Harness
 import io.github.jamal_wia.kmptoolkit.audio.recorder.LossCause
@@ -207,4 +209,18 @@ class TrackMixerTest {
     }
 
     private fun assertNone(mixed: List<Mixed>) = assertEquals(0, mixed.size)
+
+    @Test
+    fun captureTimesOfDifferentClocksAreNotBelieved() {
+        val hour = 3_600_000_000_000L
+        val mixer = TrackMixer(1, 1_000, maxSkewFrames = 500, startWaitFrames = 2_000, gains = floatArrayOf(1f, 1f))
+        val mixed: MutableList<Float> = mutableListOf()
+        fun take(stretches: List<Mixed>) = stretches.forEach { mixed += it.samples.toList() }
+        take(mixer.add(0, FloatArray(100) { 0.25f }, captureNanos = 0L, arrivalNanos = 100_000_000L))
+        take(mixer.add(1, FloatArray(100) { 0.5f }, captureNanos = hour, arrivalNanos = 100_000_000L))
+        take(mixer.drain())
+        assertEquals(List(100) { 0.75f }, mixed)
+        assertTrue(captureTimesComparable(2_000_000_000L, 0L))
+        assertFalse(captureTimesComparable(0L, 2_000_000_001L))
+    }
 }
