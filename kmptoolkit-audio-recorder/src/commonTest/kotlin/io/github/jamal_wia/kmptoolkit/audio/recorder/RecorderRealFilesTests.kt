@@ -12,6 +12,7 @@ import io.github.jamal_wia.kmptoolkit.files.FileResult
 import io.github.jamal_wia.kmptoolkit.files.FileWriter
 import io.github.jamal_wia.kmptoolkit.files.WriteOptions
 import io.github.jamal_wia.kmptoolkit.files.getOrNull
+import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import io.github.jamal_wia.kmptoolkit.testsupport.TestPaths
 import kotlin.random.Random
 import kotlin.test.AfterTest
@@ -188,6 +189,7 @@ internal abstract class RecorderRealFilesTests {
 
     @Test
     fun aDirectoryDeletedBeforeOrDuringARecording() = recorderTest {
+        TestHost.assumePosixFileSemantics("Windows does not delete a directory holding an open file")
         val rig: Rig = rig()
         val directory = TestPaths.join(root, "nested/deeper")
         prepared(rig, request(directory = directory))
@@ -252,6 +254,7 @@ internal abstract class RecorderRealFilesTests {
 
     @Test
     fun aRecorderThatGaveItsPathAwayNeverDeletesTheNextOnesFile() = recorderTest {
+        TestHost.assumePosixFileSemantics("Windows refuses to replace a file another writer holds open")
         val path = TestPaths.join(root, "shared.wav")
         val first: Rig = rig()
         val second: Rig = rig()
