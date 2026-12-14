@@ -38,12 +38,17 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 private const val NANOS_PER_SECOND: Long = 1_000_000_000L
+
+/** Player buffers that can wait for the mixer tap, a few seconds at the usual buffer sizes. */
+private const val PLAYER_QUEUE: Int = 64
 
 /**
  * Records what the suite itself plays: the live player and the monitor, read from the shared engine's mixer, and the
@@ -166,6 +171,7 @@ internal class AppAudioCapture(
             val lease: AudioEngineLease = checkNotNull(capture.lease)
             val interrupted: Boolean = lock.exclusive {
                 capture.delivering = true
+                capture.discardPlayers()
                 if (operation == RecorderOperation.START) capture.forgetGap()
                 if (operation == RecorderOperation.RESUME && capture.interrupted) capture.afterInterruption = true
                 capture.interrupted
@@ -206,49 +212,47 @@ internal class AppAudioCapture(
         private var lastEndNanos: Long? = null
         private var first: Boolean = true
 
-        /** Converters and frames of each player not mixed in yet. */
-        private val converters: MutableMap<Any, InterleavedConverter> = mutableMapOf()
-        private val playing: MutableMap<Any, FloatArray> = mutableMapOf()
+        /** Player audio handed over by the render threads; when full the oldest buffer goes. */
+        private val arrived: Channel<Pair<Any, AppAudioFrames>> =
+            Channel(PLAYER_QUEUE, BufferOverflow.DROP_OLDEST)
 
+        // Guarded by `lock`.
+        private val players: MutableMap<Any, PlayerTrack> = mutableMapOf()
+
+        /** Called on a player's realtime render thread: hands the buffer over without blocking or converting. */
         fun addPlayerAudio(source: Any, audio: AppAudioFrames) {
-            if (audio.channelCount !in 1..2 || audio.sampleRate <= 0) return
+            arrived.trySend(source to audio)
+        }
+
+        // Called with `lock` held.
+        private fun mixPlayers(samples: FloatArray, frames: Int) {
             val format = spec.request.format
-            lock.exclusive {
-                if (current !== this || !delivering) return@exclusive
-                val known: InterleavedConverter? = converters[source]
-                val converter: InterleavedConverter = if (
-                    known != null && known.sourceSampleRate == audio.sampleRate &&
-                    known.sourceChannelCount == audio.channelCount
-                ) {
-                    known
-                } else {
-                    InterleavedConverter(audio.sampleRate, audio.channelCount, format.sampleRate, format.channelCount)
-                        .also { converters[source] = it }
-                }
-                var pending: FloatArray = (playing[source] ?: FloatArray(0)) + converter.convert(audio.samples)
-                // At most a second is held back; what a stalled mixer tap cannot take is dropped.
-                val limit: Int = format.sampleRate * format.channelCount
-                if (pending.size > limit) pending = pending.copyOfRange(pending.size - limit, pending.size)
-                playing[source] = pending
+            while (true) {
+                val (source: Any, audio: AppAudioFrames) = arrived.tryReceive().getOrNull() ?: break
+                if (audio.channelCount !in 1..2 || audio.sampleRate <= 0) continue
+                val track: PlayerTrack = players.getOrPut(source) { PlayerTrack() }
+                // At most a second is held back; what a stalled mixer tap cannot take is dropped and not counted
+                // as lost: the mixer's stream is the recording's timeline, and it has no hole.
+                track.add(audio, format.sampleRate, format.channelCount)
+            }
+            val entries = players.values.iterator()
+            while (entries.hasNext()) {
+                val track: PlayerTrack = entries.next()
+                track.mixInto(samples, frames)
+                // A player that has ended sends nothing more: after a second its state goes.
+                if (track.idleFrames >= format.sampleRate) entries.remove()
             }
         }
 
         // Called with `lock` held.
-        private fun mixPlayers(samples: FloatArray) {
-            val entries = playing.entries.iterator()
-            while (entries.hasNext()) {
-                val entry = entries.next()
-                val held: Int = minOf(samples.size, entry.value.size)
-                for (index in 0 until held) samples[index] = (samples[index] + entry.value[index]).coerceIn(-1f, 1f)
-                if (held == entry.value.size) entries.remove() else {
-                    entry.setValue(entry.value.copyOfRange(held, entry.value.size))
-                }
-            }
+        fun discardPlayers() {
+            while (arrived.tryReceive().isSuccess) Unit
+            players.clear()
         }
 
         // Called with `lock` held.
         fun forgetGap() {
-            playing.clear()
+            discardPlayers()
             lastEndNanos = null
             afterInterruption = false
         }
@@ -306,7 +310,11 @@ internal class AppAudioCapture(
         private fun deliver(block: CaptureBlock) {
             if (block.frames <= 0) return
             lock.exclusive {
-                if (current !== this || !delivering) return@exclusive
+                if (current !== this) return@exclusive
+                if (!delivering) {
+                    discardPlayers()
+                    return@exclusive
+                }
                 if (first) {
                     first = false
                     sink.onEvent(spec.generation, 0, EngineEvent.FirstAudio)
@@ -323,7 +331,7 @@ internal class AppAudioCapture(
                     afterInterruption = false
                 }
                 lastEndNanos = time?.plus(block.frames * NANOS_PER_SECOND / rate)
-                mixPlayers(block.samples)
+                mixPlayers(block.samples, block.frames)
                 sink.onAudio(
                     generation = spec.generation,
                     track = 0,
@@ -336,6 +344,70 @@ internal class AppAudioCapture(
                     platformGapFrames = platformGap,
                 )
             }
+        }
+    }
+}
+
+/** One player's converted audio that is not mixed in yet, kept in the chunks it came in. */
+private class PlayerTrack {
+    private var converter: InterleavedConverter? = null
+    private val chunks: ArrayDeque<FloatArray> = ArrayDeque()
+
+    /** Samples of the first chunk already mixed. */
+    private var head: Int = 0
+    private var held: Int = 0
+
+    /** Output frames mixed since this player last had anything to add. */
+    var idleFrames: Int = 0
+        private set
+
+    fun add(audio: AppAudioFrames, sampleRate: Int, channelCount: Int) {
+        val known: InterleavedConverter? = converter
+        val used: InterleavedConverter = if (
+            known != null && known.sourceSampleRate == audio.sampleRate &&
+            known.sourceChannelCount == audio.channelCount
+        ) {
+            known
+        } else {
+            InterleavedConverter(audio.sampleRate, audio.channelCount, sampleRate, channelCount).also { converter = it }
+        }
+        val chunk: FloatArray = used.convert(audio.samples)
+        idleFrames = 0
+        if (chunk.isEmpty()) return
+        chunks.addLast(chunk)
+        held += chunk.size
+        var excess: Int = held - sampleRate * channelCount
+        while (excess > 0) {
+            val drop: Int = minOf(excess, chunks.first().size - head)
+            consume(drop)
+            excess -= drop
+        }
+    }
+
+    fun mixInto(samples: FloatArray, frames: Int) {
+        if (held == 0) {
+            idleFrames += frames
+            return
+        }
+        var at = 0
+        while (at < samples.size && held > 0) {
+            val chunk: FloatArray = chunks.first()
+            val count: Int = minOf(samples.size - at, chunk.size - head)
+            for (index in 0 until count) {
+                samples[at + index] = (samples[at + index] + chunk[head + index]).coerceIn(-1f, 1f)
+            }
+            at += count
+            consume(count)
+        }
+    }
+
+    /** Takes [count] samples, at most what is left of the first chunk. */
+    private fun consume(count: Int) {
+        head += count
+        held -= count
+        if (head == chunks.first().size) {
+            chunks.removeFirst()
+            head = 0
         }
     }
 }

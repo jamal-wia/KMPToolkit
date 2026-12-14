@@ -169,6 +169,35 @@ class AppAudioCaptureTest {
     }
 
     @Test
+    fun aStalledMixerKeepsTheNewestPlayerAudio_andNeverGrowsTheQueue() = runTest {
+        val spec = EngineOpenSpec(request(AudioSources.deviceAudio(DeviceAudioScope.ThisApp)), 3)
+        val recorded = object : EngineSink by sink {
+            override fun onAudio(
+                generation: Long,
+                track: Int,
+                buffer: FloatArray,
+                offset: Int,
+                frames: Int,
+                channelCount: Int,
+                precision: CapturePrecision,
+                captureTimeNanos: Long?,
+                platformGapFrames: Long,
+            ) {
+                mixed += buffer.copyOfRange(offset, offset + frames * channelCount).toList()
+                assertEquals(0L, platformGapFrames)
+            }
+        }
+        capture.open(spec, recorded)
+        capture.start()
+        val player = Any()
+        // 100 buffers of one frame each arrive while the mixer tap is silent.
+        repeat(100) { playerAudio?.invoke(player, AppAudioFrames(floatArrayOf(it / 128f), 1, 48_000, 1)) }
+        block(CaptureBlock(FloatArray(100), 100, 1L))
+
+        assertEquals(List(64) { (it + 36) / 128f } + List(36) { 0f }, mixed)
+    }
+
+    @Test
     fun otherScopes_areRefused() = runTest {
         val result = capture.open(
             EngineOpenSpec(request(AudioSources.deviceAudio(DeviceAudioScope.System)), 1),
