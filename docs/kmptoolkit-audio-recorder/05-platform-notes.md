@@ -40,7 +40,8 @@ written as the audio arrives.
   `ActualFormat.deviceSampleRate` is reported from API 29 and is `null` below.
 - Processing is off by default: the source is `UNPROCESSED` where supported, otherwise `VOICE_RECOGNITION`. Noise
   suppression or echo cancellation use `VOICE_COMMUNICATION`. Voice isolation is `PLATFORM_CANNOT`. `OpusApplication`
-  is ignored.
+  is ignored. A device that declares `UNPROCESSED` and cannot open it records from `VOICE_RECOGNITION`; `UNPROCESSED`
+  records at a markedly lower level than the other sources.
 - **What the read-back can tell.** Vendors may process in the audio HAL or DSP, which Android neither lists nor lets an
   app switch off. A feature is `Off` only where the source cannot carry it (all three on `UNPROCESSED`, noise
   suppression and gain control on `VOICE_RECOGNITION`), `On` when the effect or, from API 29, the running recording

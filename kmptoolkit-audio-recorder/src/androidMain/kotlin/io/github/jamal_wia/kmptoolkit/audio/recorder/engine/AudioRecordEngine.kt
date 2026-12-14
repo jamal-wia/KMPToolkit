@@ -2,6 +2,7 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
+import android.media.MediaRecorder
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RateConversion
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.PerTrackRates
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualFormat
@@ -370,6 +371,13 @@ internal class AudioRecordEngine(
 
             fun create() {
                 val source: Int? = if (isMicrophone) processing.source(request.processing) else null
+                // Some devices declare an unprocessed source and then cannot build its record. The recognition
+                // source also comes without noise suppression and gain control.
+                val sources: List<Int?> = if (source == MediaRecorder.AudioSource.UNPROCESSED) {
+                    listOf(source, MediaRecorder.AudioSource.VOICE_RECOGNITION)
+                } else {
+                    listOf(source)
+                }
                 val playback: PlaybackCaptureSpec? = if (isMicrophone) null else deviceTrack?.spec
                 var initFailed = false
                 // A record rebuilt after a pause keeps the rate the format was reported with.
@@ -379,28 +387,32 @@ internal class AudioRecordEngine(
                     // The requested channel count first: converting it is the fallback.
                     channelCounts(request.format).flatMap { count -> rates(request.format).map { count to it } }
                 }
-                for ((count: Int, candidate: Int) in layouts) {
-                    for (tried in ladder(request.format.sampleFormat)) {
-                        val spec = RecordSpec(candidate, count, tried, source, playback)
-                        val record: AudioRecordPort = when (val creation: RecordCreation = records.create(spec)) {
-                            is RecordCreation.Created -> creation.record
-                            RecordCreation.FormatRefused -> continue
-                            RecordCreation.InitFailed -> {
-                                initFailed = true
-                                continue
+                for (from: Int? in sources) {
+                    for ((count: Int, candidate: Int) in layouts) {
+                        for (tried in ladder(request.format.sampleFormat)) {
+                            val spec = RecordSpec(candidate, count, tried, from, playback)
+                            val record: AudioRecordPort = when (val creation: RecordCreation = records.create(spec)) {
+                                is RecordCreation.Created -> creation.record
+                                RecordCreation.FormatRefused -> continue
+                                RecordCreation.InitFailed -> {
+                                    initFailed = true
+                                    continue
+                                }
                             }
+                            current = record
+                            encoding = tried
+                            rate = candidate
+                            channels = count
+                            built = true
+                            if (isMicrophone) {
+                                effects = processing.attach(record.sessionId, request.processing, checkNotNull(from))
+                                route?.bind(record) { emit(index, it) }
+                            }
+                            return
                         }
-                        current = record
-                        encoding = tried
-                        rate = candidate
-                        channels = count
-                        built = true
-                        if (isMicrophone) {
-                            effects = processing.attach(record.sessionId, request.processing, checkNotNull(source))
-                            route?.bind(record) { emit(index, it) }
-                        }
-                        return
                     }
+                    // Only a record that did not come up is worth another source.
+                    if (!initFailed) break
                 }
                 throw CaptureRefusedException(if (initFailed) initFailure() else formatRefusal())
             }

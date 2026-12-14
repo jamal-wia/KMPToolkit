@@ -2,6 +2,7 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
+import android.media.MediaRecorder
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior
@@ -160,6 +161,18 @@ class AudioRecordEngineTest {
         assertIs<EngineOpenResult.Opened>(open(harness.engine()))
 
         assertEquals(PcmEncoding.INT32, harness.records.built.single().spec.encoding)
+    }
+
+    @Test
+    fun `an unprocessed source that never comes up falls back to the recognition source`() = runTest {
+        harness.processing.source = MediaRecorder.AudioSource.UNPROCESSED
+        harness.records.broken = { it.source == MediaRecorder.AudioSource.UNPROCESSED }
+
+        assertIs<EngineOpenResult.Opened>(open(harness.engine()))
+
+        val spec = harness.records.built.single().spec
+        assertEquals(MediaRecorder.AudioSource.VOICE_RECOGNITION, spec.source)
+        assertEquals(PcmEncoding.FLOAT32, spec.encoding)
     }
 
     @Test
