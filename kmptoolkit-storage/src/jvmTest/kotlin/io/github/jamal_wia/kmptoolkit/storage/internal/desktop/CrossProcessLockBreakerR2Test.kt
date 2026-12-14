@@ -6,7 +6,6 @@ import io.github.jamal_wia.kmptoolkit.files.FileResult
 import io.github.jamal_wia.kmptoolkit.files.WriteOptions
 import io.github.jamal_wia.kmptoolkit.files.createFileAccess
 import io.github.jamal_wia.kmptoolkit.testsupport.TestFs
-import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import java.io.BufferedReader
 import java.io.File
 import java.io.IOException
@@ -16,7 +15,6 @@ import java.net.URLClassLoader
 import java.nio.channels.FileChannel
 import java.nio.channels.FileLock
 import java.nio.file.Files
-import java.nio.file.attribute.PosixFilePermission
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
@@ -26,6 +24,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotSame
 import kotlin.test.assertTrue
@@ -98,16 +97,12 @@ class CrossProcessLockBreakerR2Test {
 
     @Test
     fun `a lock file created on a volume without hard links is still owner-only where the volume has permissions`() = runBlocking {
-        TestHost.assumePosixFileSemantics("a POSIX mode; the Windows ACL is the files module's test")
-        val probe = File(directory, "umask-probe")
+        val probe = File(directory, "plain-probe")
         Files.createFile(probe.toPath())
-        // path-hygiene-ignore: PH2 reads the mode a plain create gets under this process's umask, on a POSIX host only (assumed above)
-        val plainMode: Set<PosixFilePermission> = Files.getPosixFilePermissions(probe.toPath())
-        org.junit.Assume.assumeTrue(
-            "the umask already hides group and other bits, so the test could not tell",
-            // path-hygiene-ignore: PH2 compares POSIX bits, on a POSIX host only (assumed above)
-            plainMode.any { it != PosixFilePermission.OWNER_READ && it != PosixFilePermission.OWNER_WRITE },
-        )
+        // On a POSIX host whose umask already hides group and other bits a plain create is owner-only too, so the
+        // control is made wide by hand there; a Windows directory hands the plain file the entries it inherits.
+        TestFs.widenAccess(probe)
+        assertFalse(TestFs.isOwnerOnly(probe), "control: the check tells a wide file apart")
         val real: FileAccess = createFileAccess()
         val noLinks = object : FileAccess by real {
             override fun writeAtomically(path: String, bytes: ByteArray, options: WriteOptions): FileResult<Unit> =
@@ -117,15 +112,7 @@ class CrossProcessLockBreakerR2Test {
         assertIs<LockAcquisition.Held>(CrossProcessLock(noLinks).acquire(lockFile, prefix)).close()
 
         assertTrue(lockFile.isFile, "control: the fallback created the lock file")
-        // path-hygiene-ignore: PH2 reads the mode the library set, on a POSIX host only (assumed above)
-        val actual: Set<PosixFilePermission> = Files.getPosixFilePermissions(lockFile.toPath())
-        assertEquals(
-            // path-hygiene-ignore: PH2 the mode plan 4.3 gives the lock file, on a POSIX host only (assumed above)
-            setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
-            actual,
-            "the lock file of the no-hard-link path got the default mode (plan 4.3: 0600); another user can open it and " +
-                "hold a shared lock that blocks every write",
-        )
+        assertTrue(TestFs.isOwnerOnly(lockFile), "the plain-create fallback must not leave the lock file wide")
     }
 
     @Test

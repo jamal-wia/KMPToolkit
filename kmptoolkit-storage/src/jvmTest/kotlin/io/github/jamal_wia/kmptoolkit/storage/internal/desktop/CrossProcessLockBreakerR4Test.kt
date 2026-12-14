@@ -5,7 +5,6 @@ import io.github.jamal_wia.kmptoolkit.storage.StorageError
 import io.github.jamal_wia.kmptoolkit.storage.StorageOperation
 import io.github.jamal_wia.kmptoolkit.storage.StorageResult
 import io.github.jamal_wia.kmptoolkit.testsupport.TestFs
-import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import java.io.File
 import java.nio.channels.FileChannel
 import java.nio.channels.FileLock
@@ -51,7 +50,6 @@ class CrossProcessLockBreakerR4Test {
     }
 
     private fun danglingLink(at: File): File {
-        TestHost.assumePosixFileSemantics("a symbolic link without privileges; Windows needs the create-symlink right")
         val target = File(directory, "gone-target")
         Files.createSymbolicLink(at.toPath(), target.toPath())
         assertFalse(target.exists(), "control: the link's target does not exist")

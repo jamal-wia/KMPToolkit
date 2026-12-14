@@ -6,11 +6,9 @@ import io.github.jamal_wia.kmptoolkit.storage.JvmAppKeyEncryptedKeyValueStorage
 import io.github.jamal_wia.kmptoolkit.storage.StorageError
 import io.github.jamal_wia.kmptoolkit.storage.StorageResult
 import io.github.jamal_wia.kmptoolkit.storage.appKeyStoreId
-import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import java.io.File
 import java.nio.channels.ClosedByInterruptException
 import java.nio.file.Files
-import java.nio.file.Path
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -78,7 +76,7 @@ class DesktopSecureStoreBreakerR6B5Test {
                 "a link to a named pipe",
                 make = { store: File, rig: SecureTestRig ->
                     val pipe = File(rig.directory, "elsewhere-pipe")
-                    NamedPipes.createOrSkip(pipe)
+                    NamedPipes.createSpecialFile(pipe)
                     Files.createSymbolicLink(store.toPath(), pipe.toPath())
                 },
                 check = { store: File, rig: SecureTestRig ->
@@ -88,8 +86,12 @@ class DesktopSecureStoreBreakerR6B5Test {
             ),
             Shape(
                 "a link to /dev/null",
-                make = { store: File, _ -> Files.createSymbolicLink(store.toPath(), Path.of("/dev/null")) },
-                check = { store: File, _ -> assertEquals(Path.of("/dev/null"), Files.readSymbolicLink(store.toPath()), "the link was replaced") },
+                make = { store: File, rig: SecureTestRig ->
+                    Files.createSymbolicLink(store.toPath(), NamedPipes.deviceTarget("/dev/null", rig.directory))
+                },
+                check = { store: File, rig: SecureTestRig ->
+                    assertEquals(NamedPipes.deviceTarget("/dev/null", rig.directory), Files.readSymbolicLink(store.toPath()), "the link was replaced")
+                },
             ),
         )
     }
@@ -103,7 +105,6 @@ class DesktopSecureStoreBreakerR6B5Test {
      */
     @Test
     fun `a store path that is not a regular file fails every operation of both store types and is never moved or replaced`() {
-        TestHost.assumePosixFileSemantics("symbolic links, pipes and /dev/null")
         for (shape: Shape in shapes()) {
             for (kind: String in listOf("os", "app")) {
                 SecureTestRig(DesktopOs.MACOS).use { rig: SecureTestRig ->
@@ -151,7 +152,6 @@ class DesktopSecureStoreBreakerR6B5Test {
      */
     @Test
     fun `a dangling link at the store path fails a write with OperationFailed at once and never creates the target`() {
-        TestHost.assumePosixFileSemantics("symbolic links")
         val wrong: MutableList<String> = mutableListOf()
         for (os: DesktopOs in listOf(DesktopOs.MACOS, DesktopOs.LINUX, DesktopOs.WINDOWS)) {
             SecureTestRig(os).use { rig: SecureTestRig ->

@@ -6,7 +6,6 @@ import io.github.jamal_wia.kmptoolkit.files.FileResult
 import io.github.jamal_wia.kmptoolkit.files.WriteOptions
 import io.github.jamal_wia.kmptoolkit.files.createFileAccess
 import io.github.jamal_wia.kmptoolkit.testsupport.TestFs
-import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
@@ -16,7 +15,6 @@ import java.nio.file.attribute.AclEntryPermission
 import java.nio.file.attribute.AclEntryType
 import java.nio.file.attribute.FileAttribute
 import java.nio.file.attribute.GroupPrincipal
-import java.nio.file.attribute.PosixFilePermission
 import java.nio.file.attribute.UserPrincipal
 import java.nio.file.attribute.UserPrincipalLookupService
 import java.nio.file.attribute.UserPrincipalNotFoundException
@@ -100,16 +98,10 @@ class CrossProcessLockRound5Test {
     }
 
     @Test
-    fun `on a POSIX host the fallback creates the lock file with mode 0600`() = runBlocking {
-        TestHost.assumePosixFileSemantics("a POSIX mode; the Windows ACL is CrossProcessLockWindowsAclRound5Test")
-
+    fun `the fallback creates the lock file owner-only`() = runBlocking {
         assertIs<LockAcquisition.Held>(CrossProcessLock(noLinks).acquire(lockFile, prefix)).close()
 
-        // path-hygiene-ignore: PH2 reads the mode the library set, on a POSIX host only (assumed above)
-        val actual: Set<PosixFilePermission> = Files.getPosixFilePermissions(lockFile.toPath())
-        // path-hygiene-ignore: PH2 the mode a POSIX host must show, on a POSIX host only (assumed above)
-        val ownerOnly: Set<PosixFilePermission> = setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE)
-        assertEquals(ownerOnly, actual)
+        assertTrue(TestFs.isOwnerOnly(lockFile))
     }
 
     @Test

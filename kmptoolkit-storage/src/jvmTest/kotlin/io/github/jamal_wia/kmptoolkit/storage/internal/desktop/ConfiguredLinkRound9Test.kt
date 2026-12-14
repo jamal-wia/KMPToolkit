@@ -11,7 +11,6 @@ import io.github.jamal_wia.kmptoolkit.storage.StorageError
 import io.github.jamal_wia.kmptoolkit.storage.StorageOperation
 import io.github.jamal_wia.kmptoolkit.storage.StorageResult
 import io.github.jamal_wia.kmptoolkit.storage.appKeyStoreId
-import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -79,7 +78,6 @@ class ConfiguredLinkRound9Test {
 
     @Test
     fun `an OS-key store whose link target vanishes after the path was resolved refuses put and ensureKey on every OS`() {
-        TestHost.assumePosixFileSemantics("symbolic links")
         runBlocking {
             withTimeout(HANG_BOUND) {
                 for (os: DesktopOs in listOf(DesktopOs.MACOS, DesktopOs.LINUX, DesktopOs.WINDOWS)) {
@@ -109,7 +107,6 @@ class ConfiguredLinkRound9Test {
 
     @Test
     fun `an app-key store whose link target vanishes after the path was resolved refuses put`() {
-        TestHost.assumePosixFileSemantics("symbolic links")
         runBlocking {
             withTimeout(HANG_BOUND) {
                 SecureTestRig().use { rig: SecureTestRig ->

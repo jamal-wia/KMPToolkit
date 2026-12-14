@@ -35,7 +35,7 @@ class JvmKeyValueStorageNamedPipeRound7Test {
         assertEquals(StorageResult.Success(Unit), NamedPipes.answersWithinBound("control", emptyList()) { storage.put("a", "1") }, "control")
         val lock: File = CrossProcessLock.lockFileOf(file)
         assertEquals(true, lock.delete(), "control: the lock file existed")
-        NamedPipes.createOrSkip(lock)
+        NamedPipes.createSpecialFile(lock)
 
         val put: StorageResult<Unit> = NamedPipes.answersWithinBound("put", listOf(lock)) { storage.put("b", "2") }
 
@@ -50,7 +50,7 @@ class JvmKeyValueStorageNamedPipeRound7Test {
     @Test
     fun `a named pipe as the storage file answers OperationFailed for every operation and is never replaced`() {
         val file = File(directory, "pipe.properties")
-        NamedPipes.createOrSkip(file)
+        NamedPipes.createSpecialFile(file)
         val storage = JvmKeyValueStorage(file, Dispatchers.IO)
         val calls: List<Pair<StorageOperation, suspend () -> StorageResult<*>>> = listOf(
             StorageOperation.GET to { storage.get("a") },

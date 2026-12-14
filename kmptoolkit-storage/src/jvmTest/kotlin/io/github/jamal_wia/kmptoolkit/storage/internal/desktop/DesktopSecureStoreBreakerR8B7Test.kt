@@ -11,7 +11,6 @@ import io.github.jamal_wia.kmptoolkit.storage.EncryptedKeyValueStorage
 import io.github.jamal_wia.kmptoolkit.storage.StorageError
 import io.github.jamal_wia.kmptoolkit.storage.StorageOperation
 import io.github.jamal_wia.kmptoolkit.storage.StorageResult
-import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
@@ -157,7 +156,6 @@ class DesktopSecureStoreBreakerR8B7Test {
      */
     @Test
     fun `every spelling without the exact suffix behind a link is refused before any native call and moves nothing`() {
-        TestHost.assumePosixFileSemantics("symbolic links")
         runBlocking {
             withTimeout(HANG_BOUND) {
                 val targets: List<String> = listOf("t", "t.bin ", "t.ｂｉｎ", "t.bın", "t.biń", "t.bi")
@@ -200,7 +198,6 @@ class DesktopSecureStoreBreakerR8B7Test {
      */
     @Test
     fun `a doubled suffix behind a link has its own identity and never touches the store whose name it extends`() {
-        TestHost.assumePosixFileSemantics("symbolic links")
         runBlocking {
             withTimeout(HANG_BOUND) {
                 for (os: DesktopOs in listOf(DesktopOs.MACOS, DesktopOs.LINUX)) {
@@ -274,7 +271,6 @@ class DesktopSecureStoreBreakerR8B7Test {
      */
     @Test
     fun `races around a link at the configured name never create at the far end and never touch a user's file`() {
-        TestHost.assumePosixFileSemantics("symbolic links")
         runBlocking {
             withTimeout(HANG_BOUND) {
                 for (race: Int in 1..3) {
@@ -332,7 +328,6 @@ class DesktopSecureStoreBreakerR8B7Test {
      */
     @Test
     fun `a store directory that is a dangling link creates nothing at the far end`() {
-        TestHost.assumePosixFileSemantics("symbolic links")
         runBlocking {
             withTimeout(HANG_BOUND) {
                 for (os: DesktopOs in listOf(DesktopOs.MACOS, DesktopOs.LINUX, DesktopOs.WINDOWS)) {

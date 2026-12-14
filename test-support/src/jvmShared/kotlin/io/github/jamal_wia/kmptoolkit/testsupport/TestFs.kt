@@ -79,6 +79,72 @@ public object TestFs {
     }
 
     /**
+     * True when only the owner can use [file]: on a POSIX host the mode is exactly `rw-------` (`rwx------`
+     * for a directory); on a host with access control lists every entry allows, and names the current user
+     * or SYSTEM only. A file system with neither view fails the test.
+     *
+     * @since 8.0.0
+     */
+    public fun isOwnerOnly(file: File): Boolean {
+        val path: Path = file.toPath()
+        // path-hygiene-ignore: PH2 TestFs is the one place that wraps the POSIX file API for tests, and it falls back to the Windows ACL where that differs
+        val posix: PosixFileAttributeView? = Files.getFileAttributeView(path, PosixFileAttributeView::class.java)
+        if (posix != null) {
+            val expected: MutableSet<PosixFilePermission> = mutableSetOf(
+                // path-hygiene-ignore: PH2 TestFs is the one place that wraps the POSIX file API for tests
+                PosixFilePermission.OWNER_READ,
+                // path-hygiene-ignore: PH2 TestFs is the one place that wraps the POSIX file API for tests
+                PosixFilePermission.OWNER_WRITE,
+            )
+            // path-hygiene-ignore: PH2 TestFs is the one place that wraps the POSIX file API for tests
+            if (file.isDirectory) expected += PosixFilePermission.OWNER_EXECUTE
+            // path-hygiene-ignore: PH2 TestFs is the one place that wraps the POSIX file API for tests
+            return posix.readAttributes().permissions() == expected
+        }
+        val acl: AclFileAttributeView = requireNotNull(Files.getFileAttributeView(path, AclFileAttributeView::class.java)) {
+            "the file system supports neither POSIX permissions nor ACLs for $file"
+        }
+        val lookup = path.fileSystem.userPrincipalLookupService
+        val owners: Set<UserPrincipal> = setOf(
+            lookup.lookupPrincipalByName(System.getProperty("user.name")),
+            runCatching { lookup.lookupPrincipalByName("NT AUTHORITY\\SYSTEM") }
+                .getOrElse { lookup.lookupPrincipalByName("SYSTEM") },
+        )
+        val entries: List<AclEntry> = acl.acl
+        return entries.isNotEmpty() && entries.all { it.type() == AclEntryType.ALLOW && it.principal() in owners }
+    }
+
+    /**
+     * Gives others access to [file] the way an outsider would (POSIX: group and other read bits; ACL: an
+     * entry allowing Everyone to read), so that [isOwnerOnly] is false afterwards.
+     *
+     * @since 8.0.0
+     */
+    public fun widenAccess(file: File) {
+        val path: Path = file.toPath()
+        // path-hygiene-ignore: PH2 TestFs is the one place that wraps the POSIX file API for tests, and it falls back to the Windows ACL where that differs
+        val posix: PosixFileAttributeView? = Files.getFileAttributeView(path, PosixFileAttributeView::class.java)
+        if (posix != null) {
+            posix.setPermissions(
+                // path-hygiene-ignore: PH2 TestFs is the one place that wraps the POSIX file API for tests
+                posix.readAttributes().permissions() + PosixFilePermission.GROUP_READ + PosixFilePermission.OTHERS_READ,
+            )
+            return
+        }
+        val acl: AclFileAttributeView = requireNotNull(Files.getFileAttributeView(path, AclFileAttributeView::class.java)) {
+            "the file system supports neither POSIX permissions nor ACLs for $file"
+        }
+        val everyone: UserPrincipal = runCatching { path.fileSystem.userPrincipalLookupService.lookupPrincipalByName("Everyone") }
+            // The account name is localised; the well-known SID is not resolvable by name there.
+            .getOrElse { path.fileSystem.userPrincipalLookupService.lookupPrincipalByName("BUILTIN\\Users") }
+        acl.acl = acl.acl + AclEntry.newBuilder()
+            .setType(AclEntryType.ALLOW)
+            .setPrincipal(everyone)
+            .setPermissions(AclEntryPermission.READ_DATA)
+            .build()
+    }
+
+    /**
      * The number of file descriptors this process has open, or `null` when the host cannot say (Windows,
      * or a JVM without the Unix management bean and without `/proc/self/fd` or `/dev/fd`). A test that
      * needs the count calls `assumeTrue(count != null)`.

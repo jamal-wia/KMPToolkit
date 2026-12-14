@@ -1,6 +1,5 @@
 package io.github.jamal_wia.kmptoolkit.storage.internal.desktop
 
-import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import java.io.File
 import java.io.IOException
 import java.net.StandardProtocolFamily
@@ -50,7 +49,7 @@ class CrossProcessLockRound7Test {
     @Test
     fun `a named pipe at the lock path fails at once and the repaired path locks`() {
         val lockFile = File(directory, "pipe.lock")
-        NamedPipes.createOrSkip(lockFile)
+        NamedPipes.createSpecialFile(lockFile)
 
         val outcome: LockAcquisition = NamedPipes.answersWithinBound("pipe", listOf(lockFile)) {
             CrossProcessLock(deadline = 1.seconds).acquire(lockFile, prefix)
@@ -64,9 +63,8 @@ class CrossProcessLockRound7Test {
 
     @Test
     fun `a link to a named pipe is refused too and the pipe is not opened`() {
-        TestHost.assumePosixFileSemantics("symbolic links without privileges")
         val pipe = File(directory, "target.pipe")
-        NamedPipes.createOrSkip(pipe)
+        NamedPipes.createSpecialFile(pipe)
         val lockFile = File(directory, "link.lock")
         Files.createSymbolicLink(lockFile.toPath(), pipe.toPath())
 
@@ -81,11 +79,8 @@ class CrossProcessLockRound7Test {
 
     @Test
     fun `a link to a device is refused instead of being locked`() {
-        TestHost.assumePosixFileSemantics("a device node and links")
-        val device = File("/dev/null")
-        org.junit.Assume.assumeTrue("no /dev/null here", device.exists() && !Files.isRegularFile(device.toPath()))
         val lockFile = File(directory, "device.lock")
-        Files.createSymbolicLink(lockFile.toPath(), device.toPath())
+        Files.createSymbolicLink(lockFile.toPath(), NamedPipes.deviceTarget("/dev/null", directory))
 
         val outcome: LockAcquisition = NamedPipes.answersWithinBound("device", emptyList()) {
             CrossProcessLock(deadline = 1.seconds).acquire(lockFile, prefix)
@@ -98,17 +93,12 @@ class CrossProcessLockRound7Test {
 
     @Test
     fun `a socket at the lock path is refused at once`() {
-        TestHost.assumePosixFileSemantics("unix domain sockets")
         // A short directory name: a Unix domain socket path is limited to about 100 bytes.
         val shortDirectory: File = Files.createTempDirectory("k").toFile()
         val lockFile = File(shortDirectory, "s.lock")
         val server: ServerSocketChannel = ServerSocketChannel.open(StandardProtocolFamily.UNIX)
         try {
-            try {
-                server.bind(UnixDomainSocketAddress.of(lockFile.toPath()))
-            } catch (error: IOException) {
-                org.junit.Assume.assumeTrue("a socket cannot be bound at this path (${error.message})", false)
-            }
+            server.bind(UnixDomainSocketAddress.of(lockFile.toPath()))
             assertTrue(lockFile.exists() && !Files.isRegularFile(lockFile.toPath()), "control: a socket sits at the lock path")
 
             val outcome: LockAcquisition = NamedPipes.answersWithinBound("socket", emptyList()) {

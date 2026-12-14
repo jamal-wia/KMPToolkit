@@ -5,7 +5,6 @@ import io.github.jamal_wia.kmptoolkit.files.FileMetadata
 import io.github.jamal_wia.kmptoolkit.files.FileResult
 import io.github.jamal_wia.kmptoolkit.files.WriteOptions
 import io.github.jamal_wia.kmptoolkit.files.createFileAccess
-import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicBoolean
@@ -51,7 +50,6 @@ class CrossProcessLockA5BreakerR5Test {
     }
 
     private fun assumeLinks() {
-        TestHost.assumePosixFileSemantics("symbolic links without privileges; Windows needs the create-symlink right")
     }
 
     private fun link(at: File, to: File): File {

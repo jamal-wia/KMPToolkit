@@ -1,6 +1,5 @@
 package io.github.jamal_wia.kmptoolkit.storage
 
-import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.AfterTest
@@ -29,7 +28,6 @@ class JvmKeyValueStorageDanglingLinkRound8Test {
 
     @Test
     fun `a dangling link at the plain store file reads as no file and the first write replaces the link but never creates its target`() {
-        TestHost.assumePosixFileSemantics("symbolic links")
         val file = File(directory, "store.properties")
         val target = File(directory, "moved-away.properties")
         Files.createSymbolicLink(file.toPath(), target.toPath())
