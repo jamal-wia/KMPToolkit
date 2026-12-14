@@ -92,7 +92,9 @@ player joins the audio player, and the iOS audio and video modules share one aud
   `ScriptedAudioInput`), `FakeAudioInputs` and `sineSamples`.
 - `kmptoolkit-audio-player` (Android, iOS, `jvm`): `live.createLiveAudioPlayer` and `LiveAudioPlayer`, which plays PCM
   the app pushes: bounded queue, start threshold, underrun policy, drain and flush. An interruption pauses it and it
-  never resumes by itself.
+  never resumes by itself. On Android a
+  `VoiceCommunication` player takes the audio focus only for a while, ducks when asked to and renders on an
+  audio-priority thread.
 - `kmptoolkit-audio-player-testing`: `FakeLiveAudioPlayer` and `ScriptedLiveOutput`.
 - `kmptoolkit-files` (Android, iOS, `jvm`): `FileAccess.openWriter` returns a `FileWriter` for writing an existing file
   in place (`append`, `writeAt`, `sync`, `size`, `close`), with `UnexpectedSizeException` and `ClosedException`;

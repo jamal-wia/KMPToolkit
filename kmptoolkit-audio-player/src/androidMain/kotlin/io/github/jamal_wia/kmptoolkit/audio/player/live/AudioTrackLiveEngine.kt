@@ -2,6 +2,7 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
+import android.os.Process
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlin.time.Duration.Companion.milliseconds
@@ -12,6 +13,9 @@ import kotlinx.coroutines.flow.update
 
 private const val BLOCK_DIVISOR: Int = 100 // blocks of 10 ms
 
+/** How much of its volume the output keeps while another sound asks it to duck. */
+private const val DUCKED_VOLUME: Float = 0.2f
+
 /** One streaming output track in float. */
 internal interface LiveTrack {
     fun play()
@@ -21,6 +25,9 @@ internal interface LiveTrack {
 
     /** Drops what is queued; only while paused. */
     fun flush()
+
+    /** 0..1. */
+    fun setVolume(volume: Float)
 
     /** Blocks until the samples are taken and returns how many, fewer when paused, negative on an error. */
     fun write(samples: FloatArray, offset: Int, size: Int): Int
@@ -55,6 +62,8 @@ internal object ThreadRenderLoops : RenderLoops {
     override fun start(step: () -> Boolean): RenderLoop {
         val thread = Thread(
             {
+                // Scheduled late, the small track buffer underruns.
+                Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
                 while (step()) {
                     // The step does the work.
                 }
@@ -77,6 +86,9 @@ internal enum class FocusChange {
 
     /** Taken for good; nothing follows. */
     LOST_FOR_GOOD,
+
+    /** Another sound plays over this one for a moment and asks it to be quieter; [REGAINED] follows. */
+    DUCK,
 
     REGAINED,
 }
@@ -120,7 +132,7 @@ internal class AudioTrackLiveEngine(
         close()
         val track: LiveTrack = tracks.create(format, usage, volume)
             ?: return LiveResult.Failure(LivePlaybackError.UnsupportedFormat(format, reason = null))
-        val opened = Output(track, format, usage)
+        val opened = Output(track, format, usage, volume)
         output.value = opened
         track.setRoutingListener {
             // A report already posted to the platform thread may run after close.
@@ -217,6 +229,7 @@ internal class AudioTrackLiveEngine(
     }
 
     private fun abandonFocus() {
+        output.value?.restoreVolume()
         listening = null
         interrupted = false
         focus?.close()
@@ -244,7 +257,14 @@ internal class AudioTrackLiveEngine(
                     opened.releaseMode()
                     abandonFocus()
                 }
-                FocusChange.REGAINED -> interrupted = false
+                FocusChange.DUCK -> {
+                    opened.duck()
+                    return@exclusive null
+                }
+                FocusChange.REGAINED -> {
+                    opened.restoreVolume()
+                    interrupted = false
+                }
             }
             when {
                 change != FocusChange.REGAINED && !wasInterrupted -> Report.INTERRUPTED
@@ -269,6 +289,7 @@ internal class AudioTrackLiveEngine(
         val track: LiveTrack,
         format: LiveAudioFormat,
         val usage: LivePlaybackUsage,
+        private val volume: Float,
     ) {
         val failed: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
@@ -285,6 +306,7 @@ internal class AudioTrackLiveEngine(
         val rendered: MutableStateFlow<Int> = MutableStateFlow(0)
 
         private var mode: AutoCloseable? = null // under the lock
+        private var ducked: Boolean = false // under the lock
         private var loop: RenderLoop? = null
         private var ending: RenderLoop? = null // told to stop and not yet known to have ended
         private var halting: MutableStateFlow<Boolean> = MutableStateFlow(false) // replaced by every run
@@ -329,6 +351,19 @@ internal class AudioTrackLiveEngine(
             track.flush()
             pendingSize = 0
             rendered.value = 0
+        }
+
+        /** Under the lock. */
+        fun duck() {
+            ducked = true
+            track.setVolume(volume * DUCKED_VOLUME)
+        }
+
+        /** Under the lock. */
+        fun restoreVolume() {
+            if (!ducked) return
+            ducked = false
+            track.setVolume(volume)
         }
 
         /** Under the lock: gives the communication mode back until the next [run]. */

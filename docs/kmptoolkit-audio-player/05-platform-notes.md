@@ -360,11 +360,12 @@ could not open or play the source, without detail; VLC's own log has it).
 **Android** (`AudioTrack`, float PCM). `start` requests audio focus and fails with `SessionRefused` when the system
 does not grant it; `pause` gives the focus back, except during an interruption, so that its end is still heard. A loss
 of focus pauses the player and is reported as an interruption; the end of a passing loss is only reported
-(`InterruptionEnded`, `resumed = false`), and a loss that only asks to duck is left to the system. With
-`VoiceCommunication` the player holds `MODE_IN_COMMUNICATION` while it is started (not while paused, interrupted or only
-open), through the owner the suite
-shares with the recorder; the app has to declare `MODIFY_AUDIO_SETTINGS` for the mode to change. A format the device
-cannot build a track for is `UnsupportedFormat`.
+(`InterruptionEnded`, `resumed = false`). With `VoiceCommunication` the player holds `MODE_IN_COMMUNICATION` while it
+is started (not while paused, interrupted or only open), through the owner the suite shares with the recorder; the app
+has to declare `MODIFY_AUDIO_SETTINGS` for the mode to change. The audio focus is taken for good with `Media` and for a
+while (`AUDIOFOCUS_GAIN_TRANSIENT`) with `VoiceCommunication`, so that music under a conversation comes back. When the
+system asks the player to duck (below API 26, and for speech) it plays at a fifth of its volume until the focus is
+back. A format the device cannot build a track for is `UnsupportedFormat`.
 
 **iOS** (a player node on the suite's shared `AVAudioEngine`, which is what lets voice processing cancel its echo next
 to a capture). With `managesAudioSession = true` (the default) the player holds the shared session for playback while

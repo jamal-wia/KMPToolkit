@@ -24,7 +24,7 @@ class AndroidLiveFocusTest {
     private val shadow = shadowOf(application.getSystemService(Context.AUDIO_SERVICE) as AudioManager)
 
     @Test
-    fun `losses and gains of the platform are passed on and ducking is not`() {
+    fun `losses, requests to duck and gains of the platform are passed on`() {
         val changes: MutableList<FocusChange> = mutableListOf()
         val request: AutoCloseable? = AndroidLiveFocus(application)
             .request(LivePlaybackUsage.VoiceCommunication) { changes.add(it) }
@@ -37,8 +37,21 @@ class AndroidLiveFocusTest {
         platform.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
         request.close()
 
-        assertEquals(listOf(FocusChange.LOST, FocusChange.REGAINED, FocusChange.LOST_FOR_GOOD), changes)
+        assertEquals(
+            listOf(FocusChange.LOST, FocusChange.DUCK, FocusChange.REGAINED, FocusChange.LOST_FOR_GOOD),
+            changes,
+        )
         assertNotNull(shadow.lastAbandonedAudioFocusRequest)
+    }
+
+    @Test
+    fun `a conversation takes the focus for a while and media for good`() {
+        AndroidLiveFocus(application).request(LivePlaybackUsage.VoiceCommunication) {}
+        val conversation: Int = shadow.lastAudioFocusRequest.audioFocusRequest.focusGain
+        AndroidLiveFocus(application).request(LivePlaybackUsage.Media) {}
+
+        assertEquals(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT, conversation)
+        assertEquals(AudioManager.AUDIOFOCUS_GAIN, shadow.lastAudioFocusRequest.audioFocusRequest.focusGain)
     }
 
     @Test
