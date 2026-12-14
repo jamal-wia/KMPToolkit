@@ -2,6 +2,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- The Audio Lab records, plays, captures other apps playback and keeps recording in the background. The library
+         itself declares none of these: an app does, as this one shows. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -28,6 +38,31 @@
             android:exported="false"
             android:label="@string/app_name"
             android:theme="@style/Theme.KMPToolkit" />
+        <!-- The Audio Lab of the audio device checks; started from MainActivity only. -->
+        <activity
+            android:name=".lab.AudioLabActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.KMPToolkit" />
+        <activity
+            android:name=".lab.IsolatedAudioLabActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:process=":capture"
+            android:theme="@style/Theme.KMPToolkit" />
+        <service
+            android:name=".lab.LabCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|mediaProjection" />
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/audio_lab_paths" />
+        </provider>
     </application>
 
 </manifest>
