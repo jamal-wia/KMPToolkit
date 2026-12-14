@@ -11,6 +11,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
+import io.github.jamal_wia.kmptoolkit.audio.recorder.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingFeature
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
@@ -26,6 +27,7 @@ import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineClient
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineClientKind
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineException
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineHost
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineInstance
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineLease
@@ -308,6 +310,10 @@ internal class AvEngineCapture(
         private val generation: Long = spec.generation
 
         private var hold: AudioSessionHold? = null
+        private var stereo: Boolean = false
+
+        /** Whether voice processing was on at the last install; the engine queue's. */
+        private var voiceWasOn: Boolean = plan.voiceProcessing
         var lease: AudioEngineLease? = null
             private set
         private var tap: InputTap? = null
@@ -375,6 +381,15 @@ internal class AvEngineCapture(
             afterInterruption = false
         }
 
+        private fun engineError(operation: RecorderOperation, broken: Throwable): RecorderError {
+            val why: StartRefusal? = iosStartRefusal((broken as? AudioEngineException)?.errorCode)
+            return if (why != null) {
+                RecorderError.StartRefused(why)
+            } else {
+                RecorderError.EngineFailure(operation, broken)
+            }
+        }
+
         /** Session, port and engine; on failure everything taken here is given back. */
         fun acquire(operation: RecorderOperation): RecorderError? {
             val failure: RecorderError? = try {
@@ -387,13 +402,15 @@ internal class AvEngineCapture(
                 }
                 refusal
             } catch (refused: AudioSessionRefusedException) {
+                val why: StartRefusal? = iosStartRefusal(refused.errorCode)
                 when {
                     refused.errorDomain == "kmptoolkit" -> RecorderError.MicrophoneBusy(null)
+                    why != null -> RecorderError.StartRefused(why)
                     operation == RecorderOperation.PREPARE -> RecorderError.EngineFailure(operation, refused)
                     else -> RecorderError.StartRefused(StartRefusal.SESSION_REFUSED)
                 }
             } catch (@Suppress("TooGenericExceptionCaught") broken: Throwable) {
-                RecorderError.EngineFailure(operation, broken)
+                engineError(operation, broken)
             }
             if (failure != null) releaseInput()
             return failure
@@ -405,7 +422,7 @@ internal class AvEngineCapture(
                     input = true,
                     // Measurement keeps the system's own processing away from the signal.
                     mode = if (plan.voiceProcessing) AudioSessionMode.VOICE_CHAT else AudioSessionMode.MEASUREMENT,
-                    options = iosRouteOptions(selection),
+                    options = iosRouteOptions(selection, request.playback),
                     owner = SESSION_OWNER,
                 ),
             )
@@ -419,9 +436,28 @@ internal class AvEngineCapture(
                     val port: String? = route.port?.id?.value
                     if (port != null) taken.setPreferredInput(port)
                     lock.exclusive { preferredId = port }
+                    if (port == null && plan.voiceProcessing) keepOffBluetoothMicrophone(taken)
+                    takeStereo(route.port)
                     null
                 }
             }
+        }
+
+        // Voice processing allows Bluetooth hands-free by itself, and the system would then take a headset's
+        // microphone that was never asked for. Not a preference of the request, so losing it is no device loss.
+        private fun keepOffBluetoothMicrophone(taken: AudioSessionHold) {
+            val inputs: List<AudioDeviceInfo> = deviceList.value
+            if (inputs.any { it.kind == InputKind.WIRED_HEADSET || it.kind == InputKind.USB }) return
+            val builtIn: AudioDeviceInfo = inputs.firstOrNull { it.kind == InputKind.BUILT_IN } ?: return
+            runCatching { taken.setPreferredInput(builtIn.id.value) }
+        }
+
+        // Stereo from the built-in microphones has to be asked for; the tap reports what the input then gives.
+        private fun takeStereo(preferred: AudioDeviceInfo?) {
+            if (request.format.channelCount != 2 || plan.voiceProcessing) return
+            val input: AudioDeviceInfo = preferred ?: platform.currentInput() ?: return
+            if (input.kind != InputKind.BUILT_IN) return
+            stereo = platform.requestStereo(input.id)
         }
 
         fun reactivate(): RecorderError? = try {
@@ -432,7 +468,7 @@ internal class AvEngineCapture(
             if (refused.stage == AudioSessionRefusedException.Stage.PREFERRED_INPUT) {
                 null
             } else {
-                RecorderError.StartRefused(StartRefusal.SESSION_REFUSED)
+                RecorderError.StartRefused(iosStartRefusal(refused.errorCode) ?: StartRefusal.SESSION_REFUSED)
             }
         }
 
@@ -461,7 +497,7 @@ internal class AvEngineCapture(
                 lock.exclusive { started = true }
                 null
             } catch (@Suppress("TooGenericExceptionCaught") broken: Throwable) {
-                RecorderError.EngineFailure(operation, broken)
+                engineError(operation, broken)
             }
         }
 
@@ -473,6 +509,10 @@ internal class AvEngineCapture(
                 }
                 runCatching { running?.stop() }
                 runCatching { running?.release() }
+            }
+            if (stereo) {
+                stereo = false
+                platform.resetStereo()
             }
             hold?.release()
             hold = null
@@ -579,12 +619,18 @@ internal class AvEngineCapture(
                 gainControl = voice && platform.gainControlActive(engine),
                 microphoneMode = platform.microphoneMode(),
             )
-            lock.exclusive {
+            val interruptedNow: Boolean = lock.exclusive {
                 untapped = false
                 deviceRate = installed.deviceSampleRate
                 deviceChannels = installed.deviceChannelCount
                 applied = now
+                interrupted
             }
+            if (voice) platform.setDucking(engine, request.playback.otherApps == OtherAppsAudio.Duck)
+            // Voice processing switches the session to voice chat behind the coordinator's back, and switching it
+            // off leaves it there: a raw recording would go on with the system's voice equalisation.
+            if (voiceWasOn && !voice && !interruptedNow) runCatching { hold?.reconfigure() }
+            voiceWasOn = voice
         }
 
         private fun deliver(block: CaptureBlock) {
@@ -647,7 +693,13 @@ internal class AvEngineCapture(
                     lock.exclusive {
                         if (current !== this) return@exclusive null
                         interrupted = true
-                        EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(event.wasSuspended))
+                        EngineEvent.Interrupted(
+                            if (event.builtInMicMuted) {
+                                InterruptionReason.BuiltInMicrophoneMuted
+                            } else {
+                                InterruptionReason.AudioSessionInterrupted(event.wasSuspended)
+                            },
+                        )
                     },
                 )
                 is AudioSessionEvent.InterruptionEnded -> report(

@@ -11,6 +11,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceAudioScope
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
+import io.github.jamal_wia.kmptoolkit.audio.recorder.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingFeature
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingRequest
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
@@ -38,6 +39,7 @@ import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionEvent
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionHold
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionMode
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionNeed
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionOptions
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -107,7 +109,15 @@ internal class AppAudioCapture(
         return try {
             if (managesAudioSession) {
                 capture.hold = session.acquire(
-                    AudioSessionNeed(input = false, mode = AudioSessionMode.DEFAULT, owner = "audio-recorder-app"),
+                    AudioSessionNeed(
+                        input = false,
+                        mode = AudioSessionMode.DEFAULT,
+                        options = AudioSessionOptions(
+                            mixWithOthers = request.playback.otherApps == OtherAppsAudio.Mix,
+                            duckOthers = request.playback.otherApps == OtherAppsAudio.Duck,
+                        ),
+                        owner = "audio-recorder-app",
+                    ),
                 )
             }
             capture.lease = host.attach(capture)

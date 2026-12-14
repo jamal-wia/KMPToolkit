@@ -19,6 +19,60 @@ public enum class InterruptionPolicy { Stop, Continue }
 public enum class DeviceLossPolicy { FollowSystem, Stop }
 
 /**
+ * Where playback comes out of the device itself while a recording holds the microphone, when nothing is
+ * connected to carry it.
+ *
+ * @since 8.0.0
+ */
+public enum class BuiltInOutput {
+    /** The loudspeaker: what a two-way conversation or an assistant needs. */
+    Loudspeaker,
+
+    /** The earpiece, for listening with the device at the ear. */
+    Earpiece,
+}
+
+/**
+ * What the audio of other apps does while a recording holds the microphone.
+ *
+ * @since 8.0.0
+ */
+public enum class OtherAppsAudio {
+    /** It is stopped (the system's usual behaviour for a recording). */
+    Stop,
+
+    /** It goes on, lowered. */
+    Duck,
+
+    /** It goes on as it was, and may be heard by the microphone. */
+    Mix,
+}
+
+/**
+ * What playback does while this recording holds the microphone.
+ *
+ * A connected headset, wired, USB or Bluetooth, always carries the playback; a Bluetooth headset keeps its
+ * music quality unless the input selection takes its microphone ([InputSelection.BluetoothHeadset]).
+ * [builtInOutput] matters only when no headset is connected. Playback the device plays aloud is heard by the
+ * microphone unless echo cancellation is on. Echo cancellation can lower other audio whatever is asked here.
+ *
+ * The app's own players are never stopped by a recording.
+ *
+ * @since 8.0.0
+ */
+public class PlaybackPolicy(
+    public val builtInOutput: BuiltInOutput = BuiltInOutput.Loudspeaker,
+    public val otherApps: OtherAppsAudio = OtherAppsAudio.Stop,
+) {
+    override fun equals(other: Any?): Boolean =
+        this === other || other is PlaybackPolicy && builtInOutput == other.builtInOutput && otherApps == other.otherApps
+
+    override fun hashCode(): Int = 31 * builtInOutput.hashCode() + otherApps.hashCode()
+
+    override fun toString(): String = "PlaybackPolicy(builtInOutput=$builtInOutput, otherApps=$otherApps)"
+}
+
+/**
  * What a pause does to the input.
  *
  * @since 8.0.0

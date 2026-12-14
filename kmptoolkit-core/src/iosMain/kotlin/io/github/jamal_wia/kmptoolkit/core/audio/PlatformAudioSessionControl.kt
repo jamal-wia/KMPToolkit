@@ -16,6 +16,7 @@ import platform.AVFAudio.AVAudioSession
 import platform.AVFAudio.AVAudioSessionCategoryOptionAllowBluetooth
 import platform.AVFAudio.AVAudioSessionCategoryOptionAllowBluetoothA2DP
 import platform.AVFAudio.AVAudioSessionCategoryOptionDefaultToSpeaker
+import platform.AVFAudio.AVAudioSessionCategoryOptionDuckOthers
 import platform.AVFAudio.AVAudioSessionCategoryOptionMixWithOthers
 import platform.AVFAudio.AVAudioSessionCategoryPlayAndRecord
 import platform.AVFAudio.AVAudioSessionCategoryPlayback
@@ -26,6 +27,8 @@ import platform.AVFAudio.AVAudioSessionModeVoiceChat
 import platform.AVFAudio.AVAudioSessionPortDescription
 import platform.AVFAudio.AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation
 import platform.AVFAudio.availableInputs
+import platform.AVFAudio.preferredIOBufferDuration
+import platform.AVFAudio.setPreferredIOBufferDuration
 import platform.AVFAudio.setActive
 import platform.Foundation.NSError
 import platform.Foundation.NSOperatingSystemVersion
@@ -47,6 +50,7 @@ internal fun AudioSessionOptions.toCategoryOptionBits(highQualityAvailable: Bool
     if (bluetoothHighQualityRecording && highQualityAvailable) bits = bits or BLUETOOTH_HIGH_QUALITY_RECORDING
     if (defaultToSpeaker) bits = bits or AVAudioSessionCategoryOptionDefaultToSpeaker
     if (mixWithOthers) bits = bits or AVAudioSessionCategoryOptionMixWithOthers
+    if (duckOthers) bits = bits or AVAudioSessionCategoryOptionDuckOthers
     return bits
 }
 
@@ -112,6 +116,20 @@ internal object PlatformAudioSessionControl : AudioSessionControl {
         }
         refusing(AudioSessionRefusedException.Stage.PREFERRED_INPUT, "given the preferred input") { errorRef ->
             session.setPreferredInput(description, error = errorRef.ptr)
+        }
+    }
+
+    /** What the app had asked for before the suite's first wish. Only the coordinator calls, under its lock. */
+    private var ioBufferBefore: Double? = null
+
+    override fun setPreferredIoBufferDuration(seconds: Double?) {
+        if (seconds != null) {
+            if (ioBufferBefore == null) ioBufferBefore = session.preferredIOBufferDuration
+            session.setPreferredIOBufferDuration(seconds, error = null)
+        } else {
+            val before: Double = ioBufferBefore ?: return
+            ioBufferBefore = null
+            session.setPreferredIOBufferDuration(before, error = null)
         }
     }
 

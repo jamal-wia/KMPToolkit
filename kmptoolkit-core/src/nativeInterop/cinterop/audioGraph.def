@@ -36,6 +36,19 @@ static inline NSString * _Nullable kmpt_remove_tap(AVAudioNode * _Nonnull node, 
     KMPT_GUARD([node removeTapOnBus:bus])
 }
 
+// iOS 17 lets the lowering of other audio by voice processing be set; before it the system decides alone.
+static inline void kmpt_set_ducking(AVAudioInputNode * _Nonnull node, BOOL strong) {
+    if (![node respondsToSelector:@selector(setVoiceProcessingOtherAudioDuckingConfiguration:)]) return;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
+    AVAudioVoiceProcessingOtherAudioDuckingConfiguration configuration;
+    configuration.enableAdvancedDucking = NO;
+    configuration.duckingLevel = strong ? AVAudioVoiceProcessingOtherAudioDuckingLevelDefault
+                                        : AVAudioVoiceProcessingOtherAudioDuckingLevelMin;
+    node.voiceProcessingOtherAudioDuckingConfiguration = configuration;
+#pragma clang diagnostic pop
+}
+
 static inline NSString * _Nullable kmpt_play(AVAudioPlayerNode * _Nonnull player) {
     KMPT_GUARD([player play])
 }

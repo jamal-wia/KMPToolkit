@@ -67,7 +67,23 @@ written as the audio arrives.
   `COMBINATION_NOT_OFFERED`. Voice isolation cannot be switched on by an app: the user does it in the system picker
   (`showSystemMicrophoneModePicker`), and `AppliedProcessing.systemMicrophoneMode` reads it back.
 - Bluetooth: `BluetoothHeadset` enables the hands-free profile (full-band recording where iOS 26 and the headset support
-  it and `preferHighQuality`); `BuiltInWithBluetoothOutput` keeps A2DP output with the built-in microphone.
+  it and `preferHighQuality`), also for an LE Audio headset; every other selection keeps a headset's A2DP output.
+- Playback (`RecordingRequest.playback`): a connected headset carries it; with none it comes out of the loudspeaker, or
+  the earpiece on request. In `measurement` mode the loudspeaker is noticeably quieter than in `voiceChat`. Other apps
+  are stopped, ducked or mixed as asked. With `managesAudioSession = false` the session, and so all of this, is yours.
+- Voice processing routes and sounds like a call: the system switches the session to voice chat and allows Bluetooth
+  hands-free itself. So that a headset's microphone is not taken unasked, `SystemDefault` then records from a wired or
+  USB microphone present at the start, else from the built-in one. From iOS 17 other audio, the app's own file and
+  video players included, is lowered only slightly unless `OtherAppsAudio.Duck` is asked; before iOS 17 the system
+  decides alone and can make it very quiet.
+- Stereo: a 2-channel request on the built-in microphone asks for the stereo polar pattern (portrait orientation)
+  where the hardware has it; `deviceChannelCount` says what was given. Not with voice processing, which is mono.
+- Monitoring asks for a 5 ms IO cycle. Bluetooth output counts as headphones but adds 150 to 300 ms of delay.
+- The system microphone mode applies to voice-processing audio only: `voiceIsolation` is read back `Off` without it,
+  and the mode picker offers the mode only during a voice-processing recording.
+- A refused start says why where iOS does: `StartRefused(BACKGROUND_RESTRICTED)` for a recording started from the
+  background, `StartRefused(BUSY)` during a call or while Siri records.
+- A closed iPad cover mutes the built-in microphone: `InterruptionReason.BuiltInMicrophoneMuted` (iOS 14.5+).
 - Device audio: only `DeviceAudioScope.ThisApp` (what the suite itself plays: live player, monitor, file and video
   players; not streamed HLS items, and clocks are not aligned) and a broadcast extension. No app can capture other apps
   otherwise. A broadcast needs no permission of your app; the user starts it. Time in which a broadcast delivered nothing
@@ -77,7 +93,8 @@ written as the audio arrives.
 - **Opus** is encoded by the system (`AVAudioConverter`) into Ogg, at 8, 12, 16, 24 or 48 kHz, mono or stereo; other
   formats are answered as unsupported. `bitRate` becomes the nearest rate the encoder offers. The system encoder has
   no setting for `application` or `complexity`, so both are not used. Tested on the simulator only.
-- A tap or connection with a format the system rejects raises an Objective-C exception Kotlin cannot catch.
+- A graph operation the system rejects raises an Objective-C exception; the library catches it and reports an engine
+  failure. A second recording of the app's own audio is refused (`UnsupportedSource`) while one runs.
 
 ## Desktop (JVM)
 

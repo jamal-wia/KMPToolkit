@@ -50,9 +50,11 @@ internal fun iosAppliedProcessing(
         noiseSuppression = voice,
         echoCancellation = voice,
         gainControl = if (voiceProcessing && gainControl) Applied.On else Applied.Off,
-        voiceIsolation = when (microphoneMode) {
-            SystemMicrophoneMode.VoiceIsolation -> Applied.On
-            SystemMicrophoneMode.Unknown -> Applied.Unknown
+        // The system applies a microphone mode only to voice-processing audio, whatever mode it says is chosen.
+        voiceIsolation = when {
+            !voiceProcessing -> Applied.Off
+            microphoneMode == SystemMicrophoneMode.VoiceIsolation -> Applied.On
+            microphoneMode == SystemMicrophoneMode.Unknown -> Applied.Unknown
             else -> Applied.Off
         },
         systemMicrophoneMode = microphoneMode,

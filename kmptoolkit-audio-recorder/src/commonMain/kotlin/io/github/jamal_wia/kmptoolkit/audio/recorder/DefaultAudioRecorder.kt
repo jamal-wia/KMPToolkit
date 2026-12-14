@@ -1045,6 +1045,7 @@ internal class DefaultAudioRecorder(
                 val reason: InterruptionReason = event.reason
                 session.interruptionEpoch++
                 val continuable: Boolean = reason is InterruptionReason.AudioSessionInterrupted ||
+                    reason == InterruptionReason.BuiltInMicrophoneMuted ||
                     reason == InterruptionReason.MicrophoneSilenced
                 if (continuable && session.request.interruption == InterruptionPolicy.Continue) {
                     session.interruptedBy = reason

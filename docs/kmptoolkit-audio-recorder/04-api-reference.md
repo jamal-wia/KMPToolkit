@@ -75,8 +75,11 @@ Call the operations from one thread. Only `IllegalArgumentException` (request co
   `UnsupportedProcessing(feature, reason)`, `UnsupportedSource(reason)`, `UnsupportedCodec(output, reason)`,
   `InputUnavailable(reason)`, `OutputOpenFailed(output, error)`, `StartRefused(reason)`.
 - `RecorderOperation`: `PREPARE`, `START`, `PAUSE`, `RESUME`, `STOP`, `CANCEL`.
-- `InterruptionReason`: `AudioSessionInterrupted(wasSuspended)`, `MicrophoneSilenced`, `EngineDied(platformCode)`,
-  `InputDeviceLost`, `ProjectionStopped`.
+- `InterruptionReason`: `AudioSessionInterrupted(wasSuspended)`, `BuiltInMicrophoneMuted` (iOS), `MicrophoneSilenced`,
+  `EngineDied(platformCode)`, `InputDeviceLost`, `ProjectionStopped`.
+- `PlaybackPolicy(builtInOutput, otherApps)`: what playback does while the recording holds the microphone.
+  `BuiltInOutput`: `Loudspeaker` (default), `Earpiece`; used only when no headset is connected. `OtherAppsAudio`:
+  `Stop` (default), `Duck`, `Mix`.
 - `RecordingEvent` (all with `recordingId` and `position`): see [the guide](03-guide.md#watching-events).
   `LossCause`: `PlatformOverrun`, `EngineRestart`, `Interruption`, `IngestOverflow`, `SourceStalled`.
 - `UnsupportedCode`: `PLATFORM_CANNOT`, `OS_VERSION_TOO_OLD` (with `minimumPlatformVersion`), `UNSUPPORTED_RUNTIME`,
@@ -94,6 +97,7 @@ Call the operations from one thread. Only `IllegalArgumentException` (request co
 | `level` | 50 ms window, floor -50 dBFS, silence below -50 dBFS for 1 s |
 | `storage` | app-private directory, prefix `recording` |
 | `minimumFreeSpaceBytes` | 8 MiB (0 turns the checks off) |
+| `playback` | `PlaybackPolicy()`: headset or loudspeaker, other apps stopped |
 
 `RecordingStorage(directoryPath, directoryName, fileNamePrefix)`: see its KDoc for the rules of the three.
 

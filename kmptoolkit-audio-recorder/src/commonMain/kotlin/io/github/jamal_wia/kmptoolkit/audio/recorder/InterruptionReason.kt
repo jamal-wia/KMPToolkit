@@ -30,6 +30,14 @@ public sealed interface InterruptionReason {
     public data class AudioSessionInterrupted(public val wasSuspended: Boolean) : InterruptionReason
 
     /**
+     * The hardware muted the built-in microphone, as a closed iPad cover does. iOS only, from iOS 14.5.
+     * [InterruptionPolicy.Continue] carries on when the microphone is back.
+     *
+     * @since 8.0.0
+     */
+    public data object BuiltInMicrophoneMuted : InterruptionReason
+
+    /**
      * The OS kept the recorder running but silenced its input, so the file keeps growing with
      * silence. Android 10 (API 29) and newer: a phone call, another app with capture priority, or
      * this app capturing from the background without a microphone foreground service. Reported

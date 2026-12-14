@@ -2,6 +2,7 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceId
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SystemMicrophoneMode
@@ -66,6 +67,17 @@ internal interface IosCapturePlatform : MicrophoneModePort {
     fun setGainControl(engine: AudioEngineInstance, enabled: Boolean)
 
     fun gainControlActive(engine: AudioEngineInstance): Boolean
+
+    /** How much voice processing lowers other audio; [strong] is the system's usual level. */
+    fun setDucking(engine: AudioEngineInstance, strong: Boolean) {
+    }
+
+    /** Asks the built-in microphone for stereo; false when the hardware has none. */
+    fun requestStereo(port: AudioDeviceId): Boolean = false
+
+    /** Takes back what [requestStereo] asked for. */
+    fun resetStereo() {
+    }
 }
 
 /** The platform call of app-audio capture. Runs on the shared engine's queue. */

@@ -11,11 +11,13 @@ import io.github.jamal_wia.kmptoolkit.core.audio.objc.kmpt_pause
 import io.github.jamal_wia.kmptoolkit.core.audio.objc.kmpt_play
 import io.github.jamal_wia.kmptoolkit.core.audio.objc.kmpt_remove_tap
 import io.github.jamal_wia.kmptoolkit.core.audio.objc.kmpt_schedule
+import io.github.jamal_wia.kmptoolkit.core.audio.objc.kmpt_set_ducking
 import io.github.jamal_wia.kmptoolkit.core.audio.objc.kmpt_stop
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.AVFAudio.AVAudioEngine
 import platform.AVFAudio.AVAudioFormat
+import platform.AVFAudio.AVAudioInputNode
 import platform.AVFAudio.AVAudioNode
 import platform.AVFAudio.AVAudioPCMBuffer
 import platform.AVFAudio.AVAudioPlayerNode
@@ -76,6 +78,11 @@ public object AudioGraph {
         onDone: () -> Unit,
     ) {
         check("schedule a buffer", kmpt_schedule(player, buffer, type) { _ -> onDone() })
+    }
+
+    /** How much voice processing lowers other audio. Nothing before iOS 17. */
+    public fun setVoiceProcessingDucking(node: AVAudioInputNode, strong: Boolean) {
+        kmpt_set_ducking(node, strong)
     }
 
     internal fun check(verb: String, raised: String?) {

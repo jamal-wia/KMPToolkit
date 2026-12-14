@@ -16,6 +16,7 @@ open annotation class io.github.jamal_wia.kmptoolkit.core/ToolkitInternalApi : k
 
 final enum class io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineClientKind : kotlin/Enum<io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineClientKind> { // io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineClientKind|null[0]
     enum entry INPUT // io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineClientKind.INPUT|null[0]
+    enum entry MIXER_TAP // io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineClientKind.MIXER_TAP|null[0]
     enum entry MONITOR // io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineClientKind.MONITOR|null[0]
     enum entry PLAYER // io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineClientKind.PLAYER|null[0]
 
@@ -50,8 +51,9 @@ final enum class io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionMode : ko
     final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionMode> // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionMode.values|values#static(){}[0]
 }
 
-abstract fun interface io.github.jamal_wia.kmptoolkit.core.audio/AppAudioListener { // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioListener|null[0]
-    abstract fun onAudio(kotlin/Any, io.github.jamal_wia.kmptoolkit.core.audio/AppAudioFrames) // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioListener.onAudio|onAudio(kotlin.Any;io.github.jamal_wia.kmptoolkit.core.audio.AppAudioFrames){}[0]
+abstract interface io.github.jamal_wia.kmptoolkit.core.audio/AppAudioSubscription { // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioSubscription|null[0]
+    abstract fun close() // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioSubscription.close|close(){}[0]
+    abstract fun drain(kotlin/Function2<kotlin/Any, io.github.jamal_wia.kmptoolkit.core.audio/AppAudioFrames, kotlin/Unit>) // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioSubscription.drain|drain(kotlin.Function2<kotlin.Any,io.github.jamal_wia.kmptoolkit.core.audio.AppAudioFrames,kotlin.Unit>){}[0]
 }
 
 abstract interface io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineClient { // io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineClient|null[0]
@@ -83,6 +85,7 @@ abstract interface io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineInstance
 }
 
 abstract interface io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineLease { // io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineLease|null[0]
+    abstract fun ifRunning(kotlin/Function0<kotlin/Unit>): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineLease.ifRunning|ifRunning(kotlin.Function0<kotlin.Unit>){}[0]
     abstract fun release() // io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineLease.release|release(){}[0]
     abstract fun start() // io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineLease.start|start(){}[0]
     abstract fun stop() // io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineLease.stop|stop(){}[0]
@@ -101,6 +104,7 @@ abstract interface io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionControl
     abstract fun restore(io.github.jamal_wia.kmptoolkit.core.audio/SessionSnapshot) // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionControl.restore|restore(io.github.jamal_wia.kmptoolkit.core.audio.SessionSnapshot){}[0]
     abstract fun setPreferredInput(kotlin/String?) // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionControl.setPreferredInput|setPreferredInput(kotlin.String?){}[0]
     abstract fun snapshot(): io.github.jamal_wia.kmptoolkit.core.audio/SessionSnapshot // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionControl.snapshot|snapshot(){}[0]
+    open fun setPreferredIoBufferDuration(kotlin/Double?) // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionControl.setPreferredIoBufferDuration|setPreferredIoBufferDuration(kotlin.Double?){}[0]
 }
 
 abstract interface io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionCoordinator { // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionCoordinator|null[0]
@@ -114,6 +118,7 @@ abstract interface io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionHold { 
     abstract fun reactivate() // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionHold.reactivate|reactivate(){}[0]
     abstract fun release() // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionHold.release|release(){}[0]
     abstract fun setPreferredInput(kotlin/String?) // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionHold.setPreferredInput|setPreferredInput(kotlin.String?){}[0]
+    open fun reconfigure() // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionHold.reconfigure|reconfigure(){}[0]
 }
 
 abstract interface io.github.jamal_wia.kmptoolkit.core/IdleTimerHold { // io.github.jamal_wia.kmptoolkit.core/IdleTimerHold|null[0]
@@ -132,13 +137,16 @@ abstract interface io.github.jamal_wia.kmptoolkit.core/ReentrantLockHandle { // 
 
 sealed interface io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent { // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent|null[0]
     final class InterruptionBegan : io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent { // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.InterruptionBegan|null[0]
-        constructor <init>(kotlin/Boolean) // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.InterruptionBegan.<init>|<init>(kotlin.Boolean){}[0]
+        constructor <init>(kotlin/Boolean, kotlin/Boolean = ...) // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.InterruptionBegan.<init>|<init>(kotlin.Boolean;kotlin.Boolean){}[0]
 
+        final val builtInMicMuted // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.InterruptionBegan.builtInMicMuted|{}builtInMicMuted[0]
+            final fun <get-builtInMicMuted>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.InterruptionBegan.builtInMicMuted.<get-builtInMicMuted>|<get-builtInMicMuted>(){}[0]
         final val wasSuspended // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.InterruptionBegan.wasSuspended|{}wasSuspended[0]
             final fun <get-wasSuspended>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.InterruptionBegan.wasSuspended.<get-wasSuspended>|<get-wasSuspended>(){}[0]
 
         final fun component1(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.InterruptionBegan.component1|component1(){}[0]
-        final fun copy(kotlin/Boolean = ...): io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.InterruptionBegan // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.InterruptionBegan.copy|copy(kotlin.Boolean){}[0]
+        final fun component2(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.InterruptionBegan.component2|component2(){}[0]
+        final fun copy(kotlin/Boolean = ..., kotlin/Boolean = ...): io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.InterruptionBegan // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.InterruptionBegan.copy|copy(kotlin.Boolean;kotlin.Boolean){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.InterruptionBegan.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.InterruptionBegan.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.InterruptionBegan.toString|toString(){}[0]
@@ -216,7 +224,7 @@ final class io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionHoldSlot { // 
 }
 
 final class io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed { // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed|null[0]
-    constructor <init>(kotlin/Boolean, io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionMode, io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions = ..., kotlin/String) // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.<init>|<init>(kotlin.Boolean;io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionMode;io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionOptions;kotlin.String){}[0]
+    constructor <init>(kotlin/Boolean, io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionMode, io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions = ..., kotlin/String, kotlin/Double? = ...) // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.<init>|<init>(kotlin.Boolean;io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionMode;io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionOptions;kotlin.String;kotlin.Double?){}[0]
 
     final val input // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.input|{}input[0]
         final fun <get-input>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.input.<get-input>|<get-input>(){}[0]
@@ -226,10 +234,12 @@ final class io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed { // io.g
         final fun <get-options>(): io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.options.<get-options>|<get-options>(){}[0]
     final val owner // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.owner|{}owner[0]
         final fun <get-owner>(): kotlin/String // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.owner.<get-owner>|<get-owner>(){}[0]
+    final val preferredIoBufferSeconds // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.preferredIoBufferSeconds|{}preferredIoBufferSeconds[0]
+        final fun <get-preferredIoBufferSeconds>(): kotlin/Double? // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.preferredIoBufferSeconds.<get-preferredIoBufferSeconds>|<get-preferredIoBufferSeconds>(){}[0]
 }
 
 final class io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions { // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions|null[0]
-    constructor <init>(kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ...) // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions.<init>|<init>(kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean){}[0]
+    constructor <init>(kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ...) // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions.<init>|<init>(kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean){}[0]
 
     final val bluetoothA2dp // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions.bluetoothA2dp|{}bluetoothA2dp[0]
         final fun <get-bluetoothA2dp>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions.bluetoothA2dp.<get-bluetoothA2dp>|<get-bluetoothA2dp>(){}[0]
@@ -239,6 +249,8 @@ final class io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions { // i
         final fun <get-bluetoothHighQualityRecording>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions.bluetoothHighQualityRecording.<get-bluetoothHighQualityRecording>|<get-bluetoothHighQualityRecording>(){}[0]
     final val defaultToSpeaker // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions.defaultToSpeaker|{}defaultToSpeaker[0]
         final fun <get-defaultToSpeaker>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions.defaultToSpeaker.<get-defaultToSpeaker>|<get-defaultToSpeaker>(){}[0]
+    final val duckOthers // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions.duckOthers|{}duckOthers[0]
+        final fun <get-duckOthers>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions.duckOthers.<get-duckOthers>|<get-duckOthers>(){}[0]
     final val mixWithOthers // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions.mixWithOthers|{}mixWithOthers[0]
         final fun <get-mixWithOthers>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions.mixWithOthers.<get-mixWithOthers>|<get-mixWithOthers>(){}[0]
 
@@ -247,7 +259,8 @@ final class io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions { // i
     final fun component3(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions.component3|component3(){}[0]
     final fun component4(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions.component4|component4(){}[0]
     final fun component5(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions.component5|component5(){}[0]
-    final fun copy(kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ...): io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions.copy|copy(kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean){}[0]
+    final fun component6(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions.component6|component6(){}[0]
+    final fun copy(kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ...): io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions.copy|copy(kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions.toString|toString(){}[0]
@@ -304,8 +317,24 @@ final class io.github.jamal_wia.kmptoolkit.core/StateMachineLock { // io.github.
 
 final object io.github.jamal_wia.kmptoolkit.core.audio/AppAudioBus { // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioBus|null[0]
     final fun follow(platform.AVFoundation/AVPlayerItem): kotlin/Function0<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioBus.follow|follow(platform.AVFoundation.AVPlayerItem){}[0]
-    final fun subscribe(io.github.jamal_wia.kmptoolkit.core.audio/AppAudioListener): kotlin/Function0<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioBus.subscribe|subscribe(io.github.jamal_wia.kmptoolkit.core.audio.AppAudioListener){}[0]
+    final fun subscribe(): io.github.jamal_wia.kmptoolkit.core.audio/AppAudioSubscription // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioBus.subscribe|subscribe(){}[0]
 }
+
+final object io.github.jamal_wia.kmptoolkit.core.audio/AudioGraph { // io.github.jamal_wia.kmptoolkit.core.audio/AudioGraph|null[0]
+    final fun attach(platform.AVFAudio/AVAudioEngine, platform.AVFAudio/AVAudioNode) // io.github.jamal_wia.kmptoolkit.core.audio/AudioGraph.attach|attach(platform.AVFAudio.AVAudioEngine;platform.AVFAudio.AVAudioNode){}[0]
+    final fun connect(platform.AVFAudio/AVAudioEngine, platform.AVFAudio/AVAudioNode, platform.AVFAudio/AVAudioNode, platform.AVFAudio/AVAudioFormat?) // io.github.jamal_wia.kmptoolkit.core.audio/AudioGraph.connect|connect(platform.AVFAudio.AVAudioEngine;platform.AVFAudio.AVAudioNode;platform.AVFAudio.AVAudioNode;platform.AVFAudio.AVAudioFormat?){}[0]
+    final fun detach(platform.AVFAudio/AVAudioEngine, platform.AVFAudio/AVAudioNode) // io.github.jamal_wia.kmptoolkit.core.audio/AudioGraph.detach|detach(platform.AVFAudio.AVAudioEngine;platform.AVFAudio.AVAudioNode){}[0]
+    final fun installTap(platform.AVFAudio/AVAudioNode, kotlin/UInt, platform.AVFAudio/AVAudioFormat?, kotlin/Function2<platform.AVFAudio/AVAudioPCMBuffer?, platform.AVFAudio/AVAudioTime?, kotlin/Unit>) // io.github.jamal_wia.kmptoolkit.core.audio/AudioGraph.installTap|installTap(platform.AVFAudio.AVAudioNode;kotlin.UInt;platform.AVFAudio.AVAudioFormat?;kotlin.Function2<platform.AVFAudio.AVAudioPCMBuffer?,platform.AVFAudio.AVAudioTime?,kotlin.Unit>){}[0]
+    final fun pause(platform.AVFAudio/AVAudioPlayerNode) // io.github.jamal_wia.kmptoolkit.core.audio/AudioGraph.pause|pause(platform.AVFAudio.AVAudioPlayerNode){}[0]
+    final fun play(platform.AVFAudio/AVAudioPlayerNode) // io.github.jamal_wia.kmptoolkit.core.audio/AudioGraph.play|play(platform.AVFAudio.AVAudioPlayerNode){}[0]
+    final fun removeTap(platform.AVFAudio/AVAudioNode) // io.github.jamal_wia.kmptoolkit.core.audio/AudioGraph.removeTap|removeTap(platform.AVFAudio.AVAudioNode){}[0]
+    final fun schedule(platform.AVFAudio/AVAudioPlayerNode, platform.AVFAudio/AVAudioPCMBuffer, kotlin/Long, kotlin/Function0<kotlin/Unit>) // io.github.jamal_wia.kmptoolkit.core.audio/AudioGraph.schedule|schedule(platform.AVFAudio.AVAudioPlayerNode;platform.AVFAudio.AVAudioPCMBuffer;kotlin.Long;kotlin.Function0<kotlin.Unit>){}[0]
+    final fun setVoiceProcessingDucking(platform.AVFAudio/AVAudioInputNode, kotlin/Boolean) // io.github.jamal_wia.kmptoolkit.core.audio/AudioGraph.setVoiceProcessingDucking|setVoiceProcessingDucking(platform.AVFAudio.AVAudioInputNode;kotlin.Boolean){}[0]
+    final fun stop(platform.AVFAudio/AVAudioPlayerNode) // io.github.jamal_wia.kmptoolkit.core.audio/AudioGraph.stop|stop(platform.AVFAudio.AVAudioPlayerNode){}[0]
+}
+
+final const val io.github.jamal_wia.kmptoolkit.core.audio/AUDIO_ENGINE_BUSY_DOMAIN // io.github.jamal_wia.kmptoolkit.core.audio/AUDIO_ENGINE_BUSY_DOMAIN|{}AUDIO_ENGINE_BUSY_DOMAIN[0]
+    final fun <get-AUDIO_ENGINE_BUSY_DOMAIN>(): kotlin/String // io.github.jamal_wia.kmptoolkit.core.audio/AUDIO_ENGINE_BUSY_DOMAIN.<get-AUDIO_ENGINE_BUSY_DOMAIN>|<get-AUDIO_ENGINE_BUSY_DOMAIN>(){}[0]
 
 final val io.github.jamal_wia.kmptoolkit.core.audio/SharedAudioEngine // io.github.jamal_wia.kmptoolkit.core.audio/SharedAudioEngine|{}SharedAudioEngine[0]
     final fun <get-SharedAudioEngine>(): io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineHost // io.github.jamal_wia.kmptoolkit.core.audio/SharedAudioEngine.<get-SharedAudioEngine>|<get-SharedAudioEngine>(){}[0]

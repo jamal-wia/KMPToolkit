@@ -15,6 +15,12 @@ import kotlinx.cinterop.useContents
 import platform.AVFAudio.AVAudioEngine
 import platform.AVFAudio.AVAudioInputNode
 import platform.AVFAudio.AVAudioSession
+import platform.AVFAudio.AVAudioSessionDataSourceDescription
+import platform.AVFAudio.AVAudioSessionPolarPatternStereo
+import platform.AVFAudio.AVAudioStereoOrientationNone
+import platform.AVFAudio.AVAudioStereoOrientationPortrait
+import platform.AVFAudio.setPreferredInputNumberOfChannels
+import platform.AVFAudio.setPreferredInputOrientation
 import platform.AVFAudio.AVAudioSessionCategoryPlayAndRecord
 import platform.AVFAudio.AVAudioSessionCategoryRecord
 import platform.AVFAudio.AVAudioSessionPortBluetoothHFP
@@ -116,6 +122,30 @@ internal object PlatformIosCapture : IosCapturePlatform, IosMixerTapPlatform {
         }
         AVCaptureDevice.showSystemUserInterface(AVCaptureSystemUserInterfaceMicrophoneModes)
         return Support.Supported
+    }
+
+    override fun setDucking(engine: AudioEngineInstance, strong: Boolean) {
+        val av: AVAudioEngine = engine.engine ?: return
+        AudioGraph.setVoiceProcessingDucking(av.inputNode, strong)
+    }
+
+    override fun requestStereo(port: AudioDeviceId): Boolean {
+        val input: AVAudioSessionPortDescription = session.availableInputs.orEmpty()
+            .filterIsInstance<AVAudioSessionPortDescription>()
+            .firstOrNull { it.UID == port.value } ?: return false
+        val source: AVAudioSessionDataSourceDescription = input.dataSources.orEmpty()
+            .filterIsInstance<AVAudioSessionDataSourceDescription>()
+            .firstOrNull { AVAudioSessionPolarPatternStereo in it.supportedPolarPatterns.orEmpty() }
+            ?: return false
+        if (!source.setPreferredPolarPattern(AVAudioSessionPolarPatternStereo, error = null)) return false
+        input.setPreferredDataSource(source, error = null)
+        session.setPreferredInputOrientation(AVAudioStereoOrientationPortrait, error = null)
+        session.setPreferredInputNumberOfChannels(2, error = null)
+        return true
+    }
+
+    override fun resetStereo() {
+        session.setPreferredInputOrientation(AVAudioStereoOrientationNone, error = null)
     }
 
     private fun majorVersion(): Long =
