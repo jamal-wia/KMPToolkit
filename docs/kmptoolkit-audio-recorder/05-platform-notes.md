@@ -218,7 +218,15 @@ Behavior to know about:
 
 - **The microphone is captured at its own sample rate** (usually 48 kHz). A request for another rate is
   `UnsupportedFormat`, unless it asks for voice processing, which converts.
-- Noise suppression and echo cancellation come only together; gain control is separate. Voice isolation is unsupported.
+- Noise suppression and echo cancellation come only together, and gain control only with both: a request for one of the
+  three alone, or for gain control with just one of the others, is `UnsupportedProcessing`. Voice isolation is
+  unsupported.
+- Echo cancellation removes only what the voice unit plays itself. While a voice recording runs, the first
+  voice-communication playback of the process on the default output goes through it; other playbacks, and one on a named
+  device that is not the default output, are not cancelled. Switching the playback over leaves a short gap in it.
+- Other applications are turned down as little as the system allows while the voice unit runs.
+- Device audio of `ThisApp` or of a `Process` needs that process to be playing when the recording is prepared; macOS
+  knows no audio object for a silent one, and the source is `InputUnavailable`.
 - A choice of input by kind works. Device audio needs macOS 14.2 and delivers the system's stereo float format.
 - The permission is reported; the recorder does not ask for it yet, so the system prompts when recording starts.
 
