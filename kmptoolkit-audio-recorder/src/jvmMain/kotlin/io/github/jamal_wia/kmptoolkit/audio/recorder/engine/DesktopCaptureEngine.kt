@@ -567,10 +567,22 @@ internal class DesktopCaptureEngine(
                 Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED),
             )
 
+            // Where the host could not say in advance whether the system has the capture, a refusal as unsupported is the
+            // system's version, and the host named the one that would do.
+            private fun missing(): Unsupported {
+                val answer: DesktopDeviceAudioSupport? = scope?.let { host.deviceAudioSupport(target(it)) }
+                val version: String? = answer?.minimumOsVersion
+                return if (answer?.status == DesktopDeviceAudioSupport.Status.UNKNOWN && version != null) {
+                    Unsupported(UnsupportedCode.OS_VERSION_TOO_OLD, version)
+                } else {
+                    Unsupported(UnsupportedCode.UNSUPPORTED_RUNTIME)
+                }
+            }
+
             private fun errorOf(error: DesktopAudioException, operation: RecorderOperation): RecorderError =
                 when (error.error) {
                     DesktopAudioError.UNSUPPORTED_RUNTIME ->
-                        RecorderError.UnsupportedSource(Unsupported(UnsupportedCode.UNSUPPORTED_RUNTIME))
+                        RecorderError.UnsupportedSource(missing())
                     DesktopAudioError.DEVICE_NOT_FOUND ->
                         RecorderError.InputUnavailable(Unsupported(UnsupportedCode.HARDWARE_ABSENT))
                     DesktopAudioError.UNSUPPORTED_FORMAT -> formatRefusal()
