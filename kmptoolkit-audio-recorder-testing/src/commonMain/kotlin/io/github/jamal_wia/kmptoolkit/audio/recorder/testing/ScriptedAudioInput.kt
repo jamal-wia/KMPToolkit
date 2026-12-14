@@ -1,0 +1,174 @@
+@file:OptIn(ToolkitInternalApi::class)
+
+package io.github.jamal_wia.kmptoolkit.audio.recorder.testing
+
+import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualFormat
+import io.github.jamal_wia.kmptoolkit.audio.recorder.Applied
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AppliedProcessing
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
+import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
+import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
+import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest
+import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
+import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.AudioInputEngine
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineCallResult
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineEvent
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineOpenResult
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineOpenSpec
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineSink
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.PermissionState
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import kotlin.time.TimeSource
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * One step of a [ScriptedAudioInput].
+ *
+ * @since 8.0.0
+ */
+public sealed interface ScriptStep {
+    /** Delivers [samples], interleaved in the requested channel count. */
+    public class Audio(public val samples: FloatArray, public val track: Int = 0) : ScriptStep
+
+    /** The platform loses [frames] before the next audio of [track]. */
+    public class Gap(public val frames: Long, public val track: Int = 0) : ScriptStep
+
+    public class Event(public val event: EngineEvent, public val track: Int = 0) : ScriptStep
+
+    /** Delivery stops here until [ScriptedAudioInput.play] is called again. */
+    public data object Hold : ScriptStep
+}
+
+/**
+ * A microphone that says what the test wrote down. Nothing is delivered on its own: the test calls [play], which
+ * hands the steps to the recorder on the calling thread up to the next [ScriptStep.Hold].
+ *
+ * The script starts over with every [open].
+ *
+ * @param timeSource capture timestamps are the time passed on it since [open].
+ * @since 8.0.0
+ */
+@ToolkitInternalApi
+public class ScriptedAudioInput(
+    private val script: List<ScriptStep>,
+    private val timeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic,
+) : AudioInputEngine {
+    private val mutableDevices: MutableStateFlow<List<AudioDeviceInfo>> = MutableStateFlow(emptyList())
+    override val devices: StateFlow<List<AudioDeviceInfo>> = mutableDevices.asStateFlow()
+
+    /** What [permission] answers. */
+    public var permissionState: PermissionState = PermissionState.Granted
+
+    /** When set, [open] refuses with it. */
+    public var openFailure: RecorderError? = null
+
+    /** How often each call was made. */
+    public var openCount: Int = 0
+        private set
+    public var startCount: Int = 0
+        private set
+    public var stopCount: Int = 0
+        private set
+    public var closeCount: Int = 0
+        private set
+
+    private var sink: EngineSink? = null
+    private var generation: Long = 0
+    private var channelCount: Int = 1
+    private var next: Int = 0
+    private var running: Boolean = false
+    private var openedAt: kotlin.time.ComparableTimeMark? = null
+    private val gaps: MutableMap<Int, Long> = mutableMapOf()
+
+    override fun permission(): PermissionState = permissionState
+
+    override suspend fun support(request: RecordingRequest): SupportReport = SupportReport(
+        format = Support.Supported,
+        sources = Support.Supported,
+        processing = emptyMap(),
+        codecs = emptyMap(),
+        input = Support.Supported,
+        monitoring = Support.Supported,
+        pauseKeepInput = Support.Supported,
+        silenceReporting = Support.Supported,
+        captureTimestamps = Support.Supported,
+    )
+
+    override suspend fun open(spec: EngineOpenSpec, sink: EngineSink): EngineOpenResult {
+        openCount++
+        openFailure?.let { return EngineOpenResult.Refused(it) }
+        this.sink = sink
+        generation = spec.generation
+        channelCount = spec.request.format.channelCount
+        next = 0
+        gaps.clear()
+        openedAt = timeSource.markNow()
+        return EngineOpenResult.Opened(
+            format = ActualFormat(spec.request.format, null, null, CapturePrecision.FLOAT32, null),
+            input = null,
+            processing = AppliedProcessing(Applied.Off, Applied.Off, Applied.Off, Applied.Off, null),
+        )
+    }
+
+    override fun start(): EngineCallResult {
+        startCount++
+        running = true
+        return EngineCallResult.Success
+    }
+
+    override fun pause(): EngineCallResult {
+        running = false
+        return EngineCallResult.Success
+    }
+
+    override fun resume(): EngineCallResult {
+        running = true
+        return EngineCallResult.Success
+    }
+
+    override fun stop() {
+        stopCount++
+        running = false
+    }
+
+    override fun close() {
+        closeCount++
+        running = false
+        sink = null
+    }
+
+    /**
+     * Delivers the following steps up to and including the next [ScriptStep.Hold], or to the end.
+     *
+     * @return how many steps were consumed; 0 when the input is not started or the script is over.
+     */
+    public fun play(): Int {
+        var consumed = 0
+        while (running && next < script.size) {
+            val target: EngineSink = sink ?: break
+            val step: ScriptStep = script[next++]
+            consumed++
+            when (step) {
+                is ScriptStep.Audio -> target.onAudio(
+                    generation,
+                    step.track,
+                    step.samples,
+                    0,
+                    step.samples.size / channelCount,
+                    channelCount,
+                    CapturePrecision.FLOAT32,
+                    openedAt?.elapsedNow()?.inWholeNanoseconds,
+                    gaps.remove(step.track) ?: 0L,
+                )
+
+                is ScriptStep.Gap -> gaps[step.track] = (gaps[step.track] ?: 0L) + step.frames
+                is ScriptStep.Event -> target.onEvent(generation, step.track, step.event)
+                ScriptStep.Hold -> return consumed
+            }
+        }
+        return consumed
+    }
+}

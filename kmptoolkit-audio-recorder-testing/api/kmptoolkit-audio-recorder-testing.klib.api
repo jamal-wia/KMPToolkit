@@ -6,47 +6,148 @@
 // - Show declarations: true
 
 // Library unique name: <io.github.jamal-wia:kmptoolkit-audio-recorder-testing>
-final class io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder : io.github.jamal_wia.kmptoolkit.audio.recorder/AudioRecorder { // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder|null[0]
-    constructor <init>(io.github.jamal_wia.kmptoolkit.audio.recorder/AudioRecorderConfig = ..., kotlin/String = ...) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.<init>|<init>(io.github.jamal_wia.kmptoolkit.audio.recorder.AudioRecorderConfig;kotlin.String){}[0]
+sealed interface io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep { // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep|null[0]
+    final class Audio : io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep { // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.Audio|null[0]
+        constructor <init>(kotlin/FloatArray, kotlin/Int = ...) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.Audio.<init>|<init>(kotlin.FloatArray;kotlin.Int){}[0]
 
-    final val completedRecordings // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.completedRecordings|{}completedRecordings[0]
-        final fun <get-completedRecordings>(): kotlin.collections/List<io.github.jamal_wia.kmptoolkit.audio.recorder/RecordedFile> // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.completedRecordings.<get-completedRecordings>|<get-completedRecordings>(){}[0]
+        final val samples // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.Audio.samples|{}samples[0]
+            final fun <get-samples>(): kotlin/FloatArray // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.Audio.samples.<get-samples>|<get-samples>(){}[0]
+        final val track // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.Audio.track|{}track[0]
+            final fun <get-track>(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.Audio.track.<get-track>|<get-track>(){}[0]
+    }
+
+    final class Event : io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep { // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.Event|null[0]
+        constructor <init>(io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent, kotlin/Int = ...) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.Event.<init>|<init>(io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineEvent;kotlin.Int){}[0]
+
+        final val event // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.Event.event|{}event[0]
+            final fun <get-event>(): io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.Event.event.<get-event>|<get-event>(){}[0]
+        final val track // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.Event.track|{}track[0]
+            final fun <get-track>(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.Event.track.<get-track>|<get-track>(){}[0]
+    }
+
+    final class Gap : io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep { // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.Gap|null[0]
+        constructor <init>(kotlin/Long, kotlin/Int = ...) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.Gap.<init>|<init>(kotlin.Long;kotlin.Int){}[0]
+
+        final val frames // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.Gap.frames|{}frames[0]
+            final fun <get-frames>(): kotlin/Long // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.Gap.frames.<get-frames>|<get-frames>(){}[0]
+        final val track // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.Gap.track|{}track[0]
+            final fun <get-track>(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.Gap.track.<get-track>|<get-track>(){}[0]
+    }
+
+    final object Hold : io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep { // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.Hold|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.Hold.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.Hold.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.Hold.toString|toString(){}[0]
+    }
+}
+
+final class io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioInputs : io.github.jamal_wia.kmptoolkit.audio.recorder/AudioInputs { // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioInputs|null[0]
+    constructor <init>(kotlin.collections/List<io.github.jamal_wia.kmptoolkit.audio.recorder/AudioDeviceInfo> = ...) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioInputs.<init>|<init>(kotlin.collections.List<io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo>){}[0]
+
+    final val devices // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioInputs.devices|{}devices[0]
+        final fun <get-devices>(): kotlinx.coroutines.flow/StateFlow<kotlin.collections/List<io.github.jamal_wia.kmptoolkit.audio.recorder/AudioDeviceInfo>> // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioInputs.devices.<get-devices>|<get-devices>(){}[0]
+
+    final var microphoneModePicker // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioInputs.microphoneModePicker|{}microphoneModePicker[0]
+        final fun <get-microphoneModePicker>(): io.github.jamal_wia.kmptoolkit.audio.recorder/Support // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioInputs.microphoneModePicker.<get-microphoneModePicker>|<get-microphoneModePicker>(){}[0]
+        final fun <set-microphoneModePicker>(io.github.jamal_wia.kmptoolkit.audio.recorder/Support) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioInputs.microphoneModePicker.<set-microphoneModePicker>|<set-microphoneModePicker>(io.github.jamal_wia.kmptoolkit.audio.recorder.Support){}[0]
+    final var microphoneModePickerCount // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioInputs.microphoneModePickerCount|{}microphoneModePickerCount[0]
+        final fun <get-microphoneModePickerCount>(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioInputs.microphoneModePickerCount.<get-microphoneModePickerCount>|<get-microphoneModePickerCount>(){}[0]
+    final var releaseCount // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioInputs.releaseCount|{}releaseCount[0]
+        final fun <get-releaseCount>(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioInputs.releaseCount.<get-releaseCount>|<get-releaseCount>(){}[0]
+    final var supportReport // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioInputs.supportReport|{}supportReport[0]
+        final fun <get-supportReport>(): io.github.jamal_wia.kmptoolkit.audio.recorder/SupportReport // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioInputs.supportReport.<get-supportReport>|<get-supportReport>(){}[0]
+        final fun <set-supportReport>(io.github.jamal_wia.kmptoolkit.audio.recorder/SupportReport) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioInputs.supportReport.<set-supportReport>|<set-supportReport>(io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport){}[0]
+
+    final fun release() // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioInputs.release|release(){}[0]
+    final fun setDevices(kotlin.collections/List<io.github.jamal_wia.kmptoolkit.audio.recorder/AudioDeviceInfo>) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioInputs.setDevices|setDevices(kotlin.collections.List<io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo>){}[0]
+    final fun showSystemMicrophoneModePicker(): io.github.jamal_wia.kmptoolkit.audio.recorder/Support // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioInputs.showSystemMicrophoneModePicker|showSystemMicrophoneModePicker(){}[0]
+    final suspend fun support(io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingRequest): io.github.jamal_wia.kmptoolkit.audio.recorder/SupportReport // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioInputs.support|support(io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest){}[0]
+}
+
+final class io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder : io.github.jamal_wia.kmptoolkit.audio.recorder/AudioRecorder { // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder|null[0]
+    constructor <init>(kotlin/String = ...) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.<init>|<init>(kotlin.String){}[0]
+
+    final val audio // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.audio|{}audio[0]
+        final fun <get-audio>(): kotlinx.coroutines.flow/Flow<io.github.jamal_wia.kmptoolkit.audio.recorder/AudioChunk> // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.audio.<get-audio>|<get-audio>(){}[0]
     final val deletedPaths // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.deletedPaths|{}deletedPaths[0]
         final fun <get-deletedPaths>(): kotlin.collections/List<kotlin/String> // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.deletedPaths.<get-deletedPaths>|<get-deletedPaths>(){}[0]
     final val elapsed // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.elapsed|{}elapsed[0]
         final fun <get-elapsed>(): kotlinx.coroutines.flow/StateFlow<kotlin.time/Duration> // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.elapsed.<get-elapsed>|<get-elapsed>(){}[0]
+    final val events // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.events|{}events[0]
+        final fun <get-events>(): kotlinx.coroutines.flow/Flow<io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingEvent> // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.events.<get-events>|<get-events>(){}[0]
+    final val input // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.input|{}input[0]
+        final fun <get-input>(): kotlinx.coroutines.flow/StateFlow<io.github.jamal_wia.kmptoolkit.audio.recorder/ActualInput?> // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.input.<get-input>|<get-input>(){}[0]
     final val level // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.level|{}level[0]
         final fun <get-level>(): kotlinx.coroutines.flow/StateFlow<kotlin/Float> // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.level.<get-level>|<get-level>(){}[0]
-    final val levelSamples // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.levelSamples|{}levelSamples[0]
-        final fun <get-levelSamples>(): kotlinx.coroutines.flow/Flow<kotlin/Float> // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.levelSamples.<get-levelSamples>|<get-levelSamples>(){}[0]
-    final val preparedPaths // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.preparedPaths|{}preparedPaths[0]
-        final fun <get-preparedPaths>(): kotlin.collections/List<kotlin/String> // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.preparedPaths.<get-preparedPaths>|<get-preparedPaths>(){}[0]
+    final val levelReadings // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.levelReadings|{}levelReadings[0]
+        final fun <get-levelReadings>(): kotlinx.coroutines.flow/Flow<io.github.jamal_wia.kmptoolkit.audio.recorder/LevelReading> // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.levelReadings.<get-levelReadings>|<get-levelReadings>(){}[0]
+    final val processing // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.processing|{}processing[0]
+        final fun <get-processing>(): kotlinx.coroutines.flow/StateFlow<io.github.jamal_wia.kmptoolkit.audio.recorder/AppliedProcessing?> // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.processing.<get-processing>|<get-processing>(){}[0]
+    final val requests // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.requests|{}requests[0]
+        final fun <get-requests>(): kotlin.collections/List<io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingRequest> // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.requests.<get-requests>|<get-requests>(){}[0]
     final val state // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.state|{}state[0]
         final fun <get-state>(): kotlinx.coroutines.flow/StateFlow<io.github.jamal_wia.kmptoolkit.audio.recorder/RecorderState> // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.state.<get-state>|<get-state>(){}[0]
 
-    final var failNextOperationWith // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.failNextOperationWith|{}failNextOperationWith[0]
-        final fun <get-failNextOperationWith>(): io.github.jamal_wia.kmptoolkit.audio.recorder/RecorderError? // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.failNextOperationWith.<get-failNextOperationWith>|<get-failNextOperationWith>(){}[0]
-        final fun <set-failNextOperationWith>(io.github.jamal_wia.kmptoolkit.audio.recorder/RecorderError?) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.failNextOperationWith.<set-failNextOperationWith>|<set-failNextOperationWith>(io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError?){}[0]
+    final var actualInput // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.actualInput|{}actualInput[0]
+        final fun <get-actualInput>(): io.github.jamal_wia.kmptoolkit.audio.recorder/ActualInput? // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.actualInput.<get-actualInput>|<get-actualInput>(){}[0]
+        final fun <set-actualInput>(io.github.jamal_wia.kmptoolkit.audio.recorder/ActualInput?) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.actualInput.<set-actualInput>|<set-actualInput>(io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput?){}[0]
     final var permissionGranted // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.permissionGranted|{}permissionGranted[0]
         final fun <get-permissionGranted>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.permissionGranted.<get-permissionGranted>|<get-permissionGranted>(){}[0]
         final fun <set-permissionGranted>(kotlin/Boolean) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.permissionGranted.<set-permissionGranted>|<set-permissionGranted>(kotlin.Boolean){}[0]
     final var releaseCount // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.releaseCount|{}releaseCount[0]
         final fun <get-releaseCount>(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.releaseCount.<get-releaseCount>|<get-releaseCount>(){}[0]
 
-    final fun advanceElapsed(kotlin.time/Duration) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.advanceElapsed|advanceElapsed(kotlin.time.Duration){}[0]
-    final fun emitLevel(kotlin/Float) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.emitLevel|emitLevel(kotlin.Float){}[0]
+    final fun completeWith(io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingResult) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.completeWith|completeWith(io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingResult){}[0]
+    final fun emitChunk(kotlin/FloatArray, kotlin/Long = ...): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.emitChunk|emitChunk(kotlin.FloatArray;kotlin.Long){}[0]
+    final fun emitEvent(io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingEvent) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.emitEvent|emitEvent(io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingEvent){}[0]
+    final fun emitLevel(io.github.jamal_wia.kmptoolkit.audio.recorder/LevelReading) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.emitLevel|emitLevel(io.github.jamal_wia.kmptoolkit.audio.recorder.LevelReading){}[0]
+    final fun failNext(io.github.jamal_wia.kmptoolkit.audio.recorder/RecorderOperation, io.github.jamal_wia.kmptoolkit.audio.recorder/RecorderError) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.failNext|failNext(io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderOperation;io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError){}[0]
     final fun pause(): io.github.jamal_wia.kmptoolkit.audio.recorder/RecorderResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.pause|pause(){}[0]
     final fun release() // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.release|release(){}[0]
     final fun resume(): io.github.jamal_wia.kmptoolkit.audio.recorder/RecorderResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.resume|resume(){}[0]
     final fun simulateInterruption(io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionReason): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.simulateInterruption|simulateInterruption(io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason){}[0]
-    final fun simulateRecordingLost(io.github.jamal_wia.kmptoolkit.audio.recorder/InterruptionReason, kotlin/Throwable? = ...): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.simulateRecordingLost|simulateRecordingLost(io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason;kotlin.Throwable?){}[0]
+    final fun simulateOutputFailure(io.github.jamal_wia.kmptoolkit.audio.recorder/OutputId, io.github.jamal_wia.kmptoolkit.audio.recorder/OutputError): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.simulateOutputFailure|simulateOutputFailure(io.github.jamal_wia.kmptoolkit.audio.recorder.OutputId;io.github.jamal_wia.kmptoolkit.audio.recorder.OutputError){}[0]
     final fun start(): io.github.jamal_wia.kmptoolkit.audio.recorder/RecorderResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.start|start(){}[0]
     final suspend fun cancel(): io.github.jamal_wia.kmptoolkit.audio.recorder/RecorderResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.cancel|cancel(){}[0]
-    final suspend fun prepare(kotlin/String?): io.github.jamal_wia.kmptoolkit.audio.recorder/RecorderResult<kotlin/String> // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.prepare|prepare(kotlin.String?){}[0]
-    final suspend fun stop(): io.github.jamal_wia.kmptoolkit.audio.recorder/RecorderResult<io.github.jamal_wia.kmptoolkit.audio.recorder/RecordedFile> // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.stop|stop(){}[0]
+    final suspend fun prepare(io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingRequest): io.github.jamal_wia.kmptoolkit.audio.recorder/RecorderResult<io.github.jamal_wia.kmptoolkit.audio.recorder/PreparedRecording> // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.prepare|prepare(io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest){}[0]
+    final suspend fun stop(): io.github.jamal_wia.kmptoolkit.audio.recorder/RecorderResult<io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingResult> // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.stop|stop(){}[0]
 
     final object Companion { // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.Companion|null[0]
         final const val DEFAULT_FAKE_DIRECTORY // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.Companion.DEFAULT_FAKE_DIRECTORY|{}DEFAULT_FAKE_DIRECTORY[0]
             final fun <get-DEFAULT_FAKE_DIRECTORY>(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.Companion.DEFAULT_FAKE_DIRECTORY.<get-DEFAULT_FAKE_DIRECTORY>|<get-DEFAULT_FAKE_DIRECTORY>(){}[0]
     }
 }
+
+final class io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput : io.github.jamal_wia.kmptoolkit.audio.recorder.engine/AudioInputEngine { // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput|null[0]
+    constructor <init>(kotlin.collections/List<io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep>, kotlin.time/TimeSource.WithComparableMarks = ...) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.<init>|<init>(kotlin.collections.List<io.github.jamal_wia.kmptoolkit.audio.recorder.testing.ScriptStep>;kotlin.time.TimeSource.WithComparableMarks){}[0]
+
+    final val devices // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.devices|{}devices[0]
+        final fun <get-devices>(): kotlinx.coroutines.flow/StateFlow<kotlin.collections/List<io.github.jamal_wia.kmptoolkit.audio.recorder/AudioDeviceInfo>> // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.devices.<get-devices>|<get-devices>(){}[0]
+
+    final var closeCount // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.closeCount|{}closeCount[0]
+        final fun <get-closeCount>(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.closeCount.<get-closeCount>|<get-closeCount>(){}[0]
+    final var openCount // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.openCount|{}openCount[0]
+        final fun <get-openCount>(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.openCount.<get-openCount>|<get-openCount>(){}[0]
+    final var openFailure // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.openFailure|{}openFailure[0]
+        final fun <get-openFailure>(): io.github.jamal_wia.kmptoolkit.audio.recorder/RecorderError? // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.openFailure.<get-openFailure>|<get-openFailure>(){}[0]
+        final fun <set-openFailure>(io.github.jamal_wia.kmptoolkit.audio.recorder/RecorderError?) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.openFailure.<set-openFailure>|<set-openFailure>(io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError?){}[0]
+    final var permissionState // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.permissionState|{}permissionState[0]
+        final fun <get-permissionState>(): io.github.jamal_wia.kmptoolkit.audio.recorder.engine/PermissionState // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.permissionState.<get-permissionState>|<get-permissionState>(){}[0]
+        final fun <set-permissionState>(io.github.jamal_wia.kmptoolkit.audio.recorder.engine/PermissionState) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.permissionState.<set-permissionState>|<set-permissionState>(io.github.jamal_wia.kmptoolkit.audio.recorder.engine.PermissionState){}[0]
+    final var startCount // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.startCount|{}startCount[0]
+        final fun <get-startCount>(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.startCount.<get-startCount>|<get-startCount>(){}[0]
+    final var stopCount // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.stopCount|{}stopCount[0]
+        final fun <get-stopCount>(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.stopCount.<get-stopCount>|<get-stopCount>(){}[0]
+
+    final fun close() // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.close|close(){}[0]
+    final fun pause(): io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineCallResult // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.pause|pause(){}[0]
+    final fun permission(): io.github.jamal_wia.kmptoolkit.audio.recorder.engine/PermissionState // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.permission|permission(){}[0]
+    final fun play(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.play|play(){}[0]
+    final fun resume(): io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineCallResult // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.resume|resume(){}[0]
+    final fun start(): io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineCallResult // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.start|start(){}[0]
+    final fun stop() // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.stop|stop(){}[0]
+    final suspend fun open(io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineOpenSpec, io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineSink): io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineOpenResult // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.open|open(io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineOpenSpec;io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineSink){}[0]
+    final suspend fun support(io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingRequest): io.github.jamal_wia.kmptoolkit.audio.recorder/SupportReport // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.support|support(io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest){}[0]
+}
+
+final fun io.github.jamal_wia.kmptoolkit.audio.recorder.testing/sineSamples(kotlin/Int, kotlin/Int, kotlin/Double, kotlin/Float = ..., kotlin/Int = ..., kotlin/Long = ...): kotlin/FloatArray // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/sineSamples|sineSamples(kotlin.Int;kotlin.Int;kotlin.Double;kotlin.Float;kotlin.Int;kotlin.Long){}[0]
