@@ -132,7 +132,10 @@ internal fun interface ReaderLoops {
 }
 
 internal fun interface ReaderLoop {
-    /** Returns once the loop has ended. Callers first make the step answer false. */
+    /**
+     * Returns once the loop has ended, also when the caller is interrupted: what the loop uses is released right after.
+     * The interrupt flag is kept. Callers first make the step answer false.
+     */
     fun join()
 }
 
@@ -152,7 +155,20 @@ internal object ThreadReaderLoops : ReaderLoops {
         thread.start()
         return ReaderLoop {
             // A sink that ends the recording from its own callback must not wait for itself.
-            if (Thread.currentThread() !== thread) thread.join()
+            if (Thread.currentThread() !== thread) thread.joinThroughInterrupts()
         }
+    }
+
+    private fun Thread.joinThroughInterrupts() {
+        var interrupted = false
+        while (true) {
+            try {
+                join()
+                break
+            } catch (_: InterruptedException) {
+                interrupted = true
+            }
+        }
+        if (interrupted) Thread.currentThread().interrupt()
     }
 }

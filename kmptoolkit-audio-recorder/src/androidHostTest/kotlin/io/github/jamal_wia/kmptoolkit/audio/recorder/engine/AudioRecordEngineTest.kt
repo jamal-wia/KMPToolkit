@@ -23,6 +23,7 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -643,5 +644,28 @@ class AudioRecordEngineTest {
         engine.close()
 
         assertEquals(listOf("read returned", "release"), order)
+    }
+
+    @Test
+    fun `an interrupted caller still waits for the reader to end`() {
+        val ended = MutableStateFlow(false)
+        val seenOnReturn = MutableStateFlow<Pair<Boolean, Boolean>?>(null)
+        lateinit var loop: ReaderLoop
+        val caller = Thread {
+            Thread.currentThread().interrupt()
+            loop.join()
+            seenOnReturn.value = ended.value to Thread.currentThread().isInterrupted
+        }.apply { isDaemon = true }
+        loop = ThreadReaderLoops.start("test-reader") {
+            // Ends only once the caller waits in join, or has given up on it.
+            while (caller.state != Thread.State.WAITING && caller.state != Thread.State.TERMINATED) Thread.yield()
+            ended.value = true
+            false
+        }
+
+        caller.start()
+        caller.join(TimeUnit.SECONDS.toMillis(GUARD_SECONDS))
+
+        assertEquals(true to true, seenOnReturn.value, "join gave up, or lost the interrupt")
     }
 }

@@ -83,6 +83,7 @@ private class FakeUnit(val spec: MacUnitSpec, val io: MacIo, override val ioFram
 private class HalvingConverter : MacRateConverter {
     private var held: FloatArray = FloatArray(0)
     var disposed: Boolean = false
+    val disposals: LinkedBlockingQueue<Thread> = LinkedBlockingQueue()
     var resets: Int = 0
 
     override fun convert(samples: FloatArray, frames: Int): FloatArray {
@@ -100,6 +101,7 @@ private class HalvingConverter : MacRateConverter {
 
     override fun dispose() {
         disposed = true
+        disposals.put(Thread.currentThread())
     }
 }
 
@@ -163,7 +165,11 @@ private class Sink : DesktopCaptureSink {
     val errors: LinkedBlockingQueue<DesktopAudioException> = LinkedBlockingQueue()
     val routes: LinkedBlockingQueue<String> = LinkedBlockingQueue()
 
+    /** Runs on the stream thread, inside the delivery of a block. */
+    var onBlock: () -> Unit = {}
+
     override fun onAudio(buffer: FloatArray, frames: Int, captureTimeNanos: Long?, platformGapFrames: Long) {
+        onBlock()
         gaps.put(platformGapFrames)
         blocks.put(buffer.copyOf(frames) .toList() to captureTimeNanos)
     }
@@ -930,6 +936,28 @@ class MacAudioHostTest {
         assertEquals(listOf("start"), api.units[1].calls.toList())
         assertTrue(sink.routes.isEmpty())
         stream.close()
+    }
+
+    @Test
+    fun aCaptureClosedFromItsOwnCallbackKeepsItsConverterUntilTheThreadLeaves() = runTest {
+        val stream = host().openCapture(request(rate = 24_000), sink)
+        val unit: FakeUnit = api.units.single()
+        val converter: HalvingConverter = api.converters.single()
+        val disposedInside = LinkedBlockingQueue<Boolean>()
+        val streamThread = LinkedBlockingQueue<Thread>()
+        sink.onBlock = {
+            stream.close()
+            streamThread.put(Thread.currentThread())
+            disposedInside.put(converter.disposed)
+        }
+        stream.start()
+
+        unit.capture(0.1f, 0.2f, 0.3f, 0.4f)
+
+        assertEquals(false, disposedInside.next())
+        assertEquals(streamThread.next(), converter.disposals.next())
+        stream.close()
+        assertNull(converter.disposals.peek())
     }
 
     @Test
