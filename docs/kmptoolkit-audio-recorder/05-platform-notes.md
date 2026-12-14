@@ -81,6 +81,9 @@ written as the audio arrives.
   only to the platform buffer (half a second or more). Where the platform gives no timestamp nothing is detected.
 - The silencing monitor is best effort: a device that refuses to register it records as below API 29.
 - Monitoring takes mono or stereo. No foreground service or wake lock is created.
+- **Monitoring is not low latency.** It goes through `AudioRecord` and `AudioTrack` at the recording rate (the fast
+  output path needs the device rate): expect roughly 80 to 200 ms with a wired or USB headset and 200 to 300 ms or
+  more over Bluetooth A2DP or LE, which counts as headphones. Fit for checking what is recorded, not for singing to.
 
 ## iOS
 
