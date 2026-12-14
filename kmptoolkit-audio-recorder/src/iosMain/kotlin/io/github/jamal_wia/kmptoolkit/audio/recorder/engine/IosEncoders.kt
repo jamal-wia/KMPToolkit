@@ -64,12 +64,36 @@ private const val FLOAT_BYTES: Int = 4
 
 private val AAC_SAMPLE_RATES: Set<Int> = setOf(8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000)
 
+/** The protection class of a file; the Simulator accepts one but does not report it back. */
+internal interface IosFileProtection {
+    fun protectionOf(path: String): String?
+
+    /** `false` when the class could not be set. */
+    fun protect(path: String, protection: String?): Boolean
+}
+
+private object PlatformFileProtection : IosFileProtection {
+    override fun protectionOf(path: String): String? =
+        NSFileManager.defaultManager.attributesOfItemAtPath(path, null)?.get(NSFileProtectionKey) as String?
+
+    override fun protect(path: String, protection: String?): Boolean = NSFileManager.defaultManager.setAttributes(
+        mapOf<Any?, Any?>(NSFileProtectionKey to protection),
+        ofItemAtPath = path,
+        error = null,
+    )
+}
+
+internal object IosAacEncoders : IosAacEncoderPort(PlatformFileProtection)
+
+private fun <T> failure(status: Int?): EncoderResult<T> =
+    EncoderResult.Failure(OutputError.Encoder(AAC, status))
+
 /**
  * The system's AAC encoder, writing M4A through `ExtAudioFile`. The container needs a file, so only
  * [EncoderTarget.Path] is taken. The codec's bit rate is per channel; a total the encoder does not offer for the format
  * becomes the nearest one it does. The file is created with `CompleteUnlessOpen` protection before anything is written.
  */
-internal object IosAacEncoders : EncoderPort {
+internal open class IosAacEncoderPort(private val files: IosFileProtection) : EncoderPort {
 
     override fun support(codec: Codec, format: PcmFormat): Support = when {
         codec !is Codec.Aac -> Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
@@ -122,6 +146,11 @@ internal object IosAacEncoders : EncoderPort {
                 NSFileManager.defaultManager.removeItemAtPath(target.path, null)
                 return@memScoped failure(created)
             }
+            if (!protect(target.path)) {
+                ExtAudioFileDispose(file)
+                NSFileManager.defaultManager.removeItemAtPath(target.path, null)
+                return@memScoped failure(null)
+            }
             val bitRate: UIntVar = alloc<UIntVar>().apply { value = (codec.bitRate * format.channelCount).toUInt() }
             val configured: Int = configure(file, format, bitRate)
             if (configured != 0) {
@@ -132,6 +161,11 @@ internal object IosAacEncoders : EncoderPort {
             EncoderResult.Success(M4aEncoder(file, target.path, format.channelCount, bitRate.value.toInt()))
         }
     }
+
+    // EraseFile may have re-created the file under the default class, so it is read again once the file is open.
+    private fun protect(path: String): Boolean =
+        files.protectionOf(path) == NSFileProtectionCompleteUnlessOpen ||
+            files.protect(path, NSFileProtectionCompleteUnlessOpen)
 
     /** [bitRate] holds the total asked for and receives the one set. */
     private fun MemScope.configure(file: ExtAudioFileRef, format: PcmFormat, bitRate: UIntVar): Int {
@@ -189,9 +223,6 @@ internal object IosAacEncoders : EncoderPort {
             .minBy { kotlin.math.abs(it - requested) }
             .toUInt()
     }
-
-    private fun <T> failure(status: Int?): EncoderResult<T> =
-        EncoderResult.Failure(OutputError.Encoder(AAC, status))
 
     /** One open M4A file. Used from one thread at a time. */
     internal class M4aEncoder(

@@ -10,6 +10,7 @@ import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.AVFAudio.AVAudioFile
 import platform.Foundation.NSFileManager
+import platform.Foundation.NSFileProtectionCompleteUnlessOpen
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
 import platform.Foundation.NSUUID
@@ -54,7 +55,7 @@ class IosAacEncodersTest {
     @Test
     fun theBitRate_isPerChannel() {
         val stereo = PcmFormat(48_000, 2, SampleFormat.FLOAT32)
-        val encoder = assertIs<IosAacEncoders.M4aEncoder>(
+        val encoder = assertIs<IosAacEncoderPort.M4aEncoder>(
             assertIs<EncoderResult.Success<AudioEncoder>>(
                 IosAacEncoders.open(Codec.Aac(bitRate = 64_000), stereo, EncoderTarget.Path(path)),
             ).value,
@@ -62,6 +63,33 @@ class IosAacEncodersTest {
 
         assertEquals(128_000, encoder.bitRate)
         encoder.abandon()
+    }
+
+    @Test
+    fun theClassIsSetAgainOnTheOpenFile_andAFileThatStaysUnprotectedIsNotKept() {
+        for (accepted in listOf(true, false)) {
+            val asked: MutableList<String?> = mutableListOf()
+            val encoders = IosAacEncoderPort(
+                object : IosFileProtection {
+                    override fun protectionOf(path: String): String? = null
+
+                    override fun protect(path: String, protection: String?): Boolean {
+                        asked += protection
+                        return accepted
+                    }
+                },
+            )
+
+            val opened = encoders.open(Codec.Aac(), format, EncoderTarget.Path(path))
+
+            assertEquals(listOf<String?>(NSFileProtectionCompleteUnlessOpen), asked)
+            if (accepted) {
+                assertIs<EncoderResult.Success<AudioEncoder>>(opened).value.abandon()
+            } else {
+                assertIs<EncoderResult.Failure>(opened)
+                assertTrue(!NSFileManager.defaultManager.fileExistsAtPath(path))
+            }
+        }
     }
 
     @Test
