@@ -18,6 +18,7 @@ import java.util.concurrent.ConcurrentHashMap
 private const val CLSCTX_ALL: Int = 0x17
 private const val STGM_READ: Int = 0
 private const val VT_BOOL_PROPERTY: Short = 11
+private const val VT_CLSID: Short = 72
 private const val STREAM_RAW: Int = 1
 private const val CATEGORY_OTHER: Int = 0
 private const val DEVICE_STATE_ACTIVE: Int = 1
@@ -353,10 +354,12 @@ internal class FfmWasapiApi : WasapiApi {
         val name: String?
         val enumeratorName: String?
         val formFactor: Int?
+        val builtIn: Boolean
         try {
             name = text(arena, properties, "a45c254e-df1c-4efd-8020-67d146a850e0", 14)
             enumeratorName = text(arena, properties, "a45c254e-df1c-4efd-8020-67d146a850e0", 24)
             formFactor = number(arena, properties, "1da5d803-d492-4edd-8c23-e0c0ffee7f0e", 0)
+            builtIn = inMachineContainer(arena, properties)
         } finally {
             release(properties)
         }
@@ -379,7 +382,7 @@ internal class FfmWasapiApi : WasapiApi {
                 name = name ?: id,
                 isInput = input,
                 isOutput = !input,
-                kind = windowsDeviceKind(enumeratorName, formFactor, input),
+                kind = windowsDeviceKind(enumeratorName, formFactor, input, builtIn),
                 isDefaultInput = input && id == defaultInput,
                 isDefaultOutput = !input && id == defaultOutput,
                 sampleRates = listOf(rate),
@@ -408,6 +411,18 @@ internal class FfmWasapiApi : WasapiApi {
     private fun number(arena: Arena, store: MemorySegment, set: String, id: Int): Int? {
         val value: MemorySegment = property(arena, store, set, id) ?: return null
         return if (value.get(SHORT, 0).toInt() == 19) value.get(INT, 8) else null
+    }
+
+    // DEVPKEY_Device_ContainerId: the machine's own container holds what is part of it, whatever bus found it.
+    private fun inMachineContainer(arena: Arena, store: MemorySegment): Boolean {
+        val value: MemorySegment = property(arena, store, "8c7ed206-3f8a-4827-b3ab-ae9e1faefc6c", 2) ?: return false
+        if (value.get(SHORT, 0) != VT_CLSID) return false
+        val container: MemorySegment = value.get(PTR, 8).reinterpret(16)
+        val machine: MemorySegment = arena.guid("00000000-0000-0000-FFFF-FFFFFFFFFFFF")
+        val same: Boolean = container.toArray(ValueLayout.JAVA_BYTE)
+            .contentEquals(machine.toArray(ValueLayout.JAVA_BYTE))
+        Win32.clear(value)
+        return same
     }
 
     private fun activate(arena: Arena, device: MemorySegment): MemorySegment {
@@ -698,15 +713,24 @@ internal fun speakerMask(channels: Int): Int = when (channels) {
     else -> 0
 }
 
-/** From the bus that found the device and the form factor of the endpoint (`EndpointFormFactor`). */
-internal fun windowsDeviceKind(enumeratorName: String?, formFactor: Int?, input: Boolean): DesktopDeviceKind {
+/**
+ * From the bus that found the device, the form factor of the endpoint (`EndpointFormFactor`) and whether the device is
+ * part of the machine. A microphone on a combo jack reports the form of a microphone, so it counts as built in.
+ */
+internal fun windowsDeviceKind(
+    enumeratorName: String?,
+    formFactor: Int?,
+    input: Boolean,
+    inMachine: Boolean = false,
+): DesktopDeviceKind {
     val bus: String = enumeratorName.orEmpty().uppercase(Locale.ROOT)
     return when {
         bus.startsWith("BTH") -> DesktopDeviceKind.BLUETOOTH
         bus == "USB" -> DesktopDeviceKind.USB
-        bus == "ROOT" || bus == "SW" || bus == "SWD" -> DesktopDeviceKind.VIRTUAL
+        // Drivers installed by hand sit in the machine's container too; only `SWD` is also used by real hardware.
+        bus == "ROOT" || bus == "SW" || bus == "SWD" && !inMachine -> DesktopDeviceKind.VIRTUAL
         formFactor == 2 && input -> DesktopDeviceKind.LINE_IN
-        bus != "HDAUDIO" && bus != "INTELAUDIO" -> DesktopDeviceKind.UNKNOWN
+        !inMachine && bus != "HDAUDIO" && bus != "INTELAUDIO" -> DesktopDeviceKind.UNKNOWN
         formFactor == 3 || formFactor == 5 -> DesktopDeviceKind.WIRED
         formFactor == 1 || formFactor == 4 -> DesktopDeviceKind.BUILT_IN
         else -> DesktopDeviceKind.UNKNOWN

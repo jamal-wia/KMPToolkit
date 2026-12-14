@@ -163,8 +163,8 @@ Behavior to know about:
   11025, 16000 or 22050 Hz only. A stereo request is filled from that mono. Another rate is captured at 16 kHz:
   `UnsupportedFormat` under `RateConversion.PlatformOnly`, converted with `AllowLibraryResampler`. Voice isolation is
   unsupported.
-- A choice of input by kind works. Device audio is converted to the requested rate the same way; one process needs build
-  20348 and is captured with its children only (`includeChildren = false` is unsupported). The system scope includes
+- A choice of input by kind works. Device audio is converted to the requested rate the same way; one process is documented from build 20348, is tried from Windows 10 2004 (19041; answered `Unknown` in advance)
+  and is captured with its children only (`includeChildren = false` is unsupported). The system scope includes
   this app's own sound.
 - While a captured process plays nothing, its track is silence of the same length (nothing is cut out of the time).
 - AAC is written by Media Foundation at 44.1 or 48 kHz, one or two channels. A Windows without the media features

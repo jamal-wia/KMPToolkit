@@ -28,8 +28,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 
-/** Capture of the sound of one process tree exists from this build (Windows Server 2022, Windows 11). */
+/**
+ * Capture of the sound of one process tree is documented from the first build here (Windows Server 2022, Windows 11)
+ * and works on Windows 10 from the second (2004), where only trying tells.
+ */
 private const val PROCESS_LOOPBACK_BUILD: Int = 20_348
+private const val PROCESS_LOOPBACK_TRIED_BUILD: Int = 19_041
 
 /** The rates the Media Foundation AAC encoder takes. */
 private val AAC_RATES: List<Int> = listOf(44_100, 48_000)
@@ -104,9 +108,12 @@ internal class WinAudioHost(
         target == DesktopDeviceAudioTarget.WholeSystem || api.osBuild() >= PROCESS_LOOPBACK_BUILD ->
             DesktopDeviceAudioSupport(DesktopDeviceAudioSupport.Status.SUPPORTED)
 
+        api.osBuild() >= PROCESS_LOOPBACK_TRIED_BUILD ->
+            DesktopDeviceAudioSupport(DesktopDeviceAudioSupport.Status.UNKNOWN)
+
         else -> DesktopDeviceAudioSupport(
             DesktopDeviceAudioSupport.Status.OS_VERSION_TOO_OLD,
-            "10.0.$PROCESS_LOOPBACK_BUILD",
+            "10.0.$PROCESS_LOOPBACK_TRIED_BUILD",
         )
     }
 
@@ -192,7 +199,8 @@ internal class WinAudioHost(
     }
 
     private fun processRoute(pid: Long, request: DesktopStreamRequest): WinRoute<WinCaptureClient> {
-        if (api.osBuild() < PROCESS_LOOPBACK_BUILD) throw DesktopAudioException(DesktopAudioError.UNSUPPORTED_RUNTIME)
+        val build: Int = api.osBuild()
+        if (build < PROCESS_LOOPBACK_TRIED_BUILD) throw DesktopAudioException(DesktopAudioError.UNSUPPORTED_RUNTIME)
         // The system mixes a process tree into whatever format is asked.
         val rate: Int = request.format.sampleRate
         // A silent playback of our own keeps our process tree audible to the loopback; another one is filled with zeros.
@@ -205,7 +213,12 @@ internal class WinAudioHost(
                 channelCount = request.format.channelCount,
                 bufferFrames = rate / 2,
             )
-            val client: WinCaptureClient = api.openCapture(spec, signal)
+            val client: WinCaptureClient = try {
+                api.openCapture(spec, signal)
+            } catch (error: DesktopAudioException) {
+                if (build >= PROCESS_LOOPBACK_BUILD) throw error
+                throw DesktopAudioException(DesktopAudioError.UNSUPPORTED_RUNTIME, error, error.platformCode)
+            }
             WinOpened(client, if (own) outputKeeper() else null)
         }
     }

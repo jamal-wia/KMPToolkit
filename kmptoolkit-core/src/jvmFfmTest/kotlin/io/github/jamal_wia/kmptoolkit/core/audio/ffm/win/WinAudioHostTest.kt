@@ -389,9 +389,22 @@ class WinAudioHostTest {
         own.close()
         other.close()
 
+        // Below the documented build only trying tells.
         api.build = 20_347
         assertEquals(
-            DesktopDeviceAudioSupport(DesktopDeviceAudioSupport.Status.OS_VERSION_TOO_OLD, "10.0.20348"),
+            DesktopDeviceAudioSupport.Status.UNKNOWN,
+            host.deviceAudioSupport(DesktopDeviceAudioTarget.OwnProcess).status,
+        )
+        api.captureRefused.value = true
+        val failedTry = assertFailsWith<DesktopAudioException> {
+            host.openDeviceAudio(DesktopDeviceAudioTarget.OwnProcess, request(), sink)
+        }
+        assertEquals(DesktopAudioError.UNSUPPORTED_RUNTIME, failedTry.error)
+        api.captureRefused.value = false
+
+        api.build = 19_040
+        assertEquals(
+            DesktopDeviceAudioSupport(DesktopDeviceAudioSupport.Status.OS_VERSION_TOO_OLD, "10.0.19041"),
             host.deviceAudioSupport(DesktopDeviceAudioTarget.OwnProcess),
         )
         assertEquals(
@@ -630,6 +643,14 @@ class WinAudioHostTest {
         assertEquals(DesktopDeviceKind.WIRED, windowsDeviceKind("HDAUDIO", 3, input = true))
         assertEquals(DesktopDeviceKind.LINE_IN, windowsDeviceKind("HDAUDIO", 2, input = true))
         assertEquals(DesktopDeviceKind.UNKNOWN, windowsDeviceKind(null, null, input = true))
+        // What is part of the machine is built in or on its jack, whatever bus found it.
+        for (bus: String in listOf("ACP", "SOUNDWIRE", "SWD")) {
+            assertEquals(DesktopDeviceKind.BUILT_IN, windowsDeviceKind(bus, 4, input = true, inMachine = true), bus)
+            assertEquals(DesktopDeviceKind.WIRED, windowsDeviceKind(bus, 5, input = true, inMachine = true), bus)
+        }
+        assertEquals(DesktopDeviceKind.UNKNOWN, windowsDeviceKind("ACP", 4, input = true))
+        assertEquals(DesktopDeviceKind.VIRTUAL, windowsDeviceKind("ROOT", 4, input = true, inMachine = true))
+        assertEquals(DesktopDeviceKind.USB, windowsDeviceKind("USB", 4, input = true, inMachine = true))
         // The same form factor on an output is a line out, which the kinds do not name.
         assertEquals(DesktopDeviceKind.UNKNOWN, windowsDeviceKind("HDAUDIO", 2, input = false))
         assertEquals(0x3F, speakerMask(6))
