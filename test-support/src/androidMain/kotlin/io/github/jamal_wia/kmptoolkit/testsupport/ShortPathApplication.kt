@@ -9,7 +9,7 @@ import org.robolectric.util.ReflectionHelpers
 /**
  * The [Application] of Robolectric tests that open SQLite databases. On a host that limits native paths (Windows,
  * 259 characters) it moves the application data directory to a short folder before anything reads it: Robolectric
- * puts it below a folder named after the test class and method, and Android\x27s SQLite, which is native code, cannot
+ * puts it below a folder named after the test class and method, and Android's SQLite, which is native code, cannot
  * open a path that long. Elsewhere it changes nothing.
  *
  * A module selects it with `application=` in its `robolectric.properties`.
@@ -23,7 +23,7 @@ public class ShortPathApplication : Application() {
         super.attachBaseContext(base)
     }
 
-    /** `base` is the framework\x27s own context: every directory it hands out hangs below its package\x27s data directory. */
+    /** `base` is the framework's own context: every directory it hands out hangs below its package's data directory. */
     private fun moveDataDirectory(base: Context) {
         val directory: File = Files.createTempDirectory(root.toPath(), "d").toFile()
         base.applicationInfo.dataDir = directory.path
