@@ -94,6 +94,21 @@ class IosFilesTest {
     }
 
     @Test
+    fun `a file of protection class Complete accepts appends through an open writer`() {
+        val d: AppDirectories = createAppDirectories()
+        val directory: String = (d.directory(AppRoot.Files, unique()) as FileResult.Success).value
+        created += directory
+        val path: String = Paths.join(directory, "record")
+        val files: FileAccess = createFileAccess()
+        assertTrue(files.writeAtomically(path, ByteArray(4), WriteOptions(protection = FileProtection.Complete)).isSuccess)
+        val writer: FileWriter = (files.openWriter(path, 4L) as FileResult.Success).value
+        assertEquals(FileResult.Success(12L), writer.append(ByteArray(8) { 1 }))
+        assertTrue(writer.sync(Durability.SyncedWithDirectory).isSuccess)
+        assertTrue(writer.close().isSuccess)
+        assertEquals(12L, files.metadata(path)?.sizeBytes)
+    }
+
+    @Test
     fun `excludeFromBackup marks an existing entry and reports NotFound for an absent one`() {
         val d: AppDirectories = createAppDirectories()
         val path: String = (d.directory(AppRoot.Files, unique()) as FileResult.Success).value

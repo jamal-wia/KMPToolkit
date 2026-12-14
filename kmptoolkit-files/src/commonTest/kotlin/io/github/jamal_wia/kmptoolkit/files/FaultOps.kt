@@ -8,7 +8,7 @@ import io.github.jamal_wia.kmptoolkit.files.spi.FileSystemOps
 import io.github.jamal_wia.kmptoolkit.files.spi.ReadableFile
 import io.github.jamal_wia.kmptoolkit.files.spi.WritableFile
 
-internal enum class Op { Metadata, List, CreateDirectory, CreateNew, OpenForRead, Write, Sync, Close, Rename, Link, Remove, SyncDirectory, UsableSpace }
+internal enum class Op { Metadata, List, CreateDirectory, CreateNew, OpenForRead, Write, Sync, Close, Rename, Link, Remove, SyncDirectory, UsableSpace, OpenForWrite, Size }
 
 /** Process death: an Error, so the engine's exception handling cannot swallow it. */
 internal class SimulatedKill : Error("simulated process death")
@@ -102,6 +102,11 @@ internal class FaultOps(private val real: FileSystemOps) : FileSystemOps {
             override fun write(bytes: ByteArray, offset: Int, length: Int) =
                 intercept(Op.Write, path) { inner.write(bytes, offset, length) }
 
+            override fun writeAt(position: Long, bytes: ByteArray, offset: Int, length: Int) =
+                intercept(Op.Write, path) { inner.writeAt(position, bytes, offset, length) }
+
+            override fun size(): Long = intercept(Op.Size, path) { inner.size() }
+
             override fun sync(full: Boolean) = intercept(Op.Sync, path) { inner.sync(full) }
 
             override fun close() {
@@ -115,6 +120,45 @@ internal class FaultOps(private val real: FileSystemOps) : FileSystemOps {
                 }
                 intercept(Op.Close, path) { inner.close() }
             }
+        }
+    }
+
+    override fun openForWrite(path: String): WritableFile {
+        before(Op.OpenForWrite, path)
+        val inner: WritableFile = real.openForWrite(path)
+        try {
+            after(Op.OpenForWrite)
+        } catch (e: SimulatedKill) {
+            release(inner)
+            throw e
+        }
+        return object : WritableFile {
+            override fun write(bytes: ByteArray, offset: Int, length: Int) =
+                intercept(Op.Write, path) { inner.write(bytes, offset, length) }
+
+            override fun writeAt(position: Long, bytes: ByteArray, offset: Int, length: Int) =
+                intercept(Op.Write, path) { inner.writeAt(position, bytes, offset, length) }
+
+            override fun size(): Long = intercept(Op.Size, path) { inner.size() }
+
+            override fun sync(full: Boolean) = intercept(Op.Sync, path) { inner.sync(full) }
+
+            // The descriptor is freed even when the close fails, as by a real close(2): a writer closes only once.
+            override fun close() {
+                try {
+                    intercept(Op.Close, path) {}
+                } finally {
+                    release(inner)
+                }
+            }
+        }
+    }
+
+    /** Releases a real handle without failing: the harness frees what a dead or failing process would not. */
+    private fun release(file: WritableFile) {
+        try {
+            file.close()
+        } catch (_: Exception) {
         }
     }
 

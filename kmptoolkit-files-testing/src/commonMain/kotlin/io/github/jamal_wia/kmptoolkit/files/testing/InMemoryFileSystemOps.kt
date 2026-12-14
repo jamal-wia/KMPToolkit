@@ -337,6 +337,17 @@ internal class InMemoryFileSystemOps(private val caseSensitive: Boolean) : FileS
         return InMemoryWritableFile(handleNode, path)
     }
 
+    override fun openForWrite(path: String): WritableFile {
+        val opened: Node = exec(FakeOperation.OpenForWrite, path) {
+            val located: Located = locate(path, true)
+            val id: Long = located.inode ?: fail(FileError.NotFound(path))
+            val inode: Node = node(id)
+            if (inode.kind == NodeKind.Directory) fail(FileError.IsADirectory(path))
+            inode
+        }
+        return InMemoryWritableFile(opened, path)
+    }
+
     override fun openForRead(path: String): ReadableFile {
         val snapshot: ByteArray = exec(FakeOperation.OpenForRead, path) {
             val located: Located = locate(path, true)
@@ -446,6 +457,30 @@ internal class InMemoryFileSystemOps(private val caseSensitive: Boolean) : FileS
                 inode.bytes = inode.bytes + bytes.copyOfRange(offset, offset + length)
                 inode.mtime = nowMillisValue
             }
+        }
+
+        override fun writeAt(position: Long, bytes: ByteArray, offset: Int, length: Int) {
+            exec(FakeOperation.Write, path) {
+                if (length == 0) return@exec
+                val old: ByteArray = inode.bytes
+                // The fake holds a file in one array, so a file beyond its limit does not fit the volume.
+                if (position > Int.MAX_VALUE - length) fail(FileError.NoSpace(path))
+                val end: Int = position.toInt() + length
+                val growth: Int = maxOf(0, end - old.size)
+                val available: Long? = free
+                if (available != null && growth > available) fail(FileError.NoSpace(path))
+                free = available?.minus(growth)
+                // A new array, never a change in place: readers and the synced snapshot keep theirs.
+                val next: ByteArray = old.copyOf(old.size + growth)
+                bytes.copyInto(next, position.toInt(), offset, offset + length)
+                inode.bytes = next
+                inode.mtime = nowMillisValue
+            }
+        }
+
+        override fun size(): Long = monitor.withLock {
+            if (crashed) throw SimulatedCrash()
+            inode.bytes.size.toLong()
         }
 
         override fun sync(full: Boolean) {

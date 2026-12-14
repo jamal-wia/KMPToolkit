@@ -73,6 +73,11 @@ internal class LegacyAndroidFileSystemOps : FileSystemOps {
         return OsWritableFile(descriptor, path)
     }
 
+    override fun openForWrite(path: String): WritableFile {
+        val descriptor: FileDescriptor = os(path) { Os.open(path, OsConstants.O_WRONLY, 0) }
+        return OsWritableFile(descriptor, path)
+    }
+
     override fun openForRead(path: String): ReadableFile {
         val descriptor: FileDescriptor = os(path) { Os.open(path, OsConstants.O_RDONLY, 0) }
         return OsReadableFile(descriptor, path)
@@ -153,6 +158,15 @@ private class OsWritableFile(private val descriptor: FileDescriptor, private val
             done += os(path) { Os.write(descriptor, bytes, offset + done, length - done) }
         }
     }
+
+    override fun writeAt(position: Long, bytes: ByteArray, offset: Int, length: Int) {
+        var done: Int = 0
+        while (done < length) {
+            done += os(path) { Os.pwrite(descriptor, bytes, offset + done, length - done, position + done) }
+        }
+    }
+
+    override fun size(): Long = os(path) { Os.fstat(descriptor).st_size }
 
     override fun sync(full: Boolean) {
         os(path) { Os.fsync(descriptor) }

@@ -5,7 +5,8 @@ package io.github.jamal_wia.kmptoolkit.files
  *
  * Every function does blocking I/O: call it off the main thread, for example inside [withIo]. Every function is
  * safe to call from any thread, concurrently, on the same or different paths; the instance holds no open handle
- * between calls and needs no release. Nothing is serialized inside: concurrent writers of one path each succeed and
+ * between calls and needs no release (the one handle there is, the [FileWriter] of [openWriter], is owned and closed by
+ * its caller). Nothing is serialized inside: concurrent writers of one path each succeed and
  * the last rename wins; use [PathLocks] or a [KeyedMutex] for read-modify-write cycles.
  *
  * Failures are typed [FileError]s inside [FileResult]; no function throws except [IllegalArgumentException] where
@@ -70,12 +71,30 @@ public interface FileAccess {
     public fun readBytes(path: String, maxBytes: Long): FileResult<ByteArray>
 
     /**
+     * Opens the existing regular file at [path] (links followed) for writing in place and returns a handle that holds one
+     * descriptor until [FileWriter.close]. Never creates [path]: an absent path is [FileError.NotFound]; create it first,
+     * for example with [writeAtomically]. The content is left as it is.
+     *
+     * A directory is [FileError.IsADirectory]; a device, pipe or socket is [FileError.Unsupported] and is never opened.
+     * With [expectedSize], the size of the opened file must equal it, otherwise the result is [FileError.Io] with an
+     * [UnexpectedSizeException] cause and the file is closed untouched.
+     *
+     * On Windows, while the handle is open, a `writeAtomically` of the same path fails with [FileError.AccessDenied] and a
+     * `move` or `delete` of it with [FileError.Io] (when the runtime offers `NOSHARE_DELETE`; see the platform notes).
+     *
+     * @throws IllegalArgumentException when [expectedSize] is negative.
+     * @since 8.0.0
+     */
+    public fun openWriter(path: String, expectedSize: Long? = null): FileResult<FileWriter>
+
+    /**
      * Replaces the content of [path] with [bytes] atomically: a reader, another process, or the same app after a crash
      * sees the previous content or the whole new content, never a mix, never an empty file in between.
      * The bytes go to a new uniquely named temporary file first (see [FileNames.isTempName]) - in [path]'s directory or
      * in [WriteOptions.tempDirectory] - which is synced per [WriteOptions.durability] and then renamed over [path].
      * Concurrent calls for one path never share a temporary file; the last rename wins. Writers and readers of one
-     * path that go through FileAccess in this process never make each other fail, on every platform. On Windows,
+     * path that go through FileAccess in this process never make each other fail, on every platform, except while a
+     * [FileWriter] of that path is open (Windows: the replace fails with [FileError.AccessDenied]). On Windows,
      * another process or code outside FileAccess holding [path] open can make the replace fail with
      * [FileError.AccessDenied] once the rename retry budget (about 210 ms, see 05-platform-notes) is used up; [path]
      * is then untouched and no temporary file is left.
