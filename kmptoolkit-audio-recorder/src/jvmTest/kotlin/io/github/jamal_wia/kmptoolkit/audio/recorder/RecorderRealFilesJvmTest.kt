@@ -6,6 +6,7 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
+import io.github.jamal_wia.kmptoolkit.testsupport.TestPaths
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -43,28 +44,28 @@ internal class RecorderRealFilesJvmTest : RecorderRealFilesTests() {
 
     @Test
     fun aDestinationReplacedByADanglingLinkIsNotACompleteFile() = runTest {
-        val (rig, path) = replacedByLink("$root/nowhere")
+        val (rig, path) = replacedByLink(TestPaths.join(root, "nowhere"))
         assertTrue(stopped(rig).files.none { it.complete })
         rig.recorder.cancel()
-        assertFalse(exists("$root/nowhere"))
+        assertFalse(exists(TestPaths.join(root, "nowhere")))
     }
 
     @Test
     fun aDestinationReplacedByALinkToAFileLeavesTheTargetUntouched() = runTest {
-        File("$root/target").writeBytes(byteArrayOf(1, 2, 3))
-        val (rig, _) = replacedByLink("$root/target")
+        File(TestPaths.join(root, "target")).writeBytes(byteArrayOf(1, 2, 3))
+        val (rig, _) = replacedByLink(TestPaths.join(root, "target"))
         stopped(rig)
-        assertEquals(listOf<Byte>(1, 2, 3), File("$root/target").readBytes().toList())
+        assertEquals(listOf<Byte>(1, 2, 3), File(TestPaths.join(root, "target")).readBytes().toList())
     }
 
     @Test
     fun cancelRemovesALinkThatTookTheFilesPlaceAndNeverItsTarget() = runTest {
-        File("$root/target").writeBytes(byteArrayOf(1, 2, 3))
-        val (rig, path) = replacedByLink("$root/target")
+        File(TestPaths.join(root, "target")).writeBytes(byteArrayOf(1, 2, 3))
+        val (rig, path) = replacedByLink(TestPaths.join(root, "target"))
         rig.recorder.cancel()
         testScheduler.runCurrent()
         assertFalse(exists(path))
-        assertTrue(exists("$root/target"))
+        assertTrue(exists(TestPaths.join(root, "target")))
     }
 
     @Test

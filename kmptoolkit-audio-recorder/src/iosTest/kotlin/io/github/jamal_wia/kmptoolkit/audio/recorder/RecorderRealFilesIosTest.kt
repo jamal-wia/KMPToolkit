@@ -12,6 +12,7 @@ internal class RecorderRealFilesIosTest : RecorderRealFilesTests() {
 
     @OptIn(ExperimentalForeignApi::class)
     override fun newRoot(): String {
+        // timing-hygiene-ignore: TH4 create the test makes its own uniquely named directory and lists nothing else
         val path = "${NSTemporaryDirectory().trimEnd('/')}/recorder-${NSUUID().UUIDString}"
         NSFileManager.defaultManager.createDirectoryAtPath(path, true, null, null)
         return path

@@ -58,7 +58,7 @@ abstract class RealFileAccessTests {
 
     @Test
     fun `createWriter creates the file and its directory and keeps it open`() {
-        val path: String = "$root/made/f"
+        val path: String = TestPaths.join(root, "made/f")
         val writer: FileWriter = assertNotNull(fs.createWriter(path, WriteOptions(createParentDirectories = true)).getOrNull())
         try {
             assertEquals(0L, writer.size)

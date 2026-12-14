@@ -12,6 +12,7 @@ import io.github.jamal_wia.kmptoolkit.files.FileResult
 import io.github.jamal_wia.kmptoolkit.files.FileWriter
 import io.github.jamal_wia.kmptoolkit.files.WriteOptions
 import io.github.jamal_wia.kmptoolkit.files.getOrNull
+import io.github.jamal_wia.kmptoolkit.testsupport.TestPaths
 import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -76,7 +77,7 @@ internal abstract class RecorderRealFilesTests {
     protected fun into(path: String): RecordingRequest = request(listOf(WavOutput(path = path)))
 
     protected fun listing(directory: String = root): Set<String> =
-        files.list(directory).getOrNull().orEmpty().map { "$directory/${it.substringAfterLast('/')}" }.toSet()
+        files.list(directory).getOrNull().orEmpty().map { TestPaths.join(directory, TestPaths.fileName(it)) }.toSet()
 
     protected fun TestScope.record(rig: Rig) {
         assertIs<RecorderResult.Success<*>>(rig.recorder.start())
@@ -101,7 +102,7 @@ internal abstract class RecorderRealFilesTests {
         assertEquals(announced, result.files.map { it.path })
         for (file in result.files) {
             assertTrue(file.complete, "$file")
-            assertTrue(file.path.startsWith("$root/") && file.path.endsWith(".wav"), file.path)
+            assertTrue(TestPaths.isInside(root, file.path) && file.path.endsWith(".wav"), file.path)
             val metadata = checkNotNull(files.metadata(file.path))
             assertEquals(FileKind.RegularFile, metadata.kind)
             assertTrue(metadata.sizeBytes > 44)
@@ -171,10 +172,10 @@ internal abstract class RecorderRealFilesTests {
     @Test
     fun aDirectoryDeletedBeforeOrDuringARecording() = runTest {
         val rig: Rig = rig()
-        val directory = "$root/nested/deeper"
+        val directory = TestPaths.join(root, "nested/deeper")
         prepared(rig, request(directory = directory))
         record(rig)
-        deleteTree("$root/nested")
+        deleteTree(TestPaths.join(root, "nested"))
         // The open file has lost its name: whatever stop answers, it does not call that a complete file.
         val outcome: RecorderResult<RecordingResult> = rig.recorder.stop()
         testScheduler.runCurrent()
@@ -208,33 +209,33 @@ internal abstract class RecorderRealFilesTests {
 
     @Test
     fun aParentThatIsAFileIsRefusedBeforeTheInputIsOpened() = runTest {
-        files.writeAtomically("$root/plain", byteArrayOf(1))
+        files.writeAtomically(TestPaths.join(root, "plain"), byteArrayOf(1))
         val rig: Rig = rig()
-        val result = rig.recorder.prepare(request(directory = "$root/plain/inside"))
+        val result = rig.recorder.prepare(request(directory = TestPaths.join(root, "plain/inside")))
         assertIs<RecorderError.DirectoryNotWritable>(assertIs<RecorderResult.Failure>(result).error)
         assertTrue("open" !in rig.engine.calls, "${rig.engine.calls}")
-        assertEquals(setOf("$root/plain"), listing())
+        assertEquals(setOf(TestPaths.join(root, "plain")), listing())
     }
 
     @Test
     fun aPrepareThatFindsNoSpaceLeavesNothingOfItsOwn() = runTest {
-        files.writeAtomically("$root/mine.wav", byteArrayOf(1, 2, 3))
+        files.writeAtomically(TestPaths.join(root, "mine.wav"), byteArrayOf(1, 2, 3))
         val scarce: FileAccess = object : FileAccess by files {
             override fun createWriter(path: String, options: WriteOptions): FileResult<FileWriter> =
                 FileResult.Failure(FileError.NoSpace(path))
         }
         val rig: Rig = rig(scarce)
-        for (request in listOf(into("$root/mine.wav"), request())) {
+        for (request in listOf(into(TestPaths.join(root, "mine.wav")), request())) {
             assertIs<RecorderResult.Failure>(rig.recorder.prepare(request))
             testScheduler.runCurrent()
         }
-        assertEquals(setOf("$root/mine.wav"), listing())
-        assertEquals(3L, files.metadata("$root/mine.wav")?.sizeBytes)
+        assertEquals(setOf(TestPaths.join(root, "mine.wav")), listing())
+        assertEquals(3L, files.metadata(TestPaths.join(root, "mine.wav"))?.sizeBytes)
     }
 
     @Test
     fun aRecorderThatGaveItsPathAwayNeverDeletesTheNextOnesFile() = runTest {
-        val path = "$root/shared.wav"
+        val path = TestPaths.join(root, "shared.wav")
         val first: Rig = rig()
         val second: Rig = rig()
         prepared(first, into(path))
@@ -249,11 +250,11 @@ internal abstract class RecorderRealFilesTests {
 
     @Test
     fun eightRecordersPreparingInOneNewDirectoryAtOnceAllComplete() = runTest {
-        val directory = "$root/a/b/c"
+        val directory = TestPaths.join(root, "a/b/c")
         val rigs: List<Rig> = List(8) { rig() }
         // The scripted microphones are apart: each recorder of the factory owns its own.
         val results = rigs.mapIndexed { index, rig ->
-            async { rig.recorder.prepare(request(listOf(WavOutput(path = "$directory/$index.wav")), directory)) }
+            async { rig.recorder.prepare(request(listOf(WavOutput(path = TestPaths.join(directory, "$index.wav"))), directory)) }
         }.awaitAll()
         testScheduler.runCurrent()
         assertTrue(results.all { it is RecorderResult.Success })
@@ -261,12 +262,12 @@ internal abstract class RecorderRealFilesTests {
             record(rig)
             assertTrue(stopped(rig).files.single().complete)
         }
-        assertEquals(List(8) { "$directory/$it.wav" }.toSet(), listing(directory))
+        assertEquals(List(8) { TestPaths.join(directory, "$it.wav") }.toSet(), listing(directory))
     }
 
     @Test
     fun randomOperationSequencesNeverLeaveLitter() = runTest {
-        files.createDirectories("$root/taken.wav")
+        files.createDirectories(TestPaths.join(root, "taken.wav"))
         for (seed in 0 until 12) {
             val random = Random(seed)
             val rig: Rig = rig()
@@ -279,11 +280,11 @@ internal abstract class RecorderRealFilesTests {
                 when (random.nextInt(8)) {
                     0, 1 -> if (state !is RecorderState.Recording && state !is RecorderState.Paused) {
                         val explicit: Boolean = random.nextBoolean()
-                        val wav = WavOutput(path = if (explicit) "$root/e${random.nextInt(2)}.wav" else null)
+                        val wav = WavOutput(path = if (explicit) TestPaths.join(root, "e${random.nextInt(2)}.wav") else null)
                         // A second output whose path is a directory fails the prepare after the first file exists.
                         val failing: Boolean = random.nextInt(4) == 0
                         val outputs: List<FileOutput> =
-                            if (failing) listOf(wav, WavOutput(OutputId("x"), path = "$root/taken.wav")) else listOf(wav)
+                            if (failing) listOf(wav, WavOutput(OutputId("x"), path = TestPaths.join(root, "taken.wav"))) else listOf(wav)
                         val result = rig.recorder.prepare(request(outputs))
                         testScheduler.runCurrent()
                         session = if (result is RecorderResult.Success) result.value.files.map { it.path } else emptyList()
@@ -311,7 +312,7 @@ internal abstract class RecorderRealFilesTests {
                     }
                 }
                 testScheduler.runCurrent()
-                val expected: Set<String> = kept + session + "$root/taken.wav"
+                val expected: Set<String> = kept + session + TestPaths.join(root, "taken.wav")
                 assertEquals(expected, listing(), "seed $seed step $step, state ${rig.recorder.state.value}")
             }
             rig.recorder.cancel()
@@ -322,9 +323,11 @@ internal abstract class RecorderRealFilesTests {
 
     @Test
     fun anOwnerOfASharedPathNeverLosesItsFileToAnotherRecorder() = runTest {
-        files.createDirectories("$root/x")
-        val spellings: List<List<String>> =
-            listOf("a", "b").map { listOf("$root/$it.wav", "$root/./$it.wav", "$root/x/../$it.wav") }
+        files.createDirectories(TestPaths.join(root, "x"))
+        val spellings: List<List<String>> = listOf("a", "b").map {
+            // path-hygiene-ignore: PH4 the unnormalised spellings of one path are what the test is about
+            listOf(TestPaths.join(root, "$it.wav"), "$root/./$it.wav", "$root/x/../$it.wav")
+        }
         for (seed in 0 until 12) {
             val random = Random(seed)
             val rigs: List<Rig> = List(3) { rig() }
@@ -387,7 +390,7 @@ internal abstract class RecorderRealFilesTests {
 
     @Test
     fun aDirectoryNameThatClimbsOutOfTheBaseIsNotWrittenOutsideIt() = runTest {
-        val base = "$root/base"
+        val base = TestPaths.join(root, "base")
         val dispatcher = StandardTestDispatcher(testScheduler)
         val engine = ScriptedEngine()
         val fileSystem = FileAccessRecordingFileSystem(files, base)
@@ -411,21 +414,21 @@ internal abstract class RecorderRealFilesTests {
             )
         }
         testScheduler.runCurrent()
-        assertNull(files.metadata("$root/escaped"), "$outcome")
+        assertNull(files.metadata(TestPaths.join(root, "escaped")), "$outcome")
         recorder.release()
     }
 
     @Test
     fun hostileExplicitPathsGiveATypedAnswerAndTheRecorderStaysUsable() = runTest {
-        files.createDirectories("$root/folder.wav")
-        files.writeAtomically("$root/folder.wav/keep", byteArrayOf(7))
+        files.createDirectories(TestPaths.join(root, "folder.wav"))
+        files.writeAtomically(TestPaths.join(root, "folder.wav/keep"), byteArrayOf(7))
         val rig: Rig = rig()
         val hostile: List<RecordingRequest> = listOf(
-            into("$root/nul\u0000name.wav"),
-            into("$root/${"n".repeat(10_000)}.wav"),
-            into("$root/folder.wav"),
-            request(directory = "$root/${"d".repeat(10_000)}"),
-            request(directory = "$root/nul\u0000dir"),
+            into(TestPaths.join(root, "nul\u0000name.wav")),
+            into(TestPaths.join(root, "n".repeat(10_000) + ".wav")),
+            into(TestPaths.join(root, "folder.wav")),
+            request(directory = TestPaths.join(root, "d".repeat(10_000))),
+            request(directory = TestPaths.join(root, "nul\u0000dir")),
         )
         for (request in hostile) {
             val result = rig.recorder.prepare(request)
@@ -435,8 +438,8 @@ internal abstract class RecorderRealFilesTests {
             rig.recorder.cancel()
             testScheduler.runCurrent()
         }
-        assertEquals(setOf("$root/folder.wav"), listing())
-        assertEquals(1L, files.metadata("$root/folder.wav/keep")?.sizeBytes)
+        assertEquals(setOf(TestPaths.join(root, "folder.wav")), listing())
+        assertEquals(1L, files.metadata(TestPaths.join(root, "folder.wav/keep"))?.sizeBytes)
         val announced: List<String> = prepared(rig, request())
         record(rig)
         assertPlayable(stopped(rig), announced)
