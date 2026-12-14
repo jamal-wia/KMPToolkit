@@ -46,6 +46,10 @@ import platform.AVFAudio.AVAudioSessionInterruptionTypeKey
 import platform.AVFAudio.AVAudioSessionRouteChangeNotification
 import platform.Foundation.NSNotificationCenter
 import kotlin.test.Test
+import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -67,8 +71,15 @@ internal class Instance : AudioEngineInstance {
     override val engine: AVAudioEngine? = null
     override var isRunning: Boolean = false
     var voice: Boolean = false
+    var refuseStarts: Int = 0
     override fun setVoiceProcessing(enabled: Boolean) { voice = enabled }
-    override fun start() { isRunning = true }
+    override fun start() {
+        if (refuseStarts > 0) {
+            refuseStarts--
+            throw AudioEngineException("refused")
+        }
+        isRunning = true
+    }
     override fun stop() { isRunning = false }
     override fun close() = Unit
 }
@@ -106,6 +117,8 @@ internal class CaptureFake : IosCapturePlatform {
     override fun currentInput(): AudioDeviceInfo? = current
     override fun categoryAllowsRecording(): Boolean = categoryOk
     override fun microphoneMode(): SystemMicrophoneMode? = mode
+    override fun showMicrophoneModePicker(): Support = Support.Supported
+    override fun gainControlActive(engine: AudioEngineInstance): Boolean = gain == true
     override fun installTap(
         engine: AudioEngineInstance,
         sampleRate: Int,
@@ -129,6 +142,7 @@ internal class CaptureFake : IosCapturePlatform {
 internal class SinkFake : EngineSink {
     val events: MutableList<EngineEvent> = mutableListOf()
     val audio: MutableList<String> = mutableListOf()
+    val gaps: MutableList<Long> = mutableListOf()
     override fun onAudio(
         generation: Long,
         track: Int,
@@ -139,7 +153,10 @@ internal class SinkFake : EngineSink {
         precision: CapturePrecision,
         captureTimeNanos: Long?,
         platformGapFrames: Long,
-    ) { audio += "$generation:$frames:$captureTimeNanos" }
+    ) {
+        audio += "$generation:$frames:$captureTimeNanos"
+        gaps += platformGapFrames
+    }
     override fun onEvent(generation: Long, track: Int, event: EngineEvent) { events += event }
 }
 
@@ -293,7 +310,11 @@ class AvEngineCaptureTest {
 
         assertEquals(2, platform.taps)
         // 480 frames are 10 ms at 48 kHz, so 990 ms are missing.
-        assertEquals(EngineEvent.Restarted(47_520), sink.events.last())
+        assertEquals(
+            listOf(EngineEvent.FirstAudio, EngineEvent.FirstAudio, EngineEvent.Restarted(47_520)),
+            sink.events,
+        )
+        assertEquals(listOf(0L, 0L), sink.gaps)
     }
 
     @Test
@@ -345,10 +366,143 @@ class AvEngineCaptureTest {
                 EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(false)),
                 EngineEvent.InterruptionEnded(true),
                 EngineEvent.FirstAudio,
-                EngineEvent.Restarted(47_520),
             ),
             sink.events,
         )
+        assertEquals(listOf(0L, 47_520L), sink.gaps)
+    }
+
+    @Test
+    fun anAppPauseAroundAnInterruption_countsNothingAsLost() = runTest {
+        for (pause in listOf(PauseBehavior.ReleaseInput, PauseBehavior.KeepInput)) {
+            val sink = SinkFake()
+            val capture = engine()
+            assertIs<EngineOpenResult.Opened>(capture.open(EngineOpenSpec(request(pause = pause), 7), sink))
+            capture.start()
+            platform.block(block(SECOND))
+            capture.pause()
+            interruption(AVAudioSessionInterruptionTypeBegan)
+            interruption(AVAudioSessionInterruptionTypeEnded)
+            assertEquals(EngineCallResult.Success, capture.resume())
+            platform.block(block(9 * SECOND))
+
+            assertEquals(listOf(0L, 0L), sink.gaps)
+            capture.close()
+        }
+    }
+
+    @Test
+    fun startAfterAnInterruption_reactivatesTheSession() = runTest {
+        val capture = engine()
+        capture.opened()
+        interruption(AVAudioSessionInterruptionTypeBegan)
+        interruption(AVAudioSessionInterruptionTypeEnded)
+        control.log.clear()
+        assertEquals(EngineCallResult.Success, capture.start())
+
+        assertTrue("activate" in control.log, control.log.toString())
+    }
+
+    @Test
+    fun devices_followTheRouteWhileCollected_withNoCaptureOpen() = runTest {
+        val capture = engine()
+        assertEquals(1, capture.devices.value.size)
+        val watcher = CoroutineScope(UnconfinedTestDispatcher(testScheduler)).launch { capture.devices.collect {} }
+        platform.ports = platform.ports + device("usb", InputKind.USB)
+        center.postNotificationName(AVAudioSessionRouteChangeNotification, null, null)
+
+        assertEquals(2, capture.devices.value.size)
+        watcher.cancel()
+    }
+
+    @Test
+    fun microphoneModeChange_isReportedOnce() = runTest {
+        val capture = AvEngineCapture(
+            newAudioSessionCoordinator(control, center),
+            newAudioEngineHost(port),
+            platform,
+            true,
+            StandardTestDispatcher(testScheduler),
+        )
+        capture.opened()
+        platform.mode = SystemMicrophoneMode.VoiceIsolation
+        testScheduler.advanceTimeBy(3_500)
+        testScheduler.runCurrent()
+
+        val changed = assertIs<EngineEvent.ProcessingChanged>(sink.events.single())
+        assertEquals(Applied.On, changed.applied.voiceIsolation)
+        capture.close()
+    }
+
+    @Test
+    fun nothingReachesTheSinkAfterStop() = runTest {
+        val capture = engine()
+        capture.opened()
+        capture.start()
+        capture.stop()
+        interruption(AVAudioSessionInterruptionTypeBegan)
+        center.postNotificationName(AVAudioSessionRouteChangeNotification, null, null)
+
+        assertEquals(emptyList(), sink.events)
+    }
+
+    @Test
+    fun jitterBelowOneBuffer_andAnOutputOnlyRouteChange_areNothing() = runTest {
+        val capture = engine()
+        capture.opened()
+        capture.start()
+        platform.block(block(SECOND))
+        port.changed()
+        center.postNotificationName(AVAudioSessionRouteChangeNotification, null, null)
+        platform.block(block(SECOND + 15_000_000))
+
+        assertEquals(listOf<EngineEvent>(EngineEvent.FirstAudio, EngineEvent.FirstAudio), sink.events)
+        assertEquals(listOf(0L, 0L), sink.gaps)
+    }
+
+    @Test
+    fun aRefusedRestart_isRetriedOnce() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        for (refusals in listOf(1, 2)) {
+            val sink = SinkFake()
+            val capture = AvEngineCapture(
+                newAudioSessionCoordinator(control, center),
+                newAudioEngineHost(port),
+                platform,
+                true,
+                dispatcher,
+            )
+            assertIs<EngineOpenResult.Opened>(capture.open(EngineOpenSpec(request(), 7), sink))
+            capture.start()
+            val instance = port.instances.last()
+            instance.stop()
+            instance.refuseStarts = refusals
+            port.changed()
+            testScheduler.advanceTimeBy(5_000)
+            testScheduler.runCurrent()
+
+            assertEquals(refusals == 1, instance.isRunning)
+            assertEquals(refusals == 2, EngineEvent.Died(null) in sink.events)
+            capture.close()
+        }
+    }
+
+    @Test
+    fun aBufferThatCannotBeConverted_isReportedAsLostByTheNextBlock() {
+        val blocks = mutableListOf<CaptureBlock>()
+        var refuse = false
+        val delivery = TapDelivery(sampleRate = 48_000, channelCount = 1, inputSampleRate = 24_000) {
+            if (refuse) error("the sink broke")
+            blocks += it
+        }
+        delivery.deliver(240, 1L) { error("no conversion") }
+        refuse = true
+        delivery.deliver(240, 2L) { FloatArray(480) }
+        refuse = false
+        delivery.deliver(240, 3L) { FloatArray(480) }
+        delivery.deliver(240, 4L) { FloatArray(480) }
+
+        assertEquals(listOf(960L, 0L), blocks.map { it.lostFrames })
     }
 
     @Test

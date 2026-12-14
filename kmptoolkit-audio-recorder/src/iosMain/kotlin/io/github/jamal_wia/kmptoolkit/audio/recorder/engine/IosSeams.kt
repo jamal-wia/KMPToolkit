@@ -3,6 +3,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
+import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SystemMicrophoneMode
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineInstance
@@ -13,6 +14,8 @@ internal class CaptureBlock(
     val frames: Int,
     /** Time of the first frame on the host clock, `null` when the platform gave none. */
     val hostTimeNanos: Long?,
+    /** Frames lost right before this block because the tap could not convert them. */
+    val lostFrames: Long = 0,
 )
 
 internal interface InputTap {
@@ -24,8 +27,15 @@ internal interface InputTap {
     fun remove()
 }
 
+/** The system's microphone mode (Standard, Voice Isolation, Wide Spectrum), which only the user switches. */
+internal interface MicrophoneModePort {
+    fun microphoneMode(): SystemMicrophoneMode?
+
+    fun showMicrophoneModePicker(): Support
+}
+
 /** Every platform call of the capture engine. The tap functions run on the shared engine's queue. */
-internal interface IosCapturePlatform {
+internal interface IosCapturePlatform : MicrophoneModePort {
     fun permission(): PermissionState
 
     /** Input ports the session offers now. */
@@ -36,8 +46,6 @@ internal interface IosCapturePlatform {
 
     /** For a session the app configures itself. */
     fun categoryAllowsRecording(): Boolean
-
-    fun microphoneMode(): SystemMicrophoneMode?
 
     /**
      * Taps the input node and converts to [sampleRate] and [channelCount].
@@ -55,6 +63,8 @@ internal interface IosCapturePlatform {
     fun voiceProcessingActive(engine: AudioEngineInstance): Boolean
 
     fun setGainControl(engine: AudioEngineInstance, enabled: Boolean)
+
+    fun gainControlActive(engine: AudioEngineInstance): Boolean
 }
 
 /** The platform call of app-audio capture. Runs on the shared engine's queue. */

@@ -35,6 +35,11 @@ import platform.AVFoundation.AVCaptureMicrophoneModeStandard
 import platform.AVFoundation.AVCaptureMicrophoneModeVoiceIsolation
 import platform.AVFoundation.AVCaptureMicrophoneModeWideSpectrum
 import platform.AVFoundation.activeMicrophoneMode
+import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
+import io.github.jamal_wia.kmptoolkit.audio.recorder.Unsupported
+import io.github.jamal_wia.kmptoolkit.audio.recorder.UnsupportedCode
+import platform.AVFoundation.AVCaptureSystemUserInterfaceMicrophoneModes
+import platform.AVFoundation.showSystemUserInterface
 import platform.Foundation.NSProcessInfo
 
 private const val TAP_FRAMES: UInt = 1024u
@@ -57,12 +62,10 @@ internal object PlatformIosCapture : IosCapturePlatform, IosMixerTapPlatform {
         val channels: Int = format.channelCount.toInt()
         if (rate <= 0 || channels <= 0) throw AudioEngineException("The mixer has no usable format.")
         val converter = PcmConverter(format, sampleRate, channelCount)
+        val delivery = TapDelivery(sampleRate, channelCount, rate, onBlock)
         mixer.installTapOnBus(0u, bufferSize = TAP_FRAMES, format = null) { buffer, time ->
             if (buffer == null) return@installTapOnBus
-            runCatching {
-                val samples: FloatArray = converter.convert(buffer)
-                onBlock(CaptureBlock(samples, samples.size / channelCount, hostNanos(time)))
-            }
+            delivery.deliver(buffer.frameLength.toInt(), hostNanos(time)) { converter.convert(buffer) }
         }
         return object : InputTap {
             private var removed = false
@@ -95,8 +98,7 @@ internal object PlatformIosCapture : IosCapturePlatform, IosMixerTapPlatform {
         session.category == AVAudioSessionCategoryPlayAndRecord || session.category == AVAudioSessionCategoryRecord
 
     override fun microphoneMode(): SystemMicrophoneMode? {
-        val major: Long = NSProcessInfo.processInfo.operatingSystemVersion.useContents { majorVersion }
-        if (major < MICROPHONE_MODE_IOS) return null
+        if (majorVersion() < MICROPHONE_MODE_IOS) return null
         return when (AVCaptureDevice.activeMicrophoneMode) {
             AVCaptureMicrophoneModeStandard -> SystemMicrophoneMode.Standard
             AVCaptureMicrophoneModeVoiceIsolation -> SystemMicrophoneMode.VoiceIsolation
@@ -104,6 +106,20 @@ internal object PlatformIosCapture : IosCapturePlatform, IosMixerTapPlatform {
             else -> SystemMicrophoneMode.Unknown
         }
     }
+
+    override fun gainControlActive(engine: AudioEngineInstance): Boolean =
+        engine.engine?.inputNode?.voiceProcessingAGCEnabled == true
+
+    override fun showMicrophoneModePicker(): Support {
+        if (majorVersion() < MICROPHONE_MODE_IOS) {
+            return Support.No(Unsupported(UnsupportedCode.OS_VERSION_TOO_OLD, MICROPHONE_MODE_IOS.toString()))
+        }
+        AVCaptureDevice.showSystemUserInterface(AVCaptureSystemUserInterfaceMicrophoneModes)
+        return Support.Supported
+    }
+
+    private fun majorVersion(): Long =
+        NSProcessInfo.processInfo.operatingSystemVersion.useContents { majorVersion }
 
     override fun installTap(
         engine: AudioEngineInstance,
@@ -121,13 +137,11 @@ internal object PlatformIosCapture : IosCapturePlatform, IosMixerTapPlatform {
         }
         if (channelCount > channels) throw UnsupportedChannelCount(channels)
         val converter = PcmConverter(format, sampleRate, channelCount)
+        val delivery = TapDelivery(sampleRate, channelCount, rate, onBlock)
         // Format nil: the tap takes the bus's own format, whatever it is by now.
         input.installTapOnBus(0u, bufferSize = TAP_FRAMES, format = null) { buffer, time ->
             if (buffer == null) return@installTapOnBus
-            runCatching {
-                val samples: FloatArray = converter.convert(buffer)
-                onBlock(CaptureBlock(samples, samples.size / channelCount, hostNanos(time)))
-            }
+            delivery.deliver(buffer.frameLength.toInt(), hostNanos(time)) { converter.convert(buffer) }
         }
         return object : InputTap {
             private var removed = false
