@@ -71,7 +71,11 @@ The build machine needs:
    }
    ```
    and with the sample app against Maven Central (`.claude/CLAUDE.md` § Verification):
-   `./gradlew :sample:assembleDebug -PusePublishedArtifacts`. An app whose own Kotlin sources were
+   `./gradlew :sample:assembleDebug -PusePublishedArtifacts`, and on a Mac, for iOS:
+   `./gradlew :sample:broadcast:linkDebugFrameworkIosArm64 :sample:shared:linkDebugFrameworkIosArm64 -PusePublishedArtifacts`.
+   The iOS link is the only check that the cinterop klibs of `kmptoolkit-core` and their linker options
+   reach a consumer (they need `kotlin.mpp.enableCInteropCommonization=true`, set in `gradle.properties`).
+   An app whose own Kotlin sources were
    not compiled still assembles, so confirm the sample's classes are in the APK —
    `unzip -p sample/build/outputs/apk/debug/sample-debug.apk 'classes*.dex' | grep -a -c sample/MainActivity`
    must print a number above zero.
