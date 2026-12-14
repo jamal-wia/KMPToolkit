@@ -36,6 +36,7 @@ internal object AndroidCodecs : CodecPort {
     private fun format(request: CodecRequest): MediaFormat =
         MediaFormat.createAudioFormat(request.mime, request.sampleRate, request.channelCount).apply {
             setInteger(MediaFormat.KEY_BIT_RATE, request.bitRate)
+            request.complexity?.let { setInteger(MediaFormat.KEY_COMPLEXITY, it) }
             if (request.mime == MediaFormat.MIMETYPE_AUDIO_AAC) {
                 setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
             }

@@ -26,6 +26,8 @@ internal class CodecRequest(
     val sampleRate: Int,
     val channelCount: Int,
     val bitRate: Int,
+    /** Opus encoder effort, 0..10; null for codecs without it. */
+    val complexity: Int? = null,
 )
 
 /** What a codec hands out. */
@@ -76,7 +78,11 @@ internal interface CodecPort {
 
 /** Where Opus packets go: an Ogg stream over the recorder's crash-safe writer. */
 internal interface OpusContainer {
-    /** Writes one Opus packet ending at [endFrames] frames of input; false when the file cannot be written. */
+    /**
+     * Writes one Opus packet; false when the file cannot be written. [endFrames] is the Ogg Opus granule position
+     * after this packet (RFC 7845): samples of all packets so far, at 48 kHz whatever the input rate, pre-skip
+     * included.
+     */
     fun write(packet: ByteArray, endFrames: Long): Boolean
 
     fun finish(): Boolean
@@ -139,10 +145,11 @@ internal class AndroidEncoderPort(
     }
 
     private fun Codec.Aac.request(format: PcmFormat): CodecRequest =
-        CodecRequest(AAC_MIME, format.sampleRate, format.channelCount, bitRate)
+        // The codec takes the rate of the whole stream; Codec.Aac states it per channel.
+        CodecRequest(AAC_MIME, format.sampleRate, format.channelCount, bitRate * format.channelCount)
 
     private fun Codec.Opus.request(format: PcmFormat): CodecRequest =
-        CodecRequest(OPUS_MIME, format.sampleRate, format.channelCount, bitRate)
+        CodecRequest(OPUS_MIME, format.sampleRate, format.channelCount, bitRate, complexity)
 
     private fun supportedIf(present: Boolean): Support =
         if (present) Support.Supported else Support.No(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED))
@@ -155,7 +162,7 @@ internal class AndroidEncoderPort(
 private interface PacketSink {
     fun format(format: Any, codecConfig: ByteArray?)
 
-    fun packet(bytes: ByteArray, presentationTimeUs: Long, sampleRate: Int)
+    fun packet(bytes: ByteArray, presentationTimeUs: Long)
 
     fun finish()
 
@@ -170,7 +177,7 @@ private class Mp4Sink(private val muxer: MuxerPort) : PacketSink {
         started = true
     }
 
-    override fun packet(bytes: ByteArray, presentationTimeUs: Long, sampleRate: Int) {
+    override fun packet(bytes: ByteArray, presentationTimeUs: Long) {
         check(started) { "packet before the output format" }
         muxer.write(bytes, presentationTimeUs)
     }
@@ -185,16 +192,17 @@ private class Mp4Sink(private val muxer: MuxerPort) : PacketSink {
 
 private class OggSink(private val writer: FileWriter, private val factory: OpusContainerFactory) : PacketSink {
     private var container: OpusContainer? = null
+    private var granule: Long = 0
 
     override fun format(format: Any, codecConfig: ByteArray?) {
-        val head: ByteArray = checkNotNull(codecConfig) { "the Opus encoder gave no header" }
+        val head: ByteArray = opusHead(checkNotNull(codecConfig) { "the Opus encoder gave no header" })
         container = factory.open(writer, head) ?: throw IOException("the Ogg stream cannot be written")
     }
 
-    override fun packet(bytes: ByteArray, presentationTimeUs: Long, sampleRate: Int) {
+    override fun packet(bytes: ByteArray, presentationTimeUs: Long) {
         val stream: OpusContainer = checkNotNull(container) { "packet before the output format" }
-        val frames: Long = presentationTimeUs * sampleRate / 1_000_000
-        if (!stream.write(bytes, frames)) throw IOException("the Ogg stream cannot be written")
+        granule += opusPacketSamples(bytes)
+        if (!stream.write(bytes, granule)) throw IOException("the Ogg stream cannot be written")
     }
 
     override fun finish() {
@@ -273,7 +281,7 @@ private class MediaCodecEncoder(
                 true
             }
             is CodecOutput.Packet -> {
-                if (output.bytes.isNotEmpty()) sink.packet(output.bytes, output.presentationTimeUs, sampleRate)
+                if (output.bytes.isNotEmpty()) sink.packet(output.bytes, output.presentationTimeUs)
                 ended = output.endOfStream
                 true
             }
@@ -314,4 +322,46 @@ private class MediaCodecEncoder(
             // Releasing a broken codec or muxer has nothing left to report.
         }
     }
+}
+
+/**
+ * How many 48 kHz samples an Opus packet decodes to, from its table-of-contents byte (RFC 6716, section 3.1). The
+ * presentation time of a `MediaCodec` packet is that of its input and says nothing about its length.
+ */
+internal fun opusPacketSamples(packet: ByteArray): Int {
+    val toc: Int = packet[0].toInt() and 0xFF
+    val config: Int = toc shr 3
+    val frameSamples: Int = when {
+        config < 12 -> intArrayOf(480, 960, 1_920, 2_880)[config % 4] // SILK: 10, 20, 40, 60 ms
+        config < 16 -> intArrayOf(480, 960)[config % 2] // hybrid: 10, 20 ms
+        else -> intArrayOf(120, 240, 480, 960)[config % 4] // CELT: 2.5, 5, 10, 20 ms
+    }
+    val frames: Int = when (toc and 0x3) {
+        0 -> 1
+        1, 2 -> 2
+        else -> {
+            require(packet.size > 1) { "an Opus packet of several frames without their count" }
+            packet[1].toInt() and 0x3F
+        }
+    }
+    return frameSamples * frames
+}
+
+private const val MARKER_LENGTH: Int = 8
+private const val MARKED_HEAD_OFFSET: Int = 2 * MARKER_LENGTH
+
+/**
+ * The bare `OpusHead` of a codec header. Some Android encoders hand it out wrapped: an `AOPUSHDR` marker, the length
+ * of the head as 8 little-endian bytes, then the head followed by other marked blocks.
+ */
+internal fun opusHead(config: ByteArray): ByteArray {
+    val marker: ByteArray = "AOPUSHDR".encodeToByteArray()
+    val wrapped: Boolean = config.size >= MARKED_HEAD_OFFSET && marker.indices.all { config[it] == marker[it] }
+    if (!wrapped) return config
+    var length = 0L
+    for (i in 0 until MARKER_LENGTH) {
+        length = length or ((config[MARKER_LENGTH + i].toLong() and 0xFF) shl (8 * i))
+    }
+    require(length in 0..(config.size - MARKED_HEAD_OFFSET).toLong()) { "a broken Opus codec header" }
+    return config.copyOfRange(MARKED_HEAD_OFFSET, MARKED_HEAD_OFFSET + length.toInt())
 }

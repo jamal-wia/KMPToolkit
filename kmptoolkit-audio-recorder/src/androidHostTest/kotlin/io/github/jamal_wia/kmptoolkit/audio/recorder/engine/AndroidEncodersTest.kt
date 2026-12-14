@@ -31,12 +31,16 @@ private class FakeCodecs : CodecPort {
     val input: MutableList<Byte> = mutableListOf()
     val times: MutableList<Long> = mutableListOf()
     val outputs: ArrayDeque<CodecOutput> = ArrayDeque()
+    var packet: ByteArray = byteArrayOf(1)
+    var codecConfig: ByteArray = byteArrayOf(9)
+    var requested: CodecRequest? = null
 
     override fun hasEncoder(request: CodecRequest): Boolean = listed(request)
 
     override fun createEncoder(request: CodecRequest): CodecSession {
         log.add("encoder(${request.mime},${request.sampleRate},${request.channelCount},${request.bitRate})")
-        outputs.add(CodecOutput.FormatChanged("format", byteArrayOf(9)))
+        requested = request
+        outputs.add(CodecOutput.FormatChanged("format", codecConfig))
         return object : CodecSession {
             override fun queueInput(
                 pcm: ByteArray,
@@ -52,7 +56,7 @@ private class FakeCodecs : CodecPort {
                 input.addAll(pcm.copyOfRange(offset, offset + taken).toList())
                 if (taken > 0) {
                     times.add(presentationTimeUs)
-                    outputs.add(CodecOutput.Packet(byteArrayOf(1), presentationTimeUs, endOfStream = false))
+                    outputs.add(CodecOutput.Packet(packet, presentationTimeUs, endOfStream = false))
                 }
                 if (endOfStream) outputs.add(CodecOutput.Packet(ByteArray(0), presentationTimeUs, endOfStream = true))
                 return taken
@@ -192,29 +196,64 @@ class AndroidEncodersTest {
     }
 
     @Test
-    fun `opus packets go to the container with their end frames`() {
-        val written: MutableList<Pair<List<Byte>, Long>> = mutableListOf()
+    fun `opus packets go to the container with their end position at 48 kHz`() {
+        val written: MutableList<Long> = mutableListOf()
         var head: List<Byte> = emptyList()
         var finished = false
         val factory = OpusContainerFactory { _, header ->
             head = header.toList()
             object : OpusContainer {
-                override fun write(packet: ByteArray, endFrames: Long): Boolean =
-                    written.add(packet.toList() to endFrames)
+                override fun write(packet: ByteArray, endFrames: Long): Boolean = written.add(endFrames)
 
                 override fun finish(): Boolean = true.also { finished = true }
             }
         }
+        // CELT, one frame of 10 ms, whatever the rate of the input.
+        codecs.packet = byteArrayOf(0xF0.toByte())
         val encoder = assertIs<EncoderResult.Success<AudioEncoder>>(
-            port(factory).open(Codec.Opus(), MONO, EncoderTarget.Writer(NoWriter())),
+            port(factory).open(
+                Codec.Opus(complexity = 4),
+                PcmFormat(16_000, 1, SampleFormat.INT16),
+                EncoderTarget.Writer(NoWriter()),
+            ),
         ).value
 
-        encoder.encode(FloatArray(480), 0, 480)
-        encoder.encode(FloatArray(480), 0, 480)
+        encoder.encode(FloatArray(160), 0, 160)
+        encoder.encode(FloatArray(160), 0, 160)
         encoder.finish()
 
         assertEquals(listOf<Byte>(9), head)
-        assertEquals(listOf(0L, 480L), written.map { it.second })
+        assertEquals(listOf(480L, 960L), written)
+        assertEquals(4, codecs.requested?.complexity)
         assertTrue(finished)
+    }
+
+    @Test
+    fun `the length of an opus packet comes from its table of contents`() {
+        fun samples(vararg bytes: Int): Int = opusPacketSamples(ByteArray(bytes.size) { bytes[it].toByte() })
+
+        assertEquals(480, samples(0x00)) // SILK 10 ms
+        assertEquals(2_880, samples(0x18)) // SILK 60 ms
+        assertEquals(960, samples(0x68)) // hybrid 20 ms
+        assertEquals(120, samples(0x80)) // CELT 2.5 ms
+        assertEquals(960, samples(0x02)) // two SILK frames of 10 ms
+        assertEquals(1_440, samples(0x03, 3)) // three counted frames
+    }
+
+    @Test
+    fun `a wrapped opus header is unwrapped`() {
+        val head: ByteArray = "OpusHead".encodeToByteArray()
+        val length = byteArrayOf(head.size.toByte(), 0, 0, 0, 0, 0, 0, 0)
+        val wrapped: ByteArray = "AOPUSHDR".encodeToByteArray() + length + head + "AOPUSDLY".encodeToByteArray()
+
+        assertEquals(head.toList(), opusHead(wrapped).toList())
+        assertEquals(head.toList(), opusHead(head).toList())
+    }
+
+    @Test
+    fun `the aac encoder is asked for the per-channel rate times the channels`() {
+        port().open(Codec.Aac(bitRate = 64_000), PcmFormat(48_000, 2, SampleFormat.INT16), EncoderTarget.Path("a.m4a"))
+
+        assertEquals(128_000, codecs.requested?.bitRate)
     }
 }
