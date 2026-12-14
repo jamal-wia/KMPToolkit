@@ -56,7 +56,7 @@ class CrossProcessLockTest {
         directory.deleteRecursively()
     }
 
-    private fun descriptors(): Long = TestFs.requireOpenDescriptorCount()
+    private fun descriptors(): Long = TestFs.openHandles(directory)
 
     @Test
     fun `acquire creates an empty lock file once and close releases the handle, twice is harmless`() = runBlocking {

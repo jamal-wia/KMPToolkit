@@ -132,7 +132,7 @@ class CrossProcessLockRound5Test {
 
     @Test
     fun `an ACL that cannot be built fails the acquisition and creates no lock file`() = runBlocking {
-        val before: Long = TestFs.requireOpenDescriptorCount()
+        val before: Long = TestFs.openHandles(directory)
         val unknownUser = aclAttributes(RecordingLookup(setOf("NT AUTHORITY\\SYSTEM")))
         val unknownSystem = aclAttributes(RecordingLookup(setOf("CORP\\jdoe")))
         val noModule = aclAttributes(RecordingLookup(emptySet()), tokenUser = { throw NoClassDefFoundError("com/sun/security/auth/module/NTSystem") })
@@ -146,7 +146,7 @@ class CrossProcessLockRound5Test {
             assertEquals(emptyList(), directory.list()!!.toList(), "$label: nothing is left in the directory")
         }
 
-        assertEquals(before, TestFs.requireOpenDescriptorCount(), "a failed creation leaves no descriptor")
+        assertEquals(before, TestFs.openHandles(directory), "a failed creation leaves no descriptor")
         assertIs<LockAcquisition.Held>(CrossProcessLock(createFileAccess()).acquire(lockFile, prefix), "the claim was released: a later acquisition works").close()
     }
 }

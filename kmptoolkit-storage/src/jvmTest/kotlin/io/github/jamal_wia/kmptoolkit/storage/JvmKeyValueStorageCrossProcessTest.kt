@@ -54,7 +54,7 @@ class JvmKeyValueStorageCrossProcessTest {
         assertEquals(StorageResult.Success(Unit), storage.put("kept", "1"))
         val bytesBefore: ByteArray = dataFile.readBytes()
         val holder: LockAcquisition.Held = holdLock()
-        val descriptorsHeld: Long = TestFs.requireOpenDescriptorCount()
+        val descriptorsHeld: Long = TestFs.openHandles(directory)
 
         val waiting = launch(start = CoroutineStart.UNDISPATCHED) { storage.put("lost", "2") }
         runCurrent() // the put reaches its poll loop: it holds the in-process lock and waits for the file lock
@@ -63,7 +63,7 @@ class JvmKeyValueStorageCrossProcessTest {
 
         assertTrue(waiting.isCancelled)
         assertContentEquals(bytesBefore, dataFile.readBytes(), "a cancelled write must not touch the file")
-        assertEquals(descriptorsHeld, TestFs.requireOpenDescriptorCount(), "a cancelled waiter must not keep a handle")
+        assertEquals(descriptorsHeld, TestFs.openHandles(directory), "a cancelled waiter must not keep a handle")
         holder.close()
         val timeBefore: Long = testScheduler.currentTime
         assertEquals(StorageResult.Success(Unit), storage.put("next", "3"), "the in-process lock was released by the cancellation")
@@ -97,7 +97,7 @@ class JvmKeyValueStorageCrossProcessTest {
     fun `a thousand operations leave the process with the same number of open handles`() = runBlocking {
         val storage: KeyValueStorage = createKeyValueStorage(directory, StorageConfig("x"))
         assertEquals(StorageResult.Success(Unit), storage.put("warm", "up"))
-        val before: Long = TestFs.requireOpenDescriptorCount()
+        val before: Long = TestFs.openHandles(directory)
 
         repeat(1_000) { round: Int ->
             when (round % 4) {
@@ -108,11 +108,11 @@ class JvmKeyValueStorageCrossProcessTest {
             }
         }
 
-        assertEquals(before, TestFs.requireOpenDescriptorCount(), "the lock handles of 1000 operations were not all released")
+        assertEquals(before, TestFs.openHandles(directory), "the lock handles of 1000 operations were not all released")
         val holder: LockAcquisition.Held = holdLock()
-        assertTrue(TestFs.requireOpenDescriptorCount() > before, "control: a held lock does show up in the count")
+        assertTrue(TestFs.openHandles(directory) > before, "control: a held lock does show up in the count")
         holder.close()
-        assertEquals(before, TestFs.requireOpenDescriptorCount())
+        assertEquals(before, TestFs.openHandles(directory))
     }
 
     @Test

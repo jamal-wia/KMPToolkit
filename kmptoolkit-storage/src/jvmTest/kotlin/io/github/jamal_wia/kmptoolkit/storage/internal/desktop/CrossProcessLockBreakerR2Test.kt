@@ -117,7 +117,7 @@ class CrossProcessLockBreakerR2Test {
 
     @Test
     fun `an Error or an IOException from tryLock releases the claim and the descriptor, so the next attempt locks at once`() = runBlocking {
-        val before: Long = TestFs.requireOpenDescriptorCount()
+        val before: Long = TestFs.openHandles(directory)
         val calls = AtomicInteger()
         val flaky: (FileChannel) -> FileLock? = { channel: FileChannel ->
             when (calls.incrementAndGet()) {
@@ -130,14 +130,14 @@ class CrossProcessLockBreakerR2Test {
 
         assertFailsWith<StackOverflowError> { lock.acquire(lockFile, prefix) }
         assertIs<LockAcquisition.NotSupported>(lock.acquire(lockFile, prefix), "an IOException of tryLock is NotSupported")
-        assertEquals(before, TestFs.requireOpenDescriptorCount(), "a failed attempt left a descriptor open")
+        assertEquals(before, TestFs.openHandles(directory), "a failed attempt left a descriptor open")
 
         val held: LockAcquisition.Held = assertIs(
             CrossProcessLock(deadline = 50.milliseconds, pollInterval = 25.milliseconds, tryLock = flaky).acquire(lockFile, prefix),
             "a claim of a failed attempt was never released: the lock file is busy for this JVM for good",
         )
         held.close()
-        assertEquals(before, TestFs.requireOpenDescriptorCount())
+        assertEquals(before, TestFs.openHandles(directory))
     }
 
     @Test
@@ -147,7 +147,7 @@ class CrossProcessLockBreakerR2Test {
         val inside: List<AtomicInteger> = files.map { AtomicInteger() }
         val problems: CopyOnWriteArrayList<String> = CopyOnWriteArrayList()
         val acquired = AtomicInteger()
-        val before: Long = TestFs.requireOpenDescriptorCount()
+        val before: Long = TestFs.openHandles(directory)
         withTimeout(STORM_BOUND) {
             (0 until WORKERS).map { worker: Int ->
                 launch(Dispatchers.IO) {
@@ -183,7 +183,7 @@ class CrossProcessLockBreakerR2Test {
         assertEquals(emptyList(), problems.take(5), "seed=$seed")
         assertTrue(acquired.get() > 0, "seed=$seed control: the lock was taken")
         assertEquals(emptySet<String>(), claims(), "seed=$seed: a claim outlived its attempt or its holder")
-        assertEquals(before, TestFs.requireOpenDescriptorCount(), "seed=$seed: a descriptor outlived its attempt or its holder")
+        assertEquals(before, TestFs.openHandles(directory), "seed=$seed: a descriptor outlived its attempt or its holder")
         files.forEach { file: File ->
             assertIs<LockAcquisition.Held>(
                 CrossProcessLock(deadline = 50.milliseconds, pollInterval = 25.milliseconds).acquire(file, "x"),
