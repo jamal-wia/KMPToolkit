@@ -53,6 +53,7 @@ private class FakeStream(val spec: PulseStreamSpec) : PulseStream {
     private val signals: LinkedBlockingQueue<Unit> = LinkedBlockingQueue()
     private val fragments: LinkedBlockingQueue<PulseFragment> = LinkedBlockingQueue()
     val written: LinkedBlockingQueue<List<Float>> = LinkedBlockingQueue()
+    private val taken: LinkedBlockingQueue<Unit> = LinkedBlockingQueue()
 
     val node: MutableStateFlow<String> = MutableStateFlow(spec.device ?: if (spec.capture) "mic" else "speaker")
     override val deviceName: String get() = node.value
@@ -79,6 +80,9 @@ private class FakeStream(val spec: PulseStreamSpec) : PulseStream {
         signal()
     }
 
+    /** Returns once the stream thread has taken a delivered fragment: what changes afterwards comes after it. */
+    fun awaitTaken() = taken.next()
+
     fun hole(length: Int) {
         fragments.put(PulseFragment(null, length, null))
         signal()
@@ -95,7 +99,7 @@ private class FakeStream(val spec: PulseStreamSpec) : PulseStream {
 
     override fun flush() = events.put("flush")
 
-    override fun peek(): PulseFragment? = fragments.poll()
+    override fun peek(): PulseFragment? = fragments.poll()?.also { taken.put(Unit) }
 
     override fun writableSamples(): Int = room.value
 
@@ -518,6 +522,7 @@ class LinuxAudioHostTest {
         val first: FakeStream = api.streams.single()
         // Two frames captured at 9.990 s and 9.991 s.
         first.deliver(1f, 2f, ageMicros = 10_000)
+        first.awaitTaken()
         addHdmi()
         follow()
         first.signal()
