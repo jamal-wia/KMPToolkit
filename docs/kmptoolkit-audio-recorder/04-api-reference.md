@@ -40,6 +40,16 @@ other identically.
 The returned instance holds no native resource until the first successful `prepare()`, and holds
 one until `release()`.
 
+```kotlin
+// jvmMain (since 8.0.0): no desktop capture yet, every prepare fails with a typed error
+public fun createAudioRecorder(
+    coroutineContext: CoroutineContext = Dispatchers.Default,
+    backend: DesktopAudioBackend = DesktopAudioBackend.Auto,
+): AudioRecorder
+public fun createAudioInputs(backend: DesktopAudioBackend = DesktopAudioBackend.Auto): AudioInputs
+public enum class DesktopAudioBackend { Auto, Native, JavaSound }
+```
+
 ## `AudioRecorder`
 
 ```kotlin
@@ -428,6 +438,14 @@ public sealed interface RecorderError {
     public data class UnsupportedFormat(val format: AudioFormat) : RecorderError
     public data class EngineFailure(val operation: RecorderOperation, val cause: Throwable? = null) : RecorderError
     public data class RecordingLost(val reason: InterruptionReason, val cause: Throwable? = null) : RecorderError
+    // Since 8.0.0, not yet returned by the recorder:
+    public data class MicrophoneBusy(val owner: RecordingId?) : RecorderError
+    public data class UnsupportedProcessing(val feature: ProcessingFeature, val reason: Unsupported) : RecorderError
+    public data class UnsupportedSource(val reason: Unsupported) : RecorderError
+    public data class UnsupportedCodec(val output: OutputId, val reason: Unsupported) : RecorderError
+    public data class InputUnavailable(val reason: Unsupported?) : RecorderError
+    public data class OutputOpenFailed(val output: OutputId, val error: OutputError) : RecorderError
+    public data class StartRefused(val reason: StartRefusal) : RecorderError
 }
 
 public enum class RecorderOperation { PREPARE, START, PAUSE, RESUME, STOP, CANCEL }
@@ -459,6 +477,8 @@ public sealed interface InterruptionReason {
     public data object AudioSessionInterrupted : InterruptionReason
     public data object MicrophoneSilenced : InterruptionReason
     public data object StorageLow : InterruptionReason
+    public data object InputDeviceLost : InterruptionReason      // since 8.0.0, not yet reported
+    public data object ProjectionStopped : InterruptionReason    // since 8.0.0, not yet reported
     public data class EngineDied(public val platformCode: Int? = null) : InterruptionReason
 }
 ```
@@ -540,3 +560,25 @@ public enum class AudioFormat(public val extension: String) { M4A("m4a"), AAC("a
 
 `WAV` is iOS-only; requesting it on Android fails `prepare` with `UnsupportedFormat`. There is no
 MP3 — see [`03-guide.md`](03-guide.md#choosing-a-format).
+
+## Types of the 8.0.0 contract
+
+Public since 8.0.0 and **not yet used by the recorder**: `prepare` still takes a path. Invalid literal arguments throw
+`IllegalArgumentException`.
+
+| Type | Holds | Bounds |
+|---|---|---|
+| `RecordingRequest`, `RecordingId` | everything one recording needs | `preRoll` 0..60 s; `minimumFreeSpaceBytes` >= 0; id non-blank, <= 128 |
+| `AudioSources`, `DeviceAudioScope`, `TrackLayout` | what is recorded | mix gains 0..4; `combined` takes one microphone and one device source |
+| `CaptureFormat`, `ActualFormat`, `wav.PcmFormat` | requested and delivered format | capture 8000..192000 Hz, 1..8 channels, chunk 1 ms..1 s |
+| `ProcessingRequest`, `AppliedProcessing` | processing asked for and applied | off by default |
+| `InputSelection`, `AudioDeviceId`, `AudioDeviceInfo`, `ActualInput` | which microphone | |
+| `RecordingOutputs`, `StreamOutput`, `WavOutput`, `EncodedOutput`, `ProcessorOutput`, `Codec`, `AudioProcessor` | where the audio goes | at least one output, distinct `OutputId`s; AAC 16000..320000, Opus 6000..510000 and complexity 0..10, FLAC 0..8 |
+| `SplitPolicy`, `StartTrigger`, `Monitoring`, `LevelSettings`, policy enums | how it behaves | a split limit of at least 1 s or 64 KiB; level window 1 ms..10 s |
+| `PreparedRecording`, `PlannedFile`, `RecordingResult` | what was opened and produced | |
+| `AudioChunk`, `LevelReading`, `RecordingEvent`, `LossCause`, `OutputError` | live audio and events | `AudioChunk` has identity equality |
+| `AudioInputs`, `Support`, `Unsupported`, `SupportReport`, `ProcessingFeature`, `StartRefusal` | advance answers | |
+| Android `AudioSources.deviceAudio(projection, usages)`, `CapturedUsage` | device audio through `MediaProjection` | `usages` not empty |
+| iOS `AudioSources.broadcastExtension`, `BroadcastAudioChannel`, `BroadcastTrack`, `BroadcastOutputs` | broadcast-extension audio | names non-blank |
+
+`engine.AudioInputEngine`, `EngineSink`, `EncoderPort`, `MonitorPort` and their types are `@ToolkitInternalApi`.

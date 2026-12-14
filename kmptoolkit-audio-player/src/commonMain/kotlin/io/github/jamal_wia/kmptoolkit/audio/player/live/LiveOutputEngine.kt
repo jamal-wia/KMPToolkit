@@ -1,0 +1,55 @@
+package io.github.jamal_wia.kmptoolkit.audio.player.live
+
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+
+/**
+ * The platform output of a live player. The engine pulls: its audio callback asks the [LiveRenderSource] for frames.
+ *
+ * @since 8.0.0
+ */
+@ToolkitInternalApi
+public interface LiveOutputEngine {
+    /** Opens the output. */
+    public fun open(format: LiveAudioFormat, usage: LivePlaybackUsage, volume: Float): LiveResult<Unit>
+
+    /** Sets where frames come from and where the engine reports; call before [start]. */
+    public fun setRenderSource(source: LiveRenderSource)
+
+    /** Starts, or continues after [pause]. */
+    public fun start(): LiveResult<Unit>
+
+    public fun pause(): LiveResult<Unit>
+
+    /** Drops what the engine has pulled and not yet played. */
+    public fun flush()
+
+    /** Suspends until every frame pulled so far has been played. */
+    public suspend fun drain()
+
+    /** Idempotent, never throws. Nothing is pulled or reported after it returns. */
+    public fun close()
+}
+
+/**
+ * The player's side of a [LiveOutputEngine]. Called from platform threads; must not block.
+ *
+ * @since 8.0.0
+ */
+@ToolkitInternalApi
+public interface LiveRenderSource {
+    /**
+     * Fills [destination] from index [offset] with [frames] interleaved frames, silence where nothing is queued.
+     *
+     * @return how many of them came from the queue.
+     */
+    public fun render(destination: FloatArray, offset: Int, frames: Int): Int
+
+    public fun onRouteChanged(output: LiveOutputRoute)
+
+    public fun onInterrupted()
+
+    public fun onInterruptionEnded(shouldResume: Boolean)
+
+    /** The output broke beyond use. */
+    public fun onFailed(error: LivePlaybackError)
+}

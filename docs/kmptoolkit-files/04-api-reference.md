@@ -70,6 +70,11 @@ cross-volume `move` before every 64 KiB chunk. Single-file operations are short 
 
 ---
 
+## `FileWriter`
+
+*Since 8.0.0.* One file open for in-place writing: `path`, `size`, `append`, `writeAt`, `sync`, `close`. Nothing
+returns one yet.
+
 ## `FileResult<T>`
 
 ```kotlin

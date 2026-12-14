@@ -96,6 +96,32 @@ public sealed interface RecorderError {
         public val reason: InterruptionReason,
         public val cause: Throwable? = null,
     ) : RecorderError
+
+    /**
+     * Another recording holds the microphone. [owner] is it, or null when another app does.
+     *
+     * @since 8.0.0
+     */
+    public data class MicrophoneBusy(public val owner: RecordingId?) : RecorderError
+
+    /** The platform cannot apply a processing [feature] that was asked for. @since 8.0.0 */
+    public data class UnsupportedProcessing(public val feature: ProcessingFeature, public val reason: Unsupported) :
+        RecorderError
+
+    /** The platform cannot record the requested sources. @since 8.0.0 */
+    public data class UnsupportedSource(public val reason: Unsupported) : RecorderError
+
+    /** The platform cannot encode [output]. @since 8.0.0 */
+    public data class UnsupportedCodec(public val output: OutputId, public val reason: Unsupported) : RecorderError
+
+    /** The input selection cannot be honoured. @since 8.0.0 */
+    public data class InputUnavailable(public val reason: Unsupported?) : RecorderError
+
+    /** An output could not be opened. @since 8.0.0 */
+    public data class OutputOpenFailed(public val output: OutputId, public val error: OutputError) : RecorderError
+
+    /** The system refused to start capturing. @since 8.0.0 */
+    public data class StartRefused(public val reason: StartRefusal) : RecorderError
 }
 
 /** The operation an error refers to. Mirrors the methods of [AudioRecorder]. */
@@ -121,3 +147,17 @@ public enum class RecorderOperation {
 
     // No RELEASE entry: AudioRecorder.release() cannot fail, so no error ever refers to it.
 }
+
+/**
+ * A processing feature, as named by errors and support reports.
+ *
+ * @since 8.0.0
+ */
+public enum class ProcessingFeature { NOISE_SUPPRESSION, ECHO_CANCELLATION, GAIN_CONTROL, VOICE_ISOLATION }
+
+/**
+ * Why the system refused to start capturing.
+ *
+ * @since 8.0.0
+ */
+public enum class StartRefusal { BACKGROUND_RESTRICTED, SESSION_REFUSED, BUSY, UNKNOWN }

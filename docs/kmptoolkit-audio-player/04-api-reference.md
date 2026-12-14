@@ -423,3 +423,20 @@ What the player relies on, written down since 7.0.0 so that an engine can be bui
 | Symbol | Value |
 |---|---|
 | `DEFAULT_SEEK_AMOUNT_MS` | `10_000L` — default skip for `seekForward` / `seekBackward` |
+
+---
+
+## Live playback types (`...audio.player.live`)
+
+*Since 8.0.0.* The contract only: **there is no factory yet**.
+
+| Type | Meaning |
+|---|---|
+| `LiveAudioPlayer` | plays PCM the app pushes: `start`, `write`, `writeAll`, `pause`, `resume`, `flush`, `drain`, `release`; `state`, `bufferedFrames`, `events`; implementing it needs `@OptIn(ToolkitInheritanceApi::class)` |
+| `LiveAudioFormat`, `LivePlaybackConfig` | 8000..192000 Hz, 1..8 channels; `startThreshold` in 0..`bufferCapacity`; `volume` 0..1 |
+| `LivePlaybackUsage`, `UnderrunPolicy` | what the playback is for, and what an empty queue does |
+| `LivePlaybackState`, `LivePlaybackEvent`, `LiveOutputRoute` | lifecycle and events with frame positions |
+| `LiveResult`, `LivePlaybackError` | typed outcomes |
+| `DesktopLiveBackend` (`jvm`) | which desktop implementation to use |
+
+`LiveOutputEngine` and `LiveRenderSource` are `@ToolkitInternalApi`.
