@@ -102,6 +102,11 @@ internal class FaultOps(private val real: FileSystemOps) : FileSystemOps {
             override fun write(bytes: ByteArray, offset: Int, length: Int) =
                 intercept(Op.Write, path) { inner.write(bytes, offset, length) }
 
+            override fun writeAt(position: Long, bytes: ByteArray, offset: Int, length: Int) =
+                intercept(Op.Write, path) { inner.writeAt(position, bytes, offset, length) }
+
+            override fun size(): Long = inner.size()
+
             override fun sync(full: Boolean) = intercept(Op.Sync, path) { inner.sync(full) }
 
             override fun close() {
@@ -117,6 +122,8 @@ internal class FaultOps(private val real: FileSystemOps) : FileSystemOps {
             }
         }
     }
+
+    override fun openForWrite(path: String): WritableFile = real.openForWrite(path)
 
     override fun openForRead(path: String): ReadableFile {
         val inner: ReadableFile = intercept(Op.OpenForRead, path) { real.openForRead(path) }

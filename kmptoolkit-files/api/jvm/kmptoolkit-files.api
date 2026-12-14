@@ -49,6 +49,10 @@ public final class io/github/jamal_wia/kmptoolkit/files/CaseFolding : java/lang/
 	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/files/CaseFolding;
 }
 
+public final class io/github/jamal_wia/kmptoolkit/files/ClosedException : java/lang/Exception {
+	public fun <init> ()V
+}
+
 public final class io/github/jamal_wia/kmptoolkit/files/Durability : java/lang/Enum {
 	public static final field Buffered Lio/github/jamal_wia/kmptoolkit/files/Durability;
 	public static final field Synced Lio/github/jamal_wia/kmptoolkit/files/Durability;
@@ -80,6 +84,8 @@ public abstract interface class io/github/jamal_wia/kmptoolkit/files/FileAccess 
 	public static synthetic fun metadata$default (Lio/github/jamal_wia/kmptoolkit/files/FileAccess;Ljava/lang/String;ZILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileMetadata;
 	public abstract fun move (Ljava/lang/String;Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/files/MoveOptions;Lio/github/jamal_wia/kmptoolkit/files/CancellationCheck;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
 	public static synthetic fun move$default (Lio/github/jamal_wia/kmptoolkit/files/FileAccess;Ljava/lang/String;Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/files/MoveOptions;Lio/github/jamal_wia/kmptoolkit/files/CancellationCheck;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
+	public abstract fun openWriter (Ljava/lang/String;Ljava/lang/Long;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
+	public static synthetic fun openWriter$default (Lio/github/jamal_wia/kmptoolkit/files/FileAccess;Ljava/lang/String;Ljava/lang/Long;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
 	public abstract fun readBytes (Ljava/lang/String;J)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
 	public abstract fun sweep (Ljava/lang/String;JLio/github/jamal_wia/kmptoolkit/files/CancellationCheck;Lkotlin/jvm/functions/Function1;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
 	public static synthetic fun sweep$default (Lio/github/jamal_wia/kmptoolkit/files/FileAccess;Ljava/lang/String;JLio/github/jamal_wia/kmptoolkit/files/CancellationCheck;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
@@ -98,6 +104,7 @@ public final class io/github/jamal_wia/kmptoolkit/files/FileAccess$DefaultImpls 
 	public static synthetic fun deleteRecursively$default (Lio/github/jamal_wia/kmptoolkit/files/FileAccess;Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/files/CancellationCheck;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
 	public static synthetic fun metadata$default (Lio/github/jamal_wia/kmptoolkit/files/FileAccess;Ljava/lang/String;ZILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileMetadata;
 	public static synthetic fun move$default (Lio/github/jamal_wia/kmptoolkit/files/FileAccess;Ljava/lang/String;Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/files/MoveOptions;Lio/github/jamal_wia/kmptoolkit/files/CancellationCheck;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
+	public static synthetic fun openWriter$default (Lio/github/jamal_wia/kmptoolkit/files/FileAccess;Ljava/lang/String;Ljava/lang/Long;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
 	public static synthetic fun sweep$default (Lio/github/jamal_wia/kmptoolkit/files/FileAccess;Ljava/lang/String;JLio/github/jamal_wia/kmptoolkit/files/CancellationCheck;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
 	public static synthetic fun treeSize$default (Lio/github/jamal_wia/kmptoolkit/files/FileAccess;Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/files/CancellationCheck;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
 	public static synthetic fun writeAtomically$default (Lio/github/jamal_wia/kmptoolkit/files/FileAccess;Ljava/lang/String;[BLio/github/jamal_wia/kmptoolkit/files/WriteOptions;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
@@ -373,6 +380,24 @@ public final class io/github/jamal_wia/kmptoolkit/files/FileResultKt {
 	public static final fun isSuccess (Lio/github/jamal_wia/kmptoolkit/files/FileResult;)Z
 }
 
+public abstract interface class io/github/jamal_wia/kmptoolkit/files/FileWriter {
+	public abstract fun append ([BII)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
+	public static synthetic fun append$default (Lio/github/jamal_wia/kmptoolkit/files/FileWriter;[BIIILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
+	public abstract fun close ()Lio/github/jamal_wia/kmptoolkit/files/FileResult;
+	public abstract fun getPath ()Ljava/lang/String;
+	public abstract fun getSize ()J
+	public abstract fun sync (Lio/github/jamal_wia/kmptoolkit/files/Durability;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
+	public static synthetic fun sync$default (Lio/github/jamal_wia/kmptoolkit/files/FileWriter;Lio/github/jamal_wia/kmptoolkit/files/Durability;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
+	public abstract fun writeAt (J[BII)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
+	public static synthetic fun writeAt$default (Lio/github/jamal_wia/kmptoolkit/files/FileWriter;J[BIIILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/files/FileWriter$DefaultImpls {
+	public static synthetic fun append$default (Lio/github/jamal_wia/kmptoolkit/files/FileWriter;[BIIILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
+	public static synthetic fun sync$default (Lio/github/jamal_wia/kmptoolkit/files/FileWriter;Lio/github/jamal_wia/kmptoolkit/files/Durability;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
+	public static synthetic fun writeAt$default (Lio/github/jamal_wia/kmptoolkit/files/FileWriter;J[BIIILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
+}
+
 public final class io/github/jamal_wia/kmptoolkit/files/KeyedMutex {
 	public fun <init> ()V
 	public final fun getActiveKeyCount ()I
@@ -423,6 +448,12 @@ public final class io/github/jamal_wia/kmptoolkit/files/SqliteFiles {
 	public final fun sidecarsOf (Ljava/lang/String;)Ljava/util/List;
 }
 
+public final class io/github/jamal_wia/kmptoolkit/files/UnexpectedSizeException : java/lang/Exception {
+	public fun <init> (JJ)V
+	public final fun getActual ()J
+	public final fun getExpected ()J
+}
+
 public final class io/github/jamal_wia/kmptoolkit/files/WithIoKt {
 	public static final fun withIo (Lio/github/jamal_wia/kmptoolkit/files/FileAccess;Lkotlinx/coroutines/CoroutineDispatcher;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun withIo$default (Lio/github/jamal_wia/kmptoolkit/files/FileAccess;Lkotlinx/coroutines/CoroutineDispatcher;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
@@ -467,6 +498,7 @@ public abstract interface class io/github/jamal_wia/kmptoolkit/files/spi/FileSys
 	public abstract fun metadata (Ljava/lang/String;Z)Lio/github/jamal_wia/kmptoolkit/files/FileMetadata;
 	public abstract fun nowMillis ()J
 	public abstract fun openForRead (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/files/spi/ReadableFile;
+	public abstract fun openForWrite (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/files/spi/WritableFile;
 	public abstract fun remove (Ljava/lang/String;)V
 	public abstract fun rename (Ljava/lang/String;Ljava/lang/String;)V
 	public abstract fun syncDirectory (Ljava/lang/String;Z)V
@@ -489,7 +521,9 @@ public abstract interface class io/github/jamal_wia/kmptoolkit/files/spi/Readabl
 
 public abstract interface class io/github/jamal_wia/kmptoolkit/files/spi/WritableFile {
 	public abstract fun close ()V
+	public abstract fun size ()J
 	public abstract fun sync (Z)V
 	public abstract fun write ([BII)V
+	public abstract fun writeAt (J[BII)V
 }
 

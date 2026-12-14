@@ -188,6 +188,11 @@ internal class HaltingOpsR5(
                 inner.write(bytes, offset, length)
             }
 
+            override fun writeAt(position: Long, bytes: ByteArray, offset: Int, length: Int) =
+                run { step("write"); inner.writeAt(position, bytes, offset, length) }
+
+            override fun size(): Long = inner.size()
+
             override fun sync(full: Boolean) = run { step("sync"); inner.sync(full) }
             override fun close() = run { step("close"); inner.close() }
         }

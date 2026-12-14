@@ -111,6 +111,7 @@ abstract interface io.github.jamal_wia.kmptoolkit.files.spi/FileSystemOps { // i
     abstract fun metadata(kotlin/String, kotlin/Boolean): io.github.jamal_wia.kmptoolkit.files/FileMetadata? // io.github.jamal_wia.kmptoolkit.files.spi/FileSystemOps.metadata|metadata(kotlin.String;kotlin.Boolean){}[0]
     abstract fun nowMillis(): kotlin/Long // io.github.jamal_wia.kmptoolkit.files.spi/FileSystemOps.nowMillis|nowMillis(){}[0]
     abstract fun openForRead(kotlin/String): io.github.jamal_wia.kmptoolkit.files.spi/ReadableFile // io.github.jamal_wia.kmptoolkit.files.spi/FileSystemOps.openForRead|openForRead(kotlin.String){}[0]
+    abstract fun openForWrite(kotlin/String): io.github.jamal_wia.kmptoolkit.files.spi/WritableFile // io.github.jamal_wia.kmptoolkit.files.spi/FileSystemOps.openForWrite|openForWrite(kotlin.String){}[0]
     abstract fun remove(kotlin/String) // io.github.jamal_wia.kmptoolkit.files.spi/FileSystemOps.remove|remove(kotlin.String){}[0]
     abstract fun rename(kotlin/String, kotlin/String) // io.github.jamal_wia.kmptoolkit.files.spi/FileSystemOps.rename|rename(kotlin.String;kotlin.String){}[0]
     abstract fun syncDirectory(kotlin/String, kotlin/Boolean) // io.github.jamal_wia.kmptoolkit.files.spi/FileSystemOps.syncDirectory|syncDirectory(kotlin.String;kotlin.Boolean){}[0]
@@ -124,8 +125,10 @@ abstract interface io.github.jamal_wia.kmptoolkit.files.spi/ReadableFile { // io
 
 abstract interface io.github.jamal_wia.kmptoolkit.files.spi/WritableFile { // io.github.jamal_wia.kmptoolkit.files.spi/WritableFile|null[0]
     abstract fun close() // io.github.jamal_wia.kmptoolkit.files.spi/WritableFile.close|close(){}[0]
+    abstract fun size(): kotlin/Long // io.github.jamal_wia.kmptoolkit.files.spi/WritableFile.size|size(){}[0]
     abstract fun sync(kotlin/Boolean) // io.github.jamal_wia.kmptoolkit.files.spi/WritableFile.sync|sync(kotlin.Boolean){}[0]
     abstract fun write(kotlin/ByteArray, kotlin/Int, kotlin/Int) // io.github.jamal_wia.kmptoolkit.files.spi/WritableFile.write|write(kotlin.ByteArray;kotlin.Int;kotlin.Int){}[0]
+    abstract fun writeAt(kotlin/Long, kotlin/ByteArray, kotlin/Int, kotlin/Int) // io.github.jamal_wia.kmptoolkit.files.spi/WritableFile.writeAt|writeAt(kotlin.Long;kotlin.ByteArray;kotlin.Int;kotlin.Int){}[0]
 }
 
 abstract interface io.github.jamal_wia.kmptoolkit.files/AppDirectories { // io.github.jamal_wia.kmptoolkit.files/AppDirectories|null[0]
@@ -142,6 +145,7 @@ abstract interface io.github.jamal_wia.kmptoolkit.files/FileAccess { // io.githu
     abstract fun list(kotlin/String): io.github.jamal_wia.kmptoolkit.files/FileResult<kotlin.collections/List<kotlin/String>> // io.github.jamal_wia.kmptoolkit.files/FileAccess.list|list(kotlin.String){}[0]
     abstract fun metadata(kotlin/String, kotlin/Boolean = ...): io.github.jamal_wia.kmptoolkit.files/FileMetadata? // io.github.jamal_wia.kmptoolkit.files/FileAccess.metadata|metadata(kotlin.String;kotlin.Boolean){}[0]
     abstract fun move(kotlin/String, kotlin/String, io.github.jamal_wia.kmptoolkit.files/MoveOptions = ..., io.github.jamal_wia.kmptoolkit.files/CancellationCheck = ...): io.github.jamal_wia.kmptoolkit.files/FileResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.files/FileAccess.move|move(kotlin.String;kotlin.String;io.github.jamal_wia.kmptoolkit.files.MoveOptions;io.github.jamal_wia.kmptoolkit.files.CancellationCheck){}[0]
+    abstract fun openWriter(kotlin/String, kotlin/Long? = ...): io.github.jamal_wia.kmptoolkit.files/FileResult<io.github.jamal_wia.kmptoolkit.files/FileWriter> // io.github.jamal_wia.kmptoolkit.files/FileAccess.openWriter|openWriter(kotlin.String;kotlin.Long?){}[0]
     abstract fun readBytes(kotlin/String, kotlin/Long): io.github.jamal_wia.kmptoolkit.files/FileResult<kotlin/ByteArray> // io.github.jamal_wia.kmptoolkit.files/FileAccess.readBytes|readBytes(kotlin.String;kotlin.Long){}[0]
     abstract fun sweep(kotlin/String, kotlin/Long, io.github.jamal_wia.kmptoolkit.files/CancellationCheck = ..., kotlin/Function1<kotlin/String, kotlin/Boolean>): io.github.jamal_wia.kmptoolkit.files/FileResult<kotlin/Int> // io.github.jamal_wia.kmptoolkit.files/FileAccess.sweep|sweep(kotlin.String;kotlin.Long;io.github.jamal_wia.kmptoolkit.files.CancellationCheck;kotlin.Function1<kotlin.String,kotlin.Boolean>){}[0]
     abstract fun treeSize(kotlin/String, io.github.jamal_wia.kmptoolkit.files/CancellationCheck = ...): io.github.jamal_wia.kmptoolkit.files/FileResult<kotlin/Long> // io.github.jamal_wia.kmptoolkit.files/FileAccess.treeSize|treeSize(kotlin.String;io.github.jamal_wia.kmptoolkit.files.CancellationCheck){}[0]
@@ -151,6 +155,18 @@ abstract interface io.github.jamal_wia.kmptoolkit.files/FileAccess { // io.githu
         final const val MAX_READ_BYTES // io.github.jamal_wia.kmptoolkit.files/FileAccess.Companion.MAX_READ_BYTES|{}MAX_READ_BYTES[0]
             final fun <get-MAX_READ_BYTES>(): kotlin/Long // io.github.jamal_wia.kmptoolkit.files/FileAccess.Companion.MAX_READ_BYTES.<get-MAX_READ_BYTES>|<get-MAX_READ_BYTES>(){}[0]
     }
+}
+
+abstract interface io.github.jamal_wia.kmptoolkit.files/FileWriter { // io.github.jamal_wia.kmptoolkit.files/FileWriter|null[0]
+    abstract val path // io.github.jamal_wia.kmptoolkit.files/FileWriter.path|{}path[0]
+        abstract fun <get-path>(): kotlin/String // io.github.jamal_wia.kmptoolkit.files/FileWriter.path.<get-path>|<get-path>(){}[0]
+    abstract val size // io.github.jamal_wia.kmptoolkit.files/FileWriter.size|{}size[0]
+        abstract fun <get-size>(): kotlin/Long // io.github.jamal_wia.kmptoolkit.files/FileWriter.size.<get-size>|<get-size>(){}[0]
+
+    abstract fun append(kotlin/ByteArray, kotlin/Int = ..., kotlin/Int = ...): io.github.jamal_wia.kmptoolkit.files/FileResult<kotlin/Long> // io.github.jamal_wia.kmptoolkit.files/FileWriter.append|append(kotlin.ByteArray;kotlin.Int;kotlin.Int){}[0]
+    abstract fun close(): io.github.jamal_wia.kmptoolkit.files/FileResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.files/FileWriter.close|close(){}[0]
+    abstract fun sync(io.github.jamal_wia.kmptoolkit.files/Durability = ...): io.github.jamal_wia.kmptoolkit.files/FileResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.files/FileWriter.sync|sync(io.github.jamal_wia.kmptoolkit.files.Durability){}[0]
+    abstract fun writeAt(kotlin/Long, kotlin/ByteArray, kotlin/Int = ..., kotlin/Int = ...): io.github.jamal_wia.kmptoolkit.files/FileResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.files/FileWriter.writeAt|writeAt(kotlin.Long;kotlin.ByteArray;kotlin.Int;kotlin.Int){}[0]
 }
 
 sealed interface <#A: out kotlin/Any?> io.github.jamal_wia.kmptoolkit.files/FileResult { // io.github.jamal_wia.kmptoolkit.files/FileResult|null[0]
@@ -394,6 +410,10 @@ final class io.github.jamal_wia.kmptoolkit.files.spi/FileOpException : kotlin/Ex
         final fun <get-error>(): io.github.jamal_wia.kmptoolkit.files/FileError // io.github.jamal_wia.kmptoolkit.files.spi/FileOpException.error.<get-error>|<get-error>(){}[0]
 }
 
+final class io.github.jamal_wia.kmptoolkit.files/ClosedException : kotlin/Exception { // io.github.jamal_wia.kmptoolkit.files/ClosedException|null[0]
+    constructor <init>() // io.github.jamal_wia.kmptoolkit.files/ClosedException.<init>|<init>(){}[0]
+}
+
 final class io.github.jamal_wia.kmptoolkit.files/FileAccessConfig { // io.github.jamal_wia.kmptoolkit.files/FileAccessConfig|null[0]
     constructor <init>(kotlin/String = ...) // io.github.jamal_wia.kmptoolkit.files/FileAccessConfig.<init>|<init>(kotlin.String){}[0]
 
@@ -450,6 +470,15 @@ final class io.github.jamal_wia.kmptoolkit.files/MoveOptions { // io.github.jama
     final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.files/MoveOptions.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.files/MoveOptions.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.files/MoveOptions.toString|toString(){}[0]
+}
+
+final class io.github.jamal_wia.kmptoolkit.files/UnexpectedSizeException : kotlin/Exception { // io.github.jamal_wia.kmptoolkit.files/UnexpectedSizeException|null[0]
+    constructor <init>(kotlin/Long, kotlin/Long) // io.github.jamal_wia.kmptoolkit.files/UnexpectedSizeException.<init>|<init>(kotlin.Long;kotlin.Long){}[0]
+
+    final val actual // io.github.jamal_wia.kmptoolkit.files/UnexpectedSizeException.actual|{}actual[0]
+        final fun <get-actual>(): kotlin/Long // io.github.jamal_wia.kmptoolkit.files/UnexpectedSizeException.actual.<get-actual>|<get-actual>(){}[0]
+    final val expected // io.github.jamal_wia.kmptoolkit.files/UnexpectedSizeException.expected|{}expected[0]
+        final fun <get-expected>(): kotlin/Long // io.github.jamal_wia.kmptoolkit.files/UnexpectedSizeException.expected.<get-expected>|<get-expected>(){}[0]
 }
 
 final class io.github.jamal_wia.kmptoolkit.files/WriteOptions { // io.github.jamal_wia.kmptoolkit.files/WriteOptions|null[0]

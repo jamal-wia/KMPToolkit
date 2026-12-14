@@ -124,6 +124,47 @@ by the blocking open, and the call then blocks the calling I/O thread until a wr
 the engines cannot close). `maxBytes` must be between 0 and `FileAccess.MAX_READ_BYTES`, or
 `IllegalArgumentException`.
 
+## Writing a file in pieces
+
+`writeAtomically` needs the whole content. A file that grows over time (a recording, a log with a header
+that records its length) uses the writer: create the file atomically first, then open it and write in
+place.
+
+```kotlin
+fun appendChunks(files: FileAccess, path: String, header: ByteArray, chunks: List<ByteArray>): FileResult<Unit> {
+    val created: FileResult<Unit> = files.writeAtomically(path, header)
+    if (created is FileResult.Failure) return created
+    val opened: FileResult<FileWriter> = files.openWriter(path, expectedSize = header.size.toLong())
+    val writer: FileWriter = when (opened) {
+        is FileResult.Failure -> return opened
+        is FileResult.Success -> opened.value
+    }
+    try {
+        for (chunk: ByteArray in chunks) {
+            val appended: FileResult<Long> = writer.append(chunk)
+            if (appended is FileResult.Failure) return appended
+        }
+        // Patch a length field of the header in place; this one is at offset 4.
+        val patched: FileResult<Unit> = writer.writeAt(4L, lengthField(writer.size))
+        if (patched is FileResult.Failure) return patched
+        return writer.sync()
+    } finally {
+        writer.close()
+    }
+}
+```
+
+`lengthField` is yours. Points to keep in mind:
+
+- **The writer is not atomic.** A crash leaves whatever had been written. Design the content so that a
+  cut-off file is still readable, or write a new file with `writeAtomically`.
+- **Nothing is durable until `sync`** (or until the system writes it back by itself).
+- **One owner.** A `FileWriter` is not thread-safe.
+- **A failed write** leaves `size` as it was, although part of the bytes may be in the file past it; the
+  next `append` writes over them.
+- **The writer holds the file, not the name**: see [platform notes](05-platform-notes.md#an-open-writer).
+- It does blocking I/O: use it off the main thread.
+
 ## Read-modify-write with `PathLocks`
 
 `FileAccess` does not serialize anything: two coroutines that each read a counter, add one and write

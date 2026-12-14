@@ -9,6 +9,15 @@ silently folded into `Changed`, since minor version bumps are not yet a compatib
 
 ## [Unreleased]
 
+### Breaking
+
+- `kmptoolkit-files`: `FileAccess` gains the abstract `openWriter(path, expectedSize)`. A custom implementation must add it; a decorator written with `by delegate` forwards it. The `@ToolkitInternalApi` SPI gains `FileSystemOps.openForWrite` and `WritableFile.writeAt` and `size`.
+- `kmptoolkit-files-testing`: `FakeOperation` gains `OpenForWrite` (an exhaustive `when` over it needs a branch), and `FileAccessContract` checks `openWriter`, so a custom implementation that runs the contract must keep it.
+
+### Added
+
+- `kmptoolkit-files` (Android, iOS, `jvm`): `FileAccess.openWriter` returns a `FileWriter` for writing an existing file in place (`append`, `writeAt`, `sync`, `size`, `close`), with `UnexpectedSizeException` and `ClosedException`.
+
 ## [7.0.0] - <date at release>
 
 Source and binary breaking for `kmptoolkit-audio-player` and `kmptoolkit-audio-player-testing`, for implementers of `VideoPlayer` or `VideoControlsScope`, and for `kmptoolkit-downloader` (`DownloaderRegistry.current`). The audio player gains the desktop (`jvm`) target and two opt-in desktop engines, and is brought level with the video player. Migration recipe: [`docs/kmptoolkit-audio-player/07-migrating-to-7.md`](docs/kmptoolkit-audio-player/07-migrating-to-7.md).

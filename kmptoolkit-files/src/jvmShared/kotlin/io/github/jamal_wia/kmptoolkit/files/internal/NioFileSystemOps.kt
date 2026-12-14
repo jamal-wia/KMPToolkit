@@ -25,6 +25,21 @@ import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.FileAttribute
 
+private const val WRITE_SLICE_BYTES: Int = 64 * 1024
+
+/**
+ * `ExtendedOpenOption.NOSHARE_DELETE`, looked up by name: `com.sun.nio.file` is absent on Android and in a runtime
+ * image without the `jdk.unsupported` module.
+ */
+private val noShareDelete: OpenOption? by lazy {
+    try {
+        Class.forName("com.sun.nio.file.ExtendedOpenOption").enumConstants
+            ?.firstOrNull { (it as Enum<*>).name == "NOSHARE_DELETE" } as? OpenOption
+    } catch (_: ClassNotFoundException) {
+        null
+    }
+}
+
 private val WINDOWS_RENAME_BACKOFF_MILLIS: LongArray = longArrayOf(1, 2, 4, 8, 16, 32, 50, 50, 50)
 
 /**
@@ -117,6 +132,16 @@ internal class NioFileSystemOps(private val ownerOnlyAttributes: OwnerOnlyAttrib
         // Same as createDirectory: the attribute goes to the creating call and a refusal is never retried without it.
         val attributes: Array<FileAttribute<*>> = if (ownerOnly) ownerOnlyAttributes.forFile(p) else NO_ATTRIBUTES
         val channel: FileChannel = nio(path) { FileChannel.open(p, options, *attributes) }
+        return NioWritableFile(channel, path)
+    }
+
+    override fun openForWrite(path: String): WritableFile {
+        val p: Path = pathOf(path)
+        val options: MutableSet<OpenOption> = mutableSetOf(StandardOpenOption.WRITE)
+        // Without FILE_SHARE_DELETE a replace, move or delete of the open file fails instead of depending on the
+        // Windows version and volume what happens to the name.
+        if (windowsPaths) noShareDelete?.let { options += it }
+        val channel: FileChannel = nio(path) { FileChannel.open(p, options) }
         return NioWritableFile(channel, path)
     }
 
@@ -235,6 +260,19 @@ private class NioWritableFile(private val channel: FileChannel, private val path
             while (buffer.hasRemaining()) channel.write(buffer)
         }
     }
+
+    override fun writeAt(position: Long, bytes: ByteArray, offset: Int, length: Int) {
+        nio(path, namesEntry = false) {
+            var done: Int = 0
+            while (done < length) {
+                // In slices: the JDK keeps a temporary direct buffer as large as the largest write of each thread.
+                val buffer: ByteBuffer = ByteBuffer.wrap(bytes, offset + done, minOf(length - done, WRITE_SLICE_BYTES))
+                done += channel.write(buffer, position + done)
+            }
+        }
+    }
+
+    override fun size(): Long = nio(path, namesEntry = false) { channel.size() }
 
     override fun sync(full: Boolean) {
         nio(path, namesEntry = false) { channel.force(true) }

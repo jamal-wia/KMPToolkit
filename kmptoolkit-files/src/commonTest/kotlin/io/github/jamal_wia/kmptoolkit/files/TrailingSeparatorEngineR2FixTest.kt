@@ -34,10 +34,13 @@ class TrailingSeparatorEngineR2FixTest {
             note(path)
             return object : WritableFile {
                 override fun write(bytes: ByteArray, offset: Int, length: Int) = Unit
+                override fun writeAt(position: Long, bytes: ByteArray, offset: Int, length: Int) = Unit
+                override fun size(): Long = 0L
                 override fun sync(full: Boolean) = Unit
                 override fun close() = Unit
             }
         }
+        override fun openForWrite(path: String): WritableFile = createNew(path, FileProtection.Default, false)
         override fun openForRead(path: String): ReadableFile {
             note(path)
             return object : ReadableFile {
