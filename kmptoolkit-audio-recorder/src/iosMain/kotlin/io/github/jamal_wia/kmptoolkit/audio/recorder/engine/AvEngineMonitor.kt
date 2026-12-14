@@ -26,6 +26,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+private const val MONITOR_IO_BUFFER_SECONDS: Double = 0.005
+
 /** The input wired through a gain node into the shared engine's mixer. Created and closed on the engine queue. */
 internal interface MonitorNode {
     fun setMuted(muted: Boolean)
@@ -97,7 +99,13 @@ internal class AvEngineMonitor(
             }
             if (managesAudioSession) {
                 hold = session.acquire(
-                    AudioSessionNeed(input = false, mode = AudioSessionMode.DEFAULT, owner = "audio-recorder-monitor"),
+                    AudioSessionNeed(
+                        input = false,
+                        mode = AudioSessionMode.DEFAULT,
+                        owner = "audio-recorder-monitor",
+                        // The system's usual cycle of some 23 ms each way is heard as an echo of oneself.
+                        preferredIoBufferSeconds = MONITOR_IO_BUFFER_SECONDS,
+                    ),
                 )
             }
             val attached: AudioEngineLease = host.attach(Client(monitoring, onLost))

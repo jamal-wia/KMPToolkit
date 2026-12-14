@@ -4,6 +4,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AppliedProcessing
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
@@ -93,6 +94,8 @@ public sealed interface EngineOpenResult {
         public val format: ActualFormat,
         public val input: ActualInput?,
         public val processing: AppliedProcessing,
+        /** Where playback goes now; null where the platform does not tell. */
+        public val output: AudioOutputKind? = null,
     ) : EngineOpenResult
 
     public class Refused(public val error: RecorderError) : EngineOpenResult
@@ -160,6 +163,9 @@ public sealed interface EngineEvent {
     public data object FirstAudio : EngineEvent
 
     public data class InputChanged(public val input: ActualInput) : EngineEvent
+
+    /** Playback moved to another output. */
+    public data class OutputChanged(public val output: AudioOutputKind) : EngineEvent
 
     public data class Silenced(public val silenced: Boolean) : EngineEvent
 

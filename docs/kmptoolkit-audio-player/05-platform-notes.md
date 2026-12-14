@@ -183,6 +183,10 @@ deactivates it itself with `setActive(false, withOptions: .notifyOthersOnDeactiv
 `managesAudioSession = false` and owns the session entirely. A session the system refuses (during a
 phone call, for example) fails the load: the state is `PlayerState.Error`.
 
+Activating a session is synchronous and can take about a second on a Bluetooth hands-free route. A load does it on the
+main thread, and waits there while a recorder of the suite is activating one; load before recording starts where a
+stall of the interface would be seen.
+
 The coordinator sees only the suite's own modules. An app that runs its own `AVAudioEngine`,
 recorder or other audio next to a player passes `managesAudioSession = false` and owns the session,
 otherwise a load still switches the category under it:
@@ -372,7 +376,8 @@ to a capture). With `managesAudioSession = true` (the default) the player holds 
 its output is open, so it does not take the input from a running recording; with `false` the app's own category has
 to allow playback. A `VoiceCommunication` player alone stays in `Playback` and never opens the microphone: voice
 processing is switched on for it only while a recorder is attached to the engine. The system's end of an interruption
-resumes nothing.
+resumes nothing. The player keeps queued, beyond 60 ms, as much audio as the output takes to be heard (Bluetooth a few
+hundred milliseconds, AirPlay seconds), measured at start and on a route change; `flush` drops it.
 
 **Desktop** (`DesktopLiveBackend`). `Auto` uses the native host where there is one (macOS, Windows, and Linux with
 PulseAudio or PipeWire, all on JDK 22+) and Java Sound otherwise; `Native` fails at `start` with `OutputUnavailable`

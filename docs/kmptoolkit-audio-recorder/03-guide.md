@@ -50,6 +50,12 @@ player.start()
 incoming.collect { samples -> player.writeAll(samples) }
 ```
 
+`RecordingRequest.playback` is null by default: playback does what the platform does (on iOS the reply comes out of a
+connected headset, Bluetooth keeping its music quality, or else the loudspeaker, and other apps' audio stops).
+`PlaybackPolicy(BuiltInOutput.Earpiece, OtherAppsAudio.Mix)` asks for something else; ask `support(request).playback`
+first, since a platform that cannot do it refuses the request. `PreparedRecording.output` and the `OutputChanged`
+event tell where the sound really goes.
+
 Not every platform gives all three processing features (see the platform notes); ask `AudioInputs.support` first.
 Neither the player nor, by default, the recorder resumes by itself after a phone call.
 
@@ -126,7 +132,39 @@ a native host (JDK 22+).
 3. In the app record `AudioSources.broadcastExtension(channel, BroadcastTrack.MIXED)`.
 4. The user starts the broadcast with the system picker; your app cannot start it.
 
-The app has to be running to record. `BroadcastOutputs(wav = true)` and/or `flac = true` make the extension also write
+The app reads the broadcast only while it runs: in the foreground, or in the background when other audio of its own
+keeps it alive. The `audio` background mode alone does not, since reading the broadcast plays and records nothing, and
+once iOS suspends the app more than the ring holds is reported as lost. For a broadcast of another app let the
+extension write the files itself.
+
+The extension's principal class is a Swift `RPBroadcastSampleHandler`. Kotlin/Native exports no default arguments and
+passes `Duration` as an opaque number, so build the forwarder in a small Kotlin class of your own and call that:
+
+```kotlin
+public class Broadcast(appGroupIdentifier: String) {
+    private val forwarder = BroadcastAudioForwarder(BroadcastAudioChannel(appGroupIdentifier))
+
+    public fun forward(sampleBuffer: COpaquePointer, type: RPSampleBufferType) {
+        forwarder.forward(sampleBuffer.reinterpret(), type)
+    }
+
+    public fun finished() { forwarder.broadcastFinished() }
+}
+```
+
+```swift
+class SampleHandler: RPBroadcastSampleHandler {
+    private let broadcast = Broadcast(appGroupIdentifier: "group.com.example")
+
+    override func processSampleBuffer(_ sampleBuffer: CMSampleBuffer, with type: RPSampleBufferType) {
+        broadcast.forward(sampleBuffer: Unmanaged.passUnretained(sampleBuffer).toOpaque(), type: Int64(type.rawValue))
+    }
+
+    override func broadcastFinished() { broadcast.finished() }
+}
+```
+
+`BroadcastOutputs(wav = true)` and/or `flac = true` make the extension also write
 files of its own into the App Group, whether or not the app runs; a file it cannot write is told to a recording app
 as `RecordingEvent.ExtensionFileFailed`. See
 [the API reference](04-api-reference.md#broadcastaudioforwarder-ios-only). Not observed on a device.

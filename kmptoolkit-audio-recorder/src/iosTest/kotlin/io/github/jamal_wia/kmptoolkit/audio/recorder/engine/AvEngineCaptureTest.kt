@@ -1,4 +1,4 @@
-@file:OptIn(ToolkitInternalApi::class, ExperimentalForeignApi::class, ExperimentalCoroutinesApi::class)
+@file:OptIn(ToolkitInternalApi::class, ExperimentalForeignApi::class, ExperimentalCoroutinesApi::class, DelicateCoroutinesApi::class)
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
@@ -45,11 +45,28 @@ import platform.AVFAudio.AVAudioSessionInterruptionTypeEnded
 import platform.AVFAudio.AVAudioSessionInterruptionTypeKey
 import platform.AVFAudio.AVAudioSessionRouteChangeNotification
 import platform.Foundation.NSNotificationCenter
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlin.time.Duration.Companion.seconds
+import io.github.jamal_wia.kmptoolkit.audio.recorder.BuiltInOutput
+import io.github.jamal_wia.kmptoolkit.audio.recorder.OtherAppsAudio
+import io.github.jamal_wia.kmptoolkit.audio.recorder.PlaybackPolicy
+import io.github.jamal_wia.kmptoolkit.audio.recorder.StartRefusal
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionRefusedException
+import platform.AVFAudio.AVAudioSessionInterruptionReasonKey
+import platform.AVFAudio.AVAudioSessionInterruptionReasonBuiltInMicMuted
 import kotlin.test.Test
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioOutputKind
+import io.github.jamal_wia.kmptoolkit.audio.recorder.Unsupported
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -57,11 +74,19 @@ import kotlin.test.assertTrue
 
 internal class Control : AudioSessionControl {
     val log: MutableList<String> = mutableListOf()
+    var lastOptions: AudioSessionOptions? = null
+    var refuseActivation: Long? = null
     override fun snapshot(): SessionSnapshot = SessionSnapshot(null, null, 0u)
     override fun configure(category: AudioSessionCategory, mode: AudioSessionMode, options: AudioSessionOptions) {
         log += "configure $category $mode hfp=${options.bluetoothHfp}"
+        lastOptions = options
     }
-    override fun activate() { log += "activate" }
+    override fun activate() {
+        refuseActivation?.let {
+            throw AudioSessionRefusedException(AudioSessionRefusedException.Stage.ACTIVATE, "NSOSStatus", it, "no")
+        }
+        log += "activate"
+    }
     override fun deactivate() { log += "deactivate" }
     override fun restore(snapshot: SessionSnapshot) { log += "restore" }
     override fun setPreferredInput(port: String?) { log += "prefer $port" }
@@ -111,7 +136,18 @@ internal class CaptureFake : IosCapturePlatform {
     var removed: Int = 0
     var block: (CaptureBlock) -> Unit = {}
     var gain: Boolean? = null
+    val channelRequests: MutableList<String> = mutableListOf()
 
+    override fun preferInputChannels(count: Int) {
+        channelRequests += "prefer $count"
+    }
+
+    override fun resetInputChannels() {
+        channelRequests += "reset"
+    }
+    var output: AudioOutputKind? = AudioOutputKind.SPEAKER
+
+    override fun currentOutput(): AudioOutputKind? = output
     override fun permission(): PermissionState = granted
     override fun inputs(): List<AudioDeviceInfo> = ports
     override fun currentInput(): AudioDeviceInfo? = current
@@ -138,6 +174,8 @@ internal class CaptureFake : IosCapturePlatform {
 }
 
 internal class SinkFake : EngineSink {
+    var onReported: (EngineEvent) -> Unit = {}
+
     val events: MutableList<EngineEvent> = mutableListOf()
     val audio: MutableList<String> = mutableListOf()
     val gaps: MutableList<Long> = mutableListOf()
@@ -157,7 +195,10 @@ internal class SinkFake : EngineSink {
         gaps += platformGapFrames
         channelCounts += channelCount
     }
-    override fun onEvent(generation: Long, track: Int, event: EngineEvent) { events += event }
+    override fun onEvent(generation: Long, track: Int, event: EngineEvent) {
+        events += event
+        onReported(event)
+    }
 }
 
 private const val SECOND: Long = 1_000_000_000L
@@ -182,7 +223,9 @@ class AvEngineCaptureTest {
         processing: ProcessingRequest = ProcessingRequest.Off,
         sources: AudioSources = AudioSources.microphone(),
         pause: PauseBehavior = PauseBehavior.ReleaseInput,
+        playback: PlaybackPolicy = PlaybackPolicy(),
     ): RecordingRequest = RecordingRequest(
+        playback = playback,
         outputs = RecordingOutputs(files = listOf(WavOutput(path = "/tmp/a.wav"))),
         sources = sources,
         processing = processing,
@@ -216,6 +259,140 @@ class AvEngineCaptureTest {
         assertEquals(Applied.Off, opened.processing.echoCancellation)
         platform.block(block(0))
         assertEquals(emptyList(), sink.audio)
+    }
+
+    /**
+     * What the recorder does with an event may wait for the engine queue, and the queue waits for the
+     * capture's lock in a configuration change: the event must not be reported under that lock.
+     */
+    @Test
+    fun events_areReportedWithoutTheLockAConfigurationChangeTakes() = runTest {
+        val engine = engine()
+        engine.opened()
+        assertEquals(EngineCallResult.Success, engine.start())
+        var changed = false
+        sink.onReported = { event ->
+            if (event is EngineEvent.Interrupted) {
+                val queue: Deferred<Unit> = GlobalScope.async(Dispatchers.Default) { port.changed() }
+                // A hang guard only: with the lock held by this thread the change could never finish.
+                runBlocking { withTimeout(60.seconds) { queue.await() } }
+                changed = true
+            }
+        }
+
+        interruption(AVAudioSessionInterruptionTypeBegan)
+
+        assertTrue(changed)
+    }
+
+    @Test
+    fun aRecording_playsThroughTheSpeakerAndBluetoothOutputByDefault() = runTest {
+        engine().opened()
+
+        assertEquals(AudioSessionOptions(bluetoothA2dp = true, defaultToSpeaker = true), control.lastOptions)
+    }
+
+    @Test
+    fun thePlaybackPolicy_choosesTheEarpieceAndWhatOtherAppsDo() = runTest {
+        engine().opened(request(playback = PlaybackPolicy(BuiltInOutput.Earpiece, OtherAppsAudio.Duck)))
+
+        assertEquals(AudioSessionOptions(bluetoothA2dp = true, duckOthers = true), control.lastOptions)
+    }
+
+    @Test
+    fun theOutput_isToldAtOpenAndWhenItMoves() = runTest {
+        val engine: AvEngineCapture = engine()
+        assertEquals(AudioOutputKind.SPEAKER, engine.opened().output)
+
+        platform.output = AudioOutputKind.BLUETOOTH
+        center.postNotificationName(AVAudioSessionRouteChangeNotification, null, null)
+        center.postNotificationName(AVAudioSessionRouteChangeNotification, null, null)
+
+        assertEquals(
+            listOf(EngineEvent.OutputChanged(AudioOutputKind.BLUETOOTH)),
+            sink.events.filterIsInstance<EngineEvent.OutputChanged>(),
+        )
+    }
+
+    @Test
+    fun thePlaybackPolicy_isSupportedOnlyWhereTheLibraryHoldsTheSession() = runTest {
+        assertEquals(Support.Supported, engine().support(request()).playback)
+        assertEquals(
+            Support.No(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED)),
+            engine(manages = false).support(request()).playback,
+        )
+    }
+
+    @Test
+    fun everyMicrophoneRecording_asksForItsChannelsAndTakesTheWishBack() = runTest {
+        val engine: AvEngineCapture = engine()
+        engine.opened()
+        platform.current = device("usb", InputKind.USB)
+        center.postNotificationName(AVAudioSessionRouteChangeNotification, null, null)
+        engine.close()
+
+        assertEquals(listOf("prefer 1", "prefer 1", "reset"), platform.channelRequests)
+    }
+
+    @Test
+    fun aSessionTheAppManages_isAskedForNoChannels() = runTest {
+        val engine: AvEngineCapture = engine(manages = false)
+        engine.opened()
+        engine.close()
+
+        assertEquals(emptyList(), platform.channelRequests)
+    }
+
+    @Test
+    fun aRefusedActivation_tellsWhy() = runTest {
+        control.refuseActivation = 561145187L
+        assertEquals(RecorderError.StartRefused(StartRefusal.BACKGROUND_RESTRICTED), engine().refusal())
+        control.refuseActivation = 561017449L
+        assertEquals(RecorderError.StartRefused(StartRefusal.BUSY), engine().refusal())
+        control.refuseActivation = 1936290409L
+        assertEquals(RecorderError.StartRefused(StartRefusal.BUSY), engine().refusal())
+        control.refuseActivation = 1L
+        assertEquals(RecorderError.StartRefused(StartRefusal.SESSION_REFUSED), engine().refusal())
+    }
+
+    @Test
+    fun voiceProcessingSwitchedOff_setsTheRawSessionAgain() = runTest {
+        engine().opened()
+        // A voice-processing player attaches: the system turns the session into voice chat.
+        port.instances.single().voice = true
+        port.changed()
+        control.log.clear()
+
+        port.instances.single().voice = false
+        port.changed()
+
+        assertEquals("configure PLAY_AND_RECORD MEASUREMENT hfp=false", control.log.first())
+    }
+
+    @Test
+    fun voiceProcessing_keepsOffTheMicrophoneOfABluetoothHeadset() = runTest {
+        engine().opened(request(ProcessingRequest(noiseSuppression = Toggle.On, echoCancellation = Toggle.On)))
+
+        assertEquals("prefer mic", control.log.single { it.startsWith("prefer") })
+    }
+
+    @Test
+    fun aMutedBuiltInMicrophone_isItsOwnInterruption() = runTest {
+        engine().opened()
+
+        center.postNotificationName(
+            AVAudioSessionInterruptionNotification,
+            null,
+            mapOf<Any?, Any>(
+                AVAudioSessionInterruptionTypeKey to AVAudioSessionInterruptionTypeBegan,
+                AVAudioSessionInterruptionReasonKey to AVAudioSessionInterruptionReasonBuiltInMicMuted,
+            ),
+        )
+
+        assertEquals<List<EngineEvent>>(
+            listOf(EngineEvent.Interrupted(InterruptionReason.BuiltInMicrophoneMuted)),
+            sink.events,
+        )
     }
 
     @Test
@@ -423,7 +600,9 @@ class AvEngineCaptureTest {
             true,
             StandardTestDispatcher(testScheduler),
         )
-        capture.opened()
+        // The system applies a microphone mode to voice-processing audio only.
+        capture.opened(request(ProcessingRequest(noiseSuppression = Toggle.On, echoCancellation = Toggle.On)))
+        sink.events.clear()
         platform.mode = SystemMicrophoneMode.VoiceIsolation
         testScheduler.advanceTimeBy(3_500)
         testScheduler.runCurrent()

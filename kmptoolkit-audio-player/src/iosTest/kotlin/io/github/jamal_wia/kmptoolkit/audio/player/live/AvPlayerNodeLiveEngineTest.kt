@@ -2,7 +2,9 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
+import kotlinx.coroutines.Job
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineException
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineInstance
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEnginePort
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionCategory
@@ -22,6 +24,7 @@ import platform.AVFAudio.AVAudioSessionInterruptionNotification
 import platform.AVFAudio.AVAudioSessionInterruptionTypeBegan
 import platform.AVFAudio.AVAudioSessionInterruptionTypeEnded
 import platform.AVFAudio.AVAudioSessionInterruptionTypeKey
+import platform.AVFAudio.AVAudioSessionRouteChangeNotification
 import platform.Foundation.NSNotificationCenter
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -68,12 +71,18 @@ private class Node : LiveNode {
     var closed: Boolean = false
     var scheduled: Int = 0
     var frames: Int = 0
+    var refuseSchedule: Boolean = false
     override fun schedule(samples: FloatArray, frames: Int, onPlayed: () -> Unit) {
+        if (refuseSchedule) throw AudioEngineException("refused")
         scheduled++
         this.frames = frames
         pending += onPlayed
     }
-    override fun play() { playing = true }
+    var refusePlay: Boolean = false
+    override fun play() {
+        if (refusePlay) throw AudioEngineException("refused")
+        playing = true
+    }
     override fun pause() { playing = false }
     override fun stop() {
         playing = false
@@ -90,6 +99,8 @@ private class Platform : IosLivePlatform {
     override fun createNode(engine: AudioEngineInstance, format: LiveAudioFormat, volume: Float): LiveNode =
         Node().also { nodes += it }
     override fun outputRoute(): LiveOutputRoute = LiveOutputRoute.SPEAKER
+    var delay: Double = 0.0
+    override fun outputDelaySeconds(): Double = delay
 }
 
 private class Source : LiveRenderSource {
@@ -175,6 +186,64 @@ class AvPlayerNodeLiveEngineTest {
         assertEquals(6, node.scheduled)
         assertEquals(3, node.pending.size)
         assertTrue(node.playing)
+    }
+
+    @Test
+    fun aStoppedEngine_neverHasItsNodePlayed() {
+        started()
+        // The system stops the engine (a call, unplugged headphones) before anyone is told.
+        port.instance.stop()
+
+        engine.flush()
+
+        assertFalse(node.playing)
+        assertEquals(3, node.scheduled)
+        port.changed()
+        assertTrue(node.playing)
+    }
+
+    @Test
+    fun aPlayTheSystemRefuses_doesNotEscapeFlush() {
+        started()
+        node.refusePlay = true
+
+        engine.flush()
+
+        assertFalse(node.playing)
+        assertEquals(3, node.scheduled)
+    }
+
+    @Test
+    fun aBufferTheSystemRefusesToSchedule_isNotWaitedForByDrain() = runTest {
+        started()
+        node.refuseSchedule = true
+        repeat(3) { node.playOne() }
+
+        val drained: Job = launch(UnconfinedTestDispatcher(testScheduler)) { engine.drain() }
+
+        assertTrue(drained.isCompleted)
+        drained.cancel()
+    }
+
+    @Test
+    fun moreThanTwoChannels_haveADiscreteLayout() {
+        for (channels in 1..8) {
+            val format = livePlaybackFormat(48_000, channels)
+            assertEquals(channels.toUInt(), format.channelCount)
+        }
+    }
+
+    @Test
+    fun theQueueCoversTheDelayOfTheOutput() {
+        platform.delay = 0.2
+        started()
+        // Three buffers of 20 ms ahead, plus the 200 ms between rendering a buffer and hearing it.
+        assertEquals(13, node.scheduled)
+
+        platform.delay = 0.0
+        center.postNotificationName(AVAudioSessionRouteChangeNotification, null, null)
+        repeat(11) { node.playOne() }
+        assertEquals(3, node.pending.size)
     }
 
     @Test

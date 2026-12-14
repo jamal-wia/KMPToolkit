@@ -1,25 +1,21 @@
-@file:OptIn(ExperimentalForeignApi::class)
+@file:OptIn(ExperimentalForeignApi::class, ToolkitInternalApi::class)
 
 package io.github.jamal_wia.kmptoolkit.core.audio
 
+import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.objc.tap.kmpt_ring_available
+import io.github.jamal_wia.kmptoolkit.core.audio.objc.tap.kmpt_ring_channels
+import io.github.jamal_wia.kmptoolkit.core.audio.objc.tap.kmpt_ring_create
+import io.github.jamal_wia.kmptoolkit.core.audio.objc.tap.kmpt_ring_formats
+import io.github.jamal_wia.kmptoolkit.core.audio.objc.tap.kmpt_ring_read
+import io.github.jamal_wia.kmptoolkit.core.audio.objc.tap.kmpt_ring_release
+import io.github.jamal_wia.kmptoolkit.core.audio.objc.tap.kmpt_ring_sample_rate
+import io.github.jamal_wia.kmptoolkit.core.audio.objc.tap.kmpt_tap_mix
 import kotlinx.cinterop.COpaquePointer
-import kotlinx.cinterop.CPointer
-import kotlinx.cinterop.LongVar
-import kotlinx.cinterop.UIntVar
-import kotlinx.cinterop.COpaquePointerVar
 import kotlinx.cinterop.ExperimentalForeignApi
-import kotlinx.cinterop.FloatVar
-import kotlinx.cinterop.StableRef
-import kotlinx.cinterop.alloc
-import kotlinx.cinterop.asStableRef
-import kotlinx.cinterop.get
-import kotlinx.cinterop.memScoped
-import kotlinx.cinterop.pointed
-import kotlinx.cinterop.ptr
-import kotlinx.cinterop.reinterpret
-import kotlinx.cinterop.staticCFunction
-import kotlinx.cinterop.value
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -33,27 +29,14 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.AVFoundation.AVAsset
 import platform.AVFoundation.AVAssetTrack
 import platform.AVFoundation.AVMediaTypeAudio
-import platform.AVFoundation.AVMutableAudioMix
-import platform.AVFoundation.AVMutableAudioMixInputParameters
 import platform.AVFoundation.AVPlayerItem
 import platform.AVFoundation.asset
 import platform.AVFoundation.audioMix
 import platform.AVFoundation.tracksWithMediaType
-import platform.CoreAudioTypes.AudioBufferList
-import platform.CoreAudioTypes.AudioStreamBasicDescription
-import platform.CoreAudioTypes.kAudioFormatFlagIsFloat
-import platform.CoreAudioTypes.kAudioFormatFlagIsNonInterleaved
-import platform.CoreAudioTypes.kAudioFormatLinearPCM
-import platform.CoreFoundation.CFRelease
-import platform.MediaToolbox.MTAudioProcessingTapCallbacks
-import platform.MediaToolbox.MTAudioProcessingTapCreate
-import platform.MediaToolbox.MTAudioProcessingTapGetSourceAudio
-import platform.MediaToolbox.MTAudioProcessingTapGetStorage
-import platform.MediaToolbox.MTAudioProcessingTapRef
-import platform.MediaToolbox.MTAudioProcessingTapRefVar
-import platform.MediaToolbox.kMTAudioProcessingTapCallbacksVersion_0
-import platform.MediaToolbox.kMTAudioProcessingTapCreationFlag_PostEffects
 import kotlin.coroutines.resume
+
+/** Room for two seconds of stereo at 48 kHz; the mixer tap drains it several times a second. */
+private const val RING_SAMPLES: Int = 2 * 48_000 * 2
 
 /** Interleaved Float32 audio a player of the suite is playing. */
 @ToolkitInternalApi
@@ -64,49 +47,123 @@ public class AppAudioFrames(
     public val channelCount: Int,
 )
 
-/** Receives player audio on the system\x27s audio threads; it must not block. [source] tells the players apart. */
+/** One consumer of the players' audio. Not for realtime threads: [drain] allocates what it hands over. */
 @ToolkitInternalApi
-public fun interface AppAudioListener {
-    public fun onAudio(source: Any, audio: AppAudioFrames)
+public interface AppAudioSubscription {
+    /** Hands over what the players have played since the last call. [source] tells the players apart. */
+    public fun drain(onAudio: (source: Any, audio: AppAudioFrames) -> Unit)
+
+    /** Ends the subscription. Idempotent. */
+    public fun close()
+}
+
+/** The ring one processing tap writes into; this side holds a reference until [release]. */
+internal class TapRing(val handle: COpaquePointer) {
+
+    fun drain(): AppAudioFrames? {
+        val formats: Int = kmpt_ring_formats(handle)
+        val available: Int = kmpt_ring_available(handle)
+        if (available <= 0) return null
+        val samples = FloatArray(available)
+        val read: Int = samples.usePinned { kmpt_ring_read(handle, it.addressOf(0), available) }
+        if (read <= 0) return null
+        val channels: Int = kmpt_ring_channels(handle)
+        // The format changed while reading: what was read cannot be told apart, so it is dropped.
+        if (kmpt_ring_formats(handle) != formats) return null
+        return AppAudioFrames(
+            samples = if (read == available) samples else samples.copyOf(read),
+            frames = read / channels,
+            sampleRate = kmpt_ring_sample_rate(handle),
+            channelCount = channels,
+        )
+    }
+
+    fun release() {
+        kmpt_ring_release(handle)
+    }
+
+    companion object {
+        fun create(capacity: Int = RING_SAMPLES): TapRing? = kmpt_ring_create(capacity)?.let(::TapRing)
+    }
 }
 
 /**
  * How the audio of an `AVPlayer`, which does not pass through the shared audio engine, reaches app-audio capture.
  * A player calls [follow] for every item it plays; while somebody listens, the item carries a processing tap.
  * Streamed (HLS) items have no track to tap and are not heard.
+ *
+ * The tap only copies samples into a preallocated ring of its own; the subscriber takes them from there on a
+ * thread of its choosing. There is one consumer at a time: two subscribers would split the audio between them.
  */
 @ToolkitInternalApi
 public object AppAudioBus {
 
-    private val listeners: MutableStateFlow<List<AppAudioListener>> = MutableStateFlow(emptyList())
+    private val subscribers: MutableStateFlow<Int> = MutableStateFlow(0)
 
-    /** Returns the function that ends the subscription. */
-    public fun subscribe(listener: AppAudioListener): () -> Unit {
-        listeners.update { it + listener }
-        return { listeners.update { it - listener } }
+    /** Guards [rings], so that a ring is not released while it is read. Never taken on a render thread. */
+    private val lock: StateMachineLock = StateMachineLock()
+
+    // Guarded by `lock`.
+    private val rings: MutableList<TapRing> = mutableListOf()
+
+    public fun subscribe(): AppAudioSubscription {
+        // What played before this subscription is not its audio.
+        drain { _, _ -> }
+        subscribers.update { it + 1 }
+        return object : AppAudioSubscription {
+            private var closed = false
+
+            override fun drain(onAudio: (source: Any, audio: AppAudioFrames) -> Unit) {
+                if (!closed) this@AppAudioBus.drain(onAudio)
+            }
+
+            override fun close() {
+                if (closed) return
+                closed = true
+                subscribers.update { it - 1 }
+            }
+        }
     }
 
-    internal fun deliver(source: Any, audio: AppAudioFrames) {
-        listeners.value.forEach { it.onAudio(source, audio) }
+    private fun drain(onAudio: (source: Any, audio: AppAudioFrames) -> Unit) {
+        lock.exclusive {
+            rings.forEach { ring: TapRing -> ring.drain()?.let { onAudio(ring, it) } }
+        }
+    }
+
+    internal fun register(ring: TapRing) {
+        lock.exclusive { rings.add(ring) }
+    }
+
+    internal fun retire(ring: TapRing) {
+        lock.exclusive { if (rings.remove(ring)) ring.release() }
     }
 
     /**
-     * Taps [item] while the bus has a listener. Call on the main thread; the returned function, also called there, ends
-     * it and removes the tap.
+     * Taps [item] while the bus has a subscriber. Call on the main thread; the returned function, also called there,
+     * ends it and removes the tap.
      */
     public fun follow(item: AVPlayerItem): () -> Unit {
-        var tapped = false
+        var tapped: TapRing? = null
         fun untap() {
-            if (tapped) item.audioMix = null
-            tapped = false
+            val ring: TapRing = tapped ?: return
+            tapped = null
+            item.audioMix = null
+            retire(ring)
         }
         val job: Job = CoroutineScope(Dispatchers.Main.immediate).launch {
-            listeners.map { it.isNotEmpty() }.distinctUntilChanged().collectLatest { listening: Boolean ->
+            subscribers.map { it > 0 }.distinctUntilChanged().collectLatest { listening: Boolean ->
                 if (!listening) return@collectLatest untap()
                 val track: AVAssetTrack = audioTrack(item.asset) ?: return@collectLatest
-                val mix: AVMutableAudioMix = tapMix(track) ?: return@collectLatest
+                val ring: TapRing = TapRing.create() ?: return@collectLatest
+                val mix = kmpt_tap_mix(track, ring.handle)
+                if (mix == null) {
+                    ring.release()
+                    return@collectLatest
+                }
+                register(ring)
+                tapped = ring
                 item.audioMix = mix
-                tapped = true
             }
         }
         return {
@@ -121,99 +178,4 @@ public object AppAudioBus {
             continuation.resume(asset.tracksWithMediaType(AVMediaTypeAudio).firstOrNull() as AVAssetTrack?)
         }
     }
-
-    private fun tapMix(track: AVAssetTrack): AVMutableAudioMix? = memScoped {
-        val context: StableRef<TapContext> = StableRef.create(TapContext())
-        val callbacks: MTAudioProcessingTapCallbacks = alloc<MTAudioProcessingTapCallbacks>().apply {
-            version = kMTAudioProcessingTapCallbacksVersion_0
-            clientInfo = context.asCPointer()
-            init = staticCFunction(::initTap)
-            finalize = staticCFunction(::finalizeTap)
-            prepare = staticCFunction(::prepareTap)
-            unprepare = null
-            process = staticCFunction(::processTap)
-        }
-        val created: MTAudioProcessingTapRefVar = alloc()
-        val status: Int = MTAudioProcessingTapCreate(
-            null,
-            callbacks.ptr,
-            kMTAudioProcessingTapCreationFlag_PostEffects,
-            created.ptr,
-        )
-        val tap: MTAudioProcessingTapRef? = created.value
-        if (status != 0 || tap == null) {
-            context.dispose()
-            return null
-        }
-        val parameters = AVMutableAudioMixInputParameters.audioMixInputParametersWithTrack(track)
-        parameters.setAudioTapProcessor(tap)
-        // The parameters retain the tap; finalize runs when they let it go.
-        CFRelease(tap)
-        AVMutableAudioMix.audioMix().apply { setInputParameters(listOf(parameters)) }
-    }
-}
-
-/** What one tap knows of its audio; written by prepare and read by process, which the system does not overlap. */
-internal class TapContext {
-    var sampleRate: Int = 0
-    var channelCount: Int = 0
-    var planar: Boolean = true
-    var readable: Boolean = false
-
-    @OptIn(ToolkitInternalApi::class)
-    fun interleaved(list: AudioBufferList, frames: Int): AppAudioFrames? {
-        val channels: Int = channelCount
-        val samples = FloatArray(frames * channels)
-        if (planar) {
-            if (list.mNumberBuffers.toInt() < channels) return null
-            for (channel in 0 until channels) {
-                val data = list.mBuffers[channel].mData?.reinterpret<FloatVar>() ?: return null
-                for (frame in 0 until frames) samples[frame * channels + channel] = data[frame]
-            }
-        } else {
-            val data = list.mBuffers[0].mData?.reinterpret<FloatVar>() ?: return null
-            for (index in samples.indices) samples[index] = data[index]
-        }
-        return AppAudioFrames(samples, frames, sampleRate, channels)
-    }
-}
-
-private fun initTap(tap: MTAudioProcessingTapRef?, clientInfo: COpaquePointer?, storage: CPointer<COpaquePointerVar>?) {
-    storage?.pointed?.value = clientInfo
-}
-
-private fun finalizeTap(tap: MTAudioProcessingTapRef?) {
-    MTAudioProcessingTapGetStorage(tap)?.asStableRef<TapContext>()?.dispose()
-}
-
-private fun prepareTap(
-    tap: MTAudioProcessingTapRef?,
-    maxFrames: Long,
-    format: CPointer<AudioStreamBasicDescription>?,
-) {
-    val context: TapContext = MTAudioProcessingTapGetStorage(tap)?.asStableRef<TapContext>()?.get() ?: return
-    val description: AudioStreamBasicDescription = format?.pointed ?: return
-    context.sampleRate = description.mSampleRate.toInt()
-    context.channelCount = description.mChannelsPerFrame.toInt()
-    context.planar = description.mFormatFlags and kAudioFormatFlagIsNonInterleaved != 0u
-    context.readable = description.mFormatID == kAudioFormatLinearPCM &&
-        description.mFormatFlags and kAudioFormatFlagIsFloat != 0u && description.mBitsPerChannel == 32u
-}
-
-@OptIn(ToolkitInternalApi::class)
-private fun processTap(
-    tap: MTAudioProcessingTapRef?,
-    frames: Long,
-    flags: UInt,
-    buffers: CPointer<AudioBufferList>?,
-    framesOut: CPointer<LongVar>?,
-    flagsOut: CPointer<UIntVar>?,
-) {
-    // The source audio is fetched into the buffers the player goes on to play, so it passes unchanged.
-    val status: Int = MTAudioProcessingTapGetSourceAudio(tap, frames, buffers, flagsOut, null, framesOut)
-    val context: TapContext = MTAudioProcessingTapGetStorage(tap)?.asStableRef<TapContext>()?.get() ?: return
-    if (status != 0 || !context.readable || buffers == null) return
-    val count: Int = framesOut?.pointed?.value?.toInt() ?: return
-    if (count <= 0) return
-    AppAudioBus.deliver(context, context.interleaved(buffers.pointed, count) ?: return)
 }

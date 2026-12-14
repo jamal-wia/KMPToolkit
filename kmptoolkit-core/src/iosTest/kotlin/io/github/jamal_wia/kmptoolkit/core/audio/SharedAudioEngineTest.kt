@@ -445,6 +445,35 @@ class SharedAudioEngineTest {
         assertEquals(listOf("change a", "detach b", "detach a", "close"), port.log)
     }
 
+    @Test
+    fun `a second mixer tap client is refused as busy until the first leaves`() {
+        val first = host.attach(FakeClient(port, "tap a", AudioEngineClientKind.MIXER_TAP))
+        port.log.clear()
+
+        val refused = assertFailsWith<AudioEngineException> {
+            host.attach(FakeClient(port, "tap b", AudioEngineClientKind.MIXER_TAP))
+        }
+
+        assertEquals(AUDIO_ENGINE_BUSY_DOMAIN, refused.errorDomain)
+        assertEquals(emptyList<String>(), port.log)
+        first.release()
+        host.attach(FakeClient(port, "tap b", AudioEngineClientKind.MIXER_TAP)).release()
+    }
+
+    @Test
+    fun `work for a running engine is not run while the engine is stopped`() {
+        val lease = host.attach(player())
+        var ran = 0
+        assertEquals(false, lease.ifRunning { ran++ })
+        lease.start()
+        assertEquals(true, lease.ifRunning { ran++ })
+        lease.stop()
+        assertEquals(false, lease.ifRunning { ran++ })
+        lease.release()
+        assertEquals(false, lease.ifRunning { ran++ })
+        assertEquals(1, ran)
+    }
+
     // --- the real serial queue ---
 
     @Test

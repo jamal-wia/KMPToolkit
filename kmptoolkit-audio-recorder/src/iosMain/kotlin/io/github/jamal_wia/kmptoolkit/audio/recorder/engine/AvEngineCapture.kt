@@ -7,10 +7,12 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Applied
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AppliedProcessing
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
+import io.github.jamal_wia.kmptoolkit.audio.recorder.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingFeature
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
@@ -26,6 +28,7 @@ import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineClient
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineClientKind
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineException
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineHost
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineInstance
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineLease
@@ -71,8 +74,8 @@ private val MODE_POLL: Duration = 1.seconds
  * A second capture in the process is refused as `MicrophoneBusy` with a `null` owner: the engine does not know which
  * recording holds the input.
  *
- * The session and engine calls are never made while [lock] is held: the engine's callbacks take it on the engine
- * queue.
+ * The session and engine calls are never made while [lock] is held, and neither is [EngineSink.onEvent]: the
+ * engine's callbacks take the lock on the engine queue.
  */
 internal class AvEngineCapture(
     private val session: AudioSessionCoordinator,
@@ -147,6 +150,12 @@ internal class AvEngineCapture(
             pauseKeepInput = Support.Supported,
             silenceReporting = Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
             captureTimestamps = Support.Supported,
+            // Where the app manages the session, these options are the app's too.
+            playback = if (managesAudioSession) {
+                Support.Supported
+            } else {
+                Support.No(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED))
+            },
         )
     }
 
@@ -180,7 +189,11 @@ internal class AvEngineCapture(
             return refused(failure)
         }
         val input: ActualInput? = actualInput(capture.deviceRate)
-        lock.exclusive { capture.inputId = input?.device?.id?.value }
+        val output: AudioOutputKind? = platform.currentOutput()
+        lock.exclusive {
+            capture.inputId = input?.device?.id?.value
+            capture.outputKind = output
+        }
         return EngineOpenResult.Opened(
             format = ActualFormat(
                 requested = request.format,
@@ -192,6 +205,7 @@ internal class AvEngineCapture(
             ),
             input = input,
             processing = capture.applied ?: iosAppliedProcessing(false, false, platform.microphoneMode()),
+            output = output,
         )
     }
 
@@ -199,14 +213,15 @@ internal class AvEngineCapture(
         val capture: Capture = lock.exclusive { current }
             ?: return EngineCallResult.Failure(RecorderError.EngineFailure(RecorderOperation.START))
         // An interruption before the start left the session inactive, and nothing recorded yet can have a gap.
-        val interrupted: Boolean = lock.exclusive {
-            capture.delivering = true
-            capture.awaitingFirstAudio = true
-            capture.forgetGap()
-            capture.interrupted
+        val failure: RecorderError? = attachments.exclusive {
+            val interrupted: Boolean = lock.exclusive {
+                capture.delivering = true
+                capture.awaitingFirstAudio = true
+                capture.forgetGap()
+                capture.interrupted
+            }
+            (if (interrupted) capture.reactivate() else null) ?: capture.startInput(RecorderOperation.START)
         }
-        var failure: RecorderError? = if (interrupted) capture.reactivate() else null
-        if (failure == null) failure = capture.startInput(RecorderOperation.START)
         return if (failure == null) {
             lock.exclusive { capture.interrupted = false }
             EngineCallResult.Success
@@ -231,29 +246,33 @@ internal class AvEngineCapture(
     override fun resume(): EngineCallResult {
         val capture: Capture = lock.exclusive { current }
             ?: return EngineCallResult.Failure(RecorderError.EngineFailure(RecorderOperation.RESUME))
-        val released: Boolean = capture.lease == null
-        val interrupted: Boolean = lock.exclusive { capture.interrupted }
-        lock.exclusive {
-            capture.afterInterruption = interrupted
-            capture.awaitingFirstAudio = released || interrupted
-            capture.delivering = true
-        }
-        var failure: RecorderError? = if (released) {
-            capture.acquire(RecorderOperation.RESUME)
-        } else if (interrupted) {
-            capture.reactivate()
-        } else {
-            null
-        }
-        if (failure == null && (released || interrupted || lock.exclusive { capture.untapped })) {
-            failure = capture.startInput(RecorderOperation.RESUME)
-        }
+        val failure: RecorderError? = attachments.exclusive { resumeAttached(capture) }
         if (failure != null) {
             lock.exclusive { capture.delivering = false }
             return EngineCallResult.Failure(failure)
         }
         lock.exclusive { capture.interrupted = false }
         return EngineCallResult.Success
+    }
+
+    // Called with `attachments` held: what it reads of the lease stays true until it is done.
+    private fun resumeAttached(capture: Capture): RecorderError? {
+        var released = false
+        var interrupted = false
+        lock.exclusive {
+            released = capture.lease == null
+            interrupted = capture.interrupted
+            capture.afterInterruption = interrupted
+            capture.awaitingFirstAudio = released || interrupted
+            capture.delivering = true
+        }
+        val failure: RecorderError? = when {
+            released -> capture.acquire(RecorderOperation.RESUME)
+            interrupted -> capture.reactivate()
+            else -> null
+        }
+        if (failure != null || !(released || interrupted || lock.exclusive { capture.untapped })) return failure
+        return capture.startInput(RecorderOperation.RESUME)
     }
 
     override fun stop() {
@@ -291,7 +310,7 @@ internal class AvEngineCapture(
         return ActualInput(device = port, kind = port.kind, sampleRate = deviceRate)
     }
 
-    /** One opened input. [lease] and [hold] belong to the caller's thread, [tap] to the engine queue. */
+    /** One opened input. [lease] belongs to the caller's thread, [tap] to the engine queue; [hold] is under `lock`. */
     private inner class Capture(
         spec: EngineOpenSpec,
         val sink: EngineSink,
@@ -302,7 +321,12 @@ internal class AvEngineCapture(
         val request: RecordingRequest = spec.request
         private val generation: Long = spec.generation
 
+        // Guarded by `lock`: the engine queue reads it to reconfigure the session.
         private var hold: AudioSessionHold? = null
+        private var stereo: Boolean = false
+
+        /** Whether voice processing was on at the last install; the engine queue's. */
+        private var voiceWasOn: Boolean = plan.voiceProcessing
         var lease: AudioEngineLease? = null
             private set
         private var tap: InputTap? = null
@@ -336,6 +360,7 @@ internal class AvEngineCapture(
         var interrupted: Boolean = false
         var lastEndNanos: Long? = null
         var inputId: String? = null
+        var outputKind: AudioOutputKind? = null
         private var preferredId: String? = null
         private var dead: Boolean = false
 
@@ -370,6 +395,15 @@ internal class AvEngineCapture(
             afterInterruption = false
         }
 
+        private fun engineError(operation: RecorderOperation, broken: Throwable): RecorderError {
+            val why: StartRefusal? = iosStartRefusal((broken as? AudioEngineException)?.errorCode)
+            return if (why != null) {
+                RecorderError.StartRefused(why)
+            } else {
+                RecorderError.EngineFailure(operation, broken)
+            }
+        }
+
         /** Session, port and engine; on failure everything taken here is given back. */
         fun acquire(operation: RecorderOperation): RecorderError? {
             val failure: RecorderError? = try {
@@ -382,13 +416,18 @@ internal class AvEngineCapture(
                 }
                 refusal
             } catch (refused: AudioSessionRefusedException) {
+                val why: StartRefusal? = iosStartRefusal(refused.errorCode)
                 when {
                     refused.errorDomain == "kmptoolkit" -> RecorderError.MicrophoneBusy(null)
-                    operation == RecorderOperation.PREPARE -> RecorderError.EngineFailure(operation, refused)
+                    why != null -> RecorderError.StartRefused(why)
+                    // A port the session will not prefer is no refusal of the session itself.
+                    operation == RecorderOperation.PREPARE &&
+                        refused.stage == AudioSessionRefusedException.Stage.PREFERRED_INPUT ->
+                        RecorderError.EngineFailure(operation, refused)
                     else -> RecorderError.StartRefused(StartRefusal.SESSION_REFUSED)
                 }
             } catch (@Suppress("TooGenericExceptionCaught") broken: Throwable) {
-                RecorderError.EngineFailure(operation, broken)
+                engineError(operation, broken)
             }
             if (failure != null) releaseInput()
             return failure
@@ -400,13 +439,12 @@ internal class AvEngineCapture(
                     input = true,
                     // Measurement keeps the system's own processing away from the signal.
                     mode = if (plan.voiceProcessing) AudioSessionMode.VOICE_CHAT else AudioSessionMode.MEASUREMENT,
-                    options = iosRouteOptions(selection),
+                    options = iosRouteOptions(selection, request.playback),
                     owner = SESSION_OWNER,
                 ),
             )
             // A hold left from a lease the retry lost is given up only now, so the session stays active.
-            hold?.release()
-            hold = taken
+            lock.exclusive { hold.also { hold = taken } }?.release()
             deviceList.value = platform.inputs()
             return when (val route: IosRoute = iosRoute(selection, deviceList.value)) {
                 is IosRoute.Unavailable -> route.error
@@ -414,20 +452,40 @@ internal class AvEngineCapture(
                     val port: String? = route.port?.id?.value
                     if (port != null) taken.setPreferredInput(port)
                     lock.exclusive { preferredId = port }
+                    if (port == null && plan.voiceProcessing) keepOffBluetoothMicrophone(taken)
+                    takeStereo(route.port)
+                    platform.preferInputChannels(request.format.channelCount)
                     null
                 }
             }
         }
 
+        // Voice processing allows Bluetooth hands-free by itself, and the system would then take a headset's
+        // microphone that was never asked for. Not a preference of the request, so losing it is no device loss.
+        private fun keepOffBluetoothMicrophone(taken: AudioSessionHold) {
+            val inputs: List<AudioDeviceInfo> = deviceList.value
+            if (inputs.any { it.kind == InputKind.WIRED_HEADSET || it.kind == InputKind.USB }) return
+            val builtIn: AudioDeviceInfo = inputs.firstOrNull { it.kind == InputKind.BUILT_IN } ?: return
+            runCatching { taken.setPreferredInput(builtIn.id.value) }
+        }
+
+        // Stereo from the built-in microphones has to be asked for; the tap reports what the input then gives.
+        private fun takeStereo(preferred: AudioDeviceInfo?) {
+            if (request.format.channelCount != 2 || plan.voiceProcessing) return
+            val input: AudioDeviceInfo = preferred ?: platform.currentInput() ?: return
+            if (input.kind != InputKind.BUILT_IN) return
+            stereo = platform.requestStereo(input.id)
+        }
+
         fun reactivate(): RecorderError? = try {
-            hold?.reactivate()
+            lock.exclusive { hold }?.reactivate()
             null
         } catch (refused: AudioSessionRefusedException) {
             // A refused port preference leaves the session active and the system's choice of input in force.
             if (refused.stage == AudioSessionRefusedException.Stage.PREFERRED_INPUT) {
                 null
             } else {
-                RecorderError.StartRefused(StartRefusal.SESSION_REFUSED)
+                RecorderError.StartRefused(iosStartRefusal(refused.errorCode) ?: StartRefusal.SESSION_REFUSED)
             }
         }
 
@@ -447,7 +505,8 @@ internal class AvEngineCapture(
         }
 
         private fun startLease(operation: RecorderOperation): RecorderError? {
-            val running: AudioEngineLease = lease ?: return RecorderError.EngineFailure(operation)
+            val running: AudioEngineLease = lock.exclusive { lease }
+                ?: return RecorderError.EngineFailure(operation)
             return try {
                 // An interrupted engine stops by itself; the lease is asked again from a stopped state.
                 running.stop()
@@ -455,21 +514,28 @@ internal class AvEngineCapture(
                 lock.exclusive { started = true }
                 null
             } catch (@Suppress("TooGenericExceptionCaught") broken: Throwable) {
-                RecorderError.EngineFailure(operation, broken)
+                engineError(operation, broken)
             }
         }
 
         fun releaseInput() {
-            attachments.exclusive {
+            // All under attachments: a route change must not ask for channels again once they were taken back.
+            val released: AudioSessionHold? = attachments.exclusive {
                 val running: AudioEngineLease? = lock.exclusive {
                     started = false
                     lease.also { lease = null }
                 }
                 runCatching { running?.stop() }
                 runCatching { running?.release() }
+                // Before the stereo pattern goes: the route's maximum still counts two channels then.
+                if (managesAudioSession) platform.resetInputChannels()
+                if (stereo) {
+                    stereo = false
+                    platform.resetStereo()
+                }
+                lock.exclusive { hold.also { hold = null } }
             }
-            hold?.release()
-            hold = null
+            released?.release()
         }
 
         override fun onAttach(engine: AudioEngineInstance) {
@@ -499,13 +565,17 @@ internal class AvEngineCapture(
                 }
                 return
             }
-            lock.exclusive { reportProcessingSince(before) }
+            report(lock.exclusive { processingChangeSince(before) })
         }
 
         override fun onEngineFailed(error: Throwable) {
-            lock.exclusive {
-                if (error is AudioEngineResetException) died() else scheduleRetry()
-            }
+            report(
+                lock.exclusive {
+                    if (error is AudioEngineResetException) return@exclusive died()
+                    scheduleRetry()
+                    null
+                },
+            )
         }
 
         // Called with `lock` held.
@@ -519,9 +589,9 @@ internal class AvEngineCapture(
         }
 
         // Called with `lock` held.
-        private fun reportProcessingSince(before: AppliedProcessing?) {
-            val now: AppliedProcessing = applied ?: return
-            if (now != before) report(EngineEvent.ProcessingChanged(now))
+        private fun processingChangeSince(before: AppliedProcessing?): EngineEvent? {
+            val now: AppliedProcessing = applied ?: return null
+            return if (now != before) EngineEvent.ProcessingChanged(now) else null
         }
 
         /** The one retry of a refused restart or a failed tap; a second failure ends the input. */
@@ -534,7 +604,7 @@ internal class AvEngineCapture(
                     if (lock.exclusive { untapped }) reattach(running) else running.start()
                 } catch (@Suppress("TooGenericExceptionCaught") broken: Throwable) {
                     // An interruption that began meanwhile explains the refusal: resuming starts the input again.
-                    lock.exclusive { if (!interrupted) died() }
+                    report(lock.exclusive { if (interrupted) null else died() })
                 }
             }
         }
@@ -552,7 +622,7 @@ internal class AvEngineCapture(
                 started
             }
             if (running) attached.start()
-            lock.exclusive { reportProcessingSince(before) }
+            report(lock.exclusive { processingChangeSince(before) })
         }
 
         private fun install(engine: AudioEngineInstance) {
@@ -569,26 +639,34 @@ internal class AvEngineCapture(
                 gainControl = voice && platform.gainControlActive(engine),
                 microphoneMode = platform.microphoneMode(),
             )
-            lock.exclusive {
+            val interruptedNow: Boolean = lock.exclusive {
                 untapped = false
                 deviceRate = installed.deviceSampleRate
                 deviceChannels = installed.deviceChannelCount
                 applied = now
+                interrupted
             }
+            if (voice) platform.setDucking(engine, request.playback?.otherApps == OtherAppsAudio.Duck)
+            // Voice processing switches the session to voice chat behind the coordinator's back, and switching it
+            // off leaves it there: a raw recording would go on with the system's voice equalisation.
+            if (voiceWasOn && !voice && !interruptedNow) runCatching { lock.exclusive { hold }?.reconfigure() }
+            voiceWasOn = voice
         }
 
         private fun deliver(block: CaptureBlock) {
             if (block.frames <= 0) return
             val rate: Int = request.format.sampleRate
-            lock.exclusive {
-                if (current !== this || !delivering) return@exclusive
+            val time: Long? = block.hostTimeNanos
+            var first = false
+            var restart: Long? = null
+            var platformGap: Long = block.lostFrames
+            val taken: Boolean = lock.exclusive {
+                if (current !== this || !delivering) return@exclusive false
                 if (awaitingFirstAudio) {
                     awaitingFirstAudio = false
-                    report(EngineEvent.FirstAudio)
+                    first = true
                 }
-                val time: Long? = block.hostTimeNanos
                 val previousEnd: Long? = lastEndNanos
-                var platformGap: Long = block.lostFrames
                 if (restarted || afterInterruption) {
                     if (time != null && previousEnd != null) {
                         val gap: Long = (time - previousEnd) * rate / NANOS_PER_SECOND
@@ -598,7 +676,7 @@ internal class AvEngineCapture(
                                 platformGap = maxOf(gap, platformGap)
                             } else {
                                 platformGap = 0
-                                report(EngineEvent.Restarted(gap))
+                                restart = gap
                             }
                         }
                     }
@@ -606,6 +684,15 @@ internal class AvEngineCapture(
                     afterInterruption = false
                 }
                 lastEndNanos = time?.plus(block.frames * NANOS_PER_SECOND / rate)
+                true
+            }
+            if (!taken) return
+            // Reported before the audio they are about, and outside the lock.
+            if (first) report(EngineEvent.FirstAudio)
+            restart?.let { report(EngineEvent.Restarted(it)) }
+            // Held over the call: once stop() or pause() has returned, no audio is in flight.
+            lock.exclusive {
+                if (current !== this || !delivering) return@exclusive
                 sink.onAudio(
                     generation = generation,
                     track = 0,
@@ -622,65 +709,94 @@ internal class AvEngineCapture(
 
         private fun onSessionEvent(event: AudioSessionEvent) {
             when (event) {
-                is AudioSessionEvent.InterruptionBegan -> lock.exclusive {
-                    if (current !== this) return@exclusive
-                    interrupted = true
-                    report(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(event.wasSuspended)))
-                }
-                is AudioSessionEvent.InterruptionEnded -> lock.exclusive {
-                    if (current === this) report(EngineEvent.InterruptionEnded(event.shouldResume))
-                }
+                is AudioSessionEvent.InterruptionBegan -> report(
+                    lock.exclusive {
+                        if (current !== this) return@exclusive null
+                        interrupted = true
+                        EngineEvent.Interrupted(
+                            if (event.builtInMicMuted) {
+                                InterruptionReason.BuiltInMicrophoneMuted
+                            } else {
+                                InterruptionReason.AudioSessionInterrupted(event.wasSuspended)
+                            },
+                        )
+                    },
+                )
+                is AudioSessionEvent.InterruptionEnded -> report(
+                    lock.exclusive {
+                        if (current === this) EngineEvent.InterruptionEnded(event.shouldResume) else null
+                    },
+                )
                 is AudioSessionEvent.RouteChanged -> routeChanged()
-                AudioSessionEvent.MediaServicesReset -> lock.exclusive { died() }
+                AudioSessionEvent.MediaServicesReset -> report(lock.exclusive { died() })
             }
         }
 
         private fun routeChanged() {
             val inputs: List<AudioDeviceInfo> = platform.inputs()
             val port: AudioDeviceInfo? = platform.currentInput()
+            val output: AudioOutputKind? = platform.currentOutput()
             deviceList.value = inputs
-            lock.exclusive {
-                if (current !== this) return@exclusive
+            val changes: List<EngineEvent> = lock.exclusive {
+                if (current !== this) return@exclusive emptyList()
+                val found: MutableList<EngineEvent> = mutableListOf()
                 val preferred: String? = preferredId
                 if (preferred != null && inputs.none { it.id.value == preferred }) {
                     preferredId = null
-                    report(EngineEvent.DeviceLost)
+                    found.add(EngineEvent.DeviceLost)
                 }
                 if (port != null && port.id.value != inputId) {
                     inputId = port.id.value
-                    report(EngineEvent.InputChanged(ActualInput(port, port.kind, deviceRate)))
+                    found.add(EngineEvent.InputChanged(ActualInput(port, port.kind, deviceRate)))
                 }
+                if (output != null && output != outputKind) {
+                    outputKind = output
+                    found.add(EngineEvent.OutputChanged(output))
+                }
+                found
             }
+            changes.forEach { report(it) }
+            if (changes.any { it is EngineEvent.InputChanged }) preferChannelsAgain()
             microphoneModeChanged()
+        }
+
+        // The count was held to what the former route had.
+        private fun preferChannelsAgain() {
+            if (!managesAudioSession) return
+            attachments.exclusive {
+                if (lock.exclusive { hold != null }) platform.preferInputChannels(request.format.channelCount)
+            }
         }
 
         private fun microphoneModeChanged() {
             val mode: SystemMicrophoneMode? = platform.microphoneMode()
-            lock.exclusive {
-                if (current !== this) return@exclusive
-                val before: AppliedProcessing = applied ?: return@exclusive
-                if (before.systemMicrophoneMode == mode) return@exclusive
-                val now: AppliedProcessing = iosAppliedProcessing(
-                    voiceProcessing = before.echoCancellation == Applied.On,
-                    gainControl = before.gainControl == Applied.On,
-                    microphoneMode = mode,
-                )
-                applied = now
-                report(EngineEvent.ProcessingChanged(now))
-            }
+            report(
+                lock.exclusive {
+                    if (current !== this) return@exclusive null
+                    val before: AppliedProcessing = applied ?: return@exclusive null
+                    if (before.systemMicrophoneMode == mode) return@exclusive null
+                    val now: AppliedProcessing = iosAppliedProcessing(
+                        voiceProcessing = before.echoCancellation == Applied.On,
+                        gainControl = before.gainControl == Applied.On,
+                        microphoneMode = mode,
+                    )
+                    applied = now
+                    EngineEvent.ProcessingChanged(now)
+                },
+            )
         }
 
-        // Called with `lock` held.
-        private fun died() {
-            if (current !== this || dead) return
+        // Called with `lock` held; the caller reports what it returns.
+        private fun died(): EngineEvent? {
+            if (current !== this || dead) return null
             dead = true
             delivering = false
-            report(EngineEvent.Died(null))
+            return EngineEvent.Died(null)
         }
 
-        // Called with `lock` held.
-        private fun report(event: EngineEvent) {
-            if (stopped) return
+        /** Never called with `lock` held: the sink may run work that waits for another thread. */
+        private fun report(event: EngineEvent?) {
+            if (event == null || lock.exclusive { stopped }) return
             // One input, so every event is of track 0.
             sink.onEvent(generation, 0, event)
         }

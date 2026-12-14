@@ -66,17 +66,27 @@ Call the operations from one thread. Only `IllegalArgumentException` (request co
 ## Results and errors
 
 - `RecorderResult`: `Success(value)` or `Failure(error)`; `getOrNull()`, `errorOrNull()`, `isSuccess`.
-- `PreparedRecording(id, format, input, processing, files: List<PlannedFile>)`; `PlannedFile(output, path, track)`.
+- `PreparedRecording(id, format, input, processing, files: List<PlannedFile>, output: AudioOutputKind?)`; `PlannedFile(output, path, track)`.
 - `RecordingResult(id, frames, duration, format, files, lostFrames)`: `frames` and `duration` include the pre-roll.
 - `RecordedFile(output, path, part, track, startFrame, frames, complete, error)`: one file or one part.
 - `RecorderError`: `PermissionDenied`, `IllegalState(state, operation)`, `AlreadyReleased(operation)`,
   `DirectoryNotWritable(path, cause)`, `InsufficientStorage(path, requiredBytes, availableBytes)` (`-1` unknown),
   `UnsupportedFormat(requested, reason)`, `EngineFailure(operation, cause)`, `MicrophoneBusy(owner)`,
   `UnsupportedProcessing(feature, reason)`, `UnsupportedSource(reason)`, `UnsupportedCodec(output, reason)`,
-  `InputUnavailable(reason)`, `OutputOpenFailed(output, error)`, `StartRefused(reason)`.
+  `InputUnavailable(reason)`, `OutputOpenFailed(output, error)`, `UnsupportedPlayback(reason)`,
+  `StartRefused(reason)`.
 - `RecorderOperation`: `PREPARE`, `START`, `PAUSE`, `RESUME`, `STOP`, `CANCEL`.
-- `InterruptionReason`: `AudioSessionInterrupted(wasSuspended)`, `MicrophoneSilenced`, `EngineDied(platformCode)`,
-  `InputDeviceLost`, `ProjectionStopped`.
+- `InterruptionReason`: `AudioSessionInterrupted(wasSuspended)`, `BuiltInMicrophoneMuted` (iOS), `MicrophoneSilenced`,
+  `EngineDied(platformCode)`, `InputDeviceLost`, `ProjectionStopped`.
+- `PlaybackPolicy(builtInOutput, otherApps)`: the app's wish for playback while the recording holds the microphone.
+  `BuiltInOutput`: `Loudspeaker` (default), `Earpiece`; used only when no headset is connected. `OtherAppsAudio`:
+  `Stop` (default), `Duck`, `Mix`. A request with a policy is honoured or refused: `SupportReport.playback` says in
+  advance, `prepare` fails with `UnsupportedPlayback` (cannot) or `StartRefused(SESSION_REFUSED)` (the system said
+  no). Android and desktop cannot apply a policy yet and refuse one; iOS applies it unless
+  `managesAudioSession = false`, and app-audio capture alone does not offer the earpiece.
+- `AudioOutputKind`: `SPEAKER`, `EARPIECE`, `WIRED`, `USB`, `BLUETOOTH`, `OTHER`, `UNKNOWN`: where playback goes,
+  from `PreparedRecording.output` and `RecordingEvent.OutputChanged`. Null / never told where the platform does not
+  report it (today: Android and desktop).
 - `RecordingEvent` (all with `recordingId` and `position`): see [the guide](03-guide.md#watching-events).
   `LossCause`: `PlatformOverrun`, `EngineRestart`, `Interruption`, `IngestOverflow`, `SourceStalled`.
 - `UnsupportedCode`: `PLATFORM_CANNOT`, `OS_VERSION_TOO_OLD` (with `minimumPlatformVersion`), `UNSUPPORTED_RUNTIME`,
@@ -94,6 +104,7 @@ Call the operations from one thread. Only `IllegalArgumentException` (request co
 | `level` | 50 ms window, floor -50 dBFS, silence below -50 dBFS for 1 s |
 | `storage` | app-private directory, prefix `recording` |
 | `minimumFreeSpaceBytes` | 8 MiB (0 turns the checks off) |
+| `playback` | null: the platform's own behaviour (iOS: headset or loudspeaker, other apps stopped) |
 
 `RecordingStorage(directoryPath, directoryName, fileNamePrefix)`: see its KDoc for the rules of the three.
 

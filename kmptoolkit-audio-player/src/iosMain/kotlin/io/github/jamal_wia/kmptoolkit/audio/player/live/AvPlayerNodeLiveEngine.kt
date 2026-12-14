@@ -4,6 +4,7 @@ package io.github.jamal_wia.kmptoolkit.audio.player.live
 
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineException
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineClient
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineClientKind
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineHost
@@ -24,10 +25,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.math.ceil
 
-/** Buffers kept queued on the node, each of [BUFFERS_PER_SECOND]th of a second. */
+/** Buffers kept queued ahead of what is being heard, each of [BUFFERS_PER_SECOND]th of a second. */
 private const val QUEUED_BUFFERS: Int = 3
 private const val BUFFERS_PER_SECOND: Int = 50
+
+/** Three seconds: more than any output's delay, AirPlay's included. */
+private const val MAX_QUEUED_BUFFERS: Int = 150
 
 /** One player node of the shared engine. Created and closed on the engine queue. */
 internal interface LiveNode {
@@ -47,6 +52,9 @@ internal interface LiveNode {
 internal interface IosLivePlatform {
     fun createNode(engine: AudioEngineInstance, format: LiveAudioFormat, volume: Float): LiveNode
     fun outputRoute(): LiveOutputRoute
+
+    /** Seconds between a buffer's rendering and its being heard. */
+    fun outputDelaySeconds(): Double = 0.0
 }
 
 /**
@@ -115,9 +123,8 @@ internal class AvPlayerNodeLiveEngine(
             lock.exclusive {
                 current.interrupted = false
                 current.running = true
-                current.node?.play()
-                current.fill()
             }
+            current.playAndFill()
             LiveResult.Success(Unit)
         } catch (refused: AudioSessionRefusedException) {
             LiveResult.Failure(LivePlaybackError.SessionRefused(refused.errorDomain, refused.errorCode))
@@ -143,13 +150,8 @@ internal class AvPlayerNodeLiveEngine(
             }
         } ?: return
         current.node?.stop()
-        lock.exclusive {
-            played.value = pulled.value
-            if (current.running) {
-                current.node?.play()
-                current.fill()
-            }
-        }
+        lock.exclusive { played.value = pulled.value }
+        current.playAndFill()
     }
 
     override suspend fun drain() {
@@ -193,23 +195,63 @@ internal class AvPlayerNodeLiveEngine(
 
         private val framesPerBuffer: Int = format.sampleRate / BUFFERS_PER_SECOND
 
+        // A buffer is reported done only once it was heard, the output's delay after it was rendered: the
+        // queue has to cover that delay too, or a Bluetooth output runs dry between two completions.
+        var depth: Int = QUEUED_BUFFERS
+            private set
+
+        /** Takes the delay of the route as it is now. Never called with `lock` held. */
+        fun measureDelay() {
+            val delayed: Int = ceil(platform.outputDelaySeconds() * BUFFERS_PER_SECOND).toInt()
+            lock.exclusive { depth = (QUEUED_BUFFERS + delayed).coerceAtMost(MAX_QUEUED_BUFFERS) }
+        }
+
         override val kind: AudioEngineClientKind = AudioEngineClientKind.PLAYER
 
         // The host applies it only next to an input, so a player alone never opens the microphone.
         override val voiceProcessing: Boolean = usage == LivePlaybackUsage.VoiceCommunication
 
+        /**
+         * Starts the node and queues audio, if the output is meant to be playing. A node may only play
+         * on a running engine: while the system has stopped it, the configuration change or the next
+         * [start] does this instead. Never called with `lock` held.
+         */
+        fun playAndFill() {
+            measureDelay()
+            lease?.ifRunning {
+                lock.exclusive {
+                    if (output !== this || !running) return@exclusive
+                    // The system can stop the engine between the check above and here; it is then treated as
+                    // stopped, and the configuration change or the next start plays.
+                    try {
+                        node?.play()
+                    } catch (@Suppress("SwallowedException") refused: AudioEngineException) {
+                        return@exclusive
+                    }
+                    fill()
+                }
+            }
+        }
+
         // Called with `lock` held.
         fun fill() {
             val target: LiveNode = node ?: return
             val renderer: LiveRenderSource = source ?: return
-            while (queued < QUEUED_BUFFERS) {
+            while (queued < depth) {
                 val samples = FloatArray(framesPerBuffer * format.channelCount)
                 renderer.render(samples, 0, framesPerBuffer)
                 queued++
                 pulled.update { it + 1 }
                 val scheduled: Int = generation
                 // Never blocks the platform's completion thread.
-                target.schedule(samples, framesPerBuffer) { lock.submit { onPlayed(scheduled) } }
+                try {
+                    target.schedule(samples, framesPerBuffer) { lock.submit { onPlayed(scheduled) } }
+                } catch (@Suppress("SwallowedException") refused: AudioEngineException) {
+                    // Counted as played, as a dropped buffer is, or drain() would wait for it for ever.
+                    queued--
+                    played.update { it + 1 }
+                    return
+                }
             }
         }
 
@@ -227,6 +269,8 @@ internal class AvPlayerNodeLiveEngine(
         }
 
         private fun onSessionEvent(event: AudioSessionEvent) {
+            // Another route, another delay; the next completion queues up to it.
+            if (event is AudioSessionEvent.RouteChanged) measureDelay()
             lock.exclusive {
                 if (output !== this) return@exclusive
                 val listener: LiveRenderSource = source ?: return@exclusive
@@ -261,10 +305,7 @@ internal class AvPlayerNodeLiveEngine(
             if (!lock.exclusive { running }) return
             // A node may only play on a running engine, and the host restarts it only after every client was told.
             lease?.start()
-            lock.exclusive {
-                node?.play()
-                fill()
-            }
+            playAndFill()
         }
 
         override fun onEngineFailed(error: Throwable) {

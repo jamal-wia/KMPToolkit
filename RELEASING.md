@@ -71,7 +71,11 @@ The build machine needs:
    }
    ```
    and with the sample app against Maven Central (`.claude/CLAUDE.md` § Verification):
-   `./gradlew :sample:assembleDebug -PusePublishedArtifacts`. An app whose own Kotlin sources were
+   `./gradlew :sample:assembleDebug -PusePublishedArtifacts`, and on a Mac, for iOS:
+   `./gradlew :sample:broadcast:linkDebugFrameworkIosArm64 :sample:shared:linkDebugFrameworkIosArm64 -PusePublishedArtifacts`.
+   The iOS link is the only check that the cinterop klibs of `kmptoolkit-core` and their linker options
+   reach a consumer (they need `kotlin.mpp.enableCInteropCommonization=true`, set in `gradle.properties`).
+   An app whose own Kotlin sources were
    not compiled still assembles, so confirm the sample's classes are in the APK —
    `unzip -p sample/build/outputs/apk/debug/sample-debug.apk 'classes*.dex' | grep -a -c sample/MainActivity`
    must print a number above zero.
@@ -406,13 +410,15 @@ Run on the oldest supported and the current iOS.
 | I9 | Settings, Developer, "Reset Media Services" while recording. | `EngineDied`; the next recording works. |
 | I10 | Remove `audio` from `UIBackgroundModes` in the lab's `Info.plist` and background the app for 30 s; then restore it. | `Interrupted(wasSuspended)`; with the mode it goes on. |
 | I11 | "Log audio notifications (I11)", then call during a recording. | Note the objects and order logged. |
-| I12 | Without a headset: record, then "Play last WAV"; play during a recording. "Log route (I12)". | Both work; note the route. |
+| I12 | Without a headset: record, then "Play last WAV"; play during a recording; repeat with AirPods. "Log route (I12)". | Playback from the loudspeaker without a headset; AirPods keep playing during the recording. |
+| I12a | With AirPods: a recording with echo cancellation on, built-in microphone selected, then "Play last WAV". | The reported output matches where the sound is heard (note whether AirPods keep the playback). |
+| I12b | Record 2 channels on the built-in microphones, then 2 channels from a stereo USB interface. | The second recording has two different channels (`deviceChannelCount` 2). |
 | I13 | While recording, "Play last WAV". | The recording goes on and both are audible. |
 | I14 | Recorder plus player, release one; repeat with "App's own AVAudioEngine (I14c)" on; with "Library manages the audio session" off. | The others keep working; after the last release the session is as before (play music from another app). |
 | I15 | Fresh install: deny the microphone permission. | `PermissionDenied`, no change to other apps' audio. |
 | I16 | Lock the device for 2 minutes during a recording. | No gap, no interruption. |
 | I16a | Lock during a recording with "Split every, s" 20, unlock after 2 minutes. | Every part, including those started while locked, is complete and opens. |
-| I17 | Broadcast extension: record "Broadcast: app audio" of another app for 10 minutes with the lab in the background. | The sound arrives live; the extension is not killed for memory. |
+| I17 | Broadcast extension: broadcast another app for 10 minutes; then return to the lab and record "Broadcast: app audio" in the foreground. | The extension's own files are complete, live reading works in the foreground; the extension is not killed for memory. |
 | I17a | In the broadcast, include a minute of silence; then "Broadcast: mixed". | Times stay right over the silence, no false loss; mic and app audio stay aligned. |
 | I17b | Stop the broadcast and open the extension's own WAV and FLAC files (App Group, `broadcast`). | Both tracks play to the end; no `ExtensionFileFailed`. Watch the extension's memory in Xcode. |
 | I17c | Record "This app (tap)" while "Play last WAV" and a video play. | The played sound is captured, playback does not glitch or crash. |

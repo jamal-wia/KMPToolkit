@@ -67,6 +67,7 @@ internal class CombinedInputEngine(
             pauseKeepInput = worse(mic.pauseKeepInput, other.pauseKeepInput),
             silenceReporting = mic.silenceReporting,
             captureTimestamps = mic.captureTimestamps,
+            playback = mic.playback,
         )
     }
 
@@ -94,7 +95,7 @@ internal class CombinedInputEngine(
         }
         trackRates = listOf(first.format.resampledFrom, second.format.resampledFrom)
         open = listOf(microphone, device)
-        return EngineOpenResult.Opened(first.format, first.input, first.processing)
+        return EngineOpenResult.Opened(first.format, first.input, first.processing, first.output)
     }
 
     override fun start(): EngineCallResult = all({ it.start() }, undo = { it.stop() })
@@ -169,7 +170,7 @@ private class TrackSink(
     }
 
     override fun onEvent(generation: Long, track: Int, event: EngineEvent) {
-        val aboutInput: Boolean = event is EngineEvent.InputChanged || event is EngineEvent.Silenced ||
+        val aboutInput: Boolean = event is EngineEvent.InputChanged || event is EngineEvent.OutputChanged || event is EngineEvent.Silenced ||
             event is EngineEvent.ProcessingChanged
         // One mix starts once, with the microphone.
         if (this.track == DEVICE && (aboutInput || mixed && event == EngineEvent.FirstAudio)) return

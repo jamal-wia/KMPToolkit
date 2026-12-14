@@ -108,9 +108,14 @@ internal object IosOpusEncoders : EncoderPort {
             }
             AVAudioFormat(streamDescription = description.ptr)
         }
-        // The Objective-C initialiser answers nil for a conversion the system does not have.
-        val system: AVAudioConverter? = AVAudioConverter(fromFormat = from, toFormat = to)
-        return system?.let { Converter(it, from, to) }
+        // The Objective-C initialiser answers nil for a conversion the system does not have, which Kotlin/Native
+        // turns into a NullPointerException.
+        val system: AVAudioConverter = try {
+            AVAudioConverter(fromFormat = from, toFormat = to)
+        } catch (@Suppress("SwallowedException") missing: NullPointerException) {
+            return null
+        }
+        return Converter(system, from, to)
     }
 
     private fun nearestBitRate(converter: AVAudioConverter, requested: Int): Long = converter.applicableEncodeBitRates
