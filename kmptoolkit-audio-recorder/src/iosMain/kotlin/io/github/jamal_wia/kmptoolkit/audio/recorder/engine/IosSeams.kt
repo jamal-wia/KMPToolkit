@@ -4,6 +4,7 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceId
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SystemMicrophoneMode
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
@@ -47,6 +48,9 @@ internal interface IosCapturePlatform : MicrophoneModePort {
 
     /** The input port of the current route. */
     fun currentInput(): AudioDeviceInfo?
+
+    /** Where playback of the current route goes; null when it has no output. */
+    fun currentOutput(): AudioOutputKind? = null
 
     /** For a session the app configures itself. */
     fun categoryAllowsRecording(): Boolean

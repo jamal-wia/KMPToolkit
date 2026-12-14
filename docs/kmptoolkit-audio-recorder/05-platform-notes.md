@@ -68,8 +68,10 @@ written as the audio arrives.
   (`showSystemMicrophoneModePicker`), and `AppliedProcessing.systemMicrophoneMode` reads it back.
 - Bluetooth: `BluetoothHeadset` enables the hands-free profile (full-band recording where iOS 26 and the headset support
   it and `preferHighQuality`), also for an LE Audio headset; every other selection keeps a headset's A2DP output.
-- Playback (`RecordingRequest.playback`): a connected headset carries it; with none it comes out of the loudspeaker, or
-  the earpiece on request. In `measurement` mode the loudspeaker is noticeably quieter than in `voiceChat`. Other apps
+- Playback (`RecordingRequest.playback`, or without one the same as `PlaybackPolicy()`): a connected headset carries
+  it; with none it comes out of the loudspeaker, or the earpiece on request. With voice processing the system may
+  narrow the routes to those fit for a call; read `PreparedRecording.output` and `OutputChanged` (A2DP output with the
+  built-in microphone under `voiceChat` is not observed on a device). In `measurement` mode the loudspeaker is noticeably quieter than in `voiceChat`. Other apps
   are stopped, ducked or mixed as asked. With `managesAudioSession = false` the session, and so all of this, is yours.
 - Voice processing routes and sounds like a call: the system switches the session to voice chat and allows Bluetooth
   hands-free itself. So that a headset's microphone is not taken unasked, `SystemDefault` then records from a wired or

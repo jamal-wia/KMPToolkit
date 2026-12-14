@@ -70,6 +70,7 @@ internal class ScriptedEngine : AudioInputEngine {
     var onStart: ScriptedEngine.() -> Unit = {}
     var pauseFailure: RecorderError? = null
     var resumeFailure: RecorderError? = null
+    var openedOutput: AudioOutputKind? = null
     val calls: MutableList<String> = mutableListOf()
     private var sink: EngineSink? = null
     private var generation: Long = 0
@@ -93,6 +94,7 @@ internal class ScriptedEngine : AudioInputEngine {
             ActualFormat(spec.request.format, null, null, CapturePrecision.FLOAT32, resampledFrom),
             ActualInput(null, InputKind.BUILT_IN, null),
             AppliedProcessing(Applied.Off, Applied.Off, Applied.Off, Applied.Off, null),
+            openedOutput,
         )
     }
 

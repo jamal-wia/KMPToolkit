@@ -2,6 +2,9 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
+import io.github.jamal_wia.kmptoolkit.audio.recorder.BuiltInOutput
+import io.github.jamal_wia.kmptoolkit.audio.recorder.StartRefusal
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionRefusedException
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.pipeline.convertChannels
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
@@ -91,6 +94,12 @@ internal class AppAudioCapture(
             pauseKeepInput = Support.Supported,
             silenceReporting = none,
             captureTimestamps = Support.Supported,
+            // Without a microphone nothing routes to the earpiece, and the app's own session is left alone.
+            playback = if (managesAudioSession && request.playback?.builtInOutput != BuiltInOutput.Earpiece) {
+                Support.Supported
+            } else {
+                Support.No(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED))
+            },
         )
     }
 
@@ -113,8 +122,8 @@ internal class AppAudioCapture(
                         input = false,
                         mode = AudioSessionMode.DEFAULT,
                         options = AudioSessionOptions(
-                            mixWithOthers = request.playback.otherApps == OtherAppsAudio.Mix,
-                            duckOthers = request.playback.otherApps == OtherAppsAudio.Duck,
+                            mixWithOthers = request.playback?.otherApps == OtherAppsAudio.Mix,
+                            duckOthers = request.playback?.otherApps == OtherAppsAudio.Duck,
                         ),
                         owner = "audio-recorder-app",
                     ),
@@ -137,8 +146,12 @@ internal class AppAudioCapture(
         } catch (@Suppress("TooGenericExceptionCaught") broken: Throwable) {
             close()
             if (broken is AudioEngineException && broken.errorDomain == AUDIO_ENGINE_BUSY_DOMAIN) {
-                // One tap per bus: another recording of this app's audio holds it.
-                refused(RecorderError.UnsupportedSource(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED)))
+                // One tap per bus: another recording of this app's audio holds it, for now.
+                refused(RecorderError.StartRefused(StartRefusal.BUSY))
+            } else if (broken is AudioSessionRefusedException) {
+                refused(
+                    RecorderError.StartRefused(iosStartRefusal(broken.errorCode) ?: StartRefusal.SESSION_REFUSED),
+                )
             } else {
                 refused(RecorderError.EngineFailure(RecorderOperation.PREPARE, broken))
             }

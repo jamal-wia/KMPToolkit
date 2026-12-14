@@ -3,6 +3,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.BuiltInOutput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PlaybackPolicy
@@ -14,13 +15,23 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.Unsupported
 import io.github.jamal_wia.kmptoolkit.audio.recorder.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionOptions
+import platform.AVFAudio.AVAudioSessionPortBluetoothA2DP
+import platform.AVFAudio.AVAudioSessionPortBluetoothHFP
+import platform.AVFAudio.AVAudioSessionPortBluetoothLE
+import platform.AVFAudio.AVAudioSessionPortBuiltInReceiver
+import platform.AVFAudio.AVAudioSessionPortBuiltInSpeaker
+import platform.AVFAudio.AVAudioSessionPortHeadphones
+import platform.AVFAudio.AVAudioSessionPortLineOut
+import platform.AVFAudio.AVAudioSessionPortUSBAudio
 
 /**
  * The session options of a capture: the selection decides which ports the system offers at all, [playback]
  * where the sound goes meanwhile. `PlayAndRecord` without them plays through the earpiece, drops Bluetooth
  * headsets and stops other apps.
  */
-internal fun iosRouteOptions(selection: InputSelection, playback: PlaybackPolicy): AudioSessionOptions {
+internal fun iosRouteOptions(selection: InputSelection, asked: PlaybackPolicy?): AudioSessionOptions {
+    // No wish of the app: loudspeaker and stopping other apps, which is what a two-way conversation needs.
+    val playback: PlaybackPolicy = asked ?: PlaybackPolicy()
     val headset: InputSelection.BluetoothHeadset? = selection as? InputSelection.BluetoothHeadset
     return AudioSessionOptions(
         bluetoothHfp = headset != null,
@@ -31,6 +42,18 @@ internal fun iosRouteOptions(selection: InputSelection, playback: PlaybackPolicy
         mixWithOthers = playback.otherApps == OtherAppsAudio.Mix,
         duckOthers = playback.otherApps == OtherAppsAudio.Duck,
     )
+}
+
+/** The output kind of an `AVAudioSessionPort` output type. */
+internal fun iosOutputKind(portType: String?): AudioOutputKind = when (portType) {
+    AVAudioSessionPortBuiltInSpeaker -> AudioOutputKind.SPEAKER
+    AVAudioSessionPortBuiltInReceiver -> AudioOutputKind.EARPIECE
+    AVAudioSessionPortHeadphones, AVAudioSessionPortLineOut -> AudioOutputKind.WIRED
+    AVAudioSessionPortUSBAudio -> AudioOutputKind.USB
+    AVAudioSessionPortBluetoothA2DP, AVAudioSessionPortBluetoothHFP, AVAudioSessionPortBluetoothLE ->
+        AudioOutputKind.BLUETOOTH
+    null -> AudioOutputKind.UNKNOWN
+    else -> AudioOutputKind.OTHER
 }
 
 private const val CANNOT_START_RECORDING: Long = 561145187L // '!rec'

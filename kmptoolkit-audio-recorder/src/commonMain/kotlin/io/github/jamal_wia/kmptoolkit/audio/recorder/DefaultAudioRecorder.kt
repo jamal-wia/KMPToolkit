@@ -489,6 +489,7 @@ internal class DefaultAudioRecorder(
                 input = opened.input,
                 processing = opened.processing,
                 files = session.sinks.flatMap { it.second.files },
+                output = opened.output,
             ),
         )
         return null
@@ -516,6 +517,9 @@ internal class DefaultAudioRecorder(
         }
         if (request.pause == PauseBehavior.KeepInput) {
             (report.pauseKeepInput as? Support.No)?.let { return RecorderError.UnsupportedSource(it.reason) }
+        }
+        if (request.playback != null) {
+            (report.playback as? Support.No)?.let { return RecorderError.UnsupportedPlayback(it.reason) }
         }
         val pcm: PcmFormat = pcmOf(request)
         for (output in request.outputs.files.filterIsInstance<EncodedOutput>()) {
@@ -1067,7 +1071,9 @@ internal class DefaultAudioRecorder(
             is EngineEvent.Died -> endBySystem(session, InterruptionReason.EngineDied(event.platformCode))
             is EngineEvent.InputChanged -> _input.value = event.input
             is EngineEvent.ProcessingChanged -> _processing.value = event.applied
-            EngineEvent.FirstAudio, EngineEvent.ExtensionFileFailed, is EngineEvent.Restarted -> Unit
+            EngineEvent.FirstAudio, EngineEvent.ExtensionFileFailed, is EngineEvent.Restarted,
+            is EngineEvent.OutputChanged,
+            -> Unit
         }
     }
 

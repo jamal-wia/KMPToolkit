@@ -57,8 +57,11 @@ player joins the audio player, and the iOS audio and video modules share one aud
 ### Added
 
 - `kmptoolkit-audio-recorder`: the `jvm` target, also for `-testing`.
-- `kmptoolkit-audio-recorder`: `RecordingRequest.playback` (`PlaybackPolicy`): the loudspeaker or the earpiece when no
-  headset is connected, and whether other apps' audio stops, ducks or goes on. A connected headset keeps the playback.
+- `kmptoolkit-audio-recorder`: `RecordingRequest.playback` (`PlaybackPolicy?`): the loudspeaker or the earpiece when
+  no headset is connected, and whether other apps' audio stops, ducks or goes on. A policy is honoured or refused
+  (`SupportReport.playback`, `RecorderError.UnsupportedPlayback`); iOS applies it, Android and desktop refuse one for
+  now. `AudioOutputKind` in `PreparedRecording.output` and `RecordingEvent.OutputChanged` tells where playback goes
+  (iOS).
 - `kmptoolkit-audio-recorder`: `InterruptionReason.BuiltInMicrophoneMuted`; on iOS, stereo from the built-in
   microphones for a 2-channel request where the hardware has it.
 - `kmptoolkit-audio-recorder`: the recording request (`RecordingRequest`, `AudioSources`, `CaptureFormat`,

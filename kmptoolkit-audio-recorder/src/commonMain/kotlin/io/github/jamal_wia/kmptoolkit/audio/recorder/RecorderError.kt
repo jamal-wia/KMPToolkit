@@ -103,6 +103,9 @@ public sealed interface RecorderError {
     /** An output could not be opened. @since 8.0.0 */
     public data class OutputOpenFailed(public val output: OutputId, public val error: OutputError) : RecorderError
 
+    /** The platform cannot honour the request's [PlaybackPolicy]. @since 8.0.0 */
+    public data class UnsupportedPlayback(public val reason: Unsupported) : RecorderError
+
     /** The system refused to start capturing. @since 8.0.0 */
     public data class StartRefused(public val reason: StartRefusal) : RecorderError
 }

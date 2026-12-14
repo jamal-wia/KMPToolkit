@@ -411,6 +411,7 @@ Run on the oldest supported and the current iOS.
 | I10 | Remove `audio` from `UIBackgroundModes` in the lab's `Info.plist` and background the app for 30 s; then restore it. | `Interrupted(wasSuspended)`; with the mode it goes on. |
 | I11 | "Log audio notifications (I11)", then call during a recording. | Note the objects and order logged. |
 | I12 | Without a headset: record, then "Play last WAV"; play during a recording; repeat with AirPods. "Log route (I12)". | Playback from the loudspeaker without a headset; AirPods keep playing during the recording. |
+| I12a | With AirPods: a recording with echo cancellation on, built-in microphone selected, then "Play last WAV". | The reported output matches where the sound is heard (note whether AirPods keep the playback). |
 | I13 | While recording, "Play last WAV". | The recording goes on and both are audible. |
 | I14 | Recorder plus player, release one; repeat with "App's own AVAudioEngine (I14c)" on; with "Library manages the audio session" off. | The others keep working; after the last release the session is as before (play music from another app). |
 | I15 | Fresh install: deny the microphone permission. | `PermissionDenied`, no change to other apps' audio. |

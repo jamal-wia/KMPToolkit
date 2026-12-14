@@ -49,6 +49,23 @@ public sealed interface RecordingEvent {
         override fun toString(): String = "InputChanged(recordingId=$recordingId, position=$position, input=$input)"
     }
 
+    /** Playback moved to another output while the recording held the microphone. */
+    public class OutputChanged(
+        override val recordingId: RecordingId,
+        override val position: Long,
+        public val output: AudioOutputKind,
+    ) : RecordingEvent {
+        override fun equals(other: Any?): Boolean =
+            this === other || other is OutputChanged &&
+                recordingId == other.recordingId &&
+                position == other.position &&
+                output == other.output
+
+        override fun hashCode(): Int = listOf(recordingId, position, output).hashCode()
+
+        override fun toString(): String = "OutputChanged(recordingId=$recordingId, position=$position, output=$output)"
+    }
+
     /** The system silenced (true) or unsilenced the input; samples keep flowing as zeros. */
     public class InputSilenced(
         override val recordingId: RecordingId,

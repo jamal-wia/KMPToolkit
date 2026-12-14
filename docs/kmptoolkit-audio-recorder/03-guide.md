@@ -50,9 +50,11 @@ player.start()
 incoming.collect { samples -> player.writeAll(samples) }
 ```
 
-`RecordingRequest.playback` decides what playback does while the microphone is held. By default the reply comes out
-of a connected headset (Bluetooth keeps its music quality) or else the loudspeaker, and other apps' audio stops;
-`PlaybackPolicy(BuiltInOutput.Earpiece, OtherAppsAudio.Mix)` changes either.
+`RecordingRequest.playback` is null by default: playback does what the platform does (on iOS the reply comes out of a
+connected headset, Bluetooth keeping its music quality, or else the loudspeaker, and other apps' audio stops).
+`PlaybackPolicy(BuiltInOutput.Earpiece, OtherAppsAudio.Mix)` asks for something else; ask `support(request).playback`
+first, since a platform that cannot do it refuses the request. `PreparedRecording.output` and the `OutputChanged`
+event tell where the sound really goes.
 
 Not every platform gives all three processing features (see the platform notes); ask `AudioInputs.support` first.
 Neither the player nor, by default, the recorder resumes by itself after a phone call.

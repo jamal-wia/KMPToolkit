@@ -305,6 +305,7 @@ internal class PipelineRunner(
                 emit { RecordingEvent.InputChanged(request.id, it, event.input) }
             }
 
+            is EngineEvent.OutputChanged -> emit { RecordingEvent.OutputChanged(request.id, it, event.output) }
             is EngineEvent.Silenced -> emit { RecordingEvent.InputSilenced(request.id, it, event.silenced) }
             is EngineEvent.ProcessingChanged ->
                 emit { RecordingEvent.ProcessingChanged(request.id, it, event.applied) }

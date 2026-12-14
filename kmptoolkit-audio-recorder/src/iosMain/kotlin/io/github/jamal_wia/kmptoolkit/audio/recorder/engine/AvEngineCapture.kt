@@ -7,6 +7,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Applied
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AppliedProcessing
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
@@ -149,6 +150,12 @@ internal class AvEngineCapture(
             pauseKeepInput = Support.Supported,
             silenceReporting = Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
             captureTimestamps = Support.Supported,
+            // Where the app manages the session, these options are the app's too.
+            playback = if (managesAudioSession) {
+                Support.Supported
+            } else {
+                Support.No(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED))
+            },
         )
     }
 
@@ -182,7 +189,11 @@ internal class AvEngineCapture(
             return refused(failure)
         }
         val input: ActualInput? = actualInput(capture.deviceRate)
-        lock.exclusive { capture.inputId = input?.device?.id?.value }
+        val output: AudioOutputKind? = platform.currentOutput()
+        lock.exclusive {
+            capture.inputId = input?.device?.id?.value
+            capture.outputKind = output
+        }
         return EngineOpenResult.Opened(
             format = ActualFormat(
                 requested = request.format,
@@ -194,6 +205,7 @@ internal class AvEngineCapture(
             ),
             input = input,
             processing = capture.applied ?: iosAppliedProcessing(false, false, platform.microphoneMode()),
+            output = output,
         )
     }
 
@@ -298,7 +310,7 @@ internal class AvEngineCapture(
         return ActualInput(device = port, kind = port.kind, sampleRate = deviceRate)
     }
 
-    /** One opened input. [lease] and [hold] belong to the caller's thread, [tap] to the engine queue. */
+    /** One opened input. [lease] belongs to the caller's thread, [tap] to the engine queue; [hold] is under `lock`. */
     private inner class Capture(
         spec: EngineOpenSpec,
         val sink: EngineSink,
@@ -309,6 +321,7 @@ internal class AvEngineCapture(
         val request: RecordingRequest = spec.request
         private val generation: Long = spec.generation
 
+        // Guarded by `lock`: the engine queue reads it to reconfigure the session.
         private var hold: AudioSessionHold? = null
         private var stereo: Boolean = false
 
@@ -347,6 +360,7 @@ internal class AvEngineCapture(
         var interrupted: Boolean = false
         var lastEndNanos: Long? = null
         var inputId: String? = null
+        var outputKind: AudioOutputKind? = null
         private var preferredId: String? = null
         private var dead: Boolean = false
 
@@ -406,7 +420,10 @@ internal class AvEngineCapture(
                 when {
                     refused.errorDomain == "kmptoolkit" -> RecorderError.MicrophoneBusy(null)
                     why != null -> RecorderError.StartRefused(why)
-                    operation == RecorderOperation.PREPARE -> RecorderError.EngineFailure(operation, refused)
+                    // A port the session will not prefer is no refusal of the session itself.
+                    operation == RecorderOperation.PREPARE &&
+                        refused.stage == AudioSessionRefusedException.Stage.PREFERRED_INPUT ->
+                        RecorderError.EngineFailure(operation, refused)
                     else -> RecorderError.StartRefused(StartRefusal.SESSION_REFUSED)
                 }
             } catch (@Suppress("TooGenericExceptionCaught") broken: Throwable) {
@@ -427,8 +444,7 @@ internal class AvEngineCapture(
                 ),
             )
             // A hold left from a lease the retry lost is given up only now, so the session stays active.
-            hold?.release()
-            hold = taken
+            lock.exclusive { hold.also { hold = taken } }?.release()
             deviceList.value = platform.inputs()
             return when (val route: IosRoute = iosRoute(selection, deviceList.value)) {
                 is IosRoute.Unavailable -> route.error
@@ -461,7 +477,7 @@ internal class AvEngineCapture(
         }
 
         fun reactivate(): RecorderError? = try {
-            hold?.reactivate()
+            lock.exclusive { hold }?.reactivate()
             null
         } catch (refused: AudioSessionRefusedException) {
             // A refused port preference leaves the session active and the system's choice of input in force.
@@ -514,8 +530,7 @@ internal class AvEngineCapture(
                 stereo = false
                 platform.resetStereo()
             }
-            hold?.release()
-            hold = null
+            lock.exclusive { hold.also { hold = null } }?.release()
         }
 
         override fun onAttach(engine: AudioEngineInstance) {
@@ -626,10 +641,10 @@ internal class AvEngineCapture(
                 applied = now
                 interrupted
             }
-            if (voice) platform.setDucking(engine, request.playback.otherApps == OtherAppsAudio.Duck)
+            if (voice) platform.setDucking(engine, request.playback?.otherApps == OtherAppsAudio.Duck)
             // Voice processing switches the session to voice chat behind the coordinator's back, and switching it
             // off leaves it there: a raw recording would go on with the system's voice equalisation.
-            if (voiceWasOn && !voice && !interruptedNow) runCatching { hold?.reconfigure() }
+            if (voiceWasOn && !voice && !interruptedNow) runCatching { lock.exclusive { hold }?.reconfigure() }
             voiceWasOn = voice
         }
 
@@ -715,6 +730,7 @@ internal class AvEngineCapture(
         private fun routeChanged() {
             val inputs: List<AudioDeviceInfo> = platform.inputs()
             val port: AudioDeviceInfo? = platform.currentInput()
+            val output: AudioOutputKind? = platform.currentOutput()
             deviceList.value = inputs
             val changes: List<EngineEvent> = lock.exclusive {
                 if (current !== this) return@exclusive emptyList()
@@ -727,6 +743,10 @@ internal class AvEngineCapture(
                 if (port != null && port.id.value != inputId) {
                     inputId = port.id.value
                     found.add(EngineEvent.InputChanged(ActualInput(port, port.kind, deviceRate)))
+                }
+                if (output != null && output != outputKind) {
+                    outputKind = output
+                    found.add(EngineEvent.OutputChanged(output))
                 }
                 found
             }

@@ -113,6 +113,8 @@ public interface AudioRecorder {
  *
  * @param input the microphone in use; null when the sources contain no microphone.
  * @param files the first part of each file output.
+ * @param output where playback goes now; null where the platform does not tell. A later change is
+ *   [RecordingEvent.OutputChanged].
  * @since 8.0.0
  */
 public class PreparedRecording(
@@ -121,13 +123,15 @@ public class PreparedRecording(
     public val input: ActualInput?,
     public val processing: AppliedProcessing,
     public val files: List<PlannedFile>,
+    public val output: AudioOutputKind? = null,
 ) {
     override fun equals(other: Any?): Boolean =
         this === other || other is PreparedRecording && id == other.id && format == other.format &&
-            input == other.input && processing == other.processing && files == other.files
+            input == other.input && processing == other.processing && files == other.files &&
+            output == other.output
 
-    override fun hashCode(): Int = listOf(id, format, input, processing, files).hashCode()
+    override fun hashCode(): Int = listOf(id, format, input, processing, files, output).hashCode()
 
     override fun toString(): String =
-        "PreparedRecording(id=$id, format=$format, input=$input, processing=$processing, files=$files)"
+        "PreparedRecording(id=$id, format=$format, input=$input, processing=$processing, files=$files, output=$output)"
 }

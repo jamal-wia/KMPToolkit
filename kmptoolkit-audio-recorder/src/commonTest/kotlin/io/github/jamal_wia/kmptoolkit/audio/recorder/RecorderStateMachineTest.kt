@@ -125,6 +125,46 @@ class RecorderStateMachineTest {
     }
 
     @Test
+    fun aPlaybackPolicyThePlatformCannotHonour_isRefusedByName() = runTest {
+        val harness = Harness(this)
+        val asked = RecordingRequest(
+            outputs = RecordingOutputs(stream = StreamOutput()),
+            playback = PlaybackPolicy(),
+        )
+
+        // The report of an engine that says nothing about policies is a refusal, not silence.
+        assertEquals(
+            RecorderError.UnsupportedPlayback(Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
+            harness.recorder.prepare(asked).errorOrNull(),
+        )
+        assertTrue(harness.engine.calls.none { it == "open" })
+
+        // Without a wish the platform does what it does.
+        val unasked = RecordingRequest(outputs = RecordingOutputs(stream = StreamOutput()))
+        assertTrue(harness.recorder.prepare(unasked).isSuccess)
+        harness.recorder.release()
+    }
+
+    @Test
+    fun theOutputOfPlayback_isToldAtPrepareAndWhenItChanges() = runTest {
+        val harness = Harness(this)
+        harness.engine.openedOutput = AudioOutputKind.SPEAKER
+
+        val prepared = harness.recorder.prepare(request())
+
+        assertEquals(AudioOutputKind.SPEAKER, prepared.getOrNull()?.output)
+        harness.recorder.start()
+        harness.engine.audio(480)
+        harness.engine.event(EngineEvent.OutputChanged(AudioOutputKind.BLUETOOTH))
+        harness.settle()
+        assertEquals(
+            listOf(AudioOutputKind.BLUETOOTH),
+            harness.events<RecordingEvent.OutputChanged>().map { it.output },
+        )
+        harness.recorder.release()
+    }
+
+    @Test
     fun preChecksRefuseBeforeAnythingIsOpened() = runTest {
         val harness = Harness(this)
         harness.engine.permissionState = PermissionState.NotDetermined

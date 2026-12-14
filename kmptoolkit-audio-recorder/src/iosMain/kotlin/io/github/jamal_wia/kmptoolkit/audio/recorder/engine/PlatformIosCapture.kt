@@ -4,6 +4,7 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceId
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SystemMicrophoneMode
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
@@ -96,6 +97,9 @@ internal object PlatformIosCapture : IosCapturePlatform, IosMixerTapPlatform {
 
     override fun currentInput(): AudioDeviceInfo? =
         session.currentRoute.inputs.firstOrNull()?.let { info(it as AVAudioSessionPortDescription) }
+
+    override fun currentOutput(): AudioOutputKind? =
+        session.currentRoute.outputs.firstOrNull()?.let { iosOutputKind((it as AVAudioSessionPortDescription).portType) }
 
     override fun categoryAllowsRecording(): Boolean =
         session.category == AVAudioSessionCategoryPlayAndRecord || session.category == AVAudioSessionCategoryRecord

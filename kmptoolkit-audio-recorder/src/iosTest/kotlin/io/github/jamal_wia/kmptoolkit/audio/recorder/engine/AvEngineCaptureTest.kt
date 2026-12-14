@@ -65,6 +65,8 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioOutputKind
+import io.github.jamal_wia.kmptoolkit.audio.recorder.Unsupported
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -134,7 +136,9 @@ internal class CaptureFake : IosCapturePlatform {
     var removed: Int = 0
     var block: (CaptureBlock) -> Unit = {}
     var gain: Boolean? = null
+    var output: AudioOutputKind? = AudioOutputKind.SPEAKER
 
+    override fun currentOutput(): AudioOutputKind? = output
     override fun permission(): PermissionState = granted
     override fun inputs(): List<AudioDeviceInfo> = ports
     override fun currentInput(): AudioDeviceInfo? = current
@@ -287,6 +291,30 @@ class AvEngineCaptureTest {
     }
 
     @Test
+    fun theOutput_isToldAtOpenAndWhenItMoves() = runTest {
+        val engine: AvEngineCapture = engine()
+        assertEquals(AudioOutputKind.SPEAKER, engine.opened().output)
+
+        platform.output = AudioOutputKind.BLUETOOTH
+        center.postNotificationName(AVAudioSessionRouteChangeNotification, null, null)
+        center.postNotificationName(AVAudioSessionRouteChangeNotification, null, null)
+
+        assertEquals(
+            listOf(EngineEvent.OutputChanged(AudioOutputKind.BLUETOOTH)),
+            sink.events.filterIsInstance<EngineEvent.OutputChanged>(),
+        )
+    }
+
+    @Test
+    fun thePlaybackPolicy_isSupportedOnlyWhereTheLibraryHoldsTheSession() = runTest {
+        assertEquals(Support.Supported, engine().support(request()).playback)
+        assertEquals(
+            Support.No(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED)),
+            engine(manages = false).support(request()).playback,
+        )
+    }
+
+    @Test
     fun aRefusedActivation_tellsWhy() = runTest {
         control.refuseActivation = 561145187L
         assertEquals(RecorderError.StartRefused(StartRefusal.BACKGROUND_RESTRICTED), engine().refusal())
@@ -295,7 +323,7 @@ class AvEngineCaptureTest {
         control.refuseActivation = 1936290409L
         assertEquals(RecorderError.StartRefused(StartRefusal.BUSY), engine().refusal())
         control.refuseActivation = 1L
-        assertIs<RecorderError.EngineFailure>(engine().refusal())
+        assertEquals(RecorderError.StartRefused(StartRefusal.SESSION_REFUSED), engine().refusal())
     }
 
     @Test

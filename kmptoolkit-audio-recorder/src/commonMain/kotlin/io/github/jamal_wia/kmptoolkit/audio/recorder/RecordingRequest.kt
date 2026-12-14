@@ -47,7 +47,8 @@ public value class RecordingId(public val value: String) {
  * @param level level metering settings.
  * @param storage directory and name prefix of generated files.
  * @param minimumFreeSpaceBytes free space checked at prepare and kept as a reserve while recording; 0 turns it off.
- * @param playback what the app's own playback and other apps' audio do while the microphone is held.
+ * @param playback what playback and other apps' audio do while the microphone is held; null leaves it to the
+ *   platform (see [PlaybackPolicy]).
  * @throws IllegalArgumentException when [preRoll] or [minimumFreeSpaceBytes] is out of range.
  * @since 8.0.0
  */
@@ -67,7 +68,7 @@ public class RecordingRequest(
     public val level: LevelSettings = LevelSettings(),
     public val storage: RecordingStorage = RecordingStorage(),
     public val minimumFreeSpaceBytes: Long = 8L * 1024 * 1024,
-    public val playback: PlaybackPolicy = PlaybackPolicy(),
+    public val playback: PlaybackPolicy? = null,
 ) {
     init {
         require(preRoll >= Duration.ZERO && preRoll <= 60.seconds) { "preRoll must be in 0..60s, was $preRoll" }

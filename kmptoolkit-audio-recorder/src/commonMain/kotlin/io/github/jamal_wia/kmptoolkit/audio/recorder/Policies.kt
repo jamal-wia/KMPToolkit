@@ -49,12 +49,20 @@ public enum class OtherAppsAudio {
 }
 
 /**
- * What playback does while this recording holds the microphone.
+ * What playback does while this recording holds the microphone: an explicit wish of the app.
  *
- * A connected headset, wired, USB or Bluetooth, always carries the playback; a Bluetooth headset keeps its
- * music quality unless the input selection takes its microphone ([InputSelection.BluetoothHeadset]).
- * [builtInOutput] matters only when no headset is connected. Playback the device plays aloud is heard by the
- * microphone unless echo cancellation is on. Echo cancellation can lower other audio whatever is asked here.
+ * A request without one ([RecordingRequest.playback] is null) leaves playback to the platform's own behaviour;
+ * each platform's notes say what that is. A request with one is honoured or refused, never silently ignored:
+ * [SupportReport.playback] answers in advance, `prepare` fails with [RecorderError.UnsupportedPlayback] where the
+ * platform cannot do it, and with [RecorderError.StartRefused] ([StartRefusal.SESSION_REFUSED]) where the system
+ * refuses to set it up. Where the sound actually goes is told by [PreparedRecording.output] and
+ * [RecordingEvent.OutputChanged].
+ *
+ * A connected headset normally carries the playback, and a Bluetooth headset keeps its music quality unless the
+ * input selection takes its microphone ([InputSelection.BluetoothHeadset]); with echo cancellation on, the system
+ * may narrow the routes to those fit for a call, so check the reported output. [builtInOutput] matters only when
+ * no headset is connected. Playback the device plays aloud is heard by the microphone unless echo cancellation is
+ * on. Echo cancellation can lower other audio whatever is asked here.
  *
  * The app's own players are never stopped by a recording.
  *
@@ -71,6 +79,13 @@ public class PlaybackPolicy(
 
     override fun toString(): String = "PlaybackPolicy(builtInOutput=$builtInOutput, otherApps=$otherApps)"
 }
+
+/**
+ * Where playback actually comes out while a recording holds the microphone.
+ *
+ * @since 8.0.0
+ */
+public enum class AudioOutputKind { SPEAKER, EARPIECE, WIRED, USB, BLUETOOTH, OTHER, UNKNOWN }
 
 /**
  * What a pause does to the input.
