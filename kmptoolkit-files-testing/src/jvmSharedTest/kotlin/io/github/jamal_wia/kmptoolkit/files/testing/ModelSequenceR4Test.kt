@@ -417,7 +417,14 @@ class ModelSequenceR4Test {
                 }
                 results += log.joinToString("\n")
             }
-            assertEquals(results[0], results[1], "the real engine and the fake disagree on a self move")
+            // The kind of a directory moved into itself is unspecified and differs between operating systems (docs 04):
+            // Windows answers access-denied where POSIX, which the fake models, answers invalid-argument.
+            val expected: String = if (hostSeparator == '\\') {
+                results[1].replace("dir into itself Replace -> Io(<R>\\d)", "dir into itself Replace -> AccessDenied(<R>\\d\\e\\x)")
+            } else {
+                results[1]
+            }
+            assertEquals(results[0], expected, "the real engine and the fake disagree on a self move")
         } finally {
             real.cleanup()
         }
