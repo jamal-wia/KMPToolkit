@@ -180,10 +180,10 @@ class IosOpusEncodersTest {
     }
 
     /**
-     * Where each channel of the audio starts after a player has dropped the pre-skip: a 1 kHz burst is put at frame
-     * [at] of the first channel only.
+     * Where the bursts of each channel start after a player has dropped the pre-skip, at 48 kHz: a 100 ms burst of
+     * 1 kHz is put at every frame of [at] on the first channel only. `null` for a burst that is not there.
      */
-    private fun onsets(rate: Int, channelCount: Int, at: Int): List<Int?> {
+    private fun onsets(rate: Int, channelCount: Int, at: List<Int>): List<List<Int?>> {
         val file = "/onset-$rate-$channelCount.ogg"
         val writer = assertNotNull(files.createWriter(file).getOrNull())
         val encoder = assertIs<IosOpusEncoders.Encoder>(
@@ -195,10 +195,13 @@ class IosOpusEncodersTest {
                 ),
             ).value,
         )
-        val frames: Int = at + rate / 5
+        val frames: Int = at.last() + rate / 4
         val samples = FloatArray(frames * channelCount)
-        for (frame in at until at + rate / 10) {
-            samples[frame * channelCount] = (kotlin.math.cos(2 * PI * 1_000 * (frame - at) / rate) * 0.5).toFloat()
+        for (start in at) {
+            for (frame in start until start + rate / 10) {
+                val value: Double = kotlin.math.cos(2 * PI * 1_000 * (frame - start) / rate) * 0.5
+                samples[frame * channelCount] = value.toFloat()
+            }
         }
         assertIs<EncoderResult.Success<Unit>>(encoder.encode(samples, 0, frames))
         assertIs<EncoderResult.Success<Unit>>(encoder.finish())
@@ -207,8 +210,14 @@ class IosOpusEncodersTest {
         // The system decoder drops a part of the pre-skip by itself: what is missing from the packets' length.
         val dropped: Int = audio.size * 960 - decoded[0].size
         return decoded.map { channel ->
-            val first: Int = channel.indexOfFirst { kotlin.math.abs(it) > 0.15f }
-            if (first < 0) null else first + dropped - encoder.preSkip
+            at.map { start ->
+                // Looked for from 50 ms before its place, behind the end of the burst before it.
+                val expected: Int = (start * 48_000L / rate).toInt()
+                val from: Int = expected - 2_400 - dropped + encoder.preSkip
+                val first: Int = (from until minOf(from + 4_800, channel.size))
+                    .firstOrNull { kotlin.math.abs(channel[it]) > 0.15f } ?: -1
+                if (first < 0) null else first + dropped - encoder.preSkip
+            }
         }
     }
 
@@ -216,12 +225,17 @@ class IosOpusEncodersTest {
     fun atEveryRate_theAudioStartsWhereItWasPutOncePreSkipIsDropped() {
         for (rate in listOf(8000, 12000, 16000, 24000, 48000)) {
             for (channels in 1..2) {
-                val found: List<Int?> = onsets(rate, channels, at = rate / 4)
+                val case = "$rate Hz, $channels channels"
+                val found: List<List<Int?>> = onsets(rate, channels, at = listOf(rate / 4, rate * 3 / 4))
 
-                val onset: Int = assertNotNull(found[0], "$rate Hz, $channels channels: nothing decoded")
-                // Within 2 ms: a lossy codec smears an edge.
-                assertTrue(onset in 12_000 - 96..12_000 + 96, "$rate Hz, $channels channels: onset $onset")
-                if (channels == 2) assertEquals(null, found[1], "$rate Hz: the right channel is not silent")
+                val first: Int = assertNotNull(found[0][0], "$case: the first burst is not there")
+                val second: Int = assertNotNull(found[0][1], "$case: the second burst is not there")
+                // The system encoder on the simulator puts both within 4 samples (83 microseconds) of their place, the
+                // lower the rate the earlier; twice that is allowed. The distance between them does not depend on what
+                // the decoder leaves out at either end.
+                assertTrue(first in 12_000 - 8..12_000 + 8, "$case: the first burst starts at $first")
+                assertTrue(second - first in 24_000 - 2..24_000 + 2, "$case: the bursts are ${second - first} apart")
+                if (channels == 2) assertEquals(listOf<Int?>(null, null), found[1], "$case: the right is not silent")
             }
         }
     }
