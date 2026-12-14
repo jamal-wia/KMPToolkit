@@ -12,8 +12,14 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
 
+    <!-- The tag of row A24: type it into the Audio Lab's "Attribution tag" field. -->
+    <attribution
+        android:tag="audioLab"
+        android:label="@string/audio_lab_attribution" />
+
     <application
         android:allowBackup="true"
+        android:attributionsAreUserVisible="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"

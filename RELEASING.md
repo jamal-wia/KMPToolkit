@@ -361,8 +361,8 @@ rows are measurements, never test verdicts.
 The screen's sections are used by name below. "Request" holds the format, sources, input, processing, outputs and
 policies; press "Permission", "Prepare", "Start" and "Stop" under "Recording". "Log" shows every event with its
 position. In "Checklist", fill "Device and OS build", mark each row and press "Export results". The panel lists the same
-row ids as the tables below (a desktop test keeps them equal). A row marked "Own app" needs a few lines of your own code:
-the lab has no control for that option.
+row ids as the tables below (a desktop test keeps them equal). "Playback policy" is under "Request"; "No policy" is the
+default and the other rows expect it. "Live player audio focus" is under "Players".
 
 ### Android
 
@@ -380,7 +380,7 @@ Run on API 29-30 and on a current device from two vendors (A19 also on API 24-25
 | A7 | "Start in 5 s" and send the app to the background without the service. | `StartRefused` or `InputSilenced`. |
 | A8 | Plug and unplug a wired and a USB headset during a recording, then again with "Stop on device loss". | Off: the input changes and recording goes on. On: `Interrupted(InputDeviceLost)`. |
 | A9 | Toggle noise suppression, echo cancel, gain control, voice isolation, one by one. | "Support report" and the applied read-back match what you hear; unsupported ones are refused. |
-| A10 | Live player usage `VoiceCommunication`, "Loop the stream", recording with echo cancel. No headset. | The echo is audibly removed from the file. The reply comes out of the earpiece (the lab sets no playback policy; A21 is the loudspeaker). Five replies in a row while recording: no gap or pop in the WAV between replies. |
+| A10 | Live player usage `VoiceCommunication`, "Loop the stream", recording with echo cancel. No headset. | The echo is audibly removed from the file. The reply comes out of the earpiece (with "No policy"; A21 is the loudspeaker). Five replies in a row while recording: no gap or pop in the WAV between replies. |
 | A11 | A classic Bluetooth headset (API 30 or older) and a headset on API 31+, with "Bluetooth headset", then "Built-in mic, BT output" while music plays. Once, switch the headset off right before "Prepare". | The headset microphone records; with the built-in mic the music stays in stereo quality. A word said right after Start is in the WAV. After a 20 second pause without "Pause keeps input" the input is still the headset. Switched off: `InputUnavailable` after about 4 seconds. |
 | A11a | Stop, release the players and leave the app after A10, A11 or A21; then take a call and play music. | No communication mode or device is left behind: normal volume keys and routing. |
 | A12 | Load the device (screen recording plus a heavy app) during a long recording. Then 10 minutes with no added load. | Every loss is an `AudioLost` with a position; chunk capture times advance with the audio. Record whether overruns are ever told. Unloaded: no `AudioLost` at all. |
@@ -393,10 +393,10 @@ Run on API 29-30 and on a current device from two vendors (A19 also on API 24-25
 | A18 | "Start on sound" with "Pre-roll, s" 2 in a quiet room, then speak. Tune "Trigger, dBFS". | The recording waits, speech starts it, the 2 seconds before are kept. |
 | A19 | WAV with "Split every, s" 10, then "Split at, KB" 500; on an API 24-25 device or image too. | Each part has a correct header, plays, and the parts join without a gap or a repeat. |
 | A20 | On a fresh install press "Permission", deny, then "Prepare". | `PermissionDenied`; no crash, no indicator. |
-| A21 | Own app (the lab sets no `playback`): record with echo cancel and `PlaybackPolicy(BuiltInOutput.LOUDSPEAKER)`, play replies with a `VoiceCommunication` live player, also while paused; repeat with `EARPIECE`, with a wired headset, and with classic Bluetooth earbuds (built-in microphone). Include an Android 11 or older phone. | Loudspeaker or earpiece as asked, also during the pause; a wired headset wins; classic earbuds play the reply in call quality (note which microphone and output are used). `output` and `OutputChanged` match what is heard. After Stop, speakerphone and Bluetooth are as before. |
-| A22 | Own app: music playing in another app, a recording with `PlaybackPolicy(otherApps = OtherAppsAudio.STOP)`, then `DUCK`, then `MIX`. | Music stops, is lowered, goes on unchanged. The suite's own live player is never paused by it. |
-| A23 | Own app: a live player with each `LivePlaybackConfig.audioFocus` value while music plays; take a call with `MIX`. | Other audio does what the value says; with `MIX` no `Interrupted` is reported. |
-| A24 | Own app, API 30+: `privacySensitive = true`, then start a recorder in another app; API 31+: a declared `attributionTag`, then an undeclared one. | The other app gets no sound; the privacy dashboard names the tag; the undeclared tag is refused (`UnsupportedCaptureOption(ATTRIBUTION)`). |
+| A21 | Record with echo cancel and "Playback policy" `LOUDSPEAKER` (other apps `STOP`), play replies with a `VoiceCommunication` live player, also while paused; repeat with `EARPIECE`, with a wired headset, and with classic Bluetooth earbuds (built-in microphone). Include an Android 11 or older phone. | Loudspeaker or earpiece as asked, also during the pause; a wired headset wins; classic earbuds play the reply in call quality (note which microphone and output are used). `output` and `OutputChanged` match what is heard. After Stop, speakerphone and Bluetooth are as before. |
+| A22 | Music playing in another app, a recording with "Playback policy" `LOUDSPEAKER` and other apps `STOP`, then `DUCK`, then `MIX`. | Music stops, is lowered, goes on unchanged. The suite's own live player is never paused by it. |
+| A23 | Each "Live player audio focus" value, then "Tone into live player", while music plays; take a call with `MIX`. | Other audio does what the value says; with `MIX` no `Interrupted` is reported. |
+| A24 | API 30+: "Privacy-sensitive", then start a recorder in another app; API 31+: "Attribution tag" `audioLab` (declared by the sample), then an undeclared one. | The other app gets no sound; the privacy dashboard names the tag; the undeclared tag is refused (`UnsupportedCaptureOption(ATTRIBUTION)`). |
 | A25 | Open "Input devices" with a wired, USB and Bluetooth headset connected. | Only microphones; built-in ones are told apart by position (API 28+); each headset is listed once. |
 
 ### iOS
@@ -440,7 +440,7 @@ Run on the oldest supported and the current iOS.
 | I22 | Pause 30 seconds and resume with "Pause keeps input" off, then on. | The session comes back; the pause is not in the file. |
 | I23 | Broadcast with the app closed, stop, then "Share extension files (I23)" (or the App Group, `broadcast`). | The extension's own WAV and FLAC play to the end; no `ExtensionFileFailed`. Watch the extension's memory in Xcode. |
 | I24 | iPad with a cover: close it during a recording from the built-in microphone. | `Interrupted(BuiltInMicrophoneMuted)`. |
-| I25 | Own app (the lab sets no `playback`): record with `PlaybackPolicy` using `EARPIECE`, then `otherApps` `STOP`, `DUCK` and `MIX` while music plays, with and without echo cancel. | Output as asked; other apps stop, are lowered or go on. Note how quiet they get with echo cancel before iOS 17. |
+| I25 | Record with "Playback policy" `EARPIECE`, then other apps `STOP`, `DUCK` and `MIX` while music plays, with and without echo cancel. | Output as asked; other apps stop, are lowered or go on. Note how quiet they get with echo cancel before iOS 17. |
 | I26 | "Start" during a phone call; then "Start in 5 s" and leave the app, with no recording running. | `StartRefused(BUSY)`, then `StartRefused(BACKGROUND_RESTRICTED)`. |
 | I27 | Live player "Loop the stream" for 5 minutes on AirPods (or AirPlay). | No audible dropout; note the underrun count. |
 
