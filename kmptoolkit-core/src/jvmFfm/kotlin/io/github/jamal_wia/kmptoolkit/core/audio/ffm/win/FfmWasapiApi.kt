@@ -20,6 +20,7 @@ private const val DEVICE_STATE_ACTIVE: Int = 1
 private const val RENDER: Int = 0
 private const val CAPTURE: Int = 1
 private const val CONSOLE: Int = 0
+private const val COMMUNICATIONS: Int = 2
 
 private const val SHARED: Int = 0
 private const val LOOPBACK: Int = 0x00020000
@@ -411,11 +412,12 @@ internal class FfmWasapiApi : WasapiApi {
         return out.pointer()
     }
 
-    override fun defaultEndpointId(input: Boolean): String? = com.run {
+    override fun defaultEndpointId(input: Boolean, communications: Boolean): String? = com.run {
         Win32.initialize()
         Arena.ofConfined().use { arena ->
             val out: MemorySegment = arena.out()
-            if (comCall(enumerator, 4, if (input) CAPTURE else RENDER, CONSOLE, out) < 0) return@use null
+            val role: Int = if (communications) COMMUNICATIONS else CONSOLE
+            if (comCall(enumerator, 4, if (input) CAPTURE else RENDER, role, out) < 0) return@use null
             val device: MemorySegment = out.pointer()
             try {
                 idOf(arena, device)

@@ -153,6 +153,8 @@ Behavior to know about:
 - When Windows invalidates a device that is still there (its "Default Format" or enhancements were changed, its driver
   or the audio service restarted, the PC woke up), the same device is opened again for about 5 s, a named one too: the
   recording reports a restart with the missing time, not a lost device or another input.
+- A processed (voice) capture, and a `VoiceCommunication` player, use the devices you chose for calls ("Default
+  Communications Device"), as calling applications do; the recording reports the input it took.
 - A processed (voice) capture holds the microphone only while it records, and its audio carries no capture time.
 - Noise suppression, echo cancellation and gain control come from the Voice Capture DSP, which gives mono at 8000,
   11025, 16000 or 22050 Hz only. A stereo request is filled from that mono. Another rate is captured at 16 kHz:

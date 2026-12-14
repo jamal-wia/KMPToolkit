@@ -210,9 +210,14 @@ internal class FakeWasapi : WasapiApi {
         return present.value.firstOrNull { it.device.id == id && it.device.isInput == input }
     }
 
-    override fun defaultEndpointId(input: Boolean): String? {
+    /** The devices for calls; the plain default stands where none is set. */
+    val callInput: MutableStateFlow<String?> = MutableStateFlow(null)
+    val callOutput: MutableStateFlow<String?> = MutableStateFlow(null)
+
+    override fun defaultEndpointId(input: Boolean, communications: Boolean): String? {
         if (broken.value) throw DesktopAudioException(DesktopAudioError.FAILED)
-        return if (input) defaultInput.value else defaultOutput.value
+        val chosen: String? = if (communications) (if (input) callInput else callOutput).value else null
+        return chosen ?: if (input) defaultInput.value else defaultOutput.value
     }
 
     override fun isActive(id: String): Boolean = present.value.any { it.device.id == id }

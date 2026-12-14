@@ -26,6 +26,8 @@ private const val GAIN_CONTROL: Int = 9
 private const val MODE_ECHO_CANCELLATION: Int = 0
 private const val MODE_NOISE_AND_GAIN: Int = 5
 
+private const val VOICE_POLL_MILLIS: Int = 10
+
 private const val VT_I4: Short = 3
 private const val VT_BOOL: Short = 11
 private const val VARIANT_TRUE: Int = 0xFFFF
@@ -323,6 +325,9 @@ internal class VoiceCaptureClient(
     /** The output the echo canceller listens to, the one the silent playback runs on. */
     private var reference: String? = null
     override val channelCount: Int = 1
+
+    // The DSP has no event of its own and the canceller's queue has to be drained often.
+    override val pollMillis: Int = VOICE_POLL_MILLIS
 
     private val arena: Arena = Arena.ofShared()
     private val floats: MemorySegment = arena.allocate(sampleRate.toLong() * Float.SIZE_BYTES, 4)

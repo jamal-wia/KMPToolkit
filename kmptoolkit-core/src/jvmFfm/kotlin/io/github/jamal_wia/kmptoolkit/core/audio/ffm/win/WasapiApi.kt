@@ -52,6 +52,9 @@ internal interface WinClient {
     val sampleRate: Int
     val channelCount: Int
 
+    /** How long the stream thread sleeps when the system does not wake it. */
+    val pollMillis: Int get() = EVENT_PERIOD_MILLIS
+
     fun start()
 
     /** The output a voice client's echo canceller has to listen to, `null` for none. Only while stopped. */
@@ -119,8 +122,11 @@ internal interface WasapiApi {
     /** The active endpoint [id] of one direction, `null` when there is none; no other endpoint is opened for it. */
     fun endpoint(id: String, input: Boolean): WinEndpoint?
 
-    /** The id of the default endpoint, `null` when there is none. */
-    fun defaultEndpointId(input: Boolean): String?
+    /**
+     * The id of the default endpoint, `null` when there is none. With [communications] the one the user chose for
+     * calls, which conversations open; otherwise the one everything else uses.
+     */
+    fun defaultEndpointId(input: Boolean, communications: Boolean = false): String?
 
     fun isActive(id: String): Boolean
 

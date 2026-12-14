@@ -181,6 +181,8 @@ internal class WinRoute<C : WinClient>(
     val initial: String?,
     /** Whether the clients have a [WinKeeper] to look after. */
     val keeps: Boolean = false,
+    /** The device of the start to tell about, where it is not the one the system would name as its default. */
+    val announce: () -> DesktopDevice? = { null },
     /** Opens a client on [endpoint]; [keep], when given, is the client whose format the new one has to have. */
     val open: (endpoint: String?, keep: WinClient?, signal: WinSignal) -> WinOpened<C>,
 )
@@ -228,6 +230,7 @@ internal abstract class WinStream<C : WinClient>(
         override fun run() {
             previous?.join()
             try {
+                announced()
                 while (!halt.value) {
                     try {
                         pump()
@@ -257,6 +260,15 @@ internal abstract class WinStream<C : WinClient>(
             }
         }
 
+        private fun announced() {
+            val device: DesktopDevice = try {
+                route.announce()
+            } catch (_: DesktopAudioException) {
+                null // the system cannot say: nothing to tell
+            } ?: return
+            if (!halt.value) routeChanged(device)
+        }
+
         private fun pump() {
             failure.value?.let { throw it }
             moveTo.getAndUpdate { null }?.let {
@@ -268,7 +280,7 @@ internal abstract class WinStream<C : WinClient>(
             if (renewKeeper.getAndUpdate { false }) opened.renew()
             opened.feed()
             step(opened.client, halt)
-            if (!halt.value && failure.value == null && moveTo.value == null) signal.await()
+            if (!halt.value && failure.value == null && moveTo.value == null) signal.await(opened.client.pollMillis)
         }
 
         private fun die(error: DesktopAudioException) {

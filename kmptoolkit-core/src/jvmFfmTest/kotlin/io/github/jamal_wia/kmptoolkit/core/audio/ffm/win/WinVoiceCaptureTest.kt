@@ -57,6 +57,12 @@ class WinVoiceCaptureTest {
     }
 
     @Test
+    fun theDspIsDrainedEveryTenMilliseconds() {
+        assertEquals(10, client.pollMillis)
+        client.dispose()
+    }
+
+    @Test
     fun theDevicesAreLookedUpAgainBeforeEveryStart() {
         var microphones: List<String> = listOf("other", "mic")
         var speakers: List<String> = listOf("speakers", "headset")

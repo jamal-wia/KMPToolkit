@@ -281,6 +281,8 @@ class WinAudioHostTest {
     fun aDeviceThatCannotBeOpenedAgainIsRetriedAndThenLost() = runTest {
         val (stream, client) = started()
         val signal: FakeSignal = api.signals.next()
+        // The thread sleeps before the failure comes, so that the failure's wake-up is not taken for a retry's.
+        signal.awaitSleepOf(EVENT_PERIOD_MILLIS)
         api.captureRefused.value = true
 
         client.fail(DesktopAudioException(DesktopAudioError.DEVICE_LOST, platformCode = 0x88890004L))
@@ -457,6 +459,30 @@ class WinAudioHostTest {
         assertTrue(host.voiceFeatures(null).isEmpty())
         asked.close()
         other.close()
+    }
+
+    @Test
+    fun aConversationTakesTheDevicesForCallsAndSaysSo() = runTest {
+        api.plug(anEndpoint("headset", input = true))
+        api.plug(anEndpoint("earpiece", input = false))
+        api.callInput.value = "headset"
+        api.callOutput.value = "earpiece"
+        val host = host()
+
+        val talk = host.openCapture(request(voice = setOf(DesktopVoiceFeature.ECHO_CANCELLATION)), sink)
+        assertEquals("headset", api.captures.next().source)
+        assertEquals("earpiece", api.renders.next().source)
+        talk.start()
+        assertEquals("headset", sink.routes.next())
+
+        val answer = host.openRender(request(voice = setOf(DesktopVoiceFeature.ECHO_CANCELLATION)), CountingSource())
+        assertEquals("earpiece", api.renders.next().source)
+
+        val plain = host.openCapture(request(), sink)
+        assertEquals("mic", api.captures.next().source)
+        talk.close()
+        answer.close()
+        plain.close()
     }
 
     @Test
