@@ -194,7 +194,7 @@ Behavior to know about:
   `/dev/snd` permission is an `EngineFailure` with the cause, or `InputUnavailable` where no device is visible at all.
 - The device list is read every two seconds while somebody collects it.
 - Without an explicit `RecordingStorage` path the recorder uses the user's data directory
-  (`~/Library/Application Support`, `%APPDATA%`, `$XDG_DATA_HOME` or `~/.local/share`) and, under it, the name of the
+  (`~/Library/Application Support`, `%LOCALAPPDATA%`, `$XDG_DATA_HOME` or `~/.local/share`) and, under it, the name of the
   `jpackage` launcher, or else of the main class or jar the JVM was started with.
 
 ### macOS native (JDK 22+)
@@ -245,17 +245,40 @@ Behavior to know about:
 
 - The system converts the microphone to the requested rate; `ActualFormat.deviceSampleRate` is the device's mix
   rate (usually 48 kHz). A processed capture is the exception, see below.
+- A recording without processing asks for the raw signal, past the driver's and Windows' effects (beam forming, noise
+  suppression, "voice focus"), and reports them off. A device without raw support keeps them and the report says
+  `Unknown`; only the user can turn them off then. A raw signal can be much quieter than the processed one.
 - A recording on the default device follows it to another one, keeping the rate and channels it started with.
+- When Windows invalidates a device that is still there (its "Default Format" or enhancements were changed, its driver
+  or the audio service restarted, the PC woke up), the same device is opened again for about 5 s, a named one too, also while it is briefly not active: the
+  recording reports a restart with the missing time, not a lost device or another input.
+- A processed (voice) capture, and a `VoiceCommunication` player, use the devices you chose for calls ("Default
+  Communications Device"), as calling applications do; the recording reports the input it took.
 - A processed (voice) capture holds the microphone only while it records, and its audio carries no capture time.
 - Noise suppression, echo cancellation and gain control come from the Voice Capture DSP, which gives mono at 8000,
   11025, 16000 or 22050 Hz only. A stereo request is filled from that mono. Another rate is captured at 16 kHz:
   `UnsupportedFormat` under `RateConversion.PlatformOnly`, converted with `AllowLibraryResampler`. Voice isolation is
   unsupported.
-- A choice of input by kind works. Device audio is converted to the requested rate the same way; one process needs build
-  20348 and is captured with its children only (`includeChildren = false` is unsupported). The system scope includes
-  this app's own sound.
-- AAC is written by Media Foundation at 44.1 or 48 kHz, one or two channels.
+- A choice of input by kind works. A device that is part of the machine counts as built in (or wired, on a jack that
+  says it is a headset), whatever bus its driver uses; a microphone plugged into a combined jack counts as built in.
+- Device audio is converted to the requested rate the same way. One process is documented from build 20348 and is tried
+  from Windows 10 2004 (19041; answered `Unknown` in advance); it is captured with its children only
+  (`includeChildren = false` is unsupported). The system scope includes this app's own sound.
+- While a captured process plays nothing, its track is silence of the same length (nothing is cut out of the time).
+- AAC is written by Media Foundation at 44.1 or 48 kHz, one or two channels. A Windows without the media features
+  (N editions without the Media Feature Pack, Server without Desktop Experience) answers `PlatformCannot` in advance.
 - The permission is read from the privacy switches; Windows shows no prompt.
+- The library takes no wake lock. An idle PC may sleep in the middle of a long recording: whether an open stream keeps
+  it awake depends on the driver. To keep recording, the application holds
+  `PowerSetRequest(PowerRequestSystemRequired)` itself (on macOS an `IOPMAssertion`); with Modern Standby a closed lid
+  throttles desktop applications whatever they hold. After a resume the recording reports a restart with the missing
+  time, or another input.
+- Windows treats any stream on the default communications device (often the only microphone or headset) as a call and,
+  by default, turns other applications down by 80 % while it is open: a recording, a level meter or a tuner included.
+  The library asks Windows, on every stream that is not a conversation, to leave ducking out
+  (`SetDuckingPreference`); whether that keeps the others' volume has not been observed on a device. The user can also
+  turn it off in Sound settings, "Communications". The request is made on the application's audio session on that
+  device, so its other sound there is not turned down for calls either.
 
 On one Windows PC (build 26300, over SSH, no microphone and only a virtual output), device listing, the permission read,
 silent playback, loopback and process loopback, the settings of the Voice Capture DSP and AAC writing were run for real.

@@ -47,6 +47,7 @@ public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioExcepti
 }
 
 public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHost {
+	public fun aacAvailable ()Z
 	public fun createAacWriter (Ljava/lang/String;IILjava/lang/Integer;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAacWriter;
 	public static synthetic fun createAacWriter$default (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHost;Ljava/lang/String;IILjava/lang/Integer;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAacWriter;
 	public fun deviceAudioSupport (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopDeviceAudioTarget;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopDeviceAudioSupport;
@@ -63,6 +64,7 @@ public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/Deskto
 }
 
 public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHost$DefaultImpls {
+	public static fun aacAvailable (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHost;)Z
 	public static fun createAacWriter (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHost;Ljava/lang/String;IILjava/lang/Integer;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAacWriter;
 	public static synthetic fun createAacWriter$default (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHost;Ljava/lang/String;IILjava/lang/Integer;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAacWriter;
 	public static fun deviceAudioSupport (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHost;Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopDeviceAudioTarget;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopDeviceAudioSupport;
