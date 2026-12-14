@@ -413,6 +413,10 @@ class AvEngineCaptureTest {
 
         assertEquals(2, capture.devices.value.size)
         watcher.cancel()
+        // Nothing watches the route once the collector is gone.
+        platform.ports = platform.ports.dropLast(1)
+        center.postNotificationName(AVAudioSessionRouteChangeNotification, null, null)
+        assertEquals(2, capture.devices.value.size)
     }
 
     @Test
@@ -485,6 +489,53 @@ class AvEngineCaptureTest {
             assertEquals(refusals == 2, EngineEvent.Died(null) in sink.events)
             capture.close()
         }
+    }
+
+    @Test
+    fun aTapThatFailsOnAConfigurationChange_isInstalledAgainOrTheInputDies() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        for (stillBroken in listOf(false, true)) {
+            val sink = SinkFake()
+            val capture = AvEngineCapture(
+                newAudioSessionCoordinator(control, center),
+                newAudioEngineHost(port),
+                platform,
+                true,
+                dispatcher,
+            )
+            assertIs<EngineOpenResult.Opened>(capture.open(EngineOpenSpec(request(), 7), sink))
+            capture.start()
+            platform.block(block(SECOND))
+            platform.broken = true
+            port.changed()
+            platform.broken = stillBroken
+            testScheduler.advanceTimeBy(5_000)
+            testScheduler.runCurrent()
+            platform.block(block(2 * SECOND))
+
+            assertEquals(if (stillBroken) 1 else 2, sink.audio.size)
+            assertEquals(if (stillBroken) 1 else 0, sink.events.count { it == EngineEvent.Died(null) })
+            if (!stillBroken) assertTrue(port.instances.last().isRunning)
+            capture.close()
+            platform.broken = false
+        }
+    }
+
+    @Test
+    fun aChannelCountThatDropped_diesAtOnce() = runTest {
+        platform.channels = 2
+        val capture = engine()
+        capture.opened(
+            RecordingRequest(
+                outputs = request().outputs,
+                format = io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureFormat(channelCount = 2),
+            ),
+        )
+        capture.start()
+        platform.channels = 1
+        port.changed()
+
+        assertEquals(listOf<EngineEvent>(EngineEvent.Died(null)), sink.events)
     }
 
     @Test

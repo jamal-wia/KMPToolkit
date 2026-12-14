@@ -40,16 +40,14 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -89,26 +87,29 @@ internal class AvEngineCapture(
     // Guarded by `lock`.
     private var current: Capture? = null
 
-    private val deviceList: MutableStateFlow<List<AudioDeviceInfo>> = MutableStateFlow(emptyList())
-    override val devices: StateFlow<List<AudioDeviceInfo>> = deviceList.asStateFlow()
+    /**
+     * Held around every attach and release of a lease, so that the retry's re-attach cannot interleave with a pause or
+     * a resume. The engine's callbacks never take it.
+     */
+    private val attachments: StateMachineLock = StateMachineLock()
 
-    init {
-        deviceList.value = platform.inputs()
-        CoroutineScope(eventDispatcher).launch(start = CoroutineStart.UNDISPATCHED) {
-            deviceList.subscriptionCount.map { it > 0 }.distinctUntilChanged().collectLatest { watched: Boolean ->
-                if (!watched) return@collectLatest
-                coroutineScope {
-                    // Collecting before reading: a change in between is not lost.
-                    launch(start = CoroutineStart.UNDISPATCHED) {
-                        session.events.collect { event: AudioSessionEvent ->
-                            if (event is AudioSessionEvent.RouteChanged) deviceList.value = platform.inputs()
-                        }
+    private val deviceList: MutableStateFlow<List<AudioDeviceInfo>> = MutableStateFlow(platform.inputs())
+
+    // The route is watched by the collector itself: the engine owns no coroutine that could outlive the recorder.
+    @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
+    override val devices: StateFlow<List<AudioDeviceInfo>> =
+        object : StateFlow<List<AudioDeviceInfo>> by deviceList {
+            override suspend fun collect(collector: FlowCollector<List<AudioDeviceInfo>>): Nothing = coroutineScope {
+                // Collecting before reading: a change in between is not lost.
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    session.events.collect { event: AudioSessionEvent ->
+                        if (event is AudioSessionEvent.RouteChanged) deviceList.value = platform.inputs()
                     }
-                    deviceList.value = platform.inputs()
                 }
+                deviceList.value = platform.inputs()
+                deviceList.collect(collector)
             }
         }
-    }
 
     /** Opens the system's microphone-mode picker, where only the user can switch voice isolation. */
     fun showSystemMicrophoneModePicker(): Support = platform.showMicrophoneModePicker()
@@ -310,6 +311,12 @@ internal class AvEngineCapture(
         // Guarded by `lock`.
         private var retry: Job? = null
 
+        /** The lease is to be running: the engine was started and not released since. */
+        private var started: Boolean = false
+
+        /** A configuration change left the input without a tap. */
+        private var untapped: Boolean = false
+
         var deviceRate: Int? = null
             private set
         var deviceChannels: Int? = null
@@ -365,8 +372,10 @@ internal class AvEngineCapture(
             val failure: RecorderError? = try {
                 val refusal: RecorderError? = if (managesAudioSession) takeSession() else null
                 if (refusal == null) {
-                    val attached: AudioEngineLease = host.attach(this)
-                    lock.exclusive { lease = attached }
+                    attachments.exclusive {
+                        val attached: AudioEngineLease = host.attach(this)
+                        lock.exclusive { lease = attached }
+                    }
                 }
                 refusal
             } catch (refused: AudioSessionRefusedException) {
@@ -425,6 +434,7 @@ internal class AvEngineCapture(
                 // An interrupted engine stops by itself; the lease is asked again from a stopped state.
                 running.stop()
                 running.start()
+                lock.exclusive { started = true }
                 null
             } catch (@Suppress("TooGenericExceptionCaught") broken: Throwable) {
                 RecorderError.EngineFailure(operation, broken)
@@ -432,9 +442,14 @@ internal class AvEngineCapture(
         }
 
         fun releaseInput() {
-            val running: AudioEngineLease? = lock.exclusive { lease.also { lease = null } }
-            runCatching { running?.stop() }
-            runCatching { running?.release() }
+            attachments.exclusive {
+                val running: AudioEngineLease? = lock.exclusive {
+                    started = false
+                    lease.also { lease = null }
+                }
+                runCatching { running?.stop() }
+                runCatching { running?.release() }
+            }
             hold?.release()
             hold = null
         }
@@ -451,38 +466,77 @@ internal class AvEngineCapture(
         override fun onConfigurationChange(engine: AudioEngineInstance) {
             tap?.remove()
             tap = null
-            val before: AppliedProcessing? = lock.exclusive { applied }
-            install(engine)
-            lock.exclusive {
+            val before: AppliedProcessing? = lock.exclusive {
                 restarted = true
                 awaitingFirstAudio = true
-                val now: AppliedProcessing? = applied
-                if (now != null && now != before) report(EngineEvent.ProcessingChanged(now))
+                applied
             }
+            try {
+                install(engine)
+            } catch (channels: UnsupportedChannelCount) {
+                // The input that is left cannot deliver the recording's channels; trying again changes nothing.
+                lock.exclusive { died() }
+                return
+            } catch (@Suppress("TooGenericExceptionCaught") broken: Throwable) {
+                // The input can be away for a moment while the route settles.
+                lock.exclusive {
+                    untapped = true
+                    scheduleRetry()
+                }
+                return
+            }
+            lock.exclusive { reportProcessingSince(before) }
         }
 
         override fun onEngineFailed(error: Throwable) {
             lock.exclusive {
-                if (error is AudioEngineResetException) {
-                    died()
-                } else if (current === this && !stopped && !dead && retry?.isActive != true) {
-                    retry = scope.launch {
-                        delay(RESTART_RETRY)
-                        restartOnce()
-                    }
+                if (error is AudioEngineResetException) died() else scheduleRetry()
+            }
+        }
+
+        // Called with `lock` held.
+        private fun scheduleRetry() {
+            if (current !== this || stopped || dead || retry?.isActive == true) return
+            retry = scope.launch {
+                delay(RESTART_RETRY)
+                restartOnce()
+            }
+        }
+
+        // Called with `lock` held.
+        private fun reportProcessingSince(before: AppliedProcessing?) {
+            val now: AppliedProcessing = applied ?: return
+            if (now != before) report(EngineEvent.ProcessingChanged(now))
+        }
+
+        /** The one retry of a refused restart or a failed tap; a second failure ends the input. */
+        private fun restartOnce() {
+            attachments.exclusive {
+                val running: AudioEngineLease = lock.exclusive {
+                    lease.takeIf { current === this && !stopped && !dead }
+                } ?: return@exclusive
+                try {
+                    if (lock.exclusive { untapped }) reattach(running) else running.start()
+                } catch (@Suppress("TooGenericExceptionCaught") broken: Throwable) {
+                    lock.exclusive { died() }
                 }
             }
         }
 
-        /** The one retry of a refused restart; a second refusal ends the input. */
-        private fun restartOnce() {
-            val running: AudioEngineLease = lock.exclusive {
-                lease.takeIf { current === this && !stopped }
-            } ?: return
-            runCatching { running.start() }.onFailure {
-                // Released meanwhile: the refusal says nothing about the engine.
-                lock.exclusive { if (lease === running) died() }
+        // Called with `attachments` held. The tap belongs to the engine queue, which only an attach reaches from here.
+        private fun reattach(old: AudioEngineLease) {
+            val before: AppliedProcessing? = lock.exclusive {
+                lease = null
+                applied
             }
+            old.release()
+            val attached: AudioEngineLease = host.attach(this)
+            val running: Boolean = lock.exclusive {
+                lease = attached
+                started
+            }
+            if (running) attached.start()
+            lock.exclusive { reportProcessingSince(before) }
         }
 
         private fun install(engine: AudioEngineInstance) {
@@ -501,6 +555,7 @@ internal class AvEngineCapture(
                 microphoneMode = platform.microphoneMode(),
             )
             lock.exclusive {
+                untapped = false
                 deviceRate = installed.deviceSampleRate
                 deviceChannels = installed.deviceChannelCount
                 applied = now
