@@ -251,6 +251,27 @@ class AndroidRoutingTest {
     }
 
     @Test
+    fun `inputs that are no microphone are told apart`() {
+        val telephony = device(7, AudioDeviceInfo.TYPE_TELEPHONY)
+        val radio = device(8, AudioDeviceInfo.TYPE_FM_TUNER)
+        val loopback = device(9, AudioDeviceInfo.TYPE_REMOTE_SUBMIX)
+
+        assertEquals(listOf(false, false, false), listOf(telephony, radio, loopback).map { it.isMicrophone })
+        assertEquals(listOf(true, true, true), listOf(BUILT_IN, SCO, USB_HEADSET).map { it.isMicrophone })
+    }
+
+    @Test
+    fun `built-in takes the bottom microphone and names positions`() = runTest {
+        val back = PlatformDevice(10, AudioDeviceInfo.TYPE_BUILTIN_MIC, "Phone", true, false, address = "back")
+        val bottom = PlatformDevice(11, AudioDeviceInfo.TYPE_BUILTIN_MIC, "Phone", true, false, address = "bottom")
+
+        open(FakeCatalog(back, bottom), InputSelection.BuiltIn)
+
+        assertEquals(bottom.id, record.preferred)
+        assertEquals("Phone (back)", back.toPublic().name)
+    }
+
+    @Test
     fun `bluetooth on api 31 requests the LE headset and pins its input`() = runTest {
         bluetooth.offered = listOf(SCO, BLE)
         val catalog = FakeCatalog(BUILT_IN, BLE)

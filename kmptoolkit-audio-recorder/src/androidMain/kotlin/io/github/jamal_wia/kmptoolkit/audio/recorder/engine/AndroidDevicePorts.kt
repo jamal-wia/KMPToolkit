@@ -35,6 +35,7 @@ private fun AudioDeviceInfo.describe(): PlatformDevice = PlatformDevice(
     isSink = isSink,
     sampleRates = sampleRates.toList(),
     maxChannelCount = channelCounts.maxOrNull(),
+    address = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) address else "",
 )
 
 /** The devices `AudioManager` lists. */
@@ -42,7 +43,7 @@ internal class AndroidDeviceCatalog(context: Context) : DeviceCatalog {
     private val audioManager: AudioManager = context.audioManager()
 
     override fun inputs(): List<PlatformDevice> =
-        audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS).map { it.describe() }
+        audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS).map { it.describe() }.filter { it.isMicrophone }
 
     override fun outputs(): List<PlatformDevice> =
         audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.describe() }

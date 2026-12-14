@@ -54,6 +54,8 @@ written as the audio arrives.
   `USAGE_VOICE_COMMUNICATION` while the audio mode is `MODE_IN_COMMUNICATION`. The live player with
   `LivePlaybackUsage.VoiceCommunication` does both; another player must do the same, or the recording reports echo
   cancellation and still holds the echo.
+- The device list has microphones only (radio, telephony and loopback inputs are left out). Built-in microphones carry
+  their position in the name where Android tells it (API 28+), and `BuiltIn` takes the bottom one.
 - Input selection includes Bluetooth; `preferHighQuality` has no effect. A Bluetooth headset whose input is not listed
   when recording opens is not pinned, so its removal is not reported as a lost device.
 - **Bluetooth headset:** `prepare` waits up to 4 seconds for the link (the communication device from API 31, plus the

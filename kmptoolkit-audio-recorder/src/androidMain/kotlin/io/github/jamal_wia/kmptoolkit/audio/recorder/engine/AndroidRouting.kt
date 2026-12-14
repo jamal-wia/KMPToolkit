@@ -30,6 +30,16 @@ private val ROUTE_WAIT: Duration = 500.milliseconds
 /** How long the Bluetooth call link is given to come up. */
 private val SCO_WAIT: Duration = 4.seconds
 
+/** Input types that are no microphone. 28 is the echo reference, which has no public constant on older versions. */
+private val NOT_MICROPHONES: Set<Int> = setOf(
+    PlatformDeviceType.TYPE_FM,
+    PlatformDeviceType.TYPE_FM_TUNER,
+    PlatformDeviceType.TYPE_TV_TUNER,
+    PlatformDeviceType.TYPE_TELEPHONY,
+    PlatformDeviceType.TYPE_REMOTE_SUBMIX,
+    28,
+)
+
 /** One device as the platform describes it; [type] is an `android.media.AudioDeviceInfo` type value. */
 internal class PlatformDevice(
     val id: Int,
@@ -39,7 +49,12 @@ internal class PlatformDevice(
     val isSink: Boolean,
     val sampleRates: List<Int> = emptyList(),
     val maxChannelCount: Int? = null,
+    /** Where a built-in microphone sits, as "bottom" or "back"; empty when the platform does not tell (API 28). */
+    val address: String = "",
 ) {
+    /** Whether an input of this type picks up sound; the platform also lists radio, telephony and loopback inputs. */
+    val isMicrophone: Boolean
+        get() = type !in NOT_MICROPHONES
     val kind: InputKind
         get() = when (type) {
             PlatformDeviceType.TYPE_BUILTIN_MIC -> InputKind.BUILT_IN
@@ -57,7 +72,9 @@ internal class PlatformDevice(
     fun toPublic(): AudioDeviceInfo = AudioDeviceInfo(
         id = deviceIdOf(id),
         kind = kind,
-        name = name,
+        // Several built-in microphones carry one product name: the position tells them apart.
+        name = if (kind == InputKind.BUILT_IN && address.isNotBlank()) listOfNotNull(name, "($address)")
+            .joinToString(" ") else name,
         isInput = isSource,
         isOutput = isSink,
         sampleRates = sampleRates,
@@ -190,8 +207,12 @@ internal class AndroidRouting(
         return link
     }
 
-    private fun builtIn(): PlatformDevice? =
-        devices.inputs().firstOrNull { it.type == PlatformDeviceType.TYPE_BUILTIN_MIC }
+    /** The bottom microphone where the platform says which it is: the first listed may be the camcorder one. */
+    private fun builtIn(): PlatformDevice? {
+        val microphones: List<PlatformDevice> =
+            devices.inputs().filter { it.type == PlatformDeviceType.TYPE_BUILTIN_MIC }
+        return microphones.firstOrNull { it.address == "bottom" } ?: microphones.firstOrNull()
+    }
 
     private fun deviceWithId(selection: InputSelection.Device): PlatformDevice? =
         devices.inputs().firstOrNull { deviceIdOf(it.id) == selection.id }
