@@ -128,7 +128,9 @@ internal class NioFileSystemOps(private val ownerOnlyAttributes: OwnerOnlyAttrib
 
     override fun createNew(path: String, protection: FileProtection, ownerOnly: Boolean): WritableFile {
         val p: Path = pathOf(path)
-        val options: Set<OpenOption> = setOf(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
+        val options: MutableSet<OpenOption> = mutableSetOf(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
+        // The file may stay open as a FileWriter: the same sharing as openForWrite.
+        if (windowsPaths) noShareDelete?.let { options += it }
         // Same as createDirectory: the attribute goes to the creating call and a refusal is never retried without it.
         val attributes: Array<FileAttribute<*>> = if (ownerOnly) ownerOnlyAttributes.forFile(p) else NO_ATTRIBUTES
         val channel: FileChannel = nio(path) { FileChannel.open(p, options, *attributes) }

@@ -76,18 +76,19 @@ internal fun openWavWriter(
     options: WriteOptions,
     maxDataBytes: Long,
 ): WavResult<WavWriter> {
-    val created: FileResult<Unit> = files.writeAtomically(path, WavCodec.header(format, 0), options)
-    if (created is FileResult.Failure) return WavResult.Failure(WavError.File(created.error))
-    return when (val opened = files.openWriter(path, expectedSize = WavCodec.headerBytes(format).toLong())) {
-        is FileResult.Failure -> {
-            files.delete(path)
-            WavResult.Failure(WavError.File(opened.error))
-        }
-
-        is FileResult.Success -> WavResult.Success(
-            DefaultWavWriter(files, opened.value, format, maxDataBytes / WavCodec.blockAlign(format) * WavCodec.blockAlign(format)),
-        )
+    // Created and written through one handle: a protected file could not be opened again while the device is locked.
+    val file: FileWriter = when (val created = files.createWriter(path, options)) {
+        is FileResult.Failure -> return WavResult.Failure(WavError.File(created.error))
+        is FileResult.Success -> created.value
     }
+    val header: FileResult<Long> = file.append(WavCodec.header(format, 0))
+    if (header is FileResult.Failure) {
+        file.close()
+        files.delete(path)
+        return WavResult.Failure(WavError.File(header.error))
+    }
+    val limit: Long = maxDataBytes / WavCodec.blockAlign(format) * WavCodec.blockAlign(format)
+    return WavResult.Success(DefaultWavWriter(files, file, format, limit))
 }
 
 @OptIn(ToolkitInheritanceApi::class)

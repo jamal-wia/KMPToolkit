@@ -82,15 +82,9 @@ internal class PartFiles(
     private fun openEncoded(output: EncodedOutput, format: PcmFormat, path: String): PartOpening {
         // AAC is written by the platform muxers, which own their file.
         if (output.codec is Codec.Aac) return openEncoder(output.codec, format, path, writer = null)
-        val created: FileResult<Unit> = files.writeAtomically(path, ByteArray(0), options)
-        if (created is FileResult.Failure) return PartOpening.Refused(OutputError.File(created.error))
-        return when (val writer = files.openWriter(path, expectedSize = 0)) {
-            is FileResult.Failure -> {
-                files.delete(path)
-                PartOpening.Refused(OutputError.File(writer.error))
-            }
-
-            is FileResult.Success -> openEncoder(output.codec, format, path, writer.value)
+        return when (val created: FileResult<FileWriter> = files.createWriter(path, options)) {
+            is FileResult.Failure -> PartOpening.Refused(OutputError.File(created.error))
+            is FileResult.Success -> openEncoder(output.codec, format, path, created.value)
         }
     }
 

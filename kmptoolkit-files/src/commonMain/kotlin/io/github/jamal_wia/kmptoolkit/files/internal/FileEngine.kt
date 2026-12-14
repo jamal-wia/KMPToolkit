@@ -388,6 +388,28 @@ internal class FileEngine(
         }
     }
 
+    override fun createWriter(path: String, options: WriteOptions): FileResult<FileWriter> {
+        if (!isValid(path)) return invalid(path)
+        val target: String = rules.withoutTrailingSeparators(path)
+        val parent: String = rules.parentOf(target) ?: return invalid(path)
+        return attempt(target) {
+            if (options.createParentDirectories) {
+                val made: FileResult<Unit> = createDirectories(parent, ownerOnly = options.ownerOnly)
+                if (made is FileResult.Failure) return made
+            }
+            val existing: FileMetadata? = ops.metadata(target, false)
+            if (existing?.kind == FileKind.Directory) return FileResult.Failure(FileError.IsADirectory(target))
+            if (existing != null) {
+                if (options.existing == ExistingFile.Fail) {
+                    return FileResult.Failure(FileError.AlreadyExists(target))
+                }
+                labeled(target) { ops.remove(target) }
+            }
+            val file: WritableFile = labeled(target) { ops.createNew(target, options.protection, options.ownerOnly) }
+            FileResult.Success(EngineFileWriter(target, file, initialSize = 0L))
+        }
+    }
+
     /** The one handle of the module: tracks the size and turns the failures of [file] into typed results. */
     private inner class EngineFileWriter(
         override val path: String,
