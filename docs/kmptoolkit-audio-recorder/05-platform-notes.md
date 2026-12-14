@@ -105,6 +105,9 @@ What does not:
 
 Behavior to know about:
 
+- On macOS, Java Sound asks for the microphone like the native host. An application packaged by `jpackage` whose
+  `Info.plist` has no `NSMicrophoneUsageDescription` is not opened: `PermissionDenied`. Another packaging is not
+  recognised, and macOS is expected to end it.
 - The native hosts run Java code on the audio threads of the system, so a garbage collection longer than one device
   buffer (about 10 ms) is an audible dropout in playback and, in capture, a reported gap. A low-pause collector (ZGC)
   helps two-way audio.
@@ -159,8 +162,8 @@ Behavior to know about:
   (`ActualFormat.deviceChannelCount` tells the count of the device). A microphone on any input of an interface is
   heard, at a level divided by the number of inputs.
 - A recording stays in the format it began with when the input changes under it: a new default device, another
-  sample rate set in Audio MIDI Setup or another channel count is converted to it, and `InputChanged` reports a new
-  device. A device chosen by id that leaves and is back within a second keeps serving; one that stays away is lost.
+  sample rate set in Audio MIDI Setup or another channel count is converted to it (more channels are averaged into
+  those of the recording, fewer are repeated), and `InputChanged` reports a new device. A device chosen by id that leaves and is back within a second keeps serving; one that stays away is lost.
   The id of a USB device without a serial number names its port, so in another port it is another device.
 - Device audio runs over the default output and follows it to another one. It is lost, like a microphone, when the
   system stops delivering it (`coreaudiod` restarting, for one).
