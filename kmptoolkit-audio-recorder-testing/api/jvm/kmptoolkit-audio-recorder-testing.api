@@ -98,6 +98,7 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/testing/Scripte
 	public final fun getPermissionState ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/PermissionState;
 	public final fun getStartCount ()I
 	public final fun getStopCount ()I
+	public final fun getSupportAnswer ()Lkotlin/jvm/functions/Function1;
 	public fun open (Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/EngineOpenSpec;Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/EngineSink;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun pause ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/EngineCallResult;
 	public fun permission ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/PermissionState;
@@ -105,6 +106,7 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/testing/Scripte
 	public fun resume ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/EngineCallResult;
 	public final fun setOpenFailure (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError;)V
 	public final fun setPermissionState (Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/PermissionState;)V
+	public final fun setSupportAnswer (Lkotlin/jvm/functions/Function1;)V
 	public fun start ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/EngineCallResult;
 	public fun stop ()V
 	public fun support (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecordingRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -113,5 +115,10 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/testing/Scripte
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/testing/SineSamplesKt {
 	public static final fun sineSamples (IIDFIJ)[F
 	public static synthetic fun sineSamples$default (IIDFIJILjava/lang/Object;)[F
+}
+
+public final class io/github/jamal_wia/kmptoolkit/audio/recorder/testing/TestAudioRecorderKt {
+	public static final fun createTestAudioRecorder (Lio/github/jamal_wia/kmptoolkit/audio/recorder/testing/ScriptedAudioInput;Lkotlin/time/TimeSource;Lkotlin/coroutines/CoroutineContext;Lio/github/jamal_wia/kmptoolkit/files/FileAccess;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorder;
+	public static synthetic fun createTestAudioRecorder$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/testing/ScriptedAudioInput;Lkotlin/time/TimeSource;Lkotlin/coroutines/CoroutineContext;Lio/github/jamal_wia/kmptoolkit/files/FileAccess;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorder;
 }
 

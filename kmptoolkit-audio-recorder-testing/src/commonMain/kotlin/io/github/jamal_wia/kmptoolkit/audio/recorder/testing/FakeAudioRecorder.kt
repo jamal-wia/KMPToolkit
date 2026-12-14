@@ -129,6 +129,8 @@ public class FakeAudioRecorder(
         }
         _requests += request
         reset()
+        // Published as the real recorder does, although nothing here takes time.
+        _state.value = RecorderState.Preparing
         val refusal: RecorderError? =
             if (!permissionGranted) RecorderError.PermissionDenied else take(RecorderOperation.PREPARE)
         if (refusal != null) return fail(refusal)

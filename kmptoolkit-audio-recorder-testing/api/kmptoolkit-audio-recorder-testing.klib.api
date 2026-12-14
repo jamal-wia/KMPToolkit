@@ -119,7 +119,7 @@ final class io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecor
 }
 
 final class io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput : io.github.jamal_wia.kmptoolkit.audio.recorder.engine/AudioInputEngine { // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput|null[0]
-    constructor <init>(kotlin.collections/List<io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep>, kotlin.time/TimeSource.WithComparableMarks = ...) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.<init>|<init>(kotlin.collections.List<io.github.jamal_wia.kmptoolkit.audio.recorder.testing.ScriptStep>;kotlin.time.TimeSource.WithComparableMarks){}[0]
+    constructor <init>(kotlin.collections/List<io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep>, kotlin.time/TimeSource.WithComparableMarks? = ...) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.<init>|<init>(kotlin.collections.List<io.github.jamal_wia.kmptoolkit.audio.recorder.testing.ScriptStep>;kotlin.time.TimeSource.WithComparableMarks?){}[0]
 
     final val devices // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.devices|{}devices[0]
         final fun <get-devices>(): kotlinx.coroutines.flow/StateFlow<kotlin.collections/List<io.github.jamal_wia.kmptoolkit.audio.recorder/AudioDeviceInfo>> // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.devices.<get-devices>|<get-devices>(){}[0]
@@ -138,6 +138,9 @@ final class io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioI
         final fun <get-startCount>(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.startCount.<get-startCount>|<get-startCount>(){}[0]
     final var stopCount // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.stopCount|{}stopCount[0]
         final fun <get-stopCount>(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.stopCount.<get-stopCount>|<get-stopCount>(){}[0]
+    final var supportAnswer // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.supportAnswer|{}supportAnswer[0]
+        final fun <get-supportAnswer>(): kotlin/Function1<io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingRequest, io.github.jamal_wia.kmptoolkit.audio.recorder/SupportReport>? // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.supportAnswer.<get-supportAnswer>|<get-supportAnswer>(){}[0]
+        final fun <set-supportAnswer>(kotlin/Function1<io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingRequest, io.github.jamal_wia.kmptoolkit.audio.recorder/SupportReport>?) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.supportAnswer.<set-supportAnswer>|<set-supportAnswer>(kotlin.Function1<io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest,io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport>?){}[0]
 
     final fun close() // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.close|close(){}[0]
     final fun pause(): io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineCallResult // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.pause|pause(){}[0]
@@ -150,4 +153,5 @@ final class io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioI
     final suspend fun support(io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingRequest): io.github.jamal_wia.kmptoolkit.audio.recorder/SupportReport // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.support|support(io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest){}[0]
 }
 
+final fun io.github.jamal_wia.kmptoolkit.audio.recorder.testing/createTestAudioRecorder(io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput, kotlin.time/TimeSource, kotlin.coroutines/CoroutineContext, io.github.jamal_wia.kmptoolkit.files/FileAccess = ...): io.github.jamal_wia.kmptoolkit.audio.recorder/AudioRecorder // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/createTestAudioRecorder|createTestAudioRecorder(io.github.jamal_wia.kmptoolkit.audio.recorder.testing.ScriptedAudioInput;kotlin.time.TimeSource;kotlin.coroutines.CoroutineContext;io.github.jamal_wia.kmptoolkit.files.FileAccess){}[0]
 final fun io.github.jamal_wia.kmptoolkit.audio.recorder.testing/sineSamples(kotlin/Int, kotlin/Int, kotlin/Double, kotlin/Float = ..., kotlin/Int = ..., kotlin/Long = ...): kotlin/FloatArray // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/sineSamples|sineSamples(kotlin.Int;kotlin.Int;kotlin.Double;kotlin.Float;kotlin.Int;kotlin.Long){}[0]

@@ -30,6 +30,7 @@ The shared contracts of 8.0.0 and the recorder core over them. No platform captu
 - `kmptoolkit-audio-player`: the live player types (`live.LiveAudioPlayer`, `LivePlaybackConfig`, states, events, errors and the internal `LiveOutputEngine`). There is no platform factory yet.
 - `kmptoolkit-audio-recorder`: `wav.WavCodec`, `wav.WavWriter`, `openWavWriter`, `WavResult` and `WavError`: PCM16, PCM24 and float WAV files whose header is exact after every write.
 - `kmptoolkit-audio-recorder` (internal): the file outputs (WAV and encoded, split by duration or size, one file per separate track), the FLAC encoder, the Ogg page writer and Opus headers (`@ToolkitInternalApi`), the library resampler and the mixing of combined microphone and device sources. The platform factories do not use the file outputs yet. `TrackLayout.Mixed` is no longer refused.
+- `kmptoolkit-audio-recorder-testing`: `createTestAudioRecorder`, the real recorder over a `ScriptedAudioInput` (and in the recorder, the `@ToolkitInternalApi` `createAudioRecorder(engine, files, ...)` behind it).
 - `kmptoolkit-audio-recorder-testing`: a `FakeAudioRecorder` for the 8.0.0 interface, `ScriptedAudioInput`, `FakeAudioInputs` and `sineSamples`.
 - `kmptoolkit-audio-player` (internal): `createLiveAudioPlayer(engine, config, coroutineContext)`, the live player shared by the platforms: bounded queue, start threshold, underrun policy, drain and flush. An interruption pauses it and it never resumes by itself.
 - `kmptoolkit-audio-player-testing`: `FakeLiveAudioPlayer` and `ScriptedLiveOutput`.

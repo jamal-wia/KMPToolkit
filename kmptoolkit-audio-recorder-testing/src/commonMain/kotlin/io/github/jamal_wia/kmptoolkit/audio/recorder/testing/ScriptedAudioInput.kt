@@ -8,6 +8,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.AppliedProcessing
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
+import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderOperation
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
@@ -46,15 +47,16 @@ public sealed interface ScriptStep {
  * A microphone that says what the test wrote down. Nothing is delivered on its own: the test calls [play], which
  * hands the steps to the recorder on the calling thread up to the next [ScriptStep.Hold].
  *
- * The script starts over with every [open].
+ * The script starts over with every [open]. A stopped input does not start again until it is opened anew, as a
+ * platform input.
  *
- * @param timeSource capture timestamps are the time passed on it since [open].
+ * @param timeSource capture timestamps are the time passed on it since [open]; `null`, the default, gives blocks no
+ *   timestamp, so that nothing in a test depends on the wall clock.
  * @since 8.0.0
  */
-@ToolkitInternalApi
 public class ScriptedAudioInput(
     private val script: List<ScriptStep>,
-    private val timeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic,
+    private val timeSource: TimeSource.WithComparableMarks? = null,
 ) : AudioInputEngine {
     private val mutableDevices: MutableStateFlow<List<AudioDeviceInfo>> = MutableStateFlow(emptyList())
     override val devices: StateFlow<List<AudioDeviceInfo>> = mutableDevices.asStateFlow()
@@ -64,6 +66,9 @@ public class ScriptedAudioInput(
 
     /** When set, [open] refuses with it. */
     public var openFailure: RecorderError? = null
+
+    /** When set, [support] answers with it instead of "everything is supported". */
+    public var supportAnswer: ((RecordingRequest) -> SupportReport)? = null
 
     /** How often each call was made. */
     public var openCount: Int = 0
@@ -80,12 +85,16 @@ public class ScriptedAudioInput(
     private var channelCount: Int = 1
     private var next: Int = 0
     private var running: Boolean = false
+    private var stopped: Boolean = false
     private var openedAt: kotlin.time.ComparableTimeMark? = null
     private val gaps: MutableMap<Int, Long> = mutableMapOf()
 
     override fun permission(): PermissionState = permissionState
 
-    override suspend fun support(request: RecordingRequest): SupportReport = SupportReport(
+    override suspend fun support(request: RecordingRequest): SupportReport =
+        supportAnswer?.invoke(request) ?: everything()
+
+    private fun everything(): SupportReport = SupportReport(
         format = Support.Supported,
         sources = Support.Supported,
         processing = emptyMap(),
@@ -105,7 +114,8 @@ public class ScriptedAudioInput(
         channelCount = spec.request.format.channelCount
         next = 0
         gaps.clear()
-        openedAt = timeSource.markNow()
+        openedAt = timeSource?.markNow()
+        stopped = false
         return EngineOpenResult.Opened(
             format = ActualFormat(spec.request.format, null, null, CapturePrecision.FLOAT32, null),
             input = null,
@@ -115,6 +125,11 @@ public class ScriptedAudioInput(
 
     override fun start(): EngineCallResult {
         startCount++
+        if (stopped) {
+            return EngineCallResult.Failure(
+                RecorderError.EngineFailure(RecorderOperation.START, IllegalStateException("start after stop")),
+            )
+        }
         running = true
         return EngineCallResult.Success
     }
@@ -132,6 +147,7 @@ public class ScriptedAudioInput(
     override fun stop() {
         stopCount++
         running = false
+        stopped = true
     }
 
     override fun close() {
