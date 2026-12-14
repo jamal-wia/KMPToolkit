@@ -34,6 +34,8 @@ internal class RecordSpec(
     val encoding: PcmEncoding,
     val source: Int?,
     val playback: PlaybackCaptureSpec?,
+    val privacySensitive: Boolean = false,
+    val attributionTag: String? = null,
 )
 
 /** The playback to capture: the projection handle and the usage values of `AudioAttributes`. */

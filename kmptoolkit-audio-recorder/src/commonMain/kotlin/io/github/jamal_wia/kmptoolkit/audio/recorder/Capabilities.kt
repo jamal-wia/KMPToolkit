@@ -24,6 +24,9 @@ public sealed interface Support {
  * @param captureTimestamps whether chunks carry a capture time.
  * @param playback whether the request's [PlaybackPolicy] can be honoured; a platform that does not apply
  *   policies answers [Support.No], which is the default.
+ * @param privacySensitive whether [RecordingRequest.privacySensitive] can be asked for this request; [Support.No] is
+ *   the default.
+ * @param attribution whether [RecordingRequest.attributionTag] can be applied; [Support.No] is the default.
  * @since 8.0.0
  */
 public class SupportReport(
@@ -37,10 +40,12 @@ public class SupportReport(
     public val silenceReporting: Support,
     public val captureTimestamps: Support,
     public val playback: Support = Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
+    public val privacySensitive: Support = Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
+    public val attribution: Support = Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
 ) {
     private fun fields(): List<Any?> = listOf(
         format, sources, processing, codecs, input, monitoring, pauseKeepInput, silenceReporting, captureTimestamps,
-        playback,
+        playback, privacySensitive, attribution,
     )
 
     override fun equals(other: Any?): Boolean =
@@ -51,5 +56,6 @@ public class SupportReport(
     override fun toString(): String =
         "SupportReport(format=$format, sources=$sources, processing=$processing, codecs=$codecs, input=$input, " +
             "monitoring=$monitoring, pauseKeepInput=$pauseKeepInput, silenceReporting=$silenceReporting, " +
-            "captureTimestamps=$captureTimestamps, playback=$playback)"
+            "captureTimestamps=$captureTimestamps, playback=$playback, privacySensitive=$privacySensitive, " +
+            "attribution=$attribution)"
 }

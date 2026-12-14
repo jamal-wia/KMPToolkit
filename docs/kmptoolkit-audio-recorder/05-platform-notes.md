@@ -97,6 +97,9 @@ written as the audio arrives.
     sees another application's request. They are not offered for a recording of device audio, which they would
     silence. `MIX` asks for no focus.
   - A refusal by the system is `StartRefused(SESSION_REFUSED)`.
+- `privacySensitive = true` sets `AudioRecord.Builder.setPrivacySensitive` on the microphone record (API 30; not for
+  device audio alone). `attributionTag` builds the records in an attribution context of that tag (API 31); declare it
+  with `<attribution android:tag="..." android:label="..."/>` in your manifest. iOS and desktop refuse both.
 - `PreparedRecording.output` and `OutputChanged`: from API 31 the communication device while the call mode is held;
   otherwise from API 33 where media goes; `null` elsewhere.
 - **Monitoring is not low latency.** It goes through `AudioRecord` and `AudioTrack` at the recording rate (the fast

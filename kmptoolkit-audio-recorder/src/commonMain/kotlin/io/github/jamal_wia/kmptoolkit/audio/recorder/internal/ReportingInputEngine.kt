@@ -46,6 +46,8 @@ internal class ReportingInputEngine(
             silenceReporting = report.silenceReporting,
             captureTimestamps = report.captureTimestamps,
             playback = report.playback,
+            privacySensitive = report.privacySensitive,
+            attribution = report.attribution,
         )
     }
 }

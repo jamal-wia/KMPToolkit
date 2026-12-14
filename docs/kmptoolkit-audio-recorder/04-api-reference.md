@@ -91,6 +91,7 @@ applied. `AudioInputs.support` answers `No` for an `IF_AVAILABLE` feature that w
   `UnsupportedFormat(requested, reason)`, `EngineFailure(operation, cause)`, `MicrophoneBusy(owner)`,
   `UnsupportedProcessing(feature, reason)`, `UnsupportedSource(reason)`, `UnsupportedCodec(output, reason)`,
   `InputUnavailable(reason)`, `OutputOpenFailed(output, error)`, `UnsupportedPlayback(reason)`,
+  `UnsupportedCaptureOption(option, reason)` (`CaptureOption`: `PRIVACY_SENSITIVE`, `ATTRIBUTION`),
   `StartRefused(reason)`.
 - `RecorderOperation`: `PREPARE`, `START`, `PAUSE`, `RESUME`, `STOP`, `CANCEL`.
 - `InterruptionReason`: `AudioSessionInterrupted(wasSuspended)`, `BuiltInMicrophoneMuted` (iOS), `MicrophoneSilenced`,
@@ -122,6 +123,8 @@ applied. `AudioInputs.support` answers `No` for an `IF_AVAILABLE` feature that w
 | `level` | 50 ms window, floor -50 dBFS, silence below -50 dBFS for 1 s |
 | `storage` | app-private directory, prefix `recording` |
 | `minimumFreeSpaceBytes` | 8 MiB (0 turns the checks off) |
+| `privacySensitive` | `false`: the platform's choice. `true` keeps other apps from recording beside this one (Android 11+); `SupportReport.privacySensitive` answers |
+| `attributionTag` | `null`. A tag declared with `<attribution>` in the manifest, under which the system records the microphone use (Android 12+); `SupportReport.attribution` answers |
 | `playback` | null: the platform's own behaviour (iOS: headset or loudspeaker, other apps stopped) |
 
 `RecordingStorage(directoryPath, directoryName, fileNamePrefix)`: see its KDoc for the rules of the three.

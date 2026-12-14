@@ -108,6 +108,17 @@ internal class AudioRecordEngine(
             // Some audio HALs have no capture position; only a running record shows it.
             captureTimestamps = Support.Unknown,
             playback = playbackSupport(request),
+            privacySensitive = when {
+                records.sdk < 30 -> Support.No(Unsupported(UnsupportedCode.OS_VERSION_TOO_OLD, "30"))
+                // Playback capture has no such setting.
+                microphone == null -> no(UnsupportedCode.COMBINATION_NOT_OFFERED)
+                else -> Support.Supported
+            },
+            attribution = if (records.sdk < 31) {
+                Support.No(Unsupported(UnsupportedCode.OS_VERSION_TOO_OLD, "31"))
+            } else {
+                Support.Supported
+            },
         )
     }
 
@@ -542,7 +553,15 @@ internal class AudioRecordEngine(
                 for (from: Int? in sources) {
                     for ((count: Int, candidate: Int) in layouts) {
                         for (tried in ladder(request.format.sampleFormat, from)) {
-                            val spec = RecordSpec(candidate, count, tried, from, playback)
+                            val spec = RecordSpec(
+                                candidate,
+                                count,
+                                tried,
+                                from,
+                                playback,
+                                privacySensitive = isMicrophone && request.privacySensitive,
+                                attributionTag = request.attributionTag,
+                            )
                             val record: AudioRecordPort = when (val creation: RecordCreation = records.create(spec)) {
                                 is RecordCreation.Created -> creation.record
                                 RecordCreation.FormatRefused -> continue

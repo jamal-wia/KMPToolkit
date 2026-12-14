@@ -315,6 +315,8 @@ internal class RequestBuilder {
     var deviceLoss: DeviceLossPolicy = DeviceLossPolicy.FOLLOW_SYSTEM
     var monitoring: io.github.jamal_wia.kmptoolkit.audio.recorder.Monitoring? = null
     var playback: io.github.jamal_wia.kmptoolkit.audio.recorder.PlaybackPolicy? = null
+    var privacySensitive: Boolean = false
+    var attributionTag: String? = null
 
     fun build(): RecordingRequest = RecordingRequest(
         outputs = RecordingOutputs(stream = StreamOutput()),
@@ -325,5 +327,7 @@ internal class RequestBuilder {
         deviceLoss = deviceLoss,
         monitoring = monitoring,
         playback = playback,
+        privacySensitive = privacySensitive,
+        attributionTag = attributionTag,
     )
 }
