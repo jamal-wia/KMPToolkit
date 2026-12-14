@@ -110,6 +110,8 @@ internal abstract class MacStream(
         val halted: Boolean get() = halt.value != null
         val failure: MutableStateFlow<DesktopAudioException?> = MutableStateFlow(null)
         val moved: MutableStateFlow<DesktopDevice?> = MutableStateFlow(null)
+        /** Set when the stream was closed on this thread, which then frees what it used as it leaves. */
+        val disposes: MutableStateFlow<Boolean> = MutableStateFlow(false)
         val thread: Thread = Thread(this, name).apply { isDaemon = true }
         var watching: Job? = null
 
@@ -137,6 +139,7 @@ internal abstract class MacStream(
                 }
             } finally {
                 watching?.cancel()
+                if (disposes.value) release()
             }
         }
 
@@ -175,6 +178,12 @@ internal abstract class MacStream(
     protected abstract fun report(error: DesktopAudioException)
 
     protected abstract fun routeChanged(device: DesktopDevice)
+
+    /**
+     * Frees what the stream thread works with, once the stream is closed and no run is left. May be called again, by a
+     * later close.
+     */
+    protected open fun release() = Unit
 
     /** The run ended on a failure; no lock is held. */
     protected open fun died() = Unit
@@ -350,7 +359,13 @@ internal abstract class MacStream(
             }
             stopped
         }
+        if (run != null && Thread.currentThread() === run.thread) {
+            // Closed from its own callback the thread is still inside what [release] frees.
+            run.disposes.value = true
+            return
+        }
         run?.join()
+        release()
     }
 
     /** Lock held. Returns the latest run, so every stop and close waits for it. */
@@ -422,7 +437,7 @@ internal class MacCaptureStream(
     /** What is read from the ring now. Stream thread only, set by [open] before it runs. */
     private lateinit var reading: Input
 
-    /** One converter per input rate the stream has met; disposed by [close]. */
+    /** One converter per input rate the stream has met; disposed by [close], after the stream thread is done. */
     private val converters: MutableStateFlow<Map<Int, Converting>> = MutableStateFlow(emptyMap())
 
     private lateinit var ring: SampleRing
@@ -473,6 +488,10 @@ internal class MacCaptureStream(
 
         override fun onHalted() {
             reading.converting?.flush()
+        }
+
+        override fun release() {
+            converters.getAndUpdate { emptyMap() }.values.forEach { it.dispose() }
         }
 
         override fun onLost(frames: Int) {
@@ -768,7 +787,6 @@ internal class MacCaptureStream(
         stop()
         pair?.captureClosed(stream)
         stream.close()
-        converters.getAndUpdate { emptyMap() }.values.forEach { it.dispose() }
     }
 }
 
