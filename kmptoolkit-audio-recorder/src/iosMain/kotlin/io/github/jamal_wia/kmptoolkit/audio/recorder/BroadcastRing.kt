@@ -28,7 +28,8 @@ import platform.posix.rename
  * The ring file two processes share: one writer (the broadcast extension), one reader (the app). It goes through
  * pwrite and pread rather than a mapping, so the kernel orders the samples before the cursor that announces them.
  * Layout, little endian: magic, version, sample rate, channel count (4 bytes each); capacity in frames, session id,
- * frames written (8 bytes each); finished flag (4 bytes); at 48 the frame the write in progress reaches (8 bytes);
+ * frames written (8 bytes each); finished flag (4 bytes); at 44 the flag that the writer failed to write a file of its own (4 bytes);
+ * at 48 the frame the write in progress reaches (8 bytes);
  * at 56 the writer's last heartbeat, host nanoseconds since boot (8 bytes); then capacity * channels Float32 samples.
  */
 
@@ -37,6 +38,7 @@ private const val VERSION: Int = 2
 private const val HEADER_BYTES: Int = 64
 private const val WRITTEN_OFFSET: Int = 32
 private const val FINISHED_OFFSET: Int = 40
+private const val FILE_FAILED_OFFSET: Int = 44
 private const val WRITING_OFFSET: Int = 48
 private const val HEARTBEAT_OFFSET: Int = 56
 private const val FILE_MODE: Int = 420
@@ -56,6 +58,8 @@ internal class RingHeader(
     val writingFrames: Long,
     /** When the writing process last said it is alive. */
     val heartbeatNanos: Long,
+    /** The writing process could not write a file of its own. */
+    val fileFailed: Boolean,
 )
 
 internal class BroadcastRingWriter private constructor(
@@ -69,6 +73,15 @@ internal class BroadcastRingWriter private constructor(
     /** Published before the samples, so that a reader copying at the same time drops what is being replaced. */
     fun announce(upToFrames: Long) {
         if (descriptor >= 0) putBytes(descriptor, WRITING_OFFSET, littleEndian(upToFrames, Long.SIZE_BYTES))
+    }
+
+    private var fileFailed: Boolean = false
+
+    /** Tells the reader that a file of the writing process could not be written. Stays for the life of the ring. */
+    fun markFileFailed() {
+        if (descriptor < 0 || fileFailed) return
+        fileFailed = true
+        putBytes(descriptor, FILE_FAILED_OFFSET, littleEndian(1, Int.SIZE_BYTES))
     }
 
     fun beat(nowNanos: Long) {
@@ -270,6 +283,7 @@ private fun header(descriptor: Int): RingHeader? {
         finished = number(bytes, FINISHED_OFFSET, 4) != 0L,
         writingFrames = number(bytes, WRITING_OFFSET, 8),
         heartbeatNanos = number(bytes, HEARTBEAT_OFFSET, 8),
+        fileFailed = number(bytes, FILE_FAILED_OFFSET, 4) != 0L,
     )
 }
 

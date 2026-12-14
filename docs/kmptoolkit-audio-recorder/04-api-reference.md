@@ -600,6 +600,17 @@ Public since 8.0.0: `prepare` takes a `RecordingRequest`. Invalid literal argume
   `abandon`: the header is exact after every write, the first failure sticks and `finish` keeps what was confirmed,
   `SizeLimitReached` leaves the writer usable, use after `finish`/`abandon` is `Closed`. Not thread-safe.
 
+## `Codec.Opus` options the platform encoders cannot honour (8.0.0)
+
+A system encoder records with its own defaults where it has no setting, and the recording is not refused:
+
+| Option | iOS | Android |
+|---|---|---|
+| `application` | not used | not used |
+| `complexity` | not used | passed to the encoder |
+
+On iOS `bitRate` becomes the nearest rate the encoder offers for the format.
+
 ## Files of a recording
 
 Generated names are `<prefix>_<millis>_<token>_<outputId>[_t1]_p<NN>.<ext>`; with an explicit path, part 1 keeps it
@@ -656,9 +667,12 @@ linear PCM with one or two channels, the audio is dropped. The app records from 
 With `BroadcastOutputs(wav = true)` and/or `flac = true` the extension also writes files of its own, whether or not the
 app runs. App audio and microphone each get their own, of 16-bit samples at the rate and channel count ReplayKit
 delivers: `<App Group container>/<directoryName>/<channelName>-<app|mic>-<startMillis>_p<NN>.<wav|flac>`, where
-`startMillis` is the epoch time the forwarder was created at and `NN` counts from 01. A new part starts when the format
-changes and when a WAV file is full (4 GiB). The files have the `CompleteUnlessOpen` protection class. A WAV header is
+`startMillis` is the epoch time the forwarder was created at and `NN` counts from 01, for WAV and FLAC files
+separately, so equal numbers need not hold the same audio. A new part starts when the format changes and when a WAV
+file is full (4 GiB). The files have the `CompleteUnlessOpen` protection class. A WAV header is
 exact after every buffer and a FLAC file keeps every whole frame, so a killed extension leaves readable files. A file
-that cannot be written (a full disk) is given up without a report; the forwarding goes on. The app reads, moves and
-deletes the files; the library never does. The memory and CPU limits of an extension have not been observed with these
+that cannot be written (a full disk) is given up and the forwarding goes on; an app recording from the channel is told
+once with `RecordingEvent.ExtensionFileFailed`, and an app that is not recording is not told. The app reads, moves and
+deletes the files; the library never does. While the device is locked the app cannot open them (`CompleteUnlessOpen`
+lets only the handle that is already open go on). The memory and CPU limits of an extension have not been observed with these
 files on a device yet.

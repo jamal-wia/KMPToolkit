@@ -184,6 +184,9 @@ internal class BroadcastRingReader(
         var live: Boolean = false
         var ended: Boolean = false
 
+        /** The writer could not write a file of its own. */
+        var fileFailed: Boolean = false
+
         /** The writer's last heartbeat seen. */
         var heartbeatNanos: Long = 0
 
@@ -200,7 +203,10 @@ internal class BroadcastRingReader(
             val header = file.header() ?: return
             if (header.finished) {
                 // Over before now: a leftover, or a broadcast that ended during the pause.
-                if (live) ended = true
+                if (live) {
+                    ended = true
+                    fileFailed = fileFailed || header.fileFailed
+                }
                 file.delete()
                 return
             }
@@ -229,6 +235,7 @@ internal class BroadcastRingReader(
                 idlePolls = 0
             }
             ended = live && found.header.finished
+            fileFailed = fileFailed || live && found.header.fileFailed
             lost += found.lostFrames * request.format.sampleRate / found.header.sampleRate
             if (found.samples.isNotEmpty()) pending += converter?.convert(found.samples) ?: FloatArray(0)
             val excess: Long = pending.size / request.format.channelCount - limit
@@ -257,6 +264,7 @@ internal class BroadcastRingReader(
         var delivering: Boolean = false
         private var first: Boolean = true
         private var reportedEnd: Boolean = false
+        private var reportedFileFailure: Boolean = false
         private val sampleRate: Int = spec.request.format.sampleRate
 
         /** When audio was last delivered, and whether every track has been quiet since. */
@@ -275,6 +283,10 @@ internal class BroadcastRingReader(
             if (!delivering) return
             rings.forEach { it.read() }
             deliver(nowNanos)
+            if (!reportedFileFailure && rings.any { it.fileFailed }) {
+                reportedFileFailure = true
+                sink.onEvent(generation, 0, EngineEvent.ExtensionFileFailed)
+            }
             // Over once every track that ran has finished.
             val ran: List<Ring> = rings.filter { it.live }
             val over: Boolean = ran.isNotEmpty() &&

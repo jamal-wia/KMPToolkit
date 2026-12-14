@@ -50,8 +50,8 @@ public enum class BroadcastTrack { APP_AUDIO, MICROPHONE, MIXED }
  * Each of [BroadcastTrack.APP_AUDIO] and [BroadcastTrack.MICROPHONE] gets its own files of 16-bit samples, at the rate
  * and channel count ReplayKit delivers:
  * `<App Group container>/<directoryName>/<channelName>-<app|mic>-<startMillis>_p<NN>.<wav|flac>`, where `startMillis`
- * is the epoch time the forwarder was created at and `NN` counts from 01. A new part starts when the format changes
- * and when a WAV file is full. The files are protected with `CompleteUnlessOpen`. The app reads, moves and deletes
+ * is the epoch time the forwarder was created at and `NN` counts from 01, for WAV and FLAC files separately. A new
+ * part starts when the format changes and when a WAV file is full. The files are protected with `CompleteUnlessOpen`. The app reads, moves and deletes
  * them; the library never does.
  *
  * @param wav write a WAV file per track.

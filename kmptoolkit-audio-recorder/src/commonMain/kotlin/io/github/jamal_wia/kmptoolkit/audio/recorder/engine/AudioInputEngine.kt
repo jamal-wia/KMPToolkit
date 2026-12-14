@@ -174,6 +174,9 @@ public sealed interface EngineEvent {
     /** The engine restarted the input and [gapFrames] are missing. */
     public data class Restarted(public val gapFrames: Long) : EngineEvent
 
+    /** A broadcast upload extension could not write one of its own files; the input goes on. */
+    public data object ExtensionFileFailed : EngineEvent
+
     /** The input broke beyond use. */
     public data class Died(public val platformCode: Int?) : EngineEvent
 }

@@ -2,8 +2,12 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
+import io.github.jamal_wia.kmptoolkit.audio.recorder.formats.decodeFlac
+import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.PcmFormat
+import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.WavCodec
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.files.FileAccess
+import io.github.jamal_wia.kmptoolkit.files.FileError
 import io.github.jamal_wia.kmptoolkit.files.FileProtection
 import io.github.jamal_wia.kmptoolkit.files.FileResult
 import io.github.jamal_wia.kmptoolkit.files.FileWriter
@@ -29,12 +33,33 @@ class BroadcastFilesTest {
     private val files = FakeFileAccess()
     private val protections: MutableList<FileProtection> = mutableListOf()
 
+    /** Set to make every write after the header of a file fail. */
+    private var diskFull: Boolean = false
+
     /** The fake, noting the protection every file is created with. */
     private val access: FileAccess = object : FileAccess by files {
         override fun createWriter(path: String, options: WriteOptions): FileResult<FileWriter> {
             protections += options.protection
-            return files.createWriter(path, options)
+            val created: FileResult<FileWriter> = files.createWriter(path, options)
+            return if (created is FileResult.Success) FileResult.Success(full(created.value)) else created
         }
+    }
+
+    /** [writer], which stops taking bytes behind the header once the disk is full. */
+    private fun full(writer: FileWriter): FileWriter = object : FileWriter by writer {
+        override fun append(bytes: ByteArray, offset: Int, length: Int): FileResult<Long> =
+            if (diskFull && writer.size > 0) {
+                FileResult.Failure(FileError.Io(writer.path))
+            } else {
+                writer.append(bytes, offset, length)
+            }
+
+        override fun writeAt(position: Long, bytes: ByteArray, offset: Int, length: Int): FileResult<Unit> =
+            if (diskFull) {
+                FileResult.Failure(FileError.Io(writer.path))
+            } else {
+                writer.writeAt(position, bytes, offset, length)
+            }
     }
     private val dispatcher = StandardTestDispatcher()
 
@@ -47,7 +72,7 @@ class BroadcastFilesTest {
         NSFileManager.defaultManager.removeItemAtPath(directory, null)
     }
 
-    private fun forwarder(wav: Boolean, flac: Boolean, maxWavDataBytes: Long = Long.MAX_VALUE) =
+    private fun forwarder(wav: Boolean, flac: Boolean, maxWavDataBytes: Long? = null) =
         BroadcastAudioForwarder(
             BroadcastAudioChannel("group.test"),
             BroadcastOutputs(wav = wav, flac = flac),
@@ -128,6 +153,71 @@ class BroadcastFilesTest {
 
         assertContentEquals(listOf(16_384, 16_384), samples16(bytes("app-7_p01.wav")))
         assertContentEquals(listOf(8_192), samples16(bytes("app-7_p02.wav")))
+    }
+
+    @Test
+    fun aWavPartEndsWhereTheFormatCan_whenNoSmallerLimitIsSet() {
+        val forwarder = forwarder(wav = true, flac = false)
+
+        for (channels in 1..2) {
+            val format = PcmFormat(48_000, channels, SampleFormat.INT16)
+            assertEquals(WavCodec.maxDataBytes(format), forwarder.wavLimit(format))
+        }
+    }
+
+    @Test
+    fun wavAndFlacParts_areNumberedOnTheirOwn() {
+        val forwarder = forwarder(wav = true, flac = true, maxWavDataBytes = 4)
+
+        forwarder.write(BroadcastTrack.APP_AUDIO, block(48_000, 0.5f, 0.5f))
+        forwarder.write(BroadcastTrack.APP_AUDIO, block(48_000, 0.25f))
+        forwarder.write(BroadcastTrack.APP_AUDIO, block(44_100, 0.125f))
+        forwarder.broadcastFinished()
+
+        assertContentEquals(listOf(4_096), samples16(bytes("app-7_p03.wav")))
+        assertContentEquals(intArrayOf(16_384, 16_384, 8_192), decodeFlac(bytes("app-7_p01.flac")).samples)
+        assertContentEquals(intArrayOf(4_096), decodeFlac(bytes("app-7_p02.flac")).samples)
+        assertEquals(false, files.exists(path("app-7_p03.flac")))
+    }
+
+    @Test
+    fun aFlacOfAnExtensionThatWasKilled_decodesUpToItsLastWholeFrame() {
+        val forwarder = forwarder(wav = false, flac = true)
+        val samples = FloatArray(5_000) { (it % 100) / 200f }
+
+        forwarder.write(BroadcastTrack.MICROPHONE, PcmBlock(samples, samples.size, 1, 48_000))
+        val cutOff = decodeFlac(bytes("mic-7_p01.flac"))
+        forwarder.broadcastFinished()
+        val finished = decodeFlac(bytes("mic-7_p01.flac"))
+
+        val expected = IntArray(5_000) { WavCodec.toInteger(samples[it], 32_768.0) }
+        assertEquals(0L, cutOff.totalFrames)
+        assertContentEquals(expected.copyOf(4_096), cutOff.samples)
+        assertEquals(5_000L, finished.totalFrames)
+        assertContentEquals(expected, finished.samples)
+    }
+
+    @Test
+    fun aFileThatCannotBeWritten_leavesTheRingGoingAndIsMarkedInIt() {
+        for (kind in listOf("wav", "flac")) {
+            diskFull = false
+            val forwarder = forwarder(wav = kind == "wav", flac = kind == "flac")
+            val ring = "$directory/kmptoolkit-audio-app.ring"
+            forwarder.write(BroadcastTrack.APP_AUDIO, block(48_000, 0.5f))
+            assertEquals(false, assertNotNull(readRingHeader(ring)).fileFailed, kind)
+
+            diskFull = true
+            // FLAC writes by whole frames of 4096.
+            val large = FloatArray(4_096) { 0.25f }
+            forwarder.write(BroadcastTrack.APP_AUDIO, PcmBlock(large, large.size, 1, 48_000))
+            forwarder.write(BroadcastTrack.APP_AUDIO, block(48_000, 0.125f))
+
+            val read = assertNotNull(readRing(ring, position = 1))
+            assertEquals(4_097, read.samples.size, kind)
+            assertEquals(true, read.header.fileFailed, kind)
+            forwarder.broadcastFinished()
+            files.deleteRecursively("$directory/broadcast")
+        }
     }
 
     @Test

@@ -2,6 +2,7 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
+import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.PcmFormat
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.files.FileAccess
@@ -57,7 +58,8 @@ import kotlin.time.DurationUnit
  * or for a sample format it does not read, the audio is dropped.
  *
  * The files [outputs] asks for are written here too, whether or not the app runs; see [BroadcastOutputs]. A file that
- * cannot be written is given up without a report, and the forwarding goes on.
+ * cannot be written is given up and the forwarding goes on; an app recording from the channel is told with
+ * [RecordingEvent.ExtensionFileFailed].
  *
  * @since 8.0.0
  */
@@ -69,7 +71,7 @@ public class BroadcastAudioForwarder internal constructor(
     private val clock: () -> Long = ::uptimeNanos,
     fileAccess: FileAccess = createFileAccess(),
     startMillis: Long = epochMillis(),
-    maxWavDataBytes: Long = Long.MAX_VALUE,
+    maxWavDataBytes: Long? = null,
 ) {
     public constructor(
         channel: BroadcastAudioChannel,
@@ -106,9 +108,11 @@ public class BroadcastAudioForwarder internal constructor(
         lock.exclusive {
             finished = true
             heartbeat?.cancel()
+            // The files first: a failure to close one still reaches the app through the ring.
+            files.finish()
+            reportFileFailure()
             writers.values.forEach { it.finish() }
             writers.clear()
-            files.finish()
         }
     }
 
@@ -150,8 +154,16 @@ public class BroadcastAudioForwarder internal constructor(
                 }
             }
         }
+        reportFileFailure()
         writer.write(block.samples, block.frames)
     }
+
+    private fun reportFileFailure() {
+        if (files.failed) writers.values.forEach { it.markFileFailed() }
+    }
+
+    /** The most audio bytes one WAV file of [format] gets before the next part starts. */
+    internal fun wavLimit(format: PcmFormat): Long = files.wavLimit(format)
 
     private fun decode(sampleBuffer: CMSampleBufferRef): PcmBlock? = memScoped {
         val description = CMSampleBufferGetFormatDescription(sampleBuffer) ?: return null

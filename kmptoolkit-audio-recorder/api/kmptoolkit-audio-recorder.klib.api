@@ -552,6 +552,12 @@ sealed interface io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEven
         final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.DeviceLost.toString|toString(){}[0]
     }
 
+    final object ExtensionFileFailed : io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent { // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.ExtensionFileFailed|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.ExtensionFileFailed.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.ExtensionFileFailed.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.ExtensionFileFailed.toString|toString(){}[0]
+    }
+
     final object FirstAudio : io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent { // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.FirstAudio|null[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.FirstAudio.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineEvent.FirstAudio.hashCode|hashCode(){}[0]
@@ -1100,6 +1106,19 @@ sealed interface io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingEvent { 
         final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingEvent.EventsLost.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingEvent.EventsLost.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingEvent.EventsLost.toString|toString(){}[0]
+    }
+
+    final class ExtensionFileFailed : io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingEvent { // io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingEvent.ExtensionFileFailed|null[0]
+        constructor <init>(io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingId, kotlin/Long) // io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingEvent.ExtensionFileFailed.<init>|<init>(io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingId;kotlin.Long){}[0]
+
+        final val position // io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingEvent.ExtensionFileFailed.position|{}position[0]
+            final fun <get-position>(): kotlin/Long // io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingEvent.ExtensionFileFailed.position.<get-position>|<get-position>(){}[0]
+        final val recordingId // io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingEvent.ExtensionFileFailed.recordingId|{}recordingId[0]
+            final fun <get-recordingId>(): io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingId // io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingEvent.ExtensionFileFailed.recordingId.<get-recordingId>|<get-recordingId>(){}[0]
+
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingEvent.ExtensionFileFailed.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingEvent.ExtensionFileFailed.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingEvent.ExtensionFileFailed.toString|toString(){}[0]
     }
 
     final class InputChanged : io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingEvent { // io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingEvent.InputChanged|null[0]

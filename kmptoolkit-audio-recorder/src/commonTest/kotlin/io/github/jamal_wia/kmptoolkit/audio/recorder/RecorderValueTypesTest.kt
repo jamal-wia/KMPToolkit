@@ -515,6 +515,11 @@ class RecorderValueTypesTest {
             RecordingEvent.SilenceChanged(id, 1, false),
         )
         assertValue<RecordingEvent>(
+            { RecordingEvent.ExtensionFileFailed(id, 1) },
+            RecordingEvent.ExtensionFileFailed(b, 1),
+            RecordingEvent.ExtensionFileFailed(id, 2),
+        )
+        assertValue<RecordingEvent>(
             { RecordingEvent.TriggerFired(id, 1) },
             RecordingEvent.TriggerFired(b, 1),
             RecordingEvent.TriggerFired(id, 2),

@@ -268,6 +268,19 @@ class RecorderPipelineTest {
     }
 
     @Test
+    fun aFileTheExtensionCouldNotWriteIsToldAtItsPositionAndTheRecordingGoesOn() = runTest {
+        val harness = Harness(this)
+        harness.record(request())
+        harness.engine.audio(FloatArray(4) { 0.25f })
+        harness.settle()
+        harness.engine.event(EngineEvent.ExtensionFileFailed)
+        harness.settle()
+        harness.engine.audio(FloatArray(2) { 0.25f })
+        assertEquals(listOf(4L), harness.events<RecordingEvent.ExtensionFileFailed>().map { it.position })
+        assertEquals(6L, harness.recorder.stop().getOrNull()?.frames)
+    }
+
+    @Test
     fun aLostMonitorIsStoppedAndToldWhileTheRecordingGoesOn() = runTest {
         val harness = Harness(this)
         harness.recorder.prepare(request(monitoring = Monitoring()))
