@@ -8,7 +8,6 @@ import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -26,9 +25,16 @@ class WriterWindowsTest {
             assertTrue(files.writeAtomically(path, byteArrayOf(1)).isSuccess)
             val writer: FileWriter = (files.openWriter(path) as FileResult.Success).value
             try {
-                assertIs<FileError.AccessDenied>(files.writeAtomically(path, byteArrayOf(9)).errorOrNull())
-                assertIs<FileError.AccessDenied>(files.move(path, TestPaths.join(root.path, "g")).errorOrNull())
-                assertIs<FileError.AccessDenied>(files.delete(path).errorOrNull())
+                val refused: List<FileError?> = listOf(
+                    files.writeAtomically(path, byteArrayOf(9)).errorOrNull(),
+                    files.move(path, TestPaths.join(root.path, "g")).errorOrNull(),
+                    files.delete(path).errorOrNull(),
+                )
+                assertEquals(
+                    listOf("AccessDenied", "AccessDenied", "AccessDenied"),
+                    refused.map { it?.javaClass?.simpleName },
+                    "replace, move, delete of an open file: $refused",
+                )
                 assertEquals(FileResult.Success(2L), writer.append(byteArrayOf(2)))
                 assertEquals(listOf(1.toByte(), 2.toByte()), files.readBytes(path, 10).getOrNull()?.toList())
                 assertEquals(listOf("f"), files.list(root.path).getOrNull(), "no temporary file is left")
