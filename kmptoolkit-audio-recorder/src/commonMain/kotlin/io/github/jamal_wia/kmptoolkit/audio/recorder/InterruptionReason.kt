@@ -2,7 +2,7 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder
 
 /**
  * Why the system, not the app, ended a recording. Carried by [RecorderState.Interrupted] when the
- * file could be finalized and by [RecorderError.RecordingLost] when it could not.
+ * files were finalized.
  *
  * Typed causes, not messages — mapping one onto copy in the right language is the consuming app's
  * job. The set is closed: a `when` over it is exhaustive.
@@ -20,13 +20,14 @@ public sealed interface InterruptionReason {
      * the time the app was suspended; stop the recording when the app goes to the background if
      * that matters.
      *
-     * The recorder never resumes by itself when the interruption ends: the recording is over, and
-     * the file holds the audio up to when the library observed the interruption — for a call or
-     * Siri that is when it began, for a suspension it is when the app returned.
+     * With [InterruptionPolicy.Stop], the default, the recording is over and the files hold the audio up to when
+     * the library observed the interruption; [InterruptionPolicy.Continue] carries on when the system allows it.
      *
+     * @param wasSuspended whether the system reports that the interruption is the app having been
+     *   suspended (iOS only), rather than another client taking the session.
      * @since 2.2.0
      */
-    public data object AudioSessionInterrupted : InterruptionReason
+    public data class AudioSessionInterrupted(public val wasSuspended: Boolean) : InterruptionReason
 
     /**
      * The OS kept the recorder running but silenced its input, so the file keeps growing with
@@ -36,26 +37,12 @@ public sealed interface InterruptionReason {
      * end a recording. Not detectable on Android API 24 to 28, where such a recording simply
      * records silence.
      *
-     * [RecorderState.Interrupted.recording]'s duration stops at the moment the silencing began,
-     * not when it was reported, so [AudioRecorder.elapsed] steps back by up to the debounce
-     * (about 400 ms) when this is reported.
+     * Ends a recording only with [InterruptionPolicy.Stop]. The files include the silence recorded while the
+     * debounce ran.
      *
      * @since 2.2.0
      */
     public data object MicrophoneSilenced : InterruptionReason
-
-    /**
-     * The volume holding the file ran below the free-space reserve the library keeps so it can
-     * still finalize the file — on Android also when `MediaRecorder` reported
-     * `MAX_FILESIZE_REACHED`. That is usually the size limit the library set at prepare, but the
-     * platform has one of its own too: MPEG-4 recording stops at the largest file the volume can
-     * hold (about 4 GiB on a FAT32 volume, which [RecordingStorage.directoryPath] can point at),
-     * and that is reported the same way. Enabled by [AudioRecorderConfig.minimumFreeSpaceBytes];
-     * `0` turns the check and the limit off.
-     *
-     * @since 2.2.0
-     */
-    public data object StorageLow : InterruptionReason
 
     /**
      * The platform's media service died or reported an error: Android `MEDIA_ERROR_SERVER_DIED` or

@@ -1,5 +1,9 @@
 # kmptoolkit-audio-recorder — API reference
 
+> **8.0.0 (unreleased).** The recorder API was replaced. What follows still describes 7.0.0 and will be rewritten
+> before the release; until then the KDoc of `AudioRecorder`, `RecordingRequest` and `RecorderState` is the
+> reference, and the changes are listed under `[Unreleased]` in `CHANGELOG.md`. No platform captures audio yet.
+
 Every public symbol in `io.github.jamal_wia.kmptoolkit.audio.recorder`, its contract, and its
 thread-safety.
 
@@ -582,3 +586,37 @@ Public since 8.0.0 and **not yet used by the recorder**: `prepare` still takes a
 | iOS `AudioSources.broadcastExtension`, `BroadcastAudioChannel`, `BroadcastTrack`, `BroadcastOutputs` | broadcast-extension audio | names non-blank |
 
 `engine.AudioInputEngine`, `EngineSink`, `EncoderPort`, `MonitorPort` and their types are `@ToolkitInternalApi`.
+
+## WAV (8.0.0, package `...audio.recorder.wav`)
+
+- `WavCodec`: `maxDataBytes`, `headerBytes` (44, 68 or 80), `header`, `encodePcm16`, `encodePcm24`,
+  `decodePcm16ToFloat`, `quantize`. Integer conversion scales, rounds ties away from zero and clamps; NaN is 0.
+- `openWavWriter(files, path, format, options)` returns `WavResult<WavWriter>`. `WavWriter.write`, `finish`,
+  `abandon`: the header is exact after every write, the first failure sticks and `finish` keeps what was confirmed,
+  `SizeLimitReached` leaves the writer usable, use after `finish`/`abandon` is `Closed`. Not thread-safe.
+
+## Files of a recording
+
+Generated names are `<prefix>_<millis>_<token>_<outputId>[_t1]_p<NN>.<ext>`; with an explicit path, part 1 keeps it
+and later parts get `_p<NN>` before the extension. A duration limit is exact; a byte limit is exact for WAV and
+applied between writes for encoded files. A file output that falls further behind than its backlog ends with
+`OutputError.Backlog` after writing what was queued. On iOS files are created with `CompleteUnlessOpen`; a split
+recording that goes on while the device is locked has not been observed on a device yet.
+
+## Mixed microphone and device audio (8.0.0)
+
+With `TrackLayout.Mixed` the two sources are added in the recorder, after conversion to the requested rate, so the
+engines may deliver different rates. The sources are aligned once, by the capture time of their first blocks (by the
+arrival time where an engine gives none): the later one is preceded by silence, the earlier one loses its head. What one
+source lacks while the mix goes on is silence in the file and a `RecordingEvent.AudioLost` naming its `track`
+(0 microphone, 1 device audio). `LossCause.SourceStalled` covers a source that delivers nothing for a while or started
+late: it is told once per stall, when the source is back or at stop, with the position where the stall began. A source
+that comes back is aligned again by its capture time, so none of the audio it delivers afterwards is dropped. The
+monitor hears the microphone only.
+
+## Separate tracks of combined sources (8.0.0)
+
+With `TrackLayout.Separate` both tracks are positions on one time line, taken from the capture time of their first
+blocks (again after a pause): frame 0 is the same instant in both files, the track that started later is preceded by
+silence and reported as `LossCause.SourceStalled`. An engine that gives no capture time cannot be lined up: its track
+starts at its first frame.

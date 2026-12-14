@@ -1,3 +1,21 @@
+public final class io/github/jamal_wia/kmptoolkit/audio/player/testing/FakeLiveAudioPlayer : io/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer {
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackConfig;Lkotlin/coroutines/CoroutineContext;)V
+	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackConfig;Lkotlin/coroutines/CoroutineContext;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun drain (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun flush ()Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
+	public fun getBufferedFrames ()Lkotlinx/coroutines/flow/StateFlow;
+	public fun getEvents ()Lkotlinx/coroutines/flow/Flow;
+	public final fun getOutput ()Lio/github/jamal_wia/kmptoolkit/audio/player/testing/ScriptedLiveOutput;
+	public fun getState ()Lkotlinx/coroutines/flow/StateFlow;
+	public fun pause ()Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
+	public fun release ()V
+	public fun resume ()Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
+	public fun start ()Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
+	public fun write ([FII)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
+	public fun write ([SII)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
+	public fun writeAll ([FIILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
 public final class io/github/jamal_wia/kmptoolkit/audio/player/testing/FakePlaybackEngine : io/github/jamal_wia/kmptoolkit/audio/player/PlaybackEngine {
 	public fun <init> ()V
 	public fun <init> (JLkotlin/ranges/ClosedFloatingPointRange;)V
@@ -35,5 +53,30 @@ public final class io/github/jamal_wia/kmptoolkit/audio/player/testing/FakePlayb
 	public fun setSpeed (F)V
 	public fun setVolume (F)V
 	public fun start ()V
+}
+
+public final class io/github/jamal_wia/kmptoolkit/audio/player/testing/ScriptedLiveOutput : io/github/jamal_wia/kmptoolkit/audio/player/live/LiveOutputEngine {
+	public fun <init> ()V
+	public fun close ()V
+	public fun drain (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun flush ()V
+	public final fun getCloseCount ()I
+	public final fun getDrainGate ()Lkotlinx/coroutines/CompletableDeferred;
+	public final fun getFlushCount ()I
+	public final fun getFormat ()Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFormat;
+	public final fun getOpenFailure ()Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackError;
+	public final fun getPauseCount ()I
+	public final fun getStartCount ()I
+	public fun open (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFormat;Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackUsage;F)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
+	public fun pause ()Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
+	public final fun pull (I)[F
+	public final fun setDrainGate (Lkotlinx/coroutines/CompletableDeferred;)V
+	public final fun setOpenFailure (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackError;)V
+	public fun setRenderSource (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveRenderSource;)V
+	public final fun simulateFailure (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackError;)V
+	public final fun simulateInterruption ()V
+	public final fun simulateInterruptionEnd (Z)V
+	public final fun simulateRouteChange (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveOutputRoute;)V
+	public fun start ()Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
 }
 

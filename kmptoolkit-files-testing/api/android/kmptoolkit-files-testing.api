@@ -45,6 +45,7 @@ public final class io/github/jamal_wia/kmptoolkit/files/testing/FakeFileAccess :
 	public final fun createFile (Ljava/lang/String;[B)V
 	public static synthetic fun createFile$default (Lio/github/jamal_wia/kmptoolkit/files/testing/FakeFileAccess;Ljava/lang/String;[BILjava/lang/Object;)V
 	public final fun createSymbolicLink (Ljava/lang/String;Ljava/lang/String;)V
+	public fun createWriter (Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/files/WriteOptions;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
 	public fun delete (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
 	public fun deleteRecursively (Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/files/CancellationCheck;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
 	public final fun entries ()Ljava/util/Map;

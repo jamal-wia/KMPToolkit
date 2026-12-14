@@ -30,6 +30,38 @@ public class RecordingResult(
 }
 
 /**
+ * A file a recording wrote, or one part of it.
+ *
+ * @param part 1 for the first or only part.
+ * @param track 0, or 1 for the device audio of separate tracks.
+ * @param startFrame position of the first frame of the file in the recording.
+ * @param complete false when the file holds less than was recorded for it; [error] says why.
+ * @since 8.0.0
+ */
+public class RecordedFile(
+    public val output: OutputId,
+    public val path: String,
+    public val part: Int,
+    public val track: Int,
+    public val startFrame: Long,
+    public val frames: Long,
+    public val complete: Boolean,
+    public val error: OutputError?,
+) {
+    override fun equals(other: Any?): Boolean =
+        this === other || other is RecordedFile && output == other.output && path == other.path &&
+            part == other.part && track == other.track && startFrame == other.startFrame &&
+            frames == other.frames && complete == other.complete && error == other.error
+
+    override fun hashCode(): Int =
+        listOf(output, path, part, track, startFrame, frames, complete, error).hashCode()
+
+    override fun toString(): String =
+        "RecordedFile(output=$output, path=$path, part=$part, track=$track, startFrame=$startFrame, " +
+            "frames=$frames, complete=$complete, error=$error)"
+}
+
+/**
  * A file a recording is going to write.
  *
  * @since 8.0.0

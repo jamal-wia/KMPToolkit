@@ -57,6 +57,32 @@ abstract class RealFileAccessTests {
     // ---- writer -----------------------------------------------------------------------------------
 
     @Test
+    fun `createWriter creates the file and its directory and keeps it open`() {
+        val path: String = TestPaths.join(root, "made/f")
+        val writer: FileWriter = assertNotNull(fs.createWriter(path, WriteOptions(createParentDirectories = true)).getOrNull())
+        try {
+            assertEquals(0L, writer.size)
+            assertEquals(FileResult.Success(3L), writer.append(byteArrayOf(1, 2, 3)))
+        } finally {
+            assertOk(writer.close())
+        }
+        assertContentEquals(byteArrayOf(1, 2, 3), fs.readBytes(path, 100).getOrNull())
+    }
+
+    @Test
+    fun `createWriter replaces or refuses what is there`() {
+        val path: String = put("f", byteArrayOf(9, 9))
+        val refused: FileResult<FileWriter> = fs.createWriter(path, WriteOptions(existing = ExistingFile.Fail))
+        assertTrue((refused as FileResult.Failure).error is FileError.AlreadyExists)
+        assertContentEquals(byteArrayOf(9, 9), fs.readBytes(path, 100).getOrNull())
+        val writer: FileWriter = assertNotNull(fs.createWriter(path, WriteOptions(createParentDirectories = true)).getOrNull())
+        assertOk(writer.close())
+        assertContentEquals(ByteArray(0), fs.readBytes(path, 100).getOrNull())
+        val directory: FileResult<FileWriter> = fs.createWriter(root)
+        assertTrue((directory as FileResult.Failure).error is FileError.IsADirectory)
+    }
+
+    @Test
     fun `a writer appends patches and syncs a real file`() {
         val path: String = put("f", ByteArray(0))
         val writer: FileWriter = assertNotNull(fs.openWriter(path, 0L).getOrNull())

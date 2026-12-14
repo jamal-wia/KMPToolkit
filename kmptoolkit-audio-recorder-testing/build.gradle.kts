@@ -29,7 +29,9 @@ kotlin {
             // RecorderResult/RecorderState, so those types are part of this module's own API.
             api(project(":kmptoolkit-audio-recorder"))
             // implementation: only Paths.isAbsolute, never in this module's API.
-            implementation(project(":kmptoolkit-files"))
+            // api: createTestAudioRecorder takes a FileAccess; its default is the in-memory one.
+            api(project(":kmptoolkit-files"))
+            implementation(project(":kmptoolkit-files-testing"))
         }
         commonTest.dependencies {
             // Only the fake's own suite needs this — `prepare` is a suspend function, so exercising

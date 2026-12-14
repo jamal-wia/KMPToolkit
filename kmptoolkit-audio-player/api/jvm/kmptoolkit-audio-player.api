@@ -220,6 +220,11 @@ public final class io/github/jamal_wia/kmptoolkit/audio/player/RepeatMode : java
 	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/audio/player/RepeatMode;
 }
 
+public final class io/github/jamal_wia/kmptoolkit/audio/player/live/DefaultLiveAudioPlayerKt {
+	public static final fun createLiveAudioPlayer (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveOutputEngine;Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackConfig;Lkotlin/coroutines/CoroutineContext;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer;
+	public static synthetic fun createLiveAudioPlayer$default (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveOutputEngine;Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackConfig;Lkotlin/coroutines/CoroutineContext;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer;
+}
+
 public final class io/github/jamal_wia/kmptoolkit/audio/player/live/DesktopLiveBackend : java/lang/Enum {
 	public static final field Auto Lio/github/jamal_wia/kmptoolkit/audio/player/live/DesktopLiveBackend;
 	public static final field JavaSound Lio/github/jamal_wia/kmptoolkit/audio/player/live/DesktopLiveBackend;

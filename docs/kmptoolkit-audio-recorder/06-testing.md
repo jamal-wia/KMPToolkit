@@ -1,5 +1,9 @@
 # kmptoolkit-audio-recorder — Testing
 
+> **8.0.0 (unreleased).** The recorder API was replaced. What follows still describes 7.0.0 and will be rewritten
+> before the release; until then the KDoc of `AudioRecorder`, `RecordingRequest` and `RecorderState` is the
+> reference, and the changes are listed under `[Unreleased]` in `CHANGELOG.md`. No platform captures audio yet.
+
 Testing the code *around* a recorder: a view model, a presenter, a Decompose component.
 
 ## The fixture module
@@ -215,3 +219,19 @@ just to share it would put implementation detail into the published ABI. The cos
 could drift, so the fake carries its own suite derived from the same documented table, and any
 change to the table has to be made in both places and shows up as a failure in one suite if it is
 not.
+
+## 8.0.0 test doubles
+
+`FakeAudioRecorder` (`emitChunk`, `emitEvent`, `emitLevel`, `simulateInterruption`, `simulateOutputFailure`,
+`completeWith`, `failNext`, `requests`, `deletedPaths`, `releaseCount`), `FakeAudioInputs`, `ScriptedAudioInput`
+(`@ToolkitInternalApi`; deliveries happen when the test calls `play`) and `sineSamples`.
+
+
+## The real recorder over a scripted microphone (8.0.0)
+
+`createTestAudioRecorder(input, timeSource, coroutineContext, files)` runs the real recorder over a
+`ScriptedAudioInput`: chunks, positions, losses, events and the files behave as on a device, and audio arrives only when
+the test calls `input.play()`. Pass `StandardTestDispatcher(testScheduler)` and `testTimeSource`. Files go to `files`, by
+default an in-memory `FakeFileAccess`; only FLAC can be encoded and there is no monitoring. A `ScriptedAudioInput` gives
+blocks no capture timestamp unless it is built with a time source, answers "supported" to every question unless
+`supportAnswer` is set, and refuses `start` after `stop`.

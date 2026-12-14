@@ -233,7 +233,18 @@ public sealed interface RecordingEvent {
  *
  * @since 8.0.0
  */
-public enum class LossCause { PlatformOverrun, EngineRestart, Interruption, IngestOverflow }
+public enum class LossCause {
+    PlatformOverrun,
+    EngineRestart,
+    Interruption,
+    IngestOverflow,
+
+    /**
+     * One source of combined sources delivered nothing for a while, or started late; its positions hold silence.
+     * Told once per stall, when the source is back or at stop.
+     */
+    SourceStalled,
+}
 
 /**
  * Why an output failed.
