@@ -96,7 +96,8 @@ internal class AudioRecordEngine(
             },
             pauseKeepInput = Support.Supported,
             silenceReporting = if (records.sdk >= 29) Support.Supported else Support.Unknown,
-            captureTimestamps = Support.Supported,
+            // Some audio HALs have no capture position; only a running record shows it.
+            captureTimestamps = Support.Unknown,
         )
     }
 

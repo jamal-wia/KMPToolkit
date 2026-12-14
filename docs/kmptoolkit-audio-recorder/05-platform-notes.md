@@ -56,6 +56,7 @@ written as the audio arrives.
   cancellation and still holds the echo.
 - The device list has microphones only (radio, telephony and loopback inputs are left out). Built-in microphones carry
   their position in the name where Android tells it (API 28+), and `BuiltIn` takes the bottom one.
+- `captureTimestamps` is `Unknown`: some devices have no capture position, and their chunks carry no capture time.
 - Input selection includes Bluetooth; `preferHighQuality` has no effect. A Bluetooth headset whose input is not listed
   when recording opens is not pinned, so its removal is not reported as a lost device.
 - **Bluetooth headset:** `prepare` waits up to 4 seconds for the link (the communication device from API 31, plus the
