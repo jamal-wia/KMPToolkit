@@ -167,7 +167,8 @@ Behavior to know about:
   20348 and is captured with its children only (`includeChildren = false` is unsupported). The system scope includes
   this app's own sound.
 - While a captured process plays nothing, its track is silence of the same length (nothing is cut out of the time).
-- AAC is written by Media Foundation at 44.1 or 48 kHz, one or two channels.
+- AAC is written by Media Foundation at 44.1 or 48 kHz, one or two channels. A Windows without the media features
+  (N editions without the Media Feature Pack, Server without Desktop Experience) answers `PlatformCannot` in advance.
 - The permission is read from the privacy switches; Windows shows no prompt.
 - Windows treats any stream on the default communications device (often the only microphone or headset) as a call and,
   by default, turns other applications down by 80 % while it is open: a recording, a level meter or a tuner included.

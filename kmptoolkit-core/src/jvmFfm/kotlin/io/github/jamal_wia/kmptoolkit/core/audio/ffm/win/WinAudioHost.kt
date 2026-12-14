@@ -288,6 +288,8 @@ internal class WinAudioHost(
 
     private fun watch(present: () -> Boolean): DesktopStallWatch = DesktopStallWatch(scope, present = present)
 
+    override fun aacAvailable(): Boolean = api.hasAacEncoder()
+
     override fun createAacWriter(path: String, sampleRate: Int, channelCount: Int, bitRate: Int?): DesktopAacWriter {
         if (sampleRate !in AAC_RATES || channelCount !in 1..2) {
             throw DesktopAudioException(DesktopAudioError.UNSUPPORTED_FORMAT)

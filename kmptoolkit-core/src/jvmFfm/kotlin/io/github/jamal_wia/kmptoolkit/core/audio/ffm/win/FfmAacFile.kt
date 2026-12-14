@@ -3,6 +3,7 @@ package io.github.jamal_wia.kmptoolkit.core.audio.ffm.win
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioError
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioException
 import java.lang.foreign.Arena
+import java.lang.foreign.MemoryLayout
 import java.lang.foreign.MemorySegment
 import java.io.IOException
 import java.lang.foreign.ValueLayout
@@ -28,6 +29,13 @@ private const val PCM: String = "00000001-0000-0010-8000-00AA00389B71"
 
 private const val HNS_PER_SECOND: Long = 10_000_000L
 
+private const val AUDIO_ENCODERS: String = "91c64bd0-f91e-4d8c-9276-db248279d975"
+private const val MFT_ENUM_ALL: Int = 0x3F
+
+// A GUID passed by value.
+private val GUID_LAYOUT: MemoryLayout =
+    MemoryLayout.structLayout(INT, SHORT, SHORT, MemoryLayout.sequenceLayout(8, ValueLayout.JAVA_BYTE))
+
 private object MediaFoundation {
     private val platform = WinLibrary("mfplat.dll")
     private val readWrite = WinLibrary("mfreadwrite.dll")
@@ -38,6 +46,36 @@ private object MediaFoundation {
     val memoryBuffer: MethodHandle by lazy { platform.handle("MFCreateMemoryBuffer", INT, INT, PTR) }
     val sinkWriter: MethodHandle by lazy {
         readWrite.handle("MFCreateSinkWriterFromURL", INT, PTR, PTR, PTR, PTR)
+    }
+
+    private val enumerate: MethodHandle by lazy {
+        platform.handle("MFTEnumEx", INT, GUID_LAYOUT, INT, PTR, PTR, PTR, PTR)
+    }
+
+    /** How many encoders answer for AAC output. @throws DesktopAudioException without Media Foundation. */
+    fun aacEncoders(): Int {
+        initialize()
+        return Arena.ofConfined().use { arena ->
+            val output: MemorySegment = arena.allocate(32, 4) // MFT_REGISTER_TYPE_INFO
+            MemorySegment.copy(arena.guid(AUDIO), 0, output, 0, 16)
+            MemorySegment.copy(arena.guid(AAC), 0, output, 16, 16)
+            val activates: MemorySegment = arena.out()
+            val count: MemorySegment = arena.allocate(INT)
+            val result: Int = try {
+                enumerate.invokeWithArguments(
+                    arena.guid(AUDIO_ENCODERS), MFT_ENUM_ALL, NULL, output, activates, count,
+                ) as Int
+            } catch (error: LinkageError) {
+                throw DesktopAudioException(DesktopAudioError.UNSUPPORTED_RUNTIME, error)
+            }
+            if (result < 0) return@use 0
+            val found: Int = count.get(INT, 0)
+            val array: MemorySegment = activates.pointer()
+            val entries: MemorySegment = array.reinterpret(found * PTR.byteSize())
+            for (i in 0 until found) release(entries.getAtIndex(PTR, i.toLong()))
+            if (array != NULL) Win32.free(array)
+            found
+        }
     }
 
     private val started: Unit by lazy {
@@ -61,6 +99,12 @@ private object MediaFoundation {
             throw DesktopAudioException(DesktopAudioError.UNSUPPORTED_RUNTIME, error)
         }
     }
+}
+
+internal fun aacEncoderPresent(): Boolean = try {
+    MediaFoundation.aacEncoders() > 0
+} catch (_: DesktopAudioException) {
+    false
 }
 
 /** `MF_E_TOPO_CODEC_NOT_FOUND`: there is no AAC encoder on this system. */

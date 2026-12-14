@@ -600,6 +600,9 @@ class WinAudioHostTest {
             listOf(listOf<Any>("a", 44_100, 1, 16_000), listOf("b", 48_000, 2, 24_000), listOf("c", 48_000, 1, 12_000)),
             api.aacRequests,
         )
+        assertTrue(host.aacAvailable())
+        api.aacEncoder = false
+        assertEquals(false, host.aacAvailable())
         api.aacFile.writeResult = 0x80004005.toInt()
         val failed = assertFailsWith<DesktopAudioException> { writer.write(FloatArray(4), 0, 4) }
         assertEquals(0x80004005L, failed.platformCode)

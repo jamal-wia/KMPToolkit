@@ -335,6 +335,12 @@ public interface DesktopAudioHost {
     ): DesktopCaptureStream
 
     /**
+     * Whether the system has the AAC encoder [createAacWriter] uses, asked without creating anything. A host that has
+     * one on every system it runs on says `true`; what it cannot do at all is told by [runtime].
+     */
+    public fun aacAvailable(): Boolean = true
+
+    /**
      * Creates the AAC file at [path], replacing what is there, with the platform's encoder. [bitRate] in bits per second,
      * `null` for the encoder's own choice.
      *

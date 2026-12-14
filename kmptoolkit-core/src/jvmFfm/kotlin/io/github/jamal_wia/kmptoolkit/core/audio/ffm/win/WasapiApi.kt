@@ -150,5 +150,8 @@ internal interface WasapiApi {
     /** The Windows build number, 0 when it cannot be read. */
     fun osBuild(): Int
 
+    /** Whether there is a Media Foundation with an AAC encoder; editions without the media features have none. */
+    fun hasAacEncoder(): Boolean
+
     fun createAacFile(path: String, sampleRate: Int, channelCount: Int, bytesPerSecond: Int): WinAacFile
 }

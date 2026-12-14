@@ -33,6 +33,14 @@ class DesktopEncoderPortTest {
     }
 
     @Test
+    fun `a system without the aac encoder says so in advance`() {
+        val host = FakeDesktopAudioHost(DesktopAudioRuntime.NATIVE_WINDOWS).apply { aacEncoder = false }
+        val answer: Support = DesktopEncoderPort(host).support(Codec.Aac(64_000), PcmFormat(48_000, 1, SampleFormat.INT16))
+
+        assertEquals(no(UnsupportedCode.PLATFORM_CANNOT), answer)
+    }
+
+    @Test
     fun `the encoder asks the host for a file at the bit rate of all channels`() {
         val host = FakeDesktopAudioHost(DesktopAudioRuntime.NATIVE_MACOS)
         val format = PcmFormat(48_000, 2, SampleFormat.INT16)

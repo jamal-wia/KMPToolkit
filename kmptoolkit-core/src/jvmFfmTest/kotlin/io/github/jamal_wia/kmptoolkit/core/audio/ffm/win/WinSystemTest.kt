@@ -131,6 +131,28 @@ class WinSystemTest {
     }
 
     @Test
+    fun theAacEncoderOfThisSystemIsFound() {
+        withDevices()
+        assertTrue(host().aacAvailable())
+    }
+
+    @Test
+    fun anAacFileThatGotNoSoundIsStillAPlayableFile() {
+        withDevices()
+        val file: File = File.createTempFile("kmptoolkit", ".m4a")
+        try {
+            val writer = host().createAacWriter(file.path, 48_000, 1, 96_000)
+            writer.finish()
+
+            val text = String(file.readBytes(), Charsets.ISO_8859_1)
+            assertTrue("ftyp" in text.take(12), text.take(12))
+            assertTrue("moov" in text)
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
     fun anAacFileThatCannotBeSetUpFailsAndLeavesNothing() {
         withDevices()
         val directory: File = java.nio.file.Files.createTempDirectory("kmptoolkit").toFile()

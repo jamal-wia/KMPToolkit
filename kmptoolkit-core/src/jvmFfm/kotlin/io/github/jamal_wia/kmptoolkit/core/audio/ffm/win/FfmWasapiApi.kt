@@ -661,6 +661,8 @@ internal class FfmWasapiApi : WasapiApi {
         "CurrentBuildNumber",
     )?.toIntOrNull() ?: 0
 
+    override fun hasAacEncoder(): Boolean = com.run { aacEncoderPresent() }
+
     override fun createAacFile(path: String, sampleRate: Int, channelCount: Int, bytesPerSecond: Int): WinAacFile =
         com.run { openAacFile(path, sampleRate, channelCount, bytesPerSecond) }
 

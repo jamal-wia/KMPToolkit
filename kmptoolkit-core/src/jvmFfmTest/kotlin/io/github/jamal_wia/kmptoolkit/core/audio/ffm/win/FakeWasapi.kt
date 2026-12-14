@@ -244,6 +244,10 @@ internal class FakeWasapi : WasapiApi {
 
     override fun nanoTime(): Long = now.value
 
+    var aacEncoder: Boolean = true
+
+    override fun hasAacEncoder(): Boolean = aacEncoder
+
     override fun createAacFile(path: String, sampleRate: Int, channelCount: Int, bytesPerSecond: Int): WinAacFile {
         aacRequests.add(listOf(path, sampleRate, channelCount, bytesPerSecond))
         return aacFile

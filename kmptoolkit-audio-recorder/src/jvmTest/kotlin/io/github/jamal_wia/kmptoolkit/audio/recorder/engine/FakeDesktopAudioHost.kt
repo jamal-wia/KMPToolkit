@@ -27,6 +27,10 @@ internal class FakeDesktopAudioHost(
     override val runtime: DesktopAudioRuntime = DesktopAudioRuntime.JAVA_SOUND_ONLY,
 ) : DesktopAudioHost {
 
+    var aacEncoder: Boolean = true
+
+    override fun aacAvailable(): Boolean = aacEncoder
+
     /** How often [devices] was read: on a native host every read enumerates the machine's devices. */
     var deviceReads: Int = 0
         private set
