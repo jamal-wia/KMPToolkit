@@ -95,6 +95,11 @@ include(":docs-samples")
 // Not published — Android Compose demo, smoke-tests the released artifacts by coordinate.
 include(":sample")
 
+// Not published — the multiplatform half of :sample (the Audio Lab screen; Android, desktop, iOS host sample/ios-host) and the
+// iOS framework of its broadcast upload extension. Deliberately not named kmptoolkit-*, so the BOM does not list them.
+include(":sample:shared")
+include(":sample:broadcast")
+
 // Not published — packaging smoke of the desktop storage (storage plan 6.7 P): a Compose Desktop release distribution
 // with ProGuard that runs one secure and one plain round trip, in two variants (JDK 25 + FFM, JDK 21 + kmptoolkit-storage-jna).
 // Deliberately not named kmptoolkit-*, so the BOM does not list it. The two variant projects share ONE build script.
