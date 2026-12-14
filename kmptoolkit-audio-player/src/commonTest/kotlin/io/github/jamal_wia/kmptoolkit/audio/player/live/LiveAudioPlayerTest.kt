@@ -23,7 +23,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 
 /** 8 kHz mono: 8 frames are one millisecond. Room for 80 frames, playback from 16. */
-private fun config(underrun: UnderrunPolicy = UnderrunPolicy.PlaySilence): LivePlaybackConfig = LivePlaybackConfig(
+private fun config(underrun: UnderrunPolicy = UnderrunPolicy.PLAY_SILENCE): LivePlaybackConfig = LivePlaybackConfig(
     format = LiveAudioFormat(8_000, 1),
     bufferCapacity = 10.milliseconds,
     startThreshold = 2.milliseconds,
@@ -148,7 +148,7 @@ class LiveAudioPlayerTest {
 
     @Test
     fun theOtherUnderrunPolicyWaitsForTheThresholdAgain() {
-        val player = FakeLiveAudioPlayer(config(UnderrunPolicy.PauseUntilThreshold))
+        val player = FakeLiveAudioPlayer(config(UnderrunPolicy.PAUSE_UNTIL_THRESHOLD))
         player.write(ramp(0, 16))
         player.start()
         player.output.pull(20)

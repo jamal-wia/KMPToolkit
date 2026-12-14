@@ -41,7 +41,7 @@ Common to all of them:
 - **One microphone owner per process.** A second recording is refused with `MicrophoneBusy`; one recording may have
   many outputs.
 - **Lost audio is reported** with its position and length, and the files keep it as silence, so positions stay valid.
-  The one exception is desktop Java Sound (JDK 21, or `DesktopAudioBackend.JavaSound`): it cannot tell that the system
+  The one exception is desktop Java Sound (JDK 21, or `DesktopAudioBackend.JAVA_SOUND`): it cannot tell that the system
   dropped audio, so what it drops is missing from the recording without a report.
 - **An output failing does not stop the others.** A full disk ends the file outputs and the stream goes on.
 - **A recording the system ends is a value too:** `RecorderState.Interrupted` with a result and a reason.
@@ -58,7 +58,7 @@ Common to all of them:
   extension, voice calls are never capturable on Android, and Linux gives only the whole system, through the native
   host (JDK 22+).
 - **Not a player.** Live playback is in `kmptoolkit-audio-player`.
-- **Not a resumer by default.** `InterruptionPolicy.Stop` ends the recording on a system interruption; `Continue` is
+- **Not a resumer by default.** `InterruptionPolicy.STOP` ends the recording on a system interruption; `CONTINUE` is
   opt-in.
 - **Not a scheduler of your calls.** Any thread may call the operations and transitions are serialised, but their order
   is yours: do not race `start`, `stop` and `release` against each other. Collect the flows from anywhere.

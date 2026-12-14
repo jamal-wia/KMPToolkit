@@ -134,7 +134,7 @@ class PlaybackCaptureSourceTest {
             EngineOpenSpec(
                 request {
                     sources = deviceOnly
-                    processing = ProcessingRequest(noiseSuppression = Toggle.On)
+                    processing = ProcessingRequest(noiseSuppression = Toggle.ON)
                 },
                 1,
             ),

@@ -23,8 +23,8 @@ final enum class io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputRout
 }
 
 final enum class io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUsage : kotlin/Enum<io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUsage> { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUsage|null[0]
-    enum entry Media // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUsage.Media|null[0]
-    enum entry VoiceCommunication // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUsage.VoiceCommunication|null[0]
+    enum entry MEDIA // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUsage.MEDIA|null[0]
+    enum entry VOICE_COMMUNICATION // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUsage.VOICE_COMMUNICATION|null[0]
 
     final val entries // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUsage.entries|#static{}entries[0]
         final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUsage> // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUsage.entries.<get-entries>|<get-entries>#static(){}[0]
@@ -34,8 +34,8 @@ final enum class io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUs
 }
 
 final enum class io.github.jamal_wia.kmptoolkit.audio.player.live/UnderrunPolicy : kotlin/Enum<io.github.jamal_wia.kmptoolkit.audio.player.live/UnderrunPolicy> { // io.github.jamal_wia.kmptoolkit.audio.player.live/UnderrunPolicy|null[0]
-    enum entry PauseUntilThreshold // io.github.jamal_wia.kmptoolkit.audio.player.live/UnderrunPolicy.PauseUntilThreshold|null[0]
-    enum entry PlaySilence // io.github.jamal_wia.kmptoolkit.audio.player.live/UnderrunPolicy.PlaySilence|null[0]
+    enum entry PAUSE_UNTIL_THRESHOLD // io.github.jamal_wia.kmptoolkit.audio.player.live/UnderrunPolicy.PAUSE_UNTIL_THRESHOLD|null[0]
+    enum entry PLAY_SILENCE // io.github.jamal_wia.kmptoolkit.audio.player.live/UnderrunPolicy.PLAY_SILENCE|null[0]
 
     final val entries // io.github.jamal_wia.kmptoolkit.audio.player.live/UnderrunPolicy.entries|#static{}entries[0]
         final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.jamal_wia.kmptoolkit.audio.player.live/UnderrunPolicy> // io.github.jamal_wia.kmptoolkit.audio.player.live/UnderrunPolicy.entries.<get-entries>|<get-entries>#static(){}[0]

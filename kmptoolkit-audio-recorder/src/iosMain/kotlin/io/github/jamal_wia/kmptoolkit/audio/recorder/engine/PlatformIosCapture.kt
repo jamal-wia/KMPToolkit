@@ -86,10 +86,10 @@ internal object PlatformIosCapture : IosCapturePlatform, IosMixerTapPlatform {
     private val session: AVAudioSession get() = AVAudioSession.sharedInstance()
 
     override fun permission(): PermissionState = when (session.recordPermission) {
-        AVAudioSessionRecordPermissionGranted -> PermissionState.Granted
-        AVAudioSessionRecordPermissionDenied -> PermissionState.Denied
-        AVAudioSessionRecordPermissionUndetermined -> PermissionState.NotDetermined
-        else -> PermissionState.Unknown
+        AVAudioSessionRecordPermissionGranted -> PermissionState.GRANTED
+        AVAudioSessionRecordPermissionDenied -> PermissionState.DENIED
+        AVAudioSessionRecordPermissionUndetermined -> PermissionState.NOT_DETERMINED
+        else -> PermissionState.UNKNOWN
     }
 
     override fun inputs(): List<AudioDeviceInfo> =
@@ -107,10 +107,10 @@ internal object PlatformIosCapture : IosCapturePlatform, IosMixerTapPlatform {
     override fun microphoneMode(): SystemMicrophoneMode? {
         if (majorVersion() < MICROPHONE_MODE_IOS) return null
         return when (AVCaptureDevice.activeMicrophoneMode) {
-            AVCaptureMicrophoneModeStandard -> SystemMicrophoneMode.Standard
-            AVCaptureMicrophoneModeVoiceIsolation -> SystemMicrophoneMode.VoiceIsolation
-            AVCaptureMicrophoneModeWideSpectrum -> SystemMicrophoneMode.WideSpectrum
-            else -> SystemMicrophoneMode.Unknown
+            AVCaptureMicrophoneModeStandard -> SystemMicrophoneMode.STANDARD
+            AVCaptureMicrophoneModeVoiceIsolation -> SystemMicrophoneMode.VOICE_ISOLATION
+            AVCaptureMicrophoneModeWideSpectrum -> SystemMicrophoneMode.WIDE_SPECTRUM
+            else -> SystemMicrophoneMode.UNKNOWN
         }
     }
 

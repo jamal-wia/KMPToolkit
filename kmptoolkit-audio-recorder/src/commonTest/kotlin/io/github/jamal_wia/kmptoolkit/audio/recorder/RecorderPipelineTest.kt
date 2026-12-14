@@ -93,7 +93,7 @@ class RecorderPipelineTest {
         assertEquals(listOf(0L, 0L, 40L), harness.chunks.map { it.droppedFrames })
         assertEquals(listOf<Long?>(0L, 6_250_000L, 1_000_000_000L), harness.chunks.map { it.captureTimeNanos })
         assertEquals(
-            listOf(RecordingEvent.AudioLost(result.id, 150, 0, 40, LossCause.PlatformOverrun)),
+            listOf(RecordingEvent.AudioLost(result.id, 150, 0, 40, LossCause.PLATFORM_OVERRUN)),
             harness.events<RecordingEvent.AudioLost>(),
         )
         assertEquals(40L, harness.sinks.opened.single().silence)
@@ -114,7 +114,7 @@ class RecorderPipelineTest {
         assertEquals(30L, result.lostFrames)
         assertEquals(80L, result.frames)
         assertEquals(
-            listOf(RecordingEvent.AudioLost(result.id, 40, 0, 30, LossCause.IngestOverflow)),
+            listOf(RecordingEvent.AudioLost(result.id, 40, 0, 30, LossCause.INGEST_OVERFLOW)),
             harness.events<RecordingEvent.AudioLost>(),
         )
     }
@@ -205,7 +205,7 @@ class RecorderPipelineTest {
     @Test
     fun pausedAudioIsNotRecordedAndIsNotALoss() = runTest {
         val harness = Harness(this)
-        harness.record(request(pause = PauseBehavior.KeepInput))
+        harness.record(request(pause = PauseBehavior.KEEP_INPUT))
         harness.engine.audio(100)
         assertTrue(harness.recorder.pause().isSuccess)
         harness.engine.audio(70)
@@ -347,7 +347,7 @@ class RecorderPipelineTest {
         harness.settle()
 
         assertEquals(
-            listOf(RecordingEvent.AudioLost(result.id, 0, 1, 80_000, LossCause.SourceStalled)),
+            listOf(RecordingEvent.AudioLost(result.id, 0, 1, 80_000, LossCause.SOURCE_STALLED)),
             harness.events<RecordingEvent.AudioLost>(),
         )
     }

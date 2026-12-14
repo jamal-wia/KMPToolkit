@@ -100,11 +100,11 @@ class FakeVersusRealContractTest {
                     "-"
                 }
                 "deny" -> {
-                    input.permissionState = PermissionState.Denied
+                    input.permissionState = PermissionState.DENIED
                     "-"
                 }
                 "grant" -> {
-                    input.permissionState = PermissionState.Granted
+                    input.permissionState = PermissionState.GRANTED
                     "-"
                 }
                 "refuse" -> {

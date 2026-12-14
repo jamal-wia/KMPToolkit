@@ -203,7 +203,7 @@ internal class RecordingSink : EngineSink {
 }
 
 internal val OFF: AppliedProcessing =
-    AppliedProcessing(Applied.Off, Applied.Off, Applied.Off, Applied.Off, systemMicrophoneMode = null)
+    AppliedProcessing(Applied.OFF, Applied.OFF, Applied.OFF, Applied.OFF, systemMicrophoneMode = null)
 
 internal class FakeProcessing(private val log: CallLog) : CaptureProcessing {
     var refusal: RecorderError? = null
@@ -309,8 +309,8 @@ internal class RequestBuilder {
         io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureFormat()
     var processing: ProcessingRequest = ProcessingRequest.Off
     var pause: io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior =
-        io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior.ReleaseInput
-    var deviceLoss: DeviceLossPolicy = DeviceLossPolicy.FollowSystem
+        io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior.RELEASE_INPUT
+    var deviceLoss: DeviceLossPolicy = DeviceLossPolicy.FOLLOW_SYSTEM
     var monitoring: io.github.jamal_wia.kmptoolkit.audio.recorder.Monitoring? = null
 
     fun build(): RecordingRequest = RecordingRequest(

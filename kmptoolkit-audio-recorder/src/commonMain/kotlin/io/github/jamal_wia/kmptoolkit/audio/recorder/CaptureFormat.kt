@@ -20,7 +20,7 @@ public class CaptureFormat(
     public val sampleRate: Int = 48_000,
     public val channelCount: Int = 1,
     public val sampleFormat: SampleFormat = SampleFormat.FLOAT32,
-    public val rateConversion: RateConversion = RateConversion.AllowLibraryResampler,
+    public val rateConversion: RateConversion = RateConversion.ALLOW_LIBRARY_RESAMPLER,
     public val chunkDuration: Duration = 100.milliseconds,
 ) {
     init {
@@ -66,10 +66,10 @@ public enum class SampleFormat { INT16, INT24, FLOAT32 }
  */
 public enum class RateConversion {
     /** Strict: only the platform converts, a rate it cannot deliver is an unsupported format. */
-    PlatformOnly,
+    PLATFORM_ONLY,
 
     /** The default: the library resamples where the platform cannot, and [ActualFormat.resampledFrom] says so. */
-    AllowLibraryResampler,
+    ALLOW_LIBRARY_RESAMPLER,
 }
 
 /**

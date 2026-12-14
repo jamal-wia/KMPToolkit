@@ -31,7 +31,7 @@ internal class UnavailableAudioInputEngine : AudioInputEngine {
     override val devices: StateFlow<List<AudioDeviceInfo>> =
         MutableStateFlow(emptyList<AudioDeviceInfo>()).asStateFlow()
 
-    override fun permission(): PermissionState = PermissionState.Unknown
+    override fun permission(): PermissionState = PermissionState.UNKNOWN
 
     override suspend fun support(request: RecordingRequest): SupportReport = SupportReport(
         format = NO,

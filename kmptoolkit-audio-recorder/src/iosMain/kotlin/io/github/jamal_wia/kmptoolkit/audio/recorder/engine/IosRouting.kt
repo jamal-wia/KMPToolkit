@@ -38,9 +38,9 @@ internal fun iosRouteOptions(selection: InputSelection, asked: PlaybackPolicy?):
         // Output only, so it never takes the microphone of a headset that was not asked for.
         bluetoothA2dp = true,
         bluetoothHighQualityRecording = headset?.preferHighQuality == true,
-        defaultToSpeaker = playback.builtInOutput == BuiltInOutput.Loudspeaker,
-        mixWithOthers = playback.otherApps == OtherAppsAudio.Mix,
-        duckOthers = playback.otherApps == OtherAppsAudio.Duck,
+        defaultToSpeaker = playback.builtInOutput == BuiltInOutput.LOUDSPEAKER,
+        mixWithOthers = playback.otherApps == OtherAppsAudio.MIX,
+        duckOthers = playback.otherApps == OtherAppsAudio.DUCK,
     )
 }
 

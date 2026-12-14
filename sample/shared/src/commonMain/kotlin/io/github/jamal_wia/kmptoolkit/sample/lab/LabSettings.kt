@@ -137,9 +137,9 @@ public data class LabSettings(
                 channelCount = channels,
                 sampleFormat = sampleFormat,
                 rateConversion = if (allowResampler) {
-                    RateConversion.AllowLibraryResampler
+                    RateConversion.ALLOW_LIBRARY_RESAMPLER
                 } else {
-                    RateConversion.PlatformOnly
+                    RateConversion.PLATFORM_ONLY
                 },
                 chunkDuration = number("chunk ms", chunkMillis).milliseconds,
             ),
@@ -149,9 +149,9 @@ public data class LabSettings(
                 gainControl = toggle(gainControl),
                 voiceIsolation = toggle(voiceIsolation),
             ),
-            interruption = if (continueAfterInterruption) InterruptionPolicy.Continue else InterruptionPolicy.Stop,
-            deviceLoss = if (stopOnDeviceLoss) DeviceLossPolicy.Stop else DeviceLossPolicy.FollowSystem,
-            pause = if (keepInputOnPause) PauseBehavior.KeepInput else PauseBehavior.ReleaseInput,
+            interruption = if (continueAfterInterruption) InterruptionPolicy.CONTINUE else InterruptionPolicy.STOP,
+            deviceLoss = if (stopOnDeviceLoss) DeviceLossPolicy.STOP else DeviceLossPolicy.FOLLOW_SYSTEM,
+            pause = if (keepInputOnPause) PauseBehavior.KEEP_INPUT else PauseBehavior.RELEASE_INPUT,
             preRoll = number("pre-roll seconds", preRollSeconds).seconds,
             trigger = if (startOnSound) {
                 StartTrigger.OnSound(thresholdDbfs = number("trigger dBFS", triggerDbfs).toFloat())
@@ -171,7 +171,7 @@ public data class LabSettings(
         "device audio is not available: see the platform buttons (Android: ask for screen capture first)"
     }
 
-    private fun toggle(on: Boolean): Toggle = if (on) Toggle.On else Toggle.Off
+    private fun toggle(on: Boolean): Toggle = if (on) Toggle.ON else Toggle.OFF
 
     private fun number(name: String, text: String): Int =
         requireNotNull(text.trim().toIntOrNull()) { "$name must be a whole number, was '$text'" }

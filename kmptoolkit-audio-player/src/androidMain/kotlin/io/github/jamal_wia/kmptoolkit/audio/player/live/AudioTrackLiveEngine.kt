@@ -102,7 +102,7 @@ internal fun interface LiveFocus {
 
 /**
  * Live playback over `AudioTrack`. Calls come from one caller at a time; a render loop pulls while started. With
- * [LivePlaybackUsage.VoiceCommunication] it holds the communication mode while started, and only then: an idle hold
+ * [LivePlaybackUsage.VOICE_COMMUNICATION] it holds the communication mode while started, and only then: an idle hold
  * would keep the volume keys on the call volume and the routing of other apps changed, and Android 12 takes back the
  * mode of an app that plays nothing.
  *
@@ -317,7 +317,7 @@ internal class AudioTrackLiveEngine(
 
         fun run() {
             if (loop != null) return
-            if (mode == null && usage == LivePlaybackUsage.VoiceCommunication) mode = communicationMode()
+            if (mode == null && usage == LivePlaybackUsage.VOICE_COMMUNICATION) mode = communicationMode()
             val stopping = MutableStateFlow(false)
             var predecessor: RenderLoop? = ending
             halting = stopping

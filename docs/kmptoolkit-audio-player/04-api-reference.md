@@ -436,7 +436,7 @@ public fun createLiveAudioPlayer(context: Context, config: LivePlaybackConfig, c
 // iOS
 public fun createLiveAudioPlayer(config: LivePlaybackConfig, managesAudioSession: Boolean = true, coroutineContext: CoroutineContext = Dispatchers.Default): LiveAudioPlayer
 // desktop JVM
-public fun createLiveAudioPlayer(config: LivePlaybackConfig, backend: DesktopLiveBackend = DesktopLiveBackend.Auto, coroutineContext: CoroutineContext = Dispatchers.Default): LiveAudioPlayer
+public fun createLiveAudioPlayer(config: LivePlaybackConfig, backend: DesktopAudioBackend = DesktopAudioBackend.AUTO, coroutineContext: CoroutineContext = Dispatchers.Default): LiveAudioPlayer
 ```
 
 | Type | Meaning |
@@ -446,7 +446,7 @@ public fun createLiveAudioPlayer(config: LivePlaybackConfig, backend: DesktopLiv
 | `LivePlaybackUsage`, `UnderrunPolicy` | what the playback is for, and what an empty queue does |
 | `LivePlaybackState`, `LivePlaybackEvent`, `LiveOutputRoute` | lifecycle and events with frame positions |
 | `LiveResult`, `LivePlaybackError` | typed outcomes (`UnsupportedFormat` carries the `Unsupported` reason of kmptoolkit-core); `getOrNull()`, `errorOrNull()`, `isSuccess` |
-| `DesktopLiveBackend` (`jvm`) | which desktop implementation to use |
+| `DesktopAudioBackend` (`jvm`) | which desktop implementation to use |
 
 `LiveOutputEngine` and `LiveRenderSource` are `@ToolkitInternalApi`.
 
@@ -455,7 +455,7 @@ public fun createLiveAudioPlayer(config: LivePlaybackConfig, backend: DesktopLiv
 `@ToolkitInternalApi`, for the platform factories and test doubles. The player keeps a queue of at most
 `bufferCapacity`; `write` and `writePcm16` never block and return the array elements (samples, or bytes) they accepted, in whole frames;
 `writeAll` (`Float`, `Short`) and `writeAllPcm16` suspend until all are queued. `start` leads to `Buffering` until `startThreshold` is queued, then `Playing`. A pull that finds too little
-emits `Underrun(position, frames)`; with `PauseUntilThreshold` the player then buffers again. `drain` plays what is
+emits `Underrun(position, frames)`; with `PAUSE_UNTIL_THRESHOLD` the player then buffers again. `drain` plays what is
 queued and ends in `Ended`; `flush` drops it. An interruption pauses the player, a draining one too (`drain` then
 returns `IllegalState(Paused)`); it is reported and never resumed by itself. Control calls are thread-safe.
 

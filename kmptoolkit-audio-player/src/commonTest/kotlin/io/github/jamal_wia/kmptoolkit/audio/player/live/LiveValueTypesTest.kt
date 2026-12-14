@@ -46,8 +46,8 @@ class LiveValueTypesTest {
             audio: LiveAudioFormat = format,
             capacity: Duration = 2.seconds,
             threshold: Duration = 100.milliseconds,
-            usage: LivePlaybackUsage = LivePlaybackUsage.Media,
-            underrun: UnderrunPolicy = UnderrunPolicy.PlaySilence,
+            usage: LivePlaybackUsage = LivePlaybackUsage.MEDIA,
+            underrun: UnderrunPolicy = UnderrunPolicy.PLAY_SILENCE,
             volume: Float = 1f,
         ): LivePlaybackConfig = LivePlaybackConfig(audio, capacity, threshold, usage, underrun, volume)
         assertEquals(config(), config())
@@ -57,8 +57,8 @@ class LiveValueTypesTest {
             config(audio = LiveAudioFormat(16_000, 2)),
             config(capacity = 3.seconds),
             config(threshold = 1.milliseconds),
-            config(usage = LivePlaybackUsage.VoiceCommunication),
-            config(underrun = UnderrunPolicy.PauseUntilThreshold),
+            config(usage = LivePlaybackUsage.VOICE_COMMUNICATION),
+            config(underrun = UnderrunPolicy.PAUSE_UNTIL_THRESHOLD),
             config(volume = 0.5f),
         )
         for (variant: LivePlaybackConfig in variants) {

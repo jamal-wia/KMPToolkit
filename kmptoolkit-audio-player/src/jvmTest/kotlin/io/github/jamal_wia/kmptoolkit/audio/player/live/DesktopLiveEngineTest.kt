@@ -2,6 +2,7 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioBackend
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
@@ -127,7 +128,7 @@ class DesktopLiveEngineTest {
 
     private fun engine(volume: Float = 1f): DesktopLiveEngine {
         val engine = DesktopLiveEngine(host)
-        assertIs<LiveResult.Success<Unit>>(engine.open(format, LivePlaybackUsage.Media, volume))
+        assertIs<LiveResult.Success<Unit>>(engine.open(format, LivePlaybackUsage.MEDIA, volume))
         engine.setRenderSource(source)
         assertIs<LiveResult.Success<Unit>>(engine.start())
         return engine
@@ -210,10 +211,10 @@ class DesktopLiveEngineTest {
     fun `an output that cannot be opened is a typed failure`() {
         val engine = DesktopLiveEngine(host)
         host.openFailure = DesktopAudioError.UNSUPPORTED_FORMAT
-        val refused = assertIs<LiveResult.Failure>(engine.open(format, LivePlaybackUsage.Media, 1f))
+        val refused = assertIs<LiveResult.Failure>(engine.open(format, LivePlaybackUsage.MEDIA, 1f))
         assertIs<LivePlaybackError.UnsupportedFormat>(refused.error)
         host.openFailure = DesktopAudioError.BUSY
-        val busy = assertIs<LiveResult.Failure>(engine.open(format, LivePlaybackUsage.Media, 1f))
+        val busy = assertIs<LiveResult.Failure>(engine.open(format, LivePlaybackUsage.MEDIA, 1f))
         assertEquals(LivePlaybackError.OutputUnavailable(null), busy.error)
         assertIs<LiveResult.Failure>(engine.start())
         engine.close()
@@ -222,7 +223,7 @@ class DesktopLiveEngineTest {
     @Test
     fun `a voice usage is told to the host and a moved output reaches the source`() {
         val engine = DesktopLiveEngine(host)
-        engine.open(format, LivePlaybackUsage.VoiceCommunication, 1f)
+        engine.open(format, LivePlaybackUsage.VOICE_COMMUNICATION, 1f)
         engine.setRenderSource(source)
         val stream = host.streams.single()
 
@@ -251,14 +252,14 @@ class DesktopLiveEngineTest {
         val asked = mutableListOf<Boolean>()
         val javaSound: (Boolean) -> DesktopAudioHost = { asked += it; host }
 
-        val native = desktopLiveOutputEngine(DesktopLiveBackend.Native, javaSound)
-        desktopLiveOutputEngine(DesktopLiveBackend.Auto, javaSound)
-        desktopLiveOutputEngine(DesktopLiveBackend.JavaSound, javaSound)
+        val native = desktopLiveOutputEngine(DesktopAudioBackend.NATIVE, javaSound)
+        desktopLiveOutputEngine(DesktopAudioBackend.AUTO, javaSound)
+        desktopLiveOutputEngine(DesktopAudioBackend.JAVA_SOUND, javaSound)
 
-        val refused = assertIs<LiveResult.Failure>(native.open(format, LivePlaybackUsage.Media, 1f))
+        val refused = assertIs<LiveResult.Failure>(native.open(format, LivePlaybackUsage.MEDIA, 1f))
         assertEquals(LivePlaybackError.UnsupportedFormat(format, Unsupported(UnsupportedCode.UNSUPPORTED_RUNTIME)), refused.error)
         assertEquals(listOf(true, true, false), asked)
-        val real = desktopLiveOutputEngine(DesktopLiveBackend.Native) { Host(DesktopAudioRuntime.NATIVE_WINDOWS) }
+        val real = desktopLiveOutputEngine(DesktopAudioBackend.NATIVE) { Host(DesktopAudioRuntime.NATIVE_WINDOWS) }
         assertIs<DesktopLiveEngine>(real)
     }
 }

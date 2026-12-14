@@ -424,8 +424,8 @@ player.release()
   frames. `write` never blocks and returns how many array elements (samples, or bytes) it accepted, so that
   `offset += written.value` goes on with the rest; it is fewer than offered when the queue (`bufferCapacity`) is full.
   `writeAll` and `writeAllPcm16` suspend until everything is queued. You may write before `start`.
-- **A queue that runs dry** is reported as `LivePlaybackEvent.Underrun`. `UnderrunPolicy.PlaySilence` keeps the output
-  running; `PauseUntilThreshold` goes back to `Buffering` until the start threshold is queued again.
+- **A queue that runs dry** is reported as `LivePlaybackEvent.Underrun`. `UnderrunPolicy.PLAY_SILENCE` keeps the output
+  running; `PAUSE_UNTIL_THRESHOLD` goes back to `Buffering` until the start threshold is queued again.
 - **Stopping.** `pause` and `resume` keep the queue, `flush` drops it (for example when the user interrupts an
   answer), `drain` plays it out, `release` is final.
 - **Interruptions** (a phone call, another app taking the output) pause the player and emit `Interrupted`. It never
@@ -434,7 +434,7 @@ player.release()
 - **Errors** are values: the control calls return a `LiveResult`, and a failure of the output later is the state
   `Failed`.
 - **Events** carry the position in frames and are not replayed: collect `events` before `start`.
-- **Two-way conversation.** `LivePlaybackUsage.VoiceCommunication` lets the platform's echo cancellation see what is
+- **Two-way conversation.** `LivePlaybackUsage.VOICE_COMMUNICATION` lets the platform's echo cancellation see what is
   played; see the [platform notes](05-platform-notes.md#live-playback) for what each system does with it.
 
 ## Common mistakes

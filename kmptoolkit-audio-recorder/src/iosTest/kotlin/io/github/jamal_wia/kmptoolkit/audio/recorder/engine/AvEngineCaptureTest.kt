@@ -125,11 +125,11 @@ internal fun device(id: String, kind: InputKind): AudioDeviceInfo =
     AudioDeviceInfo(AudioDeviceId(id), kind, id, true, false, emptyList(), 1)
 
 internal class CaptureFake : IosCapturePlatform {
-    var granted: PermissionState = PermissionState.Granted
+    var granted: PermissionState = PermissionState.GRANTED
     var ports: List<AudioDeviceInfo> = listOf(device("mic", InputKind.BUILT_IN))
     var current: AudioDeviceInfo? = ports.first()
     var categoryOk: Boolean = true
-    var mode: SystemMicrophoneMode? = SystemMicrophoneMode.Standard
+    var mode: SystemMicrophoneMode? = SystemMicrophoneMode.STANDARD
     var channels: Int = 1
     var broken: Boolean = false
     var taps: Int = 0
@@ -222,7 +222,7 @@ class AvEngineCaptureTest {
     private fun request(
         processing: ProcessingRequest = ProcessingRequest.Off,
         sources: AudioSources = AudioSources.microphone(),
-        pause: PauseBehavior = PauseBehavior.ReleaseInput,
+        pause: PauseBehavior = PauseBehavior.RELEASE_INPUT,
         playback: PlaybackPolicy = PlaybackPolicy(),
     ): RecordingRequest = RecordingRequest(
         playback = playback,
@@ -256,7 +256,7 @@ class AvEngineCaptureTest {
         assertEquals(44_100, opened.format.deviceSampleRate)
         assertNull(opened.format.resampledFrom)
         assertEquals(AudioDeviceId("mic"), opened.input?.device?.id)
-        assertEquals(Applied.Off, opened.processing.echoCancellation)
+        assertEquals(Applied.OFF, opened.processing.echoCancellation)
         platform.block(block(0))
         assertEquals(emptyList(), sink.audio)
     }
@@ -294,7 +294,7 @@ class AvEngineCaptureTest {
 
     @Test
     fun thePlaybackPolicy_choosesTheEarpieceAndWhatOtherAppsDo() = runTest {
-        engine().opened(request(playback = PlaybackPolicy(BuiltInOutput.Earpiece, OtherAppsAudio.Duck)))
+        engine().opened(request(playback = PlaybackPolicy(BuiltInOutput.EARPIECE, OtherAppsAudio.DUCK)))
 
         assertEquals(AudioSessionOptions(bluetoothA2dp = true, duckOthers = true), control.lastOptions)
     }
@@ -371,7 +371,7 @@ class AvEngineCaptureTest {
 
     @Test
     fun voiceProcessing_keepsOffTheMicrophoneOfABluetoothHeadset() = runTest {
-        engine().opened(request(ProcessingRequest(noiseSuppression = Toggle.On, echoCancellation = Toggle.On)))
+        engine().opened(request(ProcessingRequest(noiseSuppression = Toggle.ON, echoCancellation = Toggle.ON)))
 
         assertEquals("prefer mic", control.log.single { it.startsWith("prefer") })
     }
@@ -397,14 +397,14 @@ class AvEngineCaptureTest {
 
     @Test
     fun refusals_leaveNoSessionHoldBehind() = runTest {
-        platform.granted = PermissionState.Denied
+        platform.granted = PermissionState.DENIED
         assertEquals(RecorderError.PermissionDenied, engine().refusal())
-        platform.granted = PermissionState.Granted
+        platform.granted = PermissionState.GRANTED
         platform.broken = true
         assertIs<RecorderError.EngineFailure>(engine().refusal())
         assertEquals("restore", control.log.last { it == "restore" || it == "activate" })
         platform.broken = false
-        val echoOnly = engine().refusal(request(ProcessingRequest(echoCancellation = Toggle.On)))
+        val echoOnly = engine().refusal(request(ProcessingRequest(echoCancellation = Toggle.ON)))
         assertEquals(
             ProcessingFeature.ECHO_CANCELLATION,
             assertIs<RecorderError.UnsupportedProcessing>(echoOnly).feature,
@@ -441,8 +441,8 @@ class AvEngineCaptureTest {
 
         assertEquals("configure PLAY_AND_RECORD VOICE_CHAT hfp=false", control.log.first())
         assertEquals(true, platform.gain)
-        assertEquals(Applied.On, opened.processing.echoCancellation)
-        assertEquals(Applied.On, opened.processing.gainControl)
+        assertEquals(Applied.ON, opened.processing.echoCancellation)
+        assertEquals(Applied.ON, opened.processing.gainControl)
     }
 
     @Test
@@ -508,7 +508,7 @@ class AvEngineCaptureTest {
     @Test
     fun appPause_keepingTheInput_dropsAudioAndKeepsTheTap() = runTest {
         val capture = engine()
-        capture.opened(request(pause = PauseBehavior.KeepInput))
+        capture.opened(request(pause = PauseBehavior.KEEP_INPUT))
         capture.start()
         capture.pause()
         platform.block(block(SECOND))
@@ -546,7 +546,7 @@ class AvEngineCaptureTest {
 
     @Test
     fun anAppPauseAroundAnInterruption_countsNothingAsLost() = runTest {
-        for (pause in listOf(PauseBehavior.ReleaseInput, PauseBehavior.KeepInput)) {
+        for (pause in listOf(PauseBehavior.RELEASE_INPUT, PauseBehavior.KEEP_INPUT)) {
             val sink = SinkFake()
             val capture = engine()
             assertIs<EngineOpenResult.Opened>(capture.open(EngineOpenSpec(request(pause = pause), 7), sink))
@@ -601,14 +601,14 @@ class AvEngineCaptureTest {
             StandardTestDispatcher(testScheduler),
         )
         // The system applies a microphone mode to voice-processing audio only.
-        capture.opened(request(ProcessingRequest(noiseSuppression = Toggle.On, echoCancellation = Toggle.On)))
+        capture.opened(request(ProcessingRequest(noiseSuppression = Toggle.ON, echoCancellation = Toggle.ON)))
         sink.events.clear()
-        platform.mode = SystemMicrophoneMode.VoiceIsolation
+        platform.mode = SystemMicrophoneMode.VOICE_ISOLATION
         testScheduler.advanceTimeBy(3_500)
         testScheduler.runCurrent()
 
         val changed = assertIs<EngineEvent.ProcessingChanged>(sink.events.single())
-        assertEquals(Applied.On, changed.applied.voiceIsolation)
+        assertEquals(Applied.ON, changed.applied.voiceIsolation)
         capture.close()
     }
 

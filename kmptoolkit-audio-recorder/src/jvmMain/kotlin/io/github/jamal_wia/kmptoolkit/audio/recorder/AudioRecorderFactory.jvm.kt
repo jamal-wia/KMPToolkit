@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioBackend
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.AudioInputEngine
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.DesktopCaptureEngine
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.DesktopEncoderPort
@@ -26,12 +27,12 @@ import kotlinx.coroutines.Dispatchers
  * encoder behind the native host of macOS or Windows.
  *
  * @param coroutineContext where the recorder does its work. A `Job` in it is ignored.
- * @param backend [DesktopAudioBackend.Native] answers everything as unsupported when the native host cannot be used.
+ * @param backend [DesktopAudioBackend.NATIVE] answers everything as unsupported when the native host cannot be used.
  * @since 8.0.0
  */
 @OptIn(ToolkitInternalApi::class)
 public fun createAudioRecorder(
-    backend: DesktopAudioBackend = DesktopAudioBackend.Auto,
+    backend: DesktopAudioBackend = DesktopAudioBackend.AUTO,
     coroutineContext: CoroutineContext = Dispatchers.Default,
 ): AudioRecorder = createDesktopRecorder(
     host = desktopHost(backend),
@@ -45,7 +46,7 @@ public fun createAudioRecorder(
  * @since 8.0.0
  */
 @OptIn(ToolkitInternalApi::class)
-public fun createAudioInputs(backend: DesktopAudioBackend = DesktopAudioBackend.Auto): AudioInputs =
+public fun createAudioInputs(backend: DesktopAudioBackend = DesktopAudioBackend.AUTO): AudioInputs =
     DefaultAudioInputs(DesktopPorts(desktopHost(backend)).engine)
 
 /** The host behind [backend], or `null` when the one asked for cannot be had. */
@@ -54,9 +55,9 @@ internal fun desktopHost(
     backend: DesktopAudioBackend,
     host: (preferNative: Boolean) -> DesktopAudioHost = ::desktopAudioHost,
 ): DesktopAudioHost? = when (backend) {
-    DesktopAudioBackend.Auto -> host(true)
-    DesktopAudioBackend.JavaSound -> host(false)
-    DesktopAudioBackend.Native -> host(true).takeIf { it.runtime != DesktopAudioRuntime.JAVA_SOUND_ONLY }
+    DesktopAudioBackend.AUTO -> host(true)
+    DesktopAudioBackend.JAVA_SOUND -> host(false)
+    DesktopAudioBackend.NATIVE -> host(true).takeIf { it.runtime != DesktopAudioRuntime.JAVA_SOUND_ONLY }
 }
 
 /** The platform ports of one recorder. */

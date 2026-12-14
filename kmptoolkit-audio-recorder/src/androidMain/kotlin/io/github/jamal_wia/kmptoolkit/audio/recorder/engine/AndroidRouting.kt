@@ -251,7 +251,7 @@ internal class AndroidRouting(
         private val pinned: MutableStateFlow<PlatformDevice?> = MutableStateFlow(pinned)
         private val bound: MutableStateFlow<Binding?> = MutableStateFlow(null)
 
-        // A loss under DeviceLossPolicy.Stop that no binding has been told about yet, as during a released pause.
+        // A loss under DeviceLossPolicy.STOP that no binding has been told about yet, as during a released pause.
         private val lost: MutableStateFlow<Boolean> = MutableStateFlow(false)
         private val routed: MutableStateFlow<Int?> = MutableStateFlow(null)
         private val reported: MutableStateFlow<ActualInput?> = MutableStateFlow(null)
@@ -283,7 +283,7 @@ internal class AndroidRouting(
         /** Unpins [device] under the loss policy. False when another thread already did. */
         private fun lose(device: PlatformDevice): Boolean {
             if (!pinned.compareAndSet(device, null)) return false
-            if (deviceLoss == DeviceLossPolicy.Stop) {
+            if (deviceLoss == DeviceLossPolicy.STOP) {
                 lost.value = true
             } else {
                 held.getAndUpdate { null }?.close()
@@ -331,7 +331,7 @@ internal class AndroidRouting(
             val current: PlatformDevice? = pinned.value
             if (current != null && devices.inputs().none { it.id == current.id }) {
                 if (!lose(current)) return
-                if (deviceLoss == DeviceLossPolicy.Stop) {
+                if (deviceLoss == DeviceLossPolicy.STOP) {
                     tellLoss()
                     return
                 }

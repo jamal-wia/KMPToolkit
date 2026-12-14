@@ -3,7 +3,7 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 
 /**
- * A request whose [Toggle.IfAvailable] features are decided: each one is [Toggle.On] or [Toggle.Off] in
+ * A request whose [Toggle.IF_AVAILABLE] features are decided: each one is [Toggle.ON] or [Toggle.OFF] in
  * [request], which is what an engine is asked for.
  *
  * @param report what the engine answered for [request].
@@ -50,13 +50,13 @@ internal suspend fun resolveProcessing(
     support: suspend (RecordingRequest) -> SupportReport,
 ): ResolvedProcessing {
     val bestEffort: List<ProcessingFeature> =
-        ProcessingFeature.entries.filter { request.processing.toggle(it) == Toggle.IfAvailable }
-    var current: RecordingRequest = request.withProcessing(request.processing.with(bestEffort, Toggle.On))
+        ProcessingFeature.entries.filter { request.processing.toggle(it) == Toggle.IF_AVAILABLE }
+    var current: RecordingRequest = request.withProcessing(request.processing.with(bestEffort, Toggle.ON))
     val refused: MutableMap<ProcessingFeature, Support.No> = mutableMapOf()
     while (true) {
         val report: SupportReport = support(current)
         val now: Map<ProcessingFeature, Support.No> = bestEffort
-            .filter { current.processing.toggle(it) == Toggle.On }
+            .filter { current.processing.toggle(it) == Toggle.ON }
             .mapNotNull { feature -> (report.processing[feature] as? Support.No)?.let { feature to it } }
             .toMap()
         if (now.isEmpty()) return ResolvedProcessing(current, report, refused)
@@ -64,6 +64,6 @@ internal suspend fun resolveProcessing(
             now.filterValues { it.reason.code != UnsupportedCode.COMBINATION_NOT_OFFERED }.keys.toList()
         val dropped: List<ProcessingFeature> = lacking.ifEmpty { listOf(GIVE_UP_ORDER.first { it in now }) }
         dropped.forEach { refused[it] = now.getValue(it) }
-        current = current.withProcessing(current.processing.with(dropped, Toggle.Off))
+        current = current.withProcessing(current.processing.with(dropped, Toggle.OFF))
     }
 }

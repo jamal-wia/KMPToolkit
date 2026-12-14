@@ -209,7 +209,7 @@ internal class AvPlayerNodeLiveEngine(
         override val kind: AudioEngineClientKind = AudioEngineClientKind.PLAYER
 
         // The host applies it only next to an input, so a player alone never opens the microphone.
-        override val voiceProcessing: Boolean = usage == LivePlaybackUsage.VoiceCommunication
+        override val voiceProcessing: Boolean = usage == LivePlaybackUsage.VOICE_COMMUNICATION
 
         /**
          * Starts the node and queues audio, if the output is meant to be playing. A node may only play

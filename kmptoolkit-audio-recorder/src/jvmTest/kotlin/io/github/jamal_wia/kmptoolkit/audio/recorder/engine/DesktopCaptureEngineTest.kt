@@ -140,7 +140,7 @@ class DesktopCaptureEngineTest {
     fun `another rate than asked is refused and the line closed`() = runTest {
         host.granted = { DesktopStreamFormat(44_100, it.channelCount, it.sampleFormat) }
 
-        val strict = CaptureFormat(sampleRate = 16_000, rateConversion = RateConversion.PlatformOnly)
+        val strict = CaptureFormat(sampleRate = 16_000, rateConversion = RateConversion.PLATFORM_ONLY)
 
         assertIs<RecorderError.UnsupportedFormat>(engine().refused(raw(strict)))
         assertTrue(host.captures.last().closed)
@@ -162,7 +162,7 @@ class DesktopCaptureEngineTest {
     @Test
     fun `a device that only runs at another rate is converted when the request allows it`() = runTest {
         host.rates = setOf(48_000)
-        val format = CaptureFormat(sampleRate = 16_000, rateConversion = RateConversion.AllowLibraryResampler)
+        val format = CaptureFormat(sampleRate = 16_000, rateConversion = RateConversion.ALLOW_LIBRARY_RESAMPLER)
 
         val opened = engine().opened(raw(format))
 
@@ -173,7 +173,7 @@ class DesktopCaptureEngineTest {
     @Test
     fun `a host that answers with its own rate is converted when the request allows it`() = runTest {
         host.granted = { DesktopStreamFormat(44_100, it.channelCount, it.sampleFormat) }
-        val format = CaptureFormat(sampleRate = 16_000, rateConversion = RateConversion.AllowLibraryResampler)
+        val format = CaptureFormat(sampleRate = 16_000, rateConversion = RateConversion.ALLOW_LIBRARY_RESAMPLER)
 
         assertEquals(44_100, engine().opened(raw(format)).format.resampledFrom)
     }
@@ -183,7 +183,7 @@ class DesktopCaptureEngineTest {
         val native = FakeDesktopAudioHost(DesktopAudioRuntime.NATIVE_MACOS)
         native.granted = { DesktopStreamFormat(48_000, it.channelCount, it.sampleFormat) }
         val engine = engine(native)
-        val format = CaptureFormat(sampleRate = 16_000, rateConversion = RateConversion.AllowLibraryResampler)
+        val format = CaptureFormat(sampleRate = 16_000, rateConversion = RateConversion.ALLOW_LIBRARY_RESAMPLER)
         val sources = AudioSources.combined(
             AudioSources.microphone(),
             AudioSources.deviceAudio(DeviceAudioScope.System),
@@ -312,7 +312,7 @@ class DesktopCaptureEngineTest {
     @Test
     fun `a pause that keeps the input drops what arrives meanwhile`() = runTest {
         val engine = engine()
-        engine.opened(request(files = emptyList(), pause = PauseBehavior.KeepInput))
+        engine.opened(request(files = emptyList(), pause = PauseBehavior.KEEP_INPUT))
         engine.start()
         val stream = host.captures.single()
 
@@ -328,7 +328,7 @@ class DesktopCaptureEngineTest {
     @Test
     fun `the first buffer after a kept input resumes is reported as the first again`() = runTest {
         val engine = engine()
-        engine.opened(request(files = emptyList(), pause = PauseBehavior.KeepInput))
+        engine.opened(request(files = emptyList(), pause = PauseBehavior.KEEP_INPUT))
         engine.start()
         val stream = host.captures.single()
         stream.deliver(0.5f)
@@ -461,9 +461,9 @@ class DesktopCaptureEngineTest {
         val opened = engine(native).opened(asked)
 
         assertEquals(native.voice, native.captures.single().request.voice)
-        assertEquals(Applied.On, opened.processing.noiseSuppression)
-        assertEquals(Applied.Unknown, opened.processing.echoCancellation)
-        assertEquals(Applied.Off, opened.processing.voiceIsolation)
+        assertEquals(Applied.ON, opened.processing.noiseSuppression)
+        assertEquals(Applied.UNKNOWN, opened.processing.echoCancellation)
+        assertEquals(Applied.OFF, opened.processing.voiceIsolation)
         val report = engine(native).support(asked)
         assertEquals(Support.Supported, report.processing[ProcessingFeature.ECHO_CANCELLATION])
         assertIs<Support.No>(report.processing[ProcessingFeature.VOICE_ISOLATION])
@@ -480,7 +480,7 @@ class DesktopCaptureEngineTest {
         native.tied = setOf(DesktopVoiceFeature.NOISE_SUPPRESSION, DesktopVoiceFeature.ECHO_CANCELLATION)
         val asked = RecordingRequest(
             outputs = request(files = emptyList()).outputs,
-            processing = ProcessingRequest(noiseSuppression = Toggle.On),
+            processing = ProcessingRequest(noiseSuppression = Toggle.ON),
         )
         val notOffered = Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED)
 
@@ -503,7 +503,7 @@ class DesktopCaptureEngineTest {
 
         val engine = engine(native)
 
-        assertEquals(PermissionState.Denied, engine.permission())
+        assertEquals(PermissionState.DENIED, engine.permission())
         val refused = assertIs<RecorderError.UnsupportedSource>(engine.refused(scoped))
         assertEquals(Unsupported(UnsupportedCode.OS_VERSION_TOO_OLD, "10.0.20348"), refused.reason)
         assertTrue(native.captures.isEmpty())
@@ -608,7 +608,7 @@ class DesktopCaptureEngineTest {
     @Test
     fun `a lost device ends the input when the request says stop`() = runTest {
         val engine = engine()
-        engine.opened(request(files = emptyList(), deviceLoss = DeviceLossPolicy.Stop))
+        engine.opened(request(files = emptyList(), deviceLoss = DeviceLossPolicy.STOP))
         engine.start()
 
         host.captures.single().die(DesktopAudioError.DEVICE_LOST)
@@ -658,7 +658,7 @@ class DesktopCaptureEngineTest {
         stream.applied.value = mapOf(DesktopVoiceFeature.ECHO_CANCELLATION to true)
 
         val changed = assertIs<EngineEvent.ProcessingChanged>(sink.kinds().single())
-        assertEquals(Applied.On, changed.applied.echoCancellation)
+        assertEquals(Applied.ON, changed.applied.echoCancellation)
         engine.close()
         stream.applied.value = emptyMap()
         assertEquals(1, sink.events.size)

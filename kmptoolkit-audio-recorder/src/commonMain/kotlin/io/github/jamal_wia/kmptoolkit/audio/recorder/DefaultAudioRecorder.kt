@@ -406,9 +406,9 @@ internal class DefaultAudioRecorder(
         val request: RecordingRequest = session.request
         val usesMicrophone: Boolean = request.sources.microphoneInput != null
         if (usesMicrophone) {
-            if (engine.permission() == PermissionState.NotDetermined) requestPermission?.invoke()
+            if (engine.permission() == PermissionState.NOT_DETERMINED) requestPermission?.invoke()
             val permission: PermissionState = engine.permission()
-            if (permission == PermissionState.Denied || permission == PermissionState.NotDetermined) {
+            if (permission == PermissionState.DENIED || permission == PermissionState.NOT_DETERMINED) {
                 return RecorderError.PermissionDenied
             }
         }
@@ -452,9 +452,9 @@ internal class DefaultAudioRecorder(
             // An engine may learn only by trying that a best-effort feature is not there.
             val error: RecorderError = (result as EngineOpenResult.Refused).error
             val feature: ProcessingFeature = (error as? RecorderError.UnsupportedProcessing)?.feature ?: return error
-            if (request.processing.toggle(feature) != Toggle.IfAvailable) return error
-            if (asked.processing.toggle(feature) != Toggle.On) return error
-            asked = asked.withProcessing(asked.processing.with(listOf(feature), Toggle.Off))
+            if (request.processing.toggle(feature) != Toggle.IF_AVAILABLE) return error
+            if (asked.processing.toggle(feature) != Toggle.ON) return error
+            asked = asked.withProcessing(asked.processing.with(listOf(feature), Toggle.OFF))
         }
         session.format = opened.format
         if (isReleased()) return releasedWhilePreparing
@@ -536,9 +536,9 @@ internal class DefaultAudioRecorder(
         (report.input as? Support.No)?.let { return RecorderError.InputUnavailable(it.reason) }
         for (feature in ProcessingFeature.entries) {
             val answer: Support.No = report.processing[feature] as? Support.No ?: continue
-            if (request.processing.toggle(feature) == Toggle.On) return RecorderError.UnsupportedProcessing(feature, answer.reason)
+            if (request.processing.toggle(feature) == Toggle.ON) return RecorderError.UnsupportedProcessing(feature, answer.reason)
         }
-        if (request.pause == PauseBehavior.KeepInput) {
+        if (request.pause == PauseBehavior.KEEP_INPUT) {
             (report.pauseKeepInput as? Support.No)?.let { return RecorderError.UnsupportedSource(it.reason) }
         }
         if (request.playback != null) {
@@ -1076,7 +1076,7 @@ internal class DefaultAudioRecorder(
                 val continuable: Boolean = reason is InterruptionReason.AudioSessionInterrupted ||
                     reason == InterruptionReason.BuiltInMicrophoneMuted ||
                     reason == InterruptionReason.MicrophoneSilenced
-                if (continuable && session.request.interruption == InterruptionPolicy.Continue) {
+                if (continuable && session.request.interruption == InterruptionPolicy.CONTINUE) {
                     session.interruptedBy = reason
                 } else if (reason != InterruptionReason.MicrophoneSilenced || capturing) {
                     endBySystem(session, reason)
@@ -1085,12 +1085,12 @@ internal class DefaultAudioRecorder(
             is EngineEvent.InterruptionEnded -> onInterruptionEnded(session, state, event.shouldResume)
             is EngineEvent.Silenced -> if (event.silenced) {
                 val ends: Boolean = engine.silenceEndsRecording &&
-                    session.request.interruption == InterruptionPolicy.Stop
+                    session.request.interruption == InterruptionPolicy.STOP
                 if (capturing && ends) debounceSilence(session)
             } else {
                 stopSilence(session)
             }
-            EngineEvent.DeviceLost -> if (session.request.deviceLoss == DeviceLossPolicy.Stop) {
+            EngineEvent.DeviceLost -> if (session.request.deviceLoss == DeviceLossPolicy.STOP) {
                 endBySystem(session, InterruptionReason.InputDeviceLost)
             }
             is EngineEvent.Died -> endBySystem(session, InterruptionReason.EngineDied(event.platformCode))

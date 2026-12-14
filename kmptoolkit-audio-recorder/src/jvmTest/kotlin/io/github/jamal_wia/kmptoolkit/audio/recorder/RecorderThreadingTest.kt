@@ -78,7 +78,7 @@ class RecorderThreadingTest {
     fun twoEndsReportedInsidePauseEndTheRecordingOnce() = runTest {
         val harness = Harness(this)
         val park = Park()
-        harness.record(request(deviceLoss = DeviceLossPolicy.Stop))
+        harness.record(request(deviceLoss = DeviceLossPolicy.STOP))
         harness.engine.onPause = { park.park() }
 
         parked(park, { harness.recorder.pause() }) {

@@ -96,7 +96,7 @@ class AndroidRoutingTest {
     private suspend fun open(
         catalog: FakeCatalog,
         selection: InputSelection,
-        loss: DeviceLossPolicy = DeviceLossPolicy.FollowSystem,
+        loss: DeviceLossPolicy = DeviceLossPolicy.FOLLOW_SYSTEM,
         sdk: Int = 34,
     ): MicrophoneRoute = routing(catalog, sdk).open(selection, loss).also { it.bind(record) { e -> events.add(e) } }
 
@@ -147,7 +147,7 @@ class AndroidRoutingTest {
 
         events.clear()
         val stopping = FakeCatalog(BUILT_IN, WIRED)
-        open(stopping, InputSelection.Device(deviceIdOf(WIRED.id)), DeviceLossPolicy.Stop)
+        open(stopping, InputSelection.Device(deviceIdOf(WIRED.id)), DeviceLossPolicy.STOP)
         stopping.present.remove(WIRED)
         stopping.changed()
         stopping.changed()
@@ -158,7 +158,7 @@ class AndroidRoutingTest {
     @Test
     fun `a device lost while the input is released is reported when the next record is bound`() = runTest {
         val catalog = FakeCatalog(BUILT_IN, WIRED)
-        val route = open(catalog, InputSelection.Device(deviceIdOf(WIRED.id)), DeviceLossPolicy.Stop)
+        val route = open(catalog, InputSelection.Device(deviceIdOf(WIRED.id)), DeviceLossPolicy.STOP)
 
         route.unbind()
         catalog.present.remove(WIRED)
@@ -174,7 +174,7 @@ class AndroidRoutingTest {
         record.refusesPreferred = true
         val stopping = FakeCatalog(BUILT_IN, WIRED)
 
-        open(stopping, InputSelection.Device(deviceIdOf(WIRED.id)), DeviceLossPolicy.Stop)
+        open(stopping, InputSelection.Device(deviceIdOf(WIRED.id)), DeviceLossPolicy.STOP)
 
         assertEquals(listOf<EngineEvent>(EngineEvent.DeviceLost), events)
         events.clear()
@@ -191,7 +191,7 @@ class AndroidRoutingTest {
         engine.open(
             EngineOpenSpec(
                 request {
-                    deviceLoss = DeviceLossPolicy.Stop
+                    deviceLoss = DeviceLossPolicy.STOP
                     this.selection = InputSelection.Device(deviceIdOf(WIRED.id))
                 },
                 1,

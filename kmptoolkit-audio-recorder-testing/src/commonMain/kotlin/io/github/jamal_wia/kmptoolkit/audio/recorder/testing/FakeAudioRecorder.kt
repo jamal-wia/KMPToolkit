@@ -145,7 +145,7 @@ public class FakeAudioRecorder(
         this.request = request
         sequence++
         files = request.outputs.files.map { PlannedFile(it.id, it.path ?: generatePath(request, it), track = 0) }
-        val applied = AppliedProcessing(Applied.Off, Applied.Off, Applied.Off, Applied.Off, systemMicrophoneMode = null)
+        val applied = AppliedProcessing(Applied.OFF, Applied.OFF, Applied.OFF, Applied.OFF, systemMicrophoneMode = null)
         _input.value = actualInput
         _processing.value = applied
         val armed: Boolean = request.preRoll > Duration.ZERO || request.trigger is StartTrigger.OnSound

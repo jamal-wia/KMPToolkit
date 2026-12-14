@@ -9,7 +9,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 
-/** [Toggle.IfAvailable]: what the platform lacks is left off, what it has is asked, [Toggle.On] still refuses. */
+/** [Toggle.IF_AVAILABLE]: what the platform lacks is left off, what it has is asked, [Toggle.ON] still refuses. */
 @OptIn(ToolkitInternalApi::class)
 class RecorderBestEffortProcessingTest {
 
@@ -35,12 +35,12 @@ class RecorderBestEffortProcessingTest {
 
     /** As iOS: echo cancellation and noise suppression are one switch, gain control exists only inside it. */
     private fun paired(request: RecordingRequest): SupportReport {
-        val echo: Boolean = request.processing.echoCancellation == Toggle.On
-        val noise: Boolean = request.processing.noiseSuppression == Toggle.On
+        val echo: Boolean = request.processing.echoCancellation == Toggle.ON
+        val noise: Boolean = request.processing.noiseSuppression == Toggle.ON
         val refused: MutableList<ProcessingFeature> = mutableListOf()
         if (echo && !noise) refused += ProcessingFeature.ECHO_CANCELLATION
         if (noise && !echo) refused += ProcessingFeature.NOISE_SUPPRESSION
-        if (request.processing.gainControl == Toggle.On && !(echo && noise)) refused += ProcessingFeature.GAIN_CONTROL
+        if (request.processing.gainControl == Toggle.ON && !(echo && noise)) refused += ProcessingFeature.GAIN_CONTROL
         return report(refused.associateWith { UnsupportedCode.COMBINATION_NOT_OFFERED })
     }
 
@@ -81,7 +81,7 @@ class RecorderBestEffortProcessingTest {
     @Test
     fun aHalfOfAPairIsLeftOffWhenTheOtherIsOff() = runTest {
         val request = voice(
-            ProcessingRequest(echoCancellation = Toggle.IfAvailable, gainControl = Toggle.IfAvailable),
+            ProcessingRequest(echoCancellation = Toggle.IF_AVAILABLE, gainControl = Toggle.IF_AVAILABLE),
         )
 
         val resolved = resolveProcessing(request) { paired(it) }

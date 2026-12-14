@@ -197,13 +197,13 @@ class TrackMixerTest {
         val mixer = TrackMixer(1, sampleRate = 1_000, maxSkewFrames = 500)
         mixer.add(0, FloatArray(1) { 0f }, captureNanos = 0)
         mixer.add(1, FloatArray(1) { 0f }, captureNanos = 0)
-        mixer.add(0, FloatArray(1) { 0f }, gapFrames = 10_000, cause = LossCause.Interruption)
+        mixer.add(0, FloatArray(1) { 0f }, gapFrames = 10_000, cause = LossCause.INTERRUPTION)
         val mixed: List<Mixed> =
-            mixer.add(1, FloatArray(1) { 0f }, gapFrames = 10_000, cause = LossCause.Interruption)
+            mixer.add(1, FloatArray(1) { 0f }, gapFrames = 10_000, cause = LossCause.INTERRUPTION)
         assertEquals(10_001L, mixed.sumOf { it.samples.size.toLong() })
         assertTrue(mixed.all { it.samples.size <= 1_000 })
         assertEquals(
-            listOf(LossCause.Interruption, LossCause.Interruption),
+            listOf(LossCause.INTERRUPTION, LossCause.INTERRUPTION),
             mixed.flatMap { it.gaps }.map { it.cause },
         )
     }

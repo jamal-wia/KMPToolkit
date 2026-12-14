@@ -2,6 +2,7 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioBackend
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
@@ -43,7 +44,7 @@ internal class DesktopLiveEngine(private val host: DesktopAudioHost) : LiveOutpu
                 DesktopStreamRequest(
                     DesktopStreamFormat(format.sampleRate, format.channelCount, DesktopSampleFormat.FLOAT32),
                     framesPerBuffer = opened.blockFrames,
-                    voice = if (usage == LivePlaybackUsage.VoiceCommunication) {
+                    voice = if (usage == LivePlaybackUsage.VOICE_COMMUNICATION) {
                         setOf(DesktopVoiceFeature.ECHO_CANCELLATION)
                     } else {
                         emptySet()
@@ -183,12 +184,12 @@ private class UnavailableLiveEngine : LiveOutputEngine {
 
 /** The output behind [backend], for the platform factory of the live player. */
 internal fun desktopLiveOutputEngine(
-    backend: DesktopLiveBackend,
+    backend: DesktopAudioBackend,
     host: (preferNative: Boolean) -> DesktopAudioHost = ::desktopAudioHost,
 ): LiveOutputEngine = when (backend) {
-    DesktopLiveBackend.Auto -> DesktopLiveEngine(host(true))
-    DesktopLiveBackend.JavaSound -> DesktopLiveEngine(host(false))
-    DesktopLiveBackend.Native -> host(true)
+    DesktopAudioBackend.AUTO -> DesktopLiveEngine(host(true))
+    DesktopAudioBackend.JAVA_SOUND -> DesktopLiveEngine(host(false))
+    DesktopAudioBackend.NATIVE -> host(true)
         .takeIf { it.runtime != DesktopAudioRuntime.JAVA_SOUND_ONLY }
         ?.let(::DesktopLiveEngine)
         ?: UnavailableLiveEngine()

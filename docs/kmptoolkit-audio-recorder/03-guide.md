@@ -46,7 +46,7 @@ of the pre-roll) and the next chunk carries `droppedFrames`:
 `next.startFrame == previous.startFrame + previous.frameCount + next.droppedFrames`. The WAV is unaffected by a slow
 collector. With several collectors the sample array is shared: treat it as read-only. Where the hardware or a desktop host does not
 open at 16 kHz the library resamples and says so in `ActualFormat.resampledFrom`; an app that must have the hardware
-rate passes `RateConversion.PlatformOnly` and gets `UnsupportedFormat` instead.
+rate passes `RateConversion.PLATFORM_ONLY` and gets `UnsupportedFormat` instead.
 
 ### Two-way conversation
 
@@ -58,7 +58,7 @@ val recorderRequest = RecordingRequest(
 )
 val player: LiveAudioPlayer = createLiveAudioPlayer(
     context,                                        // Android only
-    LivePlaybackConfig(LiveAudioFormat(16_000, 1), usage = LivePlaybackUsage.VoiceCommunication),
+    LivePlaybackConfig(LiveAudioFormat(16_000, 1), usage = LivePlaybackUsage.VOICE_COMMUNICATION),
 )
 player.start()
 incoming.collect { samples -> player.writeAll(samples) }
@@ -66,13 +66,13 @@ incoming.collect { samples -> player.writeAll(samples) }
 
 `RecordingRequest.playback` is null by default: playback does what the platform does (on iOS the reply comes out of a
 connected headset, Bluetooth keeping its music quality, or else the loudspeaker, and other apps' audio stops).
-`PlaybackPolicy(BuiltInOutput.Earpiece, OtherAppsAudio.Mix)` asks for something else; ask `support(request).playback`
+`PlaybackPolicy(BuiltInOutput.EARPIECE, OtherAppsAudio.MIX)` asks for something else; ask `support(request).playback`
 first, since a platform that cannot do it refuses the request. `PreparedRecording.output` and the `OutputChanged`
 event tell where the sound really goes.
 
 Not every platform gives all three processing features (see the platform notes). `VoiceCommunication` asks for each with
-`Toggle.IfAvailable`: it is never refused for a missing one, and `recorder.processing.value` tells what is applied (on
-iOS and macOS echo cancellation and noise suppression come together). `VoiceCommunicationStrict`, or `Toggle.On`, is
+`Toggle.IF_AVAILABLE`: it is never refused for a missing one, and `recorder.processing.value` tells what is applied (on
+iOS and macOS echo cancellation and noise suppression come together). `VoiceCommunicationStrict`, or `Toggle.ON`, is
 refused with `UnsupportedProcessing` instead; `AudioInputs.support` tells in advance.
 Neither the player nor, by default, the recorder resumes by itself after a phone call.
 
@@ -97,7 +97,7 @@ headphones stops monitoring, the recording goes on and `RecordingEvent.Monitorin
 val request = RecordingRequest(
     outputs = RecordingOutputs(files = listOf(EncodedOutput(OutputId("flac"), Codec.Flac()))),
     split = SplitPolicy(maxDuration = 30.minutes),
-    pause = PauseBehavior.KeepInput,                // only if a resume must not reopen the microphone
+    pause = PauseBehavior.KEEP_INPUT,                // only if a resume must not reopen the microphone
     trigger = StartTrigger.OnSound(thresholdDbfs = -35f),
     preRoll = 5.seconds,
     minimumFreeSpaceBytes = 100L * 1024 * 1024,
@@ -211,9 +211,9 @@ as `RecordingEvent.ExtensionFileFailed`. See
 
 ### Network streaming both ways
 
-Send `audio` chunks (`samples`, `startFrame`, `droppedFrames`) to your transport and feed received audio to a
-`LiveAudioPlayer`. `write` queues without suspending and returns how much was taken; `writeAll` suspends until all of it
-is queued.
+Send the chunks of `PreparedRecording.audio` (`toPcm16LittleEndian()` or `samples`, with `startFrame` and
+`droppedFrames`) to your transport and feed received audio to a `LiveAudioPlayer`. `write` and `writePcm16` queue without
+suspending and return how much was taken; `writeAll` and `writeAllPcm16` suspend until all of it is queued.
 
 ## Asking before recording
 
@@ -228,8 +228,8 @@ is queued.
 | `PermissionDenied` | run your permission flow, then `prepare` again |
 | `IllegalState`, `AlreadyReleased` | a wiring bug, or the system is just ending the recording |
 | `DirectoryNotWritable`, `InsufficientStorage` | choose another path or free space |
-| `UnsupportedFormat` | change rate or channels, or drop `RateConversion.PlatformOnly` |
-| `UnsupportedProcessing`, `UnsupportedSource`, `UnsupportedCodec` | read `reason.code`; drop the feature (or ask it `IfAvailable`) or pick another |
+| `UnsupportedFormat` | change rate or channels, or drop `RateConversion.PLATFORM_ONLY` |
+| `UnsupportedProcessing`, `UnsupportedSource`, `UnsupportedCodec` | read `reason.code`; drop the feature (or ask it `IF_AVAILABLE`) or pick another |
 | `InputUnavailable` | the chosen device is not there; fall back to `SystemDefault` with the user's knowledge |
 | `OutputOpenFailed` | the file or encoder of `output` could not be opened |
 | `MicrophoneBusy` | another recording (`owner`) or another app (`owner == null`) holds it |
@@ -249,11 +249,11 @@ is queued.
 | `AudioSessionInterrupted(wasSuspended)` | iOS: call, Siri, another app, or the app was suspended |
 | `MicrophoneSilenced` | Android 10+: the system silenced the input (another app, or background without a service) |
 | `EngineDied(platformCode)` | the media service or stream failed |
-| `InputDeviceLost` | the device went away under `DeviceLossPolicy.Stop` |
+| `InputDeviceLost` | the device went away under `DeviceLossPolicy.STOP` |
 | `ProjectionStopped` | the Android projection stopped or the broadcast ended |
 
-With `InterruptionPolicy.Continue` the first two carry on when the system allows it; the gap is reported. The default
-`DeviceLossPolicy.FollowSystem` keeps recording from whatever the system chooses.
+With `InterruptionPolicy.CONTINUE` the first two carry on when the system allows it; the gap is reported. The default
+`DeviceLossPolicy.FOLLOW_SYSTEM` keeps recording from whatever the system chooses.
 
 ## Watching events
 
@@ -318,8 +318,8 @@ recorder.start()
 
 - **Save the last 30 seconds.** `preRoll = 30.seconds` keeps them while the recorder is `Armed`; `start()` then `stop()`
   writes them, and the next `prepare` opens the input again.
-- **Push-to-talk.** `pause()` and `resume()` with `PauseBehavior.KeepInput` answer at once and the privacy indicator stays
-  on. With the default `ReleaseInput` every press waits for the device to open again.
+- **Push-to-talk.** `pause()` and `resume()` with `PauseBehavior.KEEP_INPUT` answer at once and the privacy indicator stays
+  on. With the default `RELEASE_INPUT` every press waits for the device to open again.
 - **Choosing a microphone.** `AudioInputs.devices.value.filter { it.isInput }` lists them and
   `InputSelection.Device(id)` takes one. Before storing an `AudioDeviceId` see whether it lasts: on Android it does not
   (it is new after a reconnect or a restart; store the kind and name), on iOS it is the port's UID, on a native desktop

@@ -123,12 +123,12 @@ class AudioRecordEngineTest {
     fun `a refused rate is delivered at a fallback rate only when resampling is allowed`() = runTest {
         harness.records.refused = { it.sampleRate == 96_000 }
         val engine = harness.engine()
-        val format = CaptureFormat(sampleRate = 96_000, rateConversion = RateConversion.AllowLibraryResampler)
+        val format = CaptureFormat(sampleRate = 96_000, rateConversion = RateConversion.ALLOW_LIBRARY_RESAMPLER)
 
         val opened = assertIs<EngineOpenResult.Opened>(open(engine) { this.format = format })
 
         assertEquals(48_000, opened.format.resampledFrom)
-        val strict = CaptureFormat(sampleRate = 96_000, rateConversion = RateConversion.PlatformOnly)
+        val strict = CaptureFormat(sampleRate = 96_000, rateConversion = RateConversion.PLATFORM_ONLY)
         assertIs<EngineOpenResult.Refused>(open(engine) { this.format = strict })
     }
 
@@ -136,7 +136,7 @@ class AudioRecordEngineTest {
     fun `a record rebuilt on resume keeps the reported rate`() = runTest {
         harness.records.refused = { it.sampleRate == 96_000 }
         val engine = harness.engine()
-        val format = CaptureFormat(sampleRate = 96_000, rateConversion = RateConversion.AllowLibraryResampler)
+        val format = CaptureFormat(sampleRate = 96_000, rateConversion = RateConversion.ALLOW_LIBRARY_RESAMPLER)
         open(engine) { this.format = format }
         engine.start()
         engine.pause()
@@ -315,7 +315,7 @@ class AudioRecordEngineTest {
         val result = open(engine)
 
         assertEquals(RecorderError.PermissionDenied, assertIs<EngineOpenResult.Refused>(result).error)
-        assertEquals(PermissionState.Denied, engine.permission())
+        assertEquals(PermissionState.DENIED, engine.permission())
         assertTrue(harness.log.calls.isEmpty())
     }
 
@@ -424,7 +424,7 @@ class AudioRecordEngineTest {
     fun `an overrun while a kept input is paused is not reported as loss`() = runTest {
         harness.records.onBuild = { it.bufferFrames = 1_000 }
         val engine = harness.engine()
-        open(engine) { pause = PauseBehavior.KeepInput }
+        open(engine) { pause = PauseBehavior.KEEP_INPUT }
         engine.start()
         val record = harness.records.built.single()
         record.blockAt(100)
@@ -568,7 +568,7 @@ class AudioRecordEngineTest {
     @Test
     fun `a kept input is read but not delivered while paused`() = runTest {
         val engine = harness.engine()
-        open(engine) { pause = PauseBehavior.KeepInput }
+        open(engine) { pause = PauseBehavior.KEEP_INPUT }
         engine.start()
         val record = harness.records.built.single()
 

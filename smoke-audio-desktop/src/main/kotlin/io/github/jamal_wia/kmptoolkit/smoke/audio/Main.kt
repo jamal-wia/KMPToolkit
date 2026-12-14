@@ -5,7 +5,7 @@ import io.github.jamal_wia.kmptoolkit.audio.player.AudioSource
 import io.github.jamal_wia.kmptoolkit.audio.player.PlayerState
 import io.github.jamal_wia.kmptoolkit.audio.player.javafx.createJavaFxAudioPlayer
 import io.github.jamal_wia.kmptoolkit.audio.player.javafx.isJavaFxAudioPlayerAvailable
-import io.github.jamal_wia.kmptoolkit.audio.player.live.DesktopLiveBackend
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioBackend
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveAudioFormat
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveAudioPlayer
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LivePlaybackConfig
@@ -16,7 +16,6 @@ import io.github.jamal_wia.kmptoolkit.audio.player.live.createLiveAudioPlayer
 import io.github.jamal_wia.kmptoolkit.audio.player.vlcj.createVlcjAudioPlayer
 import io.github.jamal_wia.kmptoolkit.audio.player.vlcj.isVlcAudioPlayerAvailable
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioRecorder
-import io.github.jamal_wia.kmptoolkit.audio.recorder.DesktopAudioBackend
 import io.github.jamal_wia.kmptoolkit.audio.recorder.createAudioRecorder
 import java.io.File
 import java.nio.ByteBuffer
@@ -64,7 +63,7 @@ private fun nativeRequired(required: Boolean): Boolean {
 }
 
 private fun runRecorder(directory: File, native: Boolean): EngineOutcome {
-    val backend: DesktopAudioBackend = if (native) DesktopAudioBackend.Native else DesktopAudioBackend.Auto
+    val backend: DesktopAudioBackend = if (native) DesktopAudioBackend.NATIVE else DesktopAudioBackend.AUTO
     println("recorder: backend=$backend")
     var recorder: AudioRecorder? = null
     var outcome: EngineOutcome = try {
@@ -101,7 +100,7 @@ private suspend fun playLiveTone(player: LiveAudioPlayer): EngineOutcome {
 }
 
 private fun runLivePlayer(native: Boolean): EngineOutcome {
-    val backend: DesktopLiveBackend = if (native) DesktopLiveBackend.Native else DesktopLiveBackend.Auto
+    val backend: DesktopAudioBackend = if (native) DesktopAudioBackend.NATIVE else DesktopAudioBackend.AUTO
     println("live: backend=$backend")
     var player: LiveAudioPlayer? = null
     var outcome: EngineOutcome = try {

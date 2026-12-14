@@ -21,9 +21,9 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/ActualInput {
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/Applied : java/lang/Enum {
-	public static final field Off Lio/github/jamal_wia/kmptoolkit/audio/recorder/Applied;
-	public static final field On Lio/github/jamal_wia/kmptoolkit/audio/recorder/Applied;
-	public static final field Unknown Lio/github/jamal_wia/kmptoolkit/audio/recorder/Applied;
+	public static final field OFF Lio/github/jamal_wia/kmptoolkit/audio/recorder/Applied;
+	public static final field ON Lio/github/jamal_wia/kmptoolkit/audio/recorder/Applied;
+	public static final field UNKNOWN Lio/github/jamal_wia/kmptoolkit/audio/recorder/Applied;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/Applied;
 	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/audio/recorder/Applied;
@@ -147,10 +147,10 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorder$D
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorderFactory_jvmKt {
-	public static final fun createAudioInputs (Lio/github/jamal_wia/kmptoolkit/audio/recorder/DesktopAudioBackend;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioInputs;
-	public static synthetic fun createAudioInputs$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/DesktopAudioBackend;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioInputs;
-	public static final fun createAudioRecorder (Lio/github/jamal_wia/kmptoolkit/audio/recorder/DesktopAudioBackend;Lkotlin/coroutines/CoroutineContext;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorder;
-	public static synthetic fun createAudioRecorder$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/DesktopAudioBackend;Lkotlin/coroutines/CoroutineContext;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorder;
+	public static final fun createAudioInputs (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioBackend;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioInputs;
+	public static synthetic fun createAudioInputs$default (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioBackend;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioInputs;
+	public static final fun createAudioRecorder (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioBackend;Lkotlin/coroutines/CoroutineContext;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorder;
+	public static synthetic fun createAudioRecorder$default (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioBackend;Lkotlin/coroutines/CoroutineContext;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorder;
 }
 
 public abstract class io/github/jamal_wia/kmptoolkit/audio/recorder/AudioSources {
@@ -168,8 +168,8 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/AudioSources$Co
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/BuiltInOutput : java/lang/Enum {
-	public static final field Earpiece Lio/github/jamal_wia/kmptoolkit/audio/recorder/BuiltInOutput;
-	public static final field Loudspeaker Lio/github/jamal_wia/kmptoolkit/audio/recorder/BuiltInOutput;
+	public static final field EARPIECE Lio/github/jamal_wia/kmptoolkit/audio/recorder/BuiltInOutput;
+	public static final field LOUDSPEAKER Lio/github/jamal_wia/kmptoolkit/audio/recorder/BuiltInOutput;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/BuiltInOutput;
 	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/audio/recorder/BuiltInOutput;
@@ -235,15 +235,6 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/Codec$Opus : io
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class io/github/jamal_wia/kmptoolkit/audio/recorder/DesktopAudioBackend : java/lang/Enum {
-	public static final field Auto Lio/github/jamal_wia/kmptoolkit/audio/recorder/DesktopAudioBackend;
-	public static final field JavaSound Lio/github/jamal_wia/kmptoolkit/audio/recorder/DesktopAudioBackend;
-	public static final field Native Lio/github/jamal_wia/kmptoolkit/audio/recorder/DesktopAudioBackend;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/DesktopAudioBackend;
-	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/audio/recorder/DesktopAudioBackend;
-}
-
 public abstract class io/github/jamal_wia/kmptoolkit/audio/recorder/DeviceAudioScope {
 }
 
@@ -268,8 +259,8 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/DeviceAudioScop
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/DeviceLossPolicy : java/lang/Enum {
-	public static final field FollowSystem Lio/github/jamal_wia/kmptoolkit/audio/recorder/DeviceLossPolicy;
-	public static final field Stop Lio/github/jamal_wia/kmptoolkit/audio/recorder/DeviceLossPolicy;
+	public static final field FOLLOW_SYSTEM Lio/github/jamal_wia/kmptoolkit/audio/recorder/DeviceLossPolicy;
+	public static final field STOP Lio/github/jamal_wia/kmptoolkit/audio/recorder/DeviceLossPolicy;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/DeviceLossPolicy;
 	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/audio/recorder/DeviceLossPolicy;
@@ -350,8 +341,8 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/InputSelection$
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/InterruptionPolicy : java/lang/Enum {
-	public static final field Continue Lio/github/jamal_wia/kmptoolkit/audio/recorder/InterruptionPolicy;
-	public static final field Stop Lio/github/jamal_wia/kmptoolkit/audio/recorder/InterruptionPolicy;
+	public static final field CONTINUE Lio/github/jamal_wia/kmptoolkit/audio/recorder/InterruptionPolicy;
+	public static final field STOP Lio/github/jamal_wia/kmptoolkit/audio/recorder/InterruptionPolicy;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/InterruptionPolicy;
 	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/audio/recorder/InterruptionPolicy;
@@ -437,11 +428,11 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/LevelSettings {
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/LossCause : java/lang/Enum {
-	public static final field EngineRestart Lio/github/jamal_wia/kmptoolkit/audio/recorder/LossCause;
-	public static final field IngestOverflow Lio/github/jamal_wia/kmptoolkit/audio/recorder/LossCause;
-	public static final field Interruption Lio/github/jamal_wia/kmptoolkit/audio/recorder/LossCause;
-	public static final field PlatformOverrun Lio/github/jamal_wia/kmptoolkit/audio/recorder/LossCause;
-	public static final field SourceStalled Lio/github/jamal_wia/kmptoolkit/audio/recorder/LossCause;
+	public static final field ENGINE_RESTART Lio/github/jamal_wia/kmptoolkit/audio/recorder/LossCause;
+	public static final field INGEST_OVERFLOW Lio/github/jamal_wia/kmptoolkit/audio/recorder/LossCause;
+	public static final field INTERRUPTION Lio/github/jamal_wia/kmptoolkit/audio/recorder/LossCause;
+	public static final field PLATFORM_OVERRUN Lio/github/jamal_wia/kmptoolkit/audio/recorder/LossCause;
+	public static final field SOURCE_STALLED Lio/github/jamal_wia/kmptoolkit/audio/recorder/LossCause;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/LossCause;
 	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/audio/recorder/LossCause;
@@ -468,9 +459,9 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/OpusApplication
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/OtherAppsAudio : java/lang/Enum {
-	public static final field Duck Lio/github/jamal_wia/kmptoolkit/audio/recorder/OtherAppsAudio;
-	public static final field Mix Lio/github/jamal_wia/kmptoolkit/audio/recorder/OtherAppsAudio;
-	public static final field Stop Lio/github/jamal_wia/kmptoolkit/audio/recorder/OtherAppsAudio;
+	public static final field DUCK Lio/github/jamal_wia/kmptoolkit/audio/recorder/OtherAppsAudio;
+	public static final field MIX Lio/github/jamal_wia/kmptoolkit/audio/recorder/OtherAppsAudio;
+	public static final field STOP Lio/github/jamal_wia/kmptoolkit/audio/recorder/OtherAppsAudio;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/OtherAppsAudio;
 	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/audio/recorder/OtherAppsAudio;
@@ -547,8 +538,8 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/OutputId {
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/PauseBehavior : java/lang/Enum {
-	public static final field KeepInput Lio/github/jamal_wia/kmptoolkit/audio/recorder/PauseBehavior;
-	public static final field ReleaseInput Lio/github/jamal_wia/kmptoolkit/audio/recorder/PauseBehavior;
+	public static final field KEEP_INPUT Lio/github/jamal_wia/kmptoolkit/audio/recorder/PauseBehavior;
+	public static final field RELEASE_INPUT Lio/github/jamal_wia/kmptoolkit/audio/recorder/PauseBehavior;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/PauseBehavior;
 	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/audio/recorder/PauseBehavior;
@@ -630,8 +621,8 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/ProcessorOutput
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/RateConversion : java/lang/Enum {
-	public static final field AllowLibraryResampler Lio/github/jamal_wia/kmptoolkit/audio/recorder/RateConversion;
-	public static final field PlatformOnly Lio/github/jamal_wia/kmptoolkit/audio/recorder/RateConversion;
+	public static final field ALLOW_LIBRARY_RESAMPLER Lio/github/jamal_wia/kmptoolkit/audio/recorder/RateConversion;
+	public static final field PLATFORM_ONLY Lio/github/jamal_wia/kmptoolkit/audio/recorder/RateConversion;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/RateConversion;
 	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/audio/recorder/RateConversion;
@@ -1359,19 +1350,19 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/SupportReport {
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/SystemMicrophoneMode : java/lang/Enum {
-	public static final field Standard Lio/github/jamal_wia/kmptoolkit/audio/recorder/SystemMicrophoneMode;
-	public static final field Unknown Lio/github/jamal_wia/kmptoolkit/audio/recorder/SystemMicrophoneMode;
-	public static final field VoiceIsolation Lio/github/jamal_wia/kmptoolkit/audio/recorder/SystemMicrophoneMode;
-	public static final field WideSpectrum Lio/github/jamal_wia/kmptoolkit/audio/recorder/SystemMicrophoneMode;
+	public static final field STANDARD Lio/github/jamal_wia/kmptoolkit/audio/recorder/SystemMicrophoneMode;
+	public static final field UNKNOWN Lio/github/jamal_wia/kmptoolkit/audio/recorder/SystemMicrophoneMode;
+	public static final field VOICE_ISOLATION Lio/github/jamal_wia/kmptoolkit/audio/recorder/SystemMicrophoneMode;
+	public static final field WIDE_SPECTRUM Lio/github/jamal_wia/kmptoolkit/audio/recorder/SystemMicrophoneMode;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/SystemMicrophoneMode;
 	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/audio/recorder/SystemMicrophoneMode;
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/Toggle : java/lang/Enum {
-	public static final field IfAvailable Lio/github/jamal_wia/kmptoolkit/audio/recorder/Toggle;
-	public static final field Off Lio/github/jamal_wia/kmptoolkit/audio/recorder/Toggle;
-	public static final field On Lio/github/jamal_wia/kmptoolkit/audio/recorder/Toggle;
+	public static final field IF_AVAILABLE Lio/github/jamal_wia/kmptoolkit/audio/recorder/Toggle;
+	public static final field OFF Lio/github/jamal_wia/kmptoolkit/audio/recorder/Toggle;
+	public static final field ON Lio/github/jamal_wia/kmptoolkit/audio/recorder/Toggle;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/Toggle;
 	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/audio/recorder/Toggle;
@@ -1651,10 +1642,10 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/engine/MonitorP
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/engine/PermissionState : java/lang/Enum {
-	public static final field Denied Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/PermissionState;
-	public static final field Granted Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/PermissionState;
-	public static final field NotDetermined Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/PermissionState;
-	public static final field Unknown Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/PermissionState;
+	public static final field DENIED Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/PermissionState;
+	public static final field GRANTED Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/PermissionState;
+	public static final field NOT_DETERMINED Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/PermissionState;
+	public static final field UNKNOWN Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/PermissionState;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/PermissionState;
 	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/PermissionState;

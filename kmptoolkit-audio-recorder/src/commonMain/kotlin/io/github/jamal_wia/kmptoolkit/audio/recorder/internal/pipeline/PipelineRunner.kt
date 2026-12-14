@@ -313,7 +313,7 @@ internal class PipelineRunner(
             is EngineEvent.Interrupted -> if (!ignores(event.reason)) {
                 emit { RecordingEvent.Interrupted(request.id, it, event.reason) }
             }
-            EngineEvent.DeviceLost -> if (request.deviceLoss == DeviceLossPolicy.Stop) {
+            EngineEvent.DeviceLost -> if (request.deviceLoss == DeviceLossPolicy.STOP) {
                 emit { RecordingEvent.Interrupted(request.id, it, InterruptionReason.InputDeviceLost) }
             }
 
@@ -330,7 +330,7 @@ internal class PipelineRunner(
 
     /** A silenced microphone that does not end a recording which is not capturing is not an interruption. */
     private fun ignores(reason: InterruptionReason): Boolean =
-        reason == InterruptionReason.MicrophoneSilenced && request.interruption == InterruptionPolicy.Stop &&
+        reason == InterruptionReason.MicrophoneSilenced && request.interruption == InterruptionPolicy.STOP &&
             phase != Phase.Running && phase != Phase.Buffering
 
     private fun onBlock(block: FrameBlock) {
@@ -345,7 +345,7 @@ internal class PipelineRunner(
     private fun mix(mixer: TrackMixer, block: FrameBlock) {
         if (phase == Phase.Paused) return
         val cause: LossCause =
-            if (block.track in interruptedTracks) LossCause.Interruption else LossCause.PlatformOverrun
+            if (block.track in interruptedTracks) LossCause.INTERRUPTION else LossCause.PLATFORM_OVERRUN
         if (block.frameCount > 0) interruptedTracks -= block.track
         mixer.add(
             track = block.track,
@@ -446,7 +446,7 @@ internal class PipelineRunner(
         if (placedTracks.add(block.track)) {
             val from: Long = origin ?: (start - assembler.position).also { origin = it }
             val missing: Long = start - from - assembler.position
-            if (missing > 0) lose(assembler, block.track, missing, LossCause.SourceStalled)
+            if (missing > 0) lose(assembler, block.track, missing, LossCause.SOURCE_STALLED)
             if (missing < 0) overlap[block.track] = -missing
         }
         val cut: Long = overlap[block.track] ?: return block
@@ -473,10 +473,10 @@ internal class PipelineRunner(
     private fun process(input: FrameBlock) {
         val assembler: ChunkAssembler = assembler(input.track)
         val block: FrameBlock = line(input, assembler) ?: return
-        if (block.ingestLostFrames > 0) lose(assembler, block.track, block.ingestLostFrames, LossCause.IngestOverflow)
+        if (block.ingestLostFrames > 0) lose(assembler, block.track, block.ingestLostFrames, LossCause.INGEST_OVERFLOW)
         if (block.platformGapFrames > 0) {
             val cause: LossCause =
-                if (interruptionGap) LossCause.Interruption else LossCause.PlatformOverrun
+                if (interruptionGap) LossCause.INTERRUPTION else LossCause.PLATFORM_OVERRUN
             lose(assembler, block.track, block.platformGapFrames, cause)
         }
         if (block.frameCount == 0) {
@@ -485,7 +485,7 @@ internal class PipelineRunner(
         }
         interruptionGap = false
         if (restartGap > 0) {
-            lose(assembler, block.track, restartGap, LossCause.EngineRestart)
+            lose(assembler, block.track, restartGap, LossCause.ENGINE_RESTART)
             restartGap = 0
         }
         report(block.mixGaps, assembler.position)
@@ -562,7 +562,7 @@ internal class PipelineRunner(
         if (started) {
             for ((track, frames) in ingest.takeLost()) {
                 if (mixer == null) {
-                    lose(assembler(track), track, frames, LossCause.IngestOverflow)
+                    lose(assembler(track), track, frames, LossCause.INGEST_OVERFLOW)
                 } else {
                     mixer.add(track, FloatArray(0), droppedFrames = frames).forEach(::onMixed)
                 }

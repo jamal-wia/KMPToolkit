@@ -25,6 +25,15 @@ public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/Deskto
 	public abstract fun write ([FII)V
 }
 
+public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioBackend : java/lang/Enum {
+	public static final field AUTO Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioBackend;
+	public static final field JAVA_SOUND Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioBackend;
+	public static final field NATIVE Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioBackend;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioBackend;
+	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioBackend;
+}
+
 public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError : java/lang/Enum {
 	public static final field BUSY Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError;
 	public static final field DEVICE_LOST Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError;

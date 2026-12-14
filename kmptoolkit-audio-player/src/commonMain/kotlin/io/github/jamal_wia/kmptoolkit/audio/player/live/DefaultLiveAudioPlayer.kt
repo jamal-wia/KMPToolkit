@@ -236,7 +236,7 @@ internal class DefaultLiveAudioPlayer(
         } else {
             dropQueued()
             if (opened) engine.flush()
-            if (config.underrun == UnderrunPolicy.PauseUntilThreshold) {
+            if (config.underrun == UnderrunPolicy.PAUSE_UNTIL_THRESHOLD) {
                 mutableState.compareAndSet(LivePlaybackState.Playing, LivePlaybackState.Buffering)
             }
             SUCCESS
@@ -331,7 +331,7 @@ internal class DefaultLiveAudioPlayer(
         destination.fill(0f, offset + copied * channels, offset + frames * channels)
         if (now == LivePlaybackState.Playing && copied < frames) {
             mutableEvents.tryEmit(LivePlaybackEvent.Underrun(played.value, (frames - copied).toLong()))
-            if (config.underrun == UnderrunPolicy.PauseUntilThreshold) {
+            if (config.underrun == UnderrunPolicy.PAUSE_UNTIL_THRESHOLD) {
                 mutableState.compareAndSet(LivePlaybackState.Playing, LivePlaybackState.Buffering)
             }
         }

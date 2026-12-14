@@ -80,7 +80,7 @@ public class ScriptedAudioInput(
     override val devices: StateFlow<List<AudioDeviceInfo>> = mutableDevices.asStateFlow()
 
     /** What [permission] answers. */
-    public var permissionState: PermissionState = PermissionState.Granted
+    public var permissionState: PermissionState = PermissionState.GRANTED
 
     /** When set, [open] refuses with it. */
     public var openFailure: RecorderError? = null
@@ -137,7 +137,7 @@ public class ScriptedAudioInput(
         return EngineOpenResult.Opened(
             format = ActualFormat(spec.request.format, null, null, CapturePrecision.FLOAT32, null),
             input = null,
-            processing = AppliedProcessing(Applied.Off, Applied.Off, Applied.Off, Applied.Off, null),
+            processing = AppliedProcessing(Applied.OFF, Applied.OFF, Applied.OFF, Applied.OFF, null),
         )
     }
 

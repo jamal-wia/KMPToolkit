@@ -55,7 +55,7 @@ internal class ClosableDispatcher(private val delegate: CoroutineDispatcher) : C
 /** An engine the test drives by hand: nothing arrives unless the test pushes it. */
 @OptIn(ToolkitInternalApi::class)
 internal class ScriptedEngine : AudioInputEngine {
-    var permissionState: PermissionState = PermissionState.Granted
+    var permissionState: PermissionState = PermissionState.GRANTED
     var supportAnswer: ((RecordingRequest) -> SupportReport)? = null
     var openRefusal: RecorderError? = null
     var openHold: CompletableDeferred<Unit>? = null
@@ -93,7 +93,7 @@ internal class ScriptedEngine : AudioInputEngine {
         return EngineOpenResult.Opened(
             ActualFormat(spec.request.format, null, null, CapturePrecision.FLOAT32, resampledFrom),
             ActualInput(null, InputKind.BUILT_IN, null),
-            AppliedProcessing(Applied.Off, Applied.Off, Applied.Off, Applied.Off, null),
+            AppliedProcessing(Applied.OFF, Applied.OFF, Applied.OFF, Applied.OFF, null),
             openedOutput,
         )
     }
@@ -308,9 +308,9 @@ internal fun request(
     processors: List<ProcessorOutput> = emptyList(),
     preRollFrames: Int = 0,
     trigger: StartTrigger = StartTrigger.Immediate,
-    interruption: InterruptionPolicy = InterruptionPolicy.Stop,
-    deviceLoss: DeviceLossPolicy = DeviceLossPolicy.FollowSystem,
-    pause: PauseBehavior = PauseBehavior.ReleaseInput,
+    interruption: InterruptionPolicy = InterruptionPolicy.STOP,
+    deviceLoss: DeviceLossPolicy = DeviceLossPolicy.FOLLOW_SYSTEM,
+    pause: PauseBehavior = PauseBehavior.RELEASE_INPUT,
     monitoring: Monitoring? = null,
     sources: AudioSources = AudioSources.microphone(),
     minimumFreeSpaceBytes: Long = 8L * 1024 * 1024,

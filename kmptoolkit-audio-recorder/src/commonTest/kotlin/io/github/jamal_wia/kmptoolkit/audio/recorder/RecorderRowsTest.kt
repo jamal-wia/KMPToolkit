@@ -45,7 +45,7 @@ class RecorderRowsTest {
     @Test
     fun aPauseDuringAnInterruptionIsNotResumedForTheApp() = runTest {
         val harness = Harness(this)
-        harness.record(request(interruption = InterruptionPolicy.Continue))
+        harness.record(request(interruption = InterruptionPolicy.CONTINUE))
         harness.engine.event(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(false)))
         assertTrue(harness.recorder.pause().isSuccess)
         harness.engine.event(EngineEvent.InterruptionEnded(shouldResume = true))
@@ -210,7 +210,7 @@ class RecorderRowsTest {
     fun aPermissionWithdrawnWhileRecordingChangesNothing() = runTest {
         val harness = Harness(this)
         harness.record()
-        harness.engine.permissionState = PermissionState.Denied
+        harness.engine.permissionState = PermissionState.DENIED
         harness.engine.audio(100)
         assertTrue(harness.recorder.pause().isSuccess)
         assertTrue(harness.recorder.resume().isSuccess)
