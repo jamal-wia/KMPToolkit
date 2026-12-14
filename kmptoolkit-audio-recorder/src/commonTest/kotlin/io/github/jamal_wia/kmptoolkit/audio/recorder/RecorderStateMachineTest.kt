@@ -109,6 +109,22 @@ class RecorderStateMachineTest {
     }
 
     @Test
+    fun monitoringWithoutAMicrophoneIsRefused() = runTest {
+        val harness = Harness(this)
+        val request = RecordingRequest(
+            outputs = RecordingOutputs(stream = StreamOutput()),
+            sources = AudioSources.deviceAudio(DeviceAudioScope.System),
+            monitoring = Monitoring(),
+        )
+
+        assertEquals(
+            RecorderError.UnsupportedSource(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED)),
+            harness.recorder.prepare(request).errorOrNull(),
+        )
+        assertTrue(harness.engine.calls.none { it == "open" })
+    }
+
+    @Test
     fun preChecksRefuseBeforeAnythingIsOpened() = runTest {
         val harness = Harness(this)
         harness.engine.permissionState = PermissionState.NotDetermined

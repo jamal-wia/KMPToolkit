@@ -514,6 +514,10 @@ internal class DefaultAudioRecorder(
             if (answer is Support.No) return RecorderError.UnsupportedCodec(output.id, answer.reason)
         }
         request.monitoring?.let { monitoring ->
+            // Without a microphone there is nothing to hear oneself with, and device audio would be fed back.
+            if (request.sources.microphoneInput == null) {
+                return RecorderError.UnsupportedSource(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED))
+            }
             val answer: Support = monitor.support(monitoring, pcm)
             if (answer != Support.Supported) return RecorderError.UnsupportedSource(reasonOf(answer))
         }
