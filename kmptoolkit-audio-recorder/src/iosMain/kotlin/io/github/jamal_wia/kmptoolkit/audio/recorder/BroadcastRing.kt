@@ -2,6 +2,11 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
+import platform.posix.unlink
+import platform.posix.stat
+import kotlinx.cinterop.ptr
+import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.alloc
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.convert
@@ -23,7 +28,8 @@ import platform.posix.rename
  * The ring file two processes share: one writer (the broadcast extension), one reader (the app). It goes through
  * pwrite and pread rather than a mapping, so the kernel orders the samples before the cursor that announces them.
  * Layout, little endian: magic, version, sample rate, channel count (4 bytes each); capacity in frames, session id,
- * frames written (8 bytes each); finished flag (4 bytes); then capacity * channels Float32 samples.
+ * frames written (8 bytes each); finished flag (4 bytes); at 48 the frame the write in progress reaches (8 bytes);
+ * then capacity * channels Float32 samples.
  */
 
 private const val MAGIC: Int = 0x42524B4D
@@ -31,6 +37,7 @@ private const val VERSION: Int = 1
 private const val HEADER_BYTES: Int = 64
 private const val WRITTEN_OFFSET: Int = 32
 private const val FINISHED_OFFSET: Int = 40
+private const val WRITING_OFFSET: Int = 48
 private const val FILE_MODE: Int = 420
 
 /** The ring of one track of a channel inside [directory]. */
@@ -44,6 +51,8 @@ internal class RingHeader(
     val sessionId: Long,
     val writtenFrames: Long,
     val finished: Boolean,
+    /** Frames the write in progress reaches; the samples it replaces are no longer readable. */
+    val writingFrames: Long,
 )
 
 internal class BroadcastRingWriter private constructor(
@@ -54,8 +63,14 @@ internal class BroadcastRingWriter private constructor(
 ) {
     private var written: Long = 0
 
+    /** Published before the samples, so that a reader copying at the same time drops what is being replaced. */
+    fun announce(upToFrames: Long) {
+        if (descriptor >= 0) putBytes(descriptor, WRITING_OFFSET, littleEndian(upToFrames, Long.SIZE_BYTES))
+    }
+
     fun write(samples: FloatArray, frames: Int) {
         if (descriptor < 0 || frames <= 0) return
+        announce(written + frames)
         // More than the ring holds: only the newest part can survive.
         var done: Int = (frames - capacityFrames).coerceAtLeast(0).toInt()
         written += done
@@ -128,53 +143,95 @@ internal class RingRead(
 )
 
 internal fun readRingHeader(path: String): RingHeader? {
-    val descriptor: Int = open(path, O_RDONLY)
-    if (descriptor < 0) return null
+    val file = RingFile(path)
     return try {
-        header(descriptor)
+        file.header()
     } finally {
-        close(descriptor)
+        file.close()
+    }
+}
+
+/**
+ * One ring as a reader follows it: the file stays open and is opened again only when the writer replaced it. Used from
+ * one thread at a time.
+ */
+internal class RingFile(private val path: String) {
+    private var descriptor: Int = -1
+    private var inode: ULong = 0u
+
+    fun header(): RingHeader? = opened()?.let { header(it) }
+
+    /** Reads what follows [position]; `null` when there is no ring. */
+    fun read(position: Long): RingRead? = opened()?.let { readRing(it, position) }
+
+    /** Removes the file that was read, unless the writer already put another one in its place. */
+    fun delete() {
+        if (descriptor >= 0 && inodeAt(path) == inode) unlink(path)
+        close()
+    }
+
+    fun close() {
+        if (descriptor >= 0) close(descriptor)
+        descriptor = -1
+    }
+
+    private fun opened(): Int? {
+        val now: ULong = inodeAt(path) ?: return null.also { close() }
+        if (descriptor < 0 || now != inode) {
+            close()
+            descriptor = open(path, O_RDONLY)
+            inode = now
+        }
+        return descriptor.takeIf { it >= 0 }
+    }
+
+    private fun inodeAt(path: String): ULong? = memScoped {
+        val status = alloc<stat>()
+        if (stat(path, status.ptr) == 0) status.st_ino else null
     }
 }
 
 /** Reads what follows [position]; `null` when there is no ring at [path]. */
 internal fun readRing(path: String, position: Long): RingRead? {
-    val descriptor: Int = open(path, O_RDONLY)
-    if (descriptor < 0) return null
-    try {
-        val before: RingHeader = header(descriptor) ?: return null
-        val oldest: Long = (before.writtenFrames - before.capacityFrames).coerceAtLeast(0)
-        var from: Long = position.coerceIn(oldest, before.writtenFrames)
-        val channels: Int = before.channelCount
-        val samples = FloatArray((before.writtenFrames - from).toInt() * channels)
-        var done: Long = 0
-        while (from + done < before.writtenFrames) {
-            val at: Long = (from + done) % before.capacityFrames
-            val count: Long = minOf(before.writtenFrames - from - done, before.capacityFrames - at)
-            samples.usePinned { pinned ->
-                pread(
-                    descriptor,
-                    pinned.addressOf((done * channels).toInt()),
-                    (count * channels * Float.SIZE_BYTES).convert(),
-                    HEADER_BYTES + at * channels * Float.SIZE_BYTES,
-                )
-            }
-            done += count
-        }
-        // The writer may have lapped the oldest samples while they were being copied.
-        val after: RingHeader = header(descriptor) ?: return null
-        val overwritten: Long = (after.writtenFrames - after.capacityFrames - from)
-            .coerceIn(0, before.writtenFrames - from)
-        from += overwritten
-        return RingRead(
-            header = before,
-            samples = samples.copyOfRange((overwritten * channels).toInt(), samples.size),
-            lostFrames = (from - position).coerceAtLeast(0),
-            nextPosition = before.writtenFrames,
-        )
+    val file = RingFile(path)
+    return try {
+        file.read(position)
     } finally {
-        close(descriptor)
+        file.close()
     }
+}
+
+private fun readRing(descriptor: Int, position: Long): RingRead? {
+    val before: RingHeader = header(descriptor) ?: return null
+    val oldest: Long = (before.writtenFrames - before.capacityFrames).coerceAtLeast(0)
+    var from: Long = position.coerceIn(oldest, before.writtenFrames)
+    val channels: Int = before.channelCount
+    val samples = FloatArray((before.writtenFrames - from).toInt() * channels)
+    var done: Long = 0
+    while (from + done < before.writtenFrames) {
+        val at: Long = (from + done) % before.capacityFrames
+        val count: Long = minOf(before.writtenFrames - from - done, before.capacityFrames - at)
+        samples.usePinned { pinned ->
+            pread(
+                descriptor,
+                pinned.addressOf((done * channels).toInt()),
+                (count * channels * Float.SIZE_BYTES).convert(),
+                HEADER_BYTES + at * channels * Float.SIZE_BYTES,
+            )
+        }
+        done += count
+    }
+    // The writer may have lapped the oldest samples while they were being copied.
+    val after: RingHeader = header(descriptor) ?: return null
+    val overwritten: Long = (maxOf(after.writingFrames, after.writtenFrames) - after.capacityFrames - from)
+        .coerceIn(0, before.writtenFrames - from)
+    from += overwritten
+    return RingRead(
+        header = before,
+        samples = samples.copyOfRange((overwritten * channels).toInt(), samples.size),
+        lostFrames = (from - position).coerceAtLeast(0),
+        nextPosition = before.writtenFrames,
+    )
 }
 
 private fun header(descriptor: Int): RingHeader? {
@@ -193,6 +250,7 @@ private fun header(descriptor: Int): RingHeader? {
         sessionId = number(bytes, 24, 8),
         writtenFrames = number(bytes, WRITTEN_OFFSET, 8),
         finished = number(bytes, FINISHED_OFFSET, 4) != 0L,
+        writingFrames = number(bytes, WRITING_OFFSET, 8),
     )
 }
 

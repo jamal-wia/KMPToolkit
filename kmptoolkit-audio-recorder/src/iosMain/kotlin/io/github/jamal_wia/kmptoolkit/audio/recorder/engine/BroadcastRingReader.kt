@@ -19,8 +19,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Unsupported
 import io.github.jamal_wia.kmptoolkit.audio.recorder.UnsupportedCode
-import io.github.jamal_wia.kmptoolkit.audio.recorder.readRing
-import io.github.jamal_wia.kmptoolkit.audio.recorder.readRingHeader
+import io.github.jamal_wia.kmptoolkit.audio.recorder.RingFile
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ringPath
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
@@ -45,11 +44,19 @@ import kotlin.time.Duration.Companion.milliseconds
 
 private val POLL: Duration = 20.milliseconds
 
+/** Polls without new audio after which a running track no longer holds the mix back: 200 ms. */
+private const val STALE_POLLS: Int = 10
+
+/** Polls without new audio on any running track after which the broadcast is taken for dead: 3 s. */
+private const val DEAD_POLLS: Int = 150
+
 /**
  * The app side of a broadcast extension: reads the rings the `BroadcastAudioForwarder` fills, converted to the
  * requested format. A broadcast that ends is reported as `ProjectionStopped`.
  *
- * With [BroadcastTrack.MIXED] the tracks are added frame by frame as they arrive, without aligning their clocks.
+ * With [BroadcastTrack.MIXED] the tracks are added frame by frame as they arrive, without aligning their clocks. A
+ * track that stops arriving is mixed as silence after 200 ms; when every running track has been silent for 3 s, the
+ * extension is taken for dead. A ring is deleted once its broadcast has ended and was read.
  */
 internal class BroadcastRingReader(
     private val directory: (appGroup: String) -> String?,
@@ -119,7 +126,7 @@ internal class BroadcastRingReader(
         val reading: Reading = lock.exclusive { current }
             ?: return EngineCallResult.Failure(RecorderError.EngineFailure(RecorderOperation.START))
         lock.exclusive {
-            reading.rings.forEach { it.skipToNow() }
+            reading.skipToNow()
             reading.delivering = true
         }
         reading.job = CoroutineScope(dispatcher).launch {
@@ -140,7 +147,7 @@ internal class BroadcastRingReader(
         val reading: Reading = lock.exclusive { current }
             ?: return EngineCallResult.Failure(RecorderError.EngineFailure(RecorderOperation.RESUME))
         lock.exclusive {
-            reading.rings.forEach { it.skipToNow() }
+            reading.skipToNow()
             reading.delivering = true
         }
         return EngineCallResult.Success
@@ -153,50 +160,86 @@ internal class BroadcastRingReader(
 
     override fun close() {
         stop()
-        lock.exclusive { current = null }
+        lock.exclusive {
+            current?.rings?.forEach { it.close() }
+            current = null
+        }
     }
 
     private fun refused(error: RecorderError): EngineOpenResult = EngineOpenResult.Refused(error)
 
     /** One track's ring as this reading follows it. Used with `lock` held. */
-    private class Ring(private val path: String, private val request: RecordingRequest) {
+    private class Ring(path: String, private val request: RecordingRequest) {
+        private val file: RingFile = RingFile(path)
         private var sessionId: Long? = null
         private var position: Long = 0
         private var converter: PcmConverter? = null
         private var from: AVAudioFormat? = null
 
+        /** Most converted frames held back: what the ring itself holds. */
+        private var limit: Long = Long.MAX_VALUE
+
         /** Converted frames not delivered yet. */
         var pending: FloatArray = FloatArray(0)
         var lost: Long = 0
 
-        /** A broadcast was seen running on this ring. */
+        /** New audio was seen on this ring, so its broadcast runs: a leftover file never gets this far. */
         var live: Boolean = false
         var ended: Boolean = false
+
+        /** Polls since the last new audio. */
+        var idlePolls: Int = 0
+
+        val stale: Boolean get() = !ended && idlePolls >= STALE_POLLS
 
         /** Audio written before now is not part of the recording. */
         fun skipToNow() {
             pending = FloatArray(0)
             lost = 0
-            val header = readRingHeader(path) ?: return
+            idlePolls = 0
+            val header = file.header() ?: return
+            if (header.finished) {
+                // Over before now: a leftover, or a broadcast that ended during the pause.
+                if (live) ended = true
+                file.delete()
+                return
+            }
             sessionId = header.sessionId
             position = header.writtenFrames
-            live = !header.finished
             open(header.sampleRate, header.channelCount)
+            limit = header.capacityFrames * request.format.sampleRate / header.sampleRate
         }
 
         fun read() {
-            var found = readRing(path, position) ?: return
+            idlePolls++
+            var found = file.read(position) ?: return
             if (found.header.sessionId != sessionId) {
                 sessionId = found.header.sessionId
                 open(found.header.sampleRate, found.header.channelCount)
-                found = readRing(path, 0) ?: return
+                limit = found.header.capacityFrames * request.format.sampleRate / found.header.sampleRate
+                position = 0
+                found = file.read(0) ?: return
             }
+            val fresh: Boolean = found.nextPosition > position || found.lostFrames > 0
             position = found.nextPosition
-            // A finished ring that was never seen running is left over from an earlier broadcast.
-            if (!found.header.finished) live = true
+            if (fresh) {
+                live = true
+                idlePolls = 0
+            }
             ended = live && found.header.finished
             lost += found.lostFrames * request.format.sampleRate / found.header.sampleRate
             if (found.samples.isNotEmpty()) pending += convert(found.samples, found.header.channelCount)
+            val excess: Long = pending.size / request.format.channelCount - limit
+            if (excess > 0) {
+                pending = pending.copyOfRange(excess.toInt() * request.format.channelCount, pending.size)
+                lost += excess
+            }
+            // Everything of an ended broadcast has been read: none of the user's audio stays in the App Group.
+            if (found.header.finished) file.delete()
+        }
+
+        fun close() {
+            file.close()
         }
 
         private fun open(sampleRate: Int, channelCount: Int) {
@@ -233,13 +276,19 @@ internal class BroadcastRingReader(
         private var reportedEnd: Boolean = false
 
         /** Called with `lock` held. */
+        fun skipToNow() {
+            rings.forEach { it.skipToNow() }
+        }
+
+        /** Called with `lock` held. */
         fun poll() {
             if (!delivering) return
             rings.forEach { it.read() }
             deliver()
             // Over once every track that ran has finished.
             val ran: List<Ring> = rings.filter { it.live }
-            if (!reportedEnd && ran.isNotEmpty() && ran.all { it.ended }) {
+            val over: Boolean = ran.isNotEmpty() && ran.all { it.ended || it.idlePolls >= DEAD_POLLS }
+            if (!reportedEnd && over) {
                 reportedEnd = true
                 sink.onEvent(generation, 0, EngineEvent.Interrupted(InterruptionReason.ProjectionStopped))
             }
@@ -248,13 +297,19 @@ internal class BroadcastRingReader(
         private fun deliver() {
             // A track the broadcast never fed, such as a switched-off microphone, does not hold the others back.
             val feeding: List<Ring> = rings.filter { it.live && (!it.ended || it.pending.isNotEmpty()) }
-            if (feeding.isEmpty()) return
-            val count: Int = feeding.minOf { it.pending.size }
+            // The arriving tracks set the pace; a stale one is silence where it has nothing.
+            val arriving: List<Ring> = feeding.filter { !it.stale }
+            val count: Int = if (arriving.isEmpty()) {
+                feeding.maxOfOrNull { it.pending.size } ?: 0
+            } else {
+                arriving.minOf { it.pending.size }
+            }
             if (count == 0) return
             val mixed = FloatArray(count)
             feeding.forEach { ring: Ring ->
-                for (index in 0 until count) mixed[index] = (mixed[index] + ring.pending[index]).coerceIn(-1f, 1f)
-                ring.pending = ring.pending.copyOfRange(count, ring.pending.size)
+                val held: Int = minOf(count, ring.pending.size)
+                for (index in 0 until held) mixed[index] = (mixed[index] + ring.pending[index]).coerceIn(-1f, 1f)
+                ring.pending = ring.pending.copyOfRange(held, ring.pending.size)
             }
             val lost: Long = feeding.maxOf { it.lost }
             feeding.forEach { it.lost = 0 }

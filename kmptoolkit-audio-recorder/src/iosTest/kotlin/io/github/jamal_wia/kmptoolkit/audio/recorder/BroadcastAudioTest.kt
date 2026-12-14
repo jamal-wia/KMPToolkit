@@ -24,6 +24,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.time.Duration.Companion.milliseconds
 
 class BroadcastAudioTest {
 
@@ -68,6 +69,104 @@ class BroadcastAudioTest {
     }
 
     private fun forwarder() = BroadcastAudioForwarder(channel, BroadcastOutputs()) { directory }
+
+    private fun request(track: BroadcastTrack) = RecordingRequest(
+        outputs = RecordingOutputs(files = listOf(WavOutput(path = "$directory/a.wav"))),
+        sources = AudioSources.broadcastExtension(channel, track),
+    )
+
+    private fun exists(file: String): Boolean = NSFileManager.defaultManager.fileExistsAtPath(file)
+
+    @Test
+    fun ring_dropsWhatAWriteInProgressIsReplacing() {
+        val writer = checkNotNull(BroadcastRingWriter.create(path, 48_000, 1, capacityFrames = 4, sessionId = 1))
+        writer.write(floatArrayOf(1f, 2f, 3f, 4f), 4)
+        writer.announce(6)
+
+        val read = checkNotNull(readRing(path, position = 0))
+
+        assertContentEquals(floatArrayOf(3f, 4f), read.samples)
+        assertEquals(2, read.lostFrames)
+    }
+
+    @Test
+    fun aLappedReader_reportsExactlyWhatItLost_andDeletesTheEndedRing() = runTest {
+        val short = BroadcastAudioChannel("group.test", ringDuration = 1.milliseconds)
+        val reader = BroadcastRingReader({ directory }, StandardTestDispatcher(testScheduler))
+        val forwarder = BroadcastAudioForwarder(short, BroadcastOutputs()) { directory }
+        reader.open(EngineOpenSpec(request(BroadcastTrack.APP_AUDIO), 1), sink)
+        reader.start()
+        runCurrent()
+
+        // 48 frames fit into the ring.
+        forwarder.write(BroadcastTrack.APP_AUDIO, PcmBlock(FloatArray(100) { 0.5f }, 100, 1, 48_000))
+        forwarder.broadcastFinished()
+        advanceTimeBy(20)
+        runCurrent()
+        reader.close()
+
+        assertEquals(listOf(52L), gaps)
+        assertEquals(48, delivered.size)
+        assertEquals(false, exists(path))
+    }
+
+    @Test
+    fun mixed_aSilentTrackStopsHoldingTheOtherBack_andASilentBroadcastIsDead() = runTest {
+        val reader = BroadcastRingReader({ directory }, StandardTestDispatcher(testScheduler))
+        val forwarder = forwarder()
+        reader.open(EngineOpenSpec(request(BroadcastTrack.MIXED), 1), sink)
+        reader.start()
+        runCurrent()
+        forwarder.write(BroadcastTrack.APP_AUDIO, block(0.25f))
+        forwarder.write(BroadcastTrack.MICROPHONE, block(0.25f))
+        advanceTimeBy(20)
+        runCurrent()
+
+        // The microphone stops; the app audio goes on for 400 ms.
+        repeat(20) {
+            forwarder.write(BroadcastTrack.APP_AUDIO, block(0.125f))
+            advanceTimeBy(20)
+            runCurrent()
+        }
+        assertEquals(listOf(0.5f) + List(20) { 0.125f }, delivered)
+        assertEquals(setOf(0L), gaps.toSet())
+
+        advanceTimeBy(5_000)
+        runCurrent()
+        reader.close()
+
+        assertEquals(
+            listOf(EngineEvent.FirstAudio, EngineEvent.Interrupted(InterruptionReason.ProjectionStopped)),
+            events,
+        )
+    }
+
+    @Test
+    fun aRingLeftByADeadExtension_endsNothingBeforeABroadcastRuns() = runTest {
+        forwarder().write(BroadcastTrack.APP_AUDIO, block(0.9f))
+        val reader = BroadcastRingReader({ directory }, StandardTestDispatcher(testScheduler))
+        reader.open(EngineOpenSpec(request(BroadcastTrack.APP_AUDIO), 1), sink)
+        reader.start()
+        advanceTimeBy(10_000)
+        runCurrent()
+        reader.close()
+
+        assertEquals(emptyList(), events)
+    }
+
+    @Test
+    fun pcm_isDecodedFromInterleavedIntegersAndFloats() {
+        val integers = byteArrayOf(0x00, 0x40, 0x00, 0xC0.toByte())
+        assertContentEquals(
+            floatArrayOf(0.5f, -0.5f),
+            decodePcm(listOf(integers), 1, 2, 16, isFloat = false, isBigEndian = false),
+        )
+        val floats = byteArrayOf(0x00, 0x00, 0x80.toByte(), 0x3E)
+        assertContentEquals(
+            floatArrayOf(0.25f),
+            decodePcm(listOf(floats), 1, 1, 32, isFloat = true, isBigEndian = false),
+        )
+    }
 
     private fun block(vararg samples: Float) = PcmBlock(samples, samples.size, 1, 48_000)
 
