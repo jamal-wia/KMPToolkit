@@ -1,0 +1,307 @@
+package io.github.jamal_wia.kmptoolkit.core.audio.ffm.mac
+
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioError
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioException
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopCaptureSink
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDevice
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDeviceAudioSupport
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDeviceAudioTarget
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDeviceKind
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopPermission
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopRenderSource
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopSampleFormat
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamFormat
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamRequest
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopVoiceFeature
+import java.lang.foreign.MemorySegment
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+
+/** A hang bound only: a test that waits this long has failed. */
+private const val HANG_SECONDS: Long = 60L
+
+private fun <T : Any> LinkedBlockingQueue<T>.next(): T =
+    checkNotNull(poll(HANG_SECONDS, TimeUnit.SECONDS)) { "nothing arrived within $HANG_SECONDS s" }
+
+private fun device(handle: Int, id: String, kind: DesktopDeviceKind = DesktopDeviceKind.BUILT_IN, rate: Int = 48_000) =
+    MacDevice(handle, DesktopDevice(id, id, isInput = true, isOutput = true, kind = kind), rate, inputChannels = 1)
+
+private class FakeUnit(val spec: MacUnitSpec, val io: MacIo) : MacUnit {
+    override val sampleRate: Int = spec.sampleRate
+    override val channelCount: Int = spec.channelCount
+    override var latencyFrames: Long = 7L
+    val calls: LinkedBlockingQueue<String> = LinkedBlockingQueue()
+    var startStatus: Int = 0
+
+    override fun start(): Int {
+        calls.put("start")
+        return startStatus
+    }
+
+    override fun stop() {
+        calls.put("stop")
+    }
+
+    override fun dispose() {
+        calls.put("dispose")
+    }
+
+    override fun applied(): Map<DesktopVoiceFeature, Boolean> =
+        spec.voice.associateWith { true }
+
+    /** One IO cycle of a capture. */
+    fun capture(vararg samples: Float, hostTimeNanos: Long? = null) =
+        io.process(MemorySegment.ofArray(samples), samples.size / channelCount, hostTimeNanos)
+
+    /** One IO cycle of a playback; returns what would be heard. */
+    fun render(frames: Int): FloatArray = FloatArray(frames * channelCount) { 9f }
+        .also { io.process(MemorySegment.ofArray(it), frames, null) }
+}
+
+private class FakeCoreAudio : CoreAudioApi {
+    var devices: List<MacDevice> = listOf(device(1, "one"))
+    var default: Int = 1
+    var authorization: Int = AUTHORIZATION_AUTHORIZED
+    val units: MutableList<FakeUnit> = mutableListOf()
+    val taps: MutableList<DesktopDeviceAudioTarget> = mutableListOf()
+
+    override fun deviceHandles(): List<Int> = devices.map { it.handle }
+
+    override fun describe(handle: Int): MacDevice? = devices.firstOrNull { it.handle == handle }
+
+    override fun defaultDevice(input: Boolean): Int = default
+
+    override fun isAlive(handle: Int): Boolean = devices.any { it.handle == handle }
+
+    override fun openUnit(spec: MacUnitSpec, io: MacIo): MacUnit = FakeUnit(spec, io).also { units += it }
+
+    override fun openTap(target: DesktopDeviceAudioTarget, io: MacIo): MacUnit {
+        taps += target
+        return openUnit(MacUnitSpec(0, input = true, sampleRate = 48_000, channelCount = 2), io)
+    }
+
+    override fun microphoneAuthorization(): Int = authorization
+
+    override fun requestMicrophone(done: (Boolean) -> Unit) {
+        authorization = AUTHORIZATION_DENIED
+        done(false)
+    }
+
+    override fun createAacFile(path: String, sampleRate: Int, channelCount: Int, bitRate: Int?): MacAacFile =
+        object : MacAacFile {
+            override fun write(samples: FloatArray, offset: Int, frames: Int): Int = -50
+
+            override fun close(): Int = 0
+        }
+}
+
+private class Sink : DesktopCaptureSink {
+    val blocks: LinkedBlockingQueue<Pair<List<Float>, Long?>> = LinkedBlockingQueue()
+    val errors: LinkedBlockingQueue<DesktopAudioException> = LinkedBlockingQueue()
+    val routes: LinkedBlockingQueue<String> = LinkedBlockingQueue()
+
+    override fun onAudio(buffer: FloatArray, frames: Int, captureTimeNanos: Long?, platformGapFrames: Long) {
+        blocks.put(buffer.copyOf(frames) .toList() to captureTimeNanos)
+    }
+
+    override fun onError(error: DesktopAudioException) = errors.put(error)
+
+    override fun onRouteChanged(device: DesktopDevice) = routes.put(device.id)
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MacAudioHostTest {
+
+    private val api = FakeCoreAudio()
+    private val sink = Sink()
+
+    private fun TestScope.host(osVersion: String = "15.0") = MacAudioHost(api, backgroundScope, osVersion)
+
+    private fun request(rate: Int = 16_000, voice: Set<DesktopVoiceFeature> = emptySet(), id: String? = null) =
+        DesktopStreamRequest(
+            DesktopStreamFormat(rate, 1, DesktopSampleFormat.FLOAT32), id, framesPerBuffer = 4, voice = voice,
+        )
+
+    private fun TestScope.tick() {
+        advanceTimeBy(1.seconds)
+        runCurrent()
+    }
+
+    @Test
+    fun captureRunsAtTheDeviceRateAndDeliversBlocksWithTheirTime() = runTest {
+        val stream = host().openCapture(request(rate = 16_000), sink)
+        val unit: FakeUnit = api.units.single()
+        assertEquals(48_000, stream.format.sampleRate)
+        stream.start()
+
+        unit.capture(0.5f, -0.5f, hostTimeNanos = 1_000_000_000L)
+        unit.capture(0.25f, -0.25f)
+
+        val (samples: List<Float>, time: Long?) = sink.blocks.next()
+        assertEquals(listOf(0.5f, -0.5f, 0.25f, -0.25f), samples)
+        assertEquals(1_000_000_000L, time)
+        stream.close()
+        assertEquals(listOf("start", "stop", "dispose"), unit.calls.toList())
+    }
+
+    @Test
+    fun voiceProcessingTakesTheAskedRateAndReadsBack() = runTest {
+        val voice = setOf(DesktopVoiceFeature.ECHO_CANCELLATION)
+        val stream = host().openCapture(request(voice = voice), sink)
+
+        assertEquals(16_000, stream.format.sampleRate)
+        assertEquals(mapOf(DesktopVoiceFeature.ECHO_CANCELLATION to true), stream.applied.value)
+        stream.close()
+    }
+
+    @Test
+    fun aRefusedStartCarriesTheSystemCode() = runTest {
+        val stream = host().openCapture(request(), sink)
+        api.units.single().startStatus = -66
+
+        val error = assertFailsWith<DesktopAudioException> { stream.start() }
+
+        assertEquals(-66L, error.platformCode)
+        stream.close()
+    }
+
+    @Test
+    fun anUnknownDeviceIsNotOpened() = runTest {
+        val error = assertFailsWith<DesktopAudioException> { host().openCapture(request(id = "gone"), sink) }
+
+        assertEquals(DesktopAudioError.DEVICE_NOT_FOUND, error.error)
+        assertTrue(api.units.isEmpty())
+    }
+
+    @Test
+    fun anIoProcedureThatIsNotCalledForFourSecondsIsALostDevice() = runTest {
+        val stream = host().openCapture(request(), sink)
+        stream.start()
+        runCurrent()
+        val unit: FakeUnit = api.units.single()
+
+        repeat(3) { tick() }
+        unit.capture(0f)
+        repeat(4) { tick() }
+        assertTrue("stop" !in unit.calls)
+        tick()
+
+        assertEquals(DesktopAudioError.DEVICE_LOST, sink.errors.next().error)
+        stream.close()
+    }
+
+    @Test
+    fun aDefaultStreamMovesWithTheDefaultDevice() = runTest {
+        val stream = host().openCapture(request(), sink)
+        stream.start()
+        runCurrent()
+        api.devices = listOf(device(1, "one"), device(2, "two"))
+        api.default = 2
+
+        tick()
+
+        assertEquals("two", sink.routes.next())
+        assertEquals(listOf("start", "stop", "dispose"), api.units[0].calls.toList())
+        assertEquals(listOf("start"), api.units[1].calls.toList())
+        assertEquals(2, api.units[1].spec.device)
+        stream.close()
+    }
+
+    @Test
+    fun aNewDefaultOfAnotherRateLosesTheCapture() = runTest {
+        val stream = host().openCapture(request(), sink)
+        stream.start()
+        runCurrent()
+        api.devices = listOf(device(1, "one"), device(2, "two", rate = 44_100))
+        api.default = 2
+
+        tick()
+
+        assertEquals(DesktopAudioError.DEVICE_LOST, sink.errors.next().error)
+        assertEquals(listOf("dispose"), api.units[1].calls.toList())
+        stream.close()
+    }
+
+    @Test
+    fun playbackTakesBlocksAheadAndCountsWhatTheDeviceTook() = runTest {
+        var next = 0f
+        val asked: LinkedBlockingQueue<Unit> = LinkedBlockingQueue()
+        val source = object : DesktopRenderSource {
+            override fun read(buffer: FloatArray, frames: Int): Int {
+                next += 1f
+                buffer.fill(next)
+                asked.put(Unit)
+                return frames
+            }
+
+            override fun onError(error: DesktopAudioException) = Unit
+        }
+        val stream = host().openRender(request(), source)
+        val unit: FakeUnit = api.units.single()
+        assertEquals(16_000, stream.format.sampleRate)
+        assertEquals(7L, stream.latencyFrames)
+        stream.start()
+        repeat(3) { asked.next() }
+
+        assertContentEquals(floatArrayOf(1f, 1f, 1f, 1f, 2f, 2f), unit.render(6))
+        // Two more blocks fill the ring again; the second is asked for after the cycle was seen and published.
+        repeat(2) { asked.next() }
+        stream.stop()
+        assertEquals(6L, stream.playedFrames.value)
+
+        stream.flush()
+        assertEquals(20L, stream.playedFrames.value)
+        assertContentEquals(floatArrayOf(0f, 0f), unit.render(2))
+        stream.close()
+    }
+
+    @Test
+    fun permissionDeviceAudioAndKindsAreWhatTheSystemSays() = runTest {
+        api.authorization = AUTHORIZATION_NOT_DETERMINED
+        val host = host()
+        assertEquals(DesktopPermission.NOT_DETERMINED, host.permission())
+        assertEquals(DesktopPermission.DENIED, host.requestPermission())
+        assertEquals(
+            DesktopDeviceAudioSupport.Status.UNKNOWN,
+            host.deviceAudioSupport(DesktopDeviceAudioTarget.WholeSystem).status,
+        )
+        assertEquals("14.2", host("14.1.2").deviceAudioSupport(DesktopDeviceAudioTarget.OwnProcess).minimumOsVersion)
+        assertNull(host("14.2").deviceAudioSupport(DesktopDeviceAudioTarget.OwnProcess).minimumOsVersion)
+        assertEquals(DesktopDeviceKind.BUILT_IN, deviceKind(fourCc("bltn"), 0))
+        assertEquals(DesktopDeviceKind.WIRED, deviceKind(fourCc("bltn"), fourCc("emic")))
+        assertEquals(DesktopDeviceKind.BLUETOOTH, deviceKind(fourCc("blue"), 0))
+        assertEquals(DesktopDeviceKind.VIRTUAL, deviceKind(fourCc("grup"), 0))
+        assertEquals(listOf("one"), host.devices.value.map { it.id })
+    }
+
+    @Test
+    fun deviceAudioIsATapAtItsOwnFormat() = runTest {
+        val stream = host().openDeviceAudio(DesktopDeviceAudioTarget.WholeSystem, request(), sink)
+
+        assertEquals(listOf<DesktopDeviceAudioTarget>(DesktopDeviceAudioTarget.WholeSystem), api.taps)
+        assertEquals(DesktopStreamFormat(48_000, 2, DesktopSampleFormat.FLOAT32), stream.format)
+        stream.close()
+    }
+
+    @Test
+    fun anAacFailureCarriesTheSystemCodeAndAFinishedFileTakesNothing() = runTest {
+        val writer = host().createAacWriter("unused", 48_000, 1)
+
+        assertEquals(-50L, assertFailsWith<DesktopAudioException> { writer.write(FloatArray(4), 0, 4) }.platformCode)
+        writer.finish()
+        writer.finish()
+        assertFailsWith<DesktopAudioException> { writer.write(FloatArray(4), 0, 4) }
+    }
+}

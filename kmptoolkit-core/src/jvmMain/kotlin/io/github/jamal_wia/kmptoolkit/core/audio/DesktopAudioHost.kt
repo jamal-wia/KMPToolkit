@@ -251,6 +251,24 @@ public interface DesktopRenderStream : DesktopStream {
         get() = 0L
 }
 
+/** An AAC (`.m4a`) file the platform is writing. Not thread-safe: one caller at a time. */
+@ToolkitInternalApi
+public interface DesktopAacWriter {
+    /**
+     * Encodes [frames] frames of interleaved samples that start at [offset] of [samples].
+     *
+     * @throws DesktopAudioException when the platform cannot, or the writer was finished.
+     */
+    public fun write(samples: FloatArray, offset: Int, frames: Int)
+
+    /**
+     * Writes the trailer and closes the file, which is playable only after this. No effect when already finished.
+     *
+     * @throws DesktopAudioException when the file could not be completed.
+     */
+    public fun finish()
+}
+
 /** The one place in the process that talks to the desktop audio system. Obtained from [desktopAudioHost]. */
 @ToolkitInternalApi
 public interface DesktopAudioHost {
@@ -288,6 +306,15 @@ public interface DesktopAudioHost {
         request: DesktopStreamRequest,
         sink: DesktopCaptureSink,
     ): DesktopCaptureStream
+
+    /**
+     * Creates the AAC file at [path], replacing what is there, with the platform's encoder. [bitRate] in bits per second,
+     * `null` for the encoder's own choice.
+     *
+     * @throws DesktopAudioException when there is no encoder, or it refuses the format.
+     */
+    public fun createAacWriter(path: String, sampleRate: Int, channelCount: Int, bitRate: Int? = null): DesktopAacWriter =
+        throw DesktopAudioException(DesktopAudioError.UNSUPPORTED_RUNTIME)
 }
 
 /** A native [DesktopAudioHost] factory, implemented by the `ffm` compilation of this module and loaded by class name. */

@@ -179,8 +179,10 @@ both platforms, record `M4A` and transcode, or use `AudioRecord` directly.
 ## Desktop (JVM)
 
 Since 8.0.0. Capture goes through Java Sound (`javax.sound.sampled`), part of JDK 21, on macOS, Windows and Linux.
-No native host for JDK 22+ exists yet, so `DesktopAudioBackend.Auto` and `JavaSound` behave the same and `Native`
-answers everything as unsupported (`UNSUPPORTED_RUNTIME`).
+On macOS with JDK 22+, `DesktopAudioBackend.Auto` and `Native` use CoreAudio instead (see "macOS native" below; a run
+on JDK 22+ needs `--enable-native-access=ALL-UNNAMED` to stay free of warnings). Elsewhere `Auto` and `JavaSound`
+behave the same and `Native` answers everything as unsupported (`UNSUPPORTED_RUNTIME`). The two lists below describe
+Java Sound.
 
 What works: the live stream, levels, custom processors, pause and resume, the device list, the choice of the system
 default or a named device (`InputSelection.Device`), monitoring with `requireHeadphones = false`.
@@ -205,15 +207,23 @@ Behavior to know about:
   these: a muted or idle virtual input looks the same, so it is only reported and never ends a recording, whatever the
   `InterruptionPolicy`.
 - Java Sound reports no device changes. A lost device is noticed when a chosen (`InputSelection.Device`) one leaves the
-  device list, or when the line moves nothing for about two seconds, whether it keeps returning nothing or does not
-  return at all. Under `DeviceLossPolicy.FollowSystem` the system default is opened instead, under `Stop` the recording
+  device list, or when the line keeps returning nothing for about two seconds or does not return for four. Under `DeviceLossPolicy.FollowSystem` the system default is opened instead, under `Stop` the recording
   ends. A change of the system default is not followed.
 - The device list is read every two seconds while somebody collects it.
 - Without an explicit `RecordingStorage` path the recorder uses the user's data directory
   (`~/Library/Application Support`, `%APPDATA%`, `$XDG_DATA_HOME` or `~/.local/share`) and, under it, the name of the
   main class or jar the JVM was started with.
 
-None of this has been observed on a real desktop microphone; the tests drive a fake audio host.
+### macOS native (JDK 22+)
+
+- **The microphone is captured at its own sample rate** (usually 48 kHz). A request for another rate is
+  `UnsupportedFormat`, unless it asks for voice processing, which converts.
+- Noise suppression and echo cancellation come only together; gain control is separate. Voice isolation is unsupported.
+- A choice of input by kind works. Device audio needs macOS 14.2 and delivers the system's stereo float format.
+- The permission is reported; the recorder does not ask for it yet, so the system prompts when recording starts.
+
+None of the desktop behaviour has been observed on a real microphone: the tests drive fakes. On one Mac, device listing,
+the permission read, silent playback and AAC writing were run for real.
 
 ## When the system ends a recording
 

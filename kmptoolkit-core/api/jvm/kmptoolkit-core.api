@@ -20,6 +20,11 @@ public abstract interface annotation class io/github/jamal_wia/kmptoolkit/core/T
 public abstract interface annotation class io/github/jamal_wia/kmptoolkit/core/ToolkitInternalApi : java/lang/annotation/Annotation {
 }
 
+public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/DesktopAacWriter {
+	public abstract fun finish ()V
+	public abstract fun write ([FII)V
+}
+
 public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError : java/lang/Enum {
 	public static final field BUSY Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError;
 	public static final field DEVICE_LOST Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError;
@@ -41,6 +46,8 @@ public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioExcepti
 }
 
 public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHost {
+	public fun createAacWriter (Ljava/lang/String;IILjava/lang/Integer;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAacWriter;
+	public static synthetic fun createAacWriter$default (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHost;Ljava/lang/String;IILjava/lang/Integer;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAacWriter;
 	public fun deviceAudioSupport (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopDeviceAudioTarget;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopDeviceAudioSupport;
 	public abstract fun getDevices ()Lkotlinx/coroutines/flow/StateFlow;
 	public fun getNativeFailure ()Ljava/lang/Throwable;
@@ -54,6 +61,8 @@ public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/Deskto
 }
 
 public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHost$DefaultImpls {
+	public static fun createAacWriter (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHost;Ljava/lang/String;IILjava/lang/Integer;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAacWriter;
+	public static synthetic fun createAacWriter$default (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHost;Ljava/lang/String;IILjava/lang/Integer;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAacWriter;
 	public static fun deviceAudioSupport (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHost;Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopDeviceAudioTarget;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopDeviceAudioSupport;
 	public static fun getNativeFailure (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHost;)Ljava/lang/Throwable;
 	public static fun permission (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHost;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopPermission;

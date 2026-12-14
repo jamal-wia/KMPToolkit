@@ -35,6 +35,14 @@ kotlin {
             // api: DesktopAudioHost.devices is a StateFlow.
             api(libs.kotlinx.coroutines.core)
         }
+        // The tests of the native hosts (src/jvmFfmTest, run by jvmTestFfm on a JDK 25 launcher).
+        getByName("jvmFfmTest").dependencies {
+            // This is not a KGP test compilation, so kotlin-test is not mapped to its JUnit variant on its own.
+            implementation(kotlin("test-junit"))
+            implementation(libs.junit)
+            implementation(libs.kotlinx.coroutines.core)
+            implementation(libs.kotlinx.coroutines.test)
+        }
         commonTest.dependencies {
             implementation(libs.kotlinx.coroutines.test)
         }

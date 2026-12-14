@@ -1,0 +1,434 @@
+package io.github.jamal_wia.kmptoolkit.core.audio.ffm.mac
+
+import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioError
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioException
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopCaptureSink
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopCaptureStream
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDevice
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopRenderSource
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopRenderStream
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopSampleFormat
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStallWatch
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamFormat
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopVoiceFeature
+import io.github.jamal_wia.kmptoolkit.core.audio.ffm.SampleRing
+import java.lang.foreign.MemorySegment
+import java.lang.foreign.ValueLayout
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.locks.LockSupport
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+/** The ring between the IO procedure and the stream thread holds this much sound. */
+private const val RING_SECONDS_PART: Int = 2
+
+/** A render stream keeps this many blocks ahead of the device. */
+private const val RENDER_BLOCKS: Int = 3
+
+private const val NANOS_PER_SECOND: Long = 1_000_000_000L
+
+/** Makes the stall watch of one stream, which asks [present] whether its device still serves. */
+internal typealias Watches = (present: () -> Boolean) -> DesktopStallWatch
+
+/** Which device a stream follows and how to open it again; [deviceId] `null` is the default, which may move. */
+internal class Route(
+    /** The default device now, with its description, when the stream follows it; `null` otherwise. */
+    val follow: (() -> MacDevice?)?,
+    val initial: Int,
+    val open: (device: Int, io: MacIo) -> MacUnit,
+)
+
+/**
+ * Lifecycle of a stream whose sound moves in a system IO procedure. A thread of its own delivers to the caller, one per
+ * run from [start] to [stop]; the IO procedure only copies to or from [ring] and wakes it.
+ */
+internal abstract class MacStream(
+    private val name: String,
+    private val api: CoreAudioApi,
+    private val route: Route,
+    private val watches: Watches?,
+) {
+    private val lock: StateMachineLock = StateMachineLock()
+
+    /** Grows with every IO cycle: what the stall watch counts. */
+    // low-level-sync: native-callback - written by the real-time IO thread
+    private val cycles: AtomicLong = AtomicLong()
+
+    private val io = MacIo { samples, frames, hostTimeNanos ->
+        cycles.incrementAndGet()
+        onIo(samples, frames, hostTimeNanos)
+        wake()
+    }
+
+    // Guarded by [lock].
+    private var unit: MacUnit? = null
+    private var device: Int = route.initial
+    private var worker: Worker? = null
+    private var closed: Boolean = false
+
+    private inner class Worker(private val previous: Worker?) : Runnable {
+        val halt: MutableStateFlow<Boolean> = MutableStateFlow(false)
+        val failure: MutableStateFlow<DesktopAudioException?> = MutableStateFlow(null)
+        val moved: MutableStateFlow<DesktopDevice?> = MutableStateFlow(null)
+        val thread: Thread = Thread(this, name).apply { isDaemon = true }
+        var watching: Job? = null
+
+        override fun run() {
+            previous?.join()
+            try {
+                while (!halt.value) {
+                    failure.value?.let { error ->
+                        finish(this)
+                        report(error)
+                        return
+                    }
+                    moved.getAndUpdateNull()?.let { routeChanged(it) }
+                    // low-level-sync: blocking-thread - the IO thread must not block, so it wakes this thread by unpark
+                    if (!halt.value && !step()) LockSupport.park(this)
+                }
+            } catch (error: Exception) {
+                if (!halt.value) {
+                    finish(this)
+                    report(DesktopAudioException(DesktopAudioError.FAILED, error))
+                }
+            } finally {
+                watching?.cancel()
+            }
+        }
+
+        fun join() {
+            if (Thread.currentThread() === thread) return
+            var interrupted = false
+            while (true) {
+                try {
+                    thread.join()
+                    break
+                } catch (_: InterruptedException) {
+                    interrupted = true
+                }
+            }
+            if (interrupted) Thread.currentThread().interrupt()
+        }
+    }
+
+    private fun <T : Any> MutableStateFlow<T?>.getAndUpdateNull(): T? {
+        val current: T = value ?: return null
+        return if (compareAndSet(current, null)) current else null
+    }
+
+    /** Opens the device; called once, by the factory. @throws DesktopAudioException when it cannot. */
+    fun prepare(): MacUnit = route.open(device, io).also { opened -> lock.submit { unit = opened } }
+
+    /** Copies between [samples] and the ring. Real-time thread. */
+    protected abstract fun onIo(samples: MemorySegment, frames: Int, hostTimeNanos: Long?)
+
+    /** Delivers or produces one block; `false` when there is nothing to do until the next IO cycle. */
+    protected abstract fun step(): Boolean
+
+    protected abstract fun report(error: DesktopAudioException)
+
+    protected abstract fun routeChanged(device: DesktopDevice)
+
+    /** Whether [other] can take the place of the unit in use without the caller noticing a change of format. */
+    protected open fun sameFormat(other: MacUnit, current: MacUnit): Boolean =
+        other.sampleRate == current.sampleRate && other.channelCount == current.channelCount
+
+    /** Before a run: what arrived while stopped is stale. */
+    protected open fun beforeStart() = Unit
+
+    /** After the system accepted the start. */
+    protected open fun afterStart(unit: MacUnit) = Unit
+
+    private fun wake() {
+        // low-level-sync: native-callback - unpark never blocks; a spurious wake only repeats one look
+        LockSupport.unpark(currentThread)
+    }
+
+    // low-level-sync: native-callback - read by the real-time thread, which must not take the lock
+    @Volatile
+    private var currentThread: Thread? = null
+
+    fun start() {
+        lock.exclusive {
+            val opened: MacUnit = unit ?: return@exclusive
+            val last: Worker? = worker
+            if (closed || (last != null && !last.halt.value && last.failure.value == null)) return@exclusive
+            beforeStart()
+            val next = Worker(last)
+            currentThread = next.thread
+            val status: Int = opened.start()
+            if (status != 0) {
+                throw DesktopAudioException(DesktopAudioError.FAILED, platformCode = status.toLong())
+            }
+            worker = next
+            afterStart(opened)
+            next.watching = watches?.invoke(::present)?.watch(progress = { cycles.get() }) { onStall(next) }
+            next.thread.start()
+        }
+    }
+
+    /**
+     * Called once a second by the stall watch: whether the device of the stream still serves. A stream that follows the
+     * default is moved here when the default is another device now.
+     */
+    fun present(): Boolean {
+        val follow: (() -> MacDevice?) = route.follow ?: return api.isAlive(lock.exclusive { device })
+        val now: MacDevice = follow() ?: return false
+        return lock.exclusive {
+            if (now.handle == device) api.isAlive(device) else moveTo(now)
+        }
+    }
+
+    /** Lock held. `false` when the new default cannot take over, which loses the stream. */
+    private fun moveTo(target: MacDevice): Boolean {
+        val running: Worker = worker?.takeIf { !it.halt.value } ?: return true
+        val old: MacUnit = unit ?: return true
+        val fresh: MacUnit = try {
+            route.open(target.handle, io)
+        } catch (_: DesktopAudioException) {
+            return false
+        }
+        old.stop()
+        if (!sameFormat(fresh, old) || fresh.start() != 0) {
+            fresh.dispose()
+            return false
+        }
+        old.dispose()
+        unit = fresh
+        device = target.handle
+        afterStart(fresh)
+        running.moved.value = target.device
+        wake()
+        return true
+    }
+
+    private fun onStall(run: Worker) {
+        lock.exclusive {
+            if (worker !== run || run.halt.value) return@exclusive
+            unit?.stop()
+            run.failure.value = DesktopAudioException(DesktopAudioError.DEVICE_LOST)
+            wake()
+        }
+    }
+
+    /** A run that died is no longer running, so that start() tries again. */
+    private fun finish(run: Worker) {
+        lock.submit {
+            if (worker === run) {
+                run.halt.value = true
+                unit?.stop()
+            }
+        }
+    }
+
+    fun stop() {
+        val run: Worker? = lock.exclusive { halt() }
+        run?.join()
+    }
+
+    fun close() {
+        val run: Worker? = lock.exclusive {
+            val stopped: Worker? = halt()
+            if (!closed) {
+                closed = true
+                unit?.dispose()
+                unit = null
+            }
+            stopped
+        }
+        run?.join()
+    }
+
+    /** Lock held. Returns the latest run, so every stop and close waits for it. */
+    private fun halt(): Worker? {
+        val run: Worker = worker ?: return null
+        if (!run.halt.value) {
+            run.halt.value = true
+            run.watching?.cancel()
+            unit?.stop()
+            // low-level-sync: blocking-thread - the thread may be parked for an IO cycle that will not come
+            LockSupport.unpark(run.thread)
+        }
+        return run
+    }
+}
+
+/** A capture: the IO procedure fills the ring, the thread hands blocks of [framesPerBuffer] to [sink]. */
+internal class MacCaptureStream(
+    api: CoreAudioApi,
+    route: Route,
+    watches: Watches?,
+    private val framesPerBuffer: Int,
+    private val sink: DesktopCaptureSink,
+) : DesktopCaptureStream {
+
+    private lateinit var ring: SampleRing
+    private lateinit var block: FloatArray
+
+    override lateinit var format: DesktopStreamFormat
+        private set
+
+    private val readBack: MutableStateFlow<Map<DesktopVoiceFeature, Boolean>> = MutableStateFlow(emptyMap())
+    override val applied: StateFlow<Map<DesktopVoiceFeature, Boolean>> = readBack.asStateFlow()
+
+    /** Frames that found the ring full. */
+    // low-level-sync: native-callback - counted by the real-time thread
+    private val dropped: AtomicLong = AtomicLong()
+
+    /** Host time of frame 0, from the latest IO cycle; [Long.MIN_VALUE] until one told. */
+    // low-level-sync: native-callback - written by the real-time thread
+    private val anchorNanos: AtomicLong = AtomicLong(Long.MIN_VALUE)
+
+    // Stream thread only.
+    private var reported: Long = 0
+
+    private val stream: MacStream = object : MacStream("kmptoolkit-mac-capture", api, route, watches) {
+        override fun onIo(samples: MemorySegment, frames: Int, hostTimeNanos: Long?) {
+            val channels: Int = format.channelCount
+            if (hostTimeNanos != null) {
+                anchorNanos.set(hostTimeNanos - nanosOf(ring.written / channels + dropped.get()))
+            }
+            if (!ring.write(samples, frames * channels)) dropped.addAndGet(frames.toLong())
+        }
+
+        override fun step(): Boolean {
+            if (ring.available < block.size) return false
+            val first: Long = ring.consumed / format.channelCount + dropped.get()
+            ring.read(block, block.size)
+            val lost: Long = dropped.get()
+            val gap: Long = lost - reported
+            reported = lost
+            val anchor: Long = anchorNanos.get()
+            val time: Long? = if (anchor == Long.MIN_VALUE) null else anchor + nanosOf(first)
+            sink.onAudio(block, framesPerBuffer, time, gap)
+            return true
+        }
+
+        override fun report(error: DesktopAudioException) = sink.onError(error)
+
+        override fun routeChanged(device: DesktopDevice) = sink.onRouteChanged(device)
+
+        override fun beforeStart() {
+            ring.discard()
+            anchorNanos.set(Long.MIN_VALUE)
+            reported = dropped.get()
+        }
+
+        override fun afterStart(unit: MacUnit) {
+            readBack.value = unit.applied()
+        }
+    }
+
+    private fun nanosOf(frames: Long): Long = frames * NANOS_PER_SECOND / format.sampleRate
+
+    /** @throws DesktopAudioException when the device cannot be opened. */
+    fun open(): MacCaptureStream {
+        val unit: MacUnit = stream.prepare()
+        format = DesktopStreamFormat(unit.sampleRate, unit.channelCount, DesktopSampleFormat.FLOAT32)
+        block = FloatArray(framesPerBuffer * unit.channelCount)
+        ring = SampleRing(maxOf(unit.sampleRate / RING_SECONDS_PART * unit.channelCount, block.size * 4))
+        readBack.value = unit.applied()
+        return this
+    }
+
+    override fun start() = stream.start()
+
+    override fun stop() = stream.stop()
+
+    override fun close() = stream.close()
+}
+
+/**
+ * A playback: the thread keeps a few blocks of [source] in the ring, the IO procedure takes them and plays silence when
+ * there are none. [DesktopRenderStream.playedFrames] is what the IO procedure has taken.
+ */
+internal class MacRenderStream(
+    api: CoreAudioApi,
+    route: Route,
+    watches: Watches?,
+    private val framesPerBuffer: Int,
+    private val source: DesktopRenderSource,
+) : DesktopRenderStream {
+
+    private lateinit var ring: SampleRing
+    private lateinit var block: FloatArray
+    private lateinit var silence: FloatArray
+
+    override lateinit var format: DesktopStreamFormat
+        private set
+
+    override var latencyFrames: Long = 0L
+        private set
+
+    private val played: MutableStateFlow<Long> = MutableStateFlow(0L)
+    override val playedFrames: StateFlow<Long> = played.asStateFlow()
+
+    /** Bumped by [flush]: a block read before it must not be played after it. */
+    private val flushes: MutableStateFlow<Int> = MutableStateFlow(0)
+
+    private val stream: MacStream = object : MacStream("kmptoolkit-mac-render", api, route, watches) {
+        override fun onIo(samples: MemorySegment, frames: Int, hostTimeNanos: Long?) {
+            val wanted: Int = frames * format.channelCount
+            var done: Int = ring.read(samples, wanted)
+            while (done < wanted) {
+                val length: Int = minOf(wanted - done, silence.size)
+                MemorySegment.copy(
+                    silence, 0, samples, ValueLayout.JAVA_FLOAT_UNALIGNED, done.toLong() * Float.SIZE_BYTES, length,
+                )
+                done += length
+            }
+        }
+
+        override fun step(): Boolean {
+            publish()
+            if (ring.available >= block.size * RENDER_BLOCKS || ring.space < block.size) return false
+            val flush: Int = flushes.value
+            val given: Int = source.read(block, framesPerBuffer).coerceIn(0, framesPerBuffer)
+            block.fill(0f, given * format.channelCount, block.size)
+            // Flushed while it was read: not to be played. A flush can also land between the look and the write.
+            if (flush == flushes.value) ring.write(block, block.size)
+            if (flush != flushes.value) ring.discard()
+            return true
+        }
+
+        override fun report(error: DesktopAudioException) = source.onError(error)
+
+        override fun routeChanged(device: DesktopDevice) = source.onRouteChanged(device)
+
+        override fun afterStart(unit: MacUnit) {
+            latencyFrames = unit.latencyFrames
+        }
+    }
+
+    private fun publish() {
+        val reached: Long = ring.consumed / format.channelCount
+        played.update { maxOf(it, reached) }
+    }
+
+    /** @throws DesktopAudioException when the device cannot be opened. */
+    fun open(): MacRenderStream {
+        val unit: MacUnit = stream.prepare()
+        format = DesktopStreamFormat(unit.sampleRate, unit.channelCount, DesktopSampleFormat.FLOAT32)
+        block = FloatArray(framesPerBuffer * unit.channelCount)
+        silence = FloatArray(block.size)
+        ring = SampleRing(block.size * (RENDER_BLOCKS + 1))
+        latencyFrames = unit.latencyFrames
+        return this
+    }
+
+    override fun start() = stream.start()
+
+    override fun stop() = stream.stop()
+
+    override fun flush() {
+        flushes.update { it + 1 }
+        ring.discard()
+        publish()
+    }
+
+    override fun close() = stream.close()
+}
