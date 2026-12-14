@@ -97,9 +97,11 @@ public abstract class DeviceAudioScope internal constructor() {
      * - Android: the media, game and unclassified playback of every app that allows capture, this one included;
      *   calls, notifications and apps that opted out are absent.
      * - iOS: not available to a recording in the app; what a broadcast extension receives is a source of its own.
-     * - macOS: the sound of every process, this app included.
-     * - Windows: what the default output plays, this app included.
-     * - Linux: nothing is captured yet; the request is answered as unsupported.
+     * - macOS: the sound of every process except this app (native host, JDK 22+).
+     * - Windows: what the default output plays, this app included (native host, JDK 22+).
+     * - Linux: what the default output plays, this app included (native host, JDK 22+, PulseAudio or PipeWire).
+     *
+     * On Java Sound no desktop captures device audio.
      */
     public object System : DeviceAudioScope() {
         override fun toString(): String = "DeviceAudioScope.System"

@@ -1,11 +1,5 @@
 # kmptoolkit-audio-recorder — Getting started
 
-> **8.0.0 (unreleased).** The recorder API was replaced. What follows still describes 7.0.0 and will be rewritten
-> before the release; until then the KDoc of `AudioRecorder`, `RecordingRequest` and `RecorderState` is the
-> reference, and the changes are listed under `[Unreleased]` in `CHANGELOG.md`.
-
-A working recording in five minutes.
-
 ## 1. Add the dependency
 
 ```kotlin
@@ -16,143 +10,113 @@ kotlin {
             implementation("io.github.jamal-wia:kmptoolkit-audio-recorder:<version>")
         }
         commonTest.dependencies {
-            // optional — see 06-testing.md
+            // optional, see 06-testing.md
             implementation("io.github.jamal-wia:kmptoolkit-audio-recorder-testing:<version>")
         }
     }
 }
 ```
 
-The module depends on `kmptoolkit-files` (its file operations); Gradle brings it along.
+`kmptoolkit-core` and `kmptoolkit-files` come along as `api` dependencies. With the BOM, name
+`io.github.jamal-wia:kmptoolkit-bom` as a `platform` in every source set and drop the versions.
 
-With the BOM, drop the version and name the BOM in every source set that declares a dependency:
+## 2. Set up your app, per platform
 
-```kotlin
-kotlin {
-    sourceSets {
-        commonMain.dependencies {
-            implementation(project.dependencies.platform("io.github.jamal-wia:kmptoolkit-bom:<version>"))
-            implementation("io.github.jamal-wia:kmptoolkit-audio-recorder")
-        }
+The library declares no permission, no manifest entry and no `Info.plist` key. Add what you use.
 
-        commonTest.dependencies {
-            implementation(project.dependencies.platform("io.github.jamal-wia:kmptoolkit-bom:<version>"))
-            implementation("io.github.jamal-wia:kmptoolkit-audio-recorder-testing")
-        }
-    }
-}
-```
-
-## 2. Declare the permission — in **your** app, not here
-
-This library declares no Android permission and adds no `Info.plist` key. Add both yourself:
+### Android
 
 ```xml
-<!-- androidApp/src/main/AndroidManifest.xml -->
-<uses-permission android:name="android.permission.RECORD_AUDIO" />
+<uses-permission android:name="android.permission.RECORD_AUDIO" />      <!-- always, also for device audio; ask at run time -->
+<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" /> <!-- communication mode, Bluetooth headset -->
+<!-- Recording while the app is not visible: a foreground service you run yourself -->
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />  <!-- device audio -->
+
+<!-- inside <application>: your own service, with the types you need -->
+<service
+    android:name=".RecordingService"
+    android:exported="false"
+    android:foregroundServiceType="microphone|mediaProjection" />
 ```
 
+Without a `microphone` foreground service, Android silences a backgrounded recording (`MicrophoneSilenced`, API 29+).
+Start that service while your app is visible: Android 11+ gives a service started from the background no microphone,
+and Android 14 refuses to start it.
+
+Device audio also needs your own `MediaProjection` consent flow and, from Android 10, a running foreground service of
+type `mediaProjection` before you call `getMediaProjection`. From Android 14, start that service after the user has
+given consent.
+
+### iOS
+
 ```xml
-<!-- iosApp/Info.plist -->
 <key>NSMicrophoneUsageDescription</key>
 <string>Records your voice notes.</string>
+<!-- only to keep recording in the background or with the screen off -->
+<key>UIBackgroundModes</key>
+<array><string>audio</string></array>
 ```
 
-Without the `Info.plist` key, iOS terminates the app the first time it touches the microphone —
-that one is not a `RecorderError`, it is a hard requirement of the platform. See
-[`05-platform-notes.md`](05-platform-notes.md).
+Without the usage description iOS terminates the app. Ask for the permission yourself before `prepare()`. A broadcast
+extension needs an App Group on the app and on the extension, see [the guide](03-guide.md#broadcast-extension-ios).
 
-## 3. Create the recorder in your platform layer
+### Desktop JVM
 
-The factory differs per platform because Android needs a `Context` and iOS does not. Everything
-above it works against the common `AudioRecorder` interface.
+- macOS: `NSMicrophoneUsageDescription` in the launching application's bundle; under the hardened runtime the
+  `com.apple.security.device.audio-input` entitlement; `NSAudioCaptureUsageDescription` for device audio.
+- Windows: the "Let desktop apps access your microphone" privacy switch must be on.
+- Linux: nothing to declare. The native host needs `libpulse.so.0` and a PulseAudio or PipeWire server.
+- JDK 21 gives the microphone through Java Sound only. JDK 22+ adds the native hosts: CoreAudio (macOS), WASAPI
+  (Windows) and PulseAudio (Linux); start the JVM with `--enable-native-access=ALL-UNNAMED`.
+
+## 3. Create the recorder
 
 ```kotlin
-// androidMain
-val recorder: AudioRecorder = createAudioRecorder(context)
+val recorder: AudioRecorder = createAudioRecorder(context)   // androidMain
+val recorder: AudioRecorder = createAudioRecorder()          // iosMain and jvmMain
 ```
 
-```kotlin
-// iosMain
-val recorder: AudioRecorder = createAudioRecorder()
-```
-
-No DI framework is involved. If you use one, wrap the factory:
+## 4. Record
 
 ```kotlin
-val audioModule = module {
-    single<AudioRecorder> { createAudioRecorder(androidContext()) }
-}
-```
-
-## 4. Record something
-
-```kotlin
-suspend fun record(recorder: AudioRecorder): RecordedFile? {
-    // Ask for RECORD_AUDIO with your own permission flow first — prepare only reports the grant,
-    // it never requests it.
-    when (val prepared = recorder.prepare()) {
+suspend fun record(recorder: AudioRecorder): RecordingResult? {
+    val request = RecordingRequest(outputs = RecordingOutputs(files = listOf(WavOutput())))
+    when (val prepared = recorder.prepare(request)) {
         is RecorderResult.Success -> Unit
-        is RecorderResult.Failure -> {
-            handle(prepared.error)
-            return null
-        }
+        is RecorderResult.Failure -> { handle(prepared.error); return null }
     }
-
     recorder.start()
-    delay(3.seconds)          // in a real app: until the user stops
+    delay(3.seconds)                 // in a real app: until the user stops
     return recorder.stop().getOrNull()
 }
 ```
 
-`prepare()`, `stop()`, and `cancel()` suspend; `start()`, `pause()`, and `resume()` do not. The rule
-is that an operation which can touch the filesystem suspends — see
-[`01-overview.md`](01-overview.md) — so a `suspend` in the signature is your warning that a call
-does I/O, and the absence of one is a promise that it does not.
-
-`prepare()` with no argument generates a path for you — `<app-private files>/<your app id>/
-recording_<timestamp>_<random>.m4a`. Pass one explicitly if you want to choose:
-`recorder.prepare(outputPath = "/…/take-1.m4a")`.
+`prepare`, `stop` and `cancel` suspend; `start`, `pause` and `resume` do not. A file output without a `path` is named
+under the app's private files directory (Android `filesDir`, iOS `Documents`, the user data directory on desktop) and
+the file name is in `PreparedRecording.files` and `RecordingResult.files`.
 
 ## 5. Show it on screen
 
 ```kotlin
-val scope: CoroutineScope = rememberCoroutineScope()
 val state: RecorderState by recorder.state.collectAsState()
 val elapsed: Duration by recorder.elapsed.collectAsState()
 
-when (state) {
-    is RecorderState.Recording -> RecordingUi(elapsed, onStop = { scope.launch { recorder.stop() } })
-    is RecorderState.Completed -> PlaybackUi((state as RecorderState.Completed).recording)
-    // The system ended the recording but the file is finalized and playable.
-    is RecorderState.Interrupted -> PlaybackUi((state as RecorderState.Interrupted).recording)
-    is RecorderState.Failed -> ErrorUi((state as RecorderState.Failed).error)
-    else -> IdleUi(onRecord = { scope.launch { record(recorder) } })
+when (val current = state) {
+    is RecorderState.Recording -> RecordingUi(elapsed)
+    is RecorderState.Completed -> PlaybackUi(current.result)
+    is RecorderState.Interrupted -> PlaybackUi(current.result)   // the system ended it; may be empty
+    is RecorderState.Failed -> ErrorUi(current.error)            // current.partial may hold files
+    else -> IdleUi()
 }
 ```
-
-`onStop` needs the `scope.launch` because `stop()` suspends — that is the point of the rule: writing
-it makes it visible that tapping stop finalizes a file rather than flipping a flag.
-
-`state` changes only on real transitions; `elapsed` is the one that ticks. Collect them separately
-so the timer does not invalidate the rest of the screen.
 
 ## 6. Release it
 
 ```kotlin
-override fun onDestroy() {
-    recorder.release()
-    super.onDestroy()
-}
+recorder.release()   // not suspending, safe from teardown code; idempotent
 ```
 
-The recorder holds the microphone and a native handle until you do. Nothing releases it for you.
-`release()` is deliberately **not** suspending so it can be called from exactly this kind of
-teardown, where the screen's coroutine scope is already gone. See
-[`03-guide.md`](03-guide.md#ownership-and-release) for where this belongs in a Decompose component,
-a ViewModel, or a Swift view model.
-
-## Next
-
-- [`03-guide.md`](03-guide.md) — pause/resume, error handling, storage layout, common mistakes
-- [`06-testing.md`](06-testing.md) — testing the code you just wrote without a microphone
+`release()` of an active recording keeps its files but returns before they are closed: call `stop()` first when you need
+the file at once.

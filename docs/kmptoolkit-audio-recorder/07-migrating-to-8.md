@@ -1,0 +1,67 @@
+# kmptoolkit-audio-recorder — Migrating from 7.x to 8.0.0
+
+The recorder was rebuilt. Find call sites with
+`rg -n 'createAudioRecorder|AudioRecorderConfig|AudioFormat\.|levelSamples|outputPath|RecordingLost|StorageLow' -g '*.kt' -g '*.swift'`.
+
+| 7.x | 8.0.0 |
+|---|---|
+| `createAudioRecorder(context, AudioRecorderConfig(...))` then `prepare()` | `createAudioRecorder(context)` then `prepare(RecordingRequest(...))`; see below |
+| `prepare(path)` | `EncodedOutput(..., path = path)` or `WavOutput(path = path)` |
+| `AudioFormat.M4A` with `bitRate` | `EncodedOutput(OutputId("m4a"), Codec.Aac(128_000))`; the bit rate is per channel |
+| `AudioFormat.WAV` (iOS only) | `WavOutput` (every platform) |
+| `AudioFormat.AAC` (ADTS) | removed: use `Codec.Flac`, `Codec.Opus` (Android, iOS) or `WavOutput` to survive a crash, or `Codec.Aac` |
+| `sampleRate` in the config | `CaptureFormat(sampleRate = ...)`; default 48000 |
+| `AudioRecorderConfig.levelFloorDbfs` | `RecordingRequest.level` (`LevelSettings`) |
+| `channelCount` | `CaptureFormat(channelCount = ...)` |
+| `storage`, `minimumFreeSpaceBytes` | same names on `RecordingRequest`; the reserve rule is unchanged |
+| `levelUpdateInterval` | `LevelSettings.window` |
+| `durationUpdateInterval` | removed: `elapsed` moves as audio arrives, see `CaptureFormat.chunkDuration` |
+| `AudioRecorderConfig.HIGH_QUALITY` | `CaptureFormat(48_000, 2)` with `Codec.Aac(128_000)`: the bit rate is now per channel, so 256 000 would mean 512 kbit/s |
+| `AudioRecorderConfig.DEFAULT_*` | removed |
+| `RecordedFile.duration` | `RecordingResult.duration` |
+| `RecorderState.Completed.recording` | `Completed.result.files` |
+| `RecorderState` with an output path, `state.outputPath` | states carry a `RecordingId`; paths are in `PreparedRecording.files` / `RecordingResult.files` |
+| `Completed` / `Interrupted` with a `RecordedFile` | with a `RecordingResult` (several files) |
+| `stop()` returning `RecordedFile` | returns `RecordingResult` |
+| `levelSamples` | `levelReadings.map { it.normalized }` |
+| `InterruptionReason.StorageLow` | `RecordingEvent.OutputFailed(error = OutputError.StorageLow)`; the recording goes on. With files only, `stop()` on that event |
+| `RecorderError.RecordingLost` | `Interrupted` or `Failed` with `RecordedFile.complete == false` |
+| `UnsupportedFormat(format)` | `UnsupportedFormat(requested: CaptureFormat, reason: Unsupported)` |
+| `AudioSessionInterrupted` (object) | `AudioSessionInterrupted(wasSuspended)` |
+| implementing `AudioRecorder` | opt in to `ToolkitInheritanceApi` |
+| `FakeAudioRecorder(config)` | `FakeAudioRecorder()`; `failNextOperationWith` is `failNext`, `advanceElapsed` is `emitChunk`, `simulateRecordingLost`, `preparedPaths`, `completedRecordings` are gone |
+
+```kotlin
+// 7.x
+val recorder = createAudioRecorder(context, AudioRecorderConfig(format = AudioFormat.M4A, sampleRate = 44_100))
+recorder.prepare()
+
+// 8.0.0
+val recorder = createAudioRecorder(context)
+recorder.prepare(
+    RecordingRequest(
+        outputs = RecordingOutputs(files = listOf(EncodedOutput(OutputId("m4a"), Codec.Aac(128_000)))),
+        format = CaptureFormat(sampleRate = 44_100),
+    ),
+)
+```
+
+## Swift call sites
+
+The iOS factory was `createAudioRecorder(config, coroutineContext)` and is now
+`createAudioRecorder(coroutineContext, managesAudioSession)`. Swift sees no Kotlin default values, so pass both.
+
+## Behaviour changes that compile unchanged
+
+- iOS: one recorder of the process holds the microphone (`MicrophoneBusy` for a second). Players no longer switch the session to `Playback`
+  during a recording, and releasing the last holder restores the category found before.
+- Android: M4A is now encoded from PCM with `MediaCodec`, with different encoder settings.
+- `release()` returns before the files of an active recording are closed.
+- `elapsed` excludes the pre-roll.
+
+## An app that fed its own `AudioRecord` stream
+
+Request a stream and a `WavOutput` with `CaptureFormat(16_000, 1, SampleFormat.INT16,
+RateConversion.AllowLibraryResampler)` and collect `audio`: silencing is `RecordingEvent.InputSilenced`, a slow reader
+sees `droppedFrames` instead of a silent drop, the WAV holds the same values as the stream, and headset routing is
+`InputSelection.PreferWired` or `BluetoothHeadset`.

@@ -13,7 +13,7 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder
  * once. `NaN` is treated as silence — a meter that cannot read a value has nothing to show.
  *
  * @param dbfs the measured peak, `<= 0`; [Float.NEGATIVE_INFINITY] for digital silence.
- * @param floorDbfs the value that maps to `0f`; negative, as [AudioRecorderConfig.levelFloorDbfs]
+ * @param floorDbfs the value that maps to `0f`; negative, as [LevelSettings.floorDbfs]
  *   guarantees.
  */
 internal fun normalizedLevel(dbfs: Float, floorDbfs: Float): Float = when {
