@@ -121,3 +121,17 @@ public enum class RecorderOperation {
 
     // No RELEASE entry: AudioRecorder.release() cannot fail, so no error ever refers to it.
 }
+
+/**
+ * A processing feature, as named by errors and support reports.
+ *
+ * @since 8.0.0
+ */
+public enum class ProcessingFeature { NOISE_SUPPRESSION, ECHO_CANCELLATION, GAIN_CONTROL, VOICE_ISOLATION }
+
+/**
+ * Why the system refused to start capturing.
+ *
+ * @since 8.0.0
+ */
+public enum class StartRefusal { BACKGROUND_RESTRICTED, SESSION_REFUSED, BUSY, UNKNOWN }

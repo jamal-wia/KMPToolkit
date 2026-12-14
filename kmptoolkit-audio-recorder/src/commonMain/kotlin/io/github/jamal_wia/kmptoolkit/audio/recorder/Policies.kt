@@ -1,0 +1,152 @@
+package io.github.jamal_wia.kmptoolkit.audio.recorder
+
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * What a system interruption does to a recording.
+ *
+ * @since 8.0.0
+ */
+public enum class InterruptionPolicy { Stop, Continue }
+
+/**
+ * What the loss of the input device does to a recording.
+ *
+ * @since 8.0.0
+ */
+public enum class DeviceLossPolicy { FollowSystem, Stop }
+
+/**
+ * What a pause does to the input.
+ *
+ * @since 8.0.0
+ */
+public enum class PauseBehavior { ReleaseInput, KeepInput }
+
+/**
+ * When recording begins after start.
+ *
+ * @since 8.0.0
+ */
+public abstract class StartTrigger internal constructor() {
+    /** At once. */
+    public object Immediate : StartTrigger() {
+        override fun toString(): String = "StartTrigger.Immediate"
+    }
+
+    /**
+     * Once the level has stayed above [thresholdDbfs] for [hold]; pre-roll then includes the onset.
+     *
+     * @throws IllegalArgumentException when [thresholdDbfs] is not finite or above 0, or [hold] is negative.
+     */
+    public class OnSound(
+        public val thresholdDbfs: Float = -40f,
+        public val hold: Duration = 100.milliseconds,
+    ) : StartTrigger() {
+        init {
+            require(thresholdDbfs.isFinite() && thresholdDbfs <= 0f) {
+                "thresholdDbfs must be finite and at most 0, was $thresholdDbfs"
+            }
+            require(hold >= Duration.ZERO) { "hold must not be negative, was $hold" }
+        }
+
+        override fun equals(other: Any?): Boolean =
+            this === other || other is OnSound && thresholdDbfs.equals(other.thresholdDbfs) && hold == other.hold
+
+        override fun hashCode(): Int = 31 * thresholdDbfs.hashCode() + hold.hashCode()
+
+        override fun toString(): String = "StartTrigger.OnSound(thresholdDbfs=$thresholdDbfs, hold=$hold)"
+    }
+}
+
+/**
+ * Splitting of file outputs into parts. The live stream never splits.
+ *
+ * @throws IllegalArgumentException when both limits are null or one is not positive.
+ * @since 8.0.0
+ */
+public class SplitPolicy(
+    public val maxDuration: Duration? = null,
+    public val maxBytes: Long? = null,
+) {
+    init {
+        require(maxDuration != null || maxBytes != null) { "at least one limit is required" }
+        require(maxDuration == null || maxDuration > Duration.ZERO) { "maxDuration must be positive" }
+        require(maxBytes == null || maxBytes > 0) { "maxBytes must be positive, was $maxBytes" }
+    }
+
+    override fun equals(other: Any?): Boolean =
+        this === other || other is SplitPolicy && maxDuration == other.maxDuration && maxBytes == other.maxBytes
+
+    override fun hashCode(): Int = 31 * (maxDuration?.hashCode() ?: 0) + (maxBytes?.hashCode() ?: 0)
+
+    override fun toString(): String = "SplitPolicy(maxDuration=$maxDuration, maxBytes=$maxBytes)"
+}
+
+/**
+ * Hearing yourself while recording.
+ *
+ * @param gain linear, not negative.
+ * @param requireHeadphones refuse when the sound would come out of a speaker.
+ * @throws IllegalArgumentException when [gain] is negative or not finite.
+ * @since 8.0.0
+ */
+public class Monitoring(
+    public val gain: Float = 1f,
+    public val requireHeadphones: Boolean = true,
+) {
+    init {
+        require(gain.isFinite() && gain >= 0f) { "gain must be finite and not negative, was $gain" }
+    }
+
+    override fun equals(other: Any?): Boolean =
+        this === other || other is Monitoring && gain.equals(other.gain) &&
+            requireHeadphones == other.requireHeadphones
+
+    override fun hashCode(): Int = 31 * gain.hashCode() + requireHeadphones.hashCode()
+
+    override fun toString(): String = "Monitoring(gain=$gain, requireHeadphones=$requireHeadphones)"
+}
+
+/**
+ * Level metering and silence detection.
+ *
+ * @param window length of one level reading; positive.
+ * @param floorDbfs the loudness shown as 0; negative.
+ * @param silenceThresholdDbfs quieter than this counts as silence; at most 0.
+ * @param silenceHold how long it has to stay quiet before silence is reported; not negative.
+ * @throws IllegalArgumentException when a value is out of range.
+ * @since 8.0.0
+ */
+public class LevelSettings(
+    public val window: Duration = 50.milliseconds,
+    public val floorDbfs: Float = -50f,
+    public val silenceThresholdDbfs: Float = -50f,
+    public val silenceHold: Duration = 1.seconds,
+) {
+    init {
+        require(window > Duration.ZERO) { "window must be positive, was $window" }
+        require(floorDbfs.isFinite() && floorDbfs < 0f) { "floorDbfs must be finite and negative, was $floorDbfs" }
+        require(silenceThresholdDbfs.isFinite() && silenceThresholdDbfs <= 0f) {
+            "silenceThresholdDbfs must be finite and at most 0, was $silenceThresholdDbfs"
+        }
+        require(silenceHold >= Duration.ZERO) { "silenceHold must not be negative, was $silenceHold" }
+    }
+
+    override fun equals(other: Any?): Boolean =
+        this === other || other is LevelSettings && window == other.window && floorDbfs.equals(other.floorDbfs) &&
+            silenceThresholdDbfs.equals(other.silenceThresholdDbfs) && silenceHold == other.silenceHold
+
+    override fun hashCode(): Int {
+        var result: Int = window.hashCode()
+        result = 31 * result + floorDbfs.hashCode()
+        result = 31 * result + silenceThresholdDbfs.hashCode()
+        return 31 * result + silenceHold.hashCode()
+    }
+
+    override fun toString(): String =
+        "LevelSettings(window=$window, floorDbfs=$floorDbfs, silenceThresholdDbfs=$silenceThresholdDbfs, " +
+            "silenceHold=$silenceHold)"
+}

@@ -1,0 +1,92 @@
+package io.github.jamal_wia.kmptoolkit.audio.recorder
+
+import kotlin.jvm.JvmInline
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
+
+/**
+ * A recording's identity: a string the app may supply, for example its own session id.
+ *
+ * @throws IllegalArgumentException when [value] is blank or longer than 128 characters.
+ * @since 8.0.0
+ */
+@JvmInline
+public value class RecordingId(public val value: String) {
+    init {
+        require(value.isNotBlank() && value.length <= MAX_LENGTH) {
+            "RecordingId must be non-blank and at most $MAX_LENGTH characters"
+        }
+    }
+
+    public companion object {
+        private const val MAX_LENGTH: Int = 128
+
+        /** A new identity, unique without coordination between processes. */
+        @OptIn(ExperimentalUuidApi::class)
+        public fun random(): RecordingId = RecordingId(Uuid.random().toHexString())
+    }
+}
+
+/**
+ * Everything one recording needs.
+ *
+ * @param outputs where the audio goes; there is no default file.
+ * @param sources what is recorded.
+ * @param format the format every output receives.
+ * @param processing platform processing, off by default.
+ * @param id identity of the recording.
+ * @param interruption what a system interruption does.
+ * @param deviceLoss what the loss of the input device does.
+ * @param pause what a pause does to the input.
+ * @param preRoll audio kept from before start, 0..60 s.
+ * @param trigger when recording begins after start.
+ * @param split splitting of file outputs into parts, or null for none.
+ * @param monitoring hearing yourself while recording, or null for none.
+ * @param level level metering settings.
+ * @param storage directory and name prefix of generated files.
+ * @param minimumFreeSpaceBytes free space checked at prepare and kept as a reserve while recording; 0 turns it off.
+ * @throws IllegalArgumentException when [preRoll] or [minimumFreeSpaceBytes] is out of range.
+ * @since 8.0.0
+ */
+public class RecordingRequest(
+    public val outputs: RecordingOutputs,
+    public val sources: AudioSources = AudioSources.microphone(),
+    public val format: CaptureFormat = CaptureFormat(),
+    public val processing: ProcessingRequest = ProcessingRequest.Off,
+    public val id: RecordingId = RecordingId.random(),
+    public val interruption: InterruptionPolicy = InterruptionPolicy.Stop,
+    public val deviceLoss: DeviceLossPolicy = DeviceLossPolicy.FollowSystem,
+    public val pause: PauseBehavior = PauseBehavior.ReleaseInput,
+    public val preRoll: Duration = Duration.ZERO,
+    public val trigger: StartTrigger = StartTrigger.Immediate,
+    public val split: SplitPolicy? = null,
+    public val monitoring: Monitoring? = null,
+    public val level: LevelSettings = LevelSettings(),
+    public val storage: RecordingStorage = RecordingStorage(),
+    public val minimumFreeSpaceBytes: Long = 8L * 1024 * 1024,
+) {
+    init {
+        require(preRoll >= Duration.ZERO && preRoll <= 60.seconds) { "preRoll must be in 0..60s, was $preRoll" }
+        require(minimumFreeSpaceBytes >= 0) {
+            "minimumFreeSpaceBytes must not be negative, was $minimumFreeSpaceBytes"
+        }
+    }
+
+    private fun fields(): List<Any?> = listOf(
+        outputs, sources, format, processing, id, interruption, deviceLoss, pause, preRoll, trigger, split,
+        monitoring, level, storage, minimumFreeSpaceBytes,
+    )
+
+    override fun equals(other: Any?): Boolean =
+        this === other || other is RecordingRequest && fields() == other.fields()
+
+    override fun hashCode(): Int = fields().hashCode()
+
+    override fun toString(): String =
+        "RecordingRequest(outputs=$outputs, sources=$sources, format=$format, processing=$processing, id=$id, " +
+            "interruption=$interruption, deviceLoss=$deviceLoss, pause=$pause, preRoll=$preRoll, " +
+            "trigger=$trigger, split=$split, monitoring=$monitoring, level=$level, storage=$storage, " +
+            "minimumFreeSpaceBytes=$minimumFreeSpaceBytes)"
+}
