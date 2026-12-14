@@ -121,6 +121,21 @@ class AudioRecordEngineTest {
     }
 
     @Test
+    fun `a record rebuilt on resume keeps the reported rate`() = runTest {
+        harness.records.refused = { it.sampleRate == 96_000 }
+        val engine = harness.engine()
+        val format = CaptureFormat(sampleRate = 96_000, rateConversion = RateConversion.AllowLibraryResampler)
+        open(engine) { this.format = format }
+        engine.start()
+        engine.pause()
+        harness.records.refused = { it.sampleRate == 48_000 }
+
+        val result = engine.resume()
+
+        assertIs<RecorderError.UnsupportedFormat>(assertIs<EngineCallResult.Failure>(result).error)
+    }
+
+    @Test
     fun `without the permission nothing is built`() = runTest {
         harness.records.permitted = false
         val engine = harness.engine()

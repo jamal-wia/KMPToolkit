@@ -266,6 +266,7 @@ internal class AudioRecordEngine(
         ) {
             private var current: AudioRecordPort? = null
             private var loop: ReaderLoop? = null
+            private var built: Boolean = false
             private var halting: MutableStateFlow<Boolean> = MutableStateFlow(false) // replaced by every start
             var effects: AttachedProcessing? = null
                 private set
@@ -280,16 +281,18 @@ internal class AudioRecordEngine(
                 val channels: Int = request.format.channelCount
                 val source: Int? = if (isMicrophone) processing.source(request.processing) else null
                 val playback: PlaybackCaptureSpec? = if (isMicrophone) null else deviceTrack?.spec
-                for (candidate in rateCandidates) {
+                // A record rebuilt after a pause keeps the rate the format was reported with.
+                for (candidate in if (built) listOf(rate) else rateCandidates) {
                     for (tried in ladder(request.format.sampleFormat)) {
-                        val built: AudioRecordPort =
+                        val record: AudioRecordPort =
                             records.create(RecordSpec(candidate, channels, tried, source, playback)) ?: continue
-                        current = built
+                        current = record
+                        built = true
                         rate = candidate
                         encoding = tried
                         if (isMicrophone) {
-                            effects = processing.attach(built.sessionId, request.processing)
-                            route?.bind(built) { emit(index, it) }
+                            effects = processing.attach(record.sessionId, request.processing)
+                            route?.bind(record) { emit(index, it) }
                         }
                         return
                     }
