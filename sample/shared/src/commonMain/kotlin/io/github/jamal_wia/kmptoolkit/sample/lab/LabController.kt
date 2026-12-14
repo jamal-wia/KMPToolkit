@@ -2,6 +2,7 @@ package io.github.jamal_wia.kmptoolkit.sample.lab
 
 import io.github.jamal_wia.kmptoolkit.audio.player.AudioPlayer
 import io.github.jamal_wia.kmptoolkit.audio.player.AudioSource
+import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveAudioFocus
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveAudioFormat
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveAudioPlayer
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LivePlaybackConfig
@@ -124,6 +125,9 @@ public class LabController(
 
     private val _liveUsage: MutableStateFlow<LivePlaybackUsage> = MutableStateFlow(LivePlaybackUsage.MEDIA)
     public val liveUsage: StateFlow<LivePlaybackUsage> = _liveUsage.asStateFlow()
+
+    private val _liveFocus: MutableStateFlow<LiveAudioFocus> = MutableStateFlow(LiveAudioFocus.BY_USAGE)
+    public val liveFocus: StateFlow<LiveAudioFocus> = _liveFocus.asStateFlow()
 
     private val checkLock: Mutex = Mutex()
     private val check: StreamCheck = StreamCheck()
@@ -360,6 +364,12 @@ public class LabController(
         releaseLivePlayer()
     }
 
+    /** Asked when a player starts, so the open one is released. */
+    public fun setLiveFocus(focus: LiveAudioFocus) {
+        _liveFocus.value = focus
+        releaseLivePlayer()
+    }
+
     public fun setFeed(feed: LiveFeed) {
         if (feed == LiveFeed.OFF) {
             _feed.value = feed
@@ -398,7 +408,7 @@ public class LabController(
             releaseLivePlayer()
         }
         val player: LiveAudioPlayer = platform.createLivePlayer(
-            LivePlaybackConfig(format = format, usage = _liveUsage.value),
+            LivePlaybackConfig(format = format, usage = _liveUsage.value, audioFocus = _liveFocus.value),
             _settings.value.managesAudioSession,
         )
         val startedResult: LiveResult<Unit> = player.start()
@@ -412,7 +422,10 @@ public class LabController(
             scope.launch { player.events.collect { note("live: $it") } },
             scope.launch { player.state.collect { note("live state: $it") } },
         )
-        note("live player started, ${format.sampleRate} Hz x${format.channelCount}, usage=${_liveUsage.value}")
+        note(
+            "live player started, ${format.sampleRate} Hz x${format.channelCount}, usage=${_liveUsage.value}, " +
+                "audioFocus=${_liveFocus.value}",
+        )
         return player
     }
 

@@ -26,8 +26,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveAudioFocus
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LivePlaybackUsage
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioRecorder
+import io.github.jamal_wia.kmptoolkit.audio.recorder.BuiltInOutput
+import io.github.jamal_wia.kmptoolkit.audio.recorder.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SampleFormat
 
 private val RATES: List<Int> = listOf(8_000, 11_025, 16_000, 22_050, 44_100, 48_000, 96_000)
@@ -195,6 +198,19 @@ private fun RequestForm(controller: LabController, settings: LabSettings) {
             change { it.copy(monitorNeedsHeadphones = on) }
         }
     }
+    Choice(
+        "Playback policy: built-in output",
+        listOf<BuiltInOutput?>(null) + BuiltInOutput.entries,
+        settings.builtInOutput,
+        { it?.name ?: "No policy" },
+    ) { output -> change { it.copy(builtInOutput = output) } }
+    if (settings.builtInOutput != null) {
+        Choice("Playback policy: other apps' audio", OtherAppsAudio.entries, settings.otherApps, { it.name }) { other ->
+            change { it.copy(otherApps = other) }
+        }
+    }
+    Switch("Privacy-sensitive", settings.privacySensitive) { on -> change { it.copy(privacySensitive = on) } }
+    Field("Attribution tag (empty: none)", settings.attributionTag) { text -> change { it.copy(attributionTag = text) } }
     Field("Pre-roll, s", settings.preRollSeconds) { text -> change { it.copy(preRollSeconds = text) } }
     Field("Trigger, dBFS", settings.triggerDbfs) { text -> change { it.copy(triggerDbfs = text) } }
     Field("Split every, s (empty: off)", settings.splitSeconds) { text -> change { it.copy(splitSeconds = text) } }
@@ -221,7 +237,9 @@ private fun Devices(controller: LabController, settings: LabSettings) {
 private fun Players(controller: LabController) {
     val feed: LiveFeed by controller.feed.collectAsState()
     val usage: LivePlaybackUsage by controller.liveUsage.collectAsState()
+    val focus: LiveAudioFocus by controller.liveFocus.collectAsState()
     Choice("Live player usage", LivePlaybackUsage.entries, usage, { it.name }) { controller.setLiveUsage(it) }
+    Choice("Live player audio focus", LiveAudioFocus.entries, focus, { it.name }) { controller.setLiveFocus(it) }
     Choice("Live player feed", LiveFeed.entries, feed, { it.label }) { controller.setFeed(it) }
     Buttons {
         Action("Tone into live player") { controller.playTone() }

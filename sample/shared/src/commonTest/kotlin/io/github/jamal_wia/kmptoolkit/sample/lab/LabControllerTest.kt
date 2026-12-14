@@ -4,6 +4,7 @@ package io.github.jamal_wia.kmptoolkit.sample.lab
 
 import androidx.compose.runtime.Composable
 import io.github.jamal_wia.kmptoolkit.audio.player.AudioPlayer
+import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveAudioFocus
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveAudioPlayer
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LivePlaybackConfig
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LivePlaybackState
@@ -275,6 +276,23 @@ class LabControllerLivePlayerTest {
         lab.setFeed(LiveFeed.LOOP)
         assertEquals(listOf(16_000, 48_000), platform.livePlayers.map { it.first.format.sampleRate })
         assertEquals(LivePlaybackState.Released, platform.livePlayers.first().second.state.value)
+    }
+
+    @Test
+    fun aChangedAudioFocusReleasesTheOpenPlayerAndReachesTheNextOne() = labTest { controller ->
+        val platform = FakeLabPlatform(this)
+        val lab: LabController = controller(platform)
+        lab.setFeed(LiveFeed.LOOP)
+
+        lab.setLiveFocus(LiveAudioFocus.MIX)
+
+        assertEquals(LiveFeed.OFF, lab.feed.value)
+        assertEquals(LivePlaybackState.Released, platform.livePlayers.single().second.state.value)
+        lab.setFeed(LiveFeed.LOOP)
+        assertEquals(
+            listOf(LiveAudioFocus.BY_USAGE, LiveAudioFocus.MIX),
+            platform.livePlayers.map { it.first.audioFocus },
+        )
     }
 
     @Test
