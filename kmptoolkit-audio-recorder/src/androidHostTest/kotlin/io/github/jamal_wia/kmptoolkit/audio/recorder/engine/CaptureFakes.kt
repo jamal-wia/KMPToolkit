@@ -1,0 +1,283 @@
+@file:OptIn(ToolkitInternalApi::class)
+
+package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
+
+import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
+import io.github.jamal_wia.kmptoolkit.audio.recorder.Applied
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AppliedProcessing
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources
+import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
+import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
+import io.github.jamal_wia.kmptoolkit.audio.recorder.OutputId
+import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingFeature
+import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingRequest
+import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
+import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingOutputs
+import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest
+import io.github.jamal_wia.kmptoolkit.audio.recorder.StreamOutput
+import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+
+/** What the fakes did, in order. */
+internal class CallLog {
+    val calls: MutableList<String> = mutableListOf()
+
+    fun add(call: String) {
+        calls.add(call)
+    }
+
+    fun indexOf(call: String): Int = calls.indexOf(call)
+}
+
+internal class FakeRecord(
+    val spec: RecordSpec,
+    val number: Int,
+    private val log: CallLog,
+) : AudioRecordPort {
+    /** Each entry fills the destination and answers the number of values read. */
+    val floatReads: ArrayDeque<(FloatArray) -> Int> = ArrayDeque()
+    val shortReads: ArrayDeque<(ShortArray) -> Int> = ArrayDeque()
+    val byteReads: ArrayDeque<(ByteArray) -> Int> = ArrayDeque()
+    var startFails: Boolean = false
+    var stays: Boolean = false
+    var recording: Boolean = false
+    var silenced: Boolean? = null
+    var silence: ((Boolean) -> Unit)? = null
+    var routing: (() -> Unit)? = null
+    var preferred: Int? = null
+    var routed: Int? = null
+    var time: RecordTimestamp? = null
+    var released: Boolean = false
+
+    override val sessionId: Int get() = 100 + number
+    override val isRecording: Boolean get() = recording
+    override val routedDeviceId: Int? get() = routed
+    override var deviceSampleRate: Int? = null
+    override val isSilenced: Boolean? get() = silenced
+
+    override fun setRoutingListener(listener: (() -> Unit)?) {
+        routing = listener
+    }
+
+    override fun setSilenceListener(listener: ((silenced: Boolean) -> Unit)?) {
+        silence = listener
+        log.add("record$number.silenceListener(${listener != null})")
+    }
+
+    override fun setPreferredDevice(deviceId: Int?): Boolean {
+        preferred = deviceId
+        log.add("record$number.preferred($deviceId)")
+        return true
+    }
+
+    override fun start() {
+        log.add("record$number.start")
+        check(!startFails) { "refused" }
+        recording = !stays
+    }
+
+    override fun stop() {
+        log.add("record$number.stop")
+        recording = false
+    }
+
+    override fun release() {
+        log.add("record$number.release")
+        released = true
+    }
+
+    override fun readFloats(destination: FloatArray, length: Int): Int =
+        floatReads.removeFirstOrNull()?.invoke(destination) ?: 0
+
+    override fun readShorts(destination: ShortArray, length: Int): Int =
+        shortReads.removeFirstOrNull()?.invoke(destination) ?: 0
+
+    override fun readBytes(destination: ByteArray, length: Int): Int =
+        byteReads.removeFirstOrNull()?.invoke(destination) ?: 0
+
+    override fun timestamp(): RecordTimestamp? = time
+}
+
+internal class FakeRecordFactory(private val log: CallLog) : RecordFactory {
+    override var sdk: Int = 34
+    var permitted: Boolean = true
+    var unprocessed: Boolean = false
+    var refused: (RecordSpec) -> Boolean = { false }
+    val built: MutableList<FakeRecord> = mutableListOf()
+    var onBuild: (FakeRecord) -> Unit = {}
+
+    override fun hasRecordPermission(): Boolean = permitted
+
+    override fun supportsUnprocessedSource(): Boolean = unprocessed
+
+    override fun supports(sampleRate: Int, channelCount: Int, encoding: PcmEncoding): Boolean =
+        !refused(RecordSpec(sampleRate, channelCount, encoding, source = 1, playback = null))
+
+    override fun create(spec: RecordSpec): AudioRecordPort? {
+        if (refused(spec)) return null
+        val record = FakeRecord(spec, built.size, log)
+        built.add(record)
+        onBuild(record)
+        log.add("record${record.number}.create")
+        return record
+    }
+}
+
+/** Loops that only run when the test says so. */
+internal class ManualLoops(private val log: CallLog) : ReaderLoops {
+    private class Loop(val name: String, val step: () -> Boolean) {
+        var ended: Boolean = false
+    }
+
+    private val loops: MutableList<Loop> = mutableListOf()
+
+    val running: Int get() = loops.count { !it.ended }
+
+    override fun start(name: String, step: () -> Boolean): ReaderLoop {
+        val loop = Loop(name, step)
+        loops.add(loop)
+        return ReaderLoop {
+            loop.ended = true
+            log.add("join($name)")
+        }
+    }
+
+    /** One step of every live loop; a loop whose step answers false ends. */
+    fun run(steps: Int = 1) {
+        repeat(steps) {
+            loops.filter { !it.ended }.forEach { if (!it.step()) it.ended = true }
+        }
+    }
+}
+
+internal class Block(
+    val track: Int,
+    val samples: List<Float>,
+    val precision: CapturePrecision,
+    val captureTimeNanos: Long?,
+    val generation: Long,
+)
+
+internal class RecordingSink : EngineSink {
+    val blocks: MutableList<Block> = mutableListOf()
+    val events: MutableList<Pair<Int, EngineEvent>> = mutableListOf()
+
+    override fun onAudio(
+        generation: Long,
+        track: Int,
+        buffer: FloatArray,
+        offset: Int,
+        frames: Int,
+        channelCount: Int,
+        precision: CapturePrecision,
+        captureTimeNanos: Long?,
+        platformGapFrames: Long,
+    ) {
+        val samples: List<Float> = buffer.copyOfRange(offset, offset + frames * channelCount).toList()
+        blocks.add(Block(track, samples, precision, captureTimeNanos, generation))
+    }
+
+    override fun onEvent(generation: Long, track: Int, event: EngineEvent) {
+        events.add(track to event)
+    }
+}
+
+internal val OFF: AppliedProcessing =
+    AppliedProcessing(Applied.Off, Applied.Off, Applied.Off, Applied.Off, systemMicrophoneMode = null)
+
+internal class FakeProcessing(private val log: CallLog) : CaptureProcessing {
+    var refusal: RecorderError? = null
+    var source: Int = 6
+
+    override fun refusal(request: ProcessingRequest): RecorderError? = refusal
+
+    override fun support(feature: ProcessingFeature): Support = Support.Unknown
+
+    override fun source(request: ProcessingRequest): Int = source
+
+    override fun attach(sessionId: Int, request: ProcessingRequest): AttachedProcessing = object : AttachedProcessing {
+        override val applied: AppliedProcessing = OFF
+
+        override fun release() = log.add("effects($sessionId).release")
+    }
+}
+
+internal class FakeRouting(private val log: CallLog) : CaptureRouting {
+    var gate: (suspend () -> Unit)? = null
+
+    override fun support(selection: InputSelection): Support = Support.Supported
+
+    override suspend fun open(selection: InputSelection, deviceLoss: DeviceLossPolicy): MicrophoneRoute {
+        log.add("route.open")
+        return object : MicrophoneRoute {
+            override fun bind(record: AudioRecordPort, emit: (EngineEvent) -> Unit) = log.add("route.bind")
+
+            override suspend fun actualInput(record: AudioRecordPort): ActualInput {
+                gate?.invoke()
+                return ActualInput(null, InputKind.BUILT_IN, record.deviceSampleRate)
+            }
+
+            override fun unbind() = log.add("route.unbind")
+
+            override fun close() = log.add("route.close")
+        }
+    }
+}
+
+internal class NoDeviceAudio : DeviceTrackSource {
+    override fun support(sources: AudioSources): Support = Support.Unknown
+
+    override fun open(sources: AudioSources, onStopped: () -> Unit): DeviceTrack = error("no device audio expected")
+}
+
+internal class CaptureHarness(
+    var deviceAudio: DeviceTrackSource = NoDeviceAudio(),
+) {
+    val log = CallLog()
+    val records = FakeRecordFactory(log)
+    val loops = ManualLoops(log)
+    val processing = FakeProcessing(log)
+    val routing = FakeRouting(log)
+    val sink = RecordingSink()
+    var devicesClosed: Int = 0
+
+    fun engine(
+        processing: CaptureProcessing = this.processing,
+        routing: CaptureRouting = this.routing,
+        encoders: (RecordingRequest) -> Map<OutputId, Support> = { emptyMap() },
+    ): AudioRecordEngine = AudioRecordEngine(
+        records = records,
+        loops = loops,
+        processing = processing,
+        routing = routing,
+        deviceAudio = deviceAudio,
+        catalog = { emptyList() },
+        observeDevices = { AutoCloseable { devicesClosed++ } },
+        encoderSupport = encoders,
+    )
+}
+
+internal fun request(
+    build: RequestBuilder.() -> Unit = {},
+): RecordingRequest = RequestBuilder().apply(build).build()
+
+internal class RequestBuilder {
+    var sources: AudioSources = AudioSources.microphone()
+    var format: io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureFormat =
+        io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureFormat()
+    var processing: ProcessingRequest = ProcessingRequest.Off
+    var pause: io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior =
+        io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior.ReleaseInput
+    var deviceLoss: DeviceLossPolicy = DeviceLossPolicy.FollowSystem
+
+    fun build(): RecordingRequest = RecordingRequest(
+        outputs = RecordingOutputs(stream = StreamOutput()),
+        sources = sources,
+        format = format,
+        processing = processing,
+        pause = pause,
+        deviceLoss = deviceLoss,
+    )
+}
