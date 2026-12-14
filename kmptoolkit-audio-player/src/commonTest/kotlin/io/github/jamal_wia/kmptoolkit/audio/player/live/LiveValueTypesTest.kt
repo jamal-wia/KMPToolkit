@@ -1,5 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -44,10 +46,11 @@ class LiveValueTypesTest {
             audio: LiveAudioFormat = format,
             capacity: Duration = 2.seconds,
             threshold: Duration = 100.milliseconds,
-            usage: LivePlaybackUsage = LivePlaybackUsage.Media,
-            underrun: UnderrunPolicy = UnderrunPolicy.PlaySilence,
+            usage: LivePlaybackUsage = LivePlaybackUsage.MEDIA,
+            underrun: UnderrunPolicy = UnderrunPolicy.PLAY_SILENCE,
             volume: Float = 1f,
-        ): LivePlaybackConfig = LivePlaybackConfig(audio, capacity, threshold, usage, underrun, volume)
+            focus: LiveAudioFocus = LiveAudioFocus.BY_USAGE,
+        ): LivePlaybackConfig = LivePlaybackConfig(audio, capacity, threshold, usage, underrun, volume, focus)
         assertEquals(config(), config())
         assertEquals(config().hashCode(), config().hashCode())
         val variants: List<LivePlaybackConfig> = listOf(
@@ -55,9 +58,10 @@ class LiveValueTypesTest {
             config(audio = LiveAudioFormat(16_000, 2)),
             config(capacity = 3.seconds),
             config(threshold = 1.milliseconds),
-            config(usage = LivePlaybackUsage.VoiceCommunication),
-            config(underrun = UnderrunPolicy.PauseUntilThreshold),
+            config(usage = LivePlaybackUsage.VOICE_COMMUNICATION),
+            config(underrun = UnderrunPolicy.PAUSE_UNTIL_THRESHOLD),
             config(volume = 0.5f),
+            config(focus = LiveAudioFocus.MIX),
         )
         for (variant: LivePlaybackConfig in variants) {
             assertNotEquals(config(), variant)
@@ -94,9 +98,9 @@ class LiveValueTypesTest {
             LivePlaybackEvent.InterruptionEnded(1, false),
         )
         assertValue<LivePlaybackError>(
-            { LivePlaybackError.UnsupportedFormat(format, "a") },
-            LivePlaybackError.UnsupportedFormat(LiveAudioFormat(8_000, 1), "a"),
-            LivePlaybackError.UnsupportedFormat(format, null),
+            { LivePlaybackError.UnsupportedFormat(format, Unsupported(UnsupportedCode.PLATFORM_CANNOT)) },
+            LivePlaybackError.UnsupportedFormat(LiveAudioFormat(8_000, 1), Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
+            LivePlaybackError.UnsupportedFormat(format, Unsupported(UnsupportedCode.UNSUPPORTED_RUNTIME)),
         )
         assertValue<LivePlaybackError>(
             { LivePlaybackError.SessionRefused("d", 1) },

@@ -20,6 +20,27 @@ public abstract interface annotation class io/github/jamal_wia/kmptoolkit/core/T
 public abstract interface annotation class io/github/jamal_wia/kmptoolkit/core/ToolkitInternalApi : java/lang/annotation/Annotation {
 }
 
+public final class io/github/jamal_wia/kmptoolkit/core/audio/AudioFocusClaim {
+	public fun <init> (IIII)V
+	public final fun getContentType ()I
+	public final fun getGain ()I
+	public final fun getStream ()I
+	public final fun getUsage ()I
+}
+
+public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/AudioFocusHold {
+	public abstract fun release ()V
+}
+
+public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/AudioFocusOwner {
+	public abstract fun acquire (Lio/github/jamal_wia/kmptoolkit/core/audio/AudioFocusClaim;Lkotlin/jvm/functions/Function1;)Lio/github/jamal_wia/kmptoolkit/core/audio/AudioFocusHold;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/AudioFocusOwnerKt {
+	public static final fun createAudioFocusOwner (Landroid/content/Context;)Lio/github/jamal_wia/kmptoolkit/core/audio/AudioFocusOwner;
+	public static final fun sharedAudioFocusOwner (Landroid/content/Context;)Lio/github/jamal_wia/kmptoolkit/core/audio/AudioFocusOwner;
+}
+
 public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/AudioModeHold {
 	public abstract fun reassert ()V
 	public abstract fun release ()V
@@ -58,5 +79,49 @@ public final class io/github/jamal_wia/kmptoolkit/core/audio/CommunicationDevice
 	public fun <init> (Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationDeviceRefusal;Ljava/lang/Throwable;)V
 	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationDeviceRefusal;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getReason ()Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationDeviceRefusal;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/CommunicationOutput : java/lang/Enum {
+	public static final field EARPIECE Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationOutput;
+	public static final field SPEAKER Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationOutput;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationOutput;
+	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationOutput;
+}
+
+public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteOwner {
+	public abstract fun wish (Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationOutput;)Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteWish;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteOwnerKt {
+	public static final fun sharedCommunicationRouteOwner (Landroid/content/Context;)Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteOwner;
+}
+
+public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteWish {
+	public abstract fun getRefused ()Z
+	public abstract fun release ()V
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/Unsupported {
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/core/audio/UnsupportedCode;Ljava/lang/String;)V
+	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/core/audio/UnsupportedCode;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCode ()Lio/github/jamal_wia/kmptoolkit/core/audio/UnsupportedCode;
+	public final fun getMinimumPlatformVersion ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/UnsupportedCode : java/lang/Enum {
+	public static final field COMBINATION_NOT_OFFERED Lio/github/jamal_wia/kmptoolkit/core/audio/UnsupportedCode;
+	public static final field HARDWARE_ABSENT Lio/github/jamal_wia/kmptoolkit/core/audio/UnsupportedCode;
+	public static final field NOT_PERMITTED_BY_SOURCE_APP Lio/github/jamal_wia/kmptoolkit/core/audio/UnsupportedCode;
+	public static final field OPTIONAL_MODULE_MISSING Lio/github/jamal_wia/kmptoolkit/core/audio/UnsupportedCode;
+	public static final field OS_VERSION_TOO_OLD Lio/github/jamal_wia/kmptoolkit/core/audio/UnsupportedCode;
+	public static final field PLATFORM_CANNOT Lio/github/jamal_wia/kmptoolkit/core/audio/UnsupportedCode;
+	public static final field UNSUPPORTED_RUNTIME Lio/github/jamal_wia/kmptoolkit/core/audio/UnsupportedCode;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/core/audio/UnsupportedCode;
+	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/core/audio/UnsupportedCode;
 }
 

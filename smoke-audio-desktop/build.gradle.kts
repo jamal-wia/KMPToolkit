@@ -50,11 +50,13 @@ dependencies {
         implementation("io.github.jamal-wia:kmptoolkit-audio-player-javafx")
         implementation("io.github.jamal-wia:kmptoolkit-audio-player-vlcj")
         implementation("io.github.jamal-wia:kmptoolkit-audio-recorder")
+        implementation("io.github.jamal-wia:kmptoolkit-audio-recorder-opus")
     } else {
         implementation(project(":kmptoolkit-audio-player"))
         implementation(project(":kmptoolkit-audio-player-javafx"))
         implementation(project(":kmptoolkit-audio-player-vlcj"))
         implementation(project(":kmptoolkit-audio-recorder"))
+        implementation(project(":kmptoolkit-audio-recorder-opus"))
     }
     implementation(libs.kotlinx.coroutines.core)
     runtimeOnly(openJfx(libs.openjfx.base)) { isTransitive = false }

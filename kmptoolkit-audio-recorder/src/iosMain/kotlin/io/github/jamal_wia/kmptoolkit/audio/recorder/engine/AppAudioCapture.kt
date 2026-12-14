@@ -23,8 +23,8 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
-import io.github.jamal_wia.kmptoolkit.audio.recorder.Unsupported
-import io.github.jamal_wia.kmptoolkit.audio.recorder.UnsupportedCode
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AUDIO_ENGINE_BUSY_DOMAIN
@@ -80,7 +80,7 @@ internal class AppAudioCapture(
         MutableStateFlow<List<AudioDeviceInfo>>(emptyList()).asStateFlow()
 
     // The app's own audio needs no permission.
-    override fun permission(): PermissionState = PermissionState.Granted
+    override fun permission(): PermissionState = PermissionState.GRANTED
 
     override suspend fun support(request: RecordingRequest): SupportReport {
         val none = Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
@@ -95,7 +95,7 @@ internal class AppAudioCapture(
             silenceReporting = none,
             captureTimestamps = Support.Supported,
             // Without a microphone nothing routes to the earpiece, and the app's own session is left alone.
-            playback = if (managesAudioSession && request.playback?.builtInOutput != BuiltInOutput.Earpiece) {
+            playback = if (managesAudioSession && request.playback?.builtInOutput != BuiltInOutput.EARPIECE) {
                 Support.Supported
             } else {
                 Support.No(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED))
@@ -122,8 +122,8 @@ internal class AppAudioCapture(
                         input = false,
                         mode = AudioSessionMode.DEFAULT,
                         options = AudioSessionOptions(
-                            mixWithOthers = request.playback?.otherApps == OtherAppsAudio.Mix,
-                            duckOthers = request.playback?.otherApps == OtherAppsAudio.Duck,
+                            mixWithOthers = request.playback?.otherApps == OtherAppsAudio.MIX,
+                            duckOthers = request.playback?.otherApps == OtherAppsAudio.DUCK,
                         ),
                         owner = "audio-recorder-app",
                     ),
@@ -461,9 +461,9 @@ private fun AudioSources.isThisApp(): Boolean =
     microphoneInput == null && deviceAudioScope == DeviceAudioScope.ThisApp
 
 private fun ProcessingRequest.firstAsked(): ProcessingFeature? = when {
-    noiseSuppression == Toggle.On -> ProcessingFeature.NOISE_SUPPRESSION
-    echoCancellation == Toggle.On -> ProcessingFeature.ECHO_CANCELLATION
-    gainControl == Toggle.On -> ProcessingFeature.GAIN_CONTROL
-    voiceIsolation == Toggle.On -> ProcessingFeature.VOICE_ISOLATION
+    noiseSuppression == Toggle.ON -> ProcessingFeature.NOISE_SUPPRESSION
+    echoCancellation == Toggle.ON -> ProcessingFeature.ECHO_CANCELLATION
+    gainControl == Toggle.ON -> ProcessingFeature.GAIN_CONTROL
+    voiceIsolation == Toggle.ON -> ProcessingFeature.VOICE_ISOLATION
     else -> null
 }

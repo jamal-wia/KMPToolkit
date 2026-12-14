@@ -23,6 +23,7 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -123,19 +124,20 @@ class AudioRecordEngineTest {
     fun `a refused rate is delivered at a fallback rate only when resampling is allowed`() = runTest {
         harness.records.refused = { it.sampleRate == 96_000 }
         val engine = harness.engine()
-        val format = CaptureFormat(sampleRate = 96_000, rateConversion = RateConversion.AllowLibraryResampler)
+        val format = CaptureFormat(sampleRate = 96_000, rateConversion = RateConversion.ALLOW_LIBRARY_RESAMPLER)
 
         val opened = assertIs<EngineOpenResult.Opened>(open(engine) { this.format = format })
 
         assertEquals(48_000, opened.format.resampledFrom)
-        assertIs<EngineOpenResult.Refused>(open(engine) { this.format = CaptureFormat(sampleRate = 96_000) })
+        val strict = CaptureFormat(sampleRate = 96_000, rateConversion = RateConversion.PLATFORM_ONLY)
+        assertIs<EngineOpenResult.Refused>(open(engine) { this.format = strict })
     }
 
     @Test
     fun `a record rebuilt on resume keeps the reported rate`() = runTest {
         harness.records.refused = { it.sampleRate == 96_000 }
         val engine = harness.engine()
-        val format = CaptureFormat(sampleRate = 96_000, rateConversion = RateConversion.AllowLibraryResampler)
+        val format = CaptureFormat(sampleRate = 96_000, rateConversion = RateConversion.ALLOW_LIBRARY_RESAMPLER)
         open(engine) { this.format = format }
         engine.start()
         engine.pause()
@@ -314,7 +316,7 @@ class AudioRecordEngineTest {
         val result = open(engine)
 
         assertEquals(RecorderError.PermissionDenied, assertIs<EngineOpenResult.Refused>(result).error)
-        assertEquals(PermissionState.Denied, engine.permission())
+        assertEquals(PermissionState.DENIED, engine.permission())
         assertTrue(harness.log.calls.isEmpty())
     }
 
@@ -423,7 +425,7 @@ class AudioRecordEngineTest {
     fun `an overrun while a kept input is paused is not reported as loss`() = runTest {
         harness.records.onBuild = { it.bufferFrames = 1_000 }
         val engine = harness.engine()
-        open(engine) { pause = PauseBehavior.KeepInput }
+        open(engine) { pause = PauseBehavior.KEEP_INPUT }
         engine.start()
         val record = harness.records.built.single()
         record.blockAt(100)
@@ -567,7 +569,7 @@ class AudioRecordEngineTest {
     @Test
     fun `a kept input is read but not delivered while paused`() = runTest {
         val engine = harness.engine()
-        open(engine) { pause = PauseBehavior.KeepInput }
+        open(engine) { pause = PauseBehavior.KEEP_INPUT }
         engine.start()
         val record = harness.records.built.single()
 
@@ -642,5 +644,28 @@ class AudioRecordEngineTest {
         engine.close()
 
         assertEquals(listOf("read returned", "release"), order)
+    }
+
+    @Test
+    fun `an interrupted caller still waits for the reader to end`() {
+        val ended = MutableStateFlow(false)
+        val seenOnReturn = MutableStateFlow<Pair<Boolean, Boolean>?>(null)
+        lateinit var loop: ReaderLoop
+        val caller = Thread {
+            Thread.currentThread().interrupt()
+            loop.join()
+            seenOnReturn.value = ended.value to Thread.currentThread().isInterrupted
+        }.apply { isDaemon = true }
+        loop = ThreadReaderLoops.start("test-reader") {
+            // Ends only once the caller waits in join, or has given up on it.
+            while (caller.state != Thread.State.WAITING && caller.state != Thread.State.TERMINATED) Thread.yield()
+            ended.value = true
+            false
+        }
+
+        caller.start()
+        caller.join(TimeUnit.SECONDS.toMillis(GUARD_SECONDS))
+
+        assertEquals(true to true, seenOnReturn.value, "join gave up, or lost the interrupt")
     }
 }

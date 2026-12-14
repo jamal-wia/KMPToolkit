@@ -93,4 +93,30 @@ class RecorderSmokeTest {
         assertTrue(judgeRecording(321, wav(321), flac(320)) is EngineOutcome.Failed)
         assertTrue(judgeRecording(0, wav(0), flac()) is EngineOutcome.Failed)
     }
+
+    @Test
+    fun `an opus file counts from its last position less the pre-skip`() {
+        assertEquals(960L, opusFrames(opusFile(last = 4)))
+        assertNull(opusFrames(opusFile(last = 0)), "a stream without its end")
+        assertNull(opusFrames(opusFile(last = 4).dropLast(1).toByteArray()), "a cut file")
+    }
+
+    /** A head page and one audio page, positions 312 pre-skip and 1272. */
+    private fun opusFile(last: Int): ByteArray {
+        fun page(flags: Int, granule: Long, body: ByteArray): ByteArray {
+            val page = ByteArray(28 + body.size)
+            "OggS".forEachIndexed { index, char -> page[index] = char.code.toByte() }
+            page[5] = flags.toByte()
+            for (byte in 0 until 8) page[6 + byte] = (granule shr (8 * byte)).toByte()
+            page[26] = 1
+            page[27] = body.size.toByte()
+            body.copyInto(page, 28)
+            return page
+        }
+        val head = ByteArray(19)
+        head[10] = (312 and 0xFF).toByte()
+        head[11] = (312 shr 8).toByte()
+        return page(2, 0, head) + page(last, 1272, ByteArray(10))
+    }
 }
+

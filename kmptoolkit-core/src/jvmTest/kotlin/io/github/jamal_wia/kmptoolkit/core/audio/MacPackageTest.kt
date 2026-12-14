@@ -26,7 +26,7 @@ class MacPackageTest {
     private fun packaged(list: String?): String {
         val contents = File(root, "Notes.app/Contents").apply { mkdirs() }
         list?.let { File(contents, "Info.plist").writeText(it) }
-        return "${contents.invariantSeparatorsPath}/runtime/Contents/Home"
+        return File(contents, "runtime").resolve("Contents").resolve("Home").invariantSeparatorsPath
     }
 
     @Test

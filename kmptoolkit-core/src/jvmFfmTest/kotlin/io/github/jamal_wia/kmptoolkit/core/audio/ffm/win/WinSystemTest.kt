@@ -76,6 +76,31 @@ class WinSystemTest {
         assertEquals(DesktopAudioRuntime.NATIVE_WINDOWS, host().runtime)
     }
 
+    // No test opens a microphone; an output client has the same method, so the binding runs on it.
+    @Test
+    fun theClientPropertiesReachTheClient() {
+        withDevices()
+        val api = FfmWasapiApi()
+        val output: String = checkNotNull(api.defaultEndpointId(false))
+
+        // Without the option every endpoint accepts them, which shows the call is the right one.
+        assertEquals(0, api.clientPropertiesResult(output, raw = false))
+        println("raw option on the default output: ${Integer.toHexString(api.clientPropertiesResult(output, raw = true))}")
+    }
+
+    // The process id comes from the slot two before the opt-out, so it shows the slots are counted right.
+    @Test
+    fun theDuckingOptOutReachesTheSession() {
+        withDevices()
+        val api = FfmWasapiApi()
+        val output: WinEndpoint = checkNotNull(api.endpoint(checkNotNull(api.defaultEndpointId(false)), input = false))
+
+        val (process: Long, result: Int) = api.duckingOptOutResult(output.device.id, output.mixRate, output.mixChannels)
+
+        assertEquals(ProcessHandle.current().pid(), process)
+        assertEquals(0, result)
+    }
+
     @Test
     fun theVoiceCaptureDspTakesTheSettingsAndTellsThemBack() {
         withDevices()
@@ -115,6 +140,28 @@ class WinSystemTest {
             assertTrue("moov" in text)
             // One second at 96 kbit/s.
             assertTrue(bytes.size in 8_000..24_000, "${bytes.size}")
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun theAacEncoderOfThisSystemIsFound() {
+        withDevices()
+        assertTrue(host().aacAvailable())
+    }
+
+    @Test
+    fun anAacFileThatGotNoSoundIsStillAPlayableFile() {
+        withDevices()
+        val file: File = File.createTempFile("kmptoolkit", ".m4a")
+        try {
+            val writer = host().createAacWriter(file.path, 48_000, 1, 96_000)
+            writer.finish()
+
+            val text = String(file.readBytes(), Charsets.ISO_8859_1)
+            assertTrue("ftyp" in text.take(12), text.take(12))
+            assertTrue("moov" in text)
         } finally {
             file.delete()
         }

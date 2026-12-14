@@ -23,7 +23,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 
 /** 8 kHz mono: 8 frames are one millisecond. Room for 80 frames, playback from 16. */
-private fun config(underrun: UnderrunPolicy = UnderrunPolicy.PlaySilence): LivePlaybackConfig = LivePlaybackConfig(
+private fun config(underrun: UnderrunPolicy = UnderrunPolicy.PLAY_SILENCE): LivePlaybackConfig = LivePlaybackConfig(
     format = LiveAudioFormat(8_000, 1),
     bufferCapacity = 10.milliseconds,
     startThreshold = 2.milliseconds,
@@ -41,6 +41,44 @@ private fun TestScope.events(player: LiveAudioPlayer): List<LivePlaybackEvent> {
 private val OK: LiveResult<Unit> = LiveResult.Success(Unit)
 
 class LiveAudioPlayerTest {
+    @Test
+    fun aStereoWriteCountsSamplesAndBytesSoThatOffsetsAddUp() {
+        val player = FakeLiveAudioPlayer(
+            LivePlaybackConfig(
+                LiveAudioFormat(8_000, 2),
+                bufferCapacity = 10.milliseconds,
+                startThreshold = 2.milliseconds,
+            ),
+        )
+
+        assertEquals(LiveResult.Success(20), player.write(ramp(0, 20)))
+        assertEquals(LiveResult.Success(40), player.writePcm16(ByteArray(40)))
+        assertEquals(20L, player.bufferedFrames.value)
+    }
+
+    @Test
+    fun useReleasesThePlayerAndItsResultsAnswerWithoutAWhen() {
+        val player = FakeLiveAudioPlayer(config())
+
+        player.use { assertTrue(it.start().isSuccess) }
+
+        assertEquals(LivePlaybackState.Released, player.state.value)
+        assertEquals(LivePlaybackError.AlreadyReleased, player.start().errorOrNull())
+        assertEquals(null, player.write(ramp(0, 1)).getOrNull())
+    }
+
+    @Test
+    fun pcm16BytesPlayAsTheSamplesTheyEncode() {
+        val player = FakeLiveAudioPlayer(config())
+        assertEquals(OK, player.start())
+        val bytes = byteArrayOf(0x00, 0x40, 0x00, 0x80.toByte())
+
+        player.writePcm16(ByteArray(0))
+        repeat(8) { player.writePcm16(bytes) }
+
+        assertContentEquals(floatArrayOf(0.5f, -1f), player.output.pull(2))
+    }
+
     @Test
     fun aFlushBetweenReservingAndQueueingLeavesNothingBuffered() {
         lateinit var player: DefaultLiveAudioPlayer
@@ -110,7 +148,7 @@ class LiveAudioPlayerTest {
 
     @Test
     fun theOtherUnderrunPolicyWaitsForTheThresholdAgain() {
-        val player = FakeLiveAudioPlayer(config(UnderrunPolicy.PauseUntilThreshold))
+        val player = FakeLiveAudioPlayer(config(UnderrunPolicy.PAUSE_UNTIL_THRESHOLD))
         player.write(ramp(0, 16))
         player.start()
         player.output.pull(20)

@@ -29,17 +29,27 @@ internal class WinClientSpec(
     val channelCount: Int,
     val bufferFrames: Int,
     val voice: Set<DesktopVoiceFeature> = emptySet(),
+    /**
+     * A stream of a call. Every other one asks the system not to turn other sound down for it
+     * (`SetDuckingPreference`).
+     */
+    val conversation: Boolean = false,
+    /** A microphone without the driver's and the system's processing, where the device can give that. */
+    val raw: Boolean = false,
 )
 
 /** The rates the voice capture DSP can give. */
 internal val VOICE_RATES: List<Int> = listOf(8_000, 11_025, 16_000, 22_050)
 
+/** How long a stream thread sleeps without an event; a loopback has none while nothing plays. */
+internal const val EVENT_PERIOD_MILLIS: Int = 100
+
 /** An auto-reset event: what a stream thread sleeps on, set by the system or by [set]. */
 internal interface WinSignal {
     fun set()
 
-    /** Returns when the signal was set, or after about a period of the system without it. */
-    fun await()
+    /** Returns when the signal was set, or after [millis] without it. */
+    fun await(millis: Int = EVENT_PERIOD_MILLIS)
 
     fun close()
 }
@@ -49,7 +59,13 @@ internal interface WinClient {
     val sampleRate: Int
     val channelCount: Int
 
+    /** How long the stream thread sleeps when the system does not wake it. */
+    val pollMillis: Int get() = EVENT_PERIOD_MILLIS
+
     fun start()
+
+    /** The output a voice client's echo canceller has to listen to, `null` for none. Only while stopped. */
+    fun listenTo(outputId: String?) = Unit
 
     /** Never throws. */
     fun stop()
@@ -113,10 +129,19 @@ internal interface WasapiApi {
     /** The active endpoint [id] of one direction, `null` when there is none; no other endpoint is opened for it. */
     fun endpoint(id: String, input: Boolean): WinEndpoint?
 
-    /** The id of the default endpoint, `null` when there is none. */
-    fun defaultEndpointId(input: Boolean): String?
+    /**
+     * The id of the default endpoint, `null` when there is none. With [communications] the one the user chose for
+     * calls, which conversations open; otherwise the one everything else uses.
+     */
+    fun defaultEndpointId(input: Boolean, communications: Boolean = false): String?
 
     fun isActive(id: String): Boolean
+
+    /** Whether the system still knows the endpoint [id], active or not. */
+    fun exists(id: String): Boolean
+
+    /** The clock the packets are timed with, that of `System.nanoTime`. */
+    fun nanoTime(): Long = System.nanoTime()
 
     fun signal(): WinSignal
 
@@ -132,6 +157,9 @@ internal interface WasapiApi {
 
     /** The Windows build number, 0 when it cannot be read. */
     fun osBuild(): Int
+
+    /** Whether there is a Media Foundation with an AAC encoder; editions without the media features have none. */
+    fun hasAacEncoder(): Boolean
 
     fun createAacFile(path: String, sampleRate: Int, channelCount: Int, bytesPerSecond: Int): WinAacFile
 }

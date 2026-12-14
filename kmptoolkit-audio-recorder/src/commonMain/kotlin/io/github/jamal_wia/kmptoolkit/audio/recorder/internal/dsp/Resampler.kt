@@ -8,7 +8,8 @@ import kotlin.math.sqrt
 private const val PHASES: Int = 256
 private const val BASE_TAPS: Int = 32
 private const val KAISER_BETA: Double = 8.0
-private const val CUTOFF_MARGIN: Double = 0.95
+/** Puts the end of the transition band at the lower Nyquist frequency, so that nothing above it folds back. */
+private const val CUTOFF_MARGIN: Double = 0.84
 
 /**
  * A streaming windowed-sinc (Kaiser) sample-rate converter for interleaved audio: 256 phases with linear

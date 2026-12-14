@@ -15,8 +15,13 @@ private const val SERIAL: Int = 1
 /**
  * Opus packets in an Ogg stream (RFC 7845) over a writer it does not close. The last packet is held back until the
  * next one or [finish], so that the page holding it can be marked as the end of the stream.
+ *
+ * Public for the optional encoder modules of this suite only.
+ *
+ * @since 8.0.0
  */
-internal class OggOpusStream private constructor(private val pages: OggPageWriter) {
+@ToolkitInternalApi
+public class OggOpusStream private constructor(private val pages: OggPageWriter) {
     private var held: ByteArray? = null
     private var heldEnd: Long = 0
     private var written: Int = 0
@@ -25,7 +30,7 @@ internal class OggOpusStream private constructor(private val pages: OggPageWrite
      * Adds one packet; false when the file cannot be written. [endFrames] is the granule position after it: samples of
      * all packets so far at 48 kHz, pre-skip included.
      */
-    fun write(packet: ByteArray, endFrames: Long): Boolean {
+    public fun write(packet: ByteArray, endFrames: Long): Boolean {
         val done: Boolean = emit(last = false)
         held = packet.copyOf()
         heldEnd = endFrames
@@ -33,7 +38,7 @@ internal class OggOpusStream private constructor(private val pages: OggPageWrite
     }
 
     /** Writes the held packet as the last one; false when the file cannot be written. */
-    fun finish(): Boolean = emit(last = true)
+    public fun finish(): Boolean = emit(last = true)
 
     private fun emit(last: Boolean): Boolean {
         val packet: ByteArray = held ?: return true
@@ -42,12 +47,12 @@ internal class OggOpusStream private constructor(private val pages: OggPageWrite
         return pages.writePacket(packet, heldEnd, flush, last) is FileResult.Success
     }
 
-    companion object {
-        /** Writes the two header pages; null when the file cannot be written. */
-        fun open(writer: FileWriter, head: ByteArray): OggOpusStream? {
+    public companion object {
+        /** Writes the two header pages, the comment header naming [vendor]; null when the file cannot be written. */
+        public fun open(writer: FileWriter, head: ByteArray, vendor: String = "kmptoolkit"): OggOpusStream? {
             val pages = OggPageWriter(writer, SERIAL)
             if (pages.writePacket(head, 0, flush = true) !is FileResult.Success) return null
-            if (pages.writePacket(opusTags("kmptoolkit"), 0, flush = true) !is FileResult.Success) return null
+            if (pages.writePacket(opusTags(vendor), 0, flush = true) !is FileResult.Success) return null
             return OggOpusStream(pages)
         }
     }

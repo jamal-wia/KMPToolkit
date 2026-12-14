@@ -14,8 +14,8 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingRequest
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
-import io.github.jamal_wia.kmptoolkit.audio.recorder.Unsupported
-import io.github.jamal_wia.kmptoolkit.audio.recorder.UnsupportedCode
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 
 /** The audio effects of the platform, one per processing feature. */
@@ -43,7 +43,7 @@ internal interface EffectHandle {
  * a feature the source inserts by itself can be turned off.
  *
  * Vendors may process in the audio HAL or DSP, which the effect framework neither lists nor switches off. So a feature
- * is read back [Applied.Off] only where the source cannot carry it (anything on `UNPROCESSED`, noise suppression and
+ * is read back [Applied.OFF] only where the source cannot carry it (anything on `UNPROCESSED`, noise suppression and
  * gain control on `VOICE_RECOGNITION`), and a feature the communication source may provide is not refused when the
  * device lists no effect for it.
  */
@@ -53,7 +53,7 @@ internal class AndroidProcessing(
 ) : CaptureProcessing {
 
     override fun refusal(request: ProcessingRequest): RecorderError? {
-        if (request.voiceIsolation == Toggle.On) {
+        if (request.voiceIsolation == Toggle.ON) {
             return unsupported(ProcessingFeature.VOICE_ISOLATION, UnsupportedCode.PLATFORM_CANNOT)
         }
         // The communication source may do the processing itself; the read-back then says unknown.
@@ -80,18 +80,18 @@ internal class AndroidProcessing(
         val held: MutableList<EffectHandle> = mutableListOf()
         val applied: Map<ProcessingFeature, Applied> = EFFECT_FEATURES.associateWith { feature ->
             val wanted: Boolean = feature in requested(request)
-            val unclaimed: Applied = if (carries(source, feature)) Applied.Unknown else Applied.Off
+            val unclaimed: Applied = if (carries(source, feature)) Applied.UNKNOWN else Applied.OFF
             // Only the communication source inserts an effect that was not asked for.
             if (!wanted && source != MediaRecorder.AudioSource.VOICE_COMMUNICATION) return@associateWith unclaimed
             val handle: EffectHandle = effects.create(feature, sessionId)
-                ?: return@associateWith if (wanted) Applied.Unknown else unclaimed
+                ?: return@associateWith if (wanted) Applied.UNKNOWN else unclaimed
             held.add(handle)
             handle.setEnabled(wanted)
             when (handle.enabled) {
-                true -> Applied.On
+                true -> Applied.ON
                 // A disabled effect says nothing about what the vendor does below it.
                 false -> unclaimed
-                null -> Applied.Unknown
+                null -> Applied.UNKNOWN
             }
         }
         return object : AttachedProcessing {
@@ -99,7 +99,7 @@ internal class AndroidProcessing(
                 noiseSuppression = applied.getValue(ProcessingFeature.NOISE_SUPPRESSION),
                 echoCancellation = applied.getValue(ProcessingFeature.ECHO_CANCELLATION),
                 gainControl = applied.getValue(ProcessingFeature.GAIN_CONTROL),
-                voiceIsolation = Applied.Off,
+                voiceIsolation = Applied.OFF,
                 systemMicrophoneMode = null,
             )
 
@@ -111,9 +111,9 @@ internal class AndroidProcessing(
     }
 
     private fun requested(request: ProcessingRequest): List<ProcessingFeature> = buildList {
-        if (request.noiseSuppression == Toggle.On) add(ProcessingFeature.NOISE_SUPPRESSION)
-        if (request.echoCancellation == Toggle.On) add(ProcessingFeature.ECHO_CANCELLATION)
-        if (request.gainControl == Toggle.On) add(ProcessingFeature.GAIN_CONTROL)
+        if (request.noiseSuppression == Toggle.ON) add(ProcessingFeature.NOISE_SUPPRESSION)
+        if (request.echoCancellation == Toggle.ON) add(ProcessingFeature.ECHO_CANCELLATION)
+        if (request.gainControl == Toggle.ON) add(ProcessingFeature.GAIN_CONTROL)
     }
 
     /** Whether audio of [source] may be processed for [feature] without the library asking for it. */
@@ -125,7 +125,7 @@ internal class AndroidProcessing(
     }
 
     private fun communication(request: ProcessingRequest): Boolean =
-        request.noiseSuppression == Toggle.On || request.echoCancellation == Toggle.On
+        request.noiseSuppression == Toggle.ON || request.echoCancellation == Toggle.ON
 
     private fun unsupported(feature: ProcessingFeature, code: UnsupportedCode): RecorderError =
         RecorderError.UnsupportedProcessing(feature, Unsupported(code))

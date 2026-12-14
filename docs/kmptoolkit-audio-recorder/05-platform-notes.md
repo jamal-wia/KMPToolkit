@@ -27,10 +27,18 @@ while the permission is undecided).
 |---|---|---|---|---|---|
 | Live stream, WAV, FLAC | yes | yes | yes | yes | yes |
 | AAC (`.m4a`) | yes | yes, AAC rates, up to 2 channels | no | yes, up to 2 channels | no |
-| Opus (`.opus`) | API 29+ | yes, 8/12/16/24/48 kHz, up to 2 channels | no | no | no |
+| Opus (`.opus`) | API 29+ | yes, 8/12/16/24/48 kHz, up to 2 channels | with `-opus`, same rates, up to 2 channels | with `-opus` | with `-opus` |
 
 The AAC rates on iOS are 8, 11.025, 12, 16, 22.05, 24, 32, 44.1 and 48 kHz. A rate or channel count the iOS encoder
 does not take is `UnsupportedCodec` at `prepare`; ask `AudioInputs.support` first.
+
+"with `-opus`" means with the optional artifact
+[`kmptoolkit-audio-recorder-opus`](../kmptoolkit-audio-recorder-opus/01-overview.md) passed to
+`createAudioRecorder(encoders = listOf(OpusEncoding))`; without it desktop refuses `Codec.Opus` with
+`OPTIONAL_MODULE_MISSING`. There it honours the bit rate, the application and the complexity.
+
+There is no AAC on Linux (`PLATFORM_CANNOT`): the system has no AAC encoder to call, and shipping one would put the
+AAC patent licence on every application. Use `Codec.Opus` (with the artifact above) or `Codec.Flac`.
 
 M4A is written by the platform muxer to its path and is not readable if the process dies. WAV, FLAC and Opus files are
 written as the audio arrives.
@@ -40,21 +48,21 @@ written as the audio arrives.
 - Capture is `AudioRecord`; float is tried first, then 32-bit, 24-bit and 16-bit as the version allows (with echo
   cancellation or noise suppression 16-bit is tried first, whatever is asked; `ActualFormat.capturePrecision` says what
   was opened). The rate is the
-  requested one; with `AllowLibraryResampler`, 48 or 44.1 kHz is opened when it is refused and converted.
+  requested one; with `ALLOW_LIBRARY_RESAMPLER`, 48 or 44.1 kHz is opened when it is refused and converted.
   `ActualFormat.deviceSampleRate` is reported from API 29 and is `null` below.
 - Processing is off by default: the source is `UNPROCESSED` where supported, otherwise `VOICE_RECOGNITION`. Noise
   suppression or echo cancellation use `VOICE_COMMUNICATION`. Voice isolation is `PLATFORM_CANNOT`. `OpusApplication`
   is ignored. A device that declares `UNPROCESSED` and cannot open it records from `VOICE_RECOGNITION`; `UNPROCESSED`
   records at a markedly lower level than the other sources.
 - **What the read-back can tell.** Vendors may process in the audio HAL or DSP, which Android neither lists nor lets an
-  app switch off. A feature is `Off` only where the source cannot carry it (all three on `UNPROCESSED`, noise
-  suppression and gain control on `VOICE_RECOGNITION`), `On` when the effect or, from API 29, the running recording
-  says so, and `Unknown` otherwise. For the same reason echo cancellation and noise suppression are not refused when
+  app switch off. A feature is `OFF` only where the source cannot carry it (all three on `UNPROCESSED`, noise
+  suppression and gain control on `VOICE_RECOGNITION`), `ON` when the effect or, from API 29, the running recording
+  says so, and `UNKNOWN` otherwise. For the same reason echo cancellation and noise suppression are not refused when
   the device lists no effect: `support` answers `Unknown` for a feature without one. Gain control alone records from
   `VOICE_RECOGNITION`, so without the effect it is refused as `HARDWARE_ABSENT`.
 - **Echo cancellation needs the far end as a call.** Many devices remove only what is played with
   `USAGE_VOICE_COMMUNICATION` while the audio mode is `MODE_IN_COMMUNICATION`. The live player with
-  `LivePlaybackUsage.VoiceCommunication` does both; another player must do the same, or the recording reports echo
+  `LivePlaybackUsage.VOICE_COMMUNICATION` does both; another player must do the same, or the recording reports echo
   cancellation and still holds the echo. A recording from `VOICE_COMMUNICATION` holds that mode itself while it is
   started (not while paused), so a player that pauses between replies does not switch it under the recording.
 - The device list has microphones only (radio, telephony and loopback inputs are left out). Built-in microphones carry
@@ -75,7 +83,7 @@ written as the audio arrives.
 - One microphone owner per **process**: a recording in another process of your app (a `android:process` service) counts
   as another app (`MicrophoneBusy(null)` below API 29, silencing from API 29).
 - On API 24 to 28 a phone call is seen from the audio mode, looked at twice a second while audio is read: it is
-  `AudioSessionInterrupted`, handled by the `InterruptionPolicy`. With `Continue`, nothing of the call is recorded:
+  `AudioSessionInterrupted`, handled by the `InterruptionPolicy`. With `CONTINUE`, nothing of the call is recorded:
   its time is reported as lost audio. The first half second of a ringing call may still be in the recording. Not seen
   during a pause that released the input.
 - Silencing is detected from API 29; on 24 to 28 a silenced recording is simply silent. A start refused by the system
@@ -86,6 +94,34 @@ written as the audio arrives.
   only to the platform buffer (half a second or more). Where the platform gives no timestamp nothing is detected.
 - The silencing monitor is best effort: a device that refuses to register it records as below API 29.
 - Monitoring takes mono or stereo. No foreground service or wake lock is created.
+- **Playback (`RecordingRequest.playback`).** Without a policy nothing is asked: a recording with echo cancellation or
+  noise suppression holds the call mode, in which call playback comes out of the **earpiece**. With a policy:
+  - `builtInOutput` applies while anything of the suite holds the call mode, the recording itself or a
+    `VoiceCommunication` live player, from `prepare` until the recording ends. So a reply played while the recording is
+    paused (half duplex) comes out of it too. Once the recording has ended, a player alone plays to the system's choice
+    (the earpiece). It does not move media-usage players, and is not applied with `InputSelection.BluetoothHeadset`.
+  - With a wired, USB or LE Audio headset or a hearing aid connected, the system uses that headset. With classic
+    Bluetooth earbuds connected, their call link is requested: the reply plays in them in **call quality** (narrowband
+    or wideband mono), and the system may take their microphone for the recording. For music quality, do not use echo
+    cancellation or noise suppression. Which microphone and output the device then uses has not been observed;
+    `OutputChanged` and `InputChanged` tell.
+  - `LOUDSPEAKER` needs nothing otherwise; `EARPIECE` needs the recording's own call mode
+    (`COMBINATION_NOT_OFFERED` without it) and an earpiece (`HARDWARE_ABSENT`).
+  - If the system refuses the earbuds' call link, the built-in output of the policy is used instead.
+  - Below API 31 the speakerphone and the SCO switch are global. They are put back once, at the end, each only if
+    nobody else has changed it meanwhile. If the process is killed while recording, **the phone
+    stays as switched** (a later call may start on the loudspeaker) until something else sets it.
+  - `STOP` and `DUCK` hold the audio focus from `prepare` until the recording ends, released by a pause with
+    `RELEASE_INPUT`. The suite's players share that request and go on; a player of your own that handles audio focus
+    sees another application's request. They are not offered for a recording of device audio, which they would
+    silence. `MIX` asks for no focus.
+  - A refusal by the system is `StartRefused(SESSION_REFUSED)`.
+- `privacySensitive = true` sets `AudioRecord.Builder.setPrivacySensitive` on the microphone record (API 30; not for
+  device audio alone). `attributionTag` builds the records in an attribution context of that tag (API 31); declare it
+  with `<attribution android:tag="..." android:label="..."/>` in your manifest: an undeclared one is refused
+  (`UnsupportedCaptureOption(ATTRIBUTION, COMBINATION_NOT_OFFERED)`). iOS and desktop refuse both.
+- `PreparedRecording.output` and `OutputChanged`: from API 31 the communication device while the call mode is held;
+  otherwise from API 33 where media goes; `null` elsewhere.
 - **Monitoring is not low latency.** It goes through `AudioRecord` and `AudioTrack` at the recording rate (the fast
   output path needs the device rate): expect roughly 80 to 200 ms with a wired or USB headset and 200 to 300 ms or
   more over Bluetooth A2DP or LE, which counts as headphones. Fit for checking what is recorded, not for singing to.
@@ -110,12 +146,12 @@ written as the audio arrives.
 - Voice processing routes and sounds like a call: the system switches the session to voice chat and allows Bluetooth
   hands-free itself. So that a headset's microphone is not taken unasked, `SystemDefault` then records from a wired or
   USB microphone present at the start, else from the built-in one. From iOS 17 other audio, the app's own file and
-  video players included, is lowered only slightly unless `OtherAppsAudio.Duck` is asked; before iOS 17 the system
+  video players included, is lowered only slightly unless `OtherAppsAudio.DUCK` is asked; before iOS 17 the system
   decides alone and can make it very quiet.
 - Stereo: a 2-channel request on the built-in microphone asks for the stereo polar pattern (portrait orientation)
   where the hardware has it; `deviceChannelCount` says what was given. Not with voice processing, which is mono.
 - Monitoring asks for a 5 ms IO cycle. Bluetooth output counts as headphones but adds 150 to 300 ms of delay.
-- The system microphone mode applies to voice-processing audio only: `voiceIsolation` is read back `Off` without it,
+- The system microphone mode applies to voice-processing audio only: `voiceIsolation` is read back `OFF` without it,
   and the mode picker offers the mode only during a voice-processing recording.
 - A refused start says why where iOS does: `StartRefused(BACKGROUND_RESTRICTED)` for a recording started from the
   background, `StartRefused(BUSY)` during a call or while Siri records.
@@ -135,28 +171,49 @@ written as the audio arrives.
 ## Desktop (JVM)
 
 Capture goes through Java Sound (`javax.sound.sampled`), part of JDK 21, on macOS, Windows and Linux.
-With JDK 22+, `DesktopAudioBackend.Auto` and `Native` use a native host instead: CoreAudio on macOS, WASAPI on Windows,
+With JDK 22+, `DesktopAudioBackend.AUTO` and `NATIVE` use a native host instead: CoreAudio on macOS, WASAPI on Windows,
 and PulseAudio on Linux with a running PulseAudio or PipeWire server (see "macOS native", "Windows native" and "Linux
 native" below; a run on JDK 22+ needs `--enable-native-access=ALL-UNNAMED` to stay free of warnings).
-Elsewhere `Auto` and `JavaSound` behave the same and `Native` answers everything as unsupported
+Elsewhere `AUTO` and `JAVA_SOUND` behave the same and `NATIVE` answers everything as unsupported
 (`UNSUPPORTED_RUNTIME`). The two lists below describe Java Sound.
 
 What works: the live stream, levels, custom processors, pause and resume, the device list, the choice of the system
 default or a named device (`InputSelection.Device`), monitoring with `requireHeadphones = false`.
 
+**Playback (`RecordingRequest.playback`).** A desktop recording leaves playback alone: it goes to the default output,
+mixed with what other applications play. So `PlaybackPolicy(BuiltInOutput.LOUDSPEAKER, OtherAppsAudio.MIX)` is
+supported and every other policy is refused (`UnsupportedPlayback(PLATFORM_CANNOT)`); without a policy nothing is
+asked. `PreparedRecording.output` and `OutputChanged` follow the default output on the native hosts; Java Sound does
+not tell what kind of device it is (`null`).
+
+**System suspend (every desktop host).** A computer that sleeps or hibernates while the input is open is noticed when
+the input delivers again, and reported as `InterruptionReason.AudioSessionInterrupted(wasSuspended = true)`, subject
+to `RecordingRequest.interruption` like any interruption:
+
+- `STOP`, the default: the recording ends; the files hold the audio up to the sleep.
+- `CONTINUE`: it goes on, and the time asleep is silence in the files and the stream, reported as
+  `AudioLost(cause = INTERRUPTION)`. A long sleep is a long stretch of silence in the files.
+
+The measure is the wall clock: a microphone that delivered nothing for more than 5 seconds of it counts as suspended,
+so a process frozen that long (a debugger) or a clock set more than 5 seconds forward during a recording reads the
+same way. A recording of device audio alone is told only on macOS and Linux (on Windows its silence fills the time).
+Nothing is told while the recording is paused, and a stream the system ends on waking is `EngineDied` or a changed
+input instead.
+
 What does not:
 
-- AAC files: `UnsupportedCodec`. WAV and FLAC files are written. Opus is not offered on desktop.
+- AAC files: `UnsupportedCodec`. WAV and FLAC files are written, and Opus with `kmptoolkit-audio-recorder-opus` (see
+  "Formats").
 - Reporting an overrun: Java Sound counts only the frames it hands over (`longFramePosition` included), so audio it
   drops when the recording is read too slowly is missing without a trace, and every later position is earlier by that
   much. The native hosts report it.
 - Noise suppression, echo cancellation, gain control and voice isolation: `UnsupportedProcessing`. What the operating
-  system itself does to the signal is not visible to Java, so the read-back says `Applied.Unknown`.
+  system itself does to the signal is not visible to Java, so the read-back says `Applied.UNKNOWN`.
 - Device audio: `UnsupportedSource`.
 - A choice of input by kind (built-in, wired, Bluetooth): `InputUnavailable`. Java Sound tells no device kinds, and
   monitoring that requires headphones is refused for the same reason.
-- A sample rate the device does not take under `RateConversion.PlatformOnly`: `UnsupportedFormat`. With
-  `AllowLibraryResampler` the recorder opens 48 or 44.1 kHz and converts. A channel count it does not take is always
+- A sample rate the device does not take under `RateConversion.PLATFORM_ONLY`: `UnsupportedFormat`. With
+  `ALLOW_LIBRARY_RESAMPLER` the recorder opens 48 or 44.1 kHz and converts. A channel count it does not take is always
   converted by the recorder.
 - Monitoring with `requireHeadphones` on the native hosts works when the default output is a wired headphone jack; a
   built-in speaker is `HARDWARE_ABSENT`, and a USB, Bluetooth or unknown output, which may be a speaker, is
@@ -178,7 +235,7 @@ Behavior to know about:
   these: a muted or idle virtual input looks the same, so it is only reported and never ends a recording, whatever the
   `InterruptionPolicy`.
 - Java Sound reports no device changes. A lost device is noticed when a chosen (`InputSelection.Device`) one leaves the
-  device list, or when the line keeps returning nothing for about two seconds or does not return for four. Under `DeviceLossPolicy.FollowSystem` the system default is opened instead, under `Stop` the recording
+  device list, or when the line keeps returning nothing for about two seconds or does not return for four. Under `DeviceLossPolicy.FOLLOW_SYSTEM` the system default is opened instead, under `STOP` the recording
   ends. A change of the system default is not followed on macOS and Windows. On Linux the recording may switch
   microphones without notice: the `default` ALSA device is a stream of the sound server, which moves it when the user
   picks another input, and `ActualInput` still names the old one.
@@ -194,14 +251,14 @@ Behavior to know about:
   `/dev/snd` permission is an `EngineFailure` with the cause, or `InputUnavailable` where no device is visible at all.
 - The device list is read every two seconds while somebody collects it.
 - Without an explicit `RecordingStorage` path the recorder uses the user's data directory
-  (`~/Library/Application Support`, `%APPDATA%`, `$XDG_DATA_HOME` or `~/.local/share`) and, under it, the name of the
+  (`~/Library/Application Support`, `%LOCALAPPDATA%`, `$XDG_DATA_HOME` or `~/.local/share`) and, under it, the name of the
   `jpackage` launcher, or else of the main class or jar the JVM was started with.
 
 ### macOS native (JDK 22+)
 
 - The system converts the microphone, and device audio, to the requested rate (`AudioConverter`);
   `ActualFormat.deviceSampleRate` is the device's own (usually 48 kHz). A conversion the system cannot make is
-  `UnsupportedFormat` under `RateConversion.PlatformOnly`; with `AllowLibraryResampler` the recorder then opens 48 or
+  `UnsupportedFormat` under `RateConversion.PLATFORM_ONLY`; with `ALLOW_LIBRARY_RESAMPLER` the recorder then opens 48 or
   44.1 kHz and converts (`ActualFormat.resampledFrom`).
 - Noise suppression and echo cancellation come only together, and gain control only with both: a request for one of the
   three alone, or for gain control with just one of the others, is `UnsupportedProcessing`. Voice isolation is
@@ -245,17 +302,39 @@ Behavior to know about:
 
 - The system converts the microphone to the requested rate; `ActualFormat.deviceSampleRate` is the device's mix
   rate (usually 48 kHz). A processed capture is the exception, see below.
+- A recording without processing asks for the raw signal, past the driver's and Windows' effects (beam forming, noise
+  suppression, "voice focus"), and reports them off. A device without raw support keeps them and the report says
+  `Unknown`; only the user can turn them off then. A raw signal can be much quieter than the processed one.
 - A recording on the default device follows it to another one, keeping the rate and channels it started with.
+- When Windows invalidates a device that is still there (its "Default Format" or enhancements were changed, its driver
+  or the audio service restarted, the PC woke up), the same device is opened again for about 5 s, a named one too, also while it is briefly not active: the
+  recording reports a restart with the missing time, not a lost device or another input.
+- A processed (voice) capture, and a `VoiceCommunication` player, use the devices you chose for calls ("Default
+  Communications Device"), as calling applications do; the recording reports the input it took.
 - A processed (voice) capture holds the microphone only while it records, and its audio carries no capture time.
 - Noise suppression, echo cancellation and gain control come from the Voice Capture DSP, which gives mono at 8000,
   11025, 16000 or 22050 Hz only. A stereo request is filled from that mono. Another rate is captured at 16 kHz:
-  `UnsupportedFormat` under `RateConversion.PlatformOnly`, converted with `AllowLibraryResampler`. Voice isolation is
+  `UnsupportedFormat` under `RateConversion.PLATFORM_ONLY`, converted with `ALLOW_LIBRARY_RESAMPLER`. Voice isolation is
   unsupported.
-- A choice of input by kind works. Device audio is converted to the requested rate the same way; one process needs build
-  20348 and is captured with its children only (`includeChildren = false` is unsupported). The system scope includes
-  this app's own sound.
-- AAC is written by Media Foundation at 44.1 or 48 kHz, one or two channels.
+- A choice of input by kind works. A device that is part of the machine counts as built in (or wired, on a jack that
+  says it is a headset), whatever bus its driver uses; a microphone plugged into a combined jack counts as built in.
+- Device audio is converted to the requested rate the same way. One process is documented from build 20348 and is tried
+  from Windows 10 2004 (19041; answered `Unknown` in advance); it is captured with its children only
+  (`includeChildren = false` is unsupported). The system scope includes this app's own sound.
+- While a captured process plays nothing, its track is silence of the same length (nothing is cut out of the time).
+- AAC is written by Media Foundation at 44.1 or 48 kHz, one or two channels. A Windows without the media features
+  (N editions without the Media Feature Pack, Server without Desktop Experience) answers `PlatformCannot` in advance.
 - The permission is read from the privacy switches; Windows shows no prompt.
+- The library takes no wake lock. An idle PC may sleep in the middle of a long recording: whether an open stream keeps
+  it awake depends on the driver. To keep recording, the application holds
+  `PowerSetRequest(PowerRequestSystemRequired)` itself (on macOS an `IOPMAssertion`); with Modern Standby a closed lid
+  throttles desktop applications whatever they hold.
+- Windows treats any stream on the default communications device (often the only microphone or headset) as a call and,
+  by default, turns other applications down by 80 % while it is open: a recording, a level meter or a tuner included.
+  The library asks Windows, on every stream that is not a conversation, to leave ducking out
+  (`SetDuckingPreference`); whether that keeps the others' volume has not been observed on a device. The user can also
+  turn it off in Sound settings, "Communications". The request is made on the application's audio session on that
+  device, so its other sound there is not turned down for calls either.
 
 On one Windows PC (build 26300, over SSH, no microphone and only a virtual output), device listing, the permission read,
 silent playback, loopback and process loopback, the settings of the Voice Capture DSP and AAC writing were run for real.
@@ -280,8 +359,6 @@ silent playback, loopback and process loopback, the settings of the Voice Captur
 - A Bluetooth headset has a microphone only in its headset profile (HSP/HFP). In the music profile (A2DP)
   `InputSelection.BluetoothHeadset` is `InputUnavailable` unless the system switches profiles by itself; the library
   does not switch them.
-- A system suspend is not noticed on any desktop: the capture clock stands still, so the recording goes on as if no
-  time had passed and no `AudioLost` is raised.
 - The server shows the app, and remembers its volume and device, by the `applicationName` of the factory (the program
   name by default). When it connects the default choice to another device it remembered, `ActualInput` names that one.
 - No voice processing: noise suppression, echo cancellation and gain control are unsupported. A system echo-cancel

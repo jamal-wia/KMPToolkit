@@ -82,6 +82,12 @@ kotlin {
         getByName("desktopMain") {
             dependencies {
                 implementation(compose.desktop.currentOs)
+                // Desktop only: Android and iOS encode Opus with the system's codec.
+                if (usePublishedArtifacts) {
+                    implementation("io.github.jamal-wia:kmptoolkit-audio-recorder-opus:$publishedVersion")
+                } else {
+                    implementation(project(":kmptoolkit-audio-recorder-opus"))
+                }
             }
         }
     }
@@ -115,7 +121,7 @@ compose.desktop {
     application {
         mainClass = "io.github.jamal_wia.kmptoolkit.sample.lab.MainKt"
         jvmArgs("--enable-native-access=ALL-UNNAMED")
-        // ./gradlew :sample:shared:run -Paudiolab.backend=JavaSound
+        // ./gradlew :sample:shared:run -Paudiolab.backend=JAVA_SOUND
         providers.gradleProperty("audiolab.backend").orNull?.let { jvmArgs("-Daudiolab.backend=$it") }
         nativeDistributions {
             packageName = "AudioLab"

@@ -9,14 +9,14 @@ import kotlin.time.Duration.Companion.seconds
  *
  * @since 8.0.0
  */
-public enum class InterruptionPolicy { Stop, Continue }
+public enum class InterruptionPolicy { STOP, CONTINUE }
 
 /**
  * What the loss of the input device does to a recording.
  *
  * @since 8.0.0
  */
-public enum class DeviceLossPolicy { FollowSystem, Stop }
+public enum class DeviceLossPolicy { FOLLOW_SYSTEM, STOP }
 
 /**
  * Where playback comes out of the device itself while a recording holds the microphone, when nothing is
@@ -26,10 +26,10 @@ public enum class DeviceLossPolicy { FollowSystem, Stop }
  */
 public enum class BuiltInOutput {
     /** The loudspeaker: what a two-way conversation or an assistant needs. */
-    Loudspeaker,
+    LOUDSPEAKER,
 
     /** The earpiece, for listening with the device at the ear. */
-    Earpiece,
+    EARPIECE,
 }
 
 /**
@@ -39,13 +39,13 @@ public enum class BuiltInOutput {
  */
 public enum class OtherAppsAudio {
     /** It is stopped (the system's usual behaviour for a recording). */
-    Stop,
+    STOP,
 
     /** It goes on, lowered. */
-    Duck,
+    DUCK,
 
     /** It goes on as it was, and may be heard by the microphone. */
-    Mix,
+    MIX,
 }
 
 /**
@@ -64,13 +64,14 @@ public enum class OtherAppsAudio {
  * no headset is connected. Playback the device plays aloud is heard by the microphone unless echo cancellation is
  * on. Echo cancellation can lower other audio whatever is asked here.
  *
- * The app's own players are never stopped by a recording.
+ * The suite's players in the app are never stopped by a recording. On Android a player of your own that handles
+ * audio focus sees [OtherAppsAudio.STOP] and [OtherAppsAudio.DUCK] as another application's request.
  *
  * @since 8.0.0
  */
 public class PlaybackPolicy(
-    public val builtInOutput: BuiltInOutput = BuiltInOutput.Loudspeaker,
-    public val otherApps: OtherAppsAudio = OtherAppsAudio.Stop,
+    public val builtInOutput: BuiltInOutput = BuiltInOutput.LOUDSPEAKER,
+    public val otherApps: OtherAppsAudio = OtherAppsAudio.STOP,
 ) {
     override fun equals(other: Any?): Boolean =
         this === other || other is PlaybackPolicy && builtInOutput == other.builtInOutput && otherApps == other.otherApps
@@ -92,7 +93,7 @@ public enum class AudioOutputKind { SPEAKER, EARPIECE, WIRED, USB, BLUETOOTH, OT
  *
  * @since 8.0.0
  */
-public enum class PauseBehavior { ReleaseInput, KeepInput }
+public enum class PauseBehavior { RELEASE_INPUT, KEEP_INPUT }
 
 /**
  * When recording begins after start.

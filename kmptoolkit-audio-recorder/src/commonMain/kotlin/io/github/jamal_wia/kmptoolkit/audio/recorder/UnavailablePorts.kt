@@ -1,5 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.AudioEncoder
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.AudioInputEngine
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EncoderPort
@@ -29,7 +31,7 @@ internal class UnavailableAudioInputEngine : AudioInputEngine {
     override val devices: StateFlow<List<AudioDeviceInfo>> =
         MutableStateFlow(emptyList<AudioDeviceInfo>()).asStateFlow()
 
-    override fun permission(): PermissionState = PermissionState.Unknown
+    override fun permission(): PermissionState = PermissionState.UNKNOWN
 
     override suspend fun support(request: RecordingRequest): SupportReport = SupportReport(
         format = NO,

@@ -2,6 +2,9 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioBackend
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.FakeDesktopAudioHost
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.SILENCE_HEURISTIC_SECONDS
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
@@ -51,7 +54,7 @@ class DesktopRecorderTest {
         val recorder = createDesktopRecorder(host, FakeRecordingFileSystem(), StandardTestDispatcher(testScheduler))
         val events = mutableListOf<RecordingEvent>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recorder.events.collect { events += it } }
-        val request = request(files = emptyList(), interruption = InterruptionPolicy.Stop)
+        val request = request(files = emptyList(), interruption = InterruptionPolicy.STOP)
         assertIs<RecorderResult.Success<*>>(recorder.prepare(request))
         assertIs<RecorderResult.Success<*>>(recorder.start())
 
@@ -94,13 +97,13 @@ class DesktopRecorderTest {
     @Test
     fun `the native backend without a native host answers everything as unsupported`() = runTest {
         val javaSound = FakeDesktopAudioHost()
-        assertNull(desktopHost(DesktopAudioBackend.Native) { javaSound })
-        assertNotNull(desktopHost(DesktopAudioBackend.Auto) { javaSound })
+        assertNull(desktopHost(DesktopAudioBackend.NATIVE) { javaSound })
+        assertNotNull(desktopHost(DesktopAudioBackend.AUTO) { javaSound })
         val native = FakeDesktopAudioHost(DesktopAudioRuntime.NATIVE_LINUX)
-        assertEquals<Any?>(native, desktopHost(DesktopAudioBackend.Native) { native })
+        assertEquals<Any?>(native, desktopHost(DesktopAudioBackend.NATIVE) { native })
         val asked = mutableListOf<Boolean>()
-        desktopHost(DesktopAudioBackend.JavaSound) { asked += it; javaSound }
-        desktopHost(DesktopAudioBackend.Auto) { asked += it; javaSound }
+        desktopHost(DesktopAudioBackend.JAVA_SOUND) { asked += it; javaSound }
+        desktopHost(DesktopAudioBackend.AUTO) { asked += it; javaSound }
         assertEquals(listOf(false, true), asked)
 
         val recorder = createDesktopRecorder(null, FakeRecordingFileSystem(), StandardTestDispatcher(testScheduler))
@@ -132,9 +135,14 @@ class DesktopRecorderTest {
         fun path(vararg parts: String) = parts.fold(File(home)) { file, part -> File(file, part) }.path
 
         assertEquals(path("Library", "Application Support"), fileSystem("Mac OS X", home).appPrivateDirectory())
-        assertEquals(path("AppData", "Roaming"), fileSystem("Windows 11", home).appPrivateDirectory())
+        assertEquals(path("AppData", "Local"), fileSystem("Windows 11", home).appPrivateDirectory())
         assertEquals(
             data,
+            fileSystem("Windows 11", home, environment = mapOf("LOCALAPPDATA" to data)).appPrivateDirectory(),
+        )
+        // The roaming profile is not used.
+        assertEquals(
+            path("AppData", "Local"),
             fileSystem("Windows 11", home, environment = mapOf("APPDATA" to data)).appPrivateDirectory(),
         )
         assertEquals(path(".local", "share"), fileSystem("Linux", home).appPrivateDirectory())

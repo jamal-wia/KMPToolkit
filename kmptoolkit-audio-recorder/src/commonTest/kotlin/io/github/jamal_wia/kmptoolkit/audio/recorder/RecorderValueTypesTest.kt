@@ -1,5 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.PcmFormat
 import io.github.jamal_wia.kmptoolkit.files.Durability
 import kotlin.test.Test
@@ -167,9 +169,9 @@ class RecorderValueTypesTest {
             format: CaptureFormat = CaptureFormat(),
             processing: ProcessingRequest = ProcessingRequest.Off,
             recordingId: RecordingId = id,
-            interruption: InterruptionPolicy = InterruptionPolicy.Stop,
-            deviceLoss: DeviceLossPolicy = DeviceLossPolicy.FollowSystem,
-            pause: PauseBehavior = PauseBehavior.ReleaseInput,
+            interruption: InterruptionPolicy = InterruptionPolicy.STOP,
+            deviceLoss: DeviceLossPolicy = DeviceLossPolicy.FOLLOW_SYSTEM,
+            pause: PauseBehavior = PauseBehavior.RELEASE_INPUT,
             preRoll: Duration = Duration.ZERO,
             trigger: StartTrigger = StartTrigger.Immediate,
             split: SplitPolicy? = null,
@@ -188,9 +190,9 @@ class RecorderValueTypesTest {
             request(format = CaptureFormat(sampleRate = 16_000)),
             request(processing = ProcessingRequest.VoiceCommunication),
             request(recordingId = RecordingId("b")),
-            request(interruption = InterruptionPolicy.Continue),
-            request(deviceLoss = DeviceLossPolicy.Stop),
-            request(pause = PauseBehavior.KeepInput),
+            request(interruption = InterruptionPolicy.CONTINUE),
+            request(deviceLoss = DeviceLossPolicy.STOP),
+            request(pause = PauseBehavior.KEEP_INPUT),
             request(preRoll = 1.seconds),
             request(trigger = StartTrigger.OnSound()),
             request(split = SplitPolicy(maxBytes = 65_536)),
@@ -229,20 +231,22 @@ class RecorderValueTypesTest {
     @Test
     fun chunkIsAnIdentityWithoutContentsInItsText() {
         val samples: FloatArray = floatArrayOf(0.125f, -0.125f, 0.5f, -0.5f)
-        fun chunk(): AudioChunk = AudioChunk(id, 0, samples, 2, 10, 0, null)
+        fun chunk(): AudioChunk = AudioChunk(id, 0, samples, 2, 16_000, 10, 0, null)
         assertNotEquals(chunk(), chunk())
         assertEquals(2, chunk().frameCount)
         assertContentEquals(samples, chunk().samples)
         assertEquals(
-            "AudioChunk(recordingId=RecordingId(value=a), track=0, frameCount=2, channelCount=2, startFrame=10, " +
+            "AudioChunk(recordingId=RecordingId(value=a), track=0, frameCount=2, channelCount=2, sampleRate=16000, " +
+                "startFrame=10, " +
                 "droppedFrames=0, captureTimeNanos=null)",
             chunk().toString(),
         )
-        rejected { AudioChunk(id, 0, FloatArray(3), 2, 0, 0, null) }
-        rejected { AudioChunk(id, 0, samples, 0, 0, 0, null) }
-        rejected { AudioChunk(id, -1, samples, 1, 0, 0, null) }
-        rejected { AudioChunk(id, 0, samples, 1, -1, 0, null) }
-        rejected { AudioChunk(id, 0, samples, 1, 0, -1, null) }
+        rejected { AudioChunk(id, 0, FloatArray(3), 2, 16_000, 0, 0, null) }
+        rejected { AudioChunk(id, 0, samples, 0, 16_000, 0, 0, null) }
+        rejected { AudioChunk(id, -1, samples, 1, 16_000, 0, 0, null) }
+        rejected { AudioChunk(id, 0, samples, 1, 16_000, -1, 0, null) }
+        rejected { AudioChunk(id, 0, samples, 1, 16_000, 0, -1, null) }
+        rejected { AudioChunk(id, 0, samples, 1, 0, 0, 0, null) }
     }
 
     @Test
@@ -256,12 +260,12 @@ class RecorderValueTypesTest {
             ActualFormat(format, 48_000, 1, CapturePrecision.FLOAT32, 44_100),
         )
         assertValue(
-            { RecordingEvent.AudioLost(id, 1, 0, 2, LossCause.PlatformOverrun) },
-            RecordingEvent.AudioLost(RecordingId("b"), 1, 0, 2, LossCause.PlatformOverrun),
-            RecordingEvent.AudioLost(id, 2, 0, 2, LossCause.PlatformOverrun),
-            RecordingEvent.AudioLost(id, 1, 1, 2, LossCause.PlatformOverrun),
-            RecordingEvent.AudioLost(id, 1, 0, 3, LossCause.PlatformOverrun),
-            RecordingEvent.AudioLost(id, 1, 0, 2, LossCause.IngestOverflow),
+            { RecordingEvent.AudioLost(id, 1, 0, 2, LossCause.PLATFORM_OVERRUN) },
+            RecordingEvent.AudioLost(RecordingId("b"), 1, 0, 2, LossCause.PLATFORM_OVERRUN),
+            RecordingEvent.AudioLost(id, 2, 0, 2, LossCause.PLATFORM_OVERRUN),
+            RecordingEvent.AudioLost(id, 1, 1, 2, LossCause.PLATFORM_OVERRUN),
+            RecordingEvent.AudioLost(id, 1, 0, 3, LossCause.PLATFORM_OVERRUN),
+            RecordingEvent.AudioLost(id, 1, 0, 2, LossCause.INGEST_OVERFLOW),
         )
         assertValue(
             { PlannedFile(OutputId("w"), "/a", 0) },
@@ -301,11 +305,11 @@ class RecorderValueTypesTest {
     @Test
     fun settingsEquality() {
         assertValue(
-            { ProcessingRequest(Toggle.Off, Toggle.Off, Toggle.Off, Toggle.Off) },
-            ProcessingRequest(noiseSuppression = Toggle.On),
-            ProcessingRequest(echoCancellation = Toggle.On),
-            ProcessingRequest(gainControl = Toggle.On),
-            ProcessingRequest(voiceIsolation = Toggle.On),
+            { ProcessingRequest(Toggle.OFF, Toggle.OFF, Toggle.OFF, Toggle.OFF) },
+            ProcessingRequest(noiseSuppression = Toggle.ON),
+            ProcessingRequest(echoCancellation = Toggle.ON),
+            ProcessingRequest(gainControl = Toggle.ON),
+            ProcessingRequest(voiceIsolation = Toggle.ON),
         )
         assertValue<TrackLayout>(
             { TrackLayout.Mixed(1f, 1f) },
@@ -356,10 +360,10 @@ class RecorderValueTypesTest {
     private val input: ActualInput = ActualInput(null, InputKind.BUILT_IN, 48_000)
 
     private fun applied(
-        noise: Applied = Applied.Off,
-        echo: Applied = Applied.Off,
-        gain: Applied = Applied.Off,
-        isolation: Applied = Applied.Off,
+        noise: Applied = Applied.OFF,
+        echo: Applied = Applied.OFF,
+        gain: Applied = Applied.OFF,
+        isolation: Applied = Applied.OFF,
         mode: SystemMicrophoneMode? = null,
     ): AppliedProcessing = AppliedProcessing(noise, echo, gain, isolation, mode)
 
@@ -392,11 +396,11 @@ class RecorderValueTypesTest {
         )
         assertValue(
             { applied() },
-            applied(noise = Applied.On),
-            applied(echo = Applied.On),
-            applied(gain = Applied.On),
-            applied(isolation = Applied.On),
-            applied(mode = SystemMicrophoneMode.Standard),
+            applied(noise = Applied.ON),
+            applied(echo = Applied.ON),
+            applied(gain = Applied.ON),
+            applied(isolation = Applied.ON),
+            applied(mode = SystemMicrophoneMode.STANDARD),
         )
         fun report(
             formatAnswer: Support = Support.Supported,
@@ -441,7 +445,7 @@ class RecorderValueTypesTest {
             prepared(recordingId = RecordingId("b")),
             prepared(captured = otherFormat),
             prepared(actualInput = null),
-            prepared(processing = applied(noise = Applied.On)),
+            prepared(processing = applied(noise = Applied.ON)),
             prepared(files = listOf(PlannedFile(OutputId("w"), "/a", 0))),
         )
         fun result(
@@ -506,7 +510,7 @@ class RecorderValueTypesTest {
             { RecordingEvent.ProcessingChanged(id, 1, applied) },
             RecordingEvent.ProcessingChanged(b, 1, applied),
             RecordingEvent.ProcessingChanged(id, 2, applied),
-            RecordingEvent.ProcessingChanged(id, 1, applied(noise = Applied.On)),
+            RecordingEvent.ProcessingChanged(id, 1, applied(noise = Applied.ON)),
         )
         assertValue<RecordingEvent>(
             { RecordingEvent.SilenceChanged(id, 1, true) },

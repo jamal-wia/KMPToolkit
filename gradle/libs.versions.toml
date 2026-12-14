@@ -56,6 +56,12 @@ openjfx = "27.0.1"
 # kmptoolkit-video-player-vlcj gets one JNA, not two. Move it only together with vlcj.
 jna = "5.16.0"
 
+# Concentus, the pure-Java port of libopus 1.1.2 (BSD-3-Clause), for kmptoolkit-audio-recorder-opus only. The upstream
+# (github.com/lostromb/concentus) publishes nothing to Maven Central; com.plasmoverse republishes it unchanged apart
+# from publishing files. One upstream fix is not in 1.0.0: decoding of hybrid packets below 48 kHz (the module only
+# encodes).
+concentus = "1.0.0"
+
 [libraries]
 androidx-media3-exoplayer = { group = "androidx.media3", name = "media3-exoplayer", version.ref = "media3" }
 androidx-media3-exoplayer-hls = { group = "androidx.media3", name = "media3-exoplayer-hls", version.ref = "media3" }
@@ -69,6 +75,7 @@ jna-jpms = { group = "net.java.dev.jna", name = "jna-jpms", version.ref = "jna" 
 openjfx-base = { group = "org.openjfx", name = "javafx-base", version.ref = "openjfx" }
 openjfx-graphics = { group = "org.openjfx", name = "javafx-graphics", version.ref = "openjfx" }
 openjfx-media = { group = "org.openjfx", name = "javafx-media", version.ref = "openjfx" }
+concentus = { group = "com.plasmoverse", name = "concentus", version.ref = "concentus" }
 # Kotlinx
 kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "coroutines" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }

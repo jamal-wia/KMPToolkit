@@ -48,7 +48,7 @@ class AndroidEnginesTest {
         val opened = engine.open(EngineOpenSpec(request(), 1), RecordingSink())
         engine.close()
 
-        assertEquals(PermissionState.Granted, engine.permission())
+        assertEquals(PermissionState.GRANTED, engine.permission())
         assertIs<EngineOpenResult.Opened>(opened)
     }
 

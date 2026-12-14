@@ -9,7 +9,7 @@ The recorder was rebuilt. Find call sites with
 | `prepare(path)` | `EncodedOutput(..., path = path)` or `WavOutput(path = path)` |
 | `AudioFormat.M4A` with `bitRate` | `EncodedOutput(OutputId("m4a"), Codec.Aac(128_000))`; the bit rate is per channel |
 | `AudioFormat.WAV` (iOS only) | `WavOutput` (every platform) |
-| `AudioFormat.AAC` (ADTS) | removed: use `Codec.Flac`, `Codec.Opus` (Android, iOS) or `WavOutput` to survive a crash, or `Codec.Aac` |
+| `AudioFormat.AAC` (ADTS) | removed: use `Codec.Flac`, `Codec.Opus` (on desktop with `kmptoolkit-audio-recorder-opus`) or `WavOutput` to survive a crash, or `Codec.Aac` |
 | `sampleRate` in the config | `CaptureFormat(sampleRate = ...)`; default 48000 |
 | `AudioRecorderConfig.levelFloorDbfs` | `RecordingRequest.level` (`LevelSettings`) |
 | `channelCount` | `CaptureFormat(channelCount = ...)` |
@@ -49,7 +49,7 @@ recorder.prepare(
 ## Swift call sites
 
 The iOS factory was `createAudioRecorder(config, coroutineContext)` and is now
-`createAudioRecorder(coroutineContext, managesAudioSession)`. Swift sees no Kotlin default values, so pass both.
+`createAudioRecorder(managesAudioSession, coroutineContext)`. Swift sees no Kotlin default values, so pass both.
 
 ## Behaviour changes that compile unchanged
 
@@ -61,7 +61,7 @@ The iOS factory was `createAudioRecorder(config, coroutineContext)` and is now
 
 ## An app that fed its own `AudioRecord` stream
 
-Request a stream and a `WavOutput` with `CaptureFormat(16_000, 1, SampleFormat.INT16,
-RateConversion.AllowLibraryResampler)` and collect `audio`: silencing is `RecordingEvent.InputSilenced`, a slow reader
+Request a stream and a `WavOutput` with `CaptureFormat(16_000, 1, SampleFormat.INT16)` (the
+library resamples where the hardware does not open at that rate) and collect `audio`: silencing is `RecordingEvent.InputSilenced`, a slow reader
 sees `droppedFrames` instead of a silent drop, the WAV holds the same values as the stream, and headset routing is
 `InputSelection.PreferWired` or `BluetoothHeadset`.

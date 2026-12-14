@@ -43,8 +43,8 @@ import platform.Foundation.timeIntervalSince1970
  */
 @OptIn(ToolkitInternalApi::class)
 public fun createAudioRecorder(
-    coroutineContext: CoroutineContext = Dispatchers.Default,
     managesAudioSession: Boolean = true,
+    coroutineContext: CoroutineContext = Dispatchers.Default,
 ): AudioRecorder {
     val ports = IosPorts(managesAudioSession)
     val fileSystem = IosRecordingFileSystem()

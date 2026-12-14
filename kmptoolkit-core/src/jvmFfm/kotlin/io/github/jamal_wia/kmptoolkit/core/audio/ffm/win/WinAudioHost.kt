@@ -28,8 +28,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 
-/** Capture of the sound of one process tree exists from this build (Windows Server 2022, Windows 11). */
+/**
+ * Capture of the sound of one process tree is documented from the first build here (Windows Server 2022, Windows 11)
+ * and works on Windows 10 from the second (2004), where only trying tells.
+ */
 private const val PROCESS_LOOPBACK_BUILD: Int = 20_348
+private const val PROCESS_LOOPBACK_TRIED_BUILD: Int = 19_041
 
 /** The rates the Media Foundation AAC encoder takes. */
 private val AAC_RATES: List<Int> = listOf(44_100, 48_000)
@@ -104,18 +108,25 @@ internal class WinAudioHost(
         target == DesktopDeviceAudioTarget.WholeSystem || api.osBuild() >= PROCESS_LOOPBACK_BUILD ->
             DesktopDeviceAudioSupport(DesktopDeviceAudioSupport.Status.SUPPORTED)
 
+        // The version is what would do for certain, told when the try fails.
+        api.osBuild() >= PROCESS_LOOPBACK_TRIED_BUILD ->
+            DesktopDeviceAudioSupport(DesktopDeviceAudioSupport.Status.UNKNOWN, "10.0.$PROCESS_LOOPBACK_BUILD")
+
         else -> DesktopDeviceAudioSupport(
             DesktopDeviceAudioSupport.Status.OS_VERSION_TOO_OLD,
-            "10.0.$PROCESS_LOOPBACK_BUILD",
+            "10.0.$PROCESS_LOOPBACK_TRIED_BUILD",
         )
     }
 
     override fun openCapture(request: DesktopStreamRequest, sink: DesktopCaptureSink): DesktopCaptureStream {
-        val first: WinEndpoint = endpoint(request.deviceId, input = true)
+        // A conversation takes the devices the user chose for calls.
+        val calls: Boolean = request.voice.isNotEmpty()
+        val first: WinEndpoint = endpoint(request.deviceId, input = true, calls)
         val route = WinRoute(
-            follow(request.deviceId, input = true),
+            follow(request.deviceId, input = true, calls),
             first.device.id,
             keeps = DesktopVoiceFeature.ECHO_CANCELLATION in request.voice,
+            announce = announce(request.deviceId, first, input = true, calls),
         ) { id, keep, signal ->
             openMicrophone(known(id, first, input = true), request, keep, signal)
         }
@@ -126,14 +137,20 @@ internal class WinAudioHost(
     }
 
     override fun openRender(request: DesktopStreamRequest, source: DesktopRenderSource): DesktopRenderStream {
-        val first: WinEndpoint = endpoint(request.deviceId, input = false)
-        val route = WinRoute(follow(request.deviceId, input = false), first.device.id) { id, _, signal ->
+        val calls: Boolean = request.voice.isNotEmpty()
+        val first: WinEndpoint = endpoint(request.deviceId, input = false, calls)
+        val route = WinRoute(
+            follow(request.deviceId, input = false, calls),
+            first.device.id,
+            announce = announce(request.deviceId, first, input = false, calls),
+        ) { id, _, signal ->
             val spec = WinClientSpec(
                 source = WinSource.Endpoint(id ?: first.device.id),
                 input = false,
                 sampleRate = request.format.sampleRate,
                 channelCount = request.format.channelCount,
                 bufferFrames = maxOf(request.framesPerBuffer * 3, request.format.sampleRate / 25),
+                conversation = calls,
             )
             WinOpened(api.openRender(spec, signal))
         }
@@ -160,6 +177,8 @@ internal class WinAudioHost(
         return WinCaptureStream(
             api, route, ::watch, request.framesPerBuffer, counts = false, sink,
             deviceSampleRate = output?.mixRate, deviceChannelCount = output?.mixChannels,
+            // A process loopback gives nothing while the process plays nothing; the whole system's has its keeper.
+            silenceClock = if (target == DesktopDeviceAudioTarget.WholeSystem) null else api::nanoTime,
         )
     }
 
@@ -182,10 +201,13 @@ internal class WinAudioHost(
     }
 
     private fun processRoute(pid: Long, request: DesktopStreamRequest): WinRoute<WinCaptureClient> {
-        if (api.osBuild() < PROCESS_LOOPBACK_BUILD) throw DesktopAudioException(DesktopAudioError.UNSUPPORTED_RUNTIME)
+        val build: Int = api.osBuild()
+        if (build < PROCESS_LOOPBACK_TRIED_BUILD) throw DesktopAudioException(DesktopAudioError.UNSUPPORTED_RUNTIME)
         // The system mixes a process tree into whatever format is asked.
         val rate: Int = request.format.sampleRate
-        return WinRoute(follow = null, initial = null) { _, _, signal ->
+        // A silent playback of our own keeps our process tree audible to the loopback; another one is filled with zeros.
+        val own: Boolean = pid == processId
+        return WinRoute(follow = null, initial = null, keeps = own) { _, _, signal ->
             val spec = WinClientSpec(
                 source = WinSource.Process(pid),
                 input = true,
@@ -193,9 +215,24 @@ internal class WinAudioHost(
                 channelCount = request.format.channelCount,
                 bufferFrames = rate / 2,
             )
-            WinOpened(api.openCapture(spec, signal))
+            val client: WinCaptureClient = try {
+                api.openCapture(spec, signal)
+            } catch (error: DesktopAudioException) {
+                // Only these two say that the system has no such capture; a dead process or a refusal keeps its reason.
+                val missing: Boolean = error.platformCode == hresult(E_NOTIMPL) ||
+                    error.platformCode == hresult(REGDB_E_CLASSNOTREG)
+                if (build >= PROCESS_LOOPBACK_BUILD || !missing) throw error
+                throw DesktopAudioException(DesktopAudioError.UNSUPPORTED_RUNTIME, error, error.platformCode)
+            }
+            WinOpened(client, if (own) outputKeeper() else null)
         }
     }
+
+    /** A silent playback on the default output, the one for [calls] for a conversation, moving with it. */
+    private fun outputKeeper(calls: Boolean = false): WinKeeper = WinKeeper(
+        target = { api.defaultEndpointId(false, calls) },
+        open = { id -> api.endpoint(id, input = false)?.let(::silentPlayback) },
+    )
 
     private fun openMicrophone(
         input: WinEndpoint,
@@ -219,15 +256,13 @@ internal class WinAudioHost(
             channelCount = channels,
             bufferFrames = rate / 2,
             voice = voice,
+            conversation = voice.isNotEmpty(),
+            raw = voice.isEmpty(),
         )
         val client: WinCaptureClient = api.openCapture(spec, signal)
         if (DesktopVoiceFeature.ECHO_CANCELLATION !in voice) return WinOpened(client)
         // The canceller listens to the default output, so the silence plays there.
-        val keeper = WinKeeper(
-            target = { api.defaultEndpointId(false) },
-            open = { id -> api.endpoint(id, input = false)?.let(::silentPlayback) },
-        )
-        return WinOpened(client, keeper, followsKeeper = true)
+        return WinOpened(client, outputKeeper(calls = true), followsKeeper = true)
     }
 
     /** A playback on [output] at its mix format, `null` when it cannot be opened. */
@@ -253,18 +288,26 @@ internal class WinAudioHost(
             api.endpoint(id, input) ?: throw DesktopAudioException(DesktopAudioError.DEVICE_NOT_FOUND)
         }
 
-    private fun endpoint(named: String?, input: Boolean): WinEndpoint {
-        val id: String? = named ?: api.defaultEndpointId(input)
+    private fun endpoint(named: String?, input: Boolean, calls: Boolean = false): WinEndpoint {
+        val id: String? = named ?: api.defaultEndpointId(input, calls)
         return id?.let { api.endpoint(it, input) } ?: throw DesktopAudioException(DesktopAudioError.DEVICE_NOT_FOUND)
     }
 
-    private fun follow(named: String?, input: Boolean): WinFollow? = if (named == null) {
-        WinFollow(defaultId = { api.defaultEndpointId(input) }, describe = { api.endpoint(it, input) })
+    private fun follow(named: String?, input: Boolean, calls: Boolean = false): WinFollow? = if (named == null) {
+        WinFollow(defaultId = { api.defaultEndpointId(input, calls) }, describe = { api.endpoint(it, input) })
     } else {
         null
     }
 
+    // Everyone else is told the plain default, so a conversation on another device says which it took.
+    private fun announce(named: String?, first: WinEndpoint, input: Boolean, calls: Boolean): () -> DesktopDevice? = {
+        val other: Boolean = named == null && calls && api.defaultEndpointId(input) != first.device.id
+        if (other) first.device else null
+    }
+
     private fun watch(present: () -> Boolean): DesktopStallWatch = DesktopStallWatch(scope, present = present)
+
+    override fun aacAvailable(): Boolean = api.hasAacEncoder()
 
     override fun createAacWriter(path: String, sampleRate: Int, channelCount: Int, bitRate: Int?): DesktopAacWriter {
         if (sampleRate !in AAC_RATES || channelCount !in 1..2) {

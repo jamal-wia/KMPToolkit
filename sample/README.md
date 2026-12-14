@@ -8,7 +8,7 @@
 ```bash
 ./gradlew :sample:shared:run                              # JDK 25, native backends available
 ./gradlew :sample:shared:run -Paudiolab.jdk=21            # JDK 21, Java Sound only (rows M1, W1, L1)
-./gradlew :sample:shared:run -Paudiolab.backend=JavaSound # Java Sound on JDK 25
+./gradlew :sample:shared:run -Paudiolab.backend=JAVA_SOUND # Java Sound on JDK 25
 ./gradlew :sample:shared:runDistributable                 # the packaged app
 ```
 

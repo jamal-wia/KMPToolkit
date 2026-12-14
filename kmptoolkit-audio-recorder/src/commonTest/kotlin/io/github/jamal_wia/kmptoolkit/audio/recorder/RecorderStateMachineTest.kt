@@ -1,5 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineEvent
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.PermissionState
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.MicrophoneOwners
@@ -7,6 +9,7 @@ import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CompletableDeferred
@@ -97,13 +100,13 @@ class RecorderStateMachineTest {
         var asked = 0
         val harness = Harness(this, requestPermission = { engine ->
             asked++
-            engine.permissionState = PermissionState.Granted
+            engine.permissionState = PermissionState.GRANTED
         })
-        harness.engine.permissionState = PermissionState.NotDetermined
+        harness.engine.permissionState = PermissionState.NOT_DETERMINED
         assertTrue(harness.recorder.prepare(request()).isSuccess)
         assertEquals(1, asked)
         harness.recorder.cancel()
-        harness.engine.permissionState = PermissionState.Denied
+        harness.engine.permissionState = PermissionState.DENIED
         assertEquals(RecorderError.PermissionDenied, harness.recorder.prepare(request()).errorOrNull())
         assertEquals(1, asked)
     }
@@ -146,6 +149,28 @@ class RecorderStateMachineTest {
     }
 
     @Test
+    fun aCaptureOptionThePlatformCannotApply_isRefusedByName() = runTest {
+        val harness = Harness(this)
+        fun asked(privacy: Boolean, tag: String?) = RecordingRequest(
+            outputs = RecordingOutputs(stream = StreamOutput()),
+            privacySensitive = privacy,
+            attributionTag = tag,
+        )
+        val cannot = Unsupported(UnsupportedCode.PLATFORM_CANNOT)
+
+        assertEquals(
+            RecorderError.UnsupportedCaptureOption(CaptureOption.PRIVACY_SENSITIVE, cannot),
+            harness.recorder.prepare(asked(privacy = true, tag = null)).errorOrNull(),
+        )
+        assertEquals(
+            RecorderError.UnsupportedCaptureOption(CaptureOption.ATTRIBUTION, cannot),
+            harness.recorder.prepare(asked(privacy = false, tag = "dictation")).errorOrNull(),
+        )
+        assertTrue(harness.engine.calls.none { it == "open" })
+        assertFailsWith<IllegalArgumentException> { asked(privacy = false, tag = " ") }
+    }
+
+    @Test
     fun theOutputOfPlayback_isToldAtPrepareAndWhenItChanges() = runTest {
         val harness = Harness(this)
         harness.engine.openedOutput = AudioOutputKind.SPEAKER
@@ -167,9 +192,9 @@ class RecorderStateMachineTest {
     @Test
     fun preChecksRefuseBeforeAnythingIsOpened() = runTest {
         val harness = Harness(this)
-        harness.engine.permissionState = PermissionState.NotDetermined
+        harness.engine.permissionState = PermissionState.NOT_DETERMINED
         assertEquals(RecorderError.PermissionDenied, harness.recorder.prepare(request()).errorOrNull())
-        harness.engine.permissionState = PermissionState.Unknown
+        harness.engine.permissionState = PermissionState.UNKNOWN
         harness.engine.supportAnswer = {
             ScriptedEngine.report(input = Support.No(Unsupported(UnsupportedCode.HARDWARE_ABSENT)))
         }
@@ -234,7 +259,7 @@ class RecorderStateMachineTest {
     @Test
     fun continueResumesAfterTheInterruptionAndReportsTheLoss() = runTest {
         val harness = Harness(this)
-        harness.record(request(interruption = InterruptionPolicy.Continue))
+        harness.record(request(interruption = InterruptionPolicy.CONTINUE))
         harness.engine.audio(100)
         harness.engine.event(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(false)))
         assertTrue(harness.state is RecorderState.Recording)
@@ -244,7 +269,7 @@ class RecorderStateMachineTest {
 
         assertEquals("resume", harness.engine.calls.last())
         assertEquals(listOf(true), harness.events<RecordingEvent.InterruptionEnded>().map { it.resumed })
-        assertEquals(listOf(LossCause.Interruption), harness.events<RecordingEvent.AudioLost>().map { it.cause })
+        assertEquals(listOf(LossCause.INTERRUPTION), harness.events<RecordingEvent.AudioLost>().map { it.cause })
 
         harness.engine.event(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(false)))
         harness.engine.event(EngineEvent.InterruptionEnded(shouldResume = false))
@@ -259,7 +284,7 @@ class RecorderStateMachineTest {
     @Test
     fun theResumeAfterAnInterruptionLeavesTheReportingCallFirst() = runTest {
         val harness = Harness(this)
-        harness.record(request(interruption = InterruptionPolicy.Continue))
+        harness.record(request(interruption = InterruptionPolicy.CONTINUE))
         harness.engine.event(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(false)))
 
         harness.engine.event(EngineEvent.InterruptionEnded(shouldResume = true))
@@ -273,7 +298,7 @@ class RecorderStateMachineTest {
     @Test
     fun aNewInterruptionBeforeTheResumeCancelsIt() = runTest {
         val harness = Harness(this)
-        harness.record(request(interruption = InterruptionPolicy.Continue))
+        harness.record(request(interruption = InterruptionPolicy.CONTINUE))
         harness.engine.event(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(false)))
         harness.engine.event(EngineEvent.InterruptionEnded(shouldResume = true))
         harness.engine.event(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(false)))
@@ -336,7 +361,7 @@ class RecorderStateMachineTest {
         follow.recorder.cancel()
 
         val stop = Harness(this)
-        stop.record(request(deviceLoss = DeviceLossPolicy.Stop))
+        stop.record(request(deviceLoss = DeviceLossPolicy.STOP))
         stop.engine.event(EngineEvent.DeviceLost)
         stop.settle()
         assertEquals(InterruptionReason.InputDeviceLost, stop.interrupted.reason)

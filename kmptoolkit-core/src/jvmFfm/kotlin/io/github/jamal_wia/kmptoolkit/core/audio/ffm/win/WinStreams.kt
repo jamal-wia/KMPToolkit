@@ -23,6 +23,19 @@ import kotlinx.coroutines.flow.update
 
 private const val NANOS_PER_SECOND: Long = 1_000_000_000L
 
+/** How often, and how far apart, a stream tries to open an invalidated device again: about five seconds. */
+internal const val REOPEN_ATTEMPTS: Int = 20
+internal const val REOPEN_PAUSE_MILLIS: Int = 250
+
+/** How many of them a stream on the default device waits for its own, absent device before it takes another default. */
+internal const val FOLLOW_GRACE_ATTEMPTS: Int = 8
+
+/** How far behind the clock a source that says nothing is filled with silence: later packets are not that late. */
+internal const val FILL_LAG_NANOS: Long = 200_000_000L
+
+/** How much later than expected a packet of such a source may start before the difference counts as silence. */
+private const val FILL_JITTER_NANOS: Long = 20_000_000L
+
 /** Makes the stall watch of one stream, which asks [present] whether its device still serves. */
 internal typealias Watches = (present: () -> Boolean) -> DesktopStallWatch
 
@@ -37,7 +50,9 @@ internal class WinKeeper(
     private val target: () -> String?,
     private val open: (String) -> WinRenderClient?,
 ) {
-    private var device: String? = null
+    /** The device the silence plays on. */
+    var device: String? = null
+        private set
     private var output: WinRenderClient? = null
     private var running: Boolean = false
     private var silence: FloatArray = FloatArray(0)
@@ -115,9 +130,11 @@ internal class WinOpened<C : WinClient>(
     private val followsKeeper: Boolean = false,
 ) {
     fun start() {
+        // The device the silence plays on may have changed since the client was opened.
+        keeper?.renew()
         keeper?.start()
         try {
-            client.start()
+            startClient()
         } catch (error: DesktopAudioException) {
             keeper?.stop()
             throw error
@@ -128,12 +145,17 @@ internal class WinOpened<C : WinClient>(
         keeper?.feed()
     }
 
+    private fun startClient() {
+        if (followsKeeper) client.listenTo(keeper?.device)
+        client.start()
+    }
+
     /** @throws DesktopAudioException when the client cannot start again. */
     fun renew() {
         val moved: Boolean = keeper?.renew() ?: return
         if (moved && followsKeeper) {
             client.stop()
-            client.start()
+            startClient()
         }
     }
 
@@ -162,6 +184,8 @@ internal class WinRoute<C : WinClient>(
     val initial: String?,
     /** Whether the clients have a [WinKeeper] to look after. */
     val keeps: Boolean = false,
+    /** The device of the start to tell about, where it is not the one the system would name as its default. */
+    val announce: () -> DesktopDevice? = { null },
     /** Opens a client on [endpoint]; [keep], when given, is the client whose format the new one has to have. */
     val open: (endpoint: String?, keep: WinClient?, signal: WinSignal) -> WinOpened<C>,
 )
@@ -186,6 +210,12 @@ internal abstract class WinStream<C : WinClient>(
     private val moveTo: MutableStateFlow<WinEndpoint?> = MutableStateFlow(null)
     private val renewKeeper: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
+    // Set while the thread opens an invalidated device again, which the stall watch must not count against it.
+    private val recovering: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
+    // Set by the stall watch's look when the device was not there, as opposed to there and silent.
+    private val absent: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
     // Written by the running thread, or with no run alive.
     private var current: WinOpened<C>? = null
 
@@ -198,18 +228,34 @@ internal abstract class WinStream<C : WinClient>(
         val failure: MutableStateFlow<DesktopAudioException?> = MutableStateFlow(null)
         val disposes: MutableStateFlow<Boolean> = MutableStateFlow(false)
         val thread: Thread = Thread(this, name).apply { isDaemon = true }
-        var watching: Job? = null
+        var watching: Job? = null // under [lock] while the thread runs
+
+        /** Stream thread: set while a move to another default runs. */
+        private var moving: Boolean = false
 
         override fun run() {
             previous?.join()
             try {
+                announced()
                 while (!halt.value) {
                     try {
                         pump()
                     } catch (error: DesktopAudioException) {
                         if (halt.value) break
-                        // The default device may be gone before the watch saw the new one.
-                        if (error.error != DesktopAudioError.DEVICE_LOST || !moveToDefault()) throw error
+                        if (error.error != DesktopAudioError.DEVICE_LOST) throw error
+                        val stalled: Boolean = failure.value === error
+                        // A device that is there and silent, or a new default that failed: only a default can take over.
+                        if (moving || (stalled && !absent.value)) {
+                            if (!moveToDefault()) throw error
+                        } else if (!recover(error, halt)) {
+                            throw error
+                        }
+                        moving = false
+                        if (stalled) {
+                            failure.value = null
+                            // A stop that came meanwhile has cancelled the watch it saw; none may follow it.
+                            lock.exclusive { if (!halt.value) guard(this@Worker) }
+                        }
                     }
                 }
             } catch (error: DesktopAudioException) {
@@ -222,14 +268,27 @@ internal abstract class WinStream<C : WinClient>(
             }
         }
 
+        private fun announced() {
+            val device: DesktopDevice = try {
+                route.announce()
+            } catch (_: DesktopAudioException) {
+                null // the system cannot say: nothing to tell
+            } ?: return
+            if (!halt.value) tellDevice(device)
+        }
+
         private fun pump() {
             failure.value?.let { throw it }
-            moveTo.getAndUpdate { null }?.let { move(it) }
+            moveTo.getAndUpdate { null }?.let {
+                moving = true
+                move(it)
+                moving = false
+            }
             val opened: WinOpened<C> = current ?: return
             if (renewKeeper.getAndUpdate { false }) opened.renew()
             opened.feed()
             step(opened.client, halt)
-            if (!halt.value && failure.value == null && moveTo.value == null) signal.await()
+            if (!halt.value && failure.value == null && moveTo.value == null) signal.await(opened.client.pollMillis)
         }
 
         private fun die(error: DesktopAudioException) {
@@ -277,6 +336,12 @@ internal abstract class WinStream<C : WinClient>(
 
     protected abstract fun routeChanged(device: DesktopDevice)
 
+    /** Says which device the run is on, with nothing having moved. Stream thread. */
+    protected open fun tellDevice(device: DesktopDevice) = routeChanged(device)
+
+    /** The same device was opened again after it was invalidated. Stream thread. */
+    protected abstract fun restarted()
+
     /** Before a run: what arrived while stopped is stale. */
     protected open fun beforeStart(client: C) = Unit
 
@@ -294,11 +359,76 @@ internal abstract class WinStream<C : WinClient>(
         return true
     }
 
+    /**
+     * The client was invalidated, or the device was not there when the stall watch looked. While the system still knows
+     * the device (its format changed, its driver or the audio service restarted, the machine woke up) it is opened again,
+     * a few times since drivers take a while and are not active meanwhile. A stream on the default device takes another
+     * default at once when its own device is active or forgotten, and otherwise only after waiting for it a little: the
+     * system points the default elsewhere while a driver reloads. Stream thread. Returns `false` when there is nothing to
+     * take over.
+     */
+    private fun recover(error: DesktopAudioException, halt: StateFlow<Boolean>): Boolean {
+        // With the audio service gone no device can be asked about, so the attempts are all made.
+        val serviceGone: Boolean = error.platformCode == hresult(AUDCLNT_E_SERVICE_NOT_RUNNING) ||
+            error.platformCode == hresult(AUDCLNT_E_ENDPOINT_CREATE_FAILED)
+        recovering.value = true
+        try {
+            repeat(REOPEN_ATTEMPTS) { attempt ->
+                if (halt.value) return true
+                val id: String? = endpoint.value
+                val gone: Boolean = id != null && !serviceGone && !known(id)
+                if (gone || attempt >= FOLLOW_GRACE_ATTEMPTS || id == null || active(id)) {
+                    try {
+                        if (moveToDefault()) return true
+                    } catch (_: DesktopAudioException) {
+                        // The new default is not ready yet.
+                    }
+                }
+                if (gone) return false
+                if (reopen()) return true
+                signal.await(REOPEN_PAUSE_MILLIS)
+            }
+            return false
+        } finally {
+            recovering.value = false
+        }
+    }
+
+    private fun active(id: String): Boolean = try {
+        api.isActive(id)
+    } catch (_: DesktopAudioException) {
+        false
+    }
+
+    private fun known(id: String): Boolean = try {
+        api.exists(id)
+    } catch (_: DesktopAudioException) {
+        false
+    }
+
+    private fun reopen(): Boolean {
+        val old: WinOpened<C> = current ?: return false
+        try {
+            swap(old, endpoint.value)
+        } catch (_: DesktopAudioException) {
+            return false
+        }
+        restarted()
+        return true
+    }
+
     /** Stream thread. @throws DesktopAudioException `DEVICE_LOST` when [target] cannot take over. */
     private fun move(target: WinEndpoint) {
         val old: WinOpened<C> = current ?: return
+        swap(old, target.device.id)
+        endpoint.value = target.device.id
+        routeChanged(target.device)
+    }
+
+    /** Puts a started client on [id] in the place of [old]. @throws DesktopAudioException `DEVICE_LOST`. */
+    private fun swap(old: WinOpened<C>, id: String?) {
         val fresh: WinOpened<C> = try {
-            route.open(target.device.id, old.client, signal)
+            route.open(id, old.client, signal)
         } catch (error: DesktopAudioException) {
             throw DesktopAudioException(DesktopAudioError.DEVICE_LOST, error, error.platformCode)
         }
@@ -315,9 +445,7 @@ internal abstract class WinStream<C : WinClient>(
         }
         old.dispose()
         current = fresh
-        endpoint.value = target.device.id
         afterStart(fresh.client)
-        routeChanged(target.device)
     }
 
     fun start() {
@@ -332,8 +460,15 @@ internal abstract class WinStream<C : WinClient>(
             afterStart(opened.client)
             val next = Worker(previous)
             worker = next
-            next.watching = watches(::present).watch(progress = { progress.value }) { onStall(next) }
+            guard(next)
             next.thread.start()
+        }
+    }
+
+    private fun guard(run: Worker) {
+        absent.value = false
+        run.watching = watches(::present).watch(progress = { progress.value }, waiting = { !recovering.value }) {
+            onStall(run)
         }
     }
 
@@ -342,10 +477,12 @@ internal abstract class WinStream<C : WinClient>(
      * default is told to move when the default is another device now. A system that cannot be asked counts as a lost
      * device: an exception here would end the watch and leave the stream unguarded.
      */
-    fun present(): Boolean = try {
+    fun present(): Boolean = if (recovering.value) true else try {
         if (route.keeps) tell { renewKeeper.value = true }
-        look()
+        look().also { absent.value = !it }
     } catch (_: DesktopAudioException) {
+        // Nothing says the device is away, only that nothing can be said: that is no reason to open it again.
+        absent.value = false
         false
     }
 
@@ -448,6 +585,9 @@ internal abstract class WinStream<C : WinClient>(
 /**
  * A capture: packets are gathered into blocks of [framesPerBuffer] for [sink]. [counts] is whether only received sound
  * counts as progress; a loopback may be silent for long, so there the thread's own rounds count.
+ *
+ * With [silenceClock], in the time domain of the packets, the source is one that sends nothing while it is silent: the
+ * time it says nothing is handed over as zeros, so that positions stay true to the clock.
  */
 internal class WinCaptureStream(
     api: WasapiApi,
@@ -458,6 +598,7 @@ internal class WinCaptureStream(
     private val sink: DesktopCaptureSink,
     override val deviceSampleRate: Int? = null,
     override val deviceChannelCount: Int? = null,
+    private val silenceClock: (() -> Long)? = null,
 ) : DesktopCaptureStream {
 
     private lateinit var block: FloatArray
@@ -473,6 +614,10 @@ internal class WinCaptureStream(
     private var gap: Long = 0
     private var buffered: Int = 0
 
+    /** Where in time the last packet ended, and whether the next one follows a reopened client. */
+    private var endNanos: Long? = null
+    private var reopened: Boolean = false
+
     private val stream: WinStream<WinCaptureClient> = object : WinStream<WinCaptureClient>(
         "kmptoolkit-win-capture",
         api,
@@ -481,11 +626,40 @@ internal class WinCaptureStream(
     ) {
         override fun step(client: WinCaptureClient, halt: StateFlow<Boolean>) {
             if (!counts) progress.update { it + 1 }
+            var received = false
             client.read { samples, frames, timeNanos, devicePosition, discontinuity ->
+                received = true
                 if (counts) progress.update { it + 1 }
+                if (reopened) reportRestart(timeNanos)
+                fillBefore(timeNanos, halt)
+                endNanos = (timeNanos ?: endNanos)?.plus(nanosOf(frames.toLong()))
                 noteGap(devicePosition, frames, discontinuity)
                 deliver(samples, frames, timeNanos, halt)
                 !halt.value
+            }
+            if (!received) silenceClock?.let { fill(it() - FILL_LAG_NANOS, format.sampleRate / framesPerBuffer, halt) }
+        }
+
+        // The silence between the last packet and one that starts at [timeNanos].
+        private fun fillBefore(timeNanos: Long?, halt: StateFlow<Boolean>) {
+            val end: Long = endNanos ?: return
+            if (silenceClock == null || timeNanos == null || timeNanos - end <= FILL_JITTER_NANOS) return
+            fill(timeNanos, 0, halt)
+        }
+
+        // Zeros from where the sound ended up to [until], if that is at least [least] frames (a block when waiting).
+        private fun fill(until: Long, least: Int, halt: StateFlow<Boolean>) {
+            val end: Long = endNanos ?: return
+            var missing: Long = (until - end) * format.sampleRate / NANOS_PER_SECOND
+            if (missing <= 0 || (least > 0 && missing < framesPerBuffer)) return
+            var done: Long = 0
+            endNanos = end + nanosOf(missing)
+            val zeros: MemorySegment = MemorySegment.ofArray(FloatArray(framesPerBuffer * format.channelCount))
+            while (missing > 0 && !halt.value) {
+                val frames: Int = minOf(missing, framesPerBuffer.toLong()).toInt()
+                deliver(zeros, frames, end + nanosOf(done), halt)
+                done += frames
+                missing -= frames
             }
         }
 
@@ -524,11 +698,37 @@ internal class WinCaptureStream(
             sink.onRouteChanged(device)
         }
 
+        override fun restarted() {
+            // What came from the old client goes out as it is: the gap belongs after it, not inside a block.
+            if (buffered > 0) {
+                val time: Long? = endNanos?.minus(nanosOf(buffered.toLong()))
+                val frames: Int = buffered
+                buffered = 0
+                val lost: Long = gap
+                gap = 0
+                sink.onAudio(block, frames, time, lost)
+            }
+            expectedPosition = null
+            reopened = true
+        }
+
+        // The gap is known only from the capture time of the first packet of the new client.
+        private fun reportRestart(timeNanos: Long?) {
+            reopened = false
+            val end: Long? = endNanos
+            // A source filled with silence has the gap in its zeros already.
+            val told: Boolean = silenceClock != null || end == null || timeNanos == null
+            val missing: Long = if (told) 0L else maxOf(0L, timeNanos - end)
+            sink.onRestarted(missing * format.sampleRate / NANOS_PER_SECOND)
+        }
+
         override fun beforeStart(client: WinCaptureClient) {
             client.reset()
             buffered = 0
             gap = 0
             expectedPosition = null
+            endNanos = silenceClock?.invoke()
+            reopened = false
         }
 
         override fun afterStart(client: WinCaptureClient) {
@@ -615,6 +815,14 @@ internal class WinRenderStream(
         override fun routeChanged(device: DesktopDevice) {
             publish(handed)
             source.onRouteChanged(device)
+        }
+
+        // Nothing moved, so what is queued still counts as waiting.
+        override fun tellDevice(device: DesktopDevice) = source.onRouteChanged(device)
+
+        override fun restarted() {
+            publish(handed)
+            source.onRestarted(0)
         }
 
         override fun afterStart(client: WinRenderClient) {

@@ -2,6 +2,7 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/testing/FakeAud
 	public fun <init> ()V
 	public fun <init> (Ljava/util/List;)V
 	public synthetic fun <init> (Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun close ()V
 	public fun getDevices ()Lkotlinx/coroutines/flow/StateFlow;
 	public final fun getMicrophoneModePicker ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;
 	public final fun getMicrophoneModePickerCount ()I
@@ -22,9 +23,10 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/testing/FakeAud
 	public fun <init> (Ljava/lang/String;)V
 	public synthetic fun <init> (Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun cancel (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun close ()V
 	public final fun completeWith (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecordingResult;)V
-	public final fun emitChunk ([FJ)Z
-	public static synthetic fun emitChunk$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/testing/FakeAudioRecorder;[FJILjava/lang/Object;)Z
+	public final fun emitChunk ([FJI)Z
+	public static synthetic fun emitChunk$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/testing/FakeAudioRecorder;[FJIILjava/lang/Object;)Z
 	public final fun emitEvent (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecordingEvent;)V
 	public final fun emitLevel (Lio/github/jamal_wia/kmptoolkit/audio/recorder/LevelReading;)V
 	public final fun failNext (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderOperation;Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError;)V
@@ -66,6 +68,13 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/testing/ScriptS
 	public final fun getTrack ()I
 }
 
+public final class io/github/jamal_wia/kmptoolkit/audio/recorder/testing/ScriptStep$DeviceLost : io/github/jamal_wia/kmptoolkit/audio/recorder/testing/ScriptStep {
+	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/audio/recorder/testing/ScriptStep$DeviceLost;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/testing/ScriptStep$Event : io/github/jamal_wia/kmptoolkit/audio/recorder/testing/ScriptStep {
 	public fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/EngineEvent;I)V
 	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/EngineEvent;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -85,6 +94,28 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/testing/ScriptS
 	public fun equals (Ljava/lang/Object;)Z
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/audio/recorder/testing/ScriptStep$InputChanged : io/github/jamal_wia/kmptoolkit/audio/recorder/testing/ScriptStep {
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/recorder/ActualInput;)V
+	public final fun getInput ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/ActualInput;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/audio/recorder/testing/ScriptStep$Interruption : io/github/jamal_wia/kmptoolkit/audio/recorder/testing/ScriptStep {
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/recorder/InterruptionReason;)V
+	public final fun getReason ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/InterruptionReason;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/audio/recorder/testing/ScriptStep$InterruptionEnded : io/github/jamal_wia/kmptoolkit/audio/recorder/testing/ScriptStep {
+	public fun <init> ()V
+	public fun <init> (Z)V
+	public synthetic fun <init> (ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getShouldResume ()Z
+}
+
+public final class io/github/jamal_wia/kmptoolkit/audio/recorder/testing/ScriptStep$Silenced : io/github/jamal_wia/kmptoolkit/audio/recorder/testing/ScriptStep {
+	public fun <init> (Z)V
+	public final fun getSilenced ()Z
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/testing/ScriptedAudioInput : io/github/jamal_wia/kmptoolkit/audio/recorder/engine/AudioInputEngine {

@@ -2,6 +2,8 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import android.os.Process
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
@@ -54,7 +56,10 @@ internal fun interface RenderLoops {
 }
 
 internal fun interface RenderLoop {
-    /** Waits until the loop has ended. False when called from the loop's own thread, which cannot wait for itself. */
+    /**
+     * Waits until the loop has ended, also when the caller is interrupted: the track is released right after. The
+     * interrupt flag is kept. False when called from the loop's own thread, which cannot wait for itself.
+     */
     fun join(): Boolean
 }
 
@@ -73,9 +78,22 @@ internal object ThreadRenderLoops : RenderLoops {
         thread.start()
         return RenderLoop {
             val own: Boolean = Thread.currentThread() === thread
-            if (!own) thread.join()
+            if (!own) thread.joinThroughInterrupts()
             !own
         }
+    }
+
+    private fun Thread.joinThroughInterrupts() {
+        var interrupted = false
+        while (true) {
+            try {
+                join()
+                break
+            } catch (_: InterruptedException) {
+                interrupted = true
+            }
+        }
+        if (interrupted) Thread.currentThread().interrupt()
     }
 }
 
@@ -94,13 +112,16 @@ internal enum class FocusChange {
 }
 
 internal fun interface LiveFocus {
-    /** Null when the platform refuses. [listener] is called on a platform thread until the request is closed. */
-    fun request(usage: LivePlaybackUsage, listener: (FocusChange) -> Unit): AutoCloseable?
+    /**
+     * Null when the platform refuses. [listener] is called on a platform thread until the request is closed. With
+     * [LiveAudioFocus.MIX] nothing is asked of the platform and nothing is told.
+     */
+    fun request(usage: LivePlaybackUsage, focus: LiveAudioFocus, listener: (FocusChange) -> Unit): AutoCloseable?
 }
 
 /**
  * Live playback over `AudioTrack`. Calls come from one caller at a time; a render loop pulls while started. With
- * [LivePlaybackUsage.VoiceCommunication] it holds the communication mode while started, and only then: an idle hold
+ * [LivePlaybackUsage.VOICE_COMMUNICATION] it holds the communication mode while started, and only then: an idle hold
  * would keep the volume keys on the call volume and the routing of other apps changed, and Android 12 takes back the
  * mode of an app that plays nothing.
  *
@@ -127,11 +148,17 @@ internal class AudioTrackLiveEngine(
     private var focus: AutoCloseable? = null
     private var listening: Any? = null // identifies the request whose changes still count
     private var interrupted: Boolean = false
+    private var asked: LiveAudioFocus = LiveAudioFocus.BY_USAGE
+
+    override fun setAudioFocus(focus: LiveAudioFocus): LiveResult<Unit> {
+        lock.exclusive { asked = focus }
+        return LiveResult.Success(Unit)
+    }
 
     override fun open(format: LiveAudioFormat, usage: LivePlaybackUsage, volume: Float): LiveResult<Unit> {
         close()
         val track: LiveTrack = tracks.create(format, usage, volume)
-            ?: return LiveResult.Failure(LivePlaybackError.UnsupportedFormat(format, reason = null))
+            ?: return LiveResult.Failure(LivePlaybackError.UnsupportedFormat(format, Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED)))
         val opened = Output(track, format, usage, volume)
         output.value = opened
         track.setRoutingListener {
@@ -223,7 +250,7 @@ internal class AudioTrackLiveEngine(
         val token = Any()
         val previous: Any? = listening
         listening = token
-        val granted: AutoCloseable? = audioFocus.request(usage) { onFocus(token, it) }
+        val granted: AutoCloseable? = audioFocus.request(usage, asked) { onFocus(token, it) }
         if (granted == null) listening = previous
         return granted
     }
@@ -315,7 +342,7 @@ internal class AudioTrackLiveEngine(
 
         fun run() {
             if (loop != null) return
-            if (mode == null && usage == LivePlaybackUsage.VoiceCommunication) mode = communicationMode()
+            if (mode == null && usage == LivePlaybackUsage.VOICE_COMMUNICATION) mode = communicationMode()
             val stopping = MutableStateFlow(false)
             var predecessor: RenderLoop? = ending
             halting = stopping

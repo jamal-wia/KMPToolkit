@@ -49,7 +49,15 @@ public value class RecordingId(public val value: String) {
  * @param minimumFreeSpaceBytes free space checked at prepare and kept as a reserve while recording; 0 turns it off.
  * @param playback what playback and other apps' audio do while the microphone is held; null leaves it to the
  *   platform (see [PlaybackPolicy]).
- * @throws IllegalArgumentException when [preRoll] or [minimumFreeSpaceBytes] is out of range.
+ * @param privacySensitive asks the system not to hand the microphone to another app that would record beside this one
+ *   (Android 11, API 30, `AudioRecord.Builder.setPrivacySensitive`). `false` leaves it to the platform, which may treat
+ *   a recording with voice processing as sensitive on its own. Refused with [RecorderError.UnsupportedCaptureOption]
+ *   where it cannot be asked; [SupportReport.privacySensitive] answers in advance.
+ * @param attributionTag which part of the app uses the microphone, as the system's privacy records name it (Android 12,
+ *   API 31: a tag declared with `<attribution>` in the app's manifest), or null. Refused like [privacySensitive];
+ *   [SupportReport.attribution] answers in advance.
+ * @throws IllegalArgumentException when [preRoll] or [minimumFreeSpaceBytes] is out of range, or [attributionTag] is
+ *   blank.
  * @since 8.0.0
  */
 public class RecordingRequest(
@@ -58,9 +66,9 @@ public class RecordingRequest(
     public val format: CaptureFormat = CaptureFormat(),
     public val processing: ProcessingRequest = ProcessingRequest.Off,
     public val id: RecordingId = RecordingId.random(),
-    public val interruption: InterruptionPolicy = InterruptionPolicy.Stop,
-    public val deviceLoss: DeviceLossPolicy = DeviceLossPolicy.FollowSystem,
-    public val pause: PauseBehavior = PauseBehavior.ReleaseInput,
+    public val interruption: InterruptionPolicy = InterruptionPolicy.STOP,
+    public val deviceLoss: DeviceLossPolicy = DeviceLossPolicy.FOLLOW_SYSTEM,
+    public val pause: PauseBehavior = PauseBehavior.RELEASE_INPUT,
     public val preRoll: Duration = Duration.ZERO,
     public val trigger: StartTrigger = StartTrigger.Immediate,
     public val split: SplitPolicy? = null,
@@ -69,17 +77,42 @@ public class RecordingRequest(
     public val storage: RecordingStorage = RecordingStorage(),
     public val minimumFreeSpaceBytes: Long = 8L * 1024 * 1024,
     public val playback: PlaybackPolicy? = null,
+    public val privacySensitive: Boolean = false,
+    public val attributionTag: String? = null,
 ) {
     init {
         require(preRoll >= Duration.ZERO && preRoll <= 60.seconds) { "preRoll must be in 0..60s, was $preRoll" }
         require(minimumFreeSpaceBytes >= 0) {
             "minimumFreeSpaceBytes must not be negative, was $minimumFreeSpaceBytes"
         }
+        require(attributionTag == null || attributionTag.isNotBlank()) { "attributionTag must not be blank" }
     }
+
+    /** A copy with [processing]; every constructor parameter has to be passed on here. */
+    internal fun withProcessing(processing: ProcessingRequest): RecordingRequest = RecordingRequest(
+        outputs = outputs,
+        sources = sources,
+        format = format,
+        processing = processing,
+        id = id,
+        interruption = interruption,
+        deviceLoss = deviceLoss,
+        pause = pause,
+        preRoll = preRoll,
+        trigger = trigger,
+        split = split,
+        monitoring = monitoring,
+        level = level,
+        storage = storage,
+        minimumFreeSpaceBytes = minimumFreeSpaceBytes,
+        playback = playback,
+        privacySensitive = privacySensitive,
+        attributionTag = attributionTag,
+    )
 
     private fun fields(): List<Any?> = listOf(
         outputs, sources, format, processing, id, interruption, deviceLoss, pause, preRoll, trigger, split,
-        monitoring, level, storage, minimumFreeSpaceBytes, playback,
+        monitoring, level, storage, minimumFreeSpaceBytes, playback, privacySensitive, attributionTag,
     )
 
     override fun equals(other: Any?): Boolean =
@@ -91,5 +124,6 @@ public class RecordingRequest(
         "RecordingRequest(outputs=$outputs, sources=$sources, format=$format, processing=$processing, id=$id, " +
             "interruption=$interruption, deviceLoss=$deviceLoss, pause=$pause, preRoll=$preRoll, " +
             "trigger=$trigger, split=$split, monitoring=$monitoring, level=$level, storage=$storage, " +
-            "minimumFreeSpaceBytes=$minimumFreeSpaceBytes, playback=$playback)"
+            "minimumFreeSpaceBytes=$minimumFreeSpaceBytes, playback=$playback, privacySensitive=$privacySensitive, " +
+            "attributionTag=$attributionTag)"
 }

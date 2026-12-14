@@ -1,6 +1,8 @@
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 
 /**
  * The platform output of a live player. The engine pulls: its audio callback asks the [LiveRenderSource] for frames.
@@ -9,6 +11,19 @@ import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
  */
 @ToolkitInternalApi
 public interface LiveOutputEngine {
+    /**
+     * What the next [open] and [start] ask of other apps' audio. A platform without the choice leaves this as it is:
+     * only [LiveAudioFocus.BY_USAGE] is taken.
+     */
+    public fun setAudioFocus(focus: LiveAudioFocus): LiveResult<Unit> =
+        if (focus == LiveAudioFocus.BY_USAGE) {
+            LiveResult.Success(Unit)
+        } else {
+            LiveResult.Failure(
+                LivePlaybackError.UnsupportedAudioFocus(focus, Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
+            )
+        }
+
     /** Opens the output. */
     public fun open(format: LiveAudioFormat, usage: LivePlaybackUsage, volume: Float): LiveResult<Unit>
 
