@@ -24,8 +24,10 @@ kotlin {
         namespace = "io.github.jamal_wia.kmptoolkit.core"
     }
 
-    iosArm64()
-    iosSimulatorArm64()
+    // The cinterop helper that catches the Objective-C exceptions of AVFAudio (see the .def file).
+    listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
+        target.compilations.getByName("main").cinterops.create("audioGraph")
+    }
 
     // jvm() because kmptoolkit-video-player publishes a jvm target and depends on this module;
     // see docs/01-architecture.md § "Desktop targets".

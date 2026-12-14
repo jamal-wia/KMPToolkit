@@ -178,6 +178,28 @@ class AvPlayerNodeLiveEngineTest {
     }
 
     @Test
+    fun aStoppedEngine_neverHasItsNodePlayed() {
+        started()
+        // The system stops the engine (a call, unplugged headphones) before anyone is told.
+        port.instance.stop()
+
+        engine.flush()
+
+        assertFalse(node.playing)
+        assertEquals(3, node.scheduled)
+        port.changed()
+        assertTrue(node.playing)
+    }
+
+    @Test
+    fun moreThanTwoChannels_haveADiscreteLayout() {
+        for (channels in 1..8) {
+            val format = livePlaybackFormat(48_000, channels)
+            assertEquals(channels.toUInt(), format.channelCount)
+        }
+    }
+
+    @Test
     fun drain_returnsOnceWhatWasPulledBeforeItWasPlayed() = runTest(UnconfinedTestDispatcher()) {
         started()
         var drained = false

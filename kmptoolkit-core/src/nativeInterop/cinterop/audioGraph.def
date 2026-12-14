@@ -1,0 +1,79 @@
+package = io.github.jamal_wia.kmptoolkit.core.audio.objc
+language = Objective-C
+
+---
+// AVFAudio reports an invalid graph operation by raising an NSException, which Kotlin/Native cannot catch:
+// it ends the process. Every mutation of an audio graph is therefore made here, inside @try, so that the
+// exception never crosses a Kotlin frame. Each function returns nil, or what was raised.
+#import <AVFAudio/AVFAudio.h>
+
+#define KMPT_GUARD(...) \
+    @try { __VA_ARGS__; return nil; } \
+    @catch (NSException *exception) { \
+        return [NSString stringWithFormat:@"%@: %@", exception.name, exception.reason]; \
+    }
+
+static inline NSString * _Nullable kmpt_attach(AVAudioEngine * _Nonnull engine, AVAudioNode * _Nonnull node) {
+    KMPT_GUARD([engine attachNode:node])
+}
+
+static inline NSString * _Nullable kmpt_detach(AVAudioEngine * _Nonnull engine, AVAudioNode * _Nonnull node) {
+    KMPT_GUARD([engine detachNode:node])
+}
+
+static inline NSString * _Nullable kmpt_connect(AVAudioEngine * _Nonnull engine, AVAudioNode * _Nonnull from,
+                                                AVAudioNode * _Nonnull to, AVAudioFormat * _Nullable format) {
+    KMPT_GUARD([engine connect:from to:to format:format])
+}
+
+static inline NSString * _Nullable kmpt_install_tap(AVAudioNode * _Nonnull node, AVAudioNodeBus bus,
+                                                    AVAudioFrameCount size, AVAudioFormat * _Nullable format,
+                                                    AVAudioNodeTapBlock _Nonnull block) {
+    KMPT_GUARD([node installTapOnBus:bus bufferSize:size format:format block:block])
+}
+
+static inline NSString * _Nullable kmpt_remove_tap(AVAudioNode * _Nonnull node, AVAudioNodeBus bus) {
+    KMPT_GUARD([node removeTapOnBus:bus])
+}
+
+static inline NSString * _Nullable kmpt_play(AVAudioPlayerNode * _Nonnull player) {
+    KMPT_GUARD([player play])
+}
+
+static inline NSString * _Nullable kmpt_pause(AVAudioPlayerNode * _Nonnull player) {
+    KMPT_GUARD([player pause])
+}
+
+static inline NSString * _Nullable kmpt_stop(AVAudioPlayerNode * _Nonnull player) {
+    KMPT_GUARD([player stop])
+}
+
+static inline NSString * _Nullable kmpt_schedule(AVAudioPlayerNode * _Nonnull player,
+                                                 AVAudioPCMBuffer * _Nonnull buffer,
+                                                 AVAudioPlayerNodeCompletionCallbackType type,
+                                                 AVAudioPlayerNodeCompletionHandler _Nonnull handler) {
+    KMPT_GUARD([player scheduleBuffer:buffer completionCallbackType:type completionHandler:handler])
+}
+
+// The two calls below also refuse with an NSError: the result is that NSError, what was raised as a string,
+// or nil.
+static inline id _Nullable kmpt_start(AVAudioEngine * _Nonnull engine) {
+    @try {
+        NSError *error = nil;
+        [engine prepare];
+        if ([engine startAndReturnError:&error]) return nil;
+        return error != nil ? error : @"the engine did not start";
+    } @catch (NSException *exception) {
+        return [NSString stringWithFormat:@"%@: %@", exception.name, exception.reason];
+    }
+}
+
+static inline id _Nullable kmpt_set_voice_processing(AVAudioInputNode * _Nonnull node, BOOL enabled) {
+    @try {
+        NSError *error = nil;
+        if ([node setVoiceProcessingEnabled:enabled error:&error]) return nil;
+        return error != nil ? error : @"voice processing was not switched";
+    } @catch (NSException *exception) {
+        return [NSString stringWithFormat:@"%@: %@", exception.name, exception.reason];
+    }
+}

@@ -23,9 +23,11 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.Unsupported
 import io.github.jamal_wia.kmptoolkit.audio.recorder.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.AUDIO_ENGINE_BUSY_DOMAIN
 import io.github.jamal_wia.kmptoolkit.core.audio.AppAudioFrames
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineClient
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineClientKind
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineException
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineHost
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineInstance
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineLease
@@ -127,7 +129,12 @@ internal class AppAudioCapture(
             )
         } catch (@Suppress("TooGenericExceptionCaught") broken: Throwable) {
             close()
-            refused(RecorderError.EngineFailure(RecorderOperation.PREPARE, broken))
+            if (broken is AudioEngineException && broken.errorDomain == AUDIO_ENGINE_BUSY_DOMAIN) {
+                // One tap per bus: another recording of this app's audio holds it.
+                refused(RecorderError.UnsupportedSource(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED)))
+            } else {
+                refused(RecorderError.EngineFailure(RecorderOperation.PREPARE, broken))
+            }
         }
     }
 
@@ -294,7 +301,7 @@ internal class AppAudioCapture(
             }
         }
 
-        override val kind: AudioEngineClientKind = AudioEngineClientKind.MONITOR
+        override val kind: AudioEngineClientKind = AudioEngineClientKind.MIXER_TAP
 
         override fun onAttach(engine: AudioEngineInstance) {
             val format = spec.request.format

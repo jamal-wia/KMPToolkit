@@ -115,9 +115,8 @@ internal class AvPlayerNodeLiveEngine(
             lock.exclusive {
                 current.interrupted = false
                 current.running = true
-                current.node?.play()
-                current.fill()
             }
+            current.playAndFill()
             LiveResult.Success(Unit)
         } catch (refused: AudioSessionRefusedException) {
             LiveResult.Failure(LivePlaybackError.SessionRefused(refused.errorDomain, refused.errorCode))
@@ -143,13 +142,8 @@ internal class AvPlayerNodeLiveEngine(
             }
         } ?: return
         current.node?.stop()
-        lock.exclusive {
-            played.value = pulled.value
-            if (current.running) {
-                current.node?.play()
-                current.fill()
-            }
-        }
+        lock.exclusive { played.value = pulled.value }
+        current.playAndFill()
     }
 
     override suspend fun drain() {
@@ -197,6 +191,21 @@ internal class AvPlayerNodeLiveEngine(
 
         // The host applies it only next to an input, so a player alone never opens the microphone.
         override val voiceProcessing: Boolean = usage == LivePlaybackUsage.VoiceCommunication
+
+        /**
+         * Starts the node and queues audio, if the output is meant to be playing. A node may only play
+         * on a running engine: while the system has stopped it, the configuration change or the next
+         * [start] does this instead. Never called with `lock` held.
+         */
+        fun playAndFill() {
+            lease?.ifRunning {
+                lock.exclusive {
+                    if (output !== this || !running) return@exclusive
+                    node?.play()
+                    fill()
+                }
+            }
+        }
 
         // Called with `lock` held.
         fun fill() {
@@ -261,10 +270,7 @@ internal class AvPlayerNodeLiveEngine(
             if (!lock.exclusive { running }) return
             // A node may only play on a running engine, and the host restarts it only after every client was told.
             lease?.start()
-            lock.exclusive {
-                node?.play()
-                fill()
-            }
+            playAndFill()
         }
 
         override fun onEngineFailed(error: Throwable) {

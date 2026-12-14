@@ -5,9 +5,11 @@ package io.github.jamal_wia.kmptoolkit.audio.player.live
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineException
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineInstance
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioGraph
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.get
 import kotlinx.cinterop.set
+import platform.AVFAudio.AVAudioChannelLayout
 import platform.AVFAudio.AVAudioEngine
 import platform.AVFAudio.AVAudioFormat
 import platform.AVFAudio.AVAudioPCMBuffer
@@ -24,6 +26,27 @@ import platform.AVFAudio.AVAudioSessionPortDescription
 import platform.AVFAudio.AVAudioSessionPortHeadphones
 import platform.AVFAudio.AVAudioSessionPortUSBAudio
 import platform.AVFAudio.currentRoute
+
+/** Kotlin does not export the layout tag macro `kAudioChannelLayoutTag_DiscreteInOrder`. */
+private const val DISCRETE_IN_ORDER_TAG: UInt = 0x00930000u
+
+/** Deinterleaved Float32. Above two channels the system gives no format without a channel layout. */
+internal fun livePlaybackFormat(sampleRate: Int, channelCount: Int): AVAudioFormat =
+    if (channelCount <= 2) {
+        AVAudioFormat(
+            commonFormat = AVAudioPCMFormatFloat32,
+            sampleRate = sampleRate.toDouble(),
+            channels = channelCount.toUInt(),
+            interleaved = false,
+        )
+    } else {
+        AVAudioFormat(
+            commonFormat = AVAudioPCMFormatFloat32,
+            sampleRate = sampleRate.toDouble(),
+            interleaved = false,
+            channelLayout = AVAudioChannelLayout(layoutTag = DISCRETE_IN_ORDER_TAG or channelCount.toUInt()),
+        )
+    }
 
 internal object PlatformIosLive : IosLivePlatform {
 
@@ -43,15 +66,15 @@ internal object PlatformIosLive : IosLivePlatform {
 
     override fun createNode(engine: AudioEngineInstance, format: LiveAudioFormat, volume: Float): LiveNode {
         val av: AVAudioEngine = engine.engine ?: throw AudioEngineException("The audio engine is gone.")
-        val playback = AVAudioFormat(
-            commonFormat = AVAudioPCMFormatFloat32,
-            sampleRate = format.sampleRate.toDouble(),
-            channels = format.channelCount.toUInt(),
-            interleaved = false,
-        )
+        val playback: AVAudioFormat = livePlaybackFormat(format.sampleRate, format.channelCount)
         val player = AVAudioPlayerNode()
-        av.attachNode(player)
-        av.connect(player, av.mainMixerNode, playback)
+        AudioGraph.attach(av, player)
+        try {
+            AudioGraph.connect(av, player, av.mainMixerNode, playback)
+        } catch (broken: AudioEngineException) {
+            runCatching { AudioGraph.detach(av, player) }
+            throw broken
+        }
         player.volume = volume
         return object : LiveNode {
             private var closed = false
@@ -64,31 +87,26 @@ internal object PlatformIosLive : IosLivePlatform {
                     for (frame in 0 until frames) data[frame] = samples[frame * format.channelCount + channel]
                 }
                 buffer.frameLength = frames.toUInt()
-                player.scheduleBuffer(
-                    buffer,
-                    completionCallbackType = AVAudioPlayerNodeCompletionDataPlayedBack,
-                ) { onPlayed() }
+                AudioGraph.schedule(player, buffer, AVAudioPlayerNodeCompletionDataPlayedBack, onPlayed)
             }
 
             override fun play() {
-                if (!closed) player.play()
+                if (!closed) AudioGraph.play(player)
             }
 
             override fun pause() {
-                if (!closed) player.pause()
+                if (!closed) AudioGraph.pause(player)
             }
 
             override fun stop() {
-                if (!closed) player.stop()
+                if (!closed) AudioGraph.stop(player)
             }
 
             override fun close() {
                 if (closed) return
                 closed = true
-                runCatching {
-                    player.stop()
-                    av.detachNode(player)
-                }
+                runCatching { AudioGraph.stop(player) }
+                runCatching { AudioGraph.detach(av, player) }
             }
         }
     }
