@@ -15,6 +15,7 @@ import io.github.jamal_wia.kmptoolkit.files.FileKind
 import io.github.jamal_wia.kmptoolkit.files.FileNames
 import io.github.jamal_wia.kmptoolkit.files.FileProtection
 import io.github.jamal_wia.kmptoolkit.files.FileResult
+import io.github.jamal_wia.kmptoolkit.files.FileWriter
 import io.github.jamal_wia.kmptoolkit.files.KeyedMutex
 import io.github.jamal_wia.kmptoolkit.files.MoveOptions
 import io.github.jamal_wia.kmptoolkit.files.PathKey
@@ -27,6 +28,7 @@ import io.github.jamal_wia.kmptoolkit.files.exists
 import io.github.jamal_wia.kmptoolkit.files.getOrNull
 import io.github.jamal_wia.kmptoolkit.files.isSuccess
 import io.github.jamal_wia.kmptoolkit.files.withIo
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
@@ -108,6 +110,30 @@ internal class SampleDirectories(private val files: FileAccess, private val base
 
 // ---- 03-guide ----------------------------------------------------------------------------------------------
 
+fun lengthField(size: Long): ByteArray = ByteArray(4) { index: Int -> (size shr (8 * index)).toByte() }
+
+fun appendChunks(files: FileAccess, path: String, header: ByteArray, chunks: List<ByteArray>): FileResult<Unit> {
+    val created: FileResult<Unit> = files.writeAtomically(path, header)
+    if (created is FileResult.Failure) return created
+    val opened: FileResult<FileWriter> = files.openWriter(path, expectedSize = header.size.toLong())
+    val writer: FileWriter = when (opened) {
+        is FileResult.Failure -> return opened
+        is FileResult.Success -> opened.value
+    }
+    try {
+        for (chunk: ByteArray in chunks) {
+            val appended: FileResult<Long> = writer.append(chunk)
+            if (appended is FileResult.Failure) return appended
+        }
+        // Patch a length field of the header in place; this one is at offset 4.
+        val patched: FileResult<Unit> = writer.writeAt(4L, lengthField(writer.size))
+        if (patched is FileResult.Failure) return patched
+        return writer.sync()
+    } finally {
+        writer.close()
+    }
+}
+
 // DOC 03-guide "Calling it"
 suspend fun reload(files: FileAccess, path: String): ByteArray? =
     files.withIo { readBytes(path, maxBytes = 4L shl 20).getOrNull() }
@@ -156,6 +182,13 @@ internal suspend fun runGuideSamples(files: FileAccess, root: String, join: (Str
     assertTrue(store.save("""{"name":"Grace"}""").isSuccess)
     assertEquals("""{"name":"Grace"}""", store.load())
     assertNull(ProfileStore(files, join(join(root, "absent"), "p.json")).load(), "a store that never saved loads null")
+
+    // -- 03 guide: writing a file in pieces
+    val pieces: String = join(join(root, "drafts"), "pieces.bin")
+    assertTrue(appendChunks(files, pieces, ByteArray(8), listOf(ByteArray(3) { 1 }, ByteArray(2) { 2 })).isSuccess)
+    val written: ByteArray = assertNotNull(files.readBytes(pieces, 100).getOrNull())
+    assertEquals(13, written.size)
+    assertContentEquals(lengthField(13L), written.copyOfRange(4, 8))
 
     // -- 03 guide: durability sample
     val receiptPath: String = join(join(root, "receipts"), "r1.bin")

@@ -1,14 +1,18 @@
 package io.github.jamal_wia.kmptoolkit.files.testing
 
 import io.github.jamal_wia.kmptoolkit.files.CancellationCheck
+import io.github.jamal_wia.kmptoolkit.files.ClosedException
+import io.github.jamal_wia.kmptoolkit.files.Durability
 import io.github.jamal_wia.kmptoolkit.files.ExistingFile
 import io.github.jamal_wia.kmptoolkit.files.FileAccess
 import io.github.jamal_wia.kmptoolkit.files.FileError
 import io.github.jamal_wia.kmptoolkit.files.FileKind
 import io.github.jamal_wia.kmptoolkit.files.FileMetadata
 import io.github.jamal_wia.kmptoolkit.files.FileResult
+import io.github.jamal_wia.kmptoolkit.files.FileWriter
 import io.github.jamal_wia.kmptoolkit.files.FileNames
 import io.github.jamal_wia.kmptoolkit.files.MoveOptions
+import io.github.jamal_wia.kmptoolkit.files.UnexpectedSizeException
 import io.github.jamal_wia.kmptoolkit.files.WriteOptions
 import io.github.jamal_wia.kmptoolkit.files.exists
 import io.github.jamal_wia.kmptoolkit.files.getOrNull
@@ -114,6 +118,15 @@ public class FileAccessContract(private val createFixture: () -> FileAccessFixtu
         writeAtomicallyHonoursTheTempDirectoryAndLeavesItClean()
         writeAtomicallyWithACustomTempPrefixLeavesNothing()
         writeAtomicallyRejectsRelativeEmptyAndNulPaths()
+        openWriterOfAnAbsentPathIsNotFoundAndCreatesNothing()
+        openWriterOfADirectoryIsADirectory()
+        openWriterChecksTheExpectedSize()
+        openWriterAppendsAndPatches()
+        writerWritingPastTheEndFillsWithZeros()
+        writerSyncsAtEveryDurability()
+        aClosedWriterRefusesEveryCall()
+        openWriterFollowsASymbolicLink()
+        writerRejectsBadArguments()
         everyFunctionRejectsRelativeEmptyAndNulPaths()
         concurrentWritersOfOnePathAllSucceedAndLeaveOneWholePayload()
         moveReplacesTheTargetWithTheSourceContent()
@@ -522,6 +535,7 @@ public class FileAccessContract(private val createFixture: () -> FileAccessFixtu
             invalid("writeAtomically with an invalid tempDirectory", files.writeAtomically(p("new"), ByteArray(1), WriteOptions(tempDirectory = bad)))
             invalid("move from", files.move(bad, p("moved")))
             invalid("move to", files.move(good, bad))
+            invalid("openWriter", files.openWriter(bad))
             invalid("delete", files.delete(bad))
             invalid("deleteRecursively", files.deleteRecursively(bad))
             invalid("treeSize", files.treeSize(bad))
@@ -531,6 +545,135 @@ public class FileAccessContract(private val createFixture: () -> FileAccessFixtu
             expect(!files.exists(bad), "exists of '$bad' is false")
         }
         expect(names(root) == listOf("keep") && text("keep") == "x", "nothing was created or changed, was ${names(root)}")
+    }
+
+    // ---- writing in place -------------------------------------------------------------------------
+
+    /** `openWriter` of an absent path is [FileError.NotFound] and creates nothing. */
+    public fun openWriterOfAnAbsentPathIsNotFoundAndCreatesNothing(): Unit =
+        scenario("openWriterOfAnAbsentPathIsNotFoundAndCreatesNothing") {
+            failure<FileError.NotFound>(files.openWriter(p("absent")), "openWriter of an absent path")
+            expect(names(root).isEmpty(), "nothing was created, was ${names(root)}")
+        }
+
+    /** `openWriter` of a directory is [FileError.IsADirectory]. */
+    public fun openWriterOfADirectoryIsADirectory(): Unit = scenario("openWriterOfADirectoryIsADirectory") {
+        mkdir("sub")
+        failure<FileError.IsADirectory>(files.openWriter(p("sub")), "openWriter of a directory")
+    }
+
+    /**
+     * An equal `expectedSize` gives a handle of that size; a different one is [FileError.Io] with an
+     * [UnexpectedSizeException] cause and leaves the file untouched.
+     */
+    public fun openWriterChecksTheExpectedSize(): Unit = scenario("openWriterChecksTheExpectedSize") {
+        write("f", "12345")
+        withWriter("f", expectedSize = 5L) { writer: FileWriter ->
+            expect(writer.size == 5L, "the size is that of the file, was ${writer.size}")
+        }
+        for (wrong: Long in listOf(0L, 4L, 6L)) {
+            val error: FileError.Io = failure(files.openWriter(p("f"), wrong), "openWriter expecting $wrong bytes")
+            val cause: UnexpectedSizeException = error.cause as? UnexpectedSizeException
+                ?: violation("the cause must be UnexpectedSizeException, was ${error.cause}")
+            expect(cause.expected == wrong && cause.actual == 5L, "cause was ${cause.expected}/${cause.actual}")
+        }
+        expect(text("f") == "12345", "the file is unchanged")
+    }
+
+    /**
+     * `append` returns the new size; `writeAt` overwrites in place; an `append` after a `writeAt` still writes at the
+     * end. The bytes are read back both while the writer is open and after it is closed.
+     */
+    public fun openWriterAppendsAndPatches(): Unit = scenario("openWriterAppendsAndPatches") {
+        write("f", "")
+        withWriter("f") { writer: FileWriter ->
+            expect(ok(writer.append(ByteArray(100) { 1 }), "append") == 100L, "append returns the new size")
+            ok(writer.writeAt(4L, ByteArray(4) { 2 }), "writeAt inside")
+            expect(writer.size == 100L, "writeAt inside does not change the size, was ${writer.size}")
+            expect(ok(writer.append(ByteArray(12) { 3 }, offset = 1, length = 10), "append a slice") == 110L, "size 110")
+            val expected: ByteArray = ByteArray(110) { 1 }
+            for (i: Int in 4..7) expected[i] = 2
+            for (i: Int in 100..109) expected[i] = 3
+            expect(bytesOf("f").contentEquals(expected), "the content while open")
+        }
+        expect(bytesOf("f").size == 110, "the content after close")
+    }
+
+    /** A `writeAt` past the end extends the file, the gap reads as zeros; an empty write changes nothing. */
+    public fun writerWritingPastTheEndFillsWithZeros(): Unit = scenario("writerWritingPastTheEndFillsWithZeros") {
+        write("f", "ab")
+        withWriter("f") { writer: FileWriter ->
+            ok(writer.writeAt(100L, ByteArray(0)), "an empty writeAt")
+            expect(writer.size == 2L, "an empty write does not extend, was ${writer.size}")
+            ok(writer.writeAt(5L, byteArrayOf(7)), "writeAt past the end")
+            expect(writer.size == 6L, "size is 6, was ${writer.size}")
+        }
+        val expected: ByteArray = byteArrayOf('a'.code.toByte(), 'b'.code.toByte(), 0, 0, 0, 7)
+        expect(bytesOf("f").contentEquals(expected), "the gap is zeros, was ${bytesOf("f").toList()}")
+    }
+
+    /** `sync` succeeds at every [Durability] and keeps the content. */
+    public fun writerSyncsAtEveryDurability(): Unit = scenario("writerSyncsAtEveryDurability") {
+        write("f", "x")
+        withWriter("f") { writer: FileWriter ->
+            for (durability: Durability in Durability.entries) {
+                ok(writer.append(byteArrayOf('y'.code.toByte())), "append")
+                ok(writer.sync(durability), "sync($durability)")
+            }
+        }
+        expect(text("f") == "xyyy", "the content is kept, was ${text("f")}")
+    }
+
+    /**
+     * After `close` every `append`, `writeAt` and `sync` is [FileError.Io] with a [ClosedException] cause and changes
+     * nothing; `close` can be repeated.
+     */
+    public fun aClosedWriterRefusesEveryCall(): Unit = scenario("aClosedWriterRefusesEveryCall") {
+        write("f", "x")
+        val writer: FileWriter = ok(files.openWriter(p("f")), "openWriter")
+        ok(writer.close(), "close")
+        for ((what: String, result: FileResult<*>) in listOf(
+            "append" to writer.append(ByteArray(1)),
+            "writeAt" to writer.writeAt(0L, ByteArray(1)),
+            "sync" to writer.sync(),
+            "sync(Buffered)" to writer.sync(Durability.Buffered),
+        )) {
+            val error: FileError.Io = failure(result, "$what after close")
+            expect(error.cause is ClosedException, "$what: the cause must be ClosedException, was ${error.cause}")
+        }
+        ok(writer.close(), "a second close")
+        expect(writer.size == 1L, "the size is kept, was ${writer.size}")
+        expect(text("f") == "x", "nothing changed")
+    }
+
+    /** `openWriter` of a symbolic link writes into its target. Skipped without `createSymbolicLink`. */
+    public fun openWriterFollowsASymbolicLink(): Unit = scenario("openWriterFollowsASymbolicLink") {
+        val link: (String, String) -> Unit = linkMaker() ?: return@scenario
+        write("target", "ab")
+        link(p("link"), p("target"))
+        withWriter("link", expectedSize = 2L) { writer: FileWriter -> ok(writer.append(byteArrayOf('c'.code.toByte())), "append") }
+        expect(text("target") == "abc", "the target was written, was ${text("target")}")
+        expect(files.metadata(p("link"))?.kind == FileKind.SymbolicLink, "the link is still a link")
+    }
+
+    /**
+     * A range outside the array (including one that overflows `Int`), a negative position, a position that overflows
+     * `Long` and a negative `expectedSize` throw [IllegalArgumentException] and change nothing.
+     */
+    public fun writerRejectsBadArguments(): Unit = scenario("writerRejectsBadArguments") {
+        write("f", "x")
+        expectIllegalArgument("a negative expectedSize") { files.openWriter(p("f"), -1L) }
+        withWriter("f") { writer: FileWriter ->
+            val four: ByteArray = ByteArray(4)
+            for ((offset: Int, length: Int) in listOf(-1 to 1, 0 to -1, 0 to 5, 5 to 0, Int.MAX_VALUE to 1, 1 to Int.MAX_VALUE)) {
+                expectIllegalArgument("append($offset, $length)") { writer.append(four, offset, length) }
+                expectIllegalArgument("writeAt($offset, $length)") { writer.writeAt(0L, four, offset, length) }
+            }
+            expectIllegalArgument("an offset past the array with the default length") { writer.append(four, 5) }
+            expectIllegalArgument("a negative position") { writer.writeAt(-1L, four) }
+            expectIllegalArgument("a position that overflows") { writer.writeAt(Long.MAX_VALUE, four) }
+        }
+        expect(text("f") == "x", "nothing changed")
     }
 
     /** Concurrent writers of one path never share a temporary file: all succeed and one whole payload is left. */
@@ -1049,6 +1192,21 @@ public class FileAccessContract(private val createFixture: () -> FileAccessFixtu
 
         /** `root` + each name, joined with the separator. */
         fun p(vararg names: String): String = names.fold(root) { acc: String, name: String -> acc + separator + name }
+
+        fun bytesOf(relative: String): ByteArray = ok(files.readBytes(p(relative), 1L shl 20), "readBytes('$relative')")
+
+        /** Runs [block] over an open writer of [relative] and closes it, so that the fixture can be removed. */
+        fun withWriter(relative: String, expectedSize: Long? = null, block: (FileWriter) -> Unit) {
+            val writer: FileWriter = ok(files.openWriter(p(relative), expectedSize), "openWriter('$relative')")
+            var closed: Boolean = false
+            try {
+                block(writer)
+                ok(writer.close(), "close")
+                closed = true
+            } finally {
+                if (!closed) writer.close()
+            }
+        }
 
         fun mkdir(relative: String) {
             ok(files.createDirectories(p(*relative.split(separator).toTypedArray())), "createDirectories('$relative')")

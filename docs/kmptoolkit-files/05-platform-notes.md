@@ -18,6 +18,7 @@ SAF trees, document pickers) is out of scope; see [`01-overview.md`](01-overview
 | create temp | `FileChannel.open(CREATE_NEW, WRITE)` | `Os.open(O_CREAT or O_EXCL or O_WRONLY)` | `open(O_WRONLY or O_CREAT or O_EXCL or O_CLOEXEC, 0666)`, protection set through `NSFileManager` before the first write | as Android NIO | as Android NIO |
 | `Synced` | `force(true)` | `Os.fsync` | `fsync` | `force(true)` | `force(true)` |
 | `SyncedWithDirectory`, file | `force(true)` | `Os.fsync` | `F_FULLFSYNC` (falls back to `fsync` on `ENOTSUP`/`EINVAL`) | `force(true)` (a macOS JVM cannot issue `F_FULLFSYNC`) | `force(true)` |
+| `openWriter` | `FileChannel.open(WRITE)`, positional writes in 64 KiB slices, `force(true)` | `Os.open(O_WRONLY)`, `Os.pwrite`, `Os.fstat`, `Os.fsync` | `open(O_WRONLY or O_CLOEXEC)`, `pwrite`, `fstat`, `fsync` / `F_FULLFSYNC` | as Android NIO | as Android NIO, opened without delete sharing |
 | replace | `Files.move(ATOMIC_MOVE)` | `Os.rename` | `rename(2)` | `Files.move(ATOMIC_MOVE)` | same, plus the retry below |
 | no-replace | `Files.createLink` + delete | `Os.link` + `Os.remove` | `link(2)` + `unlink` | `Files.createLink` | `Files.createLink` (NTFS yes, FAT/exFAT no → `Unsupported`) |
 | directory sync | `FileChannel.open(dir, READ).force(true)` | `Os.open(dir, O_RDONLY)` + `Os.fsync` | `open(O_RDONLY)` + `F_FULLFSYNC` (fallback `fsync`) | `FileChannel.open(dir, READ).force(true)` | skipped (a directory cannot be opened; NTFS journals the rename) |
@@ -42,7 +43,8 @@ differently:
   in-process gate: a read holds a shared permit on its path until the file is closed, and a replace
   holds an exclusive permit on both of its paths (taken in a fixed order, so two renames in opposite
   directions cannot deadlock) for the whole retry loop. Writers and readers that go through
-  `FileAccess` in one process therefore never make each other fail. "One path" means the spellings that
+  `FileAccess` in one process therefore never make each other fail, except while a `FileWriter` of that path is
+  open (the replace fails with `AccessDenied`; see [An open writer](#an-open-writer)). "One path" means the spellings that
   `PathKey.of(path, CaseFolding.Always)` equates (case, separators, `.`/`..`). Other names of the same file —
   an 8.3 short name, an administrative share such as `\\localhost\C$\...`, a junction, symbolic link or `subst`
   drive — are coordinated like another process: the bounded retry, then `AccessDenied`. The gate is fair — a waiting
@@ -61,6 +63,24 @@ differently:
 Before the POSIX delete semantics of Windows 10 version 1809 a `delete` while an in-process reader is
 open leaves the file delete-pending and a further reader then gets `AccessDenied`; current Windows
 removes the name at once.
+
+## An open writer
+
+A `FileWriter` holds the file that was opened, not its name.
+
+- **Android, iOS, Linux, macOS:** the path can be replaced, renamed or deleted while the writer is open
+  (`writeAtomically`, `move`, `delete` succeed); later writes still go to the file the writer opened.
+- **Windows:** the handle is opened without `FILE_SHARE_DELETE`
+  (`ExtendedOpenOption.NOSHARE_DELETE`), so until it is closed `writeAtomically` of the path fails with
+  `AccessDenied` (after the rename retry budget) and `move` and `delete` of it fail with `Io`, whose cause is the
+  `FileSystemException` of the sharing violation. A runtime image without the `jdk.unsupported` module cannot ask for that,
+  and then the outcome is whatever Windows does for a handle that shares delete. A writer takes no permit
+  of the in-process gate below.
+- **iOS:** a descriptor opened while the device was unlocked keeps writing after the lock for a file of
+  class `CompleteUntilFirstUserAuthentication` or `CompleteUnlessOpen`. `Complete` takes access away
+  shortly after the lock.
+- **JVM and Android:** the channel is interruptible: interrupting the calling thread during a call closes
+  the file, and later calls fail with `Io`.
 
 ## Windows names and paths
 
