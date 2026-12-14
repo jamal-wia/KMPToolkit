@@ -58,10 +58,18 @@ internal abstract class MacStream(
     // low-level-sync: native-callback - written by the real-time IO thread
     private val cycles: AtomicLong = AtomicLong()
 
-    private val io = MacIo { samples, frames, hostTimeNanos ->
-        cycles.incrementAndGet()
-        onIo(samples, frames, hostTimeNanos)
-        wake()
+    private val io = object : MacIo {
+        override fun process(samples: MemorySegment, frames: Int, hostTimeNanos: Long) {
+            cycles.incrementAndGet()
+            onIo(samples, frames, hostTimeNanos)
+            wake()
+        }
+
+        override fun lost(frames: Int) {
+            cycles.incrementAndGet()
+            onLost(frames)
+            wake()
+        }
     }
 
     // Guarded by [lock].
@@ -124,7 +132,10 @@ internal abstract class MacStream(
     fun prepare(): MacUnit = route.open(device, io).also { opened -> lock.submit { unit = opened } }
 
     /** Copies between [samples] and the ring. Real-time thread. */
-    protected abstract fun onIo(samples: MemorySegment, frames: Int, hostTimeNanos: Long?)
+    protected abstract fun onIo(samples: MemorySegment, frames: Int, hostTimeNanos: Long)
+
+    /** A cycle of [frames] frames that never reached the unit's buffer. Real-time thread. */
+    protected open fun onLost(frames: Int) = Unit
 
     /** Delivers or produces one block; `false` when there is nothing to do until the next IO cycle. */
     protected abstract fun step(): Boolean
@@ -189,7 +200,7 @@ internal abstract class MacStream(
         val old: MacUnit = unit ?: return true
         val fresh: MacUnit = try {
             route.open(target.handle, io)
-        } catch (_: DesktopAudioException) {
+        } catch (_: Exception) {
             return false
         }
         old.stop()
@@ -287,9 +298,13 @@ internal class MacCaptureStream(
     private var reported: Long = 0
 
     private val stream: MacStream = object : MacStream("kmptoolkit-mac-capture", api, route, watches) {
-        override fun onIo(samples: MemorySegment, frames: Int, hostTimeNanos: Long?) {
+        override fun onLost(frames: Int) {
+            dropped.addAndGet(frames.toLong())
+        }
+
+        override fun onIo(samples: MemorySegment, frames: Int, hostTimeNanos: Long) {
             val channels: Int = format.channelCount
-            if (hostTimeNanos != null) {
+            if (hostTimeNanos != NO_HOST_TIME) {
                 anchorNanos.set(hostTimeNanos - nanosOf(ring.written / channels + dropped.get()))
             }
             if (!ring.write(samples, frames * channels)) dropped.addAndGet(frames.toLong())
@@ -371,7 +386,7 @@ internal class MacRenderStream(
     private val flushes: MutableStateFlow<Int> = MutableStateFlow(0)
 
     private val stream: MacStream = object : MacStream("kmptoolkit-mac-render", api, route, watches) {
-        override fun onIo(samples: MemorySegment, frames: Int, hostTimeNanos: Long?) {
+        override fun onIo(samples: MemorySegment, frames: Int, hostTimeNanos: Long) {
             val wanted: Int = frames * format.channelCount
             var done: Int = ring.read(samples, wanted)
             while (done < wanted) {

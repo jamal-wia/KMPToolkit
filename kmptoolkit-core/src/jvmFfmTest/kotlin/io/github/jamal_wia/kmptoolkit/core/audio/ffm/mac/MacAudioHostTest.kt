@@ -62,17 +62,18 @@ private class FakeUnit(val spec: MacUnitSpec, val io: MacIo) : MacUnit {
         spec.voice.associateWith { true }
 
     /** One IO cycle of a capture. */
-    fun capture(vararg samples: Float, hostTimeNanos: Long? = null) =
+    fun capture(vararg samples: Float, hostTimeNanos: Long = NO_HOST_TIME) =
         io.process(MemorySegment.ofArray(samples), samples.size / channelCount, hostTimeNanos)
 
     /** One IO cycle of a playback; returns what would be heard. */
     fun render(frames: Int): FloatArray = FloatArray(frames * channelCount) { 9f }
-        .also { io.process(MemorySegment.ofArray(it), frames, null) }
+        .also { io.process(MemorySegment.ofArray(it), frames, NO_HOST_TIME) }
 }
 
 private class FakeCoreAudio : CoreAudioApi {
     var devices: List<MacDevice> = listOf(device(1, "one"))
     var default: Int = 1
+    var defaultOutput: Int? = null
     var authorization: Int = AUTHORIZATION_AUTHORIZED
     val units: MutableList<FakeUnit> = mutableListOf()
     val taps: MutableList<DesktopDeviceAudioTarget> = mutableListOf()
@@ -81,7 +82,7 @@ private class FakeCoreAudio : CoreAudioApi {
 
     override fun describe(handle: Int): MacDevice? = devices.firstOrNull { it.handle == handle }
 
-    override fun defaultDevice(input: Boolean): Int = default
+    override fun defaultDevice(input: Boolean): Int = if (input) default else defaultOutput ?: default
 
     override fun isAlive(handle: Int): Boolean = devices.any { it.handle == handle }
 
@@ -164,6 +165,26 @@ class MacAudioHostTest {
         assertEquals(16_000, stream.format.sampleRate)
         assertEquals(mapOf(DesktopVoiceFeature.ECHO_CANCELLATION to true), stream.applied.value)
         stream.close()
+    }
+
+    @Test
+    fun theVoiceUnitTakesTheInputOnElementOneAndThePlayingOutputOnElementZero() = runTest {
+        api.devices = listOf(device(1, "one"), device(2, "two"))
+        api.defaultOutput = 2
+
+        val voiced = host().openCapture(request(voice = setOf(DesktopVoiceFeature.ECHO_CANCELLATION)), sink)
+        val plain = host().openCapture(request(), sink)
+
+        assertEquals(listOf(1 to 1, 0 to 2), currentDevices(api.units[0].spec))
+        assertEquals(listOf(0 to 1), currentDevices(api.units[1].spec))
+        voiced.close()
+        plain.close()
+    }
+
+    @Test
+    fun latencyIsCountedAtTheRateOfTheStream() {
+        assertEquals(200L, atRate(600L, rate = 16_000, deviceRate = 48_000))
+        assertEquals(600L, atRate(600L, rate = 16_000, deviceRate = 0))
     }
 
     @Test

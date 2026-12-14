@@ -162,6 +162,7 @@ internal class MacAudioHost(
                     sampleRate = rateFor(handle, request, input),
                     channelCount = channelsFor(handle, request, input),
                     voice = if (input) request.voice else emptySet(),
+                    echoDevice = if (input && request.voice.isNotEmpty()) api.defaultDevice(input = false) else 0,
                 ),
                 io,
             )
