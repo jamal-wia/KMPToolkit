@@ -17,6 +17,7 @@ internal class ComThread(private val singleThreaded: () -> Boolean) {
             .asCoroutineDispatcher()
     }
 
+    // low-level-sync: blocking-thread - the caller cannot suspend and must have the result before it goes on
     fun <T> run(block: () -> T): T = if (singleThreaded()) runBlocking(own) { block() } else block()
 }
 
