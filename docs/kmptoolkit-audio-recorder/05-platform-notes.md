@@ -107,8 +107,9 @@ written as the audio arrives.
     `OutputChanged` and `InputChanged` tell.
   - `LOUDSPEAKER` needs nothing otherwise; `EARPIECE` needs the recording's own call mode
     (`COMBINATION_NOT_OFFERED` without it) and an earpiece (`HARDWARE_ABSENT`).
-  - Below API 31 the speakerphone and the SCO link are global switches. They are put back once, at the end, the
-    speakerphone only if nobody else has changed it meanwhile. If the process is killed while recording, **the phone
+  - If the system refuses the earbuds' call link, the built-in output of the policy is used instead.
+  - Below API 31 the speakerphone and the SCO switch are global. They are put back once, at the end, each only if
+    nobody else has changed it meanwhile. If the process is killed while recording, **the phone
     stays as switched** (a later call may start on the loudspeaker) until something else sets it.
   - `STOP` and `DUCK` hold the audio focus from `prepare` until the recording ends, released by a pause with
     `RELEASE_INPUT`. The suite's players share that request and go on; a player of your own that handles audio focus
