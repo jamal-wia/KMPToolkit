@@ -2,6 +2,7 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
+import android.media.MediaRecorder
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RateConversion
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.PerTrackRates
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualFormat
@@ -34,6 +35,9 @@ import kotlinx.coroutines.flow.getAndUpdate
 
 private const val READ_DURATION_DIVISOR: Int = 100 // a read of 10 ms
 
+/** How many reads lie between two looks for a phone call below API 29: half a second. */
+private const val CALL_CHECK_READS: Int = 50
+
 /** What a record without a microphone has: no processing at all. */
 private val NO_PROCESSING: AppliedProcessing =
     AppliedProcessing(Applied.Off, Applied.Off, Applied.Off, Applied.Off, systemMicrophoneMode = null)
@@ -59,6 +63,7 @@ internal class AudioRecordEngine(
     private val encoderSupport: (RecordingRequest) -> Map<OutputId, Support> =
         { emptyMap() },
     private val monitoringSupport: (RecordingRequest) -> Support = { Support.Unknown },
+    private val communicationMode: () -> AutoCloseable = { AutoCloseable {} },
 ) : AudioInputEngine, PerTrackRates {
 
     private val session: MutableStateFlow<Session?> = MutableStateFlow(null)
@@ -95,7 +100,8 @@ internal class AudioRecordEngine(
             },
             pauseKeepInput = Support.Supported,
             silenceReporting = if (records.sdk >= 29) Support.Supported else Support.Unknown,
-            captureTimestamps = Support.Supported,
+            // Some audio HALs have no capture position; only a running record shows it.
+            captureTimestamps = Support.Unknown,
         )
     }
 
@@ -166,26 +172,51 @@ internal class AudioRecordEngine(
     /** The requested channel count, then mono and stereo: the recorder converts what a record delivers. */
     private fun channelCounts(format: CaptureFormat): List<Int> = listOf(format.channelCount, 1, 2).distinct()
 
-    /** Float first; a high-precision request prefers 32 and 24 bit over 16 bit when float is refused. */
-    private fun ladder(requested: SampleFormat): List<PcmEncoding> {
-        val encodings: List<PcmEncoding> = when (requested) {
+    /**
+     * Float first; a high-precision request prefers 32 and 24 bit over 16 bit when float is refused. The
+     * communication source starts with 16 bit whatever is asked: platform pre-processing is built around it, and a
+     * float record may not get the effects at all.
+     */
+    private fun ladder(requested: SampleFormat, source: Int? = null): List<PcmEncoding> {
+        var encodings: List<PcmEncoding> = when (requested) {
             SampleFormat.INT16 -> listOf(PcmEncoding.FLOAT32, PcmEncoding.INT16)
             SampleFormat.INT24, SampleFormat.FLOAT32 ->
                 listOf(PcmEncoding.FLOAT32, PcmEncoding.INT32, PcmEncoding.INT24_PACKED, PcmEncoding.INT16)
+        }
+        if (source == MediaRecorder.AudioSource.VOICE_COMMUNICATION) {
+            encodings = listOf(PcmEncoding.INT16) + (encodings - PcmEncoding.INT16)
         }
         return encodings.filter { records.sdk >= it.minimumSdk }
     }
 
     private fun no(code: UnsupportedCode): Support = Support.No(Unsupported(code))
 
+    /**
+     * The silencing monitor is best effort: where the platform refuses it, also with a [LinkageError] on an old or
+     * patched device, the record cannot tell silencing, as below API 29, and recording goes on.
+     */
+    private inline fun <T> bestEffort(call: () -> T): T? = try {
+        call()
+    } catch (@Suppress("SwallowedException", "TooGenericExceptionCaught") refused: RuntimeException) {
+        null
+    } catch (@Suppress("SwallowedException") missing: LinkageError) {
+        null
+    }
+
     /** Everything of one open. Calls arrive from one caller at a time; platform callbacks only report. */
     private inner class Session(private val spec: EngineOpenSpec, private val sink: EngineSink) {
         private val request: RecordingRequest = spec.request
         private val tracks: MutableList<Track> = mutableListOf()
         private var route: MicrophoneRoute? = null
+        private var mode: AutoCloseable? = null // the communication mode, while a communication record runs
         private var deviceTrack: DeviceTrack? = null
         private var deviceInput: ActualInput? = null // the input of a recording without a microphone
         private val paused: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
+        /** The processing last told to the recorder; also updated from a platform callback. */
+        private val processed: MutableStateFlow<AppliedProcessing?> = MutableStateFlow(null)
+        /** Below API 29: a call was seen and not yet seen to end. */
+        private val inCall: MutableStateFlow<Boolean> = MutableStateFlow(false)
         private val disposed: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
         // Set by stop(): nothing reaches the sink afterwards, whatever thread a late callback comes from.
@@ -225,20 +256,57 @@ internal class AudioRecordEngine(
             return ActualFormat(
                 requested = request.format,
                 deviceSampleRate = first.record().deviceSampleRate,
-                // The platform does not tell what the hardware has: only a count the library converts from.
-                deviceChannelCount = first.channels.takeIf { it != request.format.channelCount },
+                // What the record was opened with: the source count of the library, as on the other platforms.
+                deviceChannelCount = first.channels,
                 capturePrecision = first.encoding.precision,
                 resampledFrom = first.converted(),
             )
         }
 
-        fun applied(): AppliedProcessing = tracks.first().effects?.applied ?: NO_PROCESSING
+        fun applied(): AppliedProcessing = (tracks.first().effects?.applied ?: NO_PROCESSING)
+            .also { processed.value = it }
+
+        /** The platform names the running effects only for a running record. */
+        private fun refreshProcessing(attached: AttachedProcessing, record: AudioRecordPort) {
+            val running: Set<ProcessingFeature> = bestEffort { record.activeEffects }.orEmpty()
+            val before: AppliedProcessing = attached.applied
+            fun read(feature: ProcessingFeature, value: Applied): Applied =
+                if (feature in running) Applied.On else value
+            val applied = AppliedProcessing(
+                noiseSuppression = read(ProcessingFeature.NOISE_SUPPRESSION, before.noiseSuppression),
+                echoCancellation = read(ProcessingFeature.ECHO_CANCELLATION, before.echoCancellation),
+                gainControl = read(ProcessingFeature.GAIN_CONTROL, before.gainControl),
+                voiceIsolation = before.voiceIsolation,
+                systemMicrophoneMode = before.systemMicrophoneMode,
+            )
+            if (processed.getAndUpdate { applied } != applied) emit(0, EngineEvent.ProcessingChanged(applied))
+        }
+
+        /**
+         * A record of the communication source holds the communication mode itself: without it the mode would follow
+         * whoever else holds it, as a player that pauses between replies, and each switch reopens the input under the
+         * running recording. Echo cancellation needs that mode too.
+         */
+        private fun holdMode() {
+            if (mode != null || request.sources.microphoneInput == null) return
+            if (processing.source(request.processing) != MediaRecorder.AudioSource.VOICE_COMMUNICATION) return
+            // Below API 29 asking for it during a phone call would take the mode away from the call.
+            if (records.sdk < 29 && records.isInCall()) return
+            mode = communicationMode()
+        }
+
+        private fun releaseMode() {
+            mode?.close()
+            mode = null
+        }
 
         fun start(): EngineCallResult {
             paused.value = false
+            holdMode()
             val failure: RecorderError? = tracks.firstNotNullOfOrNull { it.start(RecorderOperation.START) }
             if (failure != null) {
                 tracks.forEach { it.halt() }
+                releaseMode()
                 return EngineCallResult.Failure(failure)
             }
             refreshInput()
@@ -251,18 +319,24 @@ internal class AudioRecordEngine(
                 tracks.forEach { it.halt() }
                 tracks.forEach { it.release() }
             }
+            releaseMode()
             return EngineCallResult.Success
         }
 
         fun resume(): EngineCallResult {
-            if (request.pause == PauseBehavior.KeepInput) {
+            // Also after an interruption that paused nothing: the records that run are kept.
+            if (request.pause == PauseBehavior.KeepInput || !paused.value) {
+                if (paused.value) holdMode()
                 paused.value = false
                 return EngineCallResult.Success
             }
+            route?.resumed()
+            holdMode()
             try {
                 tracks.forEach { it.create() }
             } catch (refused: CaptureRefusedException) {
                 tracks.forEach { it.release() }
+                releaseMode()
                 return EngineCallResult.Failure(refused.error)
             }
             paused.value = false
@@ -270,6 +344,7 @@ internal class AudioRecordEngine(
             if (failure != null) {
                 tracks.forEach { it.halt() }
                 tracks.forEach { it.release() }
+                releaseMode()
                 paused.value = true
                 return EngineCallResult.Failure(failure)
             }
@@ -296,6 +371,7 @@ internal class AudioRecordEngine(
         fun stop() {
             stopped.value = true
             tracks.forEach { it.halt() }
+            releaseMode()
         }
 
         fun dispose() {
@@ -338,6 +414,13 @@ internal class AudioRecordEngine(
 
             fun create() {
                 val source: Int? = if (isMicrophone) processing.source(request.processing) else null
+                // Some devices declare an unprocessed source and then cannot build its record. The recognition
+                // source also comes without noise suppression and gain control.
+                val sources: List<Int?> = if (source == MediaRecorder.AudioSource.UNPROCESSED) {
+                    listOf(source, MediaRecorder.AudioSource.VOICE_RECOGNITION)
+                } else {
+                    listOf(source)
+                }
                 val playback: PlaybackCaptureSpec? = if (isMicrophone) null else deviceTrack?.spec
                 var initFailed = false
                 // A record rebuilt after a pause keeps the rate the format was reported with.
@@ -347,28 +430,32 @@ internal class AudioRecordEngine(
                     // The requested channel count first: converting it is the fallback.
                     channelCounts(request.format).flatMap { count -> rates(request.format).map { count to it } }
                 }
-                for ((count: Int, candidate: Int) in layouts) {
-                    for (tried in ladder(request.format.sampleFormat)) {
-                        val spec = RecordSpec(candidate, count, tried, source, playback)
-                        val record: AudioRecordPort = when (val creation: RecordCreation = records.create(spec)) {
-                            is RecordCreation.Created -> creation.record
-                            RecordCreation.FormatRefused -> continue
-                            RecordCreation.InitFailed -> {
-                                initFailed = true
-                                continue
+                for (from: Int? in sources) {
+                    for ((count: Int, candidate: Int) in layouts) {
+                        for (tried in ladder(request.format.sampleFormat, from)) {
+                            val spec = RecordSpec(candidate, count, tried, from, playback)
+                            val record: AudioRecordPort = when (val creation: RecordCreation = records.create(spec)) {
+                                is RecordCreation.Created -> creation.record
+                                RecordCreation.FormatRefused -> continue
+                                RecordCreation.InitFailed -> {
+                                    initFailed = true
+                                    continue
+                                }
                             }
+                            current = record
+                            encoding = tried
+                            rate = candidate
+                            channels = count
+                            built = true
+                            if (isMicrophone) {
+                                effects = processing.attach(record.sessionId, request.processing, checkNotNull(from))
+                                route?.bind(record) { emit(index, it) }
+                            }
+                            return
                         }
-                        current = record
-                        encoding = tried
-                        rate = candidate
-                        channels = count
-                        built = true
-                        if (isMicrophone) {
-                            effects = processing.attach(record.sessionId, request.processing)
-                            route?.bind(record) { emit(index, it) }
-                        }
-                        return
                     }
+                    // Only a record that did not come up is worth another source.
+                    if (!initFailed) break
                 }
                 throw CaptureRefusedException(if (initFailed) initFailure() else formatRefusal())
             }
@@ -386,7 +473,15 @@ internal class AudioRecordEngine(
 
             fun start(operation: RecorderOperation): RecorderError? {
                 val record: AudioRecordPort = record()
-                if (isMicrophone) record.setSilenceListener { emit(index, EngineEvent.Silenced(it)) }
+                val attached: AttachedProcessing? = effects
+                if (isMicrophone) {
+                    bestEffort {
+                        record.setSilenceListener { silenced ->
+                            emit(index, EngineEvent.Silenced(silenced))
+                            attached?.let { refreshProcessing(it, record) }
+                        }
+                    }
+                }
                 try {
                     record.start()
                 } catch (error: IllegalStateException) {
@@ -394,7 +489,10 @@ internal class AudioRecordEngine(
                 }
                 if (!record.isRecording) return startRefusal()
                 // A silenced start has no configuration change to wait for.
-                if (isMicrophone && record.isSilenced == true) emit(index, EngineEvent.Silenced(true))
+                if (isMicrophone && bestEffort { record.isSilenced } == true) {
+                    emit(index, EngineEvent.Silenced(true))
+                }
+                attached?.let { refreshProcessing(it, record) }
                 val stopping = MutableStateFlow(false)
                 halting = stopping
                 val reader = Reader(record, stopping, rate, channels)
@@ -423,13 +521,17 @@ internal class AudioRecordEngine(
             fun release() {
                 val record: AudioRecordPort = current ?: return
                 current = null
-                if (isMicrophone) {
-                    route?.unbind()
-                    record.setSilenceListener(null)
+                try {
+                    if (isMicrophone) {
+                        route?.unbind()
+                        bestEffort { record.setSilenceListener(null) }
+                    }
+                    effects?.release()
+                    effects = null
+                } finally {
+                    // Whatever else fails, the microphone is given back.
+                    record.release()
                 }
-                effects?.release()
-                effects = null
-                record.release()
             }
 
             private inner class Reader(
@@ -450,7 +552,12 @@ internal class AudioRecordEngine(
                     },
                 )
                 private var framesRead: Long = 0
+                private val overruns = OverrunDetector(record.bufferFrames.toLong())
                 private var awaitingFirst: Boolean = true
+                private var readsUntilCallCheck: Int = 0
+
+                /** Frames read during a phone call and not delivered: the gap of the interruption. */
+                private var heldBack: Long = 0
 
                 fun step(): Boolean {
                     if (stopping.value) return false
@@ -462,10 +569,20 @@ internal class AudioRecordEngine(
                     }
                     val frames: Int = values / channels
                     if (frames == 0) return true
-                    val firstFrame: Long = framesRead
-                    framesRead += frames
+                    val timestamp: RecordTimestamp? = record.timestamp()
+                    val lost: Long = overruns.lostBefore(timestamp?.framePosition, framesRead, frames)
+                    val firstFrame: Long = framesRead + lost
+                    framesRead = firstFrame + frames
+                    watchCall()
                     // A kept input is read on so that its buffer does not overflow; the audio is dropped.
                     if (paused.value) return true
+                    // Audio of a phone call is never recorded: it is read on and counted as the gap.
+                    if (isMicrophone && inCall.value) {
+                        heldBack += lost + frames
+                        return true
+                    }
+                    val gap: Long = lost + heldBack
+                    heldBack = 0
                     if (awaitingFirst && record.isRecording) {
                         awaitingFirst = false
                         emit(index, EngineEvent.FirstAudio)
@@ -478,10 +595,28 @@ internal class AudioRecordEngine(
                         frames = frames,
                         channelCount = channels,
                         precision = encoding.precision,
-                        captureTimeNanos = captureTime(firstFrame),
-                        platformGapFrames = 0,
+                        captureTimeNanos = captureTime(timestamp, firstFrame),
+                        platformGapFrames = gap,
                     )
                     return true
+                }
+
+                /**
+                 * Below API 29 the platform neither silences nor tells a recording about a call, so the audio mode is
+                 * looked at while the microphone is read.
+                 */
+                private fun watchCall() {
+                    if (!isMicrophone || records.sdk >= 29) return
+                    if (readsUntilCallCheck-- > 0) return
+                    readsUntilCallCheck = CALL_CHECK_READS - 1
+                    val calling: Boolean = records.isInCall()
+                    if (inCall.getAndUpdate { calling } == calling) return
+                    val event: EngineEvent = if (calling) {
+                        EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = false))
+                    } else {
+                        EngineEvent.InterruptionEnded(shouldResume = true)
+                    }
+                    emit(index, event)
                 }
 
                 /** Reads into [samples] and returns the number of values, or the platform's negative error code. */
@@ -509,8 +644,8 @@ internal class AudioRecordEngine(
                     return values
                 }
 
-                private fun captureTime(firstFrame: Long): Long? {
-                    val timestamp: RecordTimestamp = record.timestamp() ?: return null
+                private fun captureTime(timestamp: RecordTimestamp?, firstFrame: Long): Long? {
+                    if (timestamp == null) return null
                     return timestamp.nanoTime - (timestamp.framePosition - firstFrame) * 1_000_000_000L / rate
                 }
             }

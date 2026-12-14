@@ -55,18 +55,29 @@ private class FakeBluetooth(private val log: CallLog) : BluetoothPort {
     var refuses: Boolean = false
     val sco = MutableStateFlow(false)
 
+    /** What a communication request reports from the start; up at once unless a test says otherwise. */
+    val link = MutableStateFlow(LinkState(routed = true, scoConnected = true))
+
     override fun communicationDevices(): List<PlatformDevice> = offered
 
-    override fun request(deviceId: Int): AutoCloseable {
+    override fun request(deviceId: Int): CommunicationLink {
         if (refuses) throw CommunicationDeviceRefusedException(CommunicationDeviceRefusal.REFUSED)
         log.add("communication($deviceId)")
-        return AutoCloseable { log.add("communication($deviceId).close") }
+        return object : CommunicationLink {
+            override val state: StateFlow<LinkState> = link
+
+            override fun reassert() = log.add("communication($deviceId).reassert")
+
+            override fun close() = log.add("communication($deviceId).close")
+        }
     }
 
     override fun startSco(): ScoLink {
         log.add("sco.start")
         return object : ScoLink {
             override val connected: StateFlow<Boolean> = sco
+
+            override fun reassert() = log.add("sco.reassert")
 
             override fun close() = log.add("sco.stop")
         }
@@ -240,6 +251,27 @@ class AndroidRoutingTest {
     }
 
     @Test
+    fun `inputs that are no microphone are told apart`() {
+        val telephony = device(7, AudioDeviceInfo.TYPE_TELEPHONY)
+        val radio = device(8, AudioDeviceInfo.TYPE_FM_TUNER)
+        val loopback = device(9, AudioDeviceInfo.TYPE_REMOTE_SUBMIX)
+
+        assertEquals(listOf(false, false, false), listOf(telephony, radio, loopback).map { it.isMicrophone })
+        assertEquals(listOf(true, true, true), listOf(BUILT_IN, SCO, USB_HEADSET).map { it.isMicrophone })
+    }
+
+    @Test
+    fun `built-in takes the bottom microphone and names positions`() = runTest {
+        val back = PlatformDevice(10, AudioDeviceInfo.TYPE_BUILTIN_MIC, "Phone", true, false, address = "back")
+        val bottom = PlatformDevice(11, AudioDeviceInfo.TYPE_BUILTIN_MIC, "Phone", true, false, address = "bottom")
+
+        open(FakeCatalog(back, bottom), InputSelection.BuiltIn)
+
+        assertEquals(bottom.id, record.preferred)
+        assertEquals("Phone (back)", back.toPublic().name)
+    }
+
+    @Test
     fun `bluetooth on api 31 requests the LE headset and pins its input`() = runTest {
         bluetooth.offered = listOf(SCO, BLE)
         val catalog = FakeCatalog(BUILT_IN, BLE)
@@ -264,6 +296,64 @@ class AndroidRoutingTest {
 
         assertEquals(UnsupportedCode.HARDWARE_ABSENT, none.reason?.code)
         assertEquals(UnsupportedCode.PLATFORM_CANNOT, refusedRequest.reason?.code)
+    }
+
+    @Test
+    fun `bluetooth on api 31 waits until the classic headset is routed and its link is up`() = runTest {
+        bluetooth.offered = listOf(SCO)
+        bluetooth.link.value = LinkState(routed = false, scoConnected = false)
+        val opening = async { open(FakeCatalog(BUILT_IN, SCO), InputSelection.BluetoothHeadset()) }
+        runCurrent()
+
+        bluetooth.link.value = LinkState(routed = true, scoConnected = false)
+        runCurrent()
+        assertTrue(opening.isActive)
+        assertNull(record.preferred)
+
+        bluetooth.link.value = LinkState(routed = true, scoConnected = true)
+        opening.await()
+
+        assertEquals(SCO.id, record.preferred)
+        assertEquals(0, currentTime)
+    }
+
+    @Test
+    fun `an api 31 headset whose link never comes up is refused after four seconds`() = runTest {
+        bluetooth.offered = listOf(SCO)
+        bluetooth.link.value = LinkState(routed = false, scoConnected = false)
+
+        val error = refused { open(FakeCatalog(BUILT_IN, SCO), InputSelection.BluetoothHeadset()) }
+
+        assertEquals(UnsupportedCode.HARDWARE_ABSENT, error.reason?.code)
+        assertEquals(4_000, currentTime)
+        assertEquals(listOf("communication(4)", "communication(4).close"), log.calls)
+    }
+
+    @Test
+    fun `an LE headset needs no classic link and one missing signal does not lose bluetooth`() = runTest {
+        bluetooth.offered = listOf(BLE)
+        bluetooth.link.value = LinkState(routed = true, scoConnected = false)
+        open(FakeCatalog(BUILT_IN, BLE), InputSelection.BluetoothHeadset()).close()
+        assertEquals(0, currentTime)
+
+        // A classic headset that is routed but never reports its link is used after the wait.
+        bluetooth.offered = listOf(SCO)
+        open(FakeCatalog(BUILT_IN, SCO), InputSelection.BluetoothHeadset())
+
+        assertEquals(4_000, currentTime)
+        assertEquals(SCO.id, record.preferred)
+    }
+
+    @Test
+    fun `a bluetooth route asks for its mode again after a released pause`() = runTest {
+        bluetooth.offered = listOf(BLE)
+        val route = open(FakeCatalog(BUILT_IN, BLE), InputSelection.BluetoothHeadset())
+
+        route.resumed()
+        route.close()
+        route.resumed()
+
+        assertEquals(1, log.calls.count { it == "communication(5).reassert" })
     }
 
     @Test

@@ -15,6 +15,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 private val MONO: LiveAudioFormat = LiveAudioFormat(sampleRate = 8_000, channelCount = 1)
 private const val BLOCK: Int = 80
@@ -42,6 +45,12 @@ private class FakeTrack : LiveTrack {
 
     override fun flush() {
         log.add("flush")
+    }
+
+    val volumes: MutableList<Float> = mutableListOf()
+
+    override fun setVolume(volume: Float) {
+        volumes.add(volume)
     }
 
     override fun write(samples: FloatArray, offset: Int, size: Int): Int {
@@ -126,6 +135,8 @@ private class Loops : RenderLoops {
     }
 }
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class AudioTrackLiveEngineTest {
 
     private val track = FakeTrack()
@@ -220,6 +231,45 @@ class AudioTrackLiveEngineTest {
         assertEquals(1, track.log.count { it == "release" })
         assertEquals(1, loops.joins)
         assertEquals(false, loops.run())
+    }
+
+    @Test
+    fun `the communication mode is held only while started`() {
+        engine.setRenderSource(source)
+        engine.open(MONO, LivePlaybackUsage.VoiceCommunication, 1f)
+        assertEquals(0, modeHeld)
+
+        engine.start()
+        assertEquals(1, modeHeld)
+        engine.flush()
+        assertEquals(1, modeHeld)
+        engine.pause()
+        assertEquals(0, modeHeld)
+        engine.start()
+        assertEquals(1, modeHeld)
+
+        focus.change(FocusChange.LOST)
+        assertEquals(0, modeHeld)
+        focus.change(FocusChange.REGAINED)
+        engine.start()
+        assertEquals(1, modeHeld)
+        focus.change(FocusChange.LOST_FOR_GOOD)
+        assertEquals(0, modeHeld)
+    }
+
+    @Test
+    fun `a request to duck lowers the volume until the focus is back and interrupts nothing`() {
+        engine.setRenderSource(source)
+        engine.open(MONO, LivePlaybackUsage.VoiceCommunication, 0.5f)
+        engine.start()
+
+        focus.change(FocusChange.DUCK)
+        focus.change(FocusChange.REGAINED)
+        focus.change(FocusChange.DUCK)
+        engine.pause()
+
+        assertEquals(listOf(0.1f, 0.5f, 0.1f, 0.5f), track.volumes)
+        assertEquals(emptyList(), source.interruptions)
     }
 
     @Test

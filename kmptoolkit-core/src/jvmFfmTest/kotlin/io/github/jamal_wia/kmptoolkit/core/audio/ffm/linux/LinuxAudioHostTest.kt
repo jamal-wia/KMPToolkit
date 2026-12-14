@@ -13,6 +13,7 @@ import io.github.jamal_wia.kmptoolkit.core.audio.DesktopRenderStream
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopSampleFormat
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamFormat
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamRequest
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopVoiceFeature
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -41,6 +42,11 @@ private fun <T : Any> LinkedBlockingQueue<T>.next(): T =
 private fun sink(name: String, monitor: String = "$name.monitor", bus: String? = "pci", deviceClass: String? = "sound") =
     PulseNode(name, "Sink $name", isSink = true, isMonitor = false, monitor, 48_000, 2, bus, null, deviceClass)
 
+private fun PulseNode.withPort(port: String, available: Int = PORT_AVAILABLE_YES) = PulseNode(
+    name, description, isSink, isMonitor, monitorName, sampleRate, channelCount, bus, formFactor, deviceClass, port,
+    portAvailable = available,
+)
+
 private fun source(name: String, bus: String? = "usb", formFactor: String? = null, monitor: Boolean = false) =
     PulseNode(name, "Source $name", isSink = false, isMonitor = monitor, null, 44_100, 1, bus, formFactor, null)
 
@@ -56,6 +62,18 @@ private class FakeStream(val spec: PulseStreamSpec) : PulseStream {
     private val taken: LinkedBlockingQueue<Unit> = LinkedBlockingQueue()
 
     val node: MutableStateFlow<String> = MutableStateFlow(spec.device ?: if (spec.capture) "mic" else "speaker")
+
+    constructor(spec: PulseStreamSpec, connected: String?, nodes: () -> List<PulseNode>) : this(spec) {
+        if (connected != null && spec.device == null) node.value = connected
+        server = nodes
+    }
+
+    private var server: () -> List<PulseNode> = { emptyList() }
+
+    /** An entry for every [node] the server was asked for. */
+    val looks: LinkedBlockingQueue<Unit> = LinkedBlockingQueue()
+
+    override fun node(): PulseNode? = server().firstOrNull { it.name == node.value }.also { looks.put(Unit) }
     override val deviceName: String get() = node.value
     val error: MutableStateFlow<Int> = MutableStateFlow(0)
 
@@ -88,9 +106,25 @@ private class FakeStream(val spec: PulseStreamSpec) : PulseStream {
         signal()
     }
 
+    /** An entry for every [iterate] that begins after one has reported [error]. */
+    private val reported: LinkedBlockingQueue<Unit> = LinkedBlockingQueue()
+
+    // Stream thread only.
+    private var told: Boolean = false
+
+    /** Ends the stream as the server does, and returns once the thread waits again after it has seen that. */
+    fun die(code: Int) {
+        error.value = code
+        signal()
+        reported.next()
+    }
+
     override fun iterate(timeoutMillis: Int): Int {
+        if (told) reported.put(Unit)
         if (timeoutMillis > 0) signals.next()
-        return error.value
+        val result: Int = error.value
+        if (result != 0) told = true
+        return result
     }
 
     override fun wake() = signal()
@@ -126,6 +160,9 @@ private class FakePulse : PulseApi {
     /** While set, the server answers no query and opens nothing. */
     val down: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
+    /** Where a stream that names no node is connected, `null` for the default. */
+    var connectTo: String? = null
+
     private fun answer() {
         if (down.value) throw DesktopAudioException(DesktopAudioError.FAILED)
     }
@@ -137,7 +174,10 @@ private class FakePulse : PulseApi {
 
     override fun open(spec: PulseStreamSpec): PulseStream {
         answer()
-        return FakeStream(spec).also { streams += it }
+        if (spec.device != null && nodes.value.none { it.name == spec.device }) {
+            throw DesktopAudioException(DesktopAudioError.DEVICE_NOT_FOUND)
+        }
+        return FakeStream(spec, connectTo) { nodes.value }.also { streams += it }
     }
 }
 
@@ -165,7 +205,8 @@ class LinuxAudioHostTest {
 
     private val clock: MutableStateFlow<Long> = MutableStateFlow(10_000_000_000L)
 
-    private fun TestScope.host() = LinuxAudioHost(api, backgroundScope, nanoTime = { clock.value })
+    private fun TestScope.host() =
+        LinuxAudioHost(api, backgroundScope, nanoTime = { clock.value }, defaultName = "app")
 
     private fun TestScope.follow() {
         repeat(3) { tick() }
@@ -281,6 +322,211 @@ class LinuxAudioHostTest {
         assertEquals(12L, error.platformCode)
         stream.close()
         assertEquals("dispose", pulse.events.last())
+    }
+
+    @Test
+    fun aServerThatWentAwayIsAFailureAndNotALostDevice() = runTest {
+        val stream = host().openCapture(request(), sink)
+        val pulse: FakeStream = api.streams.single()
+        stream.start()
+
+        pulse.error.value = 11
+        pulse.signal()
+
+        val error: DesktopAudioException = sink.errors.next()
+        assertEquals(DesktopAudioError.FAILED, error.error)
+        assertEquals(11L, error.platformCode)
+        stream.close()
+    }
+
+    @Test
+    fun deviceAudioWhoseSinkWasRemovedGoesOnWithTheNewDefaultAndReportsTheGap() = runTest {
+        val stream = deviceAudio()
+        val first: FakeStream = api.streams.single()
+        first.deliver(1f, 2f, 3f, 4f, ageMicros = 4_000)
+        assertEquals(0L, sink.blocks.next().gap)
+
+        api.nodes.update { nodes -> nodes.filterNot { it.name == "speaker" || it.name == "speaker.monitor" } }
+        first.die(12)
+        clock.update { it + 3_000_000_000L }
+        addHdmi()
+        follow()
+        first.signal()
+
+        assertEquals("hdmi.monitor", sink.routes.next())
+        val second: FakeStream = api.streams.last()
+        assertEquals("hdmi.monitor", second.spec.device)
+        second.deliver(5f, 6f, 7f, 8f, ageMicros = 4_000)
+        val after: Block = sink.blocks.next()
+        assertEquals(listOf(5f, 6f, 7f, 8f), after.samples)
+        // 10.000 s were reached; the new stream starts at 12.996 s.
+        assertEquals(2_996L, after.gap)
+        assertTrue(sink.errors.isEmpty())
+        stream.close()
+    }
+
+    @Test
+    fun deviceAudioWhoseSinkWasRemovedEndsWhenNoOtherAppears() = runTest {
+        val stream = deviceAudio()
+        val first: FakeStream = api.streams.single()
+        api.nodes.update { nodes -> nodes.filterNot { it.name == "speaker" || it.name == "speaker.monitor" } }
+        first.die(12)
+
+        repeat(6) { tick() }
+
+        assertEquals(DesktopAudioError.DEVICE_LOST, sink.errors.next().error)
+        assertEquals(1, api.streams.size)
+        stream.close()
+    }
+
+    @Test
+    fun streamsAreNamedAfterTheApplicationAndAConversationPlaysAsAPhoneCall() = runTest {
+        val silent = object : DesktopRenderSource {
+            override fun read(buffer: FloatArray, frames: Int): Int = 0
+
+            override fun onError(error: DesktopAudioException) = Unit
+        }
+        val host = host()
+        val named = DesktopStreamRequest(
+            DesktopStreamFormat(16_000, 1, DesktopSampleFormat.FLOAT32),
+            voice = setOf(DesktopVoiceFeature.ECHO_CANCELLATION),
+            applicationName = "Studio",
+        )
+
+        host.openCapture(request(), sink).close()
+        host.openCapture(named, sink).close()
+        host.openRender(named, silent).close()
+
+        assertEquals(listOf("app", "Studio", "Studio"), api.streams.map { it.spec.name })
+        assertEquals(listOf(null, null, "phone"), api.streams.map { it.spec.role })
+    }
+
+    @Test
+    fun aPlaybackTheServerConnectedElsewhereSaysSoAndACaptureTellsItsNode() = runTest {
+        api.connectTo = "usb"
+        api.nodes.update { it + sink("usb", bus = "usb") + source("usb") }
+        val routes: LinkedBlockingQueue<String> = LinkedBlockingQueue()
+        val silent = object : DesktopRenderSource {
+            override fun read(buffer: FloatArray, frames: Int): Int = 0
+
+            override fun onError(error: DesktopAudioException) = Unit
+
+            override fun onRouteChanged(device: DesktopDevice) = routes.put(device.id)
+        }
+        val host = host()
+        val capture = host.openCapture(request(), sink)
+        val render = host.openRender(request(), silent)
+
+        render.start()
+
+        assertEquals("usb", routes.next())
+        assertEquals("usb", capture.connectedDeviceId)
+        render.close()
+        capture.close()
+    }
+
+    @Test
+    fun theProgramNameIsTheJarOrTheMainClass() {
+        assertEquals("studio-1.2", programName("/opt/apps/studio-1.2.jar --port 1", launcher = null))
+        assertEquals("com.example.MainKt", programName("com.example.MainKt a/b", launcher = null))
+        assertEquals("java", programName("", launcher = null))
+        assertEquals("Studio", programName("MainKt", launcher = "/opt/studio/bin/Studio"))
+    }
+
+    @Test
+    fun theActivePortTellsWiredHeadphonesAndLineInputs() = runTest {
+        api.nodes.value = listOf(
+            sink("laptop").withPort("analog-output-headphones"),
+            sink("speakers").withPort("analog-output-speaker"),
+            source("jack", bus = "pci").withPort("[In] Headset"),
+            source("line", bus = "pci").withPort("analog-input-linein"),
+            sink("usb-dac", bus = "usb").withPort("analog-output-headphones"),
+            sink("empty-jack").withPort("analog-output-headphones", PORT_AVAILABLE_NO),
+            sink("blind-jack").withPort("analog-output-headphones", PORT_AVAILABLE_UNKNOWN),
+            source("blind-headset", bus = "pci").withPort("analog-input-headset-mic", PORT_AVAILABLE_UNKNOWN),
+        )
+
+        assertEquals(
+            listOf(
+                DesktopDeviceKind.WIRED,
+                DesktopDeviceKind.BUILT_IN,
+                DesktopDeviceKind.WIRED,
+                DesktopDeviceKind.LINE_IN,
+                DesktopDeviceKind.USB,
+                DesktopDeviceKind.BUILT_IN,
+                DesktopDeviceKind.UNKNOWN,
+                DesktopDeviceKind.WIRED,
+            ),
+            host().devices.value.map { it.kind },
+        )
+    }
+
+    @Test
+    fun pullingTheHeadphoneJackIsReportedToARunningPlayback() = runTest {
+        api.nodes.update { nodes ->
+            nodes.map { if (it.name == "speaker") it.withPort("analog-output-headphones") else it }
+        }
+        val routes: LinkedBlockingQueue<DesktopDeviceKind> = LinkedBlockingQueue()
+        val silent = object : DesktopRenderSource {
+            override fun read(buffer: FloatArray, frames: Int): Int = 0
+
+            override fun onError(error: DesktopAudioException) = Unit
+
+            override fun onRouteChanged(device: DesktopDevice) = routes.put(device.kind)
+        }
+        val stream = host().openRender(request(), silent)
+        val pulse: FakeStream = api.streams.single()
+        stream.start()
+        pulse.looks.next()
+
+        api.nodes.update { nodes ->
+            nodes.map { if (it.name == "speaker") it.withPort("analog-output-speaker") else it }
+        }
+        // A tenth of a second later, and long before the device list is polled again.
+        clock.update { it + 100_000_000L }
+        pulse.signal()
+
+        assertEquals(DesktopDeviceKind.BUILT_IN, routes.next())
+        stream.close()
+    }
+
+    @Test
+    fun moreThanTwoChannelsAreTakenAsTheNodeHasThem() = runTest {
+        val positions = IntArray(8) { 12 + it }
+        api.nodes.value = listOf(
+            sink("speaker"),
+            source("mic"),
+            PulseNode(
+                "interface", "Interface", false, false, null, 48_000, 8, "usb", null, "sound", channelMap = positions,
+            ),
+        )
+        val host = host()
+        fun wanting(channels: Int, id: String) = DesktopStreamRequest(
+            DesktopStreamFormat(16_000, channels, DesktopSampleFormat.FLOAT32), id, framesPerBuffer = 4,
+        )
+
+        val all = host.openCapture(wanting(8, "interface"), sink)
+        val some = host.openCapture(wanting(4, "interface"), sink)
+        val mono = host.openCapture(wanting(8, "mic"), sink)
+        val stereo = host.openCapture(wanting(2, "interface"), sink)
+
+        assertEquals(listOf(8, 8, 1, 2), listOf(all, some, mono, stereo).map { it.format.channelCount })
+        assertEquals(listOf(8, 8, 1, 8), listOf(all, some, mono, stereo).map { it.deviceChannelCount })
+        assertContentEquals(positions, api.streams[0].spec.channelMap)
+        assertContentEquals(positions, api.streams[1].spec.channelMap)
+        assertNull(api.streams[2].spec.channelMap)
+        assertNull(api.streams[3].spec.channelMap)
+        listOf(all, some, mono, stereo).forEach { it.close() }
+    }
+
+    @Test
+    fun deviceAudioAsksForLargeFragmentsAndAMicrophoneForItsBlocks() = runTest {
+        val host = host()
+
+        host.openCapture(request(), sink).close()
+        host.openDeviceAudio(DesktopDeviceAudioTarget.WholeSystem, request(), sink).close()
+
+        assertEquals(listOf(4, 2_400), api.streams.map { it.spec.fragmentFrames })
     }
 
     @Test
@@ -478,14 +724,14 @@ class LinuxAudioHostTest {
         }
         val stream = host().openRender(request(), source)
         val pulse: FakeStream = api.streams.single()
-        pulse.writeError.value = 11
+        pulse.writeError.value = 12
         pulse.room.value = 4
 
         stream.start()
 
         val error: DesktopAudioException = errors.next()
         assertEquals(DesktopAudioError.DEVICE_LOST, error.error)
-        assertEquals(11L, error.platformCode)
+        assertEquals(12L, error.platformCode)
         stream.close()
     }
 

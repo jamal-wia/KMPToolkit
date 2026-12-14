@@ -37,6 +37,8 @@ internal fun linuxAudioHost(): DesktopAudioHost {
     return LinuxAudioHost(api, CoroutineScope(SupervisorJob() + Dispatchers.IO), first = first)
 }
 
+private const val MONITOR_FRAGMENT_MILLIS: Int = 150
+
 /**
  * [DesktopAudioHost] over PulseAudio: sources and sinks as devices, the monitor of the default sink as the sound of the
  * machine. The server converts to the rate and channel count asked for. It offers no per-application capture and no
@@ -51,6 +53,7 @@ internal class LinuxAudioHost(
     private val nanoTime: () -> Long = System::nanoTime,
     private val pollInterval: Duration = 2.seconds,
     first: PulseSnapshot? = null,
+    private val defaultName: String = programName(),
 ) : DesktopAudioHost {
 
     override val runtime: DesktopAudioRuntime = DesktopAudioRuntime.NATIVE_LINUX
@@ -93,14 +96,19 @@ internal class LinuxAudioHost(
 
     override fun openCapture(request: DesktopStreamRequest, sink: DesktopCaptureSink): DesktopCaptureStream {
         requireNode(request.deviceId, isSink = false)
-        val route = route(request, capture = true)
-        return capture(route, request.deviceId ?: known.value.defaultSource, request.framesPerBuffer, sink)
+        val node: String? = request.deviceId ?: known.value.defaultSource
+        val route = route(request, capture = true, node = node)
+        return capture(route, node, request.framesPerBuffer, sink)
     }
 
     override fun openRender(request: DesktopStreamRequest, source: DesktopRenderSource): DesktopRenderStream {
         requireNode(request.deviceId, isSink = true)
-        val route = route(request, capture = false)
-        return LinuxRenderStream(api, route, ::watch, ::describe, request.framesPerBuffer, source).open()
+        // A server that remembered another output for this application connects there without being asked.
+        val expected: String? = if (request.deviceId == null) known.value.defaultSink else null
+        val route = route(request, capture = false, expected = expected)
+        return LinuxRenderStream(
+            api, route, ::watch, ::describe, nanoTime, request.framesPerBuffer, source,
+        ).open()
     }
 
     override fun openDeviceAudio(
@@ -119,7 +127,11 @@ internal class LinuxAudioHost(
             ?: throw DesktopAudioException(DesktopAudioError.DEVICE_NOT_FOUND)
         // The server does not move a monitor recording with the default output, so the host does.
         val route = Route(
-            spec(request, capture = true, monitor, pinned = true),
+            spec(
+                request, capture = true, monitor, pinned = true, layout = layoutOf(request, monitor),
+                // What a monitor is asked for drives its output: small fragments would wake the whole machine.
+                fragmentFrames = maxOf(request.framesPerBuffer, request.format.sampleRate * MONITOR_FRAGMENT_MILLIS / 1000),
+            ),
             follow = { known.value.defaultMonitor() },
             // An idle output may send nothing at all: that is not a loss while its monitor exists.
             mayBeSilent = { node -> known.value.nodes.any { it.name == node } },
@@ -137,12 +149,17 @@ internal class LinuxAudioHost(
         ).open()
     }
 
+    private fun kindOf(node: String): DesktopDeviceKind? =
+        known.value.devices().firstOrNull { it.id == node }?.kind
+
     private fun watch(present: () -> Boolean): DesktopStallWatch = DesktopStallWatch(scope, present = present)
 
     /** From what is already known: this runs on a stream thread. */
-    private fun describe(node: String, capture: Boolean): DesktopDevice {
+    private fun describe(node: String, capture: Boolean, fresh: PulseNode?): DesktopDevice {
         val snapshot: PulseSnapshot = known.value
-        return snapshot.devices().firstOrNull { it.id == node } ?: DesktopDevice(
+        val seen: PulseSnapshot =
+            if (fresh == null) snapshot else PulseSnapshot(listOf(fresh), snapshot.defaultSink, snapshot.defaultSource)
+        return seen.devices().firstOrNull { it.id == node } ?: DesktopDevice(
             id = node,
             name = snapshot.nodes.firstOrNull { it.name == node }?.description ?: node,
             isInput = capture,
@@ -151,10 +168,17 @@ internal class LinuxAudioHost(
     }
 
     /** A named device pins the stream to it: it ends once that node is no longer listed. */
-    private fun route(request: DesktopStreamRequest, capture: Boolean): Route {
+    private fun route(
+        request: DesktopStreamRequest,
+        capture: Boolean,
+        node: String? = null,
+        expected: String? = null,
+    ): Route {
         val name: String? = request.deviceId
         return Route(
-            spec(request, capture, name, pinned = name != null),
+            spec(request, capture, name, pinned = name != null, layout = node?.let { layoutOf(request, it) }),
+            expected = expected,
+            kindOf = ::kindOf,
             gone = { name != null && known.value.nodes.none { it.name == name } },
         )
     }
@@ -168,14 +192,34 @@ internal class LinuxAudioHost(
         if (!found) throw DesktopAudioException(DesktopAudioError.DEVICE_NOT_FOUND)
     }
 
-    private fun spec(request: DesktopStreamRequest, capture: Boolean, device: String?, pinned: Boolean) =
-        PulseStreamSpec(
+    /**
+     * A recording of more than two channels takes the channels of its node as they are, however many it has, and the
+     * recorder converts: the server's own layouts stop at six channels and mix the inputs of an interface into each
+     * other.
+     */
+    private fun layoutOf(request: DesktopStreamRequest, node: String): PulseNode? =
+        known.value.nodes.firstOrNull { it.name == node }
+            ?.takeIf { request.format.channelCount > 2 && it.channelCount > 0 }
+
+    private fun spec(
+        request: DesktopStreamRequest,
+        capture: Boolean,
+        device: String?,
+        pinned: Boolean,
+        layout: PulseNode? = null,
+        fragmentFrames: Int = request.framesPerBuffer,
+    ) = PulseStreamSpec(
             capture = capture,
             device = device,
             pinned = pinned,
             sampleRate = request.format.sampleRate,
-            channelCount = request.format.channelCount,
+            channelCount = layout?.channelCount ?: request.format.channelCount,
+            channelMap = layout?.channelMap?.takeIf { it.size > 2 && it.size == layout.channelCount },
+            fragmentFrames = fragmentFrames,
             framesPerBuffer = request.framesPerBuffer,
+            name = request.applicationName?.takeIf { it.isNotBlank() } ?: defaultName,
+            // What makes the desktop pause or lower music during a conversation.
+            role = if (!capture && request.voice.isNotEmpty()) "phone" else null,
         )
 }
 
@@ -197,11 +241,29 @@ internal fun PulseSnapshot.devices(): List<DesktopDevice> = nodes.filterNot { it
     )
 }
 
-private fun PulseNode.kind(): DesktopDeviceKind = when {
-    bus == "bluetooth" -> DesktopDeviceKind.BLUETOOTH
-    bus == "usb" -> DesktopDeviceKind.USB
-    deviceClass == "abstract" -> DesktopDeviceKind.VIRTUAL
-    formFactor == "headset" || formFactor == "headphone" -> DesktopDeviceKind.WIRED
-    bus == "pci" || bus == "isa" || formFactor == "internal" -> DesktopDeviceKind.BUILT_IN
-    else -> DesktopDeviceKind.UNKNOWN
+/**
+ * A headphone jack of a laptop or desktop is a port of the built-in card, not a node of its own, so the port in use
+ * tells what is plugged in. A port stays in use with its jack empty when there is nothing to switch to; an output whose
+ * hardware cannot say whether anything is plugged in may as well be heard on a speaker.
+ */
+private fun PulseNode.kind(): DesktopDeviceKind {
+    val jack: Boolean = hasPort("headphone", "headset")
+    return when {
+        bus == "bluetooth" -> DesktopDeviceKind.BLUETOOTH
+        bus == "usb" -> DesktopDeviceKind.USB
+        jack && portAvailable != PORT_AVAILABLE_NO ->
+            if (isSink && portAvailable == PORT_AVAILABLE_UNKNOWN) {
+                DesktopDeviceKind.UNKNOWN
+            } else {
+                DesktopDeviceKind.WIRED
+            }
+        hasPort("linein", "line-in", "[in] line") -> DesktopDeviceKind.LINE_IN
+        deviceClass == "abstract" -> DesktopDeviceKind.VIRTUAL
+        !jack && (formFactor == "headset" || formFactor == "headphone") -> DesktopDeviceKind.WIRED
+        bus == "pci" || bus == "isa" || formFactor == "internal" -> DesktopDeviceKind.BUILT_IN
+        else -> DesktopDeviceKind.UNKNOWN
+    }
 }
+
+private fun PulseNode.hasPort(vararg words: String): Boolean =
+    activePort != null && words.any { activePort.contains(it, ignoreCase = true) }

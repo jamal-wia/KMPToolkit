@@ -249,9 +249,9 @@ class DesktopLiveEngineTest {
         val asked = mutableListOf<Boolean>()
         val javaSound: (Boolean) -> DesktopAudioHost = { asked += it; host }
 
-        val native = desktopLiveOutputEngine(DesktopLiveBackend.Native, javaSound)
-        desktopLiveOutputEngine(DesktopLiveBackend.Auto, javaSound)
-        desktopLiveOutputEngine(DesktopLiveBackend.JavaSound, javaSound)
+        val native = desktopLiveOutputEngine(DesktopLiveBackend.Native, host = javaSound)
+        desktopLiveOutputEngine(DesktopLiveBackend.Auto, host = javaSound)
+        desktopLiveOutputEngine(DesktopLiveBackend.JavaSound, host = javaSound)
 
         val refused = assertIs<LiveResult.Failure>(native.open(format, LivePlaybackUsage.Media, 1f))
         assertEquals(LivePlaybackError.UnsupportedFormat(format, "unsupported_runtime"), refused.error)

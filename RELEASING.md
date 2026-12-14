@@ -48,7 +48,8 @@ The build machine needs:
    sealed hierarchy or enum (a new `CommonPermission` or `PermissionStatus` case, say), which is
    binary-compatible but stops a consumer's exhaustive `when` from compiling.
 3. **Update `CHANGELOG.md`.** Move the `[Unreleased]` entries under a new `## [x.y.z] - YYYY-MM-DD`
-   heading.
+   heading. Also replace any `<date at release>` placeholder of an earlier release with its publication date:
+   `grep -n "<date at release>" CHANGELOG.md` must print nothing.
 4. **Update the root `README.md` install snippet** if the shown version string is pinned literally
    rather than left as a placeholder.
 5. **Commit and push** the version bump on a task branch, per `.claude/CLAUDE.md` § Branches and commits.
@@ -70,7 +71,11 @@ The build machine needs:
    }
    ```
    and with the sample app against Maven Central (`.claude/CLAUDE.md` § Verification):
-   `./gradlew :sample:assembleDebug -PusePublishedArtifacts`. An app whose own Kotlin sources were
+   `./gradlew :sample:assembleDebug -PusePublishedArtifacts`, and on a Mac, for iOS:
+   `./gradlew :sample:broadcast:linkDebugFrameworkIosArm64 :sample:shared:linkDebugFrameworkIosArm64 -PusePublishedArtifacts`.
+   The iOS link is the only check that the cinterop klibs of `kmptoolkit-core` and their linker options
+   reach a consumer (they need `kotlin.mpp.enableCInteropCommonization=true`, set in `gradle.properties`).
+   An app whose own Kotlin sources were
    not compiled still assembles, so confirm the sample's classes are in the APK —
    `unzip -p sample/build/outputs/apk/debug/sample-debug.apk 'classes*.dex' | grep -a -c sample/MainActivity`
    must print a number above zero.
@@ -351,7 +356,7 @@ rows are measurements, never test verdicts.
 |---|---|
 | Android | `./gradlew :sample:installDebug`, then "Audio Lab" on the sample's main screen. |
 | iOS | Open `sample/ios-host/AudioLab.xcodeproj` and run `AudioLab` on a device; signing and the App Group are in `sample/ios-host/README.md`. The simulator has no broadcast picker and no Bluetooth. |
-| Desktop | `./gradlew :sample:shared:run` (JDK 25). Add `-Paudiolab.jdk=21` to run as a JDK 21 app does, on Java Sound (rows M1, W1, L1). On macOS rows M1c, M2, M2a, M3, M3a, M3b and M4 need `./gradlew :sample:shared:runDistributable`, the packaged app: under `run`, macOS asks for the permissions as the terminal or IDE. Files go to `~/AudioLab`; details in `sample/README.md`. |
+| Desktop | `./gradlew :sample:shared:run` (JDK 25). Add `-Paudiolab.jdk=21` to run as a JDK 21 app does, on Java Sound (rows M1, W1, L1). On macOS rows M1c, M2, M2a, M3, M3a, M3b and M4 need `./gradlew :sample:shared:runDistributable`, the packaged app: under `run`, macOS asks for the permissions as the terminal or IDE. The checklist and exports go to `~/AudioLab`; each recording's path is shown under "Result and files" ("Open"). Details in `sample/README.md`. |
 
 The screen's sections are used by name below. "Request" holds the format, sources, input, processing, outputs and
 policies; press "Permission", "Prepare", "Start" and "Stop" under "Recording". "Log" shows every event with its
@@ -369,19 +374,19 @@ Run on an API 24-25 device or image for A3a, on API 29-30 and on a current devic
 | A3 | Record a few seconds at 8000, 11025, 22050, 44100 and 48000. | Each records, or is refused with a typed error; with "Library resampler" on, a refused rate records. |
 | A3a | API 24-25 only: record a WAV for a minute, with "Split every, s" 10. | Parts appear, each with a correct header and playable. |
 | A4 | Start a recording in another app first, then one here; repeat with the other app starting second. | `MicrophoneBusy` or `InputSilenced`, never a silent file reported as good. |
-| A5 | Call the phone from another one during a recording, once with "Continue after interruption" off and once on. | Off: `Interrupted` with a finished file. On: it goes on after the call and `AudioLost` names the gap. |
+| A5 | (Also on an Android 9 or older phone, if there is one.) Call the phone from another one during a recording, once with "Continue after interruption" off and once on. | Off: `Interrupted` with a finished file. On: it goes on after the call and `AudioLost` names the gap. |
 | A5a | Start "Tone into live player", then take a call. | The player pauses, `Interrupted` is logged, nothing resumes by itself. |
 | A6 | "Foreground service (mic)", "Pause keeps input", record with the screen off for 30 minutes. | No gap. |
 | A7 | "Start in 5 s" and send the app to the background without the service. | `StartRefused` or `InputSilenced`. |
 | A8 | Plug and unplug a wired and a USB headset during a recording, then again with "Stop on device loss". | Off: the input changes and recording goes on. On: `Interrupted(InputDeviceLost)`. |
 | A9 | Toggle noise suppression, echo cancel, gain control, voice isolation, one by one. | "Support report" and the applied read-back match what you hear; unsupported ones are refused. |
-| A10 | Live player usage `VoiceCommunication`, "Loop the stream", recording with echo cancel. | The echo is audibly removed from the file. |
-| A11 | A classic Bluetooth headset (API 30 or older) and a headset on API 31+, with "Bluetooth headset", then "Built-in mic, BT output" while music plays. | The headset microphone records; with the built-in mic the music stays in stereo quality. |
+| A10 | Live player usage `VoiceCommunication`, "Loop the stream", recording with echo cancel. | The echo is audibly removed from the file. Five replies in a row while recording: no gap or pop in the WAV between replies. |
+| A11 | A classic Bluetooth headset (API 30 or older) and a headset on API 31+, with "Bluetooth headset", then "Built-in mic, BT output" while music plays. | The headset microphone records; with the built-in mic the music stays in stereo quality. Say a word right after Start with the headset: it is in the WAV. With the headset, pause for 20 seconds without "Pause keeps input", resume: the input is still the headset. |
 | A11a | Stop, release the players and leave the app after A10 or A11; then take a call and play music. | No communication mode or device is left behind: normal volume keys and routing. |
-| A12 | Load the device (screen recording plus a heavy app) during a long recording. | Every loss is an `AudioLost` with a position; chunk capture times advance with the audio. Record whether overruns are ever told. |
-| A13 | "Monitoring" with wired headphones: clap at the microphone, record the headphone output with another device; then try without headphones. | Note the offset as the latency; without headphones it is refused or reported as stopped. |
+| A12 | Load the device (screen recording plus a heavy app) during a long recording. | Every loss is an `AudioLost` with a position; chunk capture times advance with the audio. Record whether overruns are ever told. Then 10 minutes with no added load: no `AudioLost` at all. |
+| A13 | "Monitoring" with wired headphones: clap at the microphone, record the headphone output with another device; then try without headphones. | Note the offset as the latency; wired headphones on Android: at most 200 ms. Without headphones it is refused or reported as stopped. |
 | A14 | "Loop the stream" for 5 minutes. | Note the number of underruns in the log. |
-| A15 | "Open in a separate process (A15)", record there and rotate the device. | Recording goes on. Mark this row after the others, or in one process only. |
+| A15 | "Open in a separate process (A15)", record there and rotate the device. | Recording goes on. Both processes save into one checklist; press "Export results" in either after a save. |
 | A16 | "Allow screen capture", sources "Device audio", then "Both, separate" and "Both, mixed", with a media app and a voice-call app. | Media is captured, the call app stays silent, separate tracks stay aligned over a silent stretch. |
 | A16a | Stop the screen capture from the system notification while recording device audio. | `ProjectionStopped`; files are finished. |
 
@@ -405,13 +410,15 @@ Run on the oldest supported and the current iOS.
 | I9 | Settings, Developer, "Reset Media Services" while recording. | `EngineDied`; the next recording works. |
 | I10 | Remove `audio` from `UIBackgroundModes` in the lab's `Info.plist` and background the app for 30 s; then restore it. | `Interrupted(wasSuspended)`; with the mode it goes on. |
 | I11 | "Log audio notifications (I11)", then call during a recording. | Note the objects and order logged. |
-| I12 | Without a headset: record, then "Play last WAV"; play during a recording. "Log route (I12)". | Both work; note the route. |
+| I12 | Without a headset: record, then "Play last WAV"; play during a recording; repeat with AirPods. "Log route (I12)". | Playback from the loudspeaker without a headset; AirPods keep playing during the recording. |
+| I12a | With AirPods: a recording with echo cancellation on, built-in microphone selected, then "Play last WAV". | The reported output matches where the sound is heard (note whether AirPods keep the playback). |
+| I12b | Record 2 channels on the built-in microphones, then 2 channels from a stereo USB interface. | The second recording has two different channels (`deviceChannelCount` 2). |
 | I13 | While recording, "Play last WAV". | The recording goes on and both are audible. |
 | I14 | Recorder plus player, release one; repeat with "App's own AVAudioEngine (I14c)" on; with "Library manages the audio session" off. | The others keep working; after the last release the session is as before (play music from another app). |
 | I15 | Fresh install: deny the microphone permission. | `PermissionDenied`, no change to other apps' audio. |
 | I16 | Lock the device for 2 minutes during a recording. | No gap, no interruption. |
 | I16a | Lock during a recording with "Split every, s" 20, unlock after 2 minutes. | Every part, including those started while locked, is complete and opens. |
-| I17 | Broadcast extension: record "Broadcast: app audio" of another app for 10 minutes with the lab in the background. | The sound arrives live; the extension is not killed for memory. |
+| I17 | Broadcast extension: broadcast another app for 10 minutes; then return to the lab and record "Broadcast: app audio" in the foreground. | The extension's own files are complete, live reading works in the foreground; the extension is not killed for memory. |
 | I17a | In the broadcast, include a minute of silence; then "Broadcast: mixed". | Times stay right over the silence, no false loss; mic and app audio stay aligned. |
 | I17b | Stop the broadcast and open the extension's own WAV and FLAC files (App Group, `broadcast`). | Both tracks play to the end; no `ExtensionFileFailed`. Watch the extension's memory in Xcode. |
 | I17c | Record "This app (tap)" while "Play last WAV" and a video play. | The played sound is captured, playback does not glitch or crash. |

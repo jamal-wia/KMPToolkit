@@ -8,6 +8,7 @@ import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.Assume.assumeTrue
 
@@ -41,6 +42,27 @@ class MacSystemTest {
             assertTrue(it.device.isInput || it.device.isOutput)
         }
         assertTrue(api.microphoneAuthorization() in AUTHORIZATION_NOT_DETERMINED..AUTHORIZATION_AUTHORIZED)
+    }
+
+    @Test
+    fun aTestJvmIsNotAnApplicationWithoutDescriptions() {
+        onMac()
+        assertFalse(FfmCoreAudioApi().lacksUsageDescription("NSMicrophoneUsageDescription"))
+    }
+
+    @Test
+    fun aPrivateAggregateSaysSoInItsComposition() {
+        onMac()
+        val api = FfmCoreAudioApi()
+        val output: Int = api.defaultDevice(input = false)
+        assumeTrue(output != 0)
+        val aggregate: Int = java.lang.foreign.Arena.ofConfined().use { api.createAggregate(it, null, output) }
+        try {
+            assertTrue(api.isPrivateAggregate(aggregate))
+            assertFalse(api.isPrivateAggregate(output))
+        } finally {
+            api.destroyTap(0, aggregate)
+        }
     }
 
     @Test

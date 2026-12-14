@@ -65,7 +65,9 @@ extension needs an App Group on the app and on the extension, see [the guide](03
 ### Desktop JVM
 
 - macOS: `NSMicrophoneUsageDescription` in the launching application's bundle; under the hardened runtime the
-  `com.apple.security.device.audio-input` entitlement; `NSAudioCaptureUsageDescription` for device audio.
+  `com.apple.security.device.audio-input` entitlement; `NSAudioCaptureUsageDescription` for device audio. macOS ends
+  a process that asks without the keys, so the recorder does not ask in a packaged app that lacks them (see the
+  [platform notes](05-platform-notes.md#macos-native-jdk-22)).
 - Windows: the "Let desktop apps access your microphone" privacy switch must be on.
 - Linux: nothing to declare. The native host needs `libpulse.so.0` and a PulseAudio or PipeWire server.
 - JDK 21 gives the microphone through Java Sound only. JDK 22+ adds the native hosts: CoreAudio (macOS), WASAPI

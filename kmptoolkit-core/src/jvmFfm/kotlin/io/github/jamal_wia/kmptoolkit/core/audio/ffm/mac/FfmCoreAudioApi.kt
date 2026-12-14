@@ -26,6 +26,9 @@ private const val SYSTEM_OBJECT: Int = 1
 private const val UTF8: Int = 0x08000100
 private const val NUMBER_SINT32: Int = 3
 
+/** The UID of the aggregate a tap runs on starts with this. */
+private const val TAP_UID_PREFIX: String = "io.github.jamal-wia.kmptoolkit.tap."
+
 /** The unit hands over or takes at most this many frames in one IO cycle. */
 internal const val MAX_FRAMES_PER_SLICE: Int = 8192
 
@@ -45,6 +48,19 @@ internal fun deviceKind(transport: Int, dataSource: Int): DesktopDeviceKind = wh
     fourCc("virt"), fourCc("grup") -> DesktopDeviceKind.VIRTUAL
     else -> DesktopDeviceKind.UNKNOWN
 }
+
+private const val HOST_CLOCK_TOLERANCE_NANOS: Long = 2_000_000_000L
+
+/**
+ * [hostNanos] when it is on the clock of [nowNanos], else [NO_HOST_TIME]: a translated JVM may read another timebase
+ * than the one the system counts its host time in.
+ */
+internal fun trustedHostTime(hostNanos: Long, nowNanos: Long): Long =
+    if (hostNanos - nowNanos in -HOST_CLOCK_TOLERANCE_NANOS..HOST_CLOCK_TOLERANCE_NANOS) hostNanos else NO_HOST_TIME
+
+/** Whether the bundle at [path] is an application that does not say what it uses. */
+internal fun isApplicationWithout(path: String, described: Boolean): Boolean =
+    !described && path.trimEnd('/').endsWith(".app")
 
 /** Latency in frames of a device that runs at [deviceRate], counted at the [rate] of a stream. */
 internal fun atRate(frames: Long, rate: Int, deviceRate: Int): Long =
@@ -109,7 +125,16 @@ internal class FfmCoreAudioApi : CoreAudioApi {
     private val createNumber = cf.call("CFNumberCreate", ADDRESS, ADDRESS, JAVA_LONG, ADDRESS)
     private val createArray = cf.call("CFArrayCreate", ADDRESS, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS)
     private val createDictionary = cf.call("CFDictionaryCreate", ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS)
+    private val dictionaryValue = cf.call("CFDictionaryGetValue", ADDRESS, ADDRESS, ADDRESS)
+    private val typeId = cf.call("CFGetTypeID", JAVA_LONG, ADDRESS)
+    private val numberTypeId = cf.call("CFNumberGetTypeID", JAVA_LONG)
+    private val numberValue = cf.call("CFNumberGetValue", JAVA_BYTE, ADDRESS, JAVA_LONG, ADDRESS)
     private val createUrl = cf.call("CFURLCreateFromFileSystemRepresentation", ADDRESS, ADDRESS, ADDRESS, JAVA_LONG, JAVA_BYTE)
+
+    private val mainBundle = cf.call("CFBundleGetMainBundle", ADDRESS)
+    private val bundleUrl = cf.call("CFBundleCopyBundleURL", ADDRESS, ADDRESS)
+    private val urlPath = cf.call("CFURLGetFileSystemRepresentation", JAVA_BYTE, ADDRESS, JAVA_BYTE, ADDRESS, JAVA_LONG)
+    private val bundleValue = cf.call("CFBundleGetValueForInfoDictionaryKey", ADDRESS, ADDRESS, ADDRESS)
 
     private val objc: MacObjectiveC by lazy { MacObjectiveC() }
 
@@ -198,18 +223,41 @@ internal class FfmCoreAudioApi : CoreAudioApi {
             // AudioValueRange pairs; a range is told by both ends.
             ranges?.toArray(JAVA_DOUBLE)?.map { it.toInt() }?.distinct()?.sorted().orEmpty()
         }
+        val transport: Int = intProperty(handle, "tran") ?: 0
+        val hidden: Boolean =
+            id.startsWith(TAP_UID_PREFIX) || transport == fourCc("grup") && isPrivateAggregate(handle)
         val device = DesktopDevice(
             id = id,
             name = stringProperty(handle, "lnam") ?: id,
             isInput = inputs > 0,
             isOutput = outputs > 0,
-            kind = deviceKind(intProperty(handle, "tran") ?: 0, intProperty(handle, "ssrc", direction) ?: 0),
+            kind = deviceKind(transport, intProperty(handle, "ssrc", direction) ?: 0),
             isDefaultInput = handle == defaultDevice(input = true),
             isDefaultOutput = handle == defaultDevice(input = false),
             sampleRates = rates,
             maxChannelCount = maxOf(inputs, outputs),
         )
-        return MacDevice(handle, device, rate, inputs)
+        return MacDevice(handle, device, rate, inputs, hidden)
+    }
+
+    /** What the composition of an aggregate device says under `private`. */
+    internal fun isPrivateAggregate(handle: Int): Boolean = Arena.ofConfined().use { arena ->
+        val data: MemorySegment = property(arena, handle, "acom") ?: return false
+        val composition: MemorySegment = data.get(ADDRESS, 0)
+        if (composition == MemorySegment.NULL) return false
+        try {
+            val value: MemorySegment = withString("private") {
+                dictionaryValue.invokeWithArguments(composition, it) as MemorySegment
+            }
+            if (value == MemorySegment.NULL) return false
+            if (typeId.invokeWithArguments(value) as Long != numberTypeId.invokeWithArguments() as Long) return false
+            val number: MemorySegment = arena.allocate(JAVA_INT)
+            numberValue.invokeWithArguments(value, NUMBER_SINT32.toLong(), number)
+            number.get(JAVA_INT, 0) != 0
+        } finally {
+            // The caller of a composition releases it.
+            release.invokeWithArguments(composition)
+        }
     }
 
     override fun defaultDevice(input: Boolean): Int = intProperty(SYSTEM_OBJECT, if (input) "dIn " else "dOut") ?: 0
@@ -282,7 +330,7 @@ internal class FfmCoreAudioApi : CoreAudioApi {
         val stamp: MemorySegment = timestamp.reinterpret(64L)
         // kAudioTimeStampHostTimeValid
         if (stamp.get(JAVA_INT, 56) and 2 == 0) return NO_HOST_TIME
-        return stamp.get(JAVA_LONG, 8) * timebase.first / timebase.second
+        return trustedHostTime(stamp.get(JAVA_LONG, 8) * timebase.first / timebase.second, System.nanoTime())
     }
 
     override fun openUnit(spec: MacUnitSpec, io: MacIo): MacUnit {
@@ -416,7 +464,7 @@ internal class FfmCoreAudioApi : CoreAudioApi {
                 buffers.set(JAVA_INT, 12, frames * channelCount * 4)
                 buffers.set(ADDRESS, 16, samples)
                 val status = renderUnit.invokeExact(instance, flags, time, 1, frames, buffers) as Int
-                if (status == 0) io.process(samples, frames, hostNanos(time))
+                if (status == 0) io.process(samples, frames, hostNanos(time)) else io.refused(frames)
             }
 
         @Suppress("unused", "UNUSED_PARAMETER")
@@ -637,6 +685,10 @@ internal class FfmCoreAudioApi : CoreAudioApi {
         }
     }
 
+    private fun currentTapFormat(tap: Int): TapFormat? = Arena.ofConfined().use { arena ->
+        property(arena, tap, "tfmt")?.let(::tapFormat)
+    }
+
     private fun processObject(pid: Long): Int? = Arena.ofConfined().use { arena ->
         val qualifier: MemorySegment = arena.allocate(JAVA_INT).also { it.set(JAVA_INT, 0, pid.toInt()) }
         property(arena, SYSTEM_OBJECT, "id2p", qualifier = qualifier)?.get(JAVA_INT, 0)?.takeIf { it != 0 }
@@ -685,24 +737,28 @@ internal class FfmCoreAudioApi : CoreAudioApi {
 
     private fun numbers(arena: Arena, values: List<Int>): MemorySegment = array(arena, values.map { number(arena, it) })
 
-    /** A private aggregate of the default output and the tap, which has an input the tapped sound arrives on. */
-    private fun createAggregate(arena: Arena, tapUid: String, device: Int): Int {
+    /**
+     * A private aggregate of the output [device] and the tap [tapUid], which has an input the tapped sound arrives on.
+     * Without a tap it is the output alone.
+     */
+    internal fun createAggregate(arena: Arena, tapUid: String?, device: Int): Int {
         val output: String = stringProperty(device, "uid ")
             ?: throw DesktopAudioException(DesktopAudioError.DEVICE_NOT_FOUND)
-        val tapEntry: MemorySegment = dictionary(
-            arena,
-            listOf("uid" to string(tapUid, arena), "drift" to number(arena, 1)),
-        )
+        val taps: List<Pair<String, MemorySegment>> = if (tapUid == null) {
+            emptyList()
+        } else {
+            val entry = dictionary(arena, listOf("uid" to string(tapUid, arena), "drift" to number(arena, 1)))
+            listOf("taps" to array(arena, listOf(entry)))
+        }
         val description: MemorySegment = dictionary(
             arena,
             listOf(
-                "uid" to string("io.github.jamal-wia.kmptoolkit.tap.${UUID.randomUUID()}", arena),
+                "uid" to string("$TAP_UID_PREFIX${UUID.randomUUID()}", arena),
                 "name" to string("kmptoolkit tap", arena),
                 "private" to number(arena, 1),
                 "master" to string(output, arena),
                 "subdevices" to array(arena, listOf(dictionary(arena, listOf("uid" to string(output, arena))))),
-                "taps" to array(arena, listOf(tapEntry)),
-            ),
+            ) + taps,
         )
         val holder: MemorySegment = arena.allocate(JAVA_INT)
         try {
@@ -716,7 +772,7 @@ internal class FfmCoreAudioApi : CoreAudioApi {
         return holder.get(JAVA_INT, 0)
     }
 
-    private fun destroyTap(tap: Int, aggregate: Int) {
+    internal fun destroyTap(tap: Int, aggregate: Int) {
         if (aggregate != 0) {
             coreAudio.call("AudioHardwareDestroyAggregateDevice", JAVA_INT, JAVA_INT).invokeWithArguments(aggregate)
         }
@@ -778,6 +834,11 @@ internal class FfmCoreAudioApi : CoreAudioApi {
             if (frames > 0) io.process(input.samples, frames, hostNanos(inputTime))
         }
 
+        override val serves: Boolean
+            get() = isAlive(aggregate) && currentTapFormat(tap)?.let {
+                it.sampleRate == format.sampleRate && it.channelCount == format.channelCount
+            } == true
+
         override fun start(): Int = startDevice.invokeWithArguments(aggregate, procedure) as Int
 
         override fun stop() {
@@ -795,6 +856,24 @@ internal class FfmCoreAudioApi : CoreAudioApi {
     // endregion
 
     override fun microphoneAuthorization(): Int = withString("soun") { objc.authorizationStatus(it) }
+
+    override fun lacksUsageDescription(key: String): Boolean = Arena.ofConfined().use { arena ->
+        val bundle = mainBundle.invokeWithArguments() as MemorySegment
+        if (bundle == MemorySegment.NULL) return false
+        val url = bundleUrl.invokeWithArguments(bundle) as MemorySegment
+        if (url == MemorySegment.NULL) return false
+        val buffer: MemorySegment = arena.allocate(4096L)
+        val read = try {
+            urlPath.invokeWithArguments(url, 1.toByte(), buffer, buffer.byteSize()) as Byte
+        } finally {
+            release.invokeWithArguments(url)
+        }
+        // A Get call: the value is the bundle's own and is not released.
+        val described: Boolean = withString(key) {
+            bundleValue.invokeWithArguments(bundle, it) as MemorySegment != MemorySegment.NULL
+        }
+        read.toInt() != 0 && isApplicationWithout(buffer.getString(0), described)
+    }
 
     override fun requestMicrophone(done: (Boolean) -> kotlin.Unit) {
         withString("soun") { objc.requestAccess(it, done) }

@@ -3,6 +3,7 @@
 package io.github.jamal_wia.kmptoolkit.core.audio
 
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import kotlin.test.assertNull
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -132,6 +133,14 @@ private class FakeRoute(private val ids: List<String>) : AVAudioSessionRouteDesc
 }
 
 class AudioSessionCoordinatorTest {
+
+    @Test
+    fun theIoCyclePutBack_isTheOneThatRanWhereTheAppSetNone() {
+        assertEquals(0.02, ioBufferToRestore(preferred = 0.02, actual = 0.005))
+        assertEquals(0.023, ioBufferToRestore(preferred = 0.0, actual = 0.023))
+        assertNull(ioBufferToRestore(preferred = 0.0, actual = 0.0))
+    }
+
 
     private val control = FakeControl()
     private val center = NSNotificationCenter()

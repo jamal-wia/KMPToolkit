@@ -19,6 +19,75 @@ public enum class InterruptionPolicy { Stop, Continue }
 public enum class DeviceLossPolicy { FollowSystem, Stop }
 
 /**
+ * Where playback comes out of the device itself while a recording holds the microphone, when nothing is
+ * connected to carry it.
+ *
+ * @since 8.0.0
+ */
+public enum class BuiltInOutput {
+    /** The loudspeaker: what a two-way conversation or an assistant needs. */
+    Loudspeaker,
+
+    /** The earpiece, for listening with the device at the ear. */
+    Earpiece,
+}
+
+/**
+ * What the audio of other apps does while a recording holds the microphone.
+ *
+ * @since 8.0.0
+ */
+public enum class OtherAppsAudio {
+    /** It is stopped (the system's usual behaviour for a recording). */
+    Stop,
+
+    /** It goes on, lowered. */
+    Duck,
+
+    /** It goes on as it was, and may be heard by the microphone. */
+    Mix,
+}
+
+/**
+ * What playback does while this recording holds the microphone: an explicit wish of the app.
+ *
+ * A request without one ([RecordingRequest.playback] is null) leaves playback to the platform's own behaviour;
+ * each platform's notes say what that is. A request with one is honoured or refused, never silently ignored:
+ * [SupportReport.playback] answers in advance, `prepare` fails with [RecorderError.UnsupportedPlayback] where the
+ * platform cannot do it, and with [RecorderError.StartRefused] ([StartRefusal.SESSION_REFUSED]) where the system
+ * refuses to set it up. Where the sound actually goes is told by [PreparedRecording.output] and
+ * [RecordingEvent.OutputChanged].
+ *
+ * A connected headset normally carries the playback, and a Bluetooth headset keeps its music quality unless the
+ * input selection takes its microphone ([InputSelection.BluetoothHeadset]); with echo cancellation on, the system
+ * may narrow the routes to those fit for a call, so check the reported output. [builtInOutput] matters only when
+ * no headset is connected. Playback the device plays aloud is heard by the microphone unless echo cancellation is
+ * on. Echo cancellation can lower other audio whatever is asked here.
+ *
+ * The app's own players are never stopped by a recording.
+ *
+ * @since 8.0.0
+ */
+public class PlaybackPolicy(
+    public val builtInOutput: BuiltInOutput = BuiltInOutput.Loudspeaker,
+    public val otherApps: OtherAppsAudio = OtherAppsAudio.Stop,
+) {
+    override fun equals(other: Any?): Boolean =
+        this === other || other is PlaybackPolicy && builtInOutput == other.builtInOutput && otherApps == other.otherApps
+
+    override fun hashCode(): Int = 31 * builtInOutput.hashCode() + otherApps.hashCode()
+
+    override fun toString(): String = "PlaybackPolicy(builtInOutput=$builtInOutput, otherApps=$otherApps)"
+}
+
+/**
+ * Where playback actually comes out while a recording holds the microphone.
+ *
+ * @since 8.0.0
+ */
+public enum class AudioOutputKind { SPEAKER, EARPIECE, WIRED, USB, BLUETOOTH, OTHER, UNKNOWN }
+
+/**
  * What a pause does to the input.
  *
  * @since 8.0.0

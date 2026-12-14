@@ -25,7 +25,8 @@ private const val EMPTY_TRANSFER_BACKOFF_MILLIS: Long = 10L
 internal val DesktopSampleFormat.bytes: Int
     get() = when (this) {
         DesktopSampleFormat.INT16 -> 2
-        DesktopSampleFormat.FLOAT32 -> 4
+        DesktopSampleFormat.INT24 -> 3
+        DesktopSampleFormat.INT32, DesktopSampleFormat.FLOAT32 -> 4
     }
 
 /**
@@ -275,6 +276,12 @@ internal class JavaSoundCaptureStream(
         private fun decode(view: ByteBuffer, count: Int) {
             when (format.sampleFormat) {
                 DesktopSampleFormat.INT16 -> for (i: Int in 0 until count) samples[i] = view.getShort(i * 2) / 32768f
+                DesktopSampleFormat.INT24 -> for (i: Int in 0 until count) {
+                    // Packed in three bytes; the top one carries the sign.
+                    val low: Int = view.getShort(i * 3).toInt() and 0xFFFF
+                    samples[i] = (low or (view.get(i * 3 + 2).toInt() shl 16)) / 8_388_608f
+                }
+                DesktopSampleFormat.INT32 -> for (i: Int in 0 until count) samples[i] = view.getInt(i * 4) / 2_147_483_648f
                 DesktopSampleFormat.FLOAT32 -> for (i: Int in 0 until count) samples[i] = view.getFloat(i * 4)
             }
         }
@@ -383,6 +390,7 @@ internal class JavaSoundRenderStream(
                     view.putShort(i * 2, (samples[i] * 32768f).coerceIn(-32768f, 32767f).toInt().toShort())
                 }
                 DesktopSampleFormat.FLOAT32 -> for (i: Int in samples.indices) view.putFloat(i * 4, samples[i])
+                DesktopSampleFormat.INT24, DesktopSampleFormat.INT32 -> error("playback lines are never opened so")
             }
         }
     }

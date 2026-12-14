@@ -16,6 +16,7 @@ import platform.AVFAudio.AVAudioSession
 import platform.AVFAudio.AVAudioSessionCategoryOptionAllowBluetooth
 import platform.AVFAudio.AVAudioSessionCategoryOptionAllowBluetoothA2DP
 import platform.AVFAudio.AVAudioSessionCategoryOptionDefaultToSpeaker
+import platform.AVFAudio.AVAudioSessionCategoryOptionDuckOthers
 import platform.AVFAudio.AVAudioSessionCategoryOptionMixWithOthers
 import platform.AVFAudio.AVAudioSessionCategoryPlayAndRecord
 import platform.AVFAudio.AVAudioSessionCategoryPlayback
@@ -25,7 +26,10 @@ import platform.AVFAudio.AVAudioSessionModeMoviePlayback
 import platform.AVFAudio.AVAudioSessionModeVoiceChat
 import platform.AVFAudio.AVAudioSessionPortDescription
 import platform.AVFAudio.AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation
+import platform.AVFAudio.IOBufferDuration
 import platform.AVFAudio.availableInputs
+import platform.AVFAudio.preferredIOBufferDuration
+import platform.AVFAudio.setPreferredIOBufferDuration
 import platform.AVFAudio.setActive
 import platform.Foundation.NSError
 import platform.Foundation.NSOperatingSystemVersion
@@ -39,6 +43,13 @@ private const val BLUETOOTH_HIGH_QUALITY_RECORDING: ULong = 0x80000uL
 
 private const val HIGH_QUALITY_RECORDING_MAJOR_VERSION: Long = 26L
 
+/**
+ * What to put back once the suite's wish for a short IO cycle ends. With no preference set, the system reports 0,
+ * and asking for 0 would ask for the shortest cycle there is, so the cycle it actually ran is put back.
+ */
+internal fun ioBufferToRestore(preferred: Double, actual: Double): Double? =
+    preferred.takeIf { it > 0.0 } ?: actual.takeIf { it > 0.0 }
+
 /** The category-option bits of [this]; [highQualityAvailable] says whether the system knows the iOS 26 bit. */
 internal fun AudioSessionOptions.toCategoryOptionBits(highQualityAvailable: Boolean): ULong {
     var bits: ULong = 0uL
@@ -47,6 +58,7 @@ internal fun AudioSessionOptions.toCategoryOptionBits(highQualityAvailable: Bool
     if (bluetoothHighQualityRecording && highQualityAvailable) bits = bits or BLUETOOTH_HIGH_QUALITY_RECORDING
     if (defaultToSpeaker) bits = bits or AVAudioSessionCategoryOptionDefaultToSpeaker
     if (mixWithOthers) bits = bits or AVAudioSessionCategoryOptionMixWithOthers
+    if (duckOthers) bits = bits or AVAudioSessionCategoryOptionDuckOthers
     return bits
 }
 
@@ -112,6 +124,22 @@ internal object PlatformAudioSessionControl : AudioSessionControl {
         }
         refusing(AudioSessionRefusedException.Stage.PREFERRED_INPUT, "given the preferred input") { errorRef ->
             session.setPreferredInput(description, error = errorRef.ptr)
+        }
+    }
+
+    /** What the app had asked for before the suite's first wish. Only the coordinator calls, under its lock. */
+    private var ioBufferBefore: Double? = null
+
+    override fun setPreferredIoBufferDuration(seconds: Double?) {
+        if (seconds != null) {
+            if (ioBufferBefore == null) {
+                ioBufferBefore = ioBufferToRestore(session.preferredIOBufferDuration, session.IOBufferDuration)
+            }
+            session.setPreferredIOBufferDuration(seconds, error = null)
+        } else {
+            val before: Double = ioBufferBefore ?: return
+            ioBufferBefore = null
+            session.setPreferredIOBufferDuration(before, error = null)
         }
     }
 

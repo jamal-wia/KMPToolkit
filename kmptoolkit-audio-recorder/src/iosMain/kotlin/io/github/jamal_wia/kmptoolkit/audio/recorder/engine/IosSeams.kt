@@ -2,12 +2,14 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceId
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SystemMicrophoneMode
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AppAudioBus
-import io.github.jamal_wia.kmptoolkit.core.audio.AppAudioFrames
+import io.github.jamal_wia.kmptoolkit.core.audio.AppAudioSubscription
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineInstance
 
 /** Interleaved Float32 audio of one tap buffer, in the requested rate and the channel count of the tapped bus. */
@@ -47,6 +49,9 @@ internal interface IosCapturePlatform : MicrophoneModePort {
     /** The input port of the current route. */
     fun currentInput(): AudioDeviceInfo?
 
+    /** Where playback of the current route goes; null when it has no output. */
+    fun currentOutput(): AudioOutputKind? = null
+
     /** For a session the app configures itself. */
     fun categoryAllowsRecording(): Boolean
 
@@ -66,6 +71,25 @@ internal interface IosCapturePlatform : MicrophoneModePort {
     fun setGainControl(engine: AudioEngineInstance, enabled: Boolean)
 
     fun gainControlActive(engine: AudioEngineInstance): Boolean
+
+    /** How much voice processing lowers other audio; [strong] is the system's usual level. */
+    fun setDucking(engine: AudioEngineInstance, strong: Boolean) {
+    }
+
+    /** Asks the built-in microphone for stereo; false when the hardware has none. */
+    fun requestStereo(port: AudioDeviceId): Boolean = false
+
+    /** Asks the session for [count] input channels, as many as the route has at most. */
+    fun preferInputChannels(count: Int) {
+    }
+
+    /** Takes back what [preferInputChannels] asked for. */
+    fun resetInputChannels() {
+    }
+
+    /** Takes back what [requestStereo] asked for. */
+    fun resetStereo() {
+    }
 }
 
 /** The platform call of app-audio capture. Runs on the shared engine's queue. */
@@ -80,11 +104,9 @@ internal fun interface IosMixerTapPlatform {
 
 /** What the suite's `AVPlayer`s are playing, which does not pass through the shared engine. */
 internal fun interface IosPlayerAudioPlatform {
-    /** [onAudio] is called on audio threads; returns the function that ends the subscription. */
-    fun subscribe(onAudio: (source: Any, audio: AppAudioFrames) -> Unit): () -> Unit
+    fun subscribe(): AppAudioSubscription
 }
 
 internal object PlatformPlayerAudio : IosPlayerAudioPlatform {
-    override fun subscribe(onAudio: (source: Any, audio: AppAudioFrames) -> Unit): () -> Unit =
-        AppAudioBus.subscribe { source, audio -> onAudio(source, audio) }
+    override fun subscribe(): AppAudioSubscription = AppAudioBus.subscribe()
 }

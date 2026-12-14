@@ -3,13 +3,10 @@
 package io.github.jamal_wia.kmptoolkit.core.audio
 
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.objc.kmpt_set_voice_processing
+import io.github.jamal_wia.kmptoolkit.core.audio.objc.kmpt_start
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
-import kotlinx.cinterop.ObjCObjectVar
-import kotlinx.cinterop.alloc
-import kotlinx.cinterop.memScoped
-import kotlinx.cinterop.ptr
-import kotlinx.cinterop.value
 import platform.AVFAudio.AVAudioEngine
 import platform.AVFAudio.AVAudioEngineConfigurationChangeNotification
 import platform.AVFAudio.AVAudioSessionMediaServicesWereResetNotification
@@ -84,14 +81,11 @@ private class PlatformAudioEngineInstance(onConfigurationChange: () -> Unit) : A
     override val isRunning: Boolean get() = engine.running
 
     override fun setVoiceProcessing(enabled: Boolean) {
-        refusing("switch voice processing") { errorRef ->
-            engine.inputNode.setVoiceProcessingEnabled(enabled, error = errorRef.ptr)
-        }
+        refuse("switch voice processing", kmpt_set_voice_processing(engine.inputNode, enabled))
     }
 
     override fun start() {
-        engine.prepare()
-        refusing("start") { errorRef -> engine.startAndReturnError(errorRef.ptr) }
+        refuse("start", kmpt_start(engine))
     }
 
     override fun stop() {
@@ -102,18 +96,15 @@ private class PlatformAudioEngineInstance(onConfigurationChange: () -> Unit) : A
         NSNotificationCenter.defaultCenter.removeObserver(observer)
     }
 
-    private inline fun refusing(verb: String, call: (ObjCObjectVar<NSError?>) -> Boolean) {
-        memScoped {
-            val errorRef: ObjCObjectVar<NSError?> = alloc()
-            val done: Boolean = call(errorRef)
-            val error: NSError? = errorRef.value
-            if (!done || error != null) {
-                throw AudioEngineException(
-                    message = "AVAudioEngine could not $verb: ${error?.localizedDescription}",
-                    errorDomain = error?.domain,
-                    errorCode = error?.code,
-                )
-            }
+    private fun refuse(verb: String, outcome: Any?) {
+        when (outcome) {
+            null -> Unit
+            is NSError -> throw AudioEngineException(
+                message = "AVAudioEngine could not $verb: ${outcome.localizedDescription}",
+                errorDomain = outcome.domain,
+                errorCode = outcome.code,
+            )
+            else -> AudioGraph.check(verb, outcome.toString())
         }
     }
 }

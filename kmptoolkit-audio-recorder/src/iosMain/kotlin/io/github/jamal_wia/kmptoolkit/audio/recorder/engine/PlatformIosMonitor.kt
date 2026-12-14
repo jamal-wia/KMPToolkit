@@ -5,6 +5,7 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineException
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineInstance
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioGraph
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.AVFAudio.AVAudioEngine
 import platform.AVFAudio.AVAudioInputNode
@@ -37,14 +38,19 @@ internal object PlatformIosMonitor : IosMonitorPlatform {
         val av: AVAudioEngine = engine.engine ?: throw AudioEngineException("The audio engine is gone.")
         val input: AVAudioInputNode = av.inputNode
         val format = input.outputFormatForBus(0u)
-        // Connecting a bus without a usable format raises an Objective-C exception, which cannot be caught here.
+        // Connecting a bus without a usable format raises; refused here so that the reason is readable.
         if (format.sampleRate <= 0.0 || format.channelCount == 0u || !AVAudioSession.sharedInstance().inputAvailable) {
             throw AudioEngineException("The device has no usable audio input.")
         }
         val level = AVAudioMixerNode()
-        av.attachNode(level)
-        av.connect(input, level, format)
-        av.connect(level, av.mainMixerNode, format)
+        AudioGraph.attach(av, level)
+        try {
+            AudioGraph.connect(av, input, level, format)
+            AudioGraph.connect(av, level, av.mainMixerNode, format)
+        } catch (broken: AudioEngineException) {
+            runCatching { AudioGraph.detach(av, level) }
+            throw broken
+        }
         level.outputVolume = gain
         return object : MonitorNode {
             private var closed = false
@@ -56,7 +62,7 @@ internal object PlatformIosMonitor : IosMonitorPlatform {
             override fun close() {
                 if (closed) return
                 closed = true
-                runCatching { av.detachNode(level) }
+                runCatching { AudioGraph.detach(av, level) }
             }
         }
     }

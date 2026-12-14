@@ -9,6 +9,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.MicrophoneOwners
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.encode.CommonEncoderPort
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.outputs.DefaultFileSinkFactory
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.files.Paths
 import io.github.jamal_wia.kmptoolkit.files.FileAccess
 import io.github.jamal_wia.kmptoolkit.files.FileKind
 import io.github.jamal_wia.kmptoolkit.files.getOrNull
@@ -66,10 +67,19 @@ internal class FileAccessRecordingFileSystem(
 
     override fun applicationIdentifier(): String = "app"
 
-    override fun resolve(directory: String, name: String): String = "${directory.trimEnd('/')}/$name"
+    // A path that starts with '/' is taken as it is written, which is what an in-memory file system names its
+    // entries with; anything else is a path of the host (a drive or a share on Windows) and follows the host's rules.
+    override fun resolve(directory: String, name: String): String =
+        if (isLogical(directory)) "${directory.trimEnd('/')}/$name" else Paths.join(directory, name)
 
     override fun parentOf(path: String): String? =
-        path.substringBeforeLast('/', missingDelimiterValue = "").ifEmpty { null }
+        if (isLogical(path)) path.substringBeforeLast('/', missingDelimiterValue = "").ifEmpty { null }
+        else Paths.parentOf(path)
+
+    override fun isAbsolute(path: String): Boolean = isLogical(path) || Paths.isAbsolute(path)
+
+    // path-hygiene-ignore: PH5 a logical name of an injected file system starts with '/' on every host
+    private fun isLogical(path: String): Boolean = path.startsWith('/')
 
     override fun ensureWritableDirectory(path: String): Boolean {
         files.createDirectories(path)

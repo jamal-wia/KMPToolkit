@@ -4,6 +4,7 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
 import android.os.Process
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
+import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingFeature
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 
 /*
@@ -52,6 +53,9 @@ internal interface AudioRecordPort {
     val sessionId: Int
     val isRecording: Boolean
 
+    /** How many frames the platform buffers for this record before it has to drop audio. */
+    val bufferFrames: Int
+
     /** The device the platform routes this record from, or null while it does not say. */
     val routedDeviceId: Int?
 
@@ -60,6 +64,12 @@ internal interface AudioRecordPort {
 
     /** Whether the platform silences this client right now; null before API 29 or when it cannot be read. */
     val isSilenced: Boolean?
+
+    /**
+     * The processing the platform says runs on this record (API 29); empty when it names none or does not tell. What a
+     * vendor does in the HAL may not be listed.
+     */
+    val activeEffects: Set<ProcessingFeature>
 
     fun setRoutingListener(listener: (() -> Unit)?)
 
@@ -103,6 +113,9 @@ internal interface RecordFactory {
     val sdk: Int
 
     fun hasRecordPermission(): Boolean
+
+    /** Whether a phone call rings or is under way, as the audio mode says. */
+    fun isInCall(): Boolean
 
     /** Whether the device declares an unprocessed input source. */
     fun supportsUnprocessedSource(): Boolean

@@ -2,6 +2,9 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
+import android.media.AudioManager
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioModeHold
+import io.github.jamal_wia.kmptoolkit.core.audio.sharedAudioModeOwner
 import android.content.Context
 import android.os.Build
 import io.github.jamal_wia.kmptoolkit.audio.recorder.EncodedOutput
@@ -41,13 +44,14 @@ internal fun androidAudioInputEngine(
     context: Context,
     encoders: EncoderPort = CommonEncoderPort(androidEncoderPort(oggOpusContainers)),
     monitor: MonitorPort = androidMonitorPort(context),
+    records: RecordFactory = AndroidRecordFactory(context.applicationContext),
+    loops: ReaderLoops = ThreadReaderLoops,
 ): AudioInputEngine {
     val application: Context = context.applicationContext
-    val records = AndroidRecordFactory(application)
     val catalog = AndroidDeviceCatalog(application)
     return AudioRecordEngine(
         records = records,
-        loops = ThreadReaderLoops,
+        loops = loops,
         processing = AndroidProcessing(AndroidEffects, records::supportsUnprocessedSource),
         routing = AndroidRouting(Build.VERSION.SDK_INT, catalog, AndroidBluetooth(application)),
         deviceAudio = PlaybackCaptureSource(Build.VERSION.SDK_INT, AndroidProjections),
@@ -55,6 +59,11 @@ internal fun androidAudioInputEngine(
         observeDevices = catalog::observe,
         encoderSupport = { request -> encoderSupport(encoders, request) },
         monitoringSupport = { request -> monitor.support(request.monitoring ?: Monitoring(), request.pcmFormat()) },
+        communicationMode = {
+            val hold: AudioModeHold =
+                sharedAudioModeOwner(application).acquire(AudioManager.MODE_IN_COMMUNICATION)
+            AutoCloseable { hold.release() }
+        },
     )
 }
 

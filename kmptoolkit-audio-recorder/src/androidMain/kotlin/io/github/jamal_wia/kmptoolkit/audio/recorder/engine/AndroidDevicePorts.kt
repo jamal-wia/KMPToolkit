@@ -20,8 +20,10 @@ import io.github.jamal_wia.kmptoolkit.core.audio.CommunicationDeviceRefusal
 import io.github.jamal_wia.kmptoolkit.core.audio.CommunicationDeviceRefusedException
 import io.github.jamal_wia.kmptoolkit.core.audio.sharedAudioModeOwner
 import io.github.jamal_wia.kmptoolkit.core.audio.sharedCommunicationDeviceOwner
+import java.util.concurrent.Executor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 
 private fun Context.audioManager(): AudioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
@@ -33,6 +35,7 @@ private fun AudioDeviceInfo.describe(): PlatformDevice = PlatformDevice(
     isSink = isSink,
     sampleRates = sampleRates.toList(),
     maxChannelCount = channelCounts.maxOrNull(),
+    address = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) address else "",
 )
 
 /** The devices `AudioManager` lists. */
@@ -40,7 +43,7 @@ internal class AndroidDeviceCatalog(context: Context) : DeviceCatalog {
     private val audioManager: AudioManager = context.audioManager()
 
     override fun inputs(): List<PlatformDevice> =
-        audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS).map { it.describe() }
+        audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS).map { it.describe() }.filter { it.isMicrophone }
 
     override fun outputs(): List<PlatformDevice> =
         audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.describe() }
@@ -69,42 +72,87 @@ internal class AndroidBluetooth(private val context: Context) : BluetoothPort {
         }
 
     @TargetApi(Build.VERSION_CODES.S)
-    override fun request(deviceId: Int): AutoCloseable {
+    override fun request(deviceId: Int): CommunicationLink {
         val device: AudioDeviceInfo = audioManager.availableCommunicationDevices.firstOrNull { it.id == deviceId }
             ?: throw CommunicationDeviceRefusedException(CommunicationDeviceRefusal.FAILED)
-        val mode: AudioModeHold = sharedAudioModeOwner(context).acquire(AudioManager.MODE_IN_COMMUNICATION)
+        val reported = MutableStateFlow(LinkState(routed = false, scoConnected = false))
+        // Watching before asking, so that no report is missed.
+        val watching: AutoCloseable = watch(device, reported)
+        var mode: AudioModeHold? = null
         var granted: CommunicationDeviceHold? = null
         try {
+            mode = sharedAudioModeOwner(context).acquire(AudioManager.MODE_IN_COMMUNICATION)
             granted = sharedCommunicationDeviceOwner(context).request(device)
         } finally {
-            if (granted == null) mode.release()
+            if (granted == null) {
+                mode?.release()
+                watching.close()
+            }
         }
         val hold: CommunicationDeviceHold = checkNotNull(granted)
-        return AutoCloseable {
-            hold.release()
-            mode.release()
+        val held: AudioModeHold = checkNotNull(mode)
+        // A device that was already in force changes nothing and is not reported.
+        if (audioManager.communicationDevice?.id == deviceId) reported.update { it.copy(routed = true) }
+        return object : CommunicationLink {
+            override val state: StateFlow<LinkState> = reported
+
+            override fun reassert() = held.reassert()
+
+            override fun close() {
+                watching.close()
+                hold.release()
+                held.release()
+            }
         }
+    }
+
+    @TargetApi(Build.VERSION_CODES.S)
+    private fun watch(device: AudioDeviceInfo, state: MutableStateFlow<LinkState>): AutoCloseable {
+        val routing = AudioManager.OnCommunicationDeviceChangedListener { current ->
+            state.update { it.copy(routed = current?.id == device.id) }
+        }
+        audioManager.addOnCommunicationDeviceChangedListener(Executor { it.run() }, routing)
+        val link: AutoCloseable? = if (device.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
+            watchSco { up -> state.update { it.copy(scoConnected = up) } }
+        } else {
+            null
+        }
+        return AutoCloseable {
+            audioManager.removeOnCommunicationDeviceChangedListener(routing)
+            link?.close()
+        }
+    }
+
+    /** The sticky system broadcast of the classic call link, so the current state is delivered too. */
+    @Suppress("DEPRECATION") // The only broadcast of the classic call link, also sent on API 31 and newer.
+    private fun watchSco(onState: (connected: Boolean) -> Unit): AutoCloseable {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                onState(
+                    intent.getIntExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, -1) ==
+                        AudioManager.SCO_AUDIO_STATE_CONNECTED,
+                )
+            }
+        }
+        // A system broadcast, so the receiver needs no export flag.
+        context.registerReceiver(receiver, IntentFilter(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED))
+        return AutoCloseable { context.unregisterReceiver(receiver) }
     }
 
     @Suppress("DEPRECATION") // startBluetoothSco is the only way to the headset microphone below API 31.
     override fun startSco(): ScoLink {
         val state = MutableStateFlow(false)
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                state.value = intent.getIntExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, -1) ==
-                    AudioManager.SCO_AUDIO_STATE_CONNECTED
-            }
-        }
-        // A system broadcast, so the receiver needs no export flag.
-        context.registerReceiver(receiver, IntentFilter(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED))
+        val watching: AutoCloseable = watchSco { state.value = it }
         val mode: AudioModeHold = sharedAudioModeOwner(context).acquire(AudioManager.MODE_IN_COMMUNICATION)
         audioManager.startBluetoothSco()
         return object : ScoLink {
             override val connected: StateFlow<Boolean> = state
 
+            override fun reassert() = mode.reassert()
+
             override fun close() {
                 audioManager.stopBluetoothSco()
-                context.unregisterReceiver(receiver)
+                watching.close()
                 mode.release()
             }
         }

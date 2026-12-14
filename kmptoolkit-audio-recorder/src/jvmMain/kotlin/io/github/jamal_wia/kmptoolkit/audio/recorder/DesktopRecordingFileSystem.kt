@@ -29,11 +29,16 @@ internal class DesktopRecordingFileSystem(
         return directory.path
     }
 
-    // `sun.java.command` is the main class or the jar, followed by the program's arguments.
+    // A packaged application has the path of its launcher in `jpackage.app-path`; `sun.java.command` is the main class or
+    // the jar, followed by the program's arguments.
     override fun applicationIdentifier(): String {
+        val launcher: String = property("jpackage.app-path").orEmpty()
+            .substringAfterLast('/').substringAfterLast('\\').removeSuffix(".exe")
         val program: String = property("sun.java.command").orEmpty()
         val jar: Int = program.indexOf(".jar")
-        val name: String = if (jar >= 0) {
+        val name: String = if (launcher.isNotEmpty()) {
+            launcher
+        } else if (jar >= 0) {
             program.substring(0, jar).substringAfterLast('/').substringAfterLast('\\')
         } else {
             program.substringBefore(' ').substringAfterLast('/')

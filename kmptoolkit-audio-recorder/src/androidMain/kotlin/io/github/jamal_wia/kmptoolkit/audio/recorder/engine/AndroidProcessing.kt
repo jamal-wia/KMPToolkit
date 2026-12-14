@@ -40,7 +40,12 @@ internal interface EffectHandle {
  * Processing on Android. Nothing on by default: an unprocessed source where the device declares one, else
  * `VOICE_RECOGNITION`, which the compatibility definition requires to come without noise suppression and gain control.
  * Echo cancellation or noise suppression switch to `VOICE_COMMUNICATION` and hold an effect for every feature, so that
- * a feature the source inserts by itself can be turned off and read back.
+ * a feature the source inserts by itself can be turned off.
+ *
+ * Vendors may process in the audio HAL or DSP, which the effect framework neither lists nor switches off. So a feature
+ * is read back [Applied.Off] only where the source cannot carry it (anything on `UNPROCESSED`, noise suppression and
+ * gain control on `VOICE_RECOGNITION`), and a feature the communication source may provide is not refused when the
+ * device lists no effect for it.
  */
 internal class AndroidProcessing(
     private val effects: EffectsPort,
@@ -51,6 +56,8 @@ internal class AndroidProcessing(
         if (request.voiceIsolation == Toggle.On) {
             return unsupported(ProcessingFeature.VOICE_ISOLATION, UnsupportedCode.PLATFORM_CANNOT)
         }
+        // The communication source may do the processing itself; the read-back then says unknown.
+        if (communication(request)) return null
         val missing: ProcessingFeature? = requested(request).firstOrNull { !effects.isAvailable(it) }
         return missing?.let { unsupported(it, UnsupportedCode.HARDWARE_ABSENT) }
     }
@@ -58,7 +65,8 @@ internal class AndroidProcessing(
     override fun support(feature: ProcessingFeature): Support = when {
         feature == ProcessingFeature.VOICE_ISOLATION -> Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
         effects.isAvailable(feature) -> Support.Supported
-        else -> Support.No(Unsupported(UnsupportedCode.HARDWARE_ABSENT))
+        // The platform does not say what the communication source does by itself.
+        else -> Support.Unknown
     }
 
     override fun source(request: ProcessingRequest): Int = when {
@@ -68,18 +76,21 @@ internal class AndroidProcessing(
         else -> MediaRecorder.AudioSource.VOICE_RECOGNITION
     }
 
-    override fun attach(sessionId: Int, request: ProcessingRequest): AttachedProcessing {
+    override fun attach(sessionId: Int, request: ProcessingRequest, source: Int): AttachedProcessing {
         val held: MutableList<EffectHandle> = mutableListOf()
         val applied: Map<ProcessingFeature, Applied> = EFFECT_FEATURES.associateWith { feature ->
             val wanted: Boolean = feature in requested(request)
-            // Without the communication source nothing inserts an effect that was not asked for.
-            if (!wanted && !communication(request)) return@associateWith Applied.Off
-            val handle: EffectHandle = effects.create(feature, sessionId) ?: return@associateWith Applied.Unknown
+            val unclaimed: Applied = if (carries(source, feature)) Applied.Unknown else Applied.Off
+            // Only the communication source inserts an effect that was not asked for.
+            if (!wanted && source != MediaRecorder.AudioSource.VOICE_COMMUNICATION) return@associateWith unclaimed
+            val handle: EffectHandle = effects.create(feature, sessionId)
+                ?: return@associateWith if (wanted) Applied.Unknown else unclaimed
             held.add(handle)
             handle.setEnabled(wanted)
             when (handle.enabled) {
                 true -> Applied.On
-                false -> Applied.Off
+                // A disabled effect says nothing about what the vendor does below it.
+                false -> unclaimed
                 null -> Applied.Unknown
             }
         }
@@ -103,6 +114,14 @@ internal class AndroidProcessing(
         if (request.noiseSuppression == Toggle.On) add(ProcessingFeature.NOISE_SUPPRESSION)
         if (request.echoCancellation == Toggle.On) add(ProcessingFeature.ECHO_CANCELLATION)
         if (request.gainControl == Toggle.On) add(ProcessingFeature.GAIN_CONTROL)
+    }
+
+    /** Whether audio of [source] may be processed for [feature] without the library asking for it. */
+    private fun carries(source: Int, feature: ProcessingFeature): Boolean = when (source) {
+        MediaRecorder.AudioSource.UNPROCESSED -> false
+        // The compatibility definition rules out noise suppression and gain control, not echo cancellation.
+        MediaRecorder.AudioSource.VOICE_RECOGNITION -> feature == ProcessingFeature.ECHO_CANCELLATION
+        else -> true
     }
 
     private fun communication(request: ProcessingRequest): Boolean =

@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
+import io.github.jamal_wia.kmptoolkit.files.Paths
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.AudioEncoder
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.AudioInputEngine
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EncoderPort
@@ -70,6 +71,7 @@ internal class ScriptedEngine : AudioInputEngine {
     var onStart: ScriptedEngine.() -> Unit = {}
     var pauseFailure: RecorderError? = null
     var resumeFailure: RecorderError? = null
+    var openedOutput: AudioOutputKind? = null
     val calls: MutableList<String> = mutableListOf()
     private var sink: EngineSink? = null
     private var generation: Long = 0
@@ -93,6 +95,7 @@ internal class ScriptedEngine : AudioInputEngine {
             ActualFormat(spec.request.format, null, null, CapturePrecision.FLOAT32, resampledFrom),
             ActualInput(null, InputKind.BUILT_IN, null),
             AppliedProcessing(Applied.Off, Applied.Off, Applied.Off, Applied.Off, null),
+            openedOutput,
         )
     }
 
@@ -299,6 +302,12 @@ internal class Harness(
 internal fun CoroutineScope.launchEager(scheduler: TestCoroutineScheduler, block: suspend CoroutineScope.() -> Unit): Job =
     launch(UnconfinedTestDispatcher(scheduler), block = block)
 
+/**
+ * The configured directory of the scripted recorders. [RecordingStorage] takes only a path the host calls
+ * absolute, so where "/recordings" is not one (a Windows JVM) it gets a drive; nothing is ever created there.
+ */
+internal val RECORDINGS: String = if (Paths.isAbsolute("/recordings")) "/recordings" else "C:\\recordings"
+
 /** 16 kHz mono float with 100-sample chunks unless said otherwise. */
 internal fun request(
     files: List<FileOutput> = listOf(WavOutput()),
@@ -324,5 +333,5 @@ internal fun request(
     pause = pause,
     monitoring = monitoring,
     level = LevelSettings(window = 100.milliseconds / 16),
-    storage = RecordingStorage(directoryPath = "/recordings"),
+    storage = RecordingStorage(directoryPath = RECORDINGS),
 )

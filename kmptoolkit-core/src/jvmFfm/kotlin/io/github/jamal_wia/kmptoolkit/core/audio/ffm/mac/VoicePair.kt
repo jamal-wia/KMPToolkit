@@ -3,8 +3,9 @@ package io.github.jamal_wia.kmptoolkit.core.audio.ffm.mac
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import java.lang.foreign.MemorySegment
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.locks.LockSupport
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 
 /** What the voice-processing unit plays, and so cancels from its input: [io] fills each cycle of its element 0. */
 internal class MacEcho(val sampleRate: Int, val channelCount: Int, val io: MacIo)
@@ -117,28 +118,45 @@ internal class VoicePair {
 
 /** The IO procedure of the voice unit's output: silence until a playback is connected. */
 internal class EchoSlot : MacIo {
-    // low-level-sync: native-callback - read by the real-time thread, which must not block
-    private val connected: AtomicReference<MacIo?> = AtomicReference()
+    /** Read by the real-time thread: reading a cell takes no lock, and only other threads write it. */
+    private val connected: MutableStateFlow<MacIo?> = MutableStateFlow(null)
 
-    // low-level-sync: native-callback - cycles inside the connected procedure
+    // low-level-sync: native-callback - cycles inside the connected procedure, counted by the real-time thread
     private val inside: AtomicInteger = AtomicInteger()
 
-    fun connect(io: MacIo) = connected.set(io)
+    /** The threads that wait in [disconnect] for a cycle to leave. */
+    private val waiters: MutableStateFlow<List<Thread>> = MutableStateFlow(emptyList())
+
+    fun connect(io: MacIo) {
+        connected.value = io
+    }
 
     /** When it returns, [io] is not running and will not be called again. */
     fun disconnect(io: MacIo) {
         connected.compareAndSet(io, null)
-        // low-level-sync: native-callback - at most the rest of one IO cycle
-        while (inside.get() > 0) Thread.onSpinWait()
+        val caller: Thread = Thread.currentThread()
+        var interrupted = false
+        waiters.update { it + caller }
+        while (inside.get() > 0) {
+            // low-level-sync: native-callback - the IO thread must not block, so it wakes this thread by unpark
+            LockSupport.park(this)
+            if (Thread.interrupted()) interrupted = true
+        }
+        waiters.update { it - caller }
+        if (interrupted) caller.interrupt()
     }
 
     override fun process(samples: MemorySegment, frames: Int, hostTimeNanos: Long) {
         inside.incrementAndGet()
         try {
-            val io: MacIo? = connected.get()
+            val io: MacIo? = connected.value
             if (io == null) samples.fill(0) else io.process(samples, frames, hostTimeNanos)
         } finally {
-            inside.decrementAndGet()
+            if (inside.decrementAndGet() == 0) {
+                val waiting: List<Thread> = waiters.value
+                // low-level-sync: native-callback - unpark never blocks; an index loop allocates no iterator
+                for (index: Int in waiting.indices) LockSupport.unpark(waiting[index])
+            }
         }
     }
 }

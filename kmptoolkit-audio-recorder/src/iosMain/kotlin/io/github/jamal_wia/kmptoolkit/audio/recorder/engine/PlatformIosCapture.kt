@@ -4,16 +4,21 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceId
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SystemMicrophoneMode
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineException
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineInstance
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioGraph
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.useContents
 import platform.AVFAudio.AVAudioEngine
 import platform.AVFAudio.AVAudioInputNode
 import platform.AVFAudio.AVAudioSession
+import platform.AVFAudio.AVAudioSessionDataSourceDescription
+import platform.AVFAudio.AVAudioSessionPolarPatternStereo
+import platform.AVFAudio.AVAudioStereoOrientationPortrait
 import platform.AVFAudio.AVAudioSessionCategoryPlayAndRecord
 import platform.AVFAudio.AVAudioSessionCategoryRecord
 import platform.AVFAudio.AVAudioSessionPortBluetoothHFP
@@ -62,8 +67,8 @@ internal object PlatformIosCapture : IosCapturePlatform, IosMixerTapPlatform {
         if (rate <= 0 || channels <= 0) throw AudioEngineException("The mixer has no usable format.")
         val converter = PcmConverter(format, sampleRate)
         val delivery = TapDelivery(sampleRate, converter.channelCount, rate, onBlock)
-        mixer.installTapOnBus(0u, bufferSize = TAP_FRAMES, format = null) { buffer, time ->
-            if (buffer == null) return@installTapOnBus
+        AudioGraph.installTap(mixer, TAP_FRAMES, format = null) { buffer, time ->
+            if (buffer == null) return@installTap
             delivery.deliver(buffer.frameLength.toInt(), hostNanos(time)) { converter.convert(buffer) }
         }
         return object : InputTap {
@@ -73,7 +78,7 @@ internal object PlatformIosCapture : IosCapturePlatform, IosMixerTapPlatform {
             override fun remove() {
                 if (removed) return
                 removed = true
-                runCatching { mixer.removeTapOnBus(0u) }
+                runCatching { AudioGraph.removeTap(mixer) }
             }
         }
     }
@@ -92,6 +97,9 @@ internal object PlatformIosCapture : IosCapturePlatform, IosMixerTapPlatform {
 
     override fun currentInput(): AudioDeviceInfo? =
         session.currentRoute.inputs.firstOrNull()?.let { info(it as AVAudioSessionPortDescription) }
+
+    override fun currentOutput(): AudioOutputKind? =
+        session.currentRoute.outputs.firstOrNull()?.let { iosOutputKind((it as AVAudioSessionPortDescription).portType) }
 
     override fun categoryAllowsRecording(): Boolean =
         session.category == AVAudioSessionCategoryPlayAndRecord || session.category == AVAudioSessionCategoryRecord
@@ -117,6 +125,48 @@ internal object PlatformIosCapture : IosCapturePlatform, IosMixerTapPlatform {
         return Support.Supported
     }
 
+    override fun setDucking(engine: AudioEngineInstance, strong: Boolean) {
+        val av: AVAudioEngine = engine.engine ?: return
+        AudioGraph.setVoiceProcessingDucking(av.inputNode, strong)
+    }
+
+    private var stereo: StereoChange? = null
+    private var channels: ChannelChange? = null
+
+    override fun preferInputChannels(count: Int) {
+        val change: ChannelChange = channels ?: ChannelChange(SessionChannelPreferences(session)).also { channels = it }
+        change.prefer(count, beyondMaximum = stereo != null)
+    }
+
+    override fun resetInputChannels() {
+        channels?.undo()
+        channels = null
+    }
+
+    override fun requestStereo(port: AudioDeviceId): Boolean {
+        val input: AVAudioSessionPortDescription = session.availableInputs.orEmpty()
+            .filterIsInstance<AVAudioSessionPortDescription>()
+            .firstOrNull { it.UID == port.value } ?: return false
+        val source: AVAudioSessionDataSourceDescription = input.dataSources.orEmpty()
+            .filterIsInstance<AVAudioSessionDataSourceDescription>()
+            .firstOrNull { AVAudioSessionPolarPatternStereo in it.supportedPolarPatterns.orEmpty() }
+            ?: return false
+        // A request that is still in force keeps the values from before it.
+        val change: StereoChange = stereo ?: StereoChange(SessionStereoPreferences(session, input, source))
+        val applied: Boolean = change.apply(
+            stereoPattern = AVAudioSessionPolarPatternStereo,
+            source = source,
+            portrait = AVAudioStereoOrientationPortrait,
+        )
+        if (applied) stereo = change
+        return applied
+    }
+
+    override fun resetStereo() {
+        stereo?.undo()
+        stereo = null
+    }
+
     private fun majorVersion(): Long =
         NSProcessInfo.processInfo.operatingSystemVersion.useContents { majorVersion }
 
@@ -129,15 +179,15 @@ internal object PlatformIosCapture : IosCapturePlatform, IosMixerTapPlatform {
         val format = input.outputFormatForBus(0u)
         val rate: Int = format.sampleRate.toInt()
         val channels: Int = format.channelCount.toInt()
-        // A tap on a bus without a usable format raises an Objective-C exception, which cannot be caught here.
+        // A tap on a bus without a usable format raises; refused here so that the reason is readable.
         if (rate <= 0 || channels <= 0 || !session.inputAvailable) {
             throw AudioEngineException("The device has no usable audio input.")
         }
         val converter = PcmConverter(format, sampleRate)
         val delivery = TapDelivery(sampleRate, converter.channelCount, rate, onBlock)
         // Format nil: the tap takes the bus's own format, whatever it is by now.
-        input.installTapOnBus(0u, bufferSize = TAP_FRAMES, format = null) { buffer, time ->
-            if (buffer == null) return@installTapOnBus
+        AudioGraph.installTap(input, TAP_FRAMES, format = null) { buffer, time ->
+            if (buffer == null) return@installTap
             delivery.deliver(buffer.frameLength.toInt(), hostNanos(time)) { converter.convert(buffer) }
         }
         return object : InputTap {
@@ -147,7 +197,7 @@ internal object PlatformIosCapture : IosCapturePlatform, IosMixerTapPlatform {
             override fun remove() {
                 if (removed) return
                 removed = true
-                runCatching { input.removeTapOnBus(0u) }
+                runCatching { AudioGraph.removeTap(input) }
             }
         }
     }

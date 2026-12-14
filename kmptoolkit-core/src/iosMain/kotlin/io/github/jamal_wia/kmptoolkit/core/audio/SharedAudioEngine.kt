@@ -5,9 +5,16 @@ package io.github.jamal_wia.kmptoolkit.core.audio
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import platform.AVFAudio.AVAudioEngine
 
-/** What a client does with the engine; there is at most one [INPUT] client at a time. */
+/**
+ * What a client does with the engine. There is at most one [INPUT] client at a time, and at most one
+ * [MIXER_TAP] client: a bus of a node carries one tap only.
+ */
 @ToolkitInternalApi
-public enum class AudioEngineClientKind { INPUT, PLAYER, MONITOR }
+public enum class AudioEngineClientKind { INPUT, PLAYER, MONITOR, MIXER_TAP }
+
+/** The error domain of the [AudioEngineException] that refuses a second input or mixer-tap client. */
+@ToolkitInternalApi
+public const val AUDIO_ENGINE_BUSY_DOMAIN: String = "kmptoolkit.busy"
 
 /** A refusal or failure of the engine. */
 @ToolkitInternalApi
@@ -108,6 +115,13 @@ public interface AudioEngineLease {
 
     /** Detaches the client; the last release stops and drops the engine. Idempotent, never throws. */
     public fun release()
+
+    /**
+     * Runs [block] on the engine queue if the lease is live and the engine is running there, and says
+     * whether it did. A player node may only start on a running engine, and only the engine queue can
+     * tell whether it is: the system, a voice-processing switch and an interruption stop it at any time.
+     */
+    public fun ifRunning(block: () -> Unit): Boolean
 }
 
 /**
@@ -130,8 +144,9 @@ public interface AudioEngineLease {
 @ToolkitInternalApi
 public interface AudioEngineHost {
     /**
-     * Attaches [client]. Throws [AudioEngineException] for a second input client, and whatever the engine
-     * or the client throws, leaving nothing attached.
+     * Attaches [client]. Throws [AudioEngineException] for a second input or mixer-tap client (with
+     * [AUDIO_ENGINE_BUSY_DOMAIN] as its domain), and whatever the engine or the client throws, leaving
+     * nothing attached.
      */
     public fun attach(client: AudioEngineClient): AudioEngineLease
 }
@@ -156,8 +171,13 @@ internal class DefaultAudioEngineHost(private val port: AudioEnginePort) : Audio
     }
 
     override fun attach(client: AudioEngineClient): AudioEngineLease = port.onQueue {
-        if (client.kind == AudioEngineClientKind.INPUT && leases.any { it.isInput }) {
-            throw AudioEngineException("The shared audio engine already has an input client.")
+        val single: Boolean =
+            client.kind == AudioEngineClientKind.INPUT || client.kind == AudioEngineClientKind.MIXER_TAP
+        if (single && leases.any { it.client.kind == client.kind }) {
+            throw AudioEngineException(
+                message = "The shared audio engine already has a ${client.kind} client.",
+                errorDomain = AUDIO_ENGINE_BUSY_DOMAIN,
+            )
         }
         val engine: AudioEngineInstance = instance ?: open()
         val wasRunning: Boolean = engine.isRunning
@@ -266,6 +286,12 @@ internal class DefaultAudioEngineHost(private val port: AudioEnginePort) : Audio
                 val engine: AudioEngineInstance = checkNotNull(instance)
                 if (leases.none { it.wantsRunning } && engine.isRunning) engine.stop()
             }
+        }
+
+        override fun ifRunning(block: () -> Unit): Boolean = port.onQueue {
+            val running: Boolean = this in leases && instance?.isRunning == true
+            if (running) block()
+            running
         }
 
         override fun release() {

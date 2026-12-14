@@ -90,6 +90,9 @@ internal class FakeDesktopAudioHost(
         }
     }
 
+    /** The device the system connects captures to, as a native host tells it. */
+    var connected: String? = null
+
     /** Thrown by the next opens. */
     var openFailure: DesktopAudioError? = null
 
@@ -124,6 +127,8 @@ internal class FakeDesktopAudioHost(
 
     class Capture(val request: DesktopStreamRequest, val sink: DesktopCaptureSink, format: DesktopStreamFormat) :
         Stream(format) {
+        override var connectedDeviceId: String? = null
+
         override val applied: MutableStateFlow<Map<DesktopVoiceFeature, Boolean>> = MutableStateFlow(emptyMap())
 
         fun deliver(vararg samples: Float) = sink.onAudio(samples, samples.size / format.channelCount, null, 0)
@@ -169,7 +174,7 @@ internal class FakeDesktopAudioHost(
         if (rates?.contains(request.format.sampleRate) == false) {
             throw DesktopAudioException(DesktopAudioError.UNSUPPORTED_FORMAT)
         }
-        return Capture(request, sink, granted(request.format)).also {
+        return Capture(request, sink, granted(request.format)).also { it.connectedDeviceId = connected }.also {
             it.applied.value = readBack
             captures += it
         }

@@ -47,6 +47,8 @@ public value class RecordingId(public val value: String) {
  * @param level level metering settings.
  * @param storage directory and name prefix of generated files.
  * @param minimumFreeSpaceBytes free space checked at prepare and kept as a reserve while recording; 0 turns it off.
+ * @param playback what playback and other apps' audio do while the microphone is held; null leaves it to the
+ *   platform (see [PlaybackPolicy]).
  * @throws IllegalArgumentException when [preRoll] or [minimumFreeSpaceBytes] is out of range.
  * @since 8.0.0
  */
@@ -66,6 +68,7 @@ public class RecordingRequest(
     public val level: LevelSettings = LevelSettings(),
     public val storage: RecordingStorage = RecordingStorage(),
     public val minimumFreeSpaceBytes: Long = 8L * 1024 * 1024,
+    public val playback: PlaybackPolicy? = null,
 ) {
     init {
         require(preRoll >= Duration.ZERO && preRoll <= 60.seconds) { "preRoll must be in 0..60s, was $preRoll" }
@@ -76,7 +79,7 @@ public class RecordingRequest(
 
     private fun fields(): List<Any?> = listOf(
         outputs, sources, format, processing, id, interruption, deviceLoss, pause, preRoll, trigger, split,
-        monitoring, level, storage, minimumFreeSpaceBytes,
+        monitoring, level, storage, minimumFreeSpaceBytes, playback,
     )
 
     override fun equals(other: Any?): Boolean =
@@ -88,5 +91,5 @@ public class RecordingRequest(
         "RecordingRequest(outputs=$outputs, sources=$sources, format=$format, processing=$processing, id=$id, " +
             "interruption=$interruption, deviceLoss=$deviceLoss, pause=$pause, preRoll=$preRoll, " +
             "trigger=$trigger, split=$split, monitoring=$monitoring, level=$level, storage=$storage, " +
-            "minimumFreeSpaceBytes=$minimumFreeSpaceBytes)"
+            "minimumFreeSpaceBytes=$minimumFreeSpaceBytes, playback=$playback)"
 }

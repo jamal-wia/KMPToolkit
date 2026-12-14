@@ -2,7 +2,10 @@
 
 package io.github.jamal_wia.kmptoolkit.core.audio
 
+import io.github.jamal_wia.kmptoolkit.core.ReentrantLockHandle
+import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.newReentrantLock
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -11,6 +14,9 @@ import kotlinx.coroutines.flow.asSharedFlow
 import platform.AVFAudio.AVAudioSessionInterruptionNotification
 import platform.AVFAudio.AVAudioSessionInterruptionOptionKey
 import platform.AVFAudio.AVAudioSessionInterruptionOptionShouldResume
+import platform.AVFAudio.AVAudioSessionInterruptionReasonAppWasSuspended
+import platform.AVFAudio.AVAudioSessionInterruptionReasonBuiltInMicMuted
+import platform.AVFAudio.AVAudioSessionInterruptionReasonKey
 import platform.AVFAudio.AVAudioSessionInterruptionTypeBegan
 import platform.AVFAudio.AVAudioSessionInterruptionTypeKey
 import platform.AVFAudio.AVAudioSessionInterruptionWasSuspendedKey
@@ -20,7 +26,6 @@ import platform.AVFAudio.AVAudioSessionRouteChangeNotification
 import platform.AVFAudio.AVAudioSessionRouteChangePreviousRouteKey
 import platform.AVFAudio.AVAudioSessionRouteChangeReasonKey
 import platform.AVFAudio.AVAudioSessionRouteDescription
-import platform.Foundation.NSLock
 import platform.Foundation.NSNotification
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSNumber
@@ -41,6 +46,7 @@ public data class AudioSessionOptions(
     public val bluetoothHighQualityRecording: Boolean = false,
     public val defaultToSpeaker: Boolean = false,
     public val mixWithOthers: Boolean = false,
+    public val duckOthers: Boolean = false,
 )
 
 /** What one module needs from the process-wide `AVAudioSession` while it holds it. */
@@ -52,6 +58,8 @@ public class AudioSessionNeed(
     public val options: AudioSessionOptions = AudioSessionOptions(),
     /** A short name of the holder, used only in diagnostic messages. */
     public val owner: String,
+    /** A short IO cycle for a holder that plays what it records, or null to leave the system's. */
+    public val preferredIoBufferSeconds: Double? = null,
 )
 
 /** A refusal of the system (or of the coordinator's single-input rule). Nothing is swallowed into a log. */
@@ -69,8 +77,14 @@ public class AudioSessionRefusedException(
 @ToolkitInternalApi
 public sealed interface AudioSessionEvent {
 
-    /** An interruption began; [wasSuspended] tells that the app was suspended and learns of it late. */
-    public data class InterruptionBegan(public val wasSuspended: Boolean) : AudioSessionEvent
+    /**
+     * An interruption began; [wasSuspended] tells that the app was suspended and learns of it late,
+     * [builtInMicMuted] that the hardware muted the built-in microphone (a closed iPad cover).
+     */
+    public data class InterruptionBegan(
+        public val wasSuspended: Boolean,
+        public val builtInMicMuted: Boolean = false,
+    ) : AudioSessionEvent
 
     /** An interruption ended; [shouldResume] is the system's advice. */
     public data class InterruptionEnded(public val shouldResume: Boolean) : AudioSessionEvent
@@ -117,6 +131,13 @@ public interface AudioSessionControl {
 
     /** Sets the preferred input by port UID, or clears it with null; throws with `PREFERRED_INPUT`. */
     public fun setPreferredInput(port: String?)
+
+    /**
+     * Asks for IO cycles of [seconds], or with null puts back what was asked for before. A wish the system
+     * may not grant; never throws.
+     */
+    public fun setPreferredIoBufferDuration(seconds: Double?) {
+    }
 }
 
 /**
@@ -126,8 +147,9 @@ public interface AudioSessionControl {
  * - Category: `PlayAndRecord` while any input hold lives, otherwise `Playback`.
  * - Mode: that of the most recent input hold; with no input hold, of the most recent playback hold.
  * - Options: Bluetooth HFP and high-quality recording come from the input hold; A2DP, default-to-speaker
- *   and mix-with-others are the OR over the live holds. In `Playback` only mix-with-others applies (the
- *   others are not valid there).
+ *   mix-with-others and duck-others are the OR over the live holds. In `Playback` only mix-with-others
+ *   and duck-others apply (the others are not valid there).
+ * - The preferred IO cycle is the shortest any live hold asks for.
  * - `setCategory` runs only when the merged configuration differs from the one last applied, or nothing
  *   is known to be applied (first use, after the last release, after a media-services reset). The session
  *   is activated on every [acquire], because the system may have deactivated it meanwhile.
@@ -168,6 +190,14 @@ public interface AudioSessionHold {
      * dropped.
      */
     public fun reactivate()
+
+    /**
+     * [reactivate] that sets the configuration even when nothing about the holds changed: for after the
+     * system has changed it behind the coordinator's back, as switching voice processing does.
+     */
+    public fun reconfigure() {
+        reactivate()
+    }
 
     /**
      * Sets the preferred input (a port UID), or clears it with null. A preference set by this hold is
@@ -214,6 +244,7 @@ private fun merge(needs: List<AudioSessionNeed>): SessionConfiguration {
             bluetoothHighQualityRecording = input?.options?.bluetoothHighQualityRecording == true,
             defaultToSpeaker = playAndRecord && needs.any { it.options.defaultToSpeaker },
             mixWithOthers = needs.any { it.options.mixWithOthers },
+            duckOthers = needs.any { it.options.duckOthers },
         ),
     )
 }
@@ -228,8 +259,27 @@ internal class DefaultAudioSessionCoordinator(
     private val onContended: () -> Unit = {},
 ) : AudioSessionCoordinator {
 
-    // low-level-sync: native-callback - acquire and release are synchronous (release runs on cleanup paths that cannot suspend), and the lock is held across the platform call so a last release cannot deactivate the session another caller was just given
-    private val lock: NSLock = NSLock()
+    /**
+     * Blocking: acquire and release are synchronous. It is held across the platform call, so a last release
+     * cannot deactivate the session another caller was just given.
+     */
+    private val lock: StateMachineLock = StateMachineLock(
+        object : ReentrantLockHandle {
+            // low-level-sync: blocking-thread - the lock under StateMachineLock, wrapped so a test sees contention
+            private val delegate: ReentrantLockHandle = newReentrantLock()
+
+            override fun lock() {
+                if (!delegate.tryLock()) {
+                    onContended()
+                    delegate.lock()
+                }
+            }
+
+            override fun unlock() = delegate.unlock()
+
+            override fun tryLock(): Boolean = delegate.tryLock()
+        },
+    )
 
     // Guarded by `lock`.
     private val holds: MutableList<Hold> = mutableListOf()
@@ -238,6 +288,7 @@ internal class DefaultAudioSessionCoordinator(
     private var preferredBy: Hold? = null
     private var preferredPort: String? = null
     private var restoreFailures: Int = 0
+    private var appliedIoBuffer: Double? = null
 
     /** Set by the reset observer, which must not take [lock]; consumed under it. */
     private val resetPending: MutableStateFlow<Boolean> = MutableStateFlow(false)
@@ -250,16 +301,16 @@ internal class DefaultAudioSessionCoordinator(
     override val events: Flow<AudioSessionEvent> = eventFlow.asSharedFlow()
 
     /** How many holds are live, for the module's own tests. */
-    internal val holdCount: Int get() = locked { holds.size }
+    internal val holdCount: Int get() = lock.exclusive { holds.size }
 
     /** How many times putting the saved configuration back was refused, for the module's own tests. */
-    internal val restoreFailureCount: Int get() = locked { restoreFailures }
+    internal val restoreFailureCount: Int get() = lock.exclusive { restoreFailures }
 
     init {
         observe(notificationCenter)
     }
 
-    override fun acquire(need: AudioSessionNeed): AudioSessionHold = locked {
+    override fun acquire(need: AudioSessionNeed): AudioSessionHold = lock.exclusive {
         val other: Hold? = holds.firstOrNull { it.need.input }
         if (need.input && other != null) {
             throw AudioSessionRefusedException(
@@ -278,18 +329,22 @@ internal class DefaultAudioSessionCoordinator(
             if (holds.isEmpty()) restoreSaved() else runCatching { apply(merge(holds.map { it.need })) }
             throw refusal
         }
-        Hold(need).also { holds.add(it) }
+        Hold(need).also {
+            holds.add(it)
+            applyIoBuffer()
+        }
     }
 
     private fun release(hold: Hold) {
-        locked {
-            if (!holds.remove(hold)) return@locked
+        lock.exclusive {
+            if (!holds.remove(hold)) return@exclusive
             consumeReset()
             if (preferredBy === hold) {
                 preferredBy = null
                 preferredPort = null
                 runCatching { control.setPreferredInput(null) }
             }
+            applyIoBuffer()
             if (holds.isNotEmpty()) {
                 runCatching { apply(merge(holds.map { it.need })) }
             } else {
@@ -300,21 +355,23 @@ internal class DefaultAudioSessionCoordinator(
     }
 
     private fun setPreferredInput(hold: Hold, port: String?) {
-        locked {
-            if (hold !in holds) return@locked
+        lock.exclusive {
+            if (hold !in holds) return@exclusive
             control.setPreferredInput(port)
             preferredBy = if (port != null) hold else null
             preferredPort = port
         }
     }
 
-    private fun reactivate(hold: Hold) {
-        locked {
-            if (hold !in holds) return@locked
+    private fun reactivate(hold: Hold, again: Boolean) {
+        lock.exclusive {
+            if (hold !in holds) return@exclusive
             consumeReset()
+            // What the system changed by itself is not in `applied`.
+            if (again) applied = null
             apply(merge(holds.map { it.need }))
             control.activate()
-            if (preferredBy !== hold) return@locked
+            if (preferredBy !== hold) return@exclusive
             try {
                 control.setPreferredInput(preferredPort)
             } catch (refusal: Throwable) {
@@ -332,6 +389,14 @@ internal class DefaultAudioSessionCoordinator(
         applied = null
         control.configure(target.category, target.mode, target.options)
         applied = target
+    }
+
+    /** Call under [lock]. */
+    private fun applyIoBuffer() {
+        val wanted: Double? = holds.mapNotNull { it.need.preferredIoBufferSeconds }.minOrNull()
+        if (wanted == appliedIoBuffer) return
+        appliedIoBuffer = wanted
+        runCatching { control.setPreferredIoBufferDuration(wanted) }
     }
 
     /** Puts back what the epoch started with. Call under [lock]. */
@@ -374,8 +439,14 @@ internal class DefaultAudioSessionCoordinator(
         val userInfo: Map<Any?, *> = notification?.userInfo ?: return null
         val type: NSNumber = userInfo[AVAudioSessionInterruptionTypeKey] as? NSNumber ?: return null
         if (type.unsignedLongValue == AVAudioSessionInterruptionTypeBegan) {
+            // The reason key exists from iOS 14.5; the older one is deprecated since then.
+            val reason: ULong? = (userInfo[AVAudioSessionInterruptionReasonKey] as? NSNumber)?.unsignedLongValue
             val suspended: NSNumber? = userInfo[AVAudioSessionInterruptionWasSuspendedKey] as? NSNumber
-            return AudioSessionEvent.InterruptionBegan(wasSuspended = suspended?.boolValue == true)
+            return AudioSessionEvent.InterruptionBegan(
+                wasSuspended = reason == AVAudioSessionInterruptionReasonAppWasSuspended ||
+                    suspended?.boolValue == true,
+                builtInMicMuted = reason == AVAudioSessionInterruptionReasonBuiltInMicMuted,
+            )
         }
         val options: NSNumber? = userInfo[AVAudioSessionInterruptionOptionKey] as? NSNumber
         val bits: ULong = options?.unsignedLongValue ?: 0uL
@@ -384,25 +455,17 @@ internal class DefaultAudioSessionCoordinator(
         )
     }
 
-    private inline fun <T> locked(block: () -> T): T {
-        if (!lock.tryLock()) {
-            onContended()
-            lock.lock()
-        }
-        try {
-            return block()
-        } finally {
-            lock.unlock()
-        }
-    }
-
     private inner class Hold(val need: AudioSessionNeed) : AudioSessionHold {
         override fun release() {
             release(this)
         }
 
         override fun reactivate() {
-            reactivate(this)
+            reactivate(this, again = false)
+        }
+
+        override fun reconfigure() {
+            reactivate(this, again = true)
         }
 
         override fun setPreferredInput(port: String?) {

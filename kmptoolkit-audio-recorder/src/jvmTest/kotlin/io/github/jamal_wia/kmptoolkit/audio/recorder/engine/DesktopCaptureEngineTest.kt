@@ -125,6 +125,19 @@ class DesktopCaptureEngineTest {
     }
 
     @Test
+    fun `the input reported is the one the system connected the default choice to`() = runTest {
+        host.devices.value = listOf(
+            DesktopDevice("mic", "Mic", isInput = true, isOutput = false, isDefaultInput = true),
+            DesktopDevice("usb", "USB mic", isInput = true, isOutput = false),
+        )
+        host.connected = "usb"
+
+        val opened = engine().opened()
+
+        assertEquals("usb", opened.input?.device?.id?.value)
+    }
+
+    @Test
     fun `a 16 bit line is reported as such`() = runTest {
         host.granted = { DesktopStreamFormat(it.sampleRate, it.channelCount, DesktopSampleFormat.INT16) }
         val engine = engine()

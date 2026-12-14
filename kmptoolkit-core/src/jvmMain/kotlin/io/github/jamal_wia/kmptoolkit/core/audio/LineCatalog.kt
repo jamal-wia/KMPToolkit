@@ -62,15 +62,39 @@ internal interface LineCatalog {
 
 internal fun DesktopStreamFormat.toAudioFormat(): AudioFormat {
     val encoding: AudioFormat.Encoding = when (sampleFormat) {
-        DesktopSampleFormat.INT16 -> AudioFormat.Encoding.PCM_SIGNED
+        DesktopSampleFormat.INT16, DesktopSampleFormat.INT24, DesktopSampleFormat.INT32 ->
+            AudioFormat.Encoding.PCM_SIGNED
         DesktopSampleFormat.FLOAT32 -> AudioFormat.Encoding.PCM_FLOAT
     }
     val rate: Float = sampleRate.toFloat()
     return AudioFormat(encoding, rate, sampleFormat.bytes * 8, channelCount, channelCount * sampleFormat.bytes, rate, false)
 }
 
-/** Line buffers hold this many blocks, so a late thread does not lose sound at once. */
+/** A playback line holds this many blocks: enough that a late thread is not heard, and it is what sets the latency. */
 private const val BUFFERED_BLOCKS: Int = 4
+
+/**
+ * The buffer to ask a line for, in bytes. A capture line holds a second: a `read` returns as soon as one block is there,
+ * so this adds no latency, and a reader held up by a garbage collection or a busy machine loses nothing, which Java
+ * Sound would not report. [maximum] is the line's limit, 0 or less when it has none.
+ */
+internal fun lineBufferBytes(format: DesktopStreamFormat, blockFrames: Int, capture: Boolean, maximum: Int): Int {
+    val frameBytes: Int = format.channelCount * format.sampleFormat.bytes
+    val blocks: Int = blockFrames * BUFFERED_BLOCKS
+    val frames: Int = if (capture) maxOf(format.sampleRate, blocks) else blocks
+    val wanted: Int = frames * frameBytes
+    return if (maximum > 0) minOf(wanted, maximum - maximum % frameBytes) else wanted
+}
+
+/**
+ * What a line that could not be had means. The exception says nothing but its message: a sandbox that denies audio, a
+ * missing device permission and an unplugged device raise it too, so only a message that says so is "busy".
+ */
+internal fun lineFailure(error: LineUnavailableException): DesktopAudioError {
+    val message: String = error.message.orEmpty()
+    val busy: Boolean = message.contains("busy", ignoreCase = true) || message.contains("in use", ignoreCase = true)
+    return if (busy) DesktopAudioError.BUSY else DesktopAudioError.FAILED
+}
 
 /** [LineCatalog] over `AudioSystem`. */
 internal object SystemLineCatalog : LineCatalog {
@@ -113,7 +137,7 @@ internal object SystemLineCatalog : LineCatalog {
     } catch (error: DesktopAudioException) {
         throw error
     } catch (error: LineUnavailableException) {
-        throw DesktopAudioException(DesktopAudioError.BUSY, error)
+        throw DesktopAudioException(lineFailure(error), error)
     } catch (error: SecurityException) {
         throw DesktopAudioException(DesktopAudioError.PERMISSION_DENIED, error)
     } catch (error: IllegalArgumentException) {
@@ -127,7 +151,7 @@ internal object SystemLineCatalog : LineCatalog {
         val info: Mixer.Info? = mixerFor(deviceId, input = true)
         val line: TargetDataLine =
             if (info == null) AudioSystem.getTargetDataLine(audio) else AudioSystem.getTargetDataLine(audio, info)
-        line.open(audio, bufferBytes(line, format, bufferFrames))
+        line.open(audio, bufferBytes(line, format, bufferFrames, capture = true))
         object : CaptureLine {
             override fun start() = line.start()
 
@@ -146,7 +170,7 @@ internal object SystemLineCatalog : LineCatalog {
         val info: Mixer.Info? = mixerFor(deviceId, input = false)
         val line: SourceDataLine =
             if (info == null) AudioSystem.getSourceDataLine(audio) else AudioSystem.getSourceDataLine(audio, info)
-        line.open(audio, bufferBytes(line, format, bufferFrames))
+        line.open(audio, bufferBytes(line, format, bufferFrames, capture = false))
         object : RenderLine {
             override fun start() = line.start()
 
@@ -165,10 +189,6 @@ internal object SystemLineCatalog : LineCatalog {
         }
     }
 
-    private fun bufferBytes(line: DataLine, format: DesktopStreamFormat, frames: Int): Int {
-        val wanted: Int = frames * format.channelCount * format.sampleFormat.bytes * BUFFERED_BLOCKS
-        val info: DataLine.Info = line.lineInfo as? DataLine.Info ?: return wanted
-        val maximum: Int = info.maxBufferSize
-        return if (maximum > 0) minOf(wanted, maximum) else wanted
-    }
+    private fun bufferBytes(line: DataLine, format: DesktopStreamFormat, frames: Int, capture: Boolean): Int =
+        lineBufferBytes(format, frames, capture, (line.lineInfo as? DataLine.Info)?.maxBufferSize ?: 0)
 }

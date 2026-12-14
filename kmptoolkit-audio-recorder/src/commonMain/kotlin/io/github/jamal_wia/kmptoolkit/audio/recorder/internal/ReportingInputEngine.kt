@@ -45,6 +45,7 @@ internal class ReportingInputEngine(
             pauseKeepInput = report.pauseKeepInput,
             silenceReporting = report.silenceReporting,
             captureTimestamps = report.captureTimestamps,
+            playback = report.playback,
         )
     }
 }

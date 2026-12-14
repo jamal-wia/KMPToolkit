@@ -311,7 +311,7 @@ The macOS host (JDK 22+, `ffm`):
 | Devices | Ids are CoreAudio device UIDs. `value` is read from the system on every access; collectors get changes, looked for every 2 s. A default stream is moved to a new default within a second (`onRouteChanged`); a capture whose new default has another format ends with `DEVICE_LOST`. |
 | Voice processing | The voice-processing unit: echo cancellation and noise suppression come only together, and gain control only with them (`offersVoiceCombination`). While a voice capture runs, the voice-communication playback (the first of each) is played by the same unit, which is what it cancels; otherwise the playback has a unit of its own. Other applications are ducked as little as the system allows. |
 | Device audio | A process tap (macOS 14.2+), interleaved float in the tap's own format. A refused "System Audio Recording" permission delivers zeros. |
-| Permission | Read from `AVCaptureDevice`. `requestPermission()` needs `NSMicrophoneUsageDescription` in the responsible application, or macOS ends the process. |
+| Permission | Read from `AVCaptureDevice`. `requestPermission()` needs `NSMicrophoneUsageDescription` in the responsible application, or macOS ends the process. A packaged `.app` without the key is answered `DENIED` and nothing is asked; opening a capture or a tap (`NSAudioCaptureUsageDescription`) without its key fails with `PERMISSION_DENIED`. |
 | AAC | `createAacWriter` writes `.m4a` through `ExtAudioFile`. |
 
 The Windows host (JDK 22+, `ffm`, WASAPI in shared mode, Windows 10 and newer):

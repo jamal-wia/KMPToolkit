@@ -53,6 +53,8 @@ public sealed interface Support {
  *
  * @param silenceReporting whether the platform tells when it silences the input.
  * @param captureTimestamps whether chunks carry a capture time.
+ * @param playback whether the request's [PlaybackPolicy] can be honoured; a platform that does not apply
+ *   policies answers [Support.No], which is the default.
  * @since 8.0.0
  */
 public class SupportReport(
@@ -65,9 +67,11 @@ public class SupportReport(
     public val pauseKeepInput: Support,
     public val silenceReporting: Support,
     public val captureTimestamps: Support,
+    public val playback: Support = Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
 ) {
     private fun fields(): List<Any?> = listOf(
         format, sources, processing, codecs, input, monitoring, pauseKeepInput, silenceReporting, captureTimestamps,
+        playback,
     )
 
     override fun equals(other: Any?): Boolean =
@@ -78,5 +82,5 @@ public class SupportReport(
     override fun toString(): String =
         "SupportReport(format=$format, sources=$sources, processing=$processing, codecs=$codecs, input=$input, " +
             "monitoring=$monitoring, pauseKeepInput=$pauseKeepInput, silenceReporting=$silenceReporting, " +
-            "captureTimestamps=$captureTimestamps)"
+            "captureTimestamps=$captureTimestamps, playback=$playback)"
 }

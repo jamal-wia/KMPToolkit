@@ -34,6 +34,9 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 private const val TAP_MAJOR: Int = 14
 private const val TAP_MINOR: Int = 2
 
+private const val MICROPHONE_USAGE: String = "NSMicrophoneUsageDescription"
+private const val AUDIO_CAPTURE_USAGE: String = "NSAudioCaptureUsageDescription"
+
 /** The host over the system's CoreAudio, for the process. */
 internal fun macAudioHost(): DesktopAudioHost = MacAudioHost(
     api = FfmCoreAudioApi(),
@@ -79,7 +82,7 @@ internal class MacAudioHost(
         }
     }
 
-    private fun described(): List<MacDevice> = api.deviceHandles().mapNotNull(api::describe)
+    private fun described(): List<MacDevice> = api.deviceHandles().mapNotNull(api::describe).filterNot { it.hidden }
 
     private fun readDevices(): List<DesktopDevice> = described().map { it.device }
 
@@ -96,7 +99,10 @@ internal class MacAudioHost(
             DesktopVoiceFeature.ECHO_CANCELLATION in features
 
     override fun permission(): DesktopPermission = when (api.microphoneAuthorization()) {
-        AUTHORIZATION_NOT_DETERMINED -> DesktopPermission.NOT_DETERMINED
+        // Asking would end the process, so this application cannot be granted it.
+        AUTHORIZATION_NOT_DETERMINED ->
+            if (api.lacksUsageDescription(MICROPHONE_USAGE)) DesktopPermission.DENIED
+            else DesktopPermission.NOT_DETERMINED
         AUTHORIZATION_RESTRICTED, AUTHORIZATION_DENIED -> DesktopPermission.DENIED
         AUTHORIZATION_AUTHORIZED -> DesktopPermission.GRANTED
         else -> DesktopPermission.UNKNOWN
@@ -104,7 +110,9 @@ internal class MacAudioHost(
 
     /**
      * Shows the system prompt when the user was not asked yet. The application that is responsible for the process must
-     * name `NSMicrophoneUsageDescription` in its `Info.plist`: macOS ends a process that asks without it.
+     * name `NSMicrophoneUsageDescription` in its `Info.plist`: macOS ends a process that asks without it. A packaged
+     * application without it is answered [DesktopPermission.DENIED] and nothing is asked; a JVM that is not packaged
+     * asks, because the responsible terminal or IDE cannot be read.
      */
     override suspend fun requestPermission(): DesktopPermission {
         if (permission() != DesktopPermission.NOT_DETERMINED) return permission()
@@ -135,6 +143,8 @@ internal class MacAudioHost(
     }
 
     override fun openCapture(request: DesktopStreamRequest, sink: DesktopCaptureSink): DesktopCaptureStream {
+        // Opening the input asks the user as well.
+        requireDescriptionToAsk()
         val paired: VoicePair? = pair.takeIf { request.voice.isNotEmpty() && !it.hasCapture }
         val route: Route = route(request, input = true, paired)
         val hardware: MacDevice? = api.describe(route.initial)
@@ -143,6 +153,7 @@ internal class MacAudioHost(
             deviceSampleRate = hardware?.nominalRate?.takeIf { it > 0 },
             deviceChannelCount = hardware?.inputChannels?.takeIf { it > 0 },
             outputRate = request.format.sampleRate,
+            hardware = api::describe,
         ).open()
     }
 
@@ -159,11 +170,21 @@ internal class MacAudioHost(
     ): DesktopCaptureStream {
         if (withChildren(target)) throw DesktopAudioException(DesktopAudioError.PLATFORM_CANNOT)
         if (!hasTaps()) throw DesktopAudioException(DesktopAudioError.UNSUPPORTED_RUNTIME)
-        // A tap is not tied to a device that can be pulled out, and is silent while nothing plays: no stall watch.
-        val tap = Route(follow = null, initial = 0, open = { _, io -> api.openTap(target, io) })
+        if (api.lacksUsageDescription(AUDIO_CAPTURE_USAGE)) {
+            throw DesktopAudioException(DesktopAudioError.PERMISSION_DENIED)
+        }
+        // The tap runs on an aggregate over the default output, which can be pulled out and takes the tap with it, so
+        // the stream follows the output and is watched like a microphone. It delivers zeros while nothing plays.
+        val tap = Route(
+            follow = { defaultDevice(input = false) },
+            initial = api.defaultDevice(input = false),
+            open = { _, io -> api.openTap(target, io) },
+            stale = { unit, _ -> !unit.serves },
+        )
         return MacCaptureStream(
-            api, tap, watches = null, request.framesPerBuffer, sink,
+            api, tap, ::watch, request.framesPerBuffer, sink,
             outputRate = request.format.sampleRate,
+            reportsRoute = false,
         ).open()
     }
 
@@ -172,23 +193,50 @@ internal class MacAudioHost(
         return MacAacWriter(file, channelCount)
     }
 
+    private fun requireDescriptionToAsk() {
+        if (api.microphoneAuthorization() == AUTHORIZATION_NOT_DETERMINED &&
+            api.lacksUsageDescription(MICROPHONE_USAGE)
+        ) {
+            throw DesktopAudioException(DesktopAudioError.PERMISSION_DENIED)
+        }
+    }
+
     private fun watch(present: () -> Boolean): DesktopStallWatch = DesktopStallWatch(scope, present = present)
 
     private fun route(request: DesktopStreamRequest, input: Boolean, paired: VoicePair?): Route {
         val named: String? = request.deviceId
-        val first: MacDevice = if (named == null) {
-            defaultDevice(input)
+        // A device that is gone and back has another handle and the same UID, so a named one is looked up again.
+        val current: () -> MacDevice? = if (named == null) {
+            { defaultDevice(input) }
         } else {
-            described().firstOrNull { it.device.id == named && if (input) it.device.isInput else it.device.isOutput }
-        } ?: throw DesktopAudioException(DesktopAudioError.DEVICE_NOT_FOUND)
+            {
+                described().firstOrNull {
+                    it.device.id == named && if (input) it.device.isInput else it.device.isOutput
+                }
+            }
+        }
+        val first: MacDevice = current() ?: throw DesktopAudioException(DesktopAudioError.DEVICE_NOT_FOUND)
         val voice: Boolean = input && request.voice.isNotEmpty()
         return Route(
-            follow = if (named == null) ({ defaultDevice(input) }) else null,
+            follow = current,
             initial = first.handle,
             open = { handle, io -> open(request, input, handle, io, paired) },
-            stale = { voice && it.echoDevice != api.defaultDevice(input = false) },
+            stale = { unit, device ->
+                if (voice) {
+                    unit.echoDevice != api.defaultDevice(input = false)
+                } else {
+                    input && changedUnder(unit, request, device)
+                }
+            },
             exclusive = voice,
         )
+    }
+
+    /** Whether the device now runs at another rate or channel count than [unit] was opened for. */
+    private fun changedUnder(unit: MacUnit, request: DesktopStreamRequest, handle: Int): Boolean {
+        if (request.voice.isNotEmpty()) return false
+        val rate: Int = rateFor(handle, request, input = true)
+        return rate != unit.sampleRate || channelsFor(handle, request, input = true) != unit.channelCount
     }
 
     private fun open(
@@ -228,11 +276,14 @@ internal class MacAudioHost(
             api.describe(handle)?.nominalRate?.takeIf { it > 0 } ?: request.format.sampleRate
         }
 
-    // A device with fewer channels than asked delivers what it has; the unit does not make more.
+    /**
+     * The plain unit takes every channel of the device: asked for fewer, it would hand over the first ones only, and the
+     * recorder, which averages many to one, would never hear the others. The voice unit is mono inside.
+     */
     private fun channelsFor(handle: Int, request: DesktopStreamRequest, input: Boolean): Int {
         if (!input || request.voice.isNotEmpty()) return request.format.channelCount
         val has: Int = api.describe(handle)?.inputChannels ?: 0
-        return if (has in 1 until request.format.channelCount) has else request.format.channelCount
+        return if (has > 0) minOf(has, MAX_CAPTURE_CHANNELS) else request.format.channelCount
     }
 }
 

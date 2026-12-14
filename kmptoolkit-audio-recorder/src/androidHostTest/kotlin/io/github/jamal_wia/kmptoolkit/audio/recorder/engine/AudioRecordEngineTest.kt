@@ -2,8 +2,10 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
+import android.media.MediaRecorder
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RateConversion
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
@@ -163,6 +165,118 @@ class AudioRecordEngineTest {
     }
 
     @Test
+    fun `an unprocessed source that never comes up falls back to the recognition source`() = runTest {
+        harness.processing.source = MediaRecorder.AudioSource.UNPROCESSED
+        harness.records.broken = { it.source == MediaRecorder.AudioSource.UNPROCESSED }
+
+        assertIs<EngineOpenResult.Opened>(open(harness.engine()))
+
+        val spec = harness.records.built.single().spec
+        assertEquals(MediaRecorder.AudioSource.VOICE_RECOGNITION, spec.source)
+        assertEquals(PcmEncoding.FLOAT32, spec.encoding)
+    }
+
+    @Test
+    fun `the communication source opens in 16 bit first`() = runTest {
+        harness.processing.source = MediaRecorder.AudioSource.VOICE_COMMUNICATION
+
+        assertIs<EngineOpenResult.Opened>(open(harness.engine()))
+
+        assertEquals(PcmEncoding.INT16, harness.records.built.single().spec.encoding)
+    }
+
+    private fun FakeRecord.blocks(count: Int) = repeat(count) { floatReads.add { FLOAT_FRAMES } }
+
+    @Test
+    fun `below api 29 a phone call interrupts the recording and its end is told`() = runTest {
+        harness.records.sdk = 28
+        val engine = harness.engine()
+        open(engine)
+        engine.start()
+        val record = harness.records.built.single()
+        record.blocks(150)
+        harness.loops.run(steps = 10)
+        harness.records.inCall = true
+        harness.loops.run(steps = 60)
+        harness.records.inCall = false
+        harness.loops.run(steps = 60)
+        // The interruption paused nothing, so resuming from it keeps the running record.
+        assertEquals(EngineCallResult.Success, engine.resume())
+
+        val told: List<EngineEvent> = harness.sink.events.map { it.second }
+            .filter { it is EngineEvent.Interrupted || it is EngineEvent.InterruptionEnded }
+        assertEquals(
+            listOf(
+                EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = false)),
+                EngineEvent.InterruptionEnded(shouldResume = true),
+            ),
+            told,
+        )
+        assertEquals(1, harness.records.built.size)
+    }
+
+    @Test
+    fun `below api 29 the audio of a phone call is not delivered and is the gap after it`() = runTest {
+        harness.records.sdk = 28
+        val engine = harness.engine()
+        open(engine)
+        engine.start()
+        harness.records.built.single().blocks(120)
+        harness.loops.run(steps = 10)
+        harness.records.inCall = true
+        // The mode is looked at on reads 1, 51 and 101: the call is seen on read 51 and its end on read 101.
+        harness.loops.run(steps = 60)
+        assertEquals(50, harness.sink.blocks.size)
+        harness.records.inCall = false
+        harness.loops.run(steps = 40)
+
+        assertEquals(60, harness.sink.blocks.size)
+        val gaps: List<Long> = harness.sink.blocks.map { it.gapFrames }
+        assertEquals(List(50) { 0L } + 50L * FLOAT_FRAMES + List(9) { 0L }, gaps)
+    }
+
+    @Test
+    fun `the communication mode is held while a communication record is started`() = runTest {
+        harness.processing.source = MediaRecorder.AudioSource.VOICE_COMMUNICATION
+        val engine = harness.engine()
+        open(engine)
+        assertEquals(0, harness.modeHeld)
+
+        engine.start()
+        assertEquals(1, harness.modeHeld)
+        engine.pause()
+        assertEquals(0, harness.modeHeld)
+        engine.resume()
+        assertEquals(1, harness.modeHeld)
+        engine.stop()
+        assertEquals(0, harness.modeHeld)
+        engine.close()
+        assertEquals(0, harness.modeHeld)
+    }
+
+    @Test
+    fun `another source never takes the communication mode`() = runTest {
+        val engine = harness.engine()
+        open(engine)
+
+        engine.start()
+
+        assertEquals(0, harness.modeHeld)
+    }
+
+    @Test
+    fun `from api 29 the audio mode is not watched`() = runTest {
+        val engine = harness.engine()
+        open(engine)
+        engine.start()
+        harness.records.inCall = true
+        harness.records.built.single().blocks(2)
+        harness.loops.run(steps = 2)
+
+        assertTrue(harness.sink.events.none { it.second is EngineEvent.Interrupted })
+    }
+
+    @Test
     fun `below api 29 a record that does not start means the microphone is busy`() = runTest {
         harness.records.sdk = 28
         harness.records.onBuild = { it.stays = true }
@@ -256,6 +370,120 @@ class AudioRecordEngineTest {
         harness.loops.run(steps = 2)
 
         assertEquals(listOf(980_000_000L, 990_000_000L), harness.sink.blocks.map { it.captureTimeNanos })
+    }
+
+    /** One read of 100 frames, with the platform saying it is at [position]. */
+    private fun FakeRecord.blockAt(position: Long) {
+        floatReads.add { _ ->
+            time = RecordTimestamp(position, nanoTime = 1_000_000_000L)
+            100
+        }
+    }
+
+    @Test
+    fun `an overrun is reported after the audio that was still buffered`() = runTest {
+        harness.records.onBuild = { it.bufferFrames = 1_000 }
+        val engine = harness.engine()
+        open(engine)
+        engine.start()
+        val record = harness.records.built.single()
+        record.blockAt(100)
+        // 500 frames lost: 200 read, 900 still waiting, the platform at 1 600.
+        record.blockAt(1_600)
+        repeat(10) { record.blockAt(1_600) }
+        harness.loops.run(steps = 12)
+
+        // 1 600 - 200 read - 1 000 buffer: the loss is at least 400, after the 900 frames buffered before it.
+        val gaps: List<Long> = harness.sink.blocks.map { it.gapFrames }
+        assertEquals(List(11) { 0L } + 400L, gaps)
+        // The last block starts at frame 1 100 + 400, 100 frames before the platform position.
+        val last = harness.sink.blocks.last()
+        assertEquals(1_000_000_000L - 100 * 1_000_000_000L / 48_000, last.captureTimeNanos)
+    }
+
+    @Test
+    fun `a backlog within the buffer and an unknown position report no loss`() = runTest {
+        harness.records.onBuild = { it.bufferFrames = 1_000 }
+        val engine = harness.engine()
+        open(engine)
+        engine.start()
+        val record = harness.records.built.single()
+        record.blockAt(100)
+        record.blockAt(1_200)
+        record.floatReads.add { _ ->
+            record.time = null
+            100
+        }
+        harness.loops.run(steps = 3)
+
+        assertEquals(listOf(0L, 0L, 0L), harness.sink.blocks.map { it.gapFrames })
+    }
+
+    @Test
+    fun `an overrun while a kept input is paused is not reported as loss`() = runTest {
+        harness.records.onBuild = { it.bufferFrames = 1_000 }
+        val engine = harness.engine()
+        open(engine) { pause = PauseBehavior.KeepInput }
+        engine.start()
+        val record = harness.records.built.single()
+        record.blockAt(100)
+        harness.loops.run()
+        engine.pause()
+        record.blockAt(5_000)
+        repeat(10) { record.blockAt(5_000) }
+        harness.loops.run(steps = 11)
+        engine.resume()
+        record.blockAt(5_000)
+        harness.loops.run()
+
+        assertEquals(listOf(0L, 0L), harness.sink.blocks.map { it.gapFrames })
+    }
+
+    @Test
+    fun `a silencing monitor that cannot be registered still records`() = runTest {
+        for (refusal: Throwable in listOf(IllegalStateException("oem"), SecurityException("oem"), NoSuchMethodError())) {
+            val harness = CaptureHarness()
+            harness.records.onBuild = {
+                it.silenceRegisterThrows = refusal
+                it.silenced = true
+            }
+            val engine = harness.engine()
+            engine.open(EngineOpenSpec(request(), generation = 1), harness.sink)
+
+            assertEquals(EngineCallResult.Success, engine.start(), "after $refusal")
+            val record = harness.records.built.single()
+            record.floats(0.5f)
+            harness.loops.run()
+            engine.close()
+
+            assertEquals(listOf(listOf(0.5f)), harness.sink.blocks.map { it.samples }, "after $refusal")
+            assertTrue(record.released, "after $refusal")
+        }
+    }
+
+    @Test
+    fun `a silencing monitor that cannot be removed still gives the record and the effects back`() = runTest {
+        for (refusal: Throwable in listOf(IllegalStateException("oem"), NoClassDefFoundError())) {
+            val harness = CaptureHarness()
+            harness.records.onBuild = { it.silenceUnregisterThrows = refusal }
+            val engine = harness.engine()
+            engine.open(EngineOpenSpec(request(), generation = 1), harness.sink)
+            engine.start()
+
+            engine.close()
+
+            val record = harness.records.built.single()
+            assertTrue(record.released, "after $refusal")
+            assertTrue("effects(${record.sessionId}).release" in harness.log.calls, "after $refusal")
+            assertTrue("route.close" in harness.log.calls, "after $refusal")
+        }
+    }
+
+    @Test
+    fun `the record reports the channel count it was opened with`() = runTest {
+        val opened = assertIs<EngineOpenResult.Opened>(open(harness.engine()))
+
+        assertEquals(1, opened.format.deviceChannelCount)
     }
 
     @Test

@@ -79,7 +79,7 @@ public class DesktopDeviceAudioSupport(
 
 /** How the platform stores one sample; streams always hand the library interleaved `Float` values. */
 @ToolkitInternalApi
-public enum class DesktopSampleFormat { INT16, FLOAT32 }
+public enum class DesktopSampleFormat { INT16, INT24, INT32, FLOAT32 }
 
 /** The format of a stream. */
 @ToolkitInternalApi
@@ -102,8 +102,8 @@ public class DesktopStreamFormat(
 }
 
 /**
- * What to open: [format] is what is wanted ([DesktopSampleFormat.FLOAT32] falls back to 16-bit when the device has no float
- * line), [deviceId] a [DesktopDevice.id] or `null` for the system default, [framesPerBuffer] the size of one block.
+ * What to open: [format] is what is wanted ([DesktopSampleFormat.FLOAT32] falls back to an integer format when the device
+ * has no float line), [deviceId] a [DesktopDevice.id] or `null` for the system default, [framesPerBuffer] the size of one block.
  *
  * [voice] is the processing wanted: on a capture, the features to apply to the microphone (only ones
  * [DesktopAudioHost.voiceFeatures] names); on a playback, a non-empty set says this is the output of a two-way
@@ -115,6 +115,8 @@ public class DesktopStreamRequest(
     public val deviceId: String? = null,
     public val framesPerBuffer: Int = format.sampleRate / 50,
     public val voice: Set<DesktopVoiceFeature> = emptySet(),
+    /** What a sound server shows the stream under, `null` for the program name. Only the Linux host has one. */
+    public val applicationName: String? = null,
 ) {
     init {
         require(framesPerBuffer > 0) { "framesPerBuffer must be positive, was $framesPerBuffer" }
@@ -247,6 +249,13 @@ public interface DesktopCaptureStream : DesktopStream {
     /** The channel count of the hardware, `null` where the host does not tell. */
     public val deviceChannelCount: Int?
         get() = null
+
+    /**
+     * The [DesktopDevice.id] the system connected the stream to, which may not be the default although none was named;
+     * `null` where the host does not tell. Safe to read from any thread.
+     */
+    public val connectedDeviceId: String?
+        get() = null
 }
 
 private val NOTHING_TOLD: StateFlow<Map<DesktopVoiceFeature, Boolean>> = MutableStateFlow(emptyMap())
@@ -359,8 +368,9 @@ public interface NativeAudioHostProvider {
 
 /**
  * The host of the process. With [preferNative] on a JDK 22+ runtime the native one is loaded; when there is none, or it
- * fails to load, the Java Sound host answers and [DesktopAudioHost.runtime] says so. The same instance is returned for
- * the same choice, because capture and playback must share one native host.
+ * fails to load, the Java Sound host answers and [DesktopAudioHost.runtime] says so. One that found no sound server is
+ * tried again by a call ten seconds or more later. Once had, the same instance is returned for the same choice, because
+ * capture and playback must share one native host.
  */
 @ToolkitInternalApi
 public fun desktopAudioHost(preferNative: Boolean): DesktopAudioHost =

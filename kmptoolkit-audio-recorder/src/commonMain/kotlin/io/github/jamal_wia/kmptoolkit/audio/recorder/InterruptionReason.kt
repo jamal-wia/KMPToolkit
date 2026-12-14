@@ -13,7 +13,8 @@ public sealed interface InterruptionReason {
 
     /**
      * The audio session was taken away by the system: a phone call, Siri, an alarm, another app
-     * that was given priority. iOS only — `AVAudioSession` interruption began. It is also the
+     * that was given priority: the iOS `AVAudioSession` interruption began, or, on Android API 24 to 28, a phone call
+     * rang or was under way (from API 29 the system silences the input instead, [MicrophoneSilenced]). On iOS it is also the
      * reason when the app was suspended while recording without the `audio` background mode
      * (`appWasSuspended`), which iOS reports only once the app returns. In that case the duration
      * is measured up to the moment the interruption was observed, on return, so it can include
@@ -28,6 +29,14 @@ public sealed interface InterruptionReason {
      * @since 2.2.0
      */
     public data class AudioSessionInterrupted(public val wasSuspended: Boolean) : InterruptionReason
+
+    /**
+     * The hardware muted the built-in microphone, as a closed iPad cover does. iOS only, from iOS 14.5.
+     * [InterruptionPolicy.Continue] carries on when the microphone is back.
+     *
+     * @since 8.0.0
+     */
+    public data object BuiltInMicrophoneMuted : InterruptionReason
 
     /**
      * The OS kept the recorder running but silenced its input, so the file keeps growing with

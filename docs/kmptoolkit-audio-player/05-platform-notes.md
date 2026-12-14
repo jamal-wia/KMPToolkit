@@ -183,6 +183,10 @@ deactivates it itself with `setActive(false, withOptions: .notifyOthersOnDeactiv
 `managesAudioSession = false` and owns the session entirely. A session the system refuses (during a
 phone call, for example) fails the load: the state is `PlayerState.Error`.
 
+Activating a session is synchronous and can take about a second on a Bluetooth hands-free route. A load does it on the
+main thread, and waits there while a recorder of the suite is activating one; load before recording starts where a
+stall of the interface would be seen.
+
 The coordinator sees only the suite's own modules. An app that runs its own `AVAudioEngine`,
 recorder or other audio next to a player passes `managesAudioSession = false` and owns the session,
 otherwise a load still switches the category under it:
@@ -360,17 +364,20 @@ could not open or play the source, without detail; VLC's own log has it).
 **Android** (`AudioTrack`, float PCM). `start` requests audio focus and fails with `SessionRefused` when the system
 does not grant it; `pause` gives the focus back, except during an interruption, so that its end is still heard. A loss
 of focus pauses the player and is reported as an interruption; the end of a passing loss is only reported
-(`InterruptionEnded`, `resumed = false`), and a loss that only asks to duck is left to the system. With
-`VoiceCommunication` the player holds `MODE_IN_COMMUNICATION` while the output is open, through the owner the suite
-shares with the recorder; the app has to declare `MODIFY_AUDIO_SETTINGS` for the mode to change. A format the device
-cannot build a track for is `UnsupportedFormat`.
+(`InterruptionEnded`, `resumed = false`). With `VoiceCommunication` the player holds `MODE_IN_COMMUNICATION` while it
+is started (not while paused, interrupted or only open), through the owner the suite shares with the recorder; the app
+has to declare `MODIFY_AUDIO_SETTINGS` for the mode to change. The audio focus is taken for good with `Media` and for a
+while (`AUDIOFOCUS_GAIN_TRANSIENT`) with `VoiceCommunication`, so that music under a conversation comes back. When the
+system asks the player to duck (below API 26, and for speech) it plays at a fifth of its volume until the focus is
+back. A format the device cannot build a track for is `UnsupportedFormat`.
 
 **iOS** (a player node on the suite's shared `AVAudioEngine`, which is what lets voice processing cancel its echo next
 to a capture). With `managesAudioSession = true` (the default) the player holds the shared session for playback while
 its output is open, so it does not take the input from a running recording; with `false` the app's own category has
 to allow playback. A `VoiceCommunication` player alone stays in `Playback` and never opens the microphone: voice
 processing is switched on for it only while a recorder is attached to the engine. The system's end of an interruption
-resumes nothing.
+resumes nothing. The player keeps queued, beyond 60 ms, as much audio as the output takes to be heard (Bluetooth a few
+hundred milliseconds, AirPlay seconds), measured at start and on a route change; `flush` drops it.
 
 **Desktop** (`DesktopLiveBackend`). `Auto` uses the native host where there is one (macOS, Windows, and Linux with
 PulseAudio or PipeWire, all on JDK 22+) and Java Sound otherwise; `Native` fails at `start` with `OutputUnavailable`

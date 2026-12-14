@@ -2,6 +2,9 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
+import io.github.jamal_wia.kmptoolkit.audio.recorder.BuiltInOutput
+import io.github.jamal_wia.kmptoolkit.audio.recorder.StartRefusal
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionRefusedException
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.pipeline.convertChannels
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
@@ -11,6 +14,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceAudioScope
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
+import io.github.jamal_wia.kmptoolkit.audio.recorder.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingFeature
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingRequest
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
@@ -23,9 +27,12 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.Unsupported
 import io.github.jamal_wia.kmptoolkit.audio.recorder.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.AUDIO_ENGINE_BUSY_DOMAIN
 import io.github.jamal_wia.kmptoolkit.core.audio.AppAudioFrames
+import io.github.jamal_wia.kmptoolkit.core.audio.AppAudioSubscription
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineClient
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineClientKind
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineException
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineHost
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineInstance
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineLease
@@ -35,22 +42,18 @@ import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionEvent
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionHold
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionMode
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionNeed
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionOptions
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 private const val NANOS_PER_SECOND: Long = 1_000_000_000L
-
-/** Player buffers that can wait for the mixer tap, a few seconds at the usual buffer sizes. */
-private const val PLAYER_QUEUE: Int = 64
 
 /**
  * Records what the suite itself plays: the live player and the monitor, read from the shared engine's mixer, and the
@@ -91,6 +94,12 @@ internal class AppAudioCapture(
             pauseKeepInput = Support.Supported,
             silenceReporting = none,
             captureTimestamps = Support.Supported,
+            // Without a microphone nothing routes to the earpiece, and the app's own session is left alone.
+            playback = if (managesAudioSession && request.playback?.builtInOutput != BuiltInOutput.Earpiece) {
+                Support.Supported
+            } else {
+                Support.No(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED))
+            },
         )
     }
 
@@ -109,11 +118,20 @@ internal class AppAudioCapture(
         return try {
             if (managesAudioSession) {
                 capture.hold = session.acquire(
-                    AudioSessionNeed(input = false, mode = AudioSessionMode.DEFAULT, owner = "audio-recorder-app"),
+                    AudioSessionNeed(
+                        input = false,
+                        mode = AudioSessionMode.DEFAULT,
+                        options = AudioSessionOptions(
+                            mixWithOthers = request.playback?.otherApps == OtherAppsAudio.Mix,
+                            duckOthers = request.playback?.otherApps == OtherAppsAudio.Duck,
+                        ),
+                        owner = "audio-recorder-app",
+                    ),
                 )
             }
             capture.lease = host.attach(capture)
-            capture.unsubscribe = players.subscribe(capture::addPlayerAudio)
+            val subscription: AppAudioSubscription = players.subscribe()
+            lock.exclusive { capture.playerAudio = subscription }
             EngineOpenResult.Opened(
                 format = ActualFormat(
                     requested = request.format,
@@ -127,7 +145,16 @@ internal class AppAudioCapture(
             )
         } catch (@Suppress("TooGenericExceptionCaught") broken: Throwable) {
             close()
-            refused(RecorderError.EngineFailure(RecorderOperation.PREPARE, broken))
+            if (broken is AudioEngineException && broken.errorDomain == AUDIO_ENGINE_BUSY_DOMAIN) {
+                // One tap per bus: another recording of this app's audio holds it, for now.
+                refused(RecorderError.StartRefused(StartRefusal.BUSY))
+            } else if (broken is AudioSessionRefusedException) {
+                refused(
+                    RecorderError.StartRefused(iosStartRefusal(broken.errorCode) ?: StartRefusal.SESSION_REFUSED),
+                )
+            } else {
+                refused(RecorderError.EngineFailure(RecorderOperation.PREPARE, broken))
+            }
         }
     }
 
@@ -154,7 +181,7 @@ internal class AppAudioCapture(
             }
         } ?: return
         capture.observer?.cancel()
-        capture.unsubscribe()
+        capture.playerAudio?.close()
         runCatching { capture.lease?.release() }
         capture.lease = null
         capture.hold?.release()
@@ -210,7 +237,9 @@ internal class AppAudioCapture(
 
         var observer: Job? = null
             private set
-        var unsubscribe: () -> Unit = {}
+
+        /** What the players play; drained on the mixer tap's thread. Written under `lock`. */
+        var playerAudio: AppAudioSubscription? = null
 
         // Guarded by `lock`.
         var delivering: Boolean = false
@@ -223,24 +252,14 @@ internal class AppAudioCapture(
         private var lastEndNanos: Long? = null
         private var first: Boolean = true
 
-        /** Player audio handed over by the render threads; when full the oldest buffer goes. */
-        private val arrived: Channel<Pair<Any, AppAudioFrames>> =
-            Channel(PLAYER_QUEUE, BufferOverflow.DROP_OLDEST)
-
         // Guarded by `lock`.
         private val players: MutableMap<Any, PlayerTrack> = mutableMapOf()
-
-        /** Called on a player's realtime render thread: hands the buffer over without blocking or converting. */
-        fun addPlayerAudio(source: Any, audio: AppAudioFrames) {
-            arrived.trySend(source to audio)
-        }
 
         // Called with `lock` held.
         private fun mixPlayers(samples: FloatArray, frames: Int) {
             val format = spec.request.format
-            while (true) {
-                val (source: Any, audio: AppAudioFrames) = arrived.tryReceive().getOrNull() ?: break
-                if (audio.channelCount !in 1..2 || audio.sampleRate <= 0) continue
+            playerAudio?.drain { source: Any, audio: AppAudioFrames ->
+                if (audio.channelCount !in 1..2 || audio.sampleRate <= 0) return@drain
                 val track: PlayerTrack = players.getOrPut(source) { PlayerTrack() }
                 // At most a second is held back; what a stalled mixer tap cannot take is dropped and not counted
                 // as lost: the mixer's stream is the recording's timeline, and it has no hole.
@@ -257,7 +276,7 @@ internal class AppAudioCapture(
 
         // Called with `lock` held.
         fun discardPlayers() {
-            while (arrived.tryReceive().isSuccess) Unit
+            playerAudio?.drain { _, _ -> }
             players.clear()
         }
 
@@ -276,9 +295,10 @@ internal class AppAudioCapture(
         }
 
         private fun onSessionEvent(event: AudioSessionEvent) {
-            lock.exclusive {
-                if (current !== this || stopped) return@exclusive
-                val reported: EngineEvent = when (event) {
+            // Decided under the lock, reported outside it: the sink may run work that waits for another thread.
+            val reported: EngineEvent? = lock.exclusive {
+                if (current !== this || stopped) return@exclusive null
+                when (event) {
                     is AudioSessionEvent.InterruptionBegan -> {
                         interrupted = true
                         first = true
@@ -286,13 +306,13 @@ internal class AppAudioCapture(
                     }
                     is AudioSessionEvent.InterruptionEnded -> EngineEvent.InterruptionEnded(event.shouldResume)
                     // The dead engine lease reports a reset; this app's audio has no input route.
-                    is AudioSessionEvent.RouteChanged, AudioSessionEvent.MediaServicesReset -> return@exclusive
+                    is AudioSessionEvent.RouteChanged, AudioSessionEvent.MediaServicesReset -> null
                 }
-                sink.onEvent(spec.generation, 0, reported)
             }
+            if (reported != null) sink.onEvent(spec.generation, 0, reported)
         }
 
-        override val kind: AudioEngineClientKind = AudioEngineClientKind.MONITOR
+        override val kind: AudioEngineClientKind = AudioEngineClientKind.MIXER_TAP
 
         override fun onAttach(engine: AudioEngineInstance) {
             val format = spec.request.format
@@ -312,27 +332,30 @@ internal class AppAudioCapture(
         }
 
         override fun onEngineFailed(error: Throwable) {
-            lock.exclusive {
-                if (current !== this) return@exclusive
-                if (stopped) return@exclusive
+            val died: Boolean = lock.exclusive {
+                if (current !== this || stopped) return@exclusive false
                 // An interrupted session refuses every start; resuming restarts the engine.
-                if (interrupted && error !is AudioEngineResetException) return@exclusive
+                if (interrupted && error !is AudioEngineResetException) return@exclusive false
                 delivering = false
-                sink.onEvent(spec.generation, 0, EngineEvent.Died(null))
+                true
             }
+            if (died) sink.onEvent(spec.generation, 0, EngineEvent.Died(null))
         }
 
         private fun deliver(block: CaptureBlock) {
             if (block.frames <= 0) return
+            val announce: Boolean = lock.exclusive {
+                val due: Boolean = current === this && delivering && first
+                if (due) first = false
+                due
+            }
+            // Outside the lock, and before the audio it is about.
+            if (announce) sink.onEvent(spec.generation, 0, EngineEvent.FirstAudio)
             lock.exclusive {
                 if (current !== this) return@exclusive
                 if (!delivering) {
                     discardPlayers()
                     return@exclusive
-                }
-                if (first) {
-                    first = false
-                    sink.onEvent(spec.generation, 0, EngineEvent.FirstAudio)
                 }
                 val rate: Int = spec.request.format.sampleRate
                 val time: Long? = block.hostTimeNanos

@@ -51,17 +51,24 @@ internal class FakeRecord(
     var time: RecordTimestamp? = null
     var released: Boolean = false
 
+    /** What registering or removing the silencing callback throws, as an OEM or old device may. */
+    var silenceRegisterThrows: Throwable? = null
+    var silenceUnregisterThrows: Throwable? = null
+
     override val sessionId: Int get() = 100 + number
+    override var bufferFrames: Int = 24_000
     override val isRecording: Boolean get() = recording
     override val routedDeviceId: Int? get() = routed
     override var deviceSampleRate: Int? = null
     override val isSilenced: Boolean? get() = silenced
+    override var activeEffects: Set<ProcessingFeature> = emptySet()
 
     override fun setRoutingListener(listener: (() -> Unit)?) {
         routing = listener
     }
 
     override fun setSilenceListener(listener: ((silenced: Boolean) -> Unit)?) {
+        (if (listener != null) silenceRegisterThrows else silenceUnregisterThrows)?.let { throw it }
         silence = listener
         log.add("record$number.silenceListener(${listener != null})")
     }
@@ -111,6 +118,10 @@ internal class FakeRecordFactory(private val log: CallLog) : RecordFactory {
     var onBuild: (FakeRecord) -> Unit = {}
 
     override fun hasRecordPermission(): Boolean = permitted
+
+    var inCall: Boolean = false
+
+    override fun isInCall(): Boolean = inCall
 
     override fun supportsUnprocessedSource(): Boolean = unprocessed
 
@@ -164,6 +175,7 @@ internal class Block(
     val precision: CapturePrecision,
     val captureTimeNanos: Long?,
     val generation: Long,
+    val gapFrames: Long = 0,
 )
 
 internal class RecordingSink : EngineSink {
@@ -182,7 +194,7 @@ internal class RecordingSink : EngineSink {
         platformGapFrames: Long,
     ) {
         val samples: List<Float> = buffer.copyOfRange(offset, offset + frames * channelCount).toList()
-        blocks.add(Block(track, samples, precision, captureTimeNanos, generation))
+        blocks.add(Block(track, samples, precision, captureTimeNanos, generation, platformGapFrames))
     }
 
     override fun onEvent(generation: Long, track: Int, event: EngineEvent) {
@@ -203,7 +215,11 @@ internal class FakeProcessing(private val log: CallLog) : CaptureProcessing {
 
     override fun source(request: ProcessingRequest): Int = source
 
-    override fun attach(sessionId: Int, request: ProcessingRequest): AttachedProcessing = object : AttachedProcessing {
+    override fun attach(
+        sessionId: Int,
+        request: ProcessingRequest,
+        source: Int,
+    ): AttachedProcessing = object : AttachedProcessing {
         override val applied: AppliedProcessing = OFF
 
         override fun release() = log.add("effects($sessionId).release")
@@ -250,6 +266,7 @@ internal class CaptureHarness(
     val routing = FakeRouting(log)
     val sink = RecordingSink()
     var devicesClosed: Int = 0
+    var modeHeld: Int = 0
     var listed: List<io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo> = emptyList()
     var deviceChange: (() -> Unit)? = null
 
@@ -274,6 +291,10 @@ internal class CaptureHarness(
         },
         encoderSupport = encoders,
         monitoringSupport = monitoring,
+        communicationMode = {
+            modeHeld++
+            AutoCloseable { modeHeld-- }
+        },
     )
 }
 

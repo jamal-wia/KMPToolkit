@@ -72,23 +72,39 @@ class AndroidProcessingTest {
         assertEquals(MediaRecorder.AudioSource.VOICE_RECOGNITION, processing.source(gain))
     }
 
+    private fun attach(request: ProcessingRequest): AttachedProcessing =
+        processing.attach(5, request, processing.source(request))
+
     @Test
-    fun `off creates no effect and reads back off`() {
-        val attached = processing.attach(sessionId = 5, request = ProcessingRequest.Off)
+    fun `off on the unprocessed source creates no effect and reads back off`() {
+        unprocessed = true
+
+        val applied = attach(ProcessingRequest.Off).applied
 
         assertTrue(effects.calls.isEmpty())
-        assertEquals(Applied.Off, attached.applied.noiseSuppression)
-        assertEquals(Applied.Off, attached.applied.echoCancellation)
-        assertNull(attached.applied.systemMicrophoneMode)
+        assertEquals(Applied.Off, applied.noiseSuppression)
+        assertEquals(Applied.Off, applied.echoCancellation)
+        assertEquals(Applied.Off, applied.gainControl)
+        assertNull(applied.systemMicrophoneMode)
     }
 
     @Test
-    fun `the communication source gets the features not asked for turned off and released`() {
-        val attached = processing.attach(5, ProcessingRequest(echoCancellation = Toggle.On))
+    fun `off on the recognition source leaves echo cancellation unknown`() {
+        val applied = attach(ProcessingRequest.Off).applied
+
+        assertTrue(effects.calls.isEmpty())
+        assertEquals(Applied.Off, applied.noiseSuppression)
+        assertEquals(Applied.Off, applied.gainControl)
+        assertEquals(Applied.Unknown, applied.echoCancellation)
+    }
+
+    @Test
+    fun `the communication source gets the features not asked for turned off but not claimed off`() {
+        val attached = attach(ProcessingRequest(echoCancellation = Toggle.On))
 
         assertEquals(Applied.On, attached.applied.echoCancellation)
-        assertEquals(Applied.Off, attached.applied.noiseSuppression)
-        assertEquals(Applied.Off, attached.applied.gainControl)
+        assertEquals(Applied.Unknown, attached.applied.noiseSuppression)
+        assertEquals(Applied.Unknown, attached.applied.gainControl)
         assertTrue("enable(NOISE_SUPPRESSION,false)" in effects.calls)
         attached.release()
         assertEquals(3, effects.calls.count { it.startsWith("release(") })
@@ -99,7 +115,7 @@ class AndroidProcessingTest {
         effects.uncreatable = setOf(ProcessingFeature.NOISE_SUPPRESSION)
         effects.reports = { feature, set -> if (feature == ProcessingFeature.GAIN_CONTROL) null else set }
 
-        val applied = processing.attach(5, ProcessingRequest.VoiceCommunication).applied
+        val applied = attach(ProcessingRequest.VoiceCommunication).applied
 
         assertEquals(Applied.Unknown, applied.noiseSuppression)
         assertEquals(Applied.Unknown, applied.gainControl)
@@ -110,24 +126,52 @@ class AndroidProcessingTest {
     fun `the read back is what the platform reports, not what was asked`() {
         effects.reports = { _, _ -> false }
 
-        assertEquals(Applied.Off, processing.attach(5, ProcessingRequest.VoiceCommunication).applied.echoCancellation)
+        assertEquals(Applied.Unknown, attach(ProcessingRequest.VoiceCommunication).applied.echoCancellation)
+        // Gain control alone records from the recognition source, which cannot bring it by itself.
+        assertEquals(Applied.Off, attach(ProcessingRequest(gainControl = Toggle.On)).applied.gainControl)
     }
 
     @Test
-    fun `voice isolation and missing hardware are refused and reported in advance`() {
+    fun `what the communication source may do itself is not refused without a listed effect`() {
+        effects.available = emptySet()
+        effects.uncreatable = ProcessingFeature.entries.toSet()
+
+        assertNull(processing.refusal(ProcessingRequest.VoiceCommunication))
+        assertNull(processing.refusal(ProcessingRequest(noiseSuppression = Toggle.On)))
+        assertEquals(Support.Unknown, processing.support(ProcessingFeature.ECHO_CANCELLATION))
+        assertEquals(Support.Unknown, processing.support(ProcessingFeature.NOISE_SUPPRESSION))
+        assertEquals(Applied.Unknown, attach(ProcessingRequest.VoiceCommunication).applied.echoCancellation)
+    }
+
+    @Test
+    fun `voice isolation and gain control the source cannot bring are refused`() {
         effects.available = setOf(ProcessingFeature.NOISE_SUPPRESSION)
 
         val isolation = processing.refusal(ProcessingRequest(voiceIsolation = Toggle.On))
-        val echo = processing.refusal(ProcessingRequest(echoCancellation = Toggle.On))
+        val gain = processing.refusal(ProcessingRequest(gainControl = Toggle.On))
 
         assertEquals(
             UnsupportedCode.PLATFORM_CANNOT,
             assertIs<RecorderError.UnsupportedProcessing>(isolation).reason.code,
         )
-        assertEquals(ProcessingFeature.ECHO_CANCELLATION, assertIs<RecorderError.UnsupportedProcessing>(echo).feature)
-        assertNull(processing.refusal(ProcessingRequest(noiseSuppression = Toggle.On)))
+        assertEquals(ProcessingFeature.GAIN_CONTROL, assertIs<RecorderError.UnsupportedProcessing>(gain).feature)
         assertIs<Support.No>(processing.support(ProcessingFeature.VOICE_ISOLATION))
         assertEquals(Support.Supported, processing.support(ProcessingFeature.NOISE_SUPPRESSION))
+    }
+
+    @Test
+    fun `effects the platform names once the record runs are reported as applied`() = runTest {
+        val harness = CaptureHarness()
+        harness.records.onBuild = { it.activeEffects = setOf(ProcessingFeature.NOISE_SUPPRESSION) }
+        val engine = harness.engine()
+        val opened = engine.open(EngineOpenSpec(request(), generation = 1), harness.sink)
+        assertEquals(Applied.Off, assertIs<EngineOpenResult.Opened>(opened).processing.noiseSuppression)
+
+        engine.start()
+
+        val changed = harness.sink.events.map { it.second }.filterIsInstance<EngineEvent.ProcessingChanged>()
+        assertEquals(listOf(Applied.On), changed.map { it.applied.noiseSuppression })
+        engine.close()
     }
 
     @Test
