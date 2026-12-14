@@ -4,6 +4,8 @@ package io.github.jamal_wia.kmptoolkit.audio.player.live
 
 import android.media.AudioDeviceInfo
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -16,6 +18,9 @@ import kotlinx.coroutines.test.runTest
 
 private val MONO: LiveAudioFormat = LiveAudioFormat(sampleRate = 8_000, channelCount = 1)
 private const val BLOCK: Int = 80
+
+/** A hang guard: it only turns a regression that would hang into a failure. */
+private const val GUARD_SECONDS: Long = 60
 
 private class FakeTrack : LiveTrack {
     val log: MutableList<String> = mutableListOf()
@@ -103,9 +108,15 @@ private class Loops : RenderLoops {
     val steps: MutableList<() -> Boolean> = mutableListOf()
     var joins: Int = 0
 
+    /** Whether a join can see the loop end; false as when the caller is the loop's own thread. */
+    var joinable: Boolean = true
+
     override fun start(step: () -> Boolean): RenderLoop {
         steps.add(step)
-        return RenderLoop { joins++ }
+        return RenderLoop {
+            joins++
+            joinable
+        }
     }
 
     fun run(count: Int = 1): Boolean {
@@ -333,5 +344,69 @@ class AudioTrackLiveEngineTest {
         runCurrent()
 
         assertTrue(drain.isCompleted)
+    }
+
+    @Test
+    fun `a loop that could not be waited for is waited for once by its successor`() {
+        openAndStart()
+        loops.joinable = false
+        engine.pause()
+
+        engine.start()
+        loops.run(2)
+
+        assertEquals(2, loops.joins)
+    }
+
+    @Test
+    fun `a failure callback may pause while another thread is closing`() {
+        assertNoDeadlock { it.close() }
+    }
+
+    @Test
+    fun `a failure callback may pause while a focus loss is being handled`() {
+        assertNoDeadlock { focus.change(FocusChange.LOST) }
+    }
+
+    /** [other] halts the loop while the render thread is inside `onFailed`, which then pauses the engine. */
+    private fun assertNoDeadlock(other: (AudioTrackLiveEngine) -> Unit) {
+        val failing = CountDownLatch(1)
+        val halting = CountDownLatch(1)
+        val paused = CountDownLatch(1)
+        lateinit var threaded: AudioTrackLiveEngine
+        threaded = AudioTrackLiveEngine(
+            tracks = { _, _, _ ->
+                object : LiveTrack by track {
+                    override fun pause() {
+                        halting.countDown()
+                    }
+                }
+            },
+            loops = ThreadRenderLoops,
+            communicationMode = { AutoCloseable {} },
+            audioFocus = focus,
+        )
+        threaded.setRenderSource(
+            object : LiveRenderSource by source {
+                override fun onFailed(error: LivePlaybackError) {
+                    failing.countDown()
+                    check(halting.await(GUARD_SECONDS, TimeUnit.SECONDS)) { "the loop was never halted" }
+                    threaded.pause()
+                    paused.countDown()
+                }
+            },
+        )
+        track.takes.add(-6)
+        threaded.open(MONO, LivePlaybackUsage.Media, volume = 1f)
+        threaded.start()
+        assertTrue(failing.await(GUARD_SECONDS, TimeUnit.SECONDS), "the write never failed")
+
+        val caller = Thread { other(threaded) }.apply { isDaemon = true }
+        caller.start()
+        // Hang guard only: in a deadlock neither side ever gets here.
+        caller.join(TimeUnit.SECONDS.toMillis(GUARD_SECONDS))
+
+        assertEquals(false, caller.isAlive, "the halting thread and the render thread wait for each other")
+        assertEquals(0L, paused.count)
     }
 }

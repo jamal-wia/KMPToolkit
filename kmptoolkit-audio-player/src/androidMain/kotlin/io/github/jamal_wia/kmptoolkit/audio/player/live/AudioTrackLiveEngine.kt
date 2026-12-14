@@ -47,8 +47,8 @@ internal fun interface RenderLoops {
 }
 
 internal fun interface RenderLoop {
-    /** Returns once the loop has ended. */
-    fun join()
+    /** Waits until the loop has ended. False when called from the loop's own thread, which cannot wait for itself. */
+    fun join(): Boolean
 }
 
 internal object ThreadRenderLoops : RenderLoops {
@@ -62,7 +62,11 @@ internal object ThreadRenderLoops : RenderLoops {
             "kmptoolkit-live-output",
         )
         thread.start()
-        return RenderLoop { if (Thread.currentThread() !== thread) thread.join() }
+        return RenderLoop {
+            val own: Boolean = Thread.currentThread() === thread
+            if (!own) thread.join()
+            !own
+        }
     }
 }
 
@@ -87,10 +91,11 @@ internal fun interface LiveFocus {
  * [LivePlaybackUsage.VoiceCommunication] it holds the communication mode while the output is open.
  *
  * It holds the audio focus while started. A loss pauses the output and is reported as an interruption; nothing starts
- * again by itself, the end of a passing loss is only reported.
+ * again by itself, the end of a passing loss is only reported. A [pause] during an interruption keeps the focus
+ * request, so that the end is still heard: it stays registered until the end arrives, a later [pause] or [close].
  *
- * A [LiveRenderSource] must not call the engine from the render thread's own callbacks while another thread may be
- * pausing or closing it.
+ * The render thread is never waited for under the engine's lock, so a [LiveRenderSource] may call [pause] or [close]
+ * from that thread's callbacks.
  */
 internal class AudioTrackLiveEngine(
     private val tracks: LiveTrackFactory,
@@ -102,7 +107,8 @@ internal class AudioTrackLiveEngine(
     private val output: MutableStateFlow<Output?> = MutableStateFlow(null)
     private var source: LiveRenderSource? = null
 
-    // Focus changes arrive on a platform thread; this orders them with the caller. The three fields below are its.
+    // Focus changes arrive on a platform thread; this orders them with the caller. The three fields below, and the
+    // loop of an [Output], are its. Nothing waits for the render thread while holding it: that thread may want it.
     private val lock: StateMachineLock = StateMachineLock()
     private var focus: AutoCloseable? = null
     private var listening: Any? = null // identifies the request whose changes still count
@@ -150,16 +156,39 @@ internal class AudioTrackLiveEngine(
         LiveResult.Success(Unit)
     }
 
-    override fun pause(): LiveResult<Unit> = lock.exclusive {
-        val opened: Output = output.value ?: return@exclusive closed()
-        opened.halt()
-        // While interrupted the request stays, or the end of the interruption would never be heard of.
-        if (!interrupted) abandonFocus()
-        LiveResult.Success(Unit)
+    override fun pause(): LiveResult<Unit> {
+        var opened: Output? = null
+        var retired: RenderLoop? = null
+        lock.exclusive {
+            val current: Output = output.value ?: return@exclusive
+            opened = current
+            retired = current.halt()
+            // While interrupted the request stays, or the end of the interruption would never be heard of.
+            if (!interrupted) abandonFocus()
+        }
+        val halted: Output = opened ?: return closed()
+        halted.await(retired)
+        return LiveResult.Success(Unit)
     }
 
     override fun flush() {
-        lock.exclusive { output.value?.flush() }
+        var opened: Output? = null
+        var retired: RenderLoop? = null
+        var wasRunning = false
+        lock.exclusive {
+            val current: Output = output.value ?: return@exclusive
+            opened = current
+            wasRunning = current.running
+            retired = current.halt()
+        }
+        val halted: Output = opened ?: return
+        halted.await(retired)
+        lock.exclusive {
+            if (output.value !== halted) return@exclusive
+            halted.drop()
+            // A focus lost while the loop was being waited for keeps the output paused.
+            if (wasRunning && focus != null && !interrupted) halted.run()
+        }
     }
 
     override suspend fun drain() {
@@ -172,10 +201,16 @@ internal class AudioTrackLiveEngine(
     }
 
     override fun close() {
+        var closing: Output? = null
+        var retired: RenderLoop? = null
         lock.exclusive {
             abandonFocus()
-            output.getAndUpdate { null }?.dispose()
+            closing = output.getAndUpdate { null }
+            retired = closing?.halt()
         }
+        val closed: Output = closing ?: return
+        closed.await(retired)
+        closed.release()
     }
 
     private fun requestFocus(usage: LivePlaybackUsage): AutoCloseable? {
@@ -195,6 +230,8 @@ internal class AudioTrackLiveEngine(
     }
 
     private fun onFocus(token: Any, change: FocusChange) {
+        var halted: Output? = null
+        var retired: RenderLoop? = null
         // The source is told outside the lock, so that it may take locks of its own.
         val report: Report? = lock.exclusive {
             val opened: Output? = output.value
@@ -203,10 +240,12 @@ internal class AudioTrackLiveEngine(
             when (change) {
                 FocusChange.LOST -> {
                     interrupted = true
-                    opened.halt()
+                    halted = opened
+                    retired = opened.halt()
                 }
                 FocusChange.LOST_FOR_GOOD -> {
-                    opened.halt()
+                    halted = opened
+                    retired = opened.halt()
                     abandonFocus()
                 }
                 FocusChange.REGAINED -> interrupted = false
@@ -217,6 +256,8 @@ internal class AudioTrackLiveEngine(
                 else -> null
             }
         }
+        // Nothing is pulled after the interruption has been reported.
+        halted?.await(retired)
         when (report) {
             Report.INTERRUPTED -> source?.onInterrupted()
             Report.ENDED -> source?.onInterruptionEnded(shouldResume = true)
@@ -240,8 +281,8 @@ internal class AudioTrackLiveEngine(
         private val blockFrames: Int = maxOf(1, format.sampleRate / BLOCK_DIVISOR)
         private val block: FloatArray = FloatArray(blockFrames * channels)
 
-        // Owned by the loop while it runs, by the caller after it was joined. A block cut short by a pause is finished
-        // by the next loop, so that nothing taken from the queue is lost.
+        // Owned by the loop while it runs, by whoever waited for its end afterwards. A block cut short by a pause is
+        // finished by the next loop, so that nothing taken from the queue is lost.
         private var pendingOffset: Int = 0
         private var pendingSize: Int = 0
 
@@ -249,37 +290,51 @@ internal class AudioTrackLiveEngine(
         val rendered: MutableStateFlow<Int> = MutableStateFlow(0)
 
         private var loop: RenderLoop? = null
+        private var ending: RenderLoop? = null // told to stop and not yet known to have ended
         private var halting: MutableStateFlow<Boolean> = MutableStateFlow(false) // replaced by every run
+
+        val running: Boolean get() = loop != null
 
         fun run() {
             if (loop != null) return
             val stopping = MutableStateFlow(false)
+            var predecessor: RenderLoop? = ending
             halting = stopping
             track.play()
-            loop = loops.start { step(stopping) }
+            loop = loops.start {
+                // Two loops never share the block: the new one first sees the old one out, on its own thread.
+                predecessor?.join()
+                predecessor = null
+                step(stopping)
+            }
         }
 
-        fun halt() {
-            val running: RenderLoop = loop ?: return
+        /** Under the lock: tells the loop to stop and returns what [await] has to wait for, once unlocked. */
+        fun halt(): RenderLoop? {
+            val current: RenderLoop = loop ?: return ending
             loop = null
+            ending = current
             halting.value = true
             // Unblocks a write in progress.
             track.pause()
-            running.join()
+            return current
         }
 
-        fun flush() {
-            val wasRunning: Boolean = loop != null
-            halt()
+        /** Never under the lock. */
+        fun await(retired: RenderLoop?) {
+            if (retired == null || !retired.join()) return
+            lock.exclusive { if (ending === retired) ending = null }
+        }
+
+        /** Under the lock, with the loop ended: drops what was pulled and not played. */
+        fun drop() {
             track.pause()
             track.flush()
             pendingSize = 0
             rendered.value = 0
-            if (wasRunning) run()
         }
 
-        fun dispose() {
-            halt()
+        fun release() {
             track.setRoutingListener(null)
             track.release()
             mode?.close()
