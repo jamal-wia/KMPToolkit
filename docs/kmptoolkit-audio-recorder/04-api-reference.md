@@ -12,7 +12,7 @@ Package `io.github.jamal_wia.kmptoolkit.audio.recorder`. Everything here is sinc
 
 A `Job` in `coroutineContext` is ignored. `managesAudioSession = false`: the app owns the `AVAudioSession`; the library
 never configures or activates it, its category must allow recording and only `InputSelection.SystemDefault` can be
-chosen. `DesktopAudioBackend`: `AUTO` uses the native host where there is one (JDK 22+: macOS, Windows, and Linux
+chosen. `core.audio.DesktopAudioBackend` (of kmptoolkit-core): `AUTO` uses the native host where there is one (JDK 22+: macOS, Windows, and Linux
 with a PulseAudio or PipeWire server) and Java Sound elsewhere; `JAVA_SOUND` forces it; `NATIVE` answers everything as
 unsupported when there is no native host.
 
