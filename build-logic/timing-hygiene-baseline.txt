@@ -50,7 +50,6 @@ kmptoolkit-audio-recorder/src/commonTest/kotlin/io/github/jamal_wia/kmptoolkit/a
 kmptoolkit-audio-recorder/src/commonTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/recorder/RecorderLifecycleChaosTest.kt:TH2:3
 kmptoolkit-audio-recorder/src/commonTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/recorder/RecorderStormTest.kt:TH2:4
 kmptoolkit-audio-recorder/src/commonTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/recorder/RecorderThreadingTest.kt:TH2:3
-kmptoolkit-audio-recorder/src/iosTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/recorder/AudioSessionHoldersTest.kt:TH4:1
 kmptoolkit-audio-recorder/src/iosTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/recorder/AvAudioRecorderEngineEventsTest.kt:TH4:1
 kmptoolkit-core/src/commonTest/kotlin/io/github/jamal_wia/kmptoolkit/core/StateMachineLockTest.kt:TH2:3
 kmptoolkit-downloader/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/downloader/AndroidApiMatrixRound6Test.kt:TH2:1

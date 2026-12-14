@@ -116,21 +116,25 @@ both platforms, record `M4A` and transcode, or use `AudioRecord` directly.
 
 ## iOS
 
-- **`AVAudioSession` is shared process state.** `prepare()` sets the category to
-  `AVAudioSessionCategoryPlayAndRecord` and activates the session; `release()` (and the release
-  inside `stop()` / `cancel()`) deactivates it with
+- **`AVAudioSession` is shared process state.** The recorder, `kmptoolkit-audio-player` and
+  `kmptoolkit-video-player` hold it through one coordinator in the suite. `prepare()` takes an input
+  hold: the category becomes `AVAudioSessionCategoryPlayAndRecord` (default mode) and the session is
+  activated. A player that loads while the hold lives leaves the category alone, so it cannot take
+  the input away from a recording. `release()` (and the release inside `stop()` / `cancel()`) gives
+  the hold back, on every failure path too. When the last hold of the process is given back, the
+  category, mode and options found before the first one are restored; if that last hold is the
+  recorder's, the session is also deactivated with
   `AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation`, so a backgrounded music app resumes
-  promptly rather than whenever it notices. Deactivation happens on every failure path too,
-  including one where the recorder was never constructed — an active `PlayAndRecord` session left
-  behind would duck every other app's audio for the rest of the process. Because the session is one
-  per process, the recorders in it share it: each prepared recorder holds it, and it is deactivated
-  only when the last holder lets go, so releasing one recorder — or a second recorder failing to
-  prepare — never deactivates it under another that is still recording (iOS stops every running
-  audio object of a session it deactivates). Every `prepare()` still activates it, so a session the
-  system deactivated meanwhile is active again for the new recording. If your app manages the
-  session centrally, be aware that this module touches it. The category is not configurable;
-  `PlayAndRecord` rather than `Record` so an app that plays the recording back does not have to
-  fight the module over the session.
+  promptly. If a player is still loaded when the recording ends, the category becomes `Playback` and
+  the session stays active. The category is not configurable; `PlayAndRecord` rather than `Record` so
+  an app that plays the recording back does not have to fight the module over the session.
+- **One recorder at a time holds the input.** While one recorder is prepared (from `prepare()` until
+  its release, `stop()` or `cancel()`), `prepare()` of a second one fails with
+  `EngineFailure(PREPARE, cause)`. The first is not disturbed.
+- **`managesAudioSession = false`** (`createAudioRecorder(managesAudioSession = false)`): the app owns
+  the session. The recorder never configures, activates or deactivates it, and `prepare()` fails with
+  `EngineFailure(PREPARE)` naming the category unless it is `PlayAndRecord` or `Record`. Set the
+  category and activate the session before preparing.
 - **Interruptions are observed.** An `AVAudioRecorderDelegate` (held by a strong field — the
   recorder's own `delegate` property is weak) and observers for
   `AVAudioSessionInterruptionNotification` and `AVAudioSessionMediaServicesWereResetNotification`
@@ -258,12 +262,12 @@ wins, a running `stop()`/`cancel()` wins over an event, `elapsed` frozen, `level
   recording rather than per resume, and ends the recording as `Interrupted(StorageLow)` below the
   reserve, exactly as on Android; there is no platform size limit to set, so the poll is the only
   protection.
-- **Audio session while interrupted.** `stop()`, `cancel()` and `release()` deactivate the shared
-  session with `NotifyOthersOnDeactivation` (once no other recorder in the process holds it), so
-  other apps' audio resumes between your segments. `release()` that lands while a `stop()` or an event is still being finalized hands the native
-  recorder to that finalization, which gives back the recorder's hold on the process-wide session
-  when it completes. A recorder in the same process that has prepared meanwhile holds the session
-  too, so it stays active for that recorder.
+- **Audio session while interrupted.** `stop()`, `cancel()` and `release()` give back the recorder's
+  hold on the shared session; if no player holds it, the session is deactivated with
+  `NotifyOthersOnDeactivation`, so other apps' audio resumes between your segments. `release()` that
+  lands while a `stop()` or an event is still being finalized hands the native recorder to that
+  finalization, which gives the hold back when it completes. Until then another recorder's `prepare()`
+  is refused.
 - **M4A vs AAC durability** is the same as on Android: prefer `AudioFormat.AAC` for long recordings
   when a file that survives being cut matters more than the container.
 
@@ -281,7 +285,7 @@ wins, a running `stop()`/`cancel()` wins over an event, `elapsed` frozen, `level
   first, or wait for the user to come back.
 - **Do other apps get their audio back between segments?** On iOS yes: `stop()` and `release()`
   deactivate the session with `NotifyOthersOnDeactivation`, which is what lets a paused music app
-  resume — unless another recorder in your process still holds the session. On Android
+  resume — unless a player of the suite is still loaded, or you pass `managesAudioSession = false`. On Android
   `MediaRecorder` does not touch audio focus either way.
 
 ## Input level

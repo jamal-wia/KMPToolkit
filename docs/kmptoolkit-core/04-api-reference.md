@@ -170,6 +170,19 @@ Reference-counted holds on the process-wide `AVAudioSession`. All `@ToolkitInter
 | Reactivation | `reactivate` applies the merged configuration if changed or unknown, activates, and sets the hold's preferred input again; no new epoch. A refusal throws and keeps the hold; a `PREFERRED_INPUT` refusal means the session is active and the preference was dropped. |
 | Events | Interruption began and ended, route change (with the port UIDs of the previous inputs), media-services reset, observed for any sender. No replay: subscribe before `acquire` (`launch(start = CoroutineStart.UNDISPATCHED)` or `onSubscription`). |
 
+```kotlin
+public class AudioSessionHoldSlot(coordinator: AudioSessionCoordinator) {
+    public fun adopt(owner: Any)
+    public fun acquire(need: AudioSessionNeed, owner: Any)
+    public fun release(owner: Any)
+    public fun releaseAll()
+}
+```
+
+The one hold of an object that loads one source after another (the players). A load takes over the hold of the
+one before with `adopt`, replaces it with `acquire` (new hold first, then the old one is released) and gives back
+what it still owns with `release` if it fails. Owners are compared by identity.
+
 ## `SharedAudioEngine` (iOS only, package `...core.audio`)
 
 ```kotlin

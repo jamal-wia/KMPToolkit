@@ -9,6 +9,17 @@ silently folded into `Changed`, since minor version bumps are not yet a compatib
 
 ## [Unreleased]
 
+### Breaking
+
+- `kmptoolkit-audio-recorder` (iOS): `createAudioRecorder` gains `managesAudioSession: Boolean = true` as its last parameter. Kotlin call sites compile unchanged; precompiled callers and Swift call sites pass the new argument.
+- `kmptoolkit-audio-recorder` (iOS): only one recorder of the process can hold the microphone. `prepare()` of a second one, while the first is prepared, fails with `EngineFailure(PREPARE)`.
+- `kmptoolkit-audio-recorder`, `kmptoolkit-audio-player`, `kmptoolkit-video-player` (iOS): releasing the last holder of the audio session restores the category, mode and options found before. A player used to leave the session in `Playback`.
+
+### Changed
+
+- iOS: the recorder, the audio player and the video player share one audio-session coordinator. A player loading during a recording no longer switches the session to `Playback`, and a recording that ends under a loaded player leaves it in `Playback`.
+- iOS players: a session the system refuses to configure or activate now fails the load (`PlayerState.Error` / `VideoPlayerState.Error`) instead of being ignored.
+
 ### Added
 
 - `kmptoolkit-core` (iOS, internal `@ToolkitInternalApi`, no compatibility promise): a coordinator of the process-wide `AVAudioSession` that merges what its holders need and restores the previous configuration, and a shared `AVAudioEngine` host. The artifact now exposes `kotlinx-coroutines-core` on iOS.

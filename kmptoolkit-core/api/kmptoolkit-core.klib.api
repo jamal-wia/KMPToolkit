@@ -189,6 +189,15 @@ final class io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineResetException 
     constructor <init>() // io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineResetException.<init>|<init>(){}[0]
 }
 
+final class io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionHoldSlot { // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionHoldSlot|null[0]
+    constructor <init>(io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionCoordinator) // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionHoldSlot.<init>|<init>(io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionCoordinator){}[0]
+
+    final fun acquire(io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed, kotlin/Any) // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionHoldSlot.acquire|acquire(io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionNeed;kotlin.Any){}[0]
+    final fun adopt(kotlin/Any) // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionHoldSlot.adopt|adopt(kotlin.Any){}[0]
+    final fun release(kotlin/Any) // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionHoldSlot.release|release(kotlin.Any){}[0]
+    final fun releaseAll() // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionHoldSlot.releaseAll|releaseAll(){}[0]
+}
+
 final class io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed { // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed|null[0]
     constructor <init>(kotlin/Boolean, io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionMode, io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions = ..., kotlin/String) // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.<init>|<init>(kotlin.Boolean;io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionMode;io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionOptions;kotlin.String){}[0]
 

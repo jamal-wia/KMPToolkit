@@ -11,13 +11,15 @@ import platform.Foundation.NSBundle
  *
  * @param assetBundle / [assetSubdirectories] where [VideoSource.Asset] is looked up: the bundle root
  *   first, then each subdirectory in order (Compose Multiplatform apps pass `listOf("compose-resources")`).
- * @param managesAudioSession whether to switch the shared `AVAudioSession` to the playback category
- *   and activate it on load. The session is process-wide and is left active after `release()`; an app
- *   that wants other apps' audio to resume deactivates it itself once no player is running.
+ * @param managesAudioSession whether the player holds the shared `AVAudioSession` for movie playback from
+ *   a load until the source is released, through the coordinator the suite's audio modules share. A
+ *   player never deactivates the session, and the last hold of the process puts the previous category
+ *   back; an app that wants other apps' audio to resume deactivates it itself once no player is running.
  * @param coroutineContext hosts the position-polling coroutine. A [kotlinx.coroutines.Job] in it is
  *   ignored: the player runs under a job of its own, so releasing it never cancels a job that belongs
  *   to the caller.
  */
+@OptIn(ToolkitInternalApi::class)
 public fun createVideoPlayer(
     config: VideoPlayerConfig = VideoPlayerConfig(),
     assetBundle: NSBundle = NSBundle.mainBundle,

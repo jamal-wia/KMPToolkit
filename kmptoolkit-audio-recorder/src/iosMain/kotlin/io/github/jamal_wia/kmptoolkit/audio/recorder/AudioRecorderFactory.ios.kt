@@ -1,5 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.SharedAudioSession
 import kotlin.coroutines.CoroutineContext
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.Dispatchers
@@ -34,13 +36,19 @@ import platform.Foundation.timeIntervalSince1970
  *   and `AVAudioSession` and `AVAudioRecorder` are both safe to drive off the main thread.
  *   A [kotlinx.coroutines.Job] in it is ignored: the recorder runs under a job of its own, so releasing
  *   it never cancels a job that belongs to the caller.
+ * @param managesAudioSession `true` (the default): the recorder holds the shared `AVAudioSession` from
+ *   `prepare` until `release` (`PlayAndRecord`, default mode), through the coordinator the suite's players
+ *   share, and only one recorder of the process can hold the input at a time. `false`: the app owns the
+ *   session; the recorder never configures, activates or deactivates it, and `prepare` fails with
+ *   [RecorderError.EngineFailure] unless its category is `PlayAndRecord` or `Record`.
  */
-@OptIn(ExperimentalForeignApi::class)
+@OptIn(ExperimentalForeignApi::class, ToolkitInternalApi::class)
 public fun createAudioRecorder(
     config: AudioRecorderConfig = AudioRecorderConfig(),
     coroutineContext: CoroutineContext = Dispatchers.Default,
+    managesAudioSession: Boolean = true,
 ): AudioRecorder = DefaultAudioRecorder(
-    engine = AvAudioRecorderEngine(),
+    engine = AvAudioRecorderEngine(audioSession = if (managesAudioSession) SharedAudioSession else null),
     fileSystem = IosRecordingFileSystem(),
     config = config,
     workerContext = coroutineContext,

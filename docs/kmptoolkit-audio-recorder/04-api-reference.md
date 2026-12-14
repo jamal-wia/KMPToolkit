@@ -17,8 +17,13 @@ public fun createAudioRecorder(
 public fun createAudioRecorder(
     config: AudioRecorderConfig = AudioRecorderConfig(),
     coroutineContext: CoroutineContext = Dispatchers.Default,
+    managesAudioSession: Boolean = true,
 ): AudioRecorder
 ```
+
+iOS `managesAudioSession`: `true` holds the shared `AVAudioSession` for recording from `prepare` until release
+(one recorder of the process at a time); `false` never touches it and fails `prepare` unless the category is
+`PlayAndRecord` or `Record`. See [`05-platform-notes.md`](05-platform-notes.md#ios).
 
 Returns a recorder backed by `MediaRecorder` / `AVAudioRecorder`. The factory is per-platform rather
 than `expect`/`actual` because only Android needs a `Context`; construct it in your platform layer

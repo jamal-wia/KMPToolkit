@@ -1,5 +1,11 @@
 package io.github.jamal_wia.kmptoolkit.video.player
 
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionCoordinator
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionHoldSlot
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionMode
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionNeed
+import io.github.jamal_wia.kmptoolkit.core.audio.SharedAudioSession
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.decrementAndFetch
@@ -15,13 +21,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import platform.AVFAudio.AVAudioSession
-import platform.AVFAudio.AVAudioSessionCategoryPlayback
-import platform.AVFAudio.AVAudioSessionModeMoviePlayback
-import platform.AVFAudio.setActive
 import platform.AVFoundation.AVPlayer
 import platform.AVFoundation.AVPlayerItem
 import platform.AVFoundation.AVPlayerItemDidPlayToEndTimeNotification
@@ -94,14 +97,24 @@ import platform.darwin.dispatch_get_main_queue
  *
  * @param assetBundle bundle searched for [VideoSource.Asset].
  * @param assetSubdirectories bundle subdirectories searched, in order, after the bundle root.
- * @param managesAudioSession whether to switch the shared `AVAudioSession` to the playback category.
+ * @param managesAudioSession whether to hold the shared `AVAudioSession` for movie playback, from a load until the
+ *   source is released.
+ * @param audioSession the coordinator the hold is taken from; another one is injected only by tests.
  */
-@OptIn(ExperimentalForeignApi::class, ExperimentalAtomicApi::class)
+@OptIn(ExperimentalForeignApi::class, ExperimentalAtomicApi::class, ToolkitInternalApi::class)
 internal class AvPlayerVideoEngine(
     private val assetBundle: NSBundle,
     private val assetSubdirectories: List<String>,
-    private val managesAudioSession: Boolean,
+    managesAudioSession: Boolean,
+    audioSession: AudioSessionCoordinator,
 ) : VideoPlaybackEngine {
+
+    /** The engine over the process-wide audio session. */
+    constructor(
+        assetBundle: NSBundle,
+        assetSubdirectories: List<String>,
+        managesAudioSession: Boolean,
+    ) : this(assetBundle, assetSubdirectories, managesAudioSession, SharedAudioSession)
 
     /** One loaded source: its AVFoundation objects, observers, and the values the getters return. */
     private class Session(val asset: AVURLAsset, val item: AVPlayerItem) {
@@ -197,13 +210,32 @@ internal class AvPlayerVideoEngine(
             }
         }
 
+    /** The session hold of the loaded or loading source; null when the app owns the session. */
+    private val sessionHold: AudioSessionHoldSlot? =
+        if (managesAudioSession) AudioSessionHoldSlot(audioSession) else null
+
+    /** How many times [release] ran, so a load knows that one came while it was acquiring its hold. */
+    private val releases: MutableStateFlow<Int> = MutableStateFlow(0)
+
     override fun setListener(listener: VideoPlaybackEngineListener?) {
         this.listener = listener
     }
 
     override suspend fun load(source: VideoSource) {
-        release()
+        releaseSource()
+        val epoch: Int = releases.value
+        // The hold of the source before is kept until this load has its own, and given back if it fails.
+        val owner = Any()
+        sessionHold?.adopt(owner)
+        try {
+            loadSource(source, epoch, owner)
+        } catch (failure: Throwable) {
+            sessionHold?.release(owner)
+            throw failure
+        }
+    }
 
+    private suspend fun loadSource(source: VideoSource, epoch: Int, owner: Any) {
         val url: NSURL = resolveUrl(source)
         val options: Map<Any?, Any?>? = urlAssetOptions(source)
 
@@ -213,7 +245,11 @@ internal class AvPlayerVideoEngine(
             val loading = Session(asset, item)
             session.value = loading
             try {
-                if (managesAudioSession) activateAudioSession()
+                if (releases.value == epoch) {
+                    sessionHold?.acquire(SESSION_NEED, owner)
+                    // A release() from another thread while the session was being acquired found nothing to give back.
+                    if (releases.value != epoch) sessionHold?.release(owner)
+                }
                 observeNotifications(loading)
                 val current: AVPlayer = player
                 current.volume = volume
@@ -313,6 +349,13 @@ internal class AvPlayerVideoEngine(
     override fun bufferedPositionMs(): Long = session.value?.bufferedPositionMs?.value ?: 0L
 
     override fun release() {
+        releases.update { it + 1 }
+        releaseSource()
+        sessionHold?.releaseAll()
+    }
+
+    /** Takes the loaded or loading source out of service, leaving the session hold alone. */
+    private fun releaseSource() {
         // The swap comes first and is atomic: from here on no callback of that session passes its
         // "still current" check, whichever thread release() was called from.
         val released: Session = session.getAndUpdate { null } ?: return
@@ -451,17 +494,6 @@ internal class AvPlayerVideoEngine(
         }
     }
 
-    private fun activateAudioSession() {
-        val audioSession: AVAudioSession = AVAudioSession.sharedInstance()
-        audioSession.setCategory(
-            category = AVAudioSessionCategoryPlayback,
-            mode = AVAudioSessionModeMoviePlayback,
-            options = 0uL,
-            error = null,
-        )
-        audioSession.setActive(true, error = null)
-    }
-
     private fun AVPlayerItem.loadedRangesMs(): List<Pair<Long, Long>> =
         loadedTimeRanges.mapNotNull { value: Any? ->
             val range: CValue<CMTimeRange> = (value as? NSValue)?.CMTimeRangeValue ?: return@mapNotNull null
@@ -496,6 +528,12 @@ internal class AvPlayerVideoEngine(
     }
 
     private companion object {
+        val SESSION_NEED: AudioSessionNeed = AudioSessionNeed(
+            input = false,
+            mode = AudioSessionMode.MOVIE_PLAYBACK,
+            owner = "kmptoolkit-video-player",
+        )
+
         const val MILLIS_PER_SECOND: Double = 1000.0
 
         /** `CMTime` timescale of 1/1000 s, i.e. millisecond resolution. */

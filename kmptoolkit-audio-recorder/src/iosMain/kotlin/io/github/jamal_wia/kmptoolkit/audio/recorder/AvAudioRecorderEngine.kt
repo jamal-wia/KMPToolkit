@@ -1,5 +1,11 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionCoordinator
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionHold
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionMode
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionNeed
+import io.github.jamal_wia.kmptoolkit.core.audio.SharedAudioSession
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ObjCObjectVar
@@ -13,6 +19,8 @@ import platform.AVFAudio.AVAudioQualityHigh
 import platform.AVFAudio.AVAudioRecorder
 import platform.AVFAudio.AVAudioRecorderDelegateProtocol
 import platform.AVFAudio.AVAudioSession
+import platform.AVFAudio.AVAudioSessionCategoryPlayAndRecord
+import platform.AVFAudio.AVAudioSessionCategoryRecord
 import platform.AVFAudio.AVAudioSessionRecordPermissionGranted
 import platform.AVFAudio.AVAudioSessionInterruptionNotification
 import platform.AVFAudio.AVAudioSessionInterruptionTypeBegan
@@ -46,13 +54,11 @@ import platform.darwin.NSObjectProtocol
  * the platform actually told us. The one call that does hand back an `NSError` — the initializer —
  * has it captured and folded into the exception's message.
  *
- * This engine also holds the process-wide `AVAudioSession`: it takes a hold in [prepare] and gives
- * it back in [release], including on every failure path in between. The holds of every engine in
- * the process are counted by [AudioSessionHolders], and the session is deactivated only when the
- * last one is given back — so one recorder's release never deactivates the session under another
- * that is still recording. Activation errors are captured and thrown, so a session that cannot be
- * configured fails `prepare` with its own cause instead of failing later as a misleading `start`
- * failure.
+ * This engine also holds the process-wide `AVAudioSession` through the coordinator the suite's audio
+ * modules share: it takes an input hold in [prepare] and gives it back in [release], including on every
+ * failure path in between, so a player loading meanwhile cannot take the input away. Only one input hold
+ * may live in the process. Refusals are thrown, so a session that cannot be configured fails `prepare`
+ * with its own cause instead of failing later as a misleading `start` failure.
  *
  * It also reports what the platform does on its own, as raw [EngineEvent]s, from three sources: the
  * recorder's delegate (an encode error, or a recording that finished unsuccessfully without being
@@ -63,7 +69,7 @@ import platform.darwin.NSObjectProtocol
  * [release] and before a normal [stop], so a recording the app ended is never reported as one the
  * system ended.
  */
-@OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
+@OptIn(ExperimentalForeignApi::class, BetaInteropApi::class, ToolkitInternalApi::class)
 internal class AvAudioRecorderEngine(
     /**
      * Whether a delegate callback about `candidate` is about the recorder the engine currently
@@ -74,11 +80,20 @@ internal class AvAudioRecorderEngine(
     private val delegateAccepts: (candidate: AVAudioRecorder, current: AVAudioRecorder?) -> Boolean =
         { candidate: AVAudioRecorder, current: AVAudioRecorder? -> candidate === current },
     /**
-     * The process-wide count of audio-session holds. Injectable only so the module's own tests can
-     * count against a fake session; every engine the factory creates shares [AudioSessionHolders.Shared].
+     * The coordinator the session hold is taken from, or null when the app owns the session: then the
+     * engine never touches it and [prepare] only checks that its category can record. Another
+     * coordinator is injected only by the module's own tests.
      */
-    private val audioSession: AudioSessionHolders = AudioSessionHolders.Shared,
+    private val audioSession: AudioSessionCoordinator?,
+    /** The category the session has now, read when the app owns it. Injectable for tests. */
+    private val sessionCategory: () -> String? = { AVAudioSession.sharedInstance().category },
 ) : RecorderEngine {
+
+    /** The engine over the process-wide audio session. */
+    constructor(
+        delegateAccepts: (candidate: AVAudioRecorder, current: AVAudioRecorder?) -> Boolean =
+            { candidate: AVAudioRecorder, current: AVAudioRecorder? -> candidate === current },
+    ) : this(delegateAccepts = delegateAccepts, audioSession = SharedAudioSession)
 
     // An atomic cell (a MutableStateFlow nothing collects) because delegate callbacks read it on their own thread
     // (accepts, below) and release() may null it from the worker finishing a session, not only from the caller.
@@ -90,11 +105,11 @@ internal class AvAudioRecorderEngine(
     // so it is a real store and the happens-before edge survives; never move this write after it.
     private var channelCount: Int = 1
 
-    // Whether this engine holds one of the counted audio-session holds, so it gives back exactly
-    // the one it took, however many failure paths call deactivateAudioSession(). Plain, not atomic:
-    // prepare() (worker) and release() (caller) never run at once — DefaultAudioRecorder leaves the
-    // engine to prepare's own tail while a prepare is in flight, so this field has one thread at a time.
-    private var holdsSession: Boolean = false
+    // The session hold of this engine, so it gives back exactly the one it took, however many failure
+    // paths call deactivateAudioSession(). Plain, not atomic: prepare() (worker) and release() (caller)
+    // never run at once — DefaultAudioRecorder leaves the engine to prepare's own tail while a prepare
+    // is in flight, so this field has one thread at a time.
+    private var sessionHold: AudioSessionHold? = null
 
     // Read by delegate and notification callbacks on whichever thread they arrive on, written by
     // setEventListener, stop and release. The cell holds a fresh [ListenerBinding] per setEventListener, never the
@@ -204,12 +219,12 @@ internal class AvAudioRecorderEngine(
 
     private fun addObservers(attached: ListenerBinding) {
         val center: NSNotificationCenter = NSNotificationCenter.defaultCenter
-        val session: AVAudioSession = AVAudioSession.sharedInstance()
+        // No object filter: there is one session per process, and a notification posted without one still arrives.
         // queue = null: the block runs on the posting thread, and the listener never blocks.
         observers = listOf(
             center.addObserverForName(
                 name = AVAudioSessionInterruptionNotification,
-                `object` = session,
+                `object` = null,
                 queue = null,
             ) { notification: NSNotification? ->
                 val type: NSNumber? = notification?.userInfo?.get(AVAudioSessionInterruptionTypeKey) as? NSNumber
@@ -219,7 +234,7 @@ internal class AvAudioRecorderEngine(
             },
             center.addObserverForName(
                 name = AVAudioSessionMediaServicesWereResetNotification,
-                `object` = session,
+                `object` = null,
                 queue = null,
             ) { _: NSNotification? ->
                 deliver(attached, EngineEvent.Interrupted(InterruptionReason.EngineDied()))
@@ -289,14 +304,21 @@ internal class AvAudioRecorderEngine(
         recorder.value ?: error("AVAudioRecorder is not prepared")
 
     private fun activateAudioSession() {
-        audioSession.acquire()
-        holdsSession = true
+        val coordinator: AudioSessionCoordinator? = audioSession
+        if (coordinator == null) {
+            val category: String? = sessionCategory()
+            check(category == AVAudioSessionCategoryPlayAndRecord || category == AVAudioSessionCategoryRecord) {
+                "The app owns the audio session, and its category $category cannot record: " +
+                    "set PlayAndRecord or Record before prepare()."
+            }
+            return
+        }
+        sessionHold = coordinator.acquire(SESSION_NEED)
     }
 
     private fun deactivateAudioSession() {
-        if (!holdsSession) return
-        holdsSession = false
-        audioSession.release()
+        sessionHold?.release()
+        sessionHold = null
     }
 
     private fun recordingSettings(config: AudioRecorderConfig): Map<Any?, Any> =
@@ -320,6 +342,11 @@ internal class AvAudioRecorderEngine(
         }
 
     private companion object {
+        val SESSION_NEED: AudioSessionNeed = AudioSessionNeed(
+            input = true,
+            mode = AudioSessionMode.DEFAULT,
+            owner = "kmptoolkit-audio-recorder",
+        )
         const val WAV_BIT_DEPTH = 16
     }
 }
