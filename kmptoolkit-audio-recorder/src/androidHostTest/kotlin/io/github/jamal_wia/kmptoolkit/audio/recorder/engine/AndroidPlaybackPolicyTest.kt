@@ -32,6 +32,9 @@ private class FakePlayback : PlaybackPort {
     var output: AudioOutputKind = AudioOutputKind.SPEAKER
     var change: (() -> Unit)? = null
 
+    /** Runs once, after the next look at the output and before its answer. */
+    var afterLook: (() -> Unit)? = null
+
     override fun holdFocus(otherApps: OtherAppsAudio): AutoCloseable? {
         if (refuseFocus) return null
         focus.add(otherApps)
@@ -51,7 +54,13 @@ private class FakePlayback : PlaybackPort {
         }
     }
 
-    override fun output(inCommunicationMode: Boolean): AudioOutputKind = output
+    override fun output(inCommunicationMode: Boolean): AudioOutputKind {
+        val seen: AudioOutputKind = output
+        val after: (() -> Unit)? = afterLook
+        afterLook = null
+        after?.invoke()
+        return seen
+    }
 
     override fun observeOutput(onChange: () -> Unit): AutoCloseable {
         change = onChange
@@ -105,6 +114,29 @@ class AndroidPlaybackPolicyTest {
             assertEquals(emptyList(), playback.focus)
             engine.close()
         }
+    }
+
+    @Test
+    fun `a report that is under way is never told after a newer one`() = runTest {
+        val engine = harness.engine()
+        engine.opened { playback = PlaybackPolicy() }
+        engine.start()
+        val change: () -> Unit = checkNotNull(playback.change)
+        val later = Thread { change() }.apply { isDaemon = true }
+        playback.output = AudioOutputKind.EARPIECE
+        playback.afterLook = {
+            // The route moves on and another thread reports it while this one holds its older look.
+            playback.output = AudioOutputKind.BLUETOOTH
+            later.start()
+            val settled = setOf(Thread.State.WAITING, Thread.State.BLOCKED, Thread.State.TERMINATED)
+            while (later.state !in settled) Thread.yield()
+        }
+
+        change()
+        later.join()
+
+        assertEquals(listOf(AudioOutputKind.EARPIECE, AudioOutputKind.BLUETOOTH), outputs())
+        engine.close()
     }
 
     @Test
