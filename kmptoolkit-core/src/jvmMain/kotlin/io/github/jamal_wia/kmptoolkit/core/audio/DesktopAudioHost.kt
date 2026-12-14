@@ -284,6 +284,12 @@ public interface DesktopAudioHost {
     /** The processing a microphone ([deviceId], `null` for the default) can be opened with; none on Java Sound. */
     public fun voiceFeatures(deviceId: String?): Set<DesktopVoiceFeature> = emptySet()
 
+    /**
+     * Whether [features], all of them out of [voiceFeatures], can be on with the others of those off. A host where some
+     * come only together says `false` for a set that would switch on more than it names.
+     */
+    public fun offersVoiceCombination(deviceId: String?, features: Set<DesktopVoiceFeature>): Boolean = true
+
     /** The microphone permission now; [DesktopPermission.UNKNOWN] where the platform does not tell. */
     public fun permission(): DesktopPermission = DesktopPermission.UNKNOWN
 

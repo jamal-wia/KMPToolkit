@@ -2,6 +2,7 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
+import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Applied
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceId
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources
@@ -402,6 +403,30 @@ class DesktopCaptureEngineTest {
         val report = engine(native).support(asked)
         assertEquals(Support.Supported, report.processing[ProcessingFeature.ECHO_CANCELLATION])
         assertIs<Support.No>(report.processing[ProcessingFeature.VOICE_ISOLATION])
+    }
+
+    @Test
+    fun `processing that would switch on more than was asked is refused`() = runTest {
+        val native = FakeDesktopAudioHost(DesktopAudioRuntime.NATIVE_MACOS)
+        native.voice = setOf(
+            DesktopVoiceFeature.NOISE_SUPPRESSION,
+            DesktopVoiceFeature.ECHO_CANCELLATION,
+            DesktopVoiceFeature.GAIN_CONTROL,
+        )
+        native.tied = setOf(DesktopVoiceFeature.NOISE_SUPPRESSION, DesktopVoiceFeature.ECHO_CANCELLATION)
+        val asked = RecordingRequest(
+            outputs = request(files = emptyList()).outputs,
+            processing = ProcessingRequest(noiseSuppression = Toggle.On),
+        )
+        val notOffered = Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED)
+
+        val report = engine(native).support(asked)
+        val error = engine(native).refused(asked)
+
+        assertEquals(Support.No(notOffered), report.processing[ProcessingFeature.NOISE_SUPPRESSION])
+        assertEquals(Support.Supported, report.processing[ProcessingFeature.ECHO_CANCELLATION])
+        assertEquals(RecorderError.UnsupportedProcessing(ProcessingFeature.NOISE_SUPPRESSION, notOffered), error)
+        assertTrue(native.captures.isEmpty())
     }
 
     @Test

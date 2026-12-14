@@ -41,6 +41,12 @@ internal class FakeDesktopAudioHost(
 
     override fun voiceFeatures(deviceId: String?): Set<DesktopVoiceFeature> = voice
 
+    /** Features that are on or off only together. */
+    var tied: Set<DesktopVoiceFeature> = emptySet()
+
+    override fun offersVoiceCombination(deviceId: String?, features: Set<DesktopVoiceFeature>): Boolean =
+        features.none { it in tied } || features.containsAll(tied)
+
     override fun permission(): DesktopPermission = permissionNow
 
     override fun deviceAudioSupport(target: DesktopDeviceAudioTarget): DesktopDeviceAudioSupport =

@@ -80,12 +80,17 @@ internal class MacAudioHost(
 
     private fun readDevices(): List<DesktopDevice> = described().map { it.device }
 
-    // The voice-processing unit offers them on any input; echo cancellation and noise suppression come only together.
+    // The voice-processing unit offers them on any input.
     override fun voiceFeatures(deviceId: String?): Set<DesktopVoiceFeature> = setOf(
         DesktopVoiceFeature.NOISE_SUPPRESSION,
         DesktopVoiceFeature.ECHO_CANCELLATION,
         DesktopVoiceFeature.GAIN_CONTROL,
     )
+
+    // The unit's echo cancellation and noise suppression are one switch, which gain control needs on as well.
+    override fun offersVoiceCombination(deviceId: String?, features: Set<DesktopVoiceFeature>): Boolean =
+        features.isEmpty() || DesktopVoiceFeature.NOISE_SUPPRESSION in features &&
+            DesktopVoiceFeature.ECHO_CANCELLATION in features
 
     override fun permission(): DesktopPermission = when (api.microphoneAuthorization()) {
         AUTHORIZATION_NOT_DETERMINED -> DesktopPermission.NOT_DETERMINED

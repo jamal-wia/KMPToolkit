@@ -52,6 +52,7 @@ public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/Deskto
 	public abstract fun getDevices ()Lkotlinx/coroutines/flow/StateFlow;
 	public fun getNativeFailure ()Ljava/lang/Throwable;
 	public abstract fun getRuntime ()Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioRuntime;
+	public fun offersVoiceCombination (Ljava/lang/String;Ljava/util/Set;)Z
 	public abstract fun openCapture (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopStreamRequest;Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopCaptureSink;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopCaptureStream;
 	public abstract fun openDeviceAudio (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopDeviceAudioTarget;Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopStreamRequest;Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopCaptureSink;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopCaptureStream;
 	public abstract fun openRender (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopStreamRequest;Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopRenderSource;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopRenderStream;
@@ -65,6 +66,7 @@ public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHost$De
 	public static synthetic fun createAacWriter$default (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHost;Ljava/lang/String;IILjava/lang/Integer;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAacWriter;
 	public static fun deviceAudioSupport (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHost;Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopDeviceAudioTarget;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopDeviceAudioSupport;
 	public static fun getNativeFailure (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHost;)Ljava/lang/Throwable;
+	public static fun offersVoiceCombination (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHost;Ljava/lang/String;Ljava/util/Set;)Z
 	public static fun permission (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHost;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopPermission;
 	public static fun requestPermission (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHost;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun voiceFeatures (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHost;Ljava/lang/String;)Ljava/util/Set;

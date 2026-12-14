@@ -185,6 +185,18 @@ class MacAudioHostTest {
     }
 
     @Test
+    fun echoCancellationAndNoiseSuppressionAreOfferedOnlyTogether() = runTest {
+        val host = host()
+        val noise = DesktopVoiceFeature.NOISE_SUPPRESSION
+        val echo = DesktopVoiceFeature.ECHO_CANCELLATION
+        val gain = DesktopVoiceFeature.GAIN_CONTROL
+        fun offers(vararg features: DesktopVoiceFeature) = host.offersVoiceCombination(null, features.toSet())
+
+        assertTrue(offers() && offers(noise, echo) && offers(noise, echo, gain))
+        assertTrue(!offers(noise) && !offers(echo, gain) && !offers(gain))
+    }
+
+    @Test
     fun latencyIsCountedAtTheRateOfTheStream() {
         assertEquals(200L, atRate(600L, rate = 16_000, deviceRate = 48_000))
         assertEquals(600L, atRate(600L, rate = 16_000, deviceRate = 0))

@@ -119,7 +119,7 @@ internal class DesktopCaptureEngine(
             // Java Sound answers only by opening a line.
             format = Support.Unknown,
             sources = sourcesSupport(request),
-            processing = processingSupport(microphone),
+            processing = processingSupport(microphone, request.asked()),
             codecs = request.outputs.files.filterIsInstance<EncodedOutput>()
                 .associate { it.id to encoders.support(it.codec, pcm) },
             input = if (microphone == null) Support.Supported else inputSupport(microphone),
@@ -157,16 +157,23 @@ internal class DesktopCaptureEngine(
         else -> error("unknown device audio scope $scope")
     }
 
-    private fun processingSupport(microphone: InputSelection?): Map<ProcessingFeature, Support> {
-        val offered: Set<DesktopVoiceFeature> = if (microphone == null) {
-            emptySet()
-        } else {
-            host.voiceFeatures((microphone as? InputSelection.Device)?.id?.value)
-        }
+    private fun processingSupport(
+        microphone: InputSelection?,
+        asked: List<ProcessingFeature>,
+    ): Map<ProcessingFeature, Support> {
+        val id: String? = (microphone as? InputSelection.Device)?.id?.value
+        val offered: Set<DesktopVoiceFeature> =
+            if (microphone == null) emptySet() else host.voiceFeatures(id)
+        val together: Set<DesktopVoiceFeature> = asked.map { it.voice() }.filter { it in offered }.toSet()
+        val combines: Boolean = together.isEmpty() || host.offersVoiceCombination(id, together)
         val missing: UnsupportedCode =
             if (javaSoundOnly) UnsupportedCode.UNSUPPORTED_RUNTIME else UnsupportedCode.PLATFORM_CANNOT
         return ProcessingFeature.entries.associateWith {
-            if (it.voice() in offered) Support.Supported else no(missing)
+            when {
+                it.voice() !in offered -> no(missing)
+                !combines && it.voice() in together -> no(UnsupportedCode.COMBINATION_NOT_OFFERED)
+                else -> Support.Supported
+            }
         }
     }
 
@@ -217,7 +224,8 @@ internal class DesktopCaptureEngine(
     }
 
     private fun refusal(request: RecordingRequest): RecorderError? {
-        val support: Map<ProcessingFeature, Support> = processingSupport(request.sources.microphoneInput)
+        val support: Map<ProcessingFeature, Support> =
+            processingSupport(request.sources.microphoneInput, request.asked())
         for (feature: ProcessingFeature in request.asked()) {
             (support.getValue(feature) as? Support.No)?.let {
                 return RecorderError.UnsupportedProcessing(feature, it.reason)
