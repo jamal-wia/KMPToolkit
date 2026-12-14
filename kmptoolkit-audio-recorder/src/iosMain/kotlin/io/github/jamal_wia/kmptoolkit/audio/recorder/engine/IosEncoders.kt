@@ -66,7 +66,8 @@ private val AAC_SAMPLE_RATES: Set<Int> = setOf(8000, 11025, 12000, 16000, 22050,
 
 /**
  * The system's AAC encoder, writing M4A through `ExtAudioFile`. The container needs a file, so only
- * [EncoderTarget.Path] is taken. A bit rate the encoder does not offer for the format becomes the nearest one it does.
+ * [EncoderTarget.Path] is taken. The codec's bit rate is per channel; a total the encoder does not offer for the format
+ * becomes the nearest one it does. The file is created with `CompleteUnlessOpen` protection before anything is written.
  */
 internal object IosAacEncoders : EncoderPort {
 
@@ -81,6 +82,14 @@ internal object IosAacEncoders : EncoderPort {
         if (codec !is Codec.Aac || target !is EncoderTarget.Path || support(codec, format) != Support.Supported) {
             return failure(null)
         }
+        // The class is set before the system opens the file, so no byte of it is written unprotected or stays
+        // unwritable after the screen locks.
+        val protected: Boolean = NSFileManager.defaultManager.createFileAtPath(
+            target.path,
+            contents = null,
+            attributes = mapOf<Any?, Any?>(NSFileProtectionKey to NSFileProtectionCompleteUnlessOpen),
+        )
+        if (!protected) return failure(null)
         return memScoped {
             val output: AudioStreamBasicDescription = alloc<AudioStreamBasicDescription>().apply {
                 mSampleRate = format.sampleRate.toDouble()
@@ -109,24 +118,23 @@ internal object IosAacEncoders : EncoderPort {
                 url?.let { CFRelease(it) }
             }
             val file: ExtAudioFileRef? = fileRef.value
-            if (created != 0 || file == null) return@memScoped failure(created)
-            val configured: Int = configure(file, format, codec.bitRate)
+            if (created != 0 || file == null) {
+                NSFileManager.defaultManager.removeItemAtPath(target.path, null)
+                return@memScoped failure(created)
+            }
+            val bitRate: UIntVar = alloc<UIntVar>().apply { value = (codec.bitRate * format.channelCount).toUInt() }
+            val configured: Int = configure(file, format, bitRate)
             if (configured != 0) {
                 ExtAudioFileDispose(file)
                 NSFileManager.defaultManager.removeItemAtPath(target.path, null)
                 return@memScoped failure(configured)
             }
-            // A file written after the screen locks must stay writable through its open handle.
-            NSFileManager.defaultManager.setAttributes(
-                mapOf<Any?, Any?>(NSFileProtectionKey to NSFileProtectionCompleteUnlessOpen),
-                ofItemAtPath = target.path,
-                error = null,
-            )
-            EncoderResult.Success(M4aEncoder(file, target.path, format.channelCount))
+            EncoderResult.Success(M4aEncoder(file, target.path, format.channelCount, bitRate.value.toInt()))
         }
     }
 
-    private fun MemScope.configure(file: ExtAudioFileRef, format: PcmFormat, bitRate: Int): Int {
+    /** [bitRate] holds the total asked for and receives the one set. */
+    private fun MemScope.configure(file: ExtAudioFileRef, format: PcmFormat, bitRate: UIntVar): Int {
         val client: AudioStreamBasicDescription = alloc<AudioStreamBasicDescription>().apply {
             mSampleRate = format.sampleRate.toDouble()
             mFormatID = kAudioFormatLinearPCM
@@ -150,12 +158,12 @@ internal object IosAacEncoders : EncoderPort {
         val found: Int =
             ExtAudioFileGetProperty(file, kExtAudioFileProperty_AudioConverter, size.ptr, converterRef.ptr)
         val converter: AudioConverterRef = converterRef.value ?: return found
-        val rate: UIntVar = alloc<UIntVar>().apply { value = nearestBitRate(converter, bitRate) }
+        bitRate.value = nearestBitRate(converter, bitRate.value.toInt())
         val set: Int = AudioConverterSetProperty(
             converter,
             kAudioConverterEncodeBitRate,
             sizeOf<UIntVar>().convert(),
-            rate.ptr,
+            bitRate.ptr,
         )
         if (set != 0) return set
         // Makes the file pick the changed converter settings up.
@@ -186,10 +194,12 @@ internal object IosAacEncoders : EncoderPort {
         EncoderResult.Failure(OutputError.Encoder(AAC, status))
 
     /** One open M4A file. Used from one thread at a time. */
-    private class M4aEncoder(
+    internal class M4aEncoder(
         private var file: ExtAudioFileRef?,
         private val path: String,
         private val channelCount: Int,
+        /** Total bits per second the encoder runs at. */
+        val bitRate: Int,
     ) : AudioEncoder {
 
         override fun encode(samples: FloatArray, offset: Int, frames: Int): EncoderResult<Unit> {

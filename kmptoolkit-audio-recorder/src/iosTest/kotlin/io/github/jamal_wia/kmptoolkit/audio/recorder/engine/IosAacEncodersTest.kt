@@ -52,6 +52,19 @@ class IosAacEncodersTest {
     }
 
     @Test
+    fun theBitRate_isPerChannel() {
+        val stereo = PcmFormat(48_000, 2, SampleFormat.FLOAT32)
+        val encoder = assertIs<IosAacEncoders.M4aEncoder>(
+            assertIs<EncoderResult.Success<AudioEncoder>>(
+                IosAacEncoders.open(Codec.Aac(bitRate = 64_000), stereo, EncoderTarget.Path(path)),
+            ).value,
+        )
+
+        assertEquals(128_000, encoder.bitRate)
+        encoder.abandon()
+    }
+
+    @Test
     fun abandon_removesTheFile_andNothingIsAcceptedAfterwards() {
         val encoder = open()
         encoder.encode(second, 0, 8_000)
