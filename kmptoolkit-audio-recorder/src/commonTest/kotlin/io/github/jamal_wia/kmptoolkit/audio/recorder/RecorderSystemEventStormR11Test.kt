@@ -79,7 +79,7 @@ class RecorderSystemEventStormR11Test {
     }
 
     private val reasons: List<InterruptionReason> = listOf(
-        InterruptionReason.AudioSessionInterrupted,
+        InterruptionReason.AudioSessionInterrupted(wasSuspended = false),
         InterruptionReason.StorageLow,
         InterruptionReason.EngineDied(),
         InterruptionReason.EngineDied(platformCode = -38),

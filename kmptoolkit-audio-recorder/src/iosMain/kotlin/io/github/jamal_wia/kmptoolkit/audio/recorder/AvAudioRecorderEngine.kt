@@ -333,7 +333,7 @@ internal class AvAudioRecorderEngine(
  * resumes by itself.
  */
 internal fun mapAudioSessionInterruption(type: ULong?): InterruptionReason? =
-    if (type == AVAudioSessionInterruptionTypeBegan) InterruptionReason.AudioSessionInterrupted else null
+    if (type == AVAudioSessionInterruptionTypeBegan) InterruptionReason.AudioSessionInterrupted(wasSuspended = false) else null
 
 /**
  * The `AVAudioRecorderDelegate` of [AvAudioRecorderEngine], reduced to forwarding. An encode error

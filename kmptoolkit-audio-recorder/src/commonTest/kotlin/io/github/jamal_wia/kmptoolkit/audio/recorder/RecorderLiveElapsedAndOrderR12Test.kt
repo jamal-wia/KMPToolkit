@@ -97,7 +97,7 @@ class RecorderLiveElapsedAndOrderR12Test {
 
         assertEquals(RecorderError.PermissionDenied, fixture.recorder.prepare("relative/out.m4a").errorOrNull())
         fixture.engine.permissionGranted = true
-        assertEquals(RecorderError.UnsupportedFormat(AudioFormat.M4A), fixture.recorder.prepare("relative/out.m4a").errorOrNull())
+        assertEquals(RecorderError.UnsupportedFormat(CaptureFormat(), Unsupported(UnsupportedCode.PLATFORM_CANNOT)), fixture.recorder.prepare("relative/out.m4a").errorOrNull())
         fixture.engine.unsupportedFormats = emptySet()
         assertEquals(RecorderError.DirectoryNotWritable("relative/out.m4a"), fixture.recorder.prepare("relative/out.m4a").errorOrNull())
         assertEquals(RecorderError.DirectoryNotWritable(directory), fixture.recorder.prepare(explicit).errorOrNull())

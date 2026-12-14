@@ -223,13 +223,13 @@ class RecorderSilenceTest {
         passTime(fixture, 1.seconds)
         fixture.engine.emit(EngineEvent.InputSilenced(true))
 
-        fixture.engine.emit(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted))
+        fixture.engine.emit(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = false)))
         passTime(fixture, 5.seconds)
 
         assertEquals(
             RecorderState.Interrupted(
                 RecordedFile(path, 1.seconds),
-                InterruptionReason.AudioSessionInterrupted,
+                InterruptionReason.AudioSessionInterrupted(wasSuspended = false),
             ),
             fixture.recorder.state.value,
         )

@@ -52,7 +52,7 @@ class RecorderStateExtensionsTest {
         assertEquals("/tmp/a.m4a", RecorderState.Completed(recorded).outputPath)
         assertEquals(
             "/tmp/a.m4a",
-            RecorderState.Interrupted(recorded, InterruptionReason.AudioSessionInterrupted).outputPath,
+            RecorderState.Interrupted(recorded, InterruptionReason.AudioSessionInterrupted(wasSuspended = false)).outputPath,
         )
         assertEquals(
             "/tmp/a.m4a",

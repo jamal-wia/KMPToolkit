@@ -113,7 +113,7 @@ class RecorderRegistryStormTest {
                             async { LockSupport.parkNanos(ThreadLocalRandom.current().nextLong(0, 400_000)); b.release() },
                             async {
                                 LockSupport.parkNanos(ThreadLocalRandom.current().nextLong(0, 400_000))
-                                engineA.listener.get()?.invoke(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted))
+                                engineA.listener.get()?.invoke(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = false)))
                             },
                         ).awaitAll()
                     }

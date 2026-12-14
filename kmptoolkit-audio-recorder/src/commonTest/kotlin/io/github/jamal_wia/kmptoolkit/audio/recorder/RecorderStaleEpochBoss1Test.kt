@@ -134,7 +134,7 @@ class RecorderStaleEpochBoss1Test {
                 EngineEvent.InputSilenced(true),
                 EngineEvent.Interrupted(InterruptionReason.StorageLow),
                 EngineEvent.Interrupted(InterruptionReason.MicrophoneSilenced),
-                EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted),
+                EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = false)),
                 EngineEvent.Interrupted(InterruptionReason.EngineDied(platformCode = 100)),
             )
 

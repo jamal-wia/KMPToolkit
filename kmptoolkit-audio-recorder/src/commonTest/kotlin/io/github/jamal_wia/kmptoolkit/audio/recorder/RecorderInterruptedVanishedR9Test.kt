@@ -29,7 +29,7 @@ import kotlinx.coroutines.test.runCurrent
 class RecorderInterruptedVanishedR9Test {
 
     private val directReasons: List<InterruptionReason> = listOf(
-        InterruptionReason.AudioSessionInterrupted,
+        InterruptionReason.AudioSessionInterrupted(wasSuspended = false),
         InterruptionReason.StorageLow,
         InterruptionReason.EngineDied(),
     )

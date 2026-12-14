@@ -49,7 +49,7 @@ class RecorderConsumerJobTest {
             val releasesBefore: Int = fixture.engine.releaseCount
             fixture.engine.onStop = { fixture.recorder.release() }
 
-            fixture.engine.emit(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted))
+            fixture.engine.emit(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = false)))
             runCurrent()
 
             assertEquals(RecorderState.Released, fixture.recorder.state.value)

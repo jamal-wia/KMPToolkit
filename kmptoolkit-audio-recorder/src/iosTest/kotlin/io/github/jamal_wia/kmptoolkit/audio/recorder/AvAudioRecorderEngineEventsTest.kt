@@ -91,7 +91,7 @@ class AvAudioRecorderEngineEventsTest {
     @Test
     fun `an interruption that began is the audio session being taken`() {
         assertEquals(
-            InterruptionReason.AudioSessionInterrupted,
+            InterruptionReason.AudioSessionInterrupted(wasSuspended = false),
             mapAudioSessionInterruption(AVAudioSessionInterruptionTypeBegan),
         )
     }
@@ -111,7 +111,7 @@ class AvAudioRecorderEngineEventsTest {
         postInterruption(AVAudioSessionInterruptionTypeBegan)
 
         assertContentEquals(
-            listOf(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted)),
+            listOf(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = false))),
             events,
         )
     }

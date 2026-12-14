@@ -103,7 +103,7 @@ class RecorderThreadingTest {
     private enum class Race { STOP, CANCEL, RELEASE, PAUSE_RESUME, PAUSE_STOP, NOTHING }
 
     private val reasons: List<InterruptionReason> = listOf(
-        InterruptionReason.AudioSessionInterrupted,
+        InterruptionReason.AudioSessionInterrupted(wasSuspended = false),
         InterruptionReason.StorageLow,
         InterruptionReason.EngineDied(1),
     )

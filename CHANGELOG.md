@@ -14,6 +14,8 @@ The shared contracts of 8.0.0. The types below are public and complete, but noth
 ### Breaking
 
 - `kmptoolkit-audio-recorder`: new `RecorderError` cases (`MicrophoneBusy`, `UnsupportedProcessing`, `UnsupportedSource`, `UnsupportedCodec`, `InputUnavailable`, `OutputOpenFailed`, `StartRefused`) and `InterruptionReason` cases (`InputDeviceLost`, `ProjectionStopped`); nothing reports them yet. An exhaustive `when` over either type no longer compiles without them.
+- `RecorderError.UnsupportedFormat` now carries `requested: CaptureFormat` and `reason: Unsupported` instead of
+  `format: AudioFormat`, and `InterruptionReason.AudioSessionInterrupted` is a class carrying `wasSuspended`.
 
 ### Added
 

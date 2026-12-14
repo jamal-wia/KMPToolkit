@@ -159,7 +159,7 @@ class StrictPlatformRecorderR8Test {
     fun `an unsupported format never constructs a platform recorder`() {
         val recorder: AudioRecorder = newRecorder(AudioRecorderConfig(format = AudioFormat.WAV))
         val result: RecorderResult<String> = blocking { recorder.prepare() }
-        assertEquals(RecorderResult.Failure(RecorderError.UnsupportedFormat(AudioFormat.WAV)), result)
+        assertEquals(RecorderResult.Failure(RecorderError.UnsupportedFormat(CaptureFormat(), Unsupported(UnsupportedCode.PLATFORM_CANNOT))), result)
         assertEquals(0, StrictRecorderWorld.created.get())
     }
 

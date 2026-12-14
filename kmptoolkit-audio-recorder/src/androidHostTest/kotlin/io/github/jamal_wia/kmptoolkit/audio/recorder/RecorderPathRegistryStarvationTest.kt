@@ -106,20 +106,20 @@ class RecorderPathRegistryStarvationTest {
         // 10 system ends a recording; kept; released
         scenario("interrupted") { f, p ->
             f.recording(p)
-            f.engine.emit(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted))
+            f.engine.emit(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = false)))
             runCurrent()
         }
         // 11 system ends a recording; cancelled afterwards
         scenario("interrupted-cancel") { f, p ->
             f.recording(p)
-            f.engine.emit(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted))
+            f.engine.emit(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = false)))
             runCurrent()
             f.recorder.cancel()
         }
         // 12 system ends a prepared recorder
         scenario("ready-lost") { f, p ->
             f.prepared(p)
-            f.engine.emit(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted))
+            f.engine.emit(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = false)))
             runCurrent()
         }
         // 13 start fails

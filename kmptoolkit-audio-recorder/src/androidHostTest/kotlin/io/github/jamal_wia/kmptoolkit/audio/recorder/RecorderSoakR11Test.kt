@@ -142,7 +142,7 @@ class RecorderSoakR11Test {
                         kept++
                     }
                     2 -> { // the system ends it
-                        engine.currentListener!!.invoke(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted))
+                        engine.currentListener!!.invoke(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = false)))
                         runCurrent()
                         assertTrue(recorder.state.value is RecorderState.Interrupted, "cycle $cycle ${recorder.state.value}")
                         kept++
