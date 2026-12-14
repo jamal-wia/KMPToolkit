@@ -51,7 +51,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-private class Control : AudioSessionControl {
+internal class Control : AudioSessionControl {
     val log: MutableList<String> = mutableListOf()
     override fun snapshot(): SessionSnapshot = SessionSnapshot(null, null, 0u)
     override fun configure(category: AudioSessionCategory, mode: AudioSessionMode, options: AudioSessionOptions) {
@@ -63,7 +63,7 @@ private class Control : AudioSessionControl {
     override fun setPreferredInput(port: String?) { log += "prefer $port" }
 }
 
-private class Instance : AudioEngineInstance {
+internal class Instance : AudioEngineInstance {
     override val engine: AVAudioEngine? = null
     override var isRunning: Boolean = false
     var voice: Boolean = false
@@ -73,7 +73,7 @@ private class Instance : AudioEngineInstance {
     override fun close() = Unit
 }
 
-private class Port : AudioEnginePort {
+internal class Port : AudioEnginePort {
     val instances: MutableList<Instance> = mutableListOf()
     var changed: () -> Unit = {}
     var reset: () -> Unit = {}
