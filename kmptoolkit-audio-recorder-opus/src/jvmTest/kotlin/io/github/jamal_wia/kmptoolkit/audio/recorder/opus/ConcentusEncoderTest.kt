@@ -35,8 +35,11 @@ private const val SEED: Int = 20261214
 /** The signal-to-noise floor of the round trip, in dB, at 128 kbit/s. */
 private const val SNR_FLOOR_DB: Double = 30.0
 
+/** VOIP filters and shapes speech, which moves a pure tone further from the input. */
+private const val VOIP_SNR_FLOOR_DB: Double = 15.0
+
 /** SHA-256 of the golden file; a change of the encoder library or of the container changes it. */
-private const val GOLDEN: String = "613c2d279193ced5f06d7451e6bac5b9061017ac6c425a86afeb86fd5ae511e8"
+private const val GOLDEN: String = "0fc962a528ec4e9bf1ce34d95603db3e9a11769845c88c2285bb899cfd89d84f"
 
 class ConcentusEncoderTest {
 
@@ -80,34 +83,45 @@ class ConcentusEncoderTest {
 
     @Test
     fun `the same input and settings give the same bytes everywhere`() {
-        val file: ByteArray = encode(golden(48_000), pcm(48_000, 1), Codec.Opus(bitRate = 32_000))
+        // 16 kHz: at 48 kHz and complexity 7 or more Concentus also runs its analysis in floating point, through
+        // Math.pow and Math.log, whose last bit differs between processors and JDKs.
+        val file: ByteArray = encode(golden(48_000), pcm(16_000, 1), Codec.Opus(bitRate = 32_000))
         val hash: String = MessageDigest.getInstance("SHA-256").digest(file).joinToString("") { "%02x".format(it) }
 
         assertEquals(GOLDEN, hash, "seed $SEED")
     }
 
     @Test
-    fun `every rate and channel count decodes to the input with its length`() {
-        for (rate in rates) {
-            for (channels in 1..2) {
-                val frames: Int = rate + 137
-                val file: ByteArray = encode(sine(rate, channels, frames), pcm(rate, channels), Codec.Opus(128_000))
+    fun `every rate channel count and application decodes to the input with its length`() {
+        // Samples at 48 kHz the encoder's delay puts before the input.
+        val preSkips: Map<OpusApplication, Int> =
+            mapOf(OpusApplication.VOIP to 312, OpusApplication.AUDIO to 312, OpusApplication.LOW_DELAY to 120)
+        for ((application, preSkip) in preSkips) {
+            for (rate in rates) {
+                for (channels in 1..2) {
+                    val case = "$application, $rate Hz, $channels ch"
+                    val frames: Int = rate + 137
+                    val codec = Codec.Opus(128_000, application)
+                    val file: ByteArray = encode(sine(rate, channels, frames), pcm(rate, channels), codec)
 
-                val decoded: Decoded = decode(file, channels)
-                val expected48: Int = frames * (48_000 / rate)
-                assertEquals(expected48 * channels, decoded.samples.size, "$rate Hz, $channels ch")
+                    val decoded: Decoded = decode(file, channels)
+                    assertEquals(preSkip, decoded.preSkip, case)
+                    val expected48: Int = frames * (48_000 / rate)
+                    assertEquals(expected48 * channels, decoded.samples.size, case)
 
-                val reference: FloatArray = sine(48_000, channels, expected48)
-                var signal = 0.0
-                var noise = 0.0
-                for (index in reference.indices) {
-                    val wanted: Double = reference[index].toDouble()
-                    val error: Double = wanted - decoded.samples[index] / 32768.0
-                    signal += wanted * wanted
-                    noise += error * error
+                    val reference: FloatArray = sine(48_000, channels, expected48)
+                    var signal = 0.0
+                    var noise = 0.0
+                    for (index in reference.indices) {
+                        val wanted: Double = reference[index].toDouble()
+                        val error: Double = wanted - decoded.samples[index] / 32768.0
+                        signal += wanted * wanted
+                        noise += error * error
+                    }
+                    val snr: Double = 10 * log10(signal / noise)
+                    val floor: Double = if (application == OpusApplication.VOIP) VOIP_SNR_FLOOR_DB else SNR_FLOOR_DB
+                    assertTrue(snr > floor, "$case: SNR $snr dB")
                 }
-                val snr: Double = 10 * log10(signal / noise)
-                assertTrue(snr > SNR_FLOOR_DB, "$rate Hz, $channels ch: SNR $snr dB")
             }
         }
     }
@@ -249,13 +263,83 @@ class ConcentusEncoderTest {
         val encoder: AudioEncoder = open(file, pcm(48_000, 1))
         files.failNext(FakeOperation.Write, FileError.NoSpace(FILE), count = Int.MAX_VALUE)
         val second = FloatArray(48_000)
-        val failure = EncoderResult.Failure(OutputError.Encoder("opus", platformCode = null))
+        val failure = EncoderResult.Failure(OutputError.File(FileError.NoSpace(FILE)))
 
         assertEquals(failure, encoder.encode(second + second, 0, 96_000))
         assertEquals(failure, encoder.encode(second, 0, 48_000))
         assertEquals(failure, encoder.finish())
         encoder.abandon()
         assertEquals(failure, encoder.finish())
+    }
+
+    @Test
+    fun `a header that cannot be written is reported as a file error`() {
+        val files = FakeFileAccess()
+        val file: FileWriter = writer(files)
+        files.failNext(FakeOperation.Write, FileError.NoSpace(FILE))
+
+        val opened = ConcentusEncoderPort.open(Codec.Opus(), pcm(48_000, 1), EncoderTarget.Writer(file))
+
+        assertEquals(OutputError.File(FileError.NoSpace(FILE)), assertIs<EncoderResult.Failure>(opened).error)
+    }
+
+    /** Concentus, except that the calls numbered in [failing] (from 1) assert as it does on clipped input. */
+    private fun failingOn(failing: (Int) -> Boolean): PacketEncoder {
+        var calls = 0
+        return PacketEncoder { encoder, pcm, frames, packet ->
+            if (failing(++calls)) throw AssertionError("celt_ilog2()")
+            PacketEncoder.Concentus.encode(encoder, pcm, frames, packet)
+        }
+    }
+
+    private fun open(files: FakeFileAccess, packetEncoder: PacketEncoder): ConcentusEncoder =
+        assertIs<EncoderResult.Success<ConcentusEncoder>>(
+            ConcentusEncoderPort.open(Codec.Opus(), pcm(48_000, 1), writer(files), packetEncoder),
+        ).value
+
+    /** Encodes [packets] packets of 20 ms of silence. */
+    private fun ConcentusEncoder.packets(packets: Int): EncoderResult<Unit> =
+        encode(FloatArray(960 * packets), 0, 960 * packets)
+
+    @Test
+    fun `the requested complexity returns a second after the first failure of the encoder`() {
+        val encoder: ConcentusEncoder = open(FakeFileAccess(), failingOn { it == 1 })
+
+        encoder.packets(1)
+        assertEquals(0, encoder.complexity)
+        encoder.packets(49)
+        assertEquals(0, encoder.complexity)
+        encoder.packets(1)
+
+        assertEquals(10, encoder.complexity)
+    }
+
+    @Test
+    fun `after a second failure the file stays at complexity 0`() {
+        // Call 1 is the first packet and call 2 its retry; call 72 is the 71st packet.
+        val encoder: ConcentusEncoder = open(FakeFileAccess(), failingOn { it == 1 || it == 72 })
+
+        assertIs<EncoderResult.Success<Unit>>(encoder.packets(70))
+        assertEquals(10, encoder.complexity)
+        assertIs<EncoderResult.Success<Unit>>(encoder.packets(200))
+
+        assertEquals(0, encoder.complexity)
+    }
+
+    @Test
+    fun `an encoder that gives up leaves a properly ended file of what it encoded`() {
+        val files = FakeFileAccess()
+        val encoder: ConcentusEncoder = open(files, failingOn { it > 70 })
+        val failure = EncoderResult.Failure(OutputError.Encoder("opus", platformCode = null))
+
+        assertEquals(failure, encoder.packets(100))
+        assertEquals(failure, encoder.finish())
+        assertEquals(failure, encoder.finish())
+
+        val pages: List<OggPage> = oggPages(read(files))
+        assertEquals(4, pages.last().flags, "end of stream")
+        assertEquals(70 * 960L, pages.last().granule)
+        assertEquals(70 + 2, oggPackets(pages).size)
     }
 
     @Test

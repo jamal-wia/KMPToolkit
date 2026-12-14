@@ -1671,13 +1671,13 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/engine/Permissi
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/internal/encode/ogg/OggOpusStream {
 	public static final field Companion Lio/github/jamal_wia/kmptoolkit/audio/recorder/internal/encode/ogg/OggOpusStream$Companion;
-	public final fun finish ()Z
-	public final fun write ([BJ)Z
+	public final fun finish ()Lio/github/jamal_wia/kmptoolkit/files/FileResult;
+	public final fun write ([BJ)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/internal/encode/ogg/OggOpusStream$Companion {
-	public final fun open (Lio/github/jamal_wia/kmptoolkit/files/FileWriter;[BLjava/lang/String;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/internal/encode/ogg/OggOpusStream;
-	public static synthetic fun open$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/internal/encode/ogg/OggOpusStream$Companion;Lio/github/jamal_wia/kmptoolkit/files/FileWriter;[BLjava/lang/String;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/internal/encode/ogg/OggOpusStream;
+	public final fun open (Lio/github/jamal_wia/kmptoolkit/files/FileWriter;[BLjava/lang/String;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
+	public static synthetic fun open$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/internal/encode/ogg/OggOpusStream$Companion;Lio/github/jamal_wia/kmptoolkit/files/FileWriter;[BLjava/lang/String;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/internal/encode/ogg/OggPageWriter {

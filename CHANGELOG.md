@@ -62,6 +62,8 @@ player joins the audio player, and the iOS audio and video modules share one aud
 - `kmptoolkit-audio-recorder` (JVM): `createAudioRecorder` and `createAudioInputs` take `encoders: List<DesktopEncoder>`; a desktop recorder
   without the Opus artifact now answers `Codec.Opus` with `OPTIONAL_MODULE_MISSING`. `OggOpusStream` is
   `@ToolkitInternalApi` public for that artifact.
+- A write that fails under an Opus file (Android, iOS, desktop) is reported as `OutputError.File`, such as
+  `FileError.NoSpace`, as for WAV and FLAC.
 
 - `kmptoolkit-audio-recorder` (desktop, Java Sound): captures 32- or 24-bit integer audio where the line has no float,
   holds a second of audio in the line so that pauses of the JVM lose nothing, and reports only a busy line as

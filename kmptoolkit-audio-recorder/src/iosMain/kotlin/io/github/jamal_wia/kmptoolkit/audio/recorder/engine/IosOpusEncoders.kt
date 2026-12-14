@@ -11,6 +11,8 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.encode.ogg.OggOpus
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.encode.ogg.opusHead
 import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.PcmFormat
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.files.FileError
+import io.github.jamal_wia.kmptoolkit.files.FileResult
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.FloatVar
@@ -80,10 +82,14 @@ internal object IosOpusEncoders : EncoderPort {
         converter.system.setBitRate(nearestBitRate(converter.system, codec.bitRate))
         converter.system.primeMethod = AVAudioConverterPrimeMethod_Normal
         val preSkip: Int = converter.system.primeInfo.useContents { leadingFrames.toInt() }
-        val stream: OggOpusStream = OggOpusStream.open(
+        val opened: FileResult<OggOpusStream> = OggOpusStream.open(
             target.writer,
             opusHead(format.channelCount, preSkip, format.sampleRate),
-        ) ?: return failure()
+        )
+        val stream: OggOpusStream = when (opened) {
+            is FileResult.Success -> opened.value
+            is FileResult.Failure -> return EncoderResult.Failure(OutputError.File(opened.error))
+        }
         return EncoderResult.Success(Encoder(converter, stream, format, preSkip))
     }
 
@@ -139,8 +145,11 @@ internal object IosOpusEncoders : EncoderPort {
         private var closed: Boolean = false
         private var failed: Boolean = false
 
+        /** Why the file could not be written, told apart from a failing converter. */
+        private var fileError: FileError? = null
+
         override fun encode(samples: FloatArray, offset: Int, frames: Int): EncoderResult<Unit> {
-            if (closed || failed) return failure()
+            if (closed || failed) return refusal()
             if (frames <= 0) return EncoderResult.Success(Unit)
             val input: AVAudioPCMBuffer = buffer(samples, offset, frames) ?: return fail()
             inputFrames += frames
@@ -148,14 +157,15 @@ internal object IosOpusEncoders : EncoderPort {
         }
 
         override fun finish(): EncoderResult<Unit> {
-            if (closed || failed) return failure()
+            if (closed || failed) return refusal()
             closed = true
             // Silence behind the audio pushes its end, which the encoder's delay holds back, into a packet.
             val tail: Int = ((preSkip.toLong() * format.sampleRate + OPUS_RATE - 1) / OPUS_RATE).toInt()
             val silence: AVAudioPCMBuffer? =
                 if (tail > 0) buffer(FloatArray(tail * format.channelCount), 0, tail) else null
             val drained: Boolean = drain(silence, last = true)
-            return if (stream.finish() && drained) EncoderResult.Success(Unit) else failure()
+            val written: Boolean = remember(stream.finish())
+            return if (written && drained) EncoderResult.Success(Unit) else refusal()
         }
 
         override fun abandon() {
@@ -164,7 +174,16 @@ internal object IosOpusEncoders : EncoderPort {
 
         private fun fail(): EncoderResult<Unit> {
             failed = true
-            return failure()
+            return refusal()
+        }
+
+        private fun refusal(): EncoderResult<Unit> =
+            fileError?.let { EncoderResult.Failure(OutputError.File(it)) } ?: failure()
+
+        /** False, with the error kept, when [result] is a failed write. */
+        private fun remember(result: FileResult<Unit>): Boolean {
+            if (result is FileResult.Failure) fileError = result.error
+            return result is FileResult.Success
         }
 
         private fun buffer(samples: FloatArray, offset: Int, frames: Int): AVAudioPCMBuffer? {
@@ -221,7 +240,7 @@ internal object IosOpusEncoders : EncoderPort {
                 granule += FRAMES_PER_PACKET
                 // A packet of padding only is not written: just the last page may stop inside its packets.
                 if (start >= end) continue
-                if (!stream.write(packet, minOf(granule, end))) return false
+                if (!remember(stream.write(packet, minOf(granule, end)))) return false
             }
             return true
         }

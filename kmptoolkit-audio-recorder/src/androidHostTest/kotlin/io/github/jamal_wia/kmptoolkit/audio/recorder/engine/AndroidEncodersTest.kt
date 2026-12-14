@@ -9,6 +9,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.PcmFormat
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.files.FileError
 import io.github.jamal_wia.kmptoolkit.files.Durability
 import io.github.jamal_wia.kmptoolkit.files.FileResult
 import io.github.jamal_wia.kmptoolkit.files.FileWriter
@@ -196,7 +197,7 @@ class AndroidEncodersTest {
     @Test
     fun `support comes from the codec list, the version and the container`() {
         codecs.listed = { it.sampleRate == 48_000 }
-        val factory = OpusContainerFactory { _, _ -> null }
+        val factory = OpusContainerFactory { _, _ -> FileResult.Failure(FileError.NoSpace("take.opus")) }
 
         assertEquals(Support.Supported, port().support(Codec.Aac(), MONO))
         assertEquals(
@@ -220,17 +221,45 @@ class AndroidEncodersTest {
     }
 
     @Test
+    fun `a full disk under the Opus stream is reported as a file error`() {
+        val error = FileError.NoSpace("take.opus")
+        val factory = OpusContainerFactory { _, _ ->
+            FileResult.Success(
+                object : OpusContainer {
+                    override fun write(packet: ByteArray, endFrames: Long): FileResult<Unit> = FileResult.Failure(error)
+
+                    override fun finish(): FileResult<Unit> = FileResult.Failure(error)
+                },
+            )
+        }
+        codecs.packet = byteArrayOf(0xF0.toByte())
+        val encoder = assertIs<EncoderResult.Success<AudioEncoder>>(
+            port(factory).open(Codec.Opus(), MONO, EncoderTarget.Writer(NoWriter())),
+        ).value
+
+        val result: EncoderResult<Unit> = encoder.encode(FloatArray(480), 0, 480)
+
+        assertEquals(OutputError.File(error), assertIs<EncoderResult.Failure>(result).error)
+        encoder.abandon()
+    }
+
+    @Test
     fun `opus packets go to the container with their end position at 48 kHz`() {
         val written: MutableList<Long> = mutableListOf()
         var head: List<Byte> = emptyList()
         var finished = false
         val factory = OpusContainerFactory { _, header ->
             head = header.toList()
-            object : OpusContainer {
-                override fun write(packet: ByteArray, endFrames: Long): Boolean = written.add(endFrames)
+            FileResult.Success(
+                object : OpusContainer {
+                    override fun write(packet: ByteArray, endFrames: Long): FileResult<Unit> {
+                        written.add(endFrames)
+                        return FileResult.Success(Unit)
+                    }
 
-                override fun finish(): Boolean = true.also { finished = true }
-            }
+                    override fun finish(): FileResult<Unit> = FileResult.Success(Unit).also { finished = true }
+                },
+            )
         }
         // CELT, one frame of 10 ms, whatever the rate of the input.
         codecs.packet = byteArrayOf(0xF0.toByte())
