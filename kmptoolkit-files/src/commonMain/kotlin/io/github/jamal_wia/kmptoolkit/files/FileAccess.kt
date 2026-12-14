@@ -101,7 +101,8 @@ public interface FileAccess {
      * On every [FileResult.Failure] the temporary file is removed and [path] is untouched, except a failure of the
      * final directory syncs of [Durability.SyncedWithDirectory] (reported as [FileError.Io]), when [path] already holds
      * the new bytes. A crash can leave a temporary file behind; [sweep] it by [FileNames.isTempName].
-     * A symbolic link at [path] is replaced by a regular file; its target is untouched.
+     * A symbolic link at [path] is replaced by a regular file; its target is untouched. (Windows: a symbolic link to a
+     * directory cannot be replaced and is [FileError.Unsupported]; see 05-platform-notes.)
      * Errors: missing parent [FileError.NotFound] (unless [WriteOptions.createParentDirectories]); a directory at
      * [path] [FileError.IsADirectory]; [ExistingFile.Fail] and something at [path] [FileError.AlreadyExists];
      * temp directory on another volume [FileError.CrossDevice]; a file system without hard links and
@@ -111,7 +112,8 @@ public interface FileAccess {
 
     /**
      * Moves the entry at [from] to [to] (links are moved as links). Within one volume this is one atomic rename.
-     * [ExistingFile.Replace] atomically replaces a non-directory at [to]; [ExistingFile.Fail] never replaces anything
+     * [ExistingFile.Replace] atomically replaces a non-directory at [to] (Windows: a symbolic link to a directory is
+     * [FileError.Unsupported], see 05-platform-notes); [ExistingFile.Fail] never replaces anything
      * ([FileError.AlreadyExists]), using a hard link plus removal of [from]. Across volumes, when
      * [MoveOptions.acrossVolumes] is set and [from] is a regular file, the bytes are copied to a temporary file next
      * to [to], synced, renamed (or linked) into place, and only then is [from] removed; otherwise

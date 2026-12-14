@@ -32,7 +32,7 @@ The shared contracts of 8.0.0. The types below are public and complete, but noth
 
 ### Fixed
 
-- `kmptoolkit-files` on a Windows JVM: a rename onto a directory or an open of a directory is `IsADirectory` or `DirectoryNotEmpty` (was `AccessDenied`); a path below a regular file is `NotADirectory` (was `NotFound`, `Io` or an empty listing); `move` of a directory onto a file is `NotADirectory` (it used to replace the file); replacing a link to a directory is `Unsupported` (was `AccessDenied`).
+- `kmptoolkit-files` on a Windows JVM: a rename onto a directory or an open of a directory is `IsADirectory` or `DirectoryNotEmpty` (was `AccessDenied`); a path below a regular file is `NotADirectory` (was `NotFound`, `Io` or an empty listing); `move` of a directory onto a file is `NotADirectory` (it used to replace the file); replacing a symbolic link to a directory is `Unsupported` (was `AccessDenied`).
 - `kmptoolkit-files` on a Windows JVM: within one process, `delete`, no-replace `move`, stats and listings no longer fail or lose a name because of a concurrent read, replace or removal of the same path.
 
 ## [7.0.0] - <date at release>

@@ -260,7 +260,8 @@ internal class NioFileSystemOps(private val ownerOnlyAttributes: OwnerOnlyAttrib
     private fun directoryRefusal(source: Path, target: Path, to: String): FileError? = when {
         isRealDirectory(target) ->
             if (isRealDirectory(source) && hasEntries(target)) FileError.DirectoryNotEmpty(to) else FileError.IsADirectory(to)
-        // A symbolic link or junction to a directory is a directory entry to Windows: no rename can replace it.
+        // A symbolic link to a directory is a directory entry to Windows: no rename can replace it. A junction never
+        // gets here: the JDK reports it as a directory, so it took the first branch.
         Files.isDirectory(target) -> FileError.Unsupported(to)
         else -> null
     }
