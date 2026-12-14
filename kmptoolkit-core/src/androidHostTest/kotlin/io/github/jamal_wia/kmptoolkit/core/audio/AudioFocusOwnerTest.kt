@@ -77,6 +77,21 @@ class AudioFocusOwnerTest {
     }
 
     @Test
+    fun aHoldReleasedWhileAChangeIsDeliveredIsNotToldOfIt() {
+        val told: MutableList<String> = mutableListOf()
+        var second: AudioFocusHold? = null
+        owner.acquire(claim(AudioManager.AUDIOFOCUS_GAIN)) {
+            told += "first"
+            second?.release()
+        }
+        second = owner.acquire(claim(AudioManager.AUDIOFOCUS_GAIN)) { told += "second" }
+
+        shadow.lastAudioFocusRequest.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+
+        assertEquals(listOf("first"), told)
+    }
+
+    @Test
     fun aRefusalGivesNoHold() {
         shadow.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
 

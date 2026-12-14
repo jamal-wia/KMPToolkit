@@ -24,7 +24,8 @@ import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 public interface AudioFocusOwner {
     /**
      * Asks for the focus of [claim] and keeps it until the returned hold is released. [onChange] receives the
-     * `AudioManager.AUDIOFOCUS_*` changes of the shared request on the main thread until then.
+     * `AudioManager.AUDIOFOCUS_*` changes of the shared request on the main thread until then. A release from another
+     * thread may cross one change that is already being delivered.
      *
      * @return `null` when the platform refuses.
      */
@@ -109,8 +110,8 @@ internal class DefaultAudioFocusOwner(private val audioManager: AudioManager) : 
             }
             holds.toList()
         }
-        // Outside the lock: a holder may release from here.
-        told.forEach { it.onChange(change) }
+        // Outside the lock: a holder may release from here, itself or another one, which is then not told.
+        told.forEach { hold -> if (lock.exclusive { hold in holds }) hold.onChange(change) }
     }
 
     /** The claim of the strongest gain; among equals the newest. */

@@ -32,6 +32,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
+import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -256,6 +257,8 @@ internal class AudioRecordEngine(
         private var builtIn: RouteWish? = null
         private val inCommunication: MutableStateFlow<Boolean> = MutableStateFlow(false)
         private val told: MutableStateFlow<AudioOutputKind?> = MutableStateFlow(null)
+        // Orders the reports of the route, which the caller and two platform threads make.
+        private val outputLock: StateMachineLock = StateMachineLock()
         private var watching: AutoCloseable? = null
         private val paused: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
@@ -289,8 +292,9 @@ internal class AudioRecordEngine(
             return now
         }
 
-        private fun tellOutput() {
-            val now: AudioOutputKind = playback.output(inCommunication.value) ?: return
+        /** The look and the report are one step, or an older look could be reported after a newer one. */
+        private fun tellOutput(): Unit = outputLock.exclusive {
+            val now: AudioOutputKind = playback.output(inCommunication.value) ?: return@exclusive
             if (told.getAndUpdate { now } != now) emit(0, EngineEvent.OutputChanged(now))
         }
 
