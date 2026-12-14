@@ -6,15 +6,15 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
@@ -43,9 +43,9 @@ class AudioPlayerThreadStormAdvP3Test {
         else -> OracleEngine.LoadPlan((path.length % 4).toLong())
     }
 
-    private suspend fun storm(seed: Long, reports: Boolean, visited: MutableStateFlow<Set<String>>, tallies: MutableStateFlow<Long>) {
+    private suspend fun storm(seed: Long, reports: Boolean, tallies: MutableStateFlow<Long>) {
         withContext(Dispatchers.Default) {
-            withTimeout(120.seconds) {
+            withTimeout(SEED_HANG_GUARD) {
                 val engine = OracleEngine()
                 engine.plan = ::plan
                 val deadline: Duration = if (seed % 2L == 0L) Duration.INFINITE else 3.milliseconds
@@ -60,13 +60,12 @@ class AudioPlayerThreadStormAdvP3Test {
                 val floats: List<Float> = listOf(Float.NaN, -0f, 0f, 0.1f, 0.5f, 1f, 2.5f, 7f, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY)
                 val label = "seed $seed reports=$reports deadline=$deadline"
 
-                val watcher: Job = launch(Dispatchers.Default) {
-                    player.stateFlow.collect { state: PlayerState -> visited.update { it + (state::class.simpleName ?: "?") } }
-                }
-
                 fun record(what: String, cause: Throwable) {
                     thrown.update { if (it.size < 10) it + "$what: $cause" else it }
                 }
+
+                // Driver operations done so far; the reporters are paced on it, never on the clock.
+                val driven: MutableStateFlow<Long> = MutableStateFlow(0L)
 
                 suspend fun act(random: Random) {
                     val dice: Int = random.nextInt(100)
@@ -108,27 +107,30 @@ class AudioPlayerThreadStormAdvP3Test {
                         record("op $dice", cause)
                     }
                     tallies.update { it + 1L }
+                    driven.update { it + 1L }
                 }
 
                 player.prepare(AudioSource.File("/m/quick-first.mp3"))
                 val releaseDriver: Int = if (seed % 3L == 0L) 0 else -1
-                val drivers: List<Job> = List(4) { id: Int ->
+                val drivers: List<Job> = List(DRIVERS) { id: Int ->
                     launch(Dispatchers.Default) {
                         val random = Random(seed * 131 + id)
                         val releaseAt: Int = random.nextInt(150, 500)
-                        repeat(600) { index: Int ->
+                        repeat(OPERATIONS_PER_DRIVER) { index: Int ->
                             if (id == releaseDriver && index == releaseAt) player.release()
                             act(random)
-                            // Pacing, not waiting for the code: lets loads finish between operations so every state is reached.
-                            delay(random.nextLong(0L, 2L))
+                            // Paced on the event the player publishes, never on the clock: lets loads finish between
+                            // operations, so that the storm works on loaded sources too.
+                            if (random.nextInt(2) == 1) player.stateFlow.first { it !is PlayerState.Preparing }
                         }
                     }
                 }
-                val stop: MutableStateFlow<Boolean> = MutableStateFlow(false)
-                val reporters: List<Job> = if (!reports) emptyList() else List(2) { id: Int ->
+                val reporters: List<Job> = if (!reports) emptyList() else List(REPORTERS) { id: Int ->
                     launch(Dispatchers.Default) {
                         val random = Random(seed * 977 + id)
-                        while (!stop.value) {
+                        // Spread over the drivers' operations: a failure report all the time would keep the player in Error.
+                        repeat(REPORTS) { report: Int ->
+                            driven.first { it >= report * OPERATIONS_PER_REPORT }
                             when (random.nextInt(24)) {
                                 0, 1 -> engine.reportCompleted()
                                 2 -> engine.reportFailed(IllegalStateException("report $id"))
@@ -136,19 +138,16 @@ class AudioPlayerThreadStormAdvP3Test {
                                 else -> engine.reportBuffering(false)
                             }
                             tallies.update { it + 1L }
-                            // Pacing: a failure report every few milliseconds would keep the player in Error for good.
-                            delay(random.nextLong(1L, 4L))
                         }
                     }
                 }
                 drivers.joinAll()
-                stop.value = true
+                driven.value = Long.MAX_VALUE // a driver cut short must not leave a reporter waiting
                 reporters.joinAll()
                 prepares.value.joinAll()
                 while (engine.loadsInFlight.value > 0) yield()
                 // A barrier through the player's own lock: whatever a deferred free left queued has run when these return.
                 repeat(2) { player.setMuted(player.isMutedFlow.value) }
-                watcher.cancel()
                 jobScope.cancel()
 
                 val state: PlayerState = player.stateFlow.value
@@ -184,6 +183,10 @@ class AudioPlayerThreadStormAdvP3Test {
                     assertEquals(player.repeatModeFlow.value == RepeatMode.One, engine.appliedLooping.value, "engine looping; $full")
                 }
 
+                // Control by construction, not by which states the storm happened to pass through: after it, the same player
+                // still walks through every state.
+                if (seed % 3L != 0L) walkThroughEveryState(engine, player, reports, "$full")
+
                 // Teardown: one release, one dispose, nothing loaded, nothing called afterwards (the oracle checks that).
                 player.release()
                 repeat(2) { player.setMuted(false) }
@@ -201,21 +204,61 @@ class AudioPlayerThreadStormAdvP3Test {
         }
     }
 
-    @Test
-    fun `eight threads of every operation with abandoned prepares and short deadlines leave a coherent player`() = runTest {
-        val visited: MutableStateFlow<Set<String>> = MutableStateFlow(emptySet())
-        val tallies: MutableStateFlow<Long> = MutableStateFlow(0L)
-        for (seed in 1L..10L) storm(seed, reports = false, visited, tallies)
-        assertTrue(tallies.value > 20_000L, "control: operations ran, saw ${tallies.value}")
-        assertTrue(visited.value.containsAll(listOf("Playing", "Paused", "Ready", "Idle", "Error", "Preparing")), "control: states seen ${visited.value}")
+    private suspend fun walkThroughEveryState(engine: OracleEngine, player: AudioPlayer, reports: Boolean, context: String) {
+        fun expect(state: String) {
+            assertEquals(state, player.stateFlow.value::class.simpleName, "control: after the storm; $context")
+        }
+        engine.plan = { OracleEngine.LoadPlan(0L, fails = false) }
+        player.setRepeatMode(RepeatMode.Off)
+        player.unload()
+        expect("Idle")
+        player.prepare(AudioSource.File("/m/quick-walk.mp3"))
+        expect("Ready")
+        player.play()
+        expect("Playing")
+        player.pause()
+        expect("Paused")
+        if (reports) {
+            player.play()
+            engine.reportCompleted()
+            player.setMuted(player.isMutedFlow.value)
+            expect("Completed")
+            engine.reportFailed(IllegalStateException("walk"))
+            player.setMuted(player.isMutedFlow.value)
+            expect("Error")
+        }
+        engine.plan = { OracleEngine.LoadPlan(0L, fails = true) }
+        runCatching { player.prepare(AudioSource.File("/m/bad-walk.mp3")) }
+        expect("Error")
+        player.unload()
+        expect("Idle")
     }
 
     @Test
-    fun `the same storm with two more threads reporting completion failure and stalls from the engine side`() = runTest {
-        val visited: MutableStateFlow<Set<String>> = MutableStateFlow(emptySet())
-        val tallies: MutableStateFlow<Long> = MutableStateFlow(0L)
-        for (seed in 101L..110L) storm(seed, reports = true, visited, tallies)
-        assertTrue(tallies.value > 20_000L, "control: operations ran, saw ${tallies.value}")
-        assertTrue(visited.value.containsAll(listOf("Playing", "Completed", "Error", "Idle", "Ready")), "control: states seen ${visited.value}")
+    fun `eight threads of every operation with abandoned prepares and short deadlines leave a coherent player`() =
+        runTest(timeout = HANG_GUARD) {
+            val tallies: MutableStateFlow<Long> = MutableStateFlow(0L)
+            for (seed in 1L..10L) storm(seed, reports = false, tallies)
+            assertEquals(10L * DRIVERS * OPERATIONS_PER_DRIVER, tallies.value, "control: every driver operation ran")
+        }
+
+    @Test
+    fun `the same storm with two more threads reporting completion failure and stalls from the engine side`() =
+        runTest(timeout = HANG_GUARD) {
+            val tallies: MutableStateFlow<Long> = MutableStateFlow(0L)
+            for (seed in 101L..110L) storm(seed, reports = true, tallies)
+            assertEquals(10L * (DRIVERS * OPERATIONS_PER_DRIVER + REPORTERS * REPORTS), tallies.value, "control: every operation ran")
+        }
+
+    private companion object {
+        const val DRIVERS: Int = 4
+        const val OPERATIONS_PER_DRIVER: Int = 600
+        const val REPORTERS: Int = 2
+        const val REPORTS: Int = 300
+        const val OPERATIONS_PER_REPORT: Long = DRIVERS * OPERATIONS_PER_DRIVER.toLong() / REPORTS
+
+        /** Turns a wedged player into a failure that names its seed; never how a healthy run is judged. */
+        val SEED_HANG_GUARD = 2.minutes
+        val HANG_GUARD = 10.minutes
     }
 }
