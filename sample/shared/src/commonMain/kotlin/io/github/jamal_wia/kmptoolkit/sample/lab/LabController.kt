@@ -13,6 +13,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioInputs
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioProcessor
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioRecorder
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources
+import io.github.jamal_wia.kmptoolkit.audio.recorder.PreparedRecording
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderResult
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderState
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingEvent
@@ -22,6 +23,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.SampleFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
 import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.PcmFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.WavCodec
+import io.github.jamal_wia.kmptoolkit.files.FileError
 import io.github.jamal_wia.kmptoolkit.files.FileResult
 import io.github.jamal_wia.kmptoolkit.files.Paths
 import io.github.jamal_wia.kmptoolkit.files.withIo
@@ -31,8 +33,11 @@ import kotlin.math.sin
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -68,13 +73,17 @@ private const val TONE_HERTZ: Int = 440
 private const val TONE_SECONDS: Int = 10
 private const val CYCLES: Int = 20
 
+/** Checklist edits of this screen that the file does not hold yet. */
+private data class Unsaved(val device: String? = null, val rows: Map<String, ChecklistEntry> = emptyMap())
+
 /**
  * Everything the Audio Lab screen does with the library, outside the composition so that a rotation or a recreated
- * activity (row A15) does not end a recording. [scope] outlives the screen.
+ * activity (row A15) does not end a recording. [scope] outlives the screen. File work runs on [io].
  */
 public class LabController(
     public val platform: LabPlatform,
     private val scope: CoroutineScope,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val started: TimeMark = TimeSource.Monotonic.markNow()
 
@@ -120,7 +129,11 @@ public class LabController(
     private val check: StreamCheck = StreamCheck()
 
     private val checklistLock: Mutex = Mutex()
-    private val livePlayer: MutableStateFlow<LiveAudioPlayer?> = MutableStateFlow(null)
+    private val unsaved: MutableStateFlow<Unsaved> = MutableStateFlow(Unsaved())
+
+    /** The format of the latest prepared recording: what its chunks hold, whatever the form says by now. */
+    private val recordingFormat: MutableStateFlow<LiveAudioFormat?> = MutableStateFlow(null)
+    private val livePlayer: MutableStateFlow<Pair<LiveAudioPlayer, LiveAudioFormat>?> = MutableStateFlow(null)
     private val filePlayer: MutableStateFlow<AudioPlayer?> = MutableStateFlow(null)
     private val secondRecorder: MutableStateFlow<AudioRecorder?> = MutableStateFlow(null)
     private val collectors: MutableStateFlow<List<Job>> = MutableStateFlow(emptyList())
@@ -129,7 +142,7 @@ public class LabController(
 
     init {
         observe(_recorder.value)
-        scope.launch { loadChecklist() }
+        scope.launch { syncChecklist() }
     }
 
     public fun note(line: String) {
@@ -145,6 +158,7 @@ public class LabController(
         val before: LabSettings = _settings.value
         val after: LabSettings = transform(before)
         _settings.value = after
+        if (before.sampleRate != after.sampleRate || before.channels != after.channels) releaseLivePlayer()
         if (before.managesAudioSession != after.managesAudioSession) {
             releasePlayers()
             recreate(after.managesAudioSession)
@@ -199,18 +213,18 @@ public class LabController(
 
     private suspend fun receive(chunk: AudioChunk) {
         checkLock.withLock { check.add(chunk) }
-        val format = _settings.value
+        val sampleRate: Int = recordingFormat.value?.sampleRate ?: _settings.value.sampleRate
         _stats.update { stats: StreamStats ->
             stats.copy(
                 chunks = stats.chunks + 1,
                 droppedFrames = stats.droppedFrames + chunk.droppedFrames,
                 position = chunk.startFrame + chunk.frameCount,
-                frequency = dominantFrequency(chunk.samples, chunk.channelCount, format.sampleRate),
+                frequency = dominantFrequency(chunk.samples, chunk.channelCount, sampleRate),
                 captureTimeNanos = chunk.captureTimeNanos,
             )
         }
         if (_feed.value == LiveFeed.LOOP && chunk.track == 0) {
-            val written: LiveResult<Int>? = livePlayer.value?.write(chunk.samples)
+            val written: LiveResult<Int>? = livePlayer.value?.first?.write(chunk.samples)
             if (written is LiveResult.Failure) note("live write: ${written.error}")
         }
     }
@@ -241,11 +255,22 @@ public class LabController(
             checkLock.withLock { check.reset() }
             _stats.value = StreamStats()
             _result.value = null
-            when (val prepared = _recorder.value.prepare(request)) {
+            when (val prepared = prepareRecorder(request)) {
                 is RecorderResult.Success -> note("prepared: ${prepared.value}")
                 is RecorderResult.Failure -> note("prepare failed: ${prepared.error}")
             }
         }
+    }
+
+    private suspend fun prepareRecorder(request: RecordingRequest): RecorderResult<PreparedRecording> {
+        val prepared: RecorderResult<PreparedRecording> = _recorder.value.prepare(request)
+        if (prepared is RecorderResult.Success) {
+            val format = LiveAudioFormat(request.format.sampleRate, request.format.channelCount)
+            recordingFormat.value = format
+            // A loop opened for another format would play this recording at the wrong pitch.
+            if (_feed.value == LiveFeed.LOOP && livePlayer.value?.second != format) setFeed(LiveFeed.LOOP)
+        }
+        return prepared
     }
 
     public fun start() {
@@ -283,7 +308,7 @@ public class LabController(
         scope.launch {
             var failures = 0
             repeat(CYCLES) { cycle: Int ->
-                val prepared = _recorder.value.prepare(request)
+                val prepared = prepareRecorder(request)
                 val startedResult = _recorder.value.start()
                 if (prepared is RecorderResult.Failure || startedResult is RecorderResult.Failure) {
                     failures++
@@ -339,30 +364,42 @@ public class LabController(
         if (feed == LiveFeed.OFF) {
             _feed.value = feed
             releaseLivePlayer()
-        } else if (openLivePlayer() != null) {
+        } else if (openLivePlayer(loopFormat()) != null) {
             _feed.value = feed
         }
     }
 
+    /** Plays a tone in the format of the player that is open, or of the form. */
     public fun playTone() {
-        val player: LiveAudioPlayer = openLivePlayer() ?: return
-        val settings: LabSettings = _settings.value
-        val samples = FloatArray(settings.sampleRate * TONE_SECONDS * settings.channels) { index: Int ->
-            val frame: Int = index / settings.channels
-            (0.3 * sin(2.0 * PI * TONE_HERTZ * frame / settings.sampleRate)).toFloat()
+        val format: LiveAudioFormat = livePlayer.value?.second ?: formFormat()
+        val player: LiveAudioPlayer = openLivePlayer(format) ?: return
+        val samples = FloatArray(format.sampleRate * TONE_SECONDS * format.channelCount) { index: Int ->
+            val frame: Int = index / format.channelCount
+            (0.3 * sin(2.0 * PI * TONE_HERTZ * frame / format.sampleRate)).toFloat()
         }
         scope.launch { note("tone: ${player.writeAll(samples)}") }
     }
 
-    private fun openLivePlayer(): LiveAudioPlayer? {
-        livePlayer.value?.let { return it }
-        val settings: LabSettings = _settings.value
+    private fun formFormat(): LiveAudioFormat =
+        _settings.value.let { LiveAudioFormat(it.sampleRate, it.channels) }
+
+    /** The format of the recording under way, else of the form. */
+    private fun loopFormat(): LiveAudioFormat = when (_recorder.value.state.value) {
+        is RecorderState.Ready, is RecorderState.Armed, is RecorderState.Recording, is RecorderState.Paused ->
+            recordingFormat.value ?: formFormat()
+
+        else -> formFormat()
+    }
+
+    /** The open player when it has [format], else a new one in its place. */
+    private fun openLivePlayer(format: LiveAudioFormat): LiveAudioPlayer? {
+        livePlayer.value?.let { (player, open) ->
+            if (open == format) return player
+            releaseLivePlayer()
+        }
         val player: LiveAudioPlayer = platform.createLivePlayer(
-            LivePlaybackConfig(
-                format = LiveAudioFormat(settings.sampleRate, settings.channels),
-                usage = _liveUsage.value,
-            ),
-            settings.managesAudioSession,
+            LivePlaybackConfig(format = format, usage = _liveUsage.value),
+            _settings.value.managesAudioSession,
         )
         val startedResult: LiveResult<Unit> = player.start()
         if (startedResult is LiveResult.Failure) {
@@ -370,18 +407,18 @@ public class LabController(
             player.release()
             return null
         }
-        livePlayer.value = player
+        livePlayer.value = player to format
         livePlayerJobs.value = listOf(
             scope.launch { player.events.collect { note("live: $it") } },
             scope.launch { player.state.collect { note("live state: $it") } },
         )
-        note("live player started, usage=${_liveUsage.value}")
+        note("live player started, ${format.sampleRate} Hz x${format.channelCount}, usage=${_liveUsage.value}")
         return player
     }
 
     private fun releaseLivePlayer() {
         livePlayerJobs.value.forEach { it.cancel() }
-        livePlayer.value?.release()
+        livePlayer.value?.first?.release()
         livePlayer.value = null
         _feed.value = LiveFeed.OFF
     }
@@ -422,7 +459,8 @@ public class LabController(
         val header: Int = WavCodec.headerBytes(format)
         val samples = FloatArray((bytes.size - header) / bytesPerSample(format))
         decodeSamples(bytes, header, samples, 0, samples.size, format)
-        val player: LiveAudioPlayer = openLivePlayer() ?: return
+        val player: LiveAudioPlayer =
+            openLivePlayer(LiveAudioFormat(format.sampleRate, format.channelCount)) ?: return
         note("playing into live player: ${player.writeAll(samples)}")
     }
 
@@ -444,7 +482,7 @@ public class LabController(
     }
 
     private suspend fun readWav(path: String): ByteArray? =
-        when (val read: FileResult<ByteArray> = platform.files.withIo { _ -> readBytes(path, COMPARE_LIMIT_BYTES) }) {
+        when (val read: FileResult<ByteArray> = platform.files.withIo(io) { _ -> readBytes(path, COMPARE_LIMIT_BYTES) }) {
             is FileResult.Success -> read.value
             is FileResult.Failure -> {
                 note("cannot read $path: ${read.error}")
@@ -495,41 +533,71 @@ public class LabController(
     }
 
     public fun setDevice(text: String) {
+        unsaved.update { it.copy(device = text) }
         _device.value = text
         saveChecklist()
     }
 
     public fun setEntry(id: String, transform: (ChecklistEntry) -> ChecklistEntry) {
-        _checklist.update { it + (id to transform(it[id] ?: ChecklistEntry())) }
+        val entry: ChecklistEntry = transform(_checklist.value[id] ?: ChecklistEntry())
+        // Recorded as unsaved first, so that a merge running now cannot put the file's older row over it.
+        unsaved.update { it.copy(rows = it.rows + (id to entry)) }
+        _checklist.update { it + (id to entry) }
         saveChecklist()
     }
 
+    /** The report holds the file's rows too, so that the ones marked in the other process (row A15) are in it. */
     public fun exportChecklist() {
-        val text: String = Checklist.report(platform.description, _device.value, _checklist.value)
-        note(platform.exportText(text))
+        scope.launch {
+            syncChecklist()
+            val text: String = Checklist.report(platform.description, _device.value, _checklist.value)
+            note(platform.exportText(text))
+        }
     }
 
     private val checklistPath: String get() = Paths.join(platform.dataDirectory, "audio-lab-checklist.tsv")
 
-    private suspend fun loadChecklist() {
-        checklistLock.withLock {
-            val bytes: ByteArray = platform.files.withIo { _ -> readBytes(checklistPath, 1L shl 20) }.let { read ->
-                (read as? FileResult.Success)?.value ?: return
-            }
-            val (device, entries) = Checklist.decode(bytes.decodeToString())
-            _device.value = device
-            _checklist.value = entries
-        }
+    private fun saveChecklist() {
+        scope.launch { syncChecklist() }
     }
 
-    private fun saveChecklist() {
-        scope.launch {
-            // The lock keeps the writes in order; each one writes the newest state.
-            checklistLock.withLock {
-                val text: String = Checklist.encode(_device.value, _checklist.value)
-                val saved = platform.files.withIo { _ -> writeAtomically(checklistPath, text.encodeToByteArray()) }
-                if (saved is FileResult.Failure) note("checklist not saved: ${saved.error}")
+    /**
+     * Reads the file, puts the unsaved edits of this screen over it, writes it back if there are any and shows the
+     * result. Only the edited rows are replaced: another process of the lab (row A15) marks rows in the same file.
+     */
+    private suspend fun syncChecklist() {
+        checklistLock.withLock {
+            val read: FileResult<ByteArray> = platform.files.withIo(io) { _ -> readBytes(checklistPath, 1L shl 20) }
+            val text: String = when (read) {
+                is FileResult.Success -> read.value.decodeToString()
+                is FileResult.Failure -> {
+                    if (read.error !is FileError.NotFound) {
+                        note("checklist not read: ${read.error}")
+                        return
+                    }
+                    ""
+                }
             }
+            val (fileDevice, fileRows) = Checklist.decode(text)
+            val edits: Unsaved = unsaved.value
+            if (edits != Unsaved()) {
+                val merged: String = Checklist.encode(edits.device ?: fileDevice, fileRows + edits.rows)
+                val saved = platform.files.withIo(io) { _ ->
+                    writeAtomically(checklistPath, merged.encodeToByteArray())
+                }
+                if (saved is FileResult.Failure) {
+                    note("checklist not saved: ${saved.error}")
+                    return
+                }
+                unsaved.update { now: Unsaved ->
+                    Unsaved(
+                        device = now.device.takeIf { it != edits.device },
+                        rows = now.rows.filter { (id, entry) -> edits.rows[id] != entry },
+                    )
+                }
+            }
+            _checklist.update { fileRows + edits.rows + unsaved.value.rows }
+            _device.update { unsaved.value.device ?: edits.device ?: fileDevice }
         }
     }
 }

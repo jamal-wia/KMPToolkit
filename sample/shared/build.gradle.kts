@@ -68,6 +68,16 @@ kotlin {
         commonTest.dependencies {
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)
+            // The fakes the lab is driven with in its own tests.
+            if (usePublishedArtifacts) {
+                implementation("io.github.jamal-wia:kmptoolkit-audio-recorder-testing")
+                implementation("io.github.jamal-wia:kmptoolkit-audio-player-testing")
+                implementation("io.github.jamal-wia:kmptoolkit-files-testing")
+            } else {
+                implementation(project(":kmptoolkit-audio-recorder-testing"))
+                implementation(project(":kmptoolkit-audio-player-testing"))
+                implementation(project(":kmptoolkit-files-testing"))
+            }
         }
         getByName("desktopMain") {
             dependencies {
