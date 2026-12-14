@@ -469,8 +469,8 @@ one JDK 24 app of your own against the published artifacts as well: the lab runs
 `smoke-audio-desktop` is a non-published JVM program (not in the BOM) that proves the desktop audio engines resolve and run. It
 creates both players (creation touches no native code), prints both availability probes, and for every engine whose probe says it
 can run, plays a generated one-second WAV through prepare, play, `Completed` and release. It then records two seconds with
-the recorder to WAV and FLAC and checks both files; a machine without a microphone or the permission reports the recorder as
-skipped. It runs on a JDK 25 launcher.
+the recorder to WAV and FLAC and checks both files, and plays a tone through the live player; a machine without a
+microphone, the permission or a usable output reports that step as skipped. It runs on a JDK 25 launcher.
 
 1. **Before the release, against project dependencies:** `./gradlew :smoke-audio-desktop:smokeAudioDesktop`. It first runs the
    module's own verdict-rule tests, then the program.
