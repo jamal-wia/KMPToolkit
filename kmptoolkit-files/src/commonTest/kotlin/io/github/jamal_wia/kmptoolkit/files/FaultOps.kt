@@ -45,10 +45,6 @@ internal class FaultOps(private val real: FileSystemOps) : FileSystemOps {
 
     val hasCrashed: Boolean get() = crashed
 
-    /** Real handles opened through these ops and not closed yet: what a caller of them leaks. */
-    var openHandles: Int = 0
-        private set
-
     /** Runs before every operation, on the caller's thread, before any fault applies (to model a concurrent actor). */
     var onBefore: ((Op, String) -> Unit)? = null
 
@@ -91,7 +87,7 @@ internal class FaultOps(private val real: FileSystemOps) : FileSystemOps {
 
     override fun createNew(path: String, protection: FileProtection, ownerOnly: Boolean): WritableFile {
         before(Op.CreateNew, path)
-        val inner: WritableFile = counted(real.createNew(path, protection, ownerOnly))
+        val inner: WritableFile = real.createNew(path, protection, ownerOnly)
         try {
             after(Op.CreateNew)
         } catch (e: SimulatedKill) {
@@ -129,7 +125,7 @@ internal class FaultOps(private val real: FileSystemOps) : FileSystemOps {
 
     override fun openForWrite(path: String): WritableFile {
         before(Op.OpenForWrite, path)
-        val inner: WritableFile = counted(real.openForWrite(path))
+        val inner: WritableFile = real.openForWrite(path)
         try {
             after(Op.OpenForWrite)
         } catch (e: SimulatedKill) {
@@ -171,20 +167,7 @@ internal class FaultOps(private val real: FileSystemOps) : FileSystemOps {
         return object : ReadableFile {
             override fun read(buffer: ByteArray, offset: Int, length: Int): Int = inner.read(buffer, offset, length)
 
-            override fun close() {
-                inner.close()
-                openHandles--
-            }
-        }.also { openHandles++ }
-    }
-
-    private fun counted(file: WritableFile): WritableFile {
-        openHandles++
-        return object : WritableFile by file {
-            override fun close() {
-                file.close()
-                openHandles--
-            }
+            override fun close() = inner.close()
         }
     }
 

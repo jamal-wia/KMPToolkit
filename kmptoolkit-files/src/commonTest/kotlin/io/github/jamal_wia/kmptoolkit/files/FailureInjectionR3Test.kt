@@ -25,23 +25,20 @@ class FailureInjectionR3Test {
     private lateinit var ops: FaultOps
     private lateinit var engine: FileAccess
     private lateinit var plain: FileAccess
-    private var descriptorsBefore: Long? = null
+    private val counting: CountingOps = CountingOps(TestEnv.realOps())
 
     @BeforeTest
     fun setUp() {
         root = TestEnv.newRoot()
-        ops = FaultOps(TestEnv.realOps())
+        ops = FaultOps(counting)
         engine = fileAccessOver(ops)
-        plain = fileAccessOver(TestEnv.realOps())
-        descriptorsBefore = TestEnv.openDescriptorCount()
+        plain = fileAccessOver(counting)
     }
 
     @AfterTest
     fun tearDown() {
         TestEnv.deleteTree(root)
-        val before: Long? = descriptorsBefore
-        val after: Long? = TestEnv.openDescriptorCount()
-        if (before != null && after != null) assertTrue(after - before <= 3, "descriptors went from $before to $after")
+        assertEquals(0, counting.openHandles, "files left open")
     }
 
     private fun p(relative: String): String = TestPaths.join(root, relative)
@@ -289,20 +286,20 @@ class FailureInjectionR3Test {
                 )
                 for ((name: String, call: (FileAccess) -> Any?) in calls) {
                     reseed()
-                    ops = FaultOps(TestEnv.realOps())
+                    ops = FaultOps(counting)
                     // A persistent Close failure would keep FaultOps from ever reaching the real close (a real failing close(2)
                     // still frees the descriptor), so Close fails once: the engine's second, quiet close then runs.
                     ops.failNext(op, error, count = if (op == Op.Close) 1 else 1000)
                     val files: FileAccess = fileAccessOver(ops)
                     val label: String = "$name with $op failing as ${error::class.simpleName}"
+                    val openBefore: Int = counting.openHandles
                     val result: Any? = try {
                         call(files)
                     } catch (e: Throwable) {
                         problems += "$label threw $e"
                         continue
                     }
-                    // Counted at the ops, not by the process: other threads of the JVM open descriptors of their own.
-                    if (ops.openHandles != 0) problems += "$label left ${ops.openHandles} handles open"
+                    if (counting.openHandles > openBefore) problems += "$label left a file open"
                     if (result is FileResult<*> && result is FileResult.Failure && result.error == FileError.Cancelled) {
                         problems += "$label answered Cancelled without a cancellation"
                     }

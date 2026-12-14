@@ -1,7 +1,11 @@
+@file:OptIn(ToolkitInternalApi::class)
+
 package io.github.jamal_wia.kmptoolkit.files
 
 import java.io.File
 import java.nio.file.Files
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.files.spi.fileAccessOver
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -14,7 +18,8 @@ import kotlin.test.assertTrue
  * The flag is always cleared before the assertions run.
  */
 class InterruptedThreadR3Test {
-    private val files: FileAccess = createFileAccess()
+    private val counting: CountingOps = CountingOps(TestEnv.realOps())
+    private val files: FileAccess = fileAccessOver(counting)
 
     @Test
     fun `calls on an interrupted thread never throw and leave no temp file and no open handle`() {
@@ -24,7 +29,6 @@ class InterruptedThreadR3Test {
             f.writeText("old")
             File(root, "d").mkdir()
             File(root, "d/a").writeText("a")
-            val before: Long? = TestFsDescriptors.count()
             val thrown: MutableList<String> = mutableListOf()
             val results: MutableMap<String, Any?> = linkedMapOf()
             Thread.currentThread().interrupt()
@@ -48,8 +52,7 @@ class InterruptedThreadR3Test {
             }
             assertEquals(emptyList(), thrown)
             assertEquals(emptyList(), root.list().orEmpty().filter { FileNames.isTempName(it) }, "results: $results")
-            val after: Long? = TestFsDescriptors.count()
-            if (before != null && after != null) assertTrue(after - before <= 2, "descriptors went from $before to $after")
+            assertEquals(0, counting.openHandles, "files left open, results: $results")
             // the old content is whole or the new content is whole, never lost
             val content: String? = (if (f.exists()) f else File(root, "m")).takeIf { it.exists() }?.readText()
             assertTrue(content == "old" || content == "new", "content: $content, results: $results")
@@ -60,8 +63,4 @@ class InterruptedThreadR3Test {
             root.deleteRecursively()
         }
     }
-}
-
-private object TestFsDescriptors {
-    fun count(): Long? = io.github.jamal_wia.kmptoolkit.testsupport.TestFs.openDescriptorCount()
 }
