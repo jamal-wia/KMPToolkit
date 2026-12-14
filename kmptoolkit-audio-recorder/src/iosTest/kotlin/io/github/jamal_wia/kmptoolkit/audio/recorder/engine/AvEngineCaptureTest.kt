@@ -522,6 +522,59 @@ class AvEngineCaptureTest {
     }
 
     @Test
+    fun aFailureDuringAnInterruption_waitsForTheResume() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        // A restart the inactive session refuses, and a tap that cannot be installed.
+        for (brokenTap in listOf(false, true)) {
+            val sink = SinkFake()
+            val capture = AvEngineCapture(
+                newAudioSessionCoordinator(control, center),
+                newAudioEngineHost(port),
+                platform,
+                true,
+                dispatcher,
+            )
+            assertIs<EngineOpenResult.Opened>(capture.open(EngineOpenSpec(request(), 7), sink))
+            capture.start()
+            platform.block(block(SECOND))
+            interruption(AVAudioSessionInterruptionTypeBegan)
+            val instance = port.instances.last()
+            instance.stop()
+            if (brokenTap) platform.broken = true else instance.refuseStarts = 1
+            port.changed()
+            testScheduler.advanceTimeBy(5_000)
+            testScheduler.runCurrent()
+            assertTrue(sink.events.none { it is EngineEvent.Died })
+
+            platform.broken = false
+            interruption(AVAudioSessionInterruptionTypeEnded)
+            assertEquals(EngineCallResult.Success, capture.resume())
+            platform.block(block(2 * SECOND))
+
+            assertEquals(2, sink.audio.size, "brokenTap $brokenTap")
+            assertTrue(port.instances.last().isRunning)
+            assertTrue(sink.events.none { it is EngineEvent.Died })
+            capture.close()
+        }
+    }
+
+    @Test
+    fun aTapThatStillFailsOnResume_failsTheResumeAndLeavesNoHold() = runTest {
+        val capture = engine()
+        capture.opened()
+        capture.start()
+        interruption(AVAudioSessionInterruptionTypeBegan)
+        platform.broken = true
+        port.changed()
+        interruption(AVAudioSessionInterruptionTypeEnded)
+        control.log.clear()
+
+        assertIs<EngineCallResult.Failure>(capture.resume())
+        assertTrue(sink.events.none { it is EngineEvent.Died })
+        assertTrue("restore" in control.log, control.log.toString())
+    }
+
+    @Test
     fun aChannelCountThatDropped_diesAtOnce() = runTest {
         platform.channels = 2
         val capture = engine()

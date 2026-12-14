@@ -206,7 +206,7 @@ internal class AvEngineCapture(
             capture.interrupted
         }
         var failure: RecorderError? = if (interrupted) capture.reactivate() else null
-        if (failure == null) failure = capture.startLease(RecorderOperation.START)
+        if (failure == null) failure = capture.startInput(RecorderOperation.START)
         return if (failure == null) {
             lock.exclusive { capture.interrupted = false }
             EngineCallResult.Success
@@ -245,7 +245,9 @@ internal class AvEngineCapture(
         } else {
             null
         }
-        if (failure == null && (released || interrupted)) failure = capture.startLease(RecorderOperation.RESUME)
+        if (failure == null && (released || interrupted || lock.exclusive { capture.untapped })) {
+            failure = capture.startInput(RecorderOperation.RESUME)
+        }
         if (failure != null) {
             lock.exclusive { capture.delivering = false }
             return EngineCallResult.Failure(failure)
@@ -315,7 +317,8 @@ internal class AvEngineCapture(
         private var started: Boolean = false
 
         /** A configuration change left the input without a tap. */
-        private var untapped: Boolean = false
+        var untapped: Boolean = false
+            private set
 
         var deviceRate: Int? = null
             private set
@@ -403,6 +406,8 @@ internal class AvEngineCapture(
                     owner = SESSION_OWNER,
                 ),
             )
+            // A hold left from a lease the retry lost is given up only now, so the session stays active.
+            hold?.release()
             hold = taken
             deviceList.value = platform.inputs()
             return when (val route: IosRoute = iosRoute(selection, deviceList.value)) {
@@ -428,7 +433,24 @@ internal class AvEngineCapture(
             }
         }
 
-        fun startLease(operation: RecorderOperation): RecorderError? {
+        /** Starts the input, installing the tap first where a configuration change left it without one. */
+        fun startInput(operation: RecorderOperation): RecorderError? {
+            if (!lock.exclusive { untapped }) return startLease(operation)
+            val failure: RecorderError? = try {
+                attachments.exclusive { lease?.let { reattach(it) } }
+                null
+            } catch (channels: UnsupportedChannelCount) {
+                RecorderError.UnsupportedFormat(request.format, Unsupported(UnsupportedCode.HARDWARE_ABSENT))
+            } catch (@Suppress("TooGenericExceptionCaught") broken: Throwable) {
+                RecorderError.EngineFailure(operation, broken)
+            }
+            if (failure == null) return startLease(operation)
+            // No lease is left; the session hold goes with it.
+            releaseInput()
+            return failure
+        }
+
+        private fun startLease(operation: RecorderOperation): RecorderError? {
             val running: AudioEngineLease = lease ?: return RecorderError.EngineFailure(operation)
             return try {
                 // An interrupted engine stops by itself; the lease is asked again from a stopped state.
@@ -475,7 +497,8 @@ internal class AvEngineCapture(
                 install(engine)
             } catch (channels: UnsupportedChannelCount) {
                 // The input that is left cannot deliver the recording's channels; trying again changes nothing.
-                lock.exclusive { died() }
+                // During an interruption the input is not the one that will be there afterwards.
+                lock.exclusive { if (interrupted) untapped = true else died() }
                 return
             } catch (@Suppress("TooGenericExceptionCaught") broken: Throwable) {
                 // The input can be away for a moment while the route settles.
@@ -496,7 +519,8 @@ internal class AvEngineCapture(
 
         // Called with `lock` held.
         private fun scheduleRetry() {
-            if (current !== this || stopped || dead || retry?.isActive == true) return
+            // An interrupted session refuses every start; resuming restarts the input.
+            if (current !== this || stopped || dead || interrupted || retry?.isActive == true) return
             retry = scope.launch {
                 delay(RESTART_RETRY)
                 restartOnce()
@@ -513,12 +537,13 @@ internal class AvEngineCapture(
         private fun restartOnce() {
             attachments.exclusive {
                 val running: AudioEngineLease = lock.exclusive {
-                    lease.takeIf { current === this && !stopped && !dead }
+                    lease.takeIf { current === this && !stopped && !dead && !interrupted }
                 } ?: return@exclusive
                 try {
                     if (lock.exclusive { untapped }) reattach(running) else running.start()
                 } catch (@Suppress("TooGenericExceptionCaught") broken: Throwable) {
-                    lock.exclusive { died() }
+                    // An interruption that began meanwhile explains the refusal: resuming starts the input again.
+                    lock.exclusive { if (!interrupted) died() }
                 }
             }
         }

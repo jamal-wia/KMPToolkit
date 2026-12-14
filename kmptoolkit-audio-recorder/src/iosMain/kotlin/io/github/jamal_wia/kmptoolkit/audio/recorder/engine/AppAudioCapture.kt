@@ -28,6 +28,7 @@ import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineClientKind
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineHost
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineInstance
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineLease
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineResetException
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionCoordinator
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionEvent
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionHold
@@ -181,7 +182,13 @@ internal class AppAudioCapture(
                 capture.hold?.reactivate()
                 lease.stop()
             }
-            lease.start()
+            if (lock.exclusive { capture.untapped }) {
+                // Only an attach reaches the engine queue, which the tap belongs to.
+                lease.release()
+                host.attach(capture).also { capture.lease = it }.start()
+            } else {
+                lease.start()
+            }
             lock.exclusive { capture.interrupted = false }
             EngineCallResult.Success
         } catch (@Suppress("TooGenericExceptionCaught") broken: Throwable) {
@@ -208,6 +215,9 @@ internal class AppAudioCapture(
         var delivering: Boolean = false
         var stopped: Boolean = false
         var interrupted: Boolean = false
+
+        /** A configuration change left the mixer without a tap. */
+        var untapped: Boolean = false
         var afterInterruption: Boolean = false
         private var lastEndNanos: Long? = null
         private var first: Boolean = true
@@ -286,6 +296,7 @@ internal class AppAudioCapture(
         override fun onAttach(engine: AudioEngineInstance) {
             val format = spec.request.format
             tap = platform.installMixerTap(engine, format.sampleRate, format.channelCount, ::deliver)
+            lock.exclusive { untapped = false }
         }
 
         override fun onDetach(engine: AudioEngineInstance) {
@@ -295,6 +306,7 @@ internal class AppAudioCapture(
 
         override fun onConfigurationChange(engine: AudioEngineInstance) {
             onDetach(engine)
+            lock.exclusive { untapped = true }
             onAttach(engine)
         }
 
@@ -302,6 +314,8 @@ internal class AppAudioCapture(
             lock.exclusive {
                 if (current !== this) return@exclusive
                 if (stopped) return@exclusive
+                // An interrupted session refuses every start; resuming restarts the engine.
+                if (interrupted && error !is AudioEngineResetException) return@exclusive
                 delivering = false
                 sink.onEvent(spec.generation, 0, EngineEvent.Died(null))
             }

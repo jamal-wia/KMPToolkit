@@ -38,6 +38,7 @@ class AppAudioCaptureTest {
     private var playerAudio: ((Any, AppAudioFrames) -> Unit)? = null
     private val mixed: MutableList<Float> = mutableListOf()
     private var block: (CaptureBlock) -> Unit = {}
+    private var tapBroken: Boolean = false
 
     private val center = NSNotificationCenter()
 
@@ -54,6 +55,7 @@ class AppAudioCaptureTest {
         session = newAudioSessionCoordinator(control, center),
         host = newAudioEngineHost(port),
         platform = { _, _, _, onBlock ->
+            check(!tapBroken) { "no mixer format" }
             block = onBlock
             object : InputTap {
                 override val deviceSampleRate: Int = 48_000
@@ -123,6 +125,31 @@ class AppAudioCaptureTest {
             ),
             sink.events,
         )
+    }
+
+    @Test
+    fun aFailureDuringAnInterruption_waitsForTheResume() = runTest {
+        for (brokenTap in listOf(false, true)) {
+            sink.events.clear()
+            sink.audio.clear()
+            capture.open(EngineOpenSpec(request(AudioSources.deviceAudio(DeviceAudioScope.ThisApp)), 3), sink)
+            capture.start()
+            interruption(AVAudioSessionInterruptionTypeBegan)
+            val instance = port.instances.last()
+            instance.stop()
+            if (brokenTap) tapBroken = true else instance.refuseStarts = 1
+            port.changed()
+            assertTrue(sink.events.none { it is EngineEvent.Died }, "brokenTap $brokenTap")
+
+            tapBroken = false
+            interruption(AVAudioSessionInterruptionTypeEnded)
+            assertEquals(EngineCallResult.Success, capture.resume())
+            block(audio())
+
+            assertEquals(1, sink.audio.size)
+            assertTrue(port.instances.last().isRunning)
+            capture.close()
+        }
     }
 
     @Test
