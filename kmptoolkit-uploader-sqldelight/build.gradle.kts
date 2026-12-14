@@ -96,6 +96,8 @@ kotlin {
         }
         androidHostTest.dependencies {
             implementation(libs.kotlinx.coroutines.test)
+            // Not published; ShortPathRobolectricRunner and the host helpers.
+            implementation(project(":test-support"))
         }
     }
 }
