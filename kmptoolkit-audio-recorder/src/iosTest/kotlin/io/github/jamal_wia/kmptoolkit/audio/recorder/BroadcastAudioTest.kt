@@ -161,6 +161,30 @@ class BroadcastAudioTest {
     }
 
     @Test
+    fun aBroadcastThatSendsNothingForAWhile_namesTheTimeAsAGap() = runTest {
+        val reader = reader()
+        val forwarder = forwarder()
+        reader.open(EngineOpenSpec(request(BroadcastTrack.APP_AUDIO), 1), sink)
+        reader.start()
+        runCurrent()
+        forwarder.write(BroadcastTrack.APP_AUDIO, block(0.25f))
+        advanceTimeBy(20)
+        runCurrent()
+
+        advanceTimeBy(2_000)
+        runCurrent()
+        forwarder.write(BroadcastTrack.APP_AUDIO, block(0.25f))
+        advanceTimeBy(20)
+        runCurrent()
+        reader.close()
+        forwarder.broadcastFinished()
+
+        val frames: Long = block(0.25f).frames.toLong()
+        // 2020 ms passed between the two deliveries; the second brought one block of them.
+        assertEquals(listOf(0L, 48_000L * 2_020 / 1_000 - frames), gaps)
+    }
+
+    @Test
     fun aHeartbeatThatStops_endsTheBroadcastOnce() = runTest {
         val extension = StandardTestDispatcher()
         val forwarder = BroadcastAudioForwarder(

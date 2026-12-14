@@ -257,17 +257,24 @@ internal class BroadcastRingReader(
         var delivering: Boolean = false
         private var first: Boolean = true
         private var reportedEnd: Boolean = false
+        private val sampleRate: Int = spec.request.format.sampleRate
+
+        /** When audio was last delivered, and whether every track has been quiet since. */
+        private var deliveredAtNanos: Long = 0
+        private var quiet: Boolean = false
 
         /** Called with `lock` held. */
         fun skipToNow() {
             rings.forEach { it.skipToNow() }
+            // What a pause swallowed is not missing.
+            quiet = false
         }
 
         /** Called with `lock` held. */
         fun poll(nowNanos: Long) {
             if (!delivering) return
             rings.forEach { it.read() }
-            deliver()
+            deliver(nowNanos)
             // Over once every track that ran has finished.
             val ran: List<Ring> = rings.filter { it.live }
             val over: Boolean = ran.isNotEmpty() &&
@@ -278,7 +285,7 @@ internal class BroadcastRingReader(
             }
         }
 
-        private fun deliver() {
+        private fun deliver(nowNanos: Long) {
             // A track the broadcast never fed, such as a switched-off microphone, does not hold the others back.
             val feeding: List<Ring> = rings.filter { it.live && (!it.ended || it.pending.isNotEmpty()) }
             // The arriving tracks set the pace; a stale one is silence where it has nothing.
@@ -288,14 +295,25 @@ internal class BroadcastRingReader(
             } else {
                 arriving.minOf { it.pending.size }
             }
-            if (count == 0) return
+            if (count == 0) {
+                if (!first && feeding.isNotEmpty() && arriving.isEmpty()) quiet = true
+                return
+            }
             val mixed = FloatArray(count)
             feeding.forEach { ring: Ring ->
                 val held: Int = minOf(count, ring.pending.size)
                 for (index in 0 until held) mixed[index] = (mixed[index] + ring.pending[index]).coerceIn(-1f, 1f)
                 ring.pending = ring.pending.copyOfRange(held, ring.pending.size)
             }
-            val lost: Long = feeding.maxOf { it.lost }
+            var lost: Long = feeding.maxOf { it.lost }
+            // The broadcast went on and nothing arrived, as with app audio while nothing plays: the time is named as
+            // a gap, so that positions keep step with a track recorded beside this one.
+            if (quiet) {
+                quiet = false
+                val passed: Long = (nowNanos - deliveredAtNanos) * sampleRate / NANOS_PER_SECOND
+                lost = maxOf(lost, passed - count / channelCount)
+            }
+            deliveredAtNanos = nowNanos
             feeding.forEach { it.lost = 0 }
             if (first) {
                 first = false
@@ -315,3 +333,5 @@ internal class BroadcastRingReader(
         }
     }
 }
+
+private const val NANOS_PER_SECOND: Long = 1_000_000_000L
