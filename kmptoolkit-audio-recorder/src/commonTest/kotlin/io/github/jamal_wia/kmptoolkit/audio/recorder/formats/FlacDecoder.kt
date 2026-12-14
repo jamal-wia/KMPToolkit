@@ -69,7 +69,7 @@ internal fun decodeFlac(file: ByteArray): Decoded {
         assertEquals(0x3FFEL, bits.read(14))
         bits.read(2)
         val sizeCode: Int = bits.read(4).toInt()
-        bits.read(4)
+        val rateCode: Int = bits.read(4).toInt()
         assertEquals((channels - 1).toLong(), bits.read(4))
         assertEquals(if (bps == 16) 4L else 6L, bits.read(3))
         bits.read(1)
@@ -86,6 +86,16 @@ internal fun decodeFlac(file: ByteArray): Decoded {
             0x7 -> bits.read(16).toInt() + 1
             else -> 256 shl (sizeCode - 8)
         }
+        val stated: Int = when (rateCode) {
+            0xC -> bits.read(8).toInt() * 1_000
+            0xD -> bits.read(16).toInt()
+            0xE -> bits.read(16).toInt() * 10
+            0 -> rate
+            else -> intArrayOf(
+                88_200, 176_400, 192_000, 8_000, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000, 96_000,
+            )[rateCode - 1]
+        }
+        assertEquals(rate, stated)
         val headerEnd: Int = bits.position
         assertEquals(flacCrc8(file.copyOfRange(at, headerEnd), headerEnd - at).toLong(), bits.read(8))
         val block: Array<IntArray> = Array(channels) { subframe(bits, count, bps, types) }

@@ -106,14 +106,35 @@ internal class FlacEncoder private constructor(
             else -> 0x7
         }
         out.write(sizeCode.toLong(), 4)
-        out.write(RATE_CODES.indexOf(format.sampleRate).plus(1).toLong(), 4)
+        val rateCode: Int = rateCode(format.sampleRate)
+        out.write(rateCode.toLong(), 4)
         out.write((channels - 1).toLong(), 4)
         out.write(if (bitsPerSample == 16) 4L else 6L, 3)
         out.write(0L, 1)
         writeCodedNumber(frameNumber)
         if (sizeCode == 0x6) out.write((count - 1).toLong(), 8)
         if (sizeCode == 0x7) out.write((count - 1).toLong(), 16)
+        when (rateCode) {
+            RATE_IN_KHZ -> out.write((format.sampleRate / 1_000).toLong(), 8)
+            RATE_IN_HZ -> out.write(format.sampleRate.toLong(), 16)
+            RATE_IN_TENS_OF_HZ -> out.write((format.sampleRate / 10).toLong(), 16)
+        }
         out.write(flacCrc8(out.bytes, out.size).toLong(), 8)
+    }
+
+    /**
+     * A rate without a code of its own follows the block size. Code 0, "see STREAMINFO", leaves the streamable subset
+     * and is left for rates no frame header can say.
+     */
+    private fun rateCode(rate: Int): Int {
+        val listed: Int = RATE_CODES.indexOf(rate)
+        return when {
+            listed >= 0 -> listed + 1
+            rate % 1_000 == 0 && rate / 1_000 <= 0xFF -> RATE_IN_KHZ
+            rate <= 0xFFFF -> RATE_IN_HZ
+            rate % 10 == 0 && rate / 10 <= 0xFFFF -> RATE_IN_TENS_OF_HZ
+            else -> 0
+        }
     }
 
     /** The frame number in the UTF-8-like coding of the format. */
@@ -164,6 +185,10 @@ internal class FlacEncoder private constructor(
         /** Frame header codes 1..11. */
         private val RATE_CODES: IntArray =
             intArrayOf(88_200, 176_400, 192_000, 8_000, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000, 96_000)
+
+        private const val RATE_IN_KHZ: Int = 0xC
+        private const val RATE_IN_HZ: Int = 0xD
+        private const val RATE_IN_TENS_OF_HZ: Int = 0xE
 
         /** Writes the stream marker and a first STREAMINFO to [writer]. */
         fun open(writer: FileWriter, format: PcmFormat, compressionLevel: Int): EncoderResult<FlacEncoder> {

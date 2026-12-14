@@ -65,6 +65,13 @@ class FormatOracleTest {
             writer.close()
             keep("$name.flac")
         }
+        // The fixture of the common test: a rate without a header code.
+        val small = checkNotNull(files.createWriter("/r/fixture.flac").getOrNull())
+        val fixture = (FlacEncoder.open(small, PcmFormat(11_025, 1, SampleFormat.INT16), 8) as EncoderResult.Success).value
+        fixture.encode(FloatArray(48) { (it % 12 - 6) / 16f }, 0, 48)
+        fixture.finish()
+        small.close()
+        println("fixture.flac " + keep("fixture.flac").joinToString("") { "%02x".format(it) })
         files.writeAtomically("/r/opus.ogg", ByteArray(0))
         val writer = checkNotNull(files.openWriter("/r/opus.ogg").getOrNull())
         val ogg = OggPageWriter(writer, 7)
@@ -74,5 +81,18 @@ class FormatOracleTest {
         ogg.writePacket(byteArrayOf(0xF8.toByte(), 0xFF.toByte(), 0xFE.toByte()), 960, endOfStream = true)
         writer.close()
         keep("opus.ogg")
+    }
+
+    @Test
+    fun theJdkReadsFloatFilesAndFilesThatWereNeverFinished() {
+        for ((name, sampleFormat) in listOf("float" to SampleFormat.FLOAT32, "cut" to SampleFormat.INT16)) {
+            val wav = checkNotNull(openWavWriter(files, "/r/$name.wav", PcmFormat(48_000, 2, sampleFormat)).getOrNull())
+            wav.write(FloatArray(2_000) { 0.25f })
+            wav.write(FloatArray(2_000) { -0.25f })
+            // Neither finished nor closed: what a killed process leaves.
+            val stream = AudioSystem.getAudioInputStream(ByteArrayInputStream(keep("$name.wav")))
+            assertEquals(2_000L, stream.frameLength, name)
+            assertEquals(2_000 * stream.format.frameSize, stream.readBytes().size, name)
+        }
     }
 }

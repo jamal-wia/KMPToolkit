@@ -67,6 +67,24 @@ class WavCodecTest {
     }
 
     @Test
+    fun surroundHeadersOfSixSevenAndEightChannels() {
+        // channels, byte rate, block align, channel mask
+        for ((channels, rate, rest) in listOf(
+            Triple(6, "00ee0200", "0c00" to "3f000000"),
+            Triple(7, "006b0300", "0e00" to "3f010000"),
+            Triple(8, "00e80300", "1000" to "3f060000"),
+        )) {
+            assertEquals(
+                "52494646" + "3c000000" + "57415645" + "666d7420" + "28000000" + "feff" + "0$channels" + "00" +
+                    "803e0000" + rate + rest.first + "1000" + "1600" + "1000" + rest.second + "0100" +
+                    "000000001000800000aa00389b71" + "64617461" + "00000000",
+                hex(WavCodec.header(PcmFormat(16_000, channels, SampleFormat.INT16), 0)),
+                "$channels channels",
+            )
+        }
+    }
+
+    @Test
     fun conversionVectors() {
         val cases: List<Pair<Float, String>> = listOf(
             1f to "ff7f", 2f to "ff7f", Float.POSITIVE_INFINITY to "ff7f",
@@ -216,5 +234,37 @@ class WavWriterTest {
         abandoned.abandon()
         assertEquals(WavError.Closed, abandoned.finish().errorOrNull())
         assertNull(files.metadata("/rec/a.wav"))
+    }
+
+    @Test
+    fun aFailedSizePatchAfterTheDataStillEndsInAnExactHeader() {
+        val writer: WavWriter = open()
+        writer.write(floatArrayOf(0.1f))
+        var writes = 0
+        files.beforeOperation = { operation, _ ->
+            // The second write of the call is the first size field, after the audio.
+            if (operation == FakeOperation.Write && ++writes == 2) throw IllegalStateException("interrupted patch")
+        }
+        assertIs<WavResult.Failure>(writer.write(floatArrayOf(0.2f)))
+        // As a crash would leave it: the old sizes, the new audio behind them.
+        assertContentEquals(expected(MONO16, floatArrayOf(0.1f)), files.bytes("/rec/a.wav").copyOf(46))
+        assertEquals(48, files.bytes("/rec/a.wav").size)
+        assertIs<WavResult.Failure>(writer.finish())
+        assertContentEquals(expected(MONO16, floatArrayOf(0.1f, 0.2f)), files.bytes("/rec/a.wav"))
+    }
+
+    @Test
+    fun aPathDeletedOrReplacedUnderTheWriterIsNotWrittenOrRecreated() {
+        val deleted: WavWriter = open()
+        files.delete("/rec/a.wav")
+        assertIs<WavResult.Success<Unit>>(deleted.write(floatArrayOf(0.1f)))
+        assertIs<WavResult.Success<Unit>>(deleted.finish())
+        assertNull(files.metadata("/rec/a.wav"))
+
+        val replaced: WavWriter = open()
+        files.writeAtomically("/rec/a.wav", byteArrayOf(1, 2, 3))
+        assertIs<WavResult.Success<Unit>>(replaced.write(floatArrayOf(0.1f)))
+        assertIs<WavResult.Success<Unit>>(replaced.finish())
+        assertContentEquals(byteArrayOf(1, 2, 3), files.bytes("/rec/a.wav"))
     }
 }

@@ -5,6 +5,8 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder.formats
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SampleFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EncoderResult
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.encode.flac.FlacEncoder
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.encode.flac.flacCrc16
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.encode.flac.flacCrc8
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.encode.flac.Md5
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.encode.ogg.OggPageWriter
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.encode.ogg.oggCrc
@@ -41,11 +43,12 @@ class FlacEncoderTest {
         level: Int = 5,
         step: Int = 1_000,
         finish: Boolean = true,
+        rate: Int = 16_000,
     ): ByteArray {
         val scale: Float = if (format == SampleFormat.INT16) 32_768f else 8_388_608f
         val floats = FloatArray(samples.size) { samples[it] / scale }
         val writer: FileWriter = files.writer("/rec/a.flac")
-        val opened = FlacEncoder.open(writer, PcmFormat(16_000, channels, format), level)
+        val opened = FlacEncoder.open(writer, PcmFormat(rate, channels, format), level)
         val encoder: FlacEncoder = assertIs<EncoderResult.Success<FlacEncoder>>(opened).value
         var from = 0
         while (from < samples.size / channels) {
@@ -126,6 +129,30 @@ class FlacEncoderTest {
         // The fingerprint of the whole file; a change of the bytes has to be deliberate.
         val file: ByteArray = encode(wave(9_000, 12_000, 4), 1, SampleFormat.INT16, level = 8)
         assertEquals("35d98264cc346f87a4a43a742705a026", hex(Md5().apply { update(file) }.digest()))
+    }
+
+    /** The catalogue check values of CRC-8/SMBUS and CRC-16/UMTS, independent of this library. */
+    @Test
+    fun crcCheckVectors() {
+        val check: ByteArray = "123456789".encodeToByteArray()
+        assertEquals(0xF4, flacCrc8(check, check.size))
+        assertEquals(0xFEE8, flacCrc16(check, check.size))
+    }
+
+    /**
+     * A stream a reference decoder has accepted: `ffmpeg -err_detect crccheck+bitstream+explode` decodes exactly these
+     * bytes to the 48 samples below. 11 025 Hz has no frame header code, so the header spells the rate out (code 1101).
+     */
+    @Test
+    fun theBytesMatchAStreamTheReferenceDecoderAccepted() {
+        val samples = IntArray(48) { (it % 12 - 6) * 2_048 }
+        val file: ByteArray = encode(samples, 1, SampleFormat.INT16, level = 8, rate = 11_025)
+        assertEquals(
+            "664c6143800000221000100000003100003102b110f000000030c773cfe60cb850b6bd4837b7ebe5b937" +
+                "fff86d08002f2b115014d000d8001021c387e3fff8800100003870fc7fff10002000070e1f8fffe200040000e1c380f24d",
+            hex(file),
+        )
+        assertContentEquals(samples, decodeFlac(file).samples)
     }
 
     @Test
