@@ -1,0 +1,268 @@
+package io.github.jamal_wia.kmptoolkit.core.audio.ffm.win
+
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioError
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioException
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopVoiceFeature
+import java.lang.foreign.Arena
+import java.lang.foreign.FunctionDescriptor
+import java.lang.foreign.MemorySegment
+import java.lang.foreign.ValueLayout
+import java.lang.invoke.MethodHandles
+import java.lang.invoke.MethodType
+
+private const val CLSID_VOICE_CAPTURE: String = "745057c7-f353-4f2d-a7ee-58434477730e"
+private const val IID_MEDIA_OBJECT: String = "d8ad0f58-5494-4102-97c5-ec798e59bcf4"
+private const val IID_PROPERTY_STORE: String = "886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"
+private const val VOICE_PROPERTIES: String = "6f52c567-0360-4bd2-9617-ccbf1421c939"
+
+// MFPKEY_WMAAECMA_* (wmcodecdsp.h).
+private const val SYSTEM_MODE: Int = 2
+private const val SOURCE_MODE: Int = 3
+private const val DEVICE_INDEXES: Int = 4
+private const val FEATURE_MODE: Int = 5
+private const val NOISE_SUPPRESSION: Int = 8
+private const val GAIN_CONTROL: Int = 9
+
+private const val MODE_ECHO_CANCELLATION: Int = 0
+private const val MODE_NOISE_AND_GAIN: Int = 5
+
+private const val VT_I4: Short = 3
+private const val VT_BOOL: Short = 11
+private const val VARIANT_TRUE: Int = 0xFFFF
+
+/** `DMO_OUTPUT_DATA_BUFFERF_INCOMPLETE`: more output is waiting. */
+private const val INCOMPLETE: Int = 0x01000000
+
+/**
+ * The Voice Capture DSP, a DMO in source mode: it opens the devices itself and gives 16-bit mono. [api] tells the
+ * positions of the devices it counts in.
+ */
+internal class FfmVoiceCapture(private val api: FfmWasapiApi) {
+
+    fun present(): Boolean = try {
+        Arena.ofConfined().use { release(Win32.create(it, CLSID_VOICE_CAPTURE, IID_MEDIA_OBJECT)) }
+        true
+    } catch (_: DesktopAudioException) {
+        false
+    }
+
+    /** Sets a DSP up as [open] would without starting it, so that no device is opened, and reads it back. */
+    fun probe(spec: WinClientSpec): Map<DesktopVoiceFeature, Boolean> {
+        val client: VoiceCaptureClient = create(spec, stream = false)
+        return client.applied().also { client.dispose() }
+    }
+
+    fun open(spec: WinClientSpec): WinCaptureClient = create(spec, stream = true)
+
+    private fun create(spec: WinClientSpec, stream: Boolean): VoiceCaptureClient {
+        val source: WinSource.Endpoint = spec.source as WinSource.Endpoint
+        return Arena.ofConfined().use { arena ->
+            val dmo: MemorySegment = Win32.create(arena, CLSID_VOICE_CAPTURE, IID_MEDIA_OBJECT)
+            var store: MemorySegment = NULL
+            try {
+                val out: MemorySegment = arena.out()
+                check(comCall(dmo, 0, arena.guid(IID_PROPERTY_STORE), out))
+                store = out.pointer()
+                configure(arena, store, source.id, spec)
+                check(comCall(dmo, 9, 0, mediaType(arena, spec.sampleRate), 0))
+                if (stream) check(comCall(dmo, 18))
+                VoiceCaptureClient(dmo, spec.sampleRate, readBack(arena, store, spec.voice))
+            } catch (error: DesktopAudioException) {
+                release(dmo)
+                throw error
+            } finally {
+                release(store)
+            }
+        }
+    }
+
+    private fun configure(arena: Arena, store: MemorySegment, input: String, spec: WinClientSpec) {
+        val echo: Boolean = DesktopVoiceFeature.ECHO_CANCELLATION in spec.voice
+        set(arena, store, SOURCE_MODE, VT_BOOL, VARIANT_TRUE)
+        set(arena, store, SYSTEM_MODE, VT_I4, if (echo) MODE_ECHO_CANCELLATION else MODE_NOISE_AND_GAIN)
+        val microphone: Int = api.endpointIds(input = true).indexOf(input)
+        if (microphone < 0) throw DesktopAudioException(DesktopAudioError.DEVICE_NOT_FOUND)
+        // The speaker in the high half, the microphone in the low one; all ones is the default.
+        set(arena, store, DEVICE_INDEXES, VT_I4, (0xFFFF shl 16) or microphone)
+        set(arena, store, FEATURE_MODE, VT_BOOL, VARIANT_TRUE)
+        val noise: Boolean = DesktopVoiceFeature.NOISE_SUPPRESSION in spec.voice
+        set(arena, store, NOISE_SUPPRESSION, VT_I4, if (noise) 1 else 0)
+        val gain: Boolean = DesktopVoiceFeature.GAIN_CONTROL in spec.voice
+        set(arena, store, GAIN_CONTROL, VT_BOOL, if (gain) VARIANT_TRUE else 0)
+    }
+
+    private fun readBack(
+        arena: Arena,
+        store: MemorySegment,
+        wanted: Set<DesktopVoiceFeature>,
+    ): Map<DesktopVoiceFeature, Boolean> = buildMap {
+        get(arena, store, SYSTEM_MODE)?.let { put(DesktopVoiceFeature.ECHO_CANCELLATION, it == MODE_ECHO_CANCELLATION) }
+        get(arena, store, NOISE_SUPPRESSION)?.let { put(DesktopVoiceFeature.NOISE_SUPPRESSION, it != 0) }
+        get(arena, store, GAIN_CONTROL)?.let { put(DesktopVoiceFeature.GAIN_CONTROL, it != 0) }
+    }.filter { (feature, on) -> on || feature in wanted }
+
+    private fun key(arena: Arena, id: Int): MemorySegment {
+        val key: MemorySegment = arena.allocate(20, 4)
+        MemorySegment.copy(arena.guid(VOICE_PROPERTIES), 0, key, 0, 16)
+        key.set(INT, 16, id)
+        return key
+    }
+
+    private fun set(arena: Arena, store: MemorySegment, id: Int, type: Short, value: Int) {
+        val variant: MemorySegment = arena.allocate(24, 8)
+        variant.set(SHORT, 0, type)
+        if (type == VT_BOOL) variant.set(SHORT, 8, value.toShort()) else variant.set(INT, 8, value)
+        check(comCall(store, 6, key(arena, id), variant))
+    }
+
+    private fun get(arena: Arena, store: MemorySegment, id: Int): Int? {
+        val variant: MemorySegment = arena.allocate(24, 8)
+        if (comCall(store, 5, key(arena, id), variant) < 0) return null
+        return when (variant.get(SHORT, 0)) {
+            VT_BOOL -> variant.get(SHORT, 8).toInt()
+            VT_I4 -> variant.get(INT, 8)
+            else -> null
+        }
+    }
+
+    /** A `DMO_MEDIA_TYPE` for 16-bit mono PCM. */
+    private fun mediaType(arena: Arena, sampleRate: Int): MemorySegment {
+        val wave: MemorySegment = arena.allocate(18, 8)
+        wave.set(ValueLayout.JAVA_SHORT_UNALIGNED, 0, 1)
+        wave.set(ValueLayout.JAVA_SHORT_UNALIGNED, 2, 1)
+        wave.set(ValueLayout.JAVA_INT_UNALIGNED, 4, sampleRate)
+        wave.set(ValueLayout.JAVA_INT_UNALIGNED, 8, sampleRate * 2)
+        wave.set(ValueLayout.JAVA_SHORT_UNALIGNED, 12, 2)
+        wave.set(ValueLayout.JAVA_SHORT_UNALIGNED, 14, 16)
+        val type: MemorySegment = arena.allocate(88, 8)
+        MemorySegment.copy(arena.guid("73647561-0000-0010-8000-00AA00389B71"), 0, type, 0, 16) // audio
+        MemorySegment.copy(arena.guid("00000001-0000-0010-8000-00AA00389B71"), 0, type, 16, 16) // PCM
+        type.set(INT, 32, 1) // fixed size samples
+        type.set(INT, 40, 2) // sample size
+        MemorySegment.copy(arena.guid("05589f81-c356-11ce-bf01-00aa0055595a"), 0, type, 44, 16) // WaveFormatEx
+        type.set(INT, 72, 18)
+        type.set(PTR, 80, wave)
+        return type
+    }
+}
+
+/** The one output buffer the DSP writes to: an `IMediaBuffer` of this process. */
+private class MediaBuffer(private val arena: Arena, capacity: Int) {
+    val data: MemorySegment = arena.allocate(capacity.toLong(), 8)
+    private val capacityBytes: Int = capacity
+
+    // Written by the DSP inside ProcessOutput, read by the same thread after it.
+    var length: Int = 0
+
+    val pointer: MemorySegment
+
+    init {
+        val int: Class<*> = Int::class.javaPrimitiveType!!
+        val segment: Class<*> = MemorySegment::class.java
+        val functions: List<MemorySegment> = listOf(
+            stub("query", MethodType.methodType(int, segment, segment, segment), FunctionDescriptor.of(INT, PTR, PTR, PTR)),
+            stub("count", MethodType.methodType(int, segment), FunctionDescriptor.of(INT, PTR)),
+            stub("count", MethodType.methodType(int, segment), FunctionDescriptor.of(INT, PTR)),
+            stub("setLength", MethodType.methodType(int, segment, int), FunctionDescriptor.of(INT, PTR, INT)),
+            stub("maxLength", MethodType.methodType(int, segment, segment), FunctionDescriptor.of(INT, PTR, PTR)),
+            stub(
+                "bufferAndLength",
+                MethodType.methodType(int, segment, segment, segment),
+                FunctionDescriptor.of(INT, PTR, PTR, PTR),
+            ),
+        )
+        val table: MemorySegment = arena.allocate(PTR, functions.size.toLong())
+        functions.forEachIndexed { i, function -> table.setAtIndex(PTR, i.toLong(), function) }
+        pointer = arena.allocate(PTR)
+        pointer.set(PTR, 0, table)
+    }
+
+    private fun stub(name: String, type: MethodType, descriptor: FunctionDescriptor): MemorySegment =
+        LINKER.upcallStub(
+            MethodHandles.lookup().findVirtual(MediaBuffer::class.java, name, type).bindTo(this),
+            descriptor,
+            arena,
+        )
+
+    // The DSP never asks a buffer for another interface.
+    @Suppress("unused", "UNUSED_PARAMETER")
+    fun query(self: MemorySegment, id: MemorySegment, out: MemorySegment): Int = E_NOINTERFACE
+
+    @Suppress("unused", "UNUSED_PARAMETER")
+    fun count(self: MemorySegment): Int = 1
+
+    @Suppress("unused", "UNUSED_PARAMETER")
+    fun setLength(self: MemorySegment, value: Int): Int {
+        length = value.coerceIn(0, capacityBytes)
+        return 0
+    }
+
+    // An exception that leaves an upcall ends the process.
+    @Suppress("unused", "UNUSED_PARAMETER")
+    fun maxLength(self: MemorySegment, out: MemorySegment): Int = try {
+        out.reinterpret(4).set(INT, 0, capacityBytes)
+        0
+    } catch (_: Throwable) {
+        E_NOINTERFACE
+    }
+
+    @Suppress("unused", "UNUSED_PARAMETER")
+    fun bufferAndLength(self: MemorySegment, buffer: MemorySegment, size: MemorySegment): Int = try {
+        if (buffer != NULL) buffer.reinterpret(PTR.byteSize()).set(PTR, 0, data)
+        if (size != NULL) size.reinterpret(4).set(INT, 0, length)
+        0
+    } catch (_: Throwable) {
+        E_NOINTERFACE
+    }
+}
+
+private class VoiceCaptureClient(
+    private val dmo: MemorySegment,
+    override val sampleRate: Int,
+    private val applied: Map<DesktopVoiceFeature, Boolean>,
+) : WinCaptureClient {
+    override val channelCount: Int = 1
+
+    private val arena: Arena = Arena.ofShared()
+    private val buffer = MediaBuffer(arena, sampleRate * 2) // one second
+    private val output: MemorySegment = arena.allocate(32, 8)
+    private val status: MemorySegment = arena.allocate(INT)
+    private val floats: MemorySegment = arena.allocate(sampleRate.toLong() * Float.SIZE_BYTES, 4)
+
+    override fun applied(): Map<DesktopVoiceFeature, Boolean> = applied
+
+    // The DSP captures from the moment it is made: what waited while stopped is stale, and is thrown away.
+    override fun start() {
+        drain(null)
+    }
+
+    override fun stop() = Unit
+
+    override fun read(packets: WinPackets) {
+        drain(packets)
+    }
+
+    private fun drain(packets: WinPackets?) {
+        do {
+            buffer.length = 0
+            output.fill(0)
+            output.set(PTR, 0, buffer.pointer)
+            check(comCall(dmo, 22, 0, 1, output, status), opening = false)
+            val frames: Int = buffer.length / 2
+            var more: Boolean = output.get(INT, 8) and INCOMPLETE != 0
+            if (frames > 0 && packets != null) {
+                for (i in 0 until frames) {
+                    val value: Short = buffer.data.getAtIndex(ValueLayout.JAVA_SHORT, i.toLong())
+                    floats.setAtIndex(ValueLayout.JAVA_FLOAT, i.toLong(), value / 32_768f)
+                }
+                more = packets.packet(floats, frames, null, null, false) && more
+            }
+        } while (more)
+    }
+
+    override fun dispose() {
+        comCall(dmo, 19)
+        release(dmo)
+        arena.close()
+    }
+}

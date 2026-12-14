@@ -1,0 +1,180 @@
+package io.github.jamal_wia.kmptoolkit.core.audio.ffm.win
+
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioError
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioException
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioHost
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioRuntime
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopCaptureSink
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopCaptureStream
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDeviceAudioTarget
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopRenderSource
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopSampleFormat
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamFormat
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamRequest
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopVoiceFeature
+import io.github.jamal_wia.kmptoolkit.core.audio.ffm.NativeAudioHosts
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.math.sin
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import org.junit.Assume.assumeTrue
+
+/** A hang bound only. */
+private const val HANG_SECONDS: Long = 60L
+
+/**
+ * The real bindings; they skip on any other operating system. The tests that play or capture the machine's own sound
+ * measure real hardware, so they run only with `KMPTOOLKIT_AUDIO_DEVICE_TESTS=true`. No test opens a microphone.
+ */
+class WinSystemTest {
+
+    private fun onWindows() = assumeTrue(System.getProperty("os.name").startsWith("Windows"))
+
+    private fun withDevices() {
+        onWindows()
+        assumeTrue(System.getenv("KMPTOOLKIT_AUDIO_DEVICE_TESTS") == "true")
+    }
+
+    private fun host(): DesktopAudioHost = checkNotNull(NativeAudioHosts().create("Windows 11"))
+
+    @Test
+    fun devicesThePermissionAndTheBuildAreRead() {
+        onWindows()
+        val api = FfmWasapiApi()
+
+        api.endpoints().forEach {
+            assertTrue(it.device.id.isNotEmpty())
+            assertTrue(it.device.isInput != it.device.isOutput)
+            assertTrue(it.mixRate >= 8_000 && it.mixChannels >= 1, "$it.mixRate")
+            assertTrue(api.isActive(it.device.id))
+            println("endpoint ${it.device} ${it.mixRate} Hz ${it.mixChannels} ch")
+        }
+        assertTrue(api.osBuild() >= 10_000)
+        println("build ${api.osBuild()}, permission ${api.microphonePermission()}")
+        assertEquals(DesktopAudioRuntime.NATIVE_WINDOWS, host().runtime)
+    }
+
+    @Test
+    fun theVoiceCaptureDspTakesTheSettingsAndTellsThemBack() {
+        onWindows()
+        val api = FfmWasapiApi()
+        val voice = FfmVoiceCapture(api)
+        assumeTrue(voice.present())
+        val input: String? = api.defaultEndpointId(true)
+        assumeTrue(input != null)
+
+        val applied = voice.probe(
+            WinClientSpec(
+                WinSource.Endpoint(input!!), input = true, sampleRate = 16_000, channelCount = 1, bufferFrames = 8_000,
+                voice = setOf(DesktopVoiceFeature.ECHO_CANCELLATION, DesktopVoiceFeature.NOISE_SUPPRESSION),
+            ),
+        )
+
+        assertEquals(true, applied[DesktopVoiceFeature.ECHO_CANCELLATION])
+        assertEquals(true, applied[DesktopVoiceFeature.NOISE_SUPPRESSION])
+    }
+
+    @Test
+    fun aacIsWrittenAsAPlayableFile() {
+        onWindows()
+        val file: File = File.createTempFile("kmptoolkit", ".m4a")
+        try {
+            val writer = host().createAacWriter(file.path, 48_000, 1, 96_000)
+            val block = FloatArray(4_800) { (sin(it * 2 * Math.PI * 1_000 / 48_000) * 0.5).toFloat() }
+            repeat(10) { writer.write(block, 0, block.size) }
+            writer.finish()
+
+            val bytes: ByteArray = file.readBytes()
+            val text = String(bytes, Charsets.ISO_8859_1)
+            assertTrue("ftyp" in text.take(12), text.take(12))
+            assertTrue("moov" in text)
+            // One second at 96 kbit/s.
+            assertTrue(bytes.size in 8_000..24_000, "${bytes.size}")
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun silenceIsPlayed() {
+        withDevices()
+        val played = CountDownLatch(1) // low-level-sync: blocking-thread - the test thread waits for the stream thread
+        val errors: MutableList<DesktopAudioException> = java.util.Collections.synchronizedList(mutableListOf())
+        var asked = 0
+        val stream = host().openRender(
+            DesktopStreamRequest(DesktopStreamFormat(16_000, 1, DesktopSampleFormat.FLOAT32)),
+            object : DesktopRenderSource {
+                override fun read(buffer: FloatArray, frames: Int): Int {
+                    asked += frames
+                    if (asked >= 16_000) played.countDown()
+                    return 0
+                }
+
+                override fun onError(error: DesktopAudioException) {
+                    errors.add(error)
+                    played.countDown()
+                }
+            },
+        )
+        stream.start()
+        assertTrue(played.await(HANG_SECONDS, TimeUnit.SECONDS), "nothing was asked for")
+        stream.stop()
+        assertEquals(emptyList(), errors)
+        assertTrue(stream.playedFrames.value > 0)
+        println("played ${stream.playedFrames.value}, latency ${stream.latencyFrames}")
+        stream.close()
+    }
+
+    @Test
+    fun theSystemSoundIsCapturedWhileNothingElsePlays() {
+        withDevices()
+        capture(DesktopDeviceAudioTarget.WholeSystem)
+    }
+
+    @Test
+    fun theSoundOfThisProcessIsCaptured() {
+        withDevices()
+        capture(DesktopDeviceAudioTarget.OwnProcess)
+    }
+
+    // Counts what arrives and keeps none of it.
+    private fun capture(target: DesktopDeviceAudioTarget) {
+        val enough = CountDownLatch(50) // low-level-sync: blocking-thread - as above
+        val errors: MutableList<DesktopAudioException> = java.util.Collections.synchronizedList(mutableListOf())
+        val host: DesktopAudioHost = host()
+        // A process that plays nothing may be given nothing: give it a playback of its own.
+        val output = host.openRender(
+            DesktopStreamRequest(DesktopStreamFormat(48_000, 2, DesktopSampleFormat.FLOAT32)),
+            object : DesktopRenderSource {
+                override fun read(buffer: FloatArray, frames: Int): Int = 0
+
+                override fun onError(error: DesktopAudioException) = Unit
+            },
+        )
+        output.start()
+        val stream: DesktopCaptureStream = host.openDeviceAudio(
+            target,
+            DesktopStreamRequest(DesktopStreamFormat(48_000, 2, DesktopSampleFormat.FLOAT32)),
+            object : DesktopCaptureSink {
+                override fun onAudio(buffer: FloatArray, frames: Int, captureTimeNanos: Long?, platformGapFrames: Long) {
+                    if (enough.count == 1L) println("capture time ${captureTimeNanos?.minus(System.nanoTime())} ns")
+                    enough.countDown()
+                }
+
+                override fun onError(error: DesktopAudioException) {
+                    errors.add(error)
+                }
+            },
+        )
+        stream.start()
+        val arrived: Boolean = enough.await(HANG_SECONDS, TimeUnit.SECONDS)
+        stream.close()
+        output.close()
+        assertNull(errors.firstOrNull())
+        assertTrue(arrived, "$target delivered ${50 - enough.count} blocks")
+    }
+}
