@@ -81,7 +81,7 @@ public object Checklist {
         ChecklistRow("L1", "Linux Java Sound (JDK 21): run with -Paudiolab.jdk=21"),
         ChecklistRow("L2", "PulseAudio/PipeWire capture + device events"),
         ChecklistRow("L3", "Monitor-source capture of system output"),
-        ChecklistRow("L4", "FLAC file plays; Opus answers unsupported"),
+        ChecklistRow("L4", "FLAC and Opus files play in the system player"),
         ChecklistRow("L5", "Pause 30 s and resume, RELEASE_INPUT then KEEP_INPUT: audio continues, the pause is not in the file"),
     )
 

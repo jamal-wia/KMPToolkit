@@ -82,6 +82,12 @@ kotlin {
         getByName("desktopMain") {
             dependencies {
                 implementation(compose.desktop.currentOs)
+                // Desktop only: Android and iOS encode Opus with the system's codec.
+                if (usePublishedArtifacts) {
+                    implementation("io.github.jamal-wia:kmptoolkit-audio-recorder-opus:$publishedVersion")
+                } else {
+                    implementation(project(":kmptoolkit-audio-recorder-opus"))
+                }
             }
         }
     }
