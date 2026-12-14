@@ -31,6 +31,12 @@ internal class FakeDesktopAudioHost(
     /** Thrown by the next opens. */
     var openFailure: DesktopAudioError? = null
 
+    /** Thrown by the next device-audio opens only. */
+    var deviceAudioFailure: DesktopAudioError? = null
+
+    /** Runs inside [openCapture], before the stream exists. */
+    var onOpenCapture: () -> Unit = {}
+
     /** What a stream is given when asked for a format. */
     var granted: (DesktopStreamFormat) -> DesktopStreamFormat = { it }
 
@@ -93,6 +99,7 @@ internal class FakeDesktopAudioHost(
     }
 
     override fun openCapture(request: DesktopStreamRequest, sink: DesktopCaptureSink): DesktopCaptureStream {
+        onOpenCapture()
         refuse()
         return Capture(request, sink, granted(request.format)).also { captures += it }
     }
@@ -107,6 +114,7 @@ internal class FakeDesktopAudioHost(
         request: DesktopStreamRequest,
         sink: DesktopCaptureSink,
     ): DesktopCaptureStream {
+        deviceAudioFailure?.let { throw DesktopAudioException(it) }
         targets += target
         return openCapture(request, sink)
     }

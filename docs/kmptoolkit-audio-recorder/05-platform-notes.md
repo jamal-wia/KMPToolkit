@@ -198,12 +198,16 @@ What does not:
 Behavior to know about:
 
 - **Permission is never reported.** On macOS the permission prompt belongs to the launching application, which needs
-  `NSMicrophoneUsageDescription` in its bundle; a denied application reads exact zeros. When the first two seconds are
-  exact zeros the recorder reports `InputSilenced(true)`, and takes it back when sound arrives. It is a heuristic: a
-  muted or idle virtual input looks the same, so it is only reported and never ends a recording, whatever the
+  `NSMicrophoneUsageDescription` in its bundle and, when it runs under the hardened runtime (a notarized application),
+  the `com.apple.security.device.audio-input` entitlement. A denied application reads exact zeros; Windows with "Let
+  desktop apps access your microphone" switched off is expected to do the same. When the first two seconds are exact
+  zeros the recorder reports `InputSilenced(true)`, and takes it back when sound arrives. It is a heuristic for all of
+  these: a muted or idle virtual input looks the same, so it is only reported and never ends a recording, whatever the
   `InterruptionPolicy`.
-- Java Sound reports no device changes. A device that stops delivering is noticed after about two seconds; under
-  `DeviceLossPolicy.FollowSystem` the system default is opened instead, under `Stop` the recording ends.
+- Java Sound reports no device changes. A lost device is noticed when a chosen (`InputSelection.Device`) one leaves the
+  device list, or when the line moves nothing for about two seconds, whether it keeps returning nothing or does not
+  return at all. Under `DeviceLossPolicy.FollowSystem` the system default is opened instead, under `Stop` the recording
+  ends. A change of the system default is not followed.
 - The device list is read every two seconds while somebody collects it.
 - Without an explicit `RecordingStorage` path the recorder uses the user's data directory
   (`~/Library/Application Support`, `%APPDATA%`, `$XDG_DATA_HOME` or `~/.local/share`) and, under it, the name of the

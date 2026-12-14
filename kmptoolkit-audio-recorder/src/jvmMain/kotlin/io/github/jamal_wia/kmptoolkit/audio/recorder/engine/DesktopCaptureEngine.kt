@@ -40,6 +40,8 @@ import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDeviceAudioTarget
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopSampleFormat
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamFormat
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamRequest
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.FlowCollector
@@ -48,6 +50,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 /** A microphone that has delivered nothing but exact zeros for this long is reported as silenced. */
 internal const val SILENCE_HEURISTIC_SECONDS: Int = 2
@@ -62,11 +65,15 @@ internal const val SILENCE_HEURISTIC_SECONDS: Int = 2
  *
  * A lost input is reopened on the system default under [DeviceLossPolicy.FollowSystem], but only when the lost stream
  * had delivered sound, so that a broken device cannot be reopened for ever.
+ *
+ * [open] talks to the platform on [openContext]. `pause` with a released input, `stop` and `close` wait for the stream
+ * thread to leave the platform, so they may block the caller for about one read period.
  */
 internal class DesktopCaptureEngine(
     private val host: DesktopAudioHost,
     private val encoders: EncoderPort,
     private val monitor: MonitorPort,
+    private val openContext: CoroutineContext = Dispatchers.IO,
 ) : AudioInputEngine {
 
     private val session: MutableStateFlow<Session?> = MutableStateFlow(null)
@@ -137,7 +144,7 @@ internal class DesktopCaptureEngine(
         val opening = Session(spec, sink)
         var opened = false
         try {
-            opening.build()?.let { return EngineOpenResult.Refused(it) }
+            withContext(openContext) { opening.build() }?.let { return EngineOpenResult.Refused(it) }
             session.value = opening
             opened = true
             return EngineOpenResult.Opened(opening.format(), opening.input(), NOT_TOLD)
@@ -227,6 +234,7 @@ internal class DesktopCaptureEngine(
 
         fun resume(): EngineCallResult {
             if (request.pause == PauseBehavior.KeepInput) {
+                tracks.forEach { it.announceNextAudio() }
                 paused.value = false
                 return EngineCallResult.Success
             }
@@ -278,6 +286,13 @@ internal class DesktopCaptureEngine(
             var sampleFormat: DesktopSampleFormat = DesktopSampleFormat.INT16
                 private set
 
+            /** Set by a resume of a kept input: its next buffer is the first one again. */
+            private val announce: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
+            fun announceNextAudio() {
+                announce.value = true
+            }
+
             // The silence heuristic. Touched by one stream thread at a time; thread start and join order them.
             private var heard: Boolean = false
             private var zeroFrames: Long = 0
@@ -302,6 +317,7 @@ internal class DesktopCaptureEngine(
                     formatRefusal()
                 } else {
                     sampleFormat = opened.format.sampleFormat
+                    reader.sampleFormat = sampleFormat
                     stream.value = opened
                     null
                 }
@@ -386,10 +402,10 @@ internal class DesktopCaptureEngine(
                     return false
                 }
                 reader.stream = fresh
+                reader.sampleFormat = fresh.format.sampleFormat
                 val format: DesktopStreamFormat = fresh.format
                 if (format.sampleRate != request.format.sampleRate ||
                     format.channelCount != request.format.channelCount ||
-                    format.sampleFormat != sampleFormat ||
                     // A pause or a release took the dead one meanwhile: whoever did it opens its own.
                     !stream.compareAndSet(dead, fresh)
                 ) {
@@ -415,6 +431,9 @@ internal class DesktopCaptureEngine(
                 /** Set before the stream is started, read by its thread. */
                 var stream: DesktopCaptureStream? = null
 
+                /** Set before the stream is started: a replacement may deliver another one. */
+                var sampleFormat: DesktopSampleFormat = DesktopSampleFormat.INT16
+
                 var delivered: Boolean = false
                     private set
 
@@ -424,7 +443,7 @@ internal class DesktopCaptureEngine(
                     if (paused.value) return
                     if (frames <= 0 && platformGapFrames <= 0) return
                     val channels: Int = request.format.channelCount
-                    if (!delivered && frames > 0) {
+                    if (frames > 0 && (announce.compareAndSet(expect = true, update = false) || !delivered)) {
                         delivered = true
                         emit(index, EngineEvent.FirstAudio)
                     }

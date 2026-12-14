@@ -28,13 +28,21 @@ import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDevice
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDeviceAudioTarget
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopSampleFormat
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamFormat
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.test.runTest
+
+/** A hang bound only: a test that waits this long has failed. */
+private const val HANG_SECONDS: Long = 60L
 
 private class Recorded(val track: Int, val samples: List<Float>, val precision: CapturePrecision)
 
@@ -69,7 +77,7 @@ class DesktopCaptureEngineTest {
     private val sink = Sink()
 
     private fun engine(of: FakeDesktopAudioHost = host) =
-        DesktopCaptureEngine(of, UnavailableEncoderPort, DesktopMonitor(of))
+        DesktopCaptureEngine(of, UnavailableEncoderPort, DesktopMonitor(of), EmptyCoroutineContext)
 
     private suspend fun AudioInputEngine.opened(request: RecordingRequest = request(files = emptyList())) =
         assertIs<EngineOpenResult.Opened>(open(EngineOpenSpec(request, 1), sink))
@@ -244,6 +252,122 @@ class DesktopCaptureEngineTest {
 
         assertTrue(stream.running)
         assertContentEquals(listOf(0.5f), sink.audio.flatMap { it.samples })
+    }
+
+    @Test
+    fun `the first buffer after a kept input resumes is reported as the first again`() = runTest {
+        val engine = engine()
+        engine.opened(request(files = emptyList(), pause = PauseBehavior.KeepInput))
+        engine.start()
+        val stream = host.captures.single()
+        stream.deliver(0.5f)
+
+        engine.pause()
+        stream.deliver(1f)
+        engine.resume()
+        stream.deliver(0.5f)
+        stream.deliver(0.5f)
+
+        assertEquals(listOf<EngineEvent>(EngineEvent.FirstAudio, EngineEvent.FirstAudio), sink.kinds())
+    }
+
+    @Test
+    fun `the platform is opened on the engine's own context`() = runTest {
+        val dispatched: MutableList<Boolean> = mutableListOf()
+        var onContext = false
+        val context = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                onContext = true
+                block.run()
+                onContext = false
+            }
+        }
+        host.onOpenCapture = { dispatched += onContext }
+
+        DesktopCaptureEngine(host, UnavailableEncoderPort, DesktopMonitor(host), context).opened()
+
+        assertEquals(listOf(true), dispatched)
+    }
+
+    @Test
+    fun `a replacement that delivers another sample precision is taken`() = runTest {
+        val engine = engine()
+        engine.opened()
+        engine.start()
+        val dead = host.captures.single()
+        dead.deliver(0.5f)
+        host.granted = { DesktopStreamFormat(it.sampleRate, it.channelCount, DesktopSampleFormat.INT16) }
+
+        dead.die(DesktopAudioError.DEVICE_LOST)
+        host.captures[1].deliver(0.25f)
+
+        assertEquals(listOf(CapturePrecision.FLOAT32, CapturePrecision.INT16), sink.audio.map { it.precision })
+    }
+
+    /** Loses the device on a thread of its own and runs [meanwhile] while that thread is opening the replacement. */
+    private fun whileReplacing(dead: FakeDesktopAudioHost.Capture, meanwhile: () -> Unit) {
+        val entered: LinkedBlockingQueue<Unit> = LinkedBlockingQueue()
+        val gate: LinkedBlockingQueue<Unit> = LinkedBlockingQueue()
+        host.onOpenCapture = {
+            entered.put(Unit)
+            checkNotNull(gate.poll(HANG_SECONDS, TimeUnit.SECONDS))
+        }
+        val dying = Thread { dead.die(DesktopAudioError.DEVICE_LOST) }
+        dying.start()
+        checkNotNull(entered.poll(HANG_SECONDS, TimeUnit.SECONDS))
+        host.onOpenCapture = {}
+        meanwhile()
+        gate.put(Unit)
+        dying.join()
+    }
+
+    @Test
+    fun `a close while a lost device is being replaced leaves no line open`() = runTest {
+        val engine = engine()
+        engine.opened()
+        engine.start()
+        val dead = host.captures.single()
+        dead.deliver(0.5f)
+
+        whileReplacing(dead) { engine.close() }
+
+        assertEquals(2, host.captures.size)
+        assertTrue(host.captures.all { it.closed })
+        assertEquals(listOf<EngineEvent>(EngineEvent.FirstAudio), sink.kinds())
+    }
+
+    @Test
+    fun `a releasing pause while a lost device is being replaced leaves no line open`() = runTest {
+        val engine = engine()
+        engine.opened()
+        engine.start()
+        val dead = host.captures.single()
+        dead.deliver(0.5f)
+
+        whileReplacing(dead) { engine.pause() }
+
+        assertEquals(2, host.captures.size)
+        assertTrue(host.captures.all { it.closed })
+        assertEquals(EngineCallResult.Success, engine.resume())
+        assertTrue(host.captures.last().running)
+    }
+
+    @Test
+    fun `a second track that cannot be opened closes the first`() = runTest {
+        val native = FakeDesktopAudioHost(DesktopAudioRuntime.NATIVE_MACOS)
+        native.deviceAudioFailure = DesktopAudioError.BUSY
+        val combined = request(
+            files = emptyList(),
+            sources = AudioSources.combined(
+                AudioSources.microphone(),
+                AudioSources.deviceAudio(DeviceAudioScope.System),
+                TrackLayout.Separate,
+            ),
+        )
+
+        assertIs<RecorderError.StartRefused>(engine(native).refused(combined))
+
+        assertTrue(native.captures.single().closed)
     }
 
     @Test
