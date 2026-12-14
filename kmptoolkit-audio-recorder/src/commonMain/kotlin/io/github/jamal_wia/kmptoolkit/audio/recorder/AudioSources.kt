@@ -92,7 +92,15 @@ internal class CombinedSources(
  * @since 8.0.0
  */
 public abstract class DeviceAudioScope internal constructor() {
-    /** Everything the system plays that the platform lets an app capture. */
+    /**
+     * Everything the system plays that the platform lets an app capture, which differs:
+     * - Android: the media, game and unclassified playback of every app that allows capture, this one included;
+     *   calls, notifications and apps that opted out are absent.
+     * - iOS: not available to a recording in the app; what a broadcast extension receives is a source of its own.
+     * - macOS: the sound of every process, this app included.
+     * - Windows: what the default output plays, this app included.
+     * - Linux: nothing is captured yet; the request is answered as unsupported.
+     */
     public object System : DeviceAudioScope() {
         override fun toString(): String = "DeviceAudioScope.System"
     }

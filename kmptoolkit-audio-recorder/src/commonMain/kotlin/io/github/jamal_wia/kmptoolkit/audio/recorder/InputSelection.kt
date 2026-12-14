@@ -35,7 +35,10 @@ public abstract class InputSelection internal constructor() {
      * moves output to it; iOS enables the hands-free profile, which moves the app's output to the call link (or uses
      * full-band recording on iOS 26 when [preferHighQuality] and supported).
      */
-    public class BluetoothHeadset(public val preferHighQuality: Boolean = true) : InputSelection() {
+    public class BluetoothHeadset(
+        /** Ask for the high quality Bluetooth recording mode. Only iOS has one: Android and desktop ignore it. */
+        public val preferHighQuality: Boolean = true,
+    ) : InputSelection() {
         override fun equals(other: Any?): Boolean =
             this === other || other is BluetoothHeadset && preferHighQuality == other.preferHighQuality
 

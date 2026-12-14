@@ -582,7 +582,7 @@ Public since 8.0.0: `prepare` takes a `RecordingRequest`. Invalid literal argume
 | `CaptureFormat`, `ActualFormat`, `wav.PcmFormat` | requested and delivered format | capture 8000..192000 Hz, 1..8 channels, chunk 1 ms..1 s |
 | `ProcessingRequest`, `AppliedProcessing` | processing asked for and applied | off by default |
 | `InputSelection`, `AudioDeviceId`, `AudioDeviceInfo`, `ActualInput` | which microphone | |
-| `RecordingOutputs`, `StreamOutput`, `WavOutput`, `EncodedOutput`, `ProcessorOutput`, `Codec`, `AudioProcessor` | where the audio goes | at least one output, distinct `OutputId`s; AAC 16000..320000, Opus 6000..510000 and complexity 0..10, FLAC 0..8 |
+| `RecordingOutputs`, `StreamOutput`, `WavOutput`, `EncodedOutput`, `ProcessorOutput`, `Codec`, `AudioProcessor` | where the audio goes | at least one output, distinct `OutputId`s; AAC 16000..320000, Opus 6000..510000 and complexity 0..10, FLAC 0..8. Opus files are named `.opus`; `application` and `complexity` are hints a platform encoder may ignore: it then keeps its own defaults (Android has no application setting) |
 | `SplitPolicy`, `StartTrigger`, `Monitoring`, `LevelSettings`, policy enums | how it behaves | a split limit of at least 1 s or 64 KiB; level window 1 ms..10 s |
 | `PreparedRecording`, `PlannedFile`, `RecordingResult` | what was opened and produced | |
 | `AudioChunk`, `LevelReading`, `RecordingEvent`, `LossCause`, `OutputError` | live audio and events | `AudioChunk` has identity equality |

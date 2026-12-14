@@ -2,6 +2,9 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDeviceKind
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDevice
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioRuntime
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Monitoring
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SampleFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
@@ -35,6 +38,27 @@ class DesktopMonitorTest {
         assertEquals(refusal, monitor.support(Monitoring(), format))
         assertEquals(refusal, monitor.start(Monitoring(), format))
         assertTrue(host.renders.isEmpty())
+    }
+
+    @Test
+    fun `a native host monitors on a wired output only and drops it when the output changes`() {
+        val native = FakeDesktopAudioHost(DesktopAudioRuntime.NATIVE_MACOS)
+        val monitor = DesktopMonitor(native)
+        fun output(kind: DesktopDeviceKind) =
+            DesktopDevice("out", "out", isInput = false, isOutput = true, kind = kind, isDefaultOutput = true)
+        native.devices.value = listOf(output(DesktopDeviceKind.BUILT_IN))
+        assertEquals(Support.No(Unsupported(UnsupportedCode.HARDWARE_ABSENT)), monitor.support(Monitoring(), format))
+        native.devices.value = listOf(output(DesktopDeviceKind.BLUETOOTH))
+        assertEquals(Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT)), monitor.support(Monitoring(), format))
+
+        native.devices.value = listOf(output(DesktopDeviceKind.WIRED))
+        var lost = 0
+        assertEquals(Support.Supported, monitor.start(Monitoring(), format) { lost++ })
+        native.devices.value = listOf(output(DesktopDeviceKind.BUILT_IN))
+        monitor.write(floatArrayOf(0.5f), 0, 1)
+        monitor.write(floatArrayOf(0.5f), 0, 1)
+
+        assertEquals(1, lost)
     }
 
     @Test

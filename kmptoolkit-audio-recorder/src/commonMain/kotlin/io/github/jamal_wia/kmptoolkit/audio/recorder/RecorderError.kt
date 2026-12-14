@@ -143,5 +143,8 @@ public enum class ProcessingFeature { NOISE_SUPPRESSION, ECHO_CANCELLATION, GAIN
  * Why the system refused to start capturing.
  *
  * @since 8.0.0
+ *
+ * No platform reports [BACKGROUND_RESTRICTED] today: Android silences a recording made from the background instead
+ * of refusing it, which the recorder reports as silence.
  */
 public enum class StartRefusal { BACKGROUND_RESTRICTED, SESSION_REFUSED, BUSY, UNKNOWN }

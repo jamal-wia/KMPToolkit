@@ -200,8 +200,12 @@ What does not:
 - Device audio: `UnsupportedSource`.
 - A choice of input by kind (built-in, wired, Bluetooth): `InputUnavailable`. Java Sound tells no device kinds, and
   monitoring that requires headphones is refused for the same reason.
-- A channel count the device does not take, or a sample rate it does not take under `RateConversion.PlatformOnly`:
-  `UnsupportedFormat`. With `AllowLibraryResampler` the recorder opens 48 or 44.1 kHz and converts.
+- A sample rate the device does not take under `RateConversion.PlatformOnly`: `UnsupportedFormat`. With
+  `AllowLibraryResampler` the recorder opens 48 or 44.1 kHz and converts. A channel count it does not take is always
+  converted by the recorder.
+- Monitoring with `requireHeadphones` on the native hosts works when the default output is a wired headphone jack; a
+  built-in speaker is `HARDWARE_ABSENT`, and a USB, Bluetooth or unknown output, which may be a speaker, is
+  `PLATFORM_CANNOT`.
 
 Behavior to know about:
 

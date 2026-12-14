@@ -29,6 +29,7 @@ The audio recorder is rebuilt around a PCM pipeline, captures on Android, iOS an
 ### Added
 
 - `kmptoolkit-audio-recorder`: a source that cannot deliver the requested channel count is converted by the library (many to one by averaging, one to many by copying) on every platform; `ActualFormat.deviceChannelCount` names the source count.
+- `kmptoolkit-audio-recorder`: generated Opus files are named `.opus`. Desktop monitoring that requires headphones works on the native hosts with a wired default output and is lost when the output changes.
 - `kmptoolkit-core` (internal, desktop): `DesktopCaptureStream.deviceSampleRate` and `deviceChannelCount`. On Windows the system converts to the requested rate from the first open; the desktop recorder reports the hardware rate in `ActualFormat.deviceSampleRate`.
 - `kmptoolkit-audio-recorder`: the value types of a recording request (`RecordingRequest`, `AudioSources`, `CaptureFormat`, `ProcessingRequest`, `InputSelection`, `RecordingOutputs`, the policies), of its read-back and results (`PreparedRecording`, `RecordingEvent`, `RecordingResult`, `AudioChunk`, `LevelReading`, `SupportReport`), `AudioInputs`, `wav.PcmFormat`, the Android `AudioSources.deviceAudio(projection)` and iOS `AudioSources.broadcastExtension` sources, and the internal engine, encoder and monitor ports.
 - `kmptoolkit-audio-recorder` (iOS): `BroadcastAudioForwarder`, which a broadcast upload extension uses to put app and microphone audio into the App Group. The app records from it with `AudioSources.broadcastExtension`.

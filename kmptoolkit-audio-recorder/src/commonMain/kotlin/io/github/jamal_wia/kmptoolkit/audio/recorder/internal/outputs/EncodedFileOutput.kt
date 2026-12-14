@@ -59,7 +59,7 @@ internal class PartNames(private val spec: FileSinkSpec, private val fileSystem:
     private fun extension(output: FileOutput): String = when {
         output is WavOutput -> "wav"
         output is EncodedOutput && output.codec is Codec.Flac -> "flac"
-        output is EncodedOutput && output.codec is Codec.Opus -> "ogg"
+        output is EncodedOutput && output.codec is Codec.Opus -> "opus"
         else -> "m4a"
     }
 }
