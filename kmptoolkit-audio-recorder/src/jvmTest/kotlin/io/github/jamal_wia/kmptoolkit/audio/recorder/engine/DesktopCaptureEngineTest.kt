@@ -2,6 +2,11 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
+import io.github.jamal_wia.kmptoolkit.audio.recorder.StreamOutput
+import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingOutputs
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.PerTrackRates
+import io.github.jamal_wia.kmptoolkit.audio.recorder.RateConversion
+import io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Applied
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceId
@@ -87,6 +92,12 @@ class DesktopCaptureEngineTest {
     private fun engine(of: FakeDesktopAudioHost = host) =
         DesktopCaptureEngine(of, UnavailableEncoderPort, DesktopMonitor(of), EmptyCoroutineContext)
 
+    private fun raw(format: CaptureFormat, sources: AudioSources = AudioSources.microphone()) = RecordingRequest(
+        outputs = RecordingOutputs(stream = StreamOutput()),
+        sources = sources,
+        format = format,
+    )
+
     private suspend fun AudioInputEngine.opened(request: RecordingRequest = request(files = emptyList())) =
         assertIs<EngineOpenResult.Opened>(open(EngineOpenSpec(request, 1), sink))
 
@@ -135,6 +146,42 @@ class DesktopCaptureEngineTest {
             assertIs<RecorderError.UnsupportedFormat>(engine().refused())
             assertTrue(host.captures.last().closed)
         }
+    }
+
+    @Test
+    fun `a device that only runs at another rate is converted when the request allows it`() = runTest {
+        host.rates = setOf(48_000)
+        val format = CaptureFormat(sampleRate = 16_000, rateConversion = RateConversion.AllowLibraryResampler)
+
+        val opened = engine().opened(raw(format))
+
+        assertEquals(48_000, opened.format.resampledFrom)
+        assertEquals(48_000, host.captures.single().format.sampleRate)
+    }
+
+    @Test
+    fun `a host that answers with its own rate is converted when the request allows it`() = runTest {
+        host.granted = { DesktopStreamFormat(44_100, it.channelCount, it.sampleFormat) }
+        val format = CaptureFormat(sampleRate = 16_000, rateConversion = RateConversion.AllowLibraryResampler)
+
+        assertEquals(44_100, engine().opened(raw(format)).format.resampledFrom)
+    }
+
+    @Test
+    fun `two sources name the rate of each track`() = runTest {
+        val native = FakeDesktopAudioHost(DesktopAudioRuntime.NATIVE_MACOS)
+        native.granted = { DesktopStreamFormat(48_000, it.channelCount, it.sampleFormat) }
+        val engine = engine(native)
+        val format = CaptureFormat(sampleRate = 16_000, rateConversion = RateConversion.AllowLibraryResampler)
+        val sources = AudioSources.combined(
+            AudioSources.microphone(),
+            AudioSources.deviceAudio(DeviceAudioScope.System),
+            TrackLayout.Separate,
+        )
+
+        engine.opened(raw(format, sources))
+
+        assertEquals(listOf<Int?>(48_000, 48_000), (engine as PerTrackRates).trackRates)
     }
 
     @Test

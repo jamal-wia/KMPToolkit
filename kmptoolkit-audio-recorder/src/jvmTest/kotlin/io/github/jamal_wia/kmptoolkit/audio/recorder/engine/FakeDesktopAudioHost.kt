@@ -3,6 +3,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAacWriter
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioError
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioException
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioHost
@@ -51,6 +52,24 @@ internal class FakeDesktopAudioHost(
 
     override fun deviceAudioSupport(target: DesktopDeviceAudioTarget): DesktopDeviceAudioSupport =
         if (runtime == DesktopAudioRuntime.JAVA_SOUND_ONLY) super.deviceAudioSupport(target) else deviceAudio
+
+    /** The rates the device opens at; every one when null. */
+    var rates: Set<Int>? = null
+
+    /** The AAC files asked for: path and total bit rate. */
+    val aacFiles: MutableList<Pair<String, Int?>> = mutableListOf()
+    var aacFrames: Int = 0
+
+    override fun createAacWriter(path: String, sampleRate: Int, channelCount: Int, bitRate: Int?): DesktopAacWriter {
+        aacFiles += path to bitRate
+        return object : DesktopAacWriter {
+            override fun write(samples: FloatArray, offset: Int, frames: Int) {
+                aacFrames += frames
+            }
+
+            override fun finish() = Unit
+        }
+    }
 
     /** Thrown by the next opens. */
     var openFailure: DesktopAudioError? = null
@@ -128,6 +147,9 @@ internal class FakeDesktopAudioHost(
     override fun openCapture(request: DesktopStreamRequest, sink: DesktopCaptureSink): DesktopCaptureStream {
         onOpenCapture()
         refuse()
+        if (rates?.contains(request.format.sampleRate) == false) {
+            throw DesktopAudioException(DesktopAudioError.UNSUPPORTED_FORMAT)
+        }
         return Capture(request, sink, granted(request.format)).also {
             it.applied.value = readBack
             captures += it

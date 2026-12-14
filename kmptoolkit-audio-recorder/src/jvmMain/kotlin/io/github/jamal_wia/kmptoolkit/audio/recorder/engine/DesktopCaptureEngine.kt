@@ -2,6 +2,8 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
+import io.github.jamal_wia.kmptoolkit.audio.recorder.RateConversion
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.PerTrackRates
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Applied
@@ -78,6 +80,9 @@ internal const val SILENCE_HEURISTIC_SECONDS: Int = 2
  * [open] talks to the platform on [openContext]. `pause` with a released input, `stop` and `close` wait for the stream
  * thread to leave the platform, so they may block the caller for about one read period.
  */
+/** Rates tried, in order, when the requested one is refused and the recorder may resample. */
+private val FALLBACK_RATES: List<Int> = listOf(48_000, 44_100)
+
 internal class DesktopCaptureEngine(
     private val host: DesktopAudioHost,
     private val encoders: EncoderPort,
@@ -85,7 +90,7 @@ internal class DesktopCaptureEngine(
     private val openContext: CoroutineContext = Dispatchers.IO,
     /** Where a stream's processing read-back is watched; unconfined reports a change on the thread that made it. */
     private val watchContext: CoroutineContext = Dispatchers.Unconfined,
-) : AudioInputEngine {
+) : AudioInputEngine, PerTrackRates {
 
     private val session: MutableStateFlow<Session?> = MutableStateFlow(null)
 
@@ -99,6 +104,8 @@ internal class DesktopCaptureEngine(
             awaitCancellation()
         }
     }
+
+    override val trackRates: List<Int?>? get() = session.value?.rates()
 
     override fun permission(): PermissionState = when (host.permission()) {
         DesktopPermission.GRANTED -> PermissionState.Granted
@@ -290,6 +297,8 @@ internal class DesktopCaptureEngine(
         /** Opens every track; the reason of the first one that cannot be opened, or `null`. */
         fun build(): RecorderError? = tracks.firstNotNullOfOrNull { it.open(RecorderOperation.PREPARE) }
 
+        fun rates(): List<Int?>? = if (tracks.size < 2) null else tracks.map { it.converted() }
+
         fun format(): ActualFormat = ActualFormat(
             requested = request.format,
             deviceSampleRate = null,
@@ -298,7 +307,7 @@ internal class DesktopCaptureEngine(
                 DesktopSampleFormat.INT16 -> CapturePrecision.INT16
                 DesktopSampleFormat.FLOAT32 -> CapturePrecision.FLOAT32
             },
-            resampledFrom = null,
+            resampledFrom = tracks.first().converted(),
         )
 
         fun input(): ActualInput = tracks.first().input()
@@ -390,6 +399,12 @@ internal class DesktopCaptureEngine(
             var sampleFormat: DesktopSampleFormat = DesktopSampleFormat.INT16
                 private set
 
+            /** The rate of the first stream that opened; every later one of this track has to deliver it too. */
+            private val rate: MutableStateFlow<Int?> = MutableStateFlow(null)
+
+            /** The rate the recorder has to convert from, or `null` when the streams run at the requested one. */
+            fun converted(): Int? = rate.value?.takeIf { it != request.format.sampleRate }
+
             /** Set by a resume of a kept input: its next buffer is the first one again. */
             private val announce: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
@@ -435,15 +450,14 @@ internal class DesktopCaptureEngine(
 
             private fun openChosen(operation: RecorderOperation): RecorderError? = try {
                 val reader = Reader()
-                val opened: DesktopCaptureStream = openStream(reader)
+                val opened: DesktopCaptureStream = openAtSomeRate(reader)
                 reader.stream = opened
-                val wanted: CaptureFormat = request.format
-                if (opened.format.sampleRate != wanted.sampleRate ||
-                    opened.format.channelCount != wanted.channelCount
-                ) {
+                val delivered: Int = opened.format.sampleRate
+                if (opened.format.channelCount != request.format.channelCount || !acceptable(delivered)) {
                     opened.close()
                     formatRefusal()
                 } else {
+                    rate.value = delivered
                     sampleFormat = opened.format.sampleFormat
                     reader.sampleFormat = sampleFormat
                     stream.value = opened
@@ -455,10 +469,46 @@ internal class DesktopCaptureEngine(
                 errorOf(error, operation)
             }
 
-            private fun openStream(sink: DesktopCaptureSink): DesktopCaptureStream {
+            private val mayResample: Boolean
+                get() = request.format.rateConversion == RateConversion.AllowLibraryResampler
+
+            /** A rate other than the requested one is converted by the recorder; it is chosen once per track. */
+            private fun acceptable(delivered: Int): Boolean {
+                val chosen: Int? = rate.value
+                return if (chosen != null) {
+                    delivered == chosen
+                } else {
+                    delivered == request.format.sampleRate || mayResample
+                }
+            }
+
+            /**
+             * Asks for the rate of the recording, and where a first open is refused and the recorder may resample, for
+             * the rates the device is likely to run at.
+             */
+            private fun openAtSomeRate(reader: Reader): DesktopCaptureStream {
+                val first: Int = rate.value ?: request.format.sampleRate
+                try {
+                    return openStream(reader, first)
+                } catch (refused: DesktopAudioException) {
+                    if (refused.error != DesktopAudioError.UNSUPPORTED_FORMAT || rate.value != null || !mayResample) {
+                        throw refused
+                    }
+                    for (other in FALLBACK_RATES - first) {
+                        try {
+                            return openStream(reader, other)
+                        } catch (again: DesktopAudioException) {
+                            if (again.error != DesktopAudioError.UNSUPPORTED_FORMAT) throw again
+                        }
+                    }
+                    throw refused
+                }
+            }
+
+            private fun openStream(sink: DesktopCaptureSink, sampleRate: Int): DesktopCaptureStream {
                 val format: CaptureFormat = request.format
                 val wanted = DesktopStreamRequest(
-                    DesktopStreamFormat(format.sampleRate, format.channelCount, DesktopSampleFormat.FLOAT32),
+                    DesktopStreamFormat(sampleRate, format.channelCount, DesktopSampleFormat.FLOAT32),
                     deviceId = if (scope == null) deviceId.value else null,
                     voice = if (scope == null) request.asked().map { it.voice() }.toSet() else emptySet(),
                 )
@@ -522,7 +572,7 @@ internal class DesktopCaptureEngine(
                 deviceId.value = null
                 val reader = Reader()
                 val fresh: DesktopCaptureStream = try {
-                    openStream(reader)
+                    openStream(reader, rate.value ?: request.format.sampleRate)
                 } catch (_: DesktopAudioException) {
                     deviceId.value = before
                     return false
@@ -530,7 +580,7 @@ internal class DesktopCaptureEngine(
                 reader.stream = fresh
                 reader.sampleFormat = fresh.format.sampleFormat
                 val format: DesktopStreamFormat = fresh.format
-                if (format.sampleRate != request.format.sampleRate ||
+                if (format.sampleRate != (rate.value ?: request.format.sampleRate) ||
                     format.channelCount != request.format.channelCount ||
                     // A pause or a release took the dead one meanwhile: whoever did it opens its own.
                     !stream.compareAndSet(dead, fresh)
@@ -600,7 +650,7 @@ internal class DesktopCaptureEngine(
                         return
                     }
                     zeroFrames += frames
-                    val limit: Long = request.format.sampleRate.toLong() * SILENCE_HEURISTIC_SECONDS
+                    val limit: Long = (rate.value ?: request.format.sampleRate).toLong() * SILENCE_HEURISTIC_SECONDS
                     if (!silenced && zeroFrames >= limit) {
                         silenced = true
                         emit(index, EngineEvent.Silenced(true))

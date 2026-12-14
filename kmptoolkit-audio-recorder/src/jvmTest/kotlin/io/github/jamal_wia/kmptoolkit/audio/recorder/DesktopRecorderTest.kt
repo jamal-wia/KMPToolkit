@@ -66,14 +66,29 @@ class DesktopRecorderTest {
     }
 
     @Test
-    fun `a file output is refused until the writers exist and leaves nothing open`() = runTest {
-        val host = FakeDesktopAudioHost()
-        val recorder = createDesktopRecorder(host, FakeRecordingFileSystem(), StandardTestDispatcher(testScheduler))
+    fun `the desktop recorder writes its files`() = runTest {
+        val root: File = Files.createTempDirectory("desktop-recording").toFile()
+        try {
+            val host = FakeDesktopAudioHost()
+            val recorder =
+                createDesktopRecorder(host, DesktopRecordingFileSystem(), StandardTestDispatcher(testScheduler))
+            val outputs = listOf(
+                WavOutput(path = File(root, "take.wav").path),
+                EncodedOutput(OutputId("flac"), Codec.Flac(), path = File(root, "take.flac").path),
+            )
 
-        val result = assertIs<RecorderResult.Failure>(recorder.prepare(request()))
+            assertIs<RecorderResult.Success<*>>(recorder.prepare(RecordingRequest(RecordingOutputs(files = outputs))))
+            assertIs<RecorderResult.Success<*>>(recorder.start())
+            host.captures.single().deliver(*FloatArray(160) { 0.25f })
+            runCurrent()
+            val result = assertIs<RecorderResult.Success<RecordingResult>>(recorder.stop()).value
 
-        assertIs<RecorderError.OutputOpenFailed>(result.error)
-        assertTrue(host.captures.all { it.closed })
+            assertEquals(160L, result.frames)
+            assertTrue(result.files.all { it.complete && File(it.path).length() > 0 })
+            assertEquals(2, result.files.size)
+        } finally {
+            root.deleteRecursively()
+        }
     }
 
     @Test
