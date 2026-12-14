@@ -66,6 +66,7 @@ internal class FakeDesktopAudioHost(
     class Render(val request: DesktopStreamRequest, val source: DesktopRenderSource, format: DesktopStreamFormat) :
         DesktopRenderStream {
         override val format: DesktopStreamFormat = format
+        override val playedFrames: MutableStateFlow<Long> = MutableStateFlow(0L)
         var running = false
             private set
         var closed = false

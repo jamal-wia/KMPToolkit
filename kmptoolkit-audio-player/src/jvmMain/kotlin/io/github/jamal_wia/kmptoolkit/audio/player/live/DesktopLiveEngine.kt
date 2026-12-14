@@ -17,21 +17,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.getAndUpdate
-import kotlinx.coroutines.flow.update
-
-/**
- * Blocks of silence that have to be pulled after the last frame of sound before it counts as played: the line holds
- * four blocks, the stream thread one more, and one is spare.
- */
-internal const val DRAIN_TAIL_BLOCKS: Int = 6
 
 /**
  * Live playback over a [DesktopAudioHost]. A desktop output takes no part in echo cancellation here, so the usage
  * changes nothing, and Java Sound reports neither route changes nor interruptions.
  *
- * The host tells no playback position, so [drain] counts instead: the stream thread pulls a block only after the line
- * took the one before, so once [DRAIN_TAIL_BLOCKS] silent blocks have been pulled, the sound before them has left the
- * line. What the hardware holds behind the line is not counted.
+ * [drain] waits until the stream's played position, plus the latency the host tells, has passed the last frame of
+ * sound. Java Sound tells no latency of the system mixer and the device, so there a drain can end that much early.
  */
 internal class DesktopLiveEngine(private val host: DesktopAudioHost) : LiveOutputEngine {
 
@@ -94,13 +86,15 @@ internal class DesktopLiveEngine(private val host: DesktopAudioHost) : LiveOutpu
     override fun flush() {
         val current: Output = output.value ?: return
         current.stream.flush()
-        current.silent.value = current.tail
+        current.soundEnd.value = 0
     }
 
     override suspend fun drain() {
         val current: Output = output.value ?: return
-        combine(current.silent, current.running) { silent, running -> silent >= current.tail || !running }
-            .first { it }
+        val stream: DesktopRenderStream = current.stream
+        combine(current.soundEnd, stream.playedFrames, current.running) { end, played, running ->
+            !running || end == 0L || played >= end + stream.latencyFrames
+        }.first { it }
     }
 
     override fun close() {
@@ -114,20 +108,24 @@ internal class DesktopLiveEngine(private val host: DesktopAudioHost) : LiveOutpu
     private inner class Output(private val volume: Float, frames: Int, private val channels: Int) :
         DesktopRenderSource {
         val blockFrames: Int = maxOf(1, frames)
-        val tail: Long = blockFrames.toLong() * DRAIN_TAIL_BLOCKS
 
-        /** Silent frames pulled since the last frame of sound, at most [tail]; nothing pulled counts as played. */
-        val silent: MutableStateFlow<Long> = MutableStateFlow(tail)
+        /** How many frames had been asked for when the last frame of sound was given; 0 when nothing is queued. */
+        val soundEnd: MutableStateFlow<Long> = MutableStateFlow(0L)
+
+        // Frames asked for since open, the count the stream's played position is in. Stream thread only.
+        private var pulled: Long = 0
         val running: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
         /** Set before the stream can be started. */
         lateinit var stream: DesktopRenderStream
 
         override fun read(buffer: FloatArray, frames: Int): Int {
+            val before: Long = pulled
+            pulled += frames
             val from: LiveRenderSource = source.value ?: return 0
             val queued: Int = from.render(buffer, 0, frames).coerceIn(0, frames)
             if (volume != 1f) for (i in 0 until frames * channels) buffer[i] *= volume
-            silent.update { if (queued > 0) (frames - queued).toLong() else minOf(tail, it + frames) }
+            if (queued > 0) soundEnd.value = before + queued
             return frames
         }
 

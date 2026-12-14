@@ -12,6 +12,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -319,6 +321,10 @@ internal class JavaSoundRenderStream(
     /** Bumped by [flush]: a block read before it must not be played after it. */
     private val flushes: MutableStateFlow<Int> = MutableStateFlow(0)
 
+    private val played: MutableStateFlow<Long> = MutableStateFlow(0L)
+
+    override val playedFrames: StateFlow<Long> = played.asStateFlow()
+
     private val stream = object : PumpedStream("kmptoolkit-render", watch) {
         private val frameBytes: Int = format.channelCount * format.sampleFormat.bytes
         private val raw: ByteArray = ByteArray(framesPerBuffer * frameBytes)
@@ -329,6 +335,25 @@ internal class JavaSoundRenderStream(
         // join order the runs.
         private var offset: Int = raw.size
         private var blockFlush: Int = 0
+
+        // Frames of the source: asked for, and handed to the line (or discarded). The line's position is read against
+        // the anchor, which moves at every flush, since a flushed line does not tell what it dropped. Pump thread only.
+        private var pulled: Long = 0
+        private var handed: Long = 0
+        private var anchorFrames: Long = 0
+        private var anchorPosition: Long = 0
+
+        private fun discard() {
+            handed = pulled
+            anchorFrames = pulled
+            anchorPosition = line.framePosition
+            played.value = pulled
+        }
+
+        private fun advance() {
+            val reached: Long = anchorFrames + (line.framePosition - anchorPosition)
+            played.value = maxOf(played.value, minOf(reached, handed))
+        }
 
         override fun startLine() = line.start()
 
@@ -342,10 +367,14 @@ internal class JavaSoundRenderStream(
             val empty = EmptyTransfers()
             val view: ByteBuffer = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
             while (!pump.halted) {
-                if (blockFlush != flushes.value) offset = raw.size
+                if (blockFlush != flushes.value) {
+                    offset = raw.size
+                    discard()
+                }
                 if (offset == raw.size) {
                     blockFlush = flushes.value
                     fill(view, framesPerBuffer)
+                    pulled += framesPerBuffer
                     offset = 0
                     if (pump.halted) return
                     // Flushed while it was read: not to be played.
@@ -353,10 +382,14 @@ internal class JavaSoundRenderStream(
                 }
                 val written: Int = pump.move { line.write(raw, offset, raw.size - offset) }
                 offset += written
+                handed += written / frameBytes
                 // A flush that landed during the write ran before these bytes reached the line.
                 if (blockFlush != flushes.value) {
                     flushLine()
                     offset = raw.size
+                    discard()
+                } else {
+                    advance()
                 }
                 if (pump.halted) return
                 empty.note(written)

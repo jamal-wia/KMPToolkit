@@ -7,6 +7,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** A hang bound only: a test that waits this long has failed. */
 private const val HANG_SECONDS: Long = 60L
@@ -55,6 +56,11 @@ internal class FakeRenderLine : RenderLine {
 
     /** Gets an entry each time the stream thread enters [write]. */
     val writes: LinkedBlockingQueue<Unit> = LinkedBlockingQueue()
+
+    /** What the device has played; the test moves it. */
+    val position: MutableStateFlow<Long> = MutableStateFlow(0L)
+
+    override val framePosition: Long get() = position.value
 
     override fun start() {
         permits.clear()

@@ -114,6 +114,12 @@ public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/Deskto
 
 public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/DesktopRenderStream : io/github/jamal_wia/kmptoolkit/core/audio/DesktopStream {
 	public abstract fun flush ()V
+	public fun getLatencyFrames ()J
+	public abstract fun getPlayedFrames ()Lkotlinx/coroutines/flow/StateFlow;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopRenderStream$DefaultImpls {
+	public static fun getLatencyFrames (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopRenderStream;)J
 }
 
 public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopSampleFormat : java/lang/Enum {

@@ -422,4 +422,50 @@ class JavaSoundStreamsTest {
         assertEquals(DesktopAudioError.DEVICE_LOST, sink.errors.next().error)
         stream.close()
     }
+
+    @Test
+    fun thePlayedPositionFollowsTheDeviceAndNotTheWrites() {
+        val output = FakeRenderLine()
+        val stream = JavaSoundRenderStream(output, mono16, 4, QueueSource())
+        stream.start()
+        output.writes.next()
+        output.permits.put(8)
+        output.writes.next()
+        assertEquals(0L, stream.playedFrames.value)
+
+        output.position.value = 3
+        output.permits.put(8)
+        output.writes.next()
+        assertEquals(3L, stream.playedFrames.value)
+
+        // Never past what was handed over.
+        output.position.value = 100
+        output.permits.put(8)
+        output.writes.next()
+        assertEquals(12L, stream.playedFrames.value)
+        stream.close()
+    }
+
+    @Test
+    fun whatAFlushDiscardsCountsAsPlayedAndThePositionIsReadAfresh() {
+        val output = FakeRenderLine()
+        val stream = JavaSoundRenderStream(output, mono16, 4, QueueSource())
+        stream.start()
+        output.writes.next()
+        output.permits.put(8)
+        output.writes.next()
+        output.position.value = 1
+        // The flush releases the blocked write; the block it held is dropped.
+        stream.flush()
+        output.writes.next()
+        assertEquals(8L, stream.playedFrames.value)
+        // The stream thread flushes the line once more, which ends one empty write.
+        output.writes.next()
+
+        output.position.value = 3
+        output.permits.put(8)
+        output.writes.next()
+        assertEquals(10L, stream.playedFrames.value)
+        stream.close()
+    }
 }

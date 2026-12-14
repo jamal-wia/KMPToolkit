@@ -159,6 +159,17 @@ public interface DesktopCaptureStream : DesktopStream
 public interface DesktopRenderStream : DesktopStream {
     /** Discards the sound that was queued and not yet played. */
     public fun flush()
+
+    /**
+     * How far the sound has got: of all the frames the source was asked for since the stream was opened (silence the
+     * stream padded included), how many have left the device's queue, played or discarded by [flush]. It never
+     * decreases, and advances only while the stream runs.
+     */
+    public val playedFrames: StateFlow<Long>
+
+    /** Frames between [playedFrames] and the ear (mixer and device), as far as the platform tells; 0 when it does not. */
+    public val latencyFrames: Long
+        get() = 0L
 }
 
 /** The one place in the process that talks to the desktop audio system. Obtained from [desktopAudioHost]. */

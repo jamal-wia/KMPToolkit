@@ -37,6 +37,9 @@ internal interface RenderLine {
 
     fun write(buffer: ByteArray, offset: Int, length: Int): Int
 
+    /** Frames the line has played since it was opened. */
+    val framePosition: Long
+
     fun close()
 }
 
@@ -144,6 +147,8 @@ internal object SystemLineCatalog : LineCatalog {
             override fun flush() = line.flush()
 
             override fun write(buffer: ByteArray, offset: Int, length: Int): Int = line.write(buffer, offset, length)
+
+            override val framePosition: Long get() = line.longFramePosition
 
             override fun close() = line.close()
         }

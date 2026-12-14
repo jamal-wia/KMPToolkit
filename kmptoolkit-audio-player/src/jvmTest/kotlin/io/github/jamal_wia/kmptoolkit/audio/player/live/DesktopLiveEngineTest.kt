@@ -40,6 +40,10 @@ private class Stream(val request: DesktopStreamRequest, val source: DesktopRende
     var flushed = 0
         private set
 
+    override val playedFrames: MutableStateFlow<Long> = MutableStateFlow(0L)
+
+    override var latencyFrames: Long = 0
+
     override fun start() {
         running = true
     }
@@ -133,10 +137,12 @@ class DesktopLiveEngineTest {
     }
 
     @Test
-    fun `drain ends once the line has been filled with silence behind the sound`() = runTest {
+    fun `drain ends only once the device has played the last frame of sound and its latency`() = runTest {
         val engine = engine()
         val stream = host.streams.single()
+        stream.latencyFrames = 40
         source.queued = BLOCK / 2
+        stream.pull()
         stream.pull()
         var drained = false
         val waiting = launch {
@@ -144,11 +150,11 @@ class DesktopLiveEngineTest {
             drained = true
         }
 
-        // Half a block of silence came with the sound, so the last pull of the tail is the sixth.
-        repeat(DRAIN_TAIL_BLOCKS - 1) { stream.pull() }
+        // The sound ends after half a block; 40 more frames are on their way to the ear.
+        stream.playedFrames.value = BLOCK / 2 + 39L
         runCurrent()
         assertFalse(drained)
-        stream.pull()
+        stream.playedFrames.value = BLOCK / 2 + 40L
         runCurrent()
 
         assertTrue(drained)
