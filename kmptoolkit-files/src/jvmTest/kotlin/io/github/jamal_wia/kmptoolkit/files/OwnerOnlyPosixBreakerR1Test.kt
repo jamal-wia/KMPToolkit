@@ -9,12 +9,10 @@ import io.github.jamal_wia.kmptoolkit.files.spi.FileSystemOps
 import io.github.jamal_wia.kmptoolkit.files.spi.fileAccessOver
 import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import java.io.File
-import java.nio.channels.FileChannel
 import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
-import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.FileAttribute
 import java.nio.file.attribute.PosixFilePermissions
 import java.util.Collections
@@ -373,13 +371,7 @@ class OwnerOnlyPosixBreakerR1Test {
     }
 
     @Test
-    fun `refused owner-only attributes in a loop hold no descriptor afterwards`() {
-        val before: Long? = TestEnv.openDescriptorCount()
-        Assume.assumeTrue("descriptor count not available on this host", before != null)
-        // Control: the counter sees an open channel.
-        FileChannel.open(f("control").toPath(), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE).use {
-            assertTrue(TestEnv.openDescriptorCount()!! > before!!, "control: an open channel is counted")
-        }
+    fun `refused owner-only attributes in a loop leave no file open afterwards`() {
         val refused: FileAttribute<String> = object : FileAttribute<String> {
             override fun name(): String = "acl:acl"
             override fun value(): String = "not supported here"
@@ -388,15 +380,14 @@ class OwnerOnlyPosixBreakerR1Test {
             override fun forFile(path: Path): Array<FileAttribute<*>> = arrayOf(refused)
             override fun forDirectory(path: Path): Array<FileAttribute<*>> = arrayOf(refused)
         }
-        val files: FileAccess = fileAccessOver(NioFileSystemOps(attributes))
-        val baseline: Long = TestEnv.openDescriptorCount()!!
+        val counting: CountingOps = CountingOps(NioFileSystemOps(attributes))
+        val files: FileAccess = fileAccessOver(counting)
         repeat(300) { index: Int ->
             val written: FileResult<Unit> = files.writeAtomically(p("r$index"), byteArrayOf(1), WriteOptions(ownerOnly = true))
             assertTrue(written is FileResult.Failure && written.error is FileError.Unsupported, "$index: $written")
         }
-        val after: Long = TestEnv.openDescriptorCount()!!
-        assertTrue(after - baseline < 50, "300 refused owner-only writes leaked descriptors: $baseline -> $after")
-        assertEquals(listOf("control"), root.list()!!.toList(), "no temp file is left")
+        assertEquals(0, counting.openHandles, "300 refused owner-only writes left files open")
+        assertEquals(listOf<String>(), root.list()!!.toList(), "no temp file is left")
     }
 
     /**

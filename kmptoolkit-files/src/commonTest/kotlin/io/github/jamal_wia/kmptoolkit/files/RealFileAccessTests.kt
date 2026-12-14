@@ -758,15 +758,15 @@ abstract class RealFileAccessTests {
 
     @Test
     fun `five thousand write read delete cycles succeed and do not leak descriptors`() {
-        val before: Long? = TestEnv.openDescriptorCount()
+        val counting: CountingOps = CountingOps(TestEnv.realOps())
+        val counted: FileAccess = fileAccessOver(counting)
         val path: String = p("cycle")
         repeat(5000) {
-            assertOk(fs.writeAtomically(path, bytesOf("cycle-$it"), WriteOptions(durability = Durability.Buffered)))
-            assertEquals("cycle-$it", text(path))
-            assertOk(fs.delete(path))
+            assertOk(counted.writeAtomically(path, bytesOf("cycle-$it"), WriteOptions(durability = Durability.Buffered)))
+            assertEquals("cycle-$it", counted.readBytes(path, 64).getOrNull()?.decodeToString())
+            assertOk(counted.delete(path))
         }
-        val after: Long? = TestEnv.openDescriptorCount()
-        if (before != null && after != null) assertTrue(after - before <= 5, "descriptors went from $before to $after")
+        assertEquals(0, counting.openHandles, "files left open")
     }
 
     @Test

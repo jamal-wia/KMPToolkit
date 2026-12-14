@@ -106,10 +106,11 @@ class ScenarioTableR6Test {
         Row("W10 write over a dangling link", {
             link("l", "gone"); out(files.writeAtomically(p("l"), "abc".encodeToByteArray())) + " " + tree()
         }, "ok l:F3"),
+        // Windows treats a link to a directory as a directory entry, which no rename can replace: the link stays.
         Row("W19 write over a link to a directory replaces the link and leaves the directory", {
             mkdir("d"); put("d/x"); link("l", "d")
             out(files.writeAtomically(p("l"), "abc".encodeToByteArray())) + " " + tree()
-        }, "ok d:D d/x:F1 l:F3"),
+        }, if (posix) "ok d:D d/x:F1 l:F3" else "Unsupported d:D d/x:F1 l:L"),
         Row("W11 write with a trailing separator names the same entry", {
             out(files.writeAtomically(p("a") + (if (posix) "/" else "\\"), "x".encodeToByteArray())) + " " + tree()
         }, "ok a:F1"),

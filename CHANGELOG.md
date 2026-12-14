@@ -54,6 +54,11 @@ The shared contracts of 8.0.0 and the recorder core over them. No platform captu
 - iOS: the recorder, the audio player and the video player share one audio-session coordinator. A player loading during a recording no longer switches the session to `Playback`, and a recording that ends under a loaded player leaves it in `Playback`.
 - iOS players: a session the system refuses to configure or activate now fails the load (`PlayerState.Error` / `VideoPlayerState.Error`) instead of being ignored.
 
+### Fixed
+
+- `kmptoolkit-files` on a Windows JVM: a rename onto a directory or an open of a directory is `IsADirectory` or `DirectoryNotEmpty` (was `AccessDenied`); a path below a regular file is `NotADirectory` (was `NotFound`, `Io` or an empty listing); `move` of a directory onto a file is `NotADirectory` (it used to replace the file); replacing a symbolic link to a directory is `Unsupported` (was `AccessDenied`).
+- `kmptoolkit-files` on a Windows JVM: within one process, `delete`, no-replace `move`, stats and listings no longer fail or lose a name because of a concurrent read, replace or removal of the same path.
+
 ## [7.0.0] - <date at release>
 
 Source and binary breaking for `kmptoolkit-audio-player` and `kmptoolkit-audio-player-testing`, for implementers of `VideoPlayer` or `VideoControlsScope`, and for `kmptoolkit-downloader` (`DownloaderRegistry.current`). The audio player gains the desktop (`jvm`) target and two opt-in desktop engines, and is brought level with the video player. Migration recipe: [`docs/kmptoolkit-audio-player/07-migrating-to-7.md`](docs/kmptoolkit-audio-player/07-migrating-to-7.md).

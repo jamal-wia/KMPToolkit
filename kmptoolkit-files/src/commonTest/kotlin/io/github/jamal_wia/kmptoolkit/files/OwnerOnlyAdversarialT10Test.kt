@@ -39,20 +39,17 @@ import kotlinx.coroutines.withTimeout
  */
 class OwnerOnlyAdversarialT10Test {
     private lateinit var root: String
-    private var descriptorsBefore: Long? = null
+    private val counting: CountingOps = CountingOps(TestEnv.realOps())
 
     @BeforeTest
     fun setUp() {
         root = TestEnv.newRoot()
-        descriptorsBefore = TestEnv.openDescriptorCount()
     }
 
     @AfterTest
     fun tearDown() {
         TestEnv.deleteTree(root)
-        val before: Long? = descriptorsBefore
-        val after: Long? = TestEnv.openDescriptorCount()
-        if (before != null && after != null) assertTrue(after - before <= 3, "descriptors went from $before to $after")
+        assertEquals(0, counting.openHandles, "files left open")
     }
 
     private fun p(logical: String): String = TestPaths.join(root, logical)
@@ -70,7 +67,7 @@ class OwnerOnlyAdversarialT10Test {
         while (total < 0 || index <= total + 1) {
             TestEnv.deleteTree(root)
             root = TestEnv.newRoot()
-            val ops: FaultOps = FaultOps(TestEnv.realOps())
+            val ops: FaultOps = FaultOps(counting)
             val files: FileAccess = fileAccessOver(ops)
             val dispatcher: TestDispatcher = StandardTestDispatcher(testScheduler)
             var count: Int = 0
@@ -92,10 +89,10 @@ class OwnerOnlyAdversarialT10Test {
                 total = count
                 assertTrue(total > 3, "the dry run saw only $total operations")
                 assertTrue(!cancelled, "dry run cancelled")
-                verify(0, fileAccessOver(TestEnv.realOps()))
+                verify(0, fileAccessOver(counting))
             } else {
                 assertEquals(index <= total, cancelled, "index $index of $total: cancelled=$cancelled")
-                verify(index, fileAccessOver(TestEnv.realOps()))
+                verify(index, fileAccessOver(counting))
                 index++
             }
         }
@@ -140,7 +137,7 @@ class OwnerOnlyAdversarialT10Test {
     @Test
     fun `a failure of the owner only temp creation is typed and leaves nothing behind`() {
         for (error: FileError in listOf(FileError.AccessDenied(p("f")), FileError.NoSpace(p("f")), FileError.Unsupported(p("f")))) {
-            val ops: FaultOps = FaultOps(TestEnv.realOps())
+            val ops: FaultOps = FaultOps(counting)
             val files: FileAccess = fileAccessOver(ops)
             ops.failNext(Op.CreateNew, error)
             val result: FileResult<Unit> = files.writeAtomically(p("f"), byteArrayOf(1), WriteOptions(ownerOnly = true))
@@ -153,7 +150,7 @@ class OwnerOnlyAdversarialT10Test {
 
     @Test
     fun `a failure creating an owner only parent is typed and the write creates no file`() {
-        val ops: FaultOps = FaultOps(TestEnv.realOps())
+        val ops: FaultOps = FaultOps(counting)
         val files: FileAccess = fileAccessOver(ops)
         ops.failNext(Op.CreateDirectory, FileError.AccessDenied(p("a")))
         val result: FileResult<Unit> =
@@ -165,7 +162,7 @@ class OwnerOnlyAdversarialT10Test {
 
     @Test
     fun `a rename that fails after an owner only temp was created removes the temp`() {
-        val ops: FaultOps = FaultOps(TestEnv.realOps())
+        val ops: FaultOps = FaultOps(counting)
         val files: FileAccess = fileAccessOver(ops)
         ops.failNext(Op.Rename, FileError.AccessDenied(p("f")))
         val result: FileResult<Unit> = files.writeAtomically(p("f"), byteArrayOf(1), WriteOptions(ownerOnly = true))
@@ -195,7 +192,7 @@ class OwnerOnlyAdversarialT10Test {
     fun `concurrent ownerOnly writers and directory creators through two instances stay whole and leave no temp`() =
         runTest(timeout = 90.seconds) {
             val seed: Int = 1005
-            val instances: List<FileAccess> = listOf(fileAccessOver(TestEnv.realOps()), fileAccessOver(TestEnv.realOps()))
+            val instances: List<FileAccess> = listOf(fileAccessOver(counting), fileAccessOver(counting))
             val unexpected: AtomicInt = AtomicInt(0)
             val names: List<String> = listOf("a.dat", "b.dat", "n/c.dat", "n/m/d.dat")
             withContext(Dispatchers.Default) {
@@ -235,9 +232,9 @@ class OwnerOnlyAdversarialT10Test {
 
     @Test
     fun `a fresh instance after a finished one writes owner only again over the same directory`() {
-        val first: FileAccess = fileAccessOver(TestEnv.realOps())
+        val first: FileAccess = fileAccessOver(counting)
         assertTrue(first.writeAtomically(p("d/f"), byteArrayOf(1), WriteOptions(createParentDirectories = true, ownerOnly = true)).isSuccess)
-        val second: FileAccess = fileAccessOver(TestEnv.realOps())
+        val second: FileAccess = fileAccessOver(counting)
         assertTrue(second.writeAtomically(p("d/f"), byteArrayOf(2), WriteOptions(ownerOnly = true)).isSuccess)
         assertContentEquals(byteArrayOf(2), first.readBytes(p("d/f"), 16).getOrNull())
         assertTrue(second.createDirectories(p("d"), ownerOnly = true).isSuccess)
