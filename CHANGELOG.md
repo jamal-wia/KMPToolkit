@@ -56,6 +56,9 @@ player joins the audio player, and the iOS audio and video modules share one aud
 
 ### Added
 
+- `kmptoolkit-audio-recorder` (desktop): a computer that slept during a recording is reported as
+  `InterruptionReason.AudioSessionInterrupted(wasSuspended = true)` and follows `InterruptionPolicy`, on every host.
+
 - `kmptoolkit-audio-recorder` (desktop, Java Sound): captures 32- or 24-bit integer audio where the line has no float,
   holds a second of audio in the line so that pauses of the JVM lose nothing, and reports only a busy line as
   `StartRefused(BUSY)`.

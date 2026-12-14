@@ -144,6 +144,20 @@ Elsewhere `AUTO` and `JAVA_SOUND` behave the same and `NATIVE` answers everythin
 What works: the live stream, levels, custom processors, pause and resume, the device list, the choice of the system
 default or a named device (`InputSelection.Device`), monitoring with `requireHeadphones = false`.
 
+**System suspend (every desktop host).** A computer that sleeps or hibernates while the input is open is noticed when
+the input delivers again, and reported as `InterruptionReason.AudioSessionInterrupted(wasSuspended = true)`, subject
+to `RecordingRequest.interruption` like any interruption:
+
+- `STOP`, the default: the recording ends; the files hold the audio up to the sleep.
+- `CONTINUE`: it goes on, and the time asleep is silence in the files and the stream, reported as
+  `AudioLost(cause = INTERRUPTION)`. A long sleep is a long stretch of silence in the files.
+
+The measure is the wall clock: a microphone that delivered nothing for more than 5 seconds of it counts as suspended,
+so a process frozen that long (a debugger) or a clock set more than 5 seconds forward during a recording reads the
+same way. A recording of device audio alone is told only on macOS and Linux (on Windows its silence fills the time).
+Nothing is told while the recording is paused, and a stream the system ends on waking is `EngineDied` or a changed
+input instead.
+
 What does not:
 
 - AAC files: `UnsupportedCodec`. WAV and FLAC files are written. Opus is not offered on desktop.
@@ -271,8 +285,7 @@ Behavior to know about:
 - The library takes no wake lock. An idle PC may sleep in the middle of a long recording: whether an open stream keeps
   it awake depends on the driver. To keep recording, the application holds
   `PowerSetRequest(PowerRequestSystemRequired)` itself (on macOS an `IOPMAssertion`); with Modern Standby a closed lid
-  throttles desktop applications whatever they hold. After a resume the recording reports a restart with the missing
-  time, or another input.
+  throttles desktop applications whatever they hold.
 - Windows treats any stream on the default communications device (often the only microphone or headset) as a call and,
   by default, turns other applications down by 80 % while it is open: a recording, a level meter or a tuner included.
   The library asks Windows, on every stream that is not a conversation, to leave ducking out
@@ -303,8 +316,6 @@ silent playback, loopback and process loopback, the settings of the Voice Captur
 - A Bluetooth headset has a microphone only in its headset profile (HSP/HFP). In the music profile (A2DP)
   `InputSelection.BluetoothHeadset` is `InputUnavailable` unless the system switches profiles by itself; the library
   does not switch them.
-- A system suspend is not noticed on any desktop: the capture clock stands still, so the recording goes on as if no
-  time had passed and no `AudioLost` is raised.
 - The server shows the app, and remembers its volume and device, by the `applicationName` of the factory (the program
   name by default). When it connects the default choice to another device it remembered, `ActualInput` names that one.
 - No voice processing: noise suppression, echo cancellation and gain control are unsupported. A system echo-cancel
