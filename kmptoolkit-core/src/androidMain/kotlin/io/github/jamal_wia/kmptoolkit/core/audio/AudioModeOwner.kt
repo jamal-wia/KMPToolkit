@@ -65,6 +65,21 @@ internal class DefaultAudioModeOwner(private val control: ModeControl) : AudioMo
 
     private val lock: StateMachineLock = StateMachineLock()
 
+    private var observer: (() -> Unit)? = null // under the lock
+
+    /** Whether any live hold keeps the communication mode. */
+    val communicating: Boolean
+        get() = lock.exclusive { holds.any { it.mode == AudioManager.MODE_IN_COMMUNICATION } }
+
+    /** Calls [onChange], outside the lock, after every hold taken or given back. */
+    fun observe(onChange: () -> Unit) {
+        lock.exclusive { observer = onChange }
+    }
+
+    private fun changed() {
+        lock.exclusive { observer }?.invoke()
+    }
+
     // All guarded by [lock]: the platform call and the bookkeeping of one transition must not interleave with another.
     private val holds: MutableList<Hold> = mutableListOf()
     private var baseline: Int = AudioManager.MODE_NORMAL
@@ -73,7 +88,9 @@ internal class DefaultAudioModeOwner(private val control: ModeControl) : AudioMo
     /** What the last release of the previous epoch replaced and wrote; `null` before the first one. */
     private var previous: Restore? = null
 
-    override fun acquire(mode: Int): AudioModeHold = lock.exclusive {
+    override fun acquire(mode: Int): AudioModeHold = take(mode).also { changed() }
+
+    private fun take(mode: Int): AudioModeHold = lock.exclusive {
         val first: Boolean = holds.isEmpty()
         val found: Int = if (first) baselineFor(control.mode) else baseline
         // Set before counting: a call that throws leaves no hold behind.
@@ -121,6 +138,7 @@ internal class DefaultAudioModeOwner(private val control: ModeControl) : AudioMo
     private inner class Hold(val mode: Int) : AudioModeHold {
         override fun release() {
             release(this)
+            changed()
         }
 
         override fun reassert() {

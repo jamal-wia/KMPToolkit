@@ -14,10 +14,11 @@ import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioFocusClaim
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioFocusHold
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioFocusOwner
-import io.github.jamal_wia.kmptoolkit.core.audio.CommunicationDeviceHold
-import io.github.jamal_wia.kmptoolkit.core.audio.CommunicationDeviceRefusedException
+import io.github.jamal_wia.kmptoolkit.core.audio.CommunicationOutput
+import io.github.jamal_wia.kmptoolkit.core.audio.CommunicationRouteOwner
+import io.github.jamal_wia.kmptoolkit.core.audio.CommunicationRouteWish
 import io.github.jamal_wia.kmptoolkit.core.audio.sharedAudioFocusOwner
-import io.github.jamal_wia.kmptoolkit.core.audio.sharedCommunicationDeviceOwner
+import io.github.jamal_wia.kmptoolkit.core.audio.sharedCommunicationRouteOwner
 import java.util.concurrent.Executor
 
 /** What the playback policy of a recording needs from the platform. */
@@ -27,16 +28,21 @@ internal interface PlaybackPort {
 
     fun hasEarpiece(): Boolean
 
-    /** A headset that carries the audio of a call, which the built-in choice must not take over. */
-    fun hasCallHeadset(): Boolean
-
-    /** Sends the audio of the communication mode to [output] until closed; `null` when the system refuses. */
-    fun routeBuiltIn(output: BuiltInOutput): AutoCloseable?
+    /**
+     * Wishes [output] for the audio of the communication mode, whoever in the suite holds that mode, until released.
+     */
+    fun wishBuiltIn(output: BuiltInOutput): RouteWish
 
     /** Where playback goes now; `null` where the platform does not tell. */
     fun output(inCommunicationMode: Boolean): AudioOutputKind?
 
     fun observeOutput(onChange: () -> Unit): AutoCloseable
+}
+
+/** A wish for a built-in output, as the port keeps it. */
+internal interface RouteWish : AutoCloseable {
+    /** Whether the system refused the route the last time one was requested. */
+    val refused: Boolean
 }
 
 /** A platform that is asked nothing and tells nothing. */
@@ -45,23 +51,16 @@ internal object NoPlaybackPort : PlaybackPort {
 
     override fun hasEarpiece(): Boolean = false
 
-    override fun hasCallHeadset(): Boolean = false
+    override fun wishBuiltIn(output: BuiltInOutput): RouteWish = object : RouteWish {
+        override val refused: Boolean = false
 
-    override fun routeBuiltIn(output: BuiltInOutput): AutoCloseable = AutoCloseable {}
+        override fun close() = Unit
+    }
 
     override fun output(inCommunicationMode: Boolean): AudioOutputKind? = null
 
     override fun observeOutput(onChange: () -> Unit): AutoCloseable = AutoCloseable {}
 }
-
-private val CALL_HEADSETS: Set<Int> = setOf(
-    AudioDeviceInfo.TYPE_WIRED_HEADSET,
-    AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-    AudioDeviceInfo.TYPE_USB_HEADSET,
-    AudioDeviceInfo.TYPE_USB_DEVICE,
-    AudioDeviceInfo.TYPE_BLE_HEADSET,
-    AudioDeviceInfo.TYPE_HEARING_AID,
-)
 
 internal fun outputKindOf(type: Int): AudioOutputKind = when (type) {
     AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> AudioOutputKind.SPEAKER
@@ -80,6 +79,7 @@ internal class AndroidPlayback(
     private val context: Context,
     private val devices: DeviceCatalog,
     private val focus: AudioFocusOwner = sharedAudioFocusOwner(context),
+    private val routes: CommunicationRouteOwner = sharedCommunicationRouteOwner(context),
 ) : PlaybackPort {
     private val audioManager: AudioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
@@ -102,37 +102,20 @@ internal class AndroidPlayback(
     override fun hasEarpiece(): Boolean =
         devices.outputs().any { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
 
-    override fun hasCallHeadset(): Boolean = devices.outputs().any { it.type in CALL_HEADSETS }
+    override fun wishBuiltIn(output: BuiltInOutput): RouteWish {
+        val wish: CommunicationRouteWish = routes.wish(
+            if (output == BuiltInOutput.LOUDSPEAKER) CommunicationOutput.SPEAKER else CommunicationOutput.EARPIECE,
+        )
+        return object : RouteWish {
+            override val refused: Boolean get() = wish.refused
 
-    override fun routeBuiltIn(output: BuiltInOutput): AutoCloseable? {
-        val speaker: Boolean = output == BuiltInOutput.LOUDSPEAKER
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val type: Int = if (speaker) {
-                AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-            } else {
-                AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
-            }
-            val device: AudioDeviceInfo = audioManager.availableCommunicationDevices
-                .firstOrNull { it.type == type } ?: return null
-            val hold: CommunicationDeviceHold = try {
-                sharedCommunicationDeviceOwner(context).request(device)
-            } catch (@Suppress("SwallowedException") refused: CommunicationDeviceRefusedException) {
-                return null
-            }
-            return AutoCloseable { hold.release() }
-        }
-        @Suppress("DEPRECATION") // The speakerphone switch is the only way below API 31.
-        val before: Boolean = audioManager.isSpeakerphoneOn
-        @Suppress("DEPRECATION")
-        audioManager.isSpeakerphoneOn = speaker
-        return AutoCloseable {
-            @Suppress("DEPRECATION")
-            audioManager.isSpeakerphoneOn = before
+            override fun close() = wish.release()
         }
     }
 
     override fun output(inCommunicationMode: Boolean): AudioOutputKind? {
-        if (inCommunicationMode) {
+        // A player of the suite may hold the call mode while the recording does not.
+        if (inCommunicationMode || audioManager.mode == AudioManager.MODE_IN_COMMUNICATION) {
             return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 audioManager.communicationDevice?.let { outputKindOf(it.type) }
             } else {

@@ -6,6 +6,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.annotation.TargetApi
 import android.content.Context
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo as PlatformAudioDevice
@@ -46,6 +47,13 @@ internal class AndroidRecordFactory(private val context: Context) : RecordFactor
     override fun supportsUnprocessedSource(): Boolean =
         audioManager.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED) == "true"
 
+    override fun declaresAttribution(tag: String): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        val info: PackageInfo = context.packageManager
+            .getPackageInfo(context.packageName, PackageManager.GET_ATTRIBUTIONS)
+        return info.attributions?.any { it.tag == tag } == true
+    }
+
     override fun supports(sampleRate: Int, channelCount: Int, encoding: PcmEncoding): Boolean =
         minimumBufferBytes(sampleRate, channelCount, encoding) > 0
 
@@ -85,6 +93,9 @@ internal class AndroidRecordFactory(private val context: Context) : RecordFactor
             }
         } catch (@Suppress("SwallowedException") refused: IllegalArgumentException) {
             RecordCreation.FormatRefused
+        } catch (@Suppress("SwallowedException") refused: SecurityException) {
+            // An attribution tag the system does not accept.
+            RecordCreation.InitFailed
         } catch (@Suppress("SwallowedException") refused: UnsupportedOperationException) {
             // For a microphone the builder throws this for parameters the device lacks; playback capture also
             // throws it when the projection can no longer capture.

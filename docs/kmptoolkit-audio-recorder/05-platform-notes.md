@@ -96,10 +96,20 @@ written as the audio arrives.
 - Monitoring takes mono or stereo. No foreground service or wake lock is created.
 - **Playback (`RecordingRequest.playback`).** Without a policy nothing is asked: a recording with echo cancellation or
   noise suppression holds the call mode, in which call playback comes out of the **earpiece**. With a policy:
-  - `builtInOutput` applies while the recording holds the call mode and no wired, USB, LE Audio headset or hearing aid
-    is connected, and not with `InputSelection.BluetoothHeadset`. `LOUDSPEAKER` needs nothing otherwise; `EARPIECE`
-    needs the call mode (`COMBINATION_NOT_OFFERED` without it) and an earpiece (`HARDWARE_ABSENT`). It does not move
-    media-usage players. A player that holds the call mode while the recording is paused plays to the system's choice.
+  - `builtInOutput` applies while anything of the suite holds the call mode, the recording itself or a
+    `VoiceCommunication` live player, from `prepare` until the recording ends. So a reply played while the recording is
+    paused (half duplex) comes out of it too. Once the recording has ended, a player alone plays to the system's choice
+    (the earpiece). It does not move media-usage players, and is not applied with `InputSelection.BluetoothHeadset`.
+  - With a wired, USB or LE Audio headset or a hearing aid connected, the system uses that headset. With classic
+    Bluetooth earbuds connected, their call link is requested: the reply plays in them in **call quality** (narrowband
+    or wideband mono), and the system may take their microphone for the recording. For music quality, do not use echo
+    cancellation or noise suppression. Which microphone and output the device then uses has not been observed;
+    `OutputChanged` and `InputChanged` tell.
+  - `LOUDSPEAKER` needs nothing otherwise; `EARPIECE` needs the recording's own call mode
+    (`COMBINATION_NOT_OFFERED` without it) and an earpiece (`HARDWARE_ABSENT`).
+  - Below API 31 the speakerphone and the SCO link are global switches. They are put back once, at the end, the
+    speakerphone only if nobody else has changed it meanwhile. If the process is killed while recording, **the phone
+    stays as switched** (a later call may start on the loudspeaker) until something else sets it.
   - `STOP` and `DUCK` hold the audio focus from `prepare` until the recording ends, released by a pause with
     `RELEASE_INPUT`. The suite's players share that request and go on; a player of your own that handles audio focus
     sees another application's request. They are not offered for a recording of device audio, which they would
@@ -107,7 +117,8 @@ written as the audio arrives.
   - A refusal by the system is `StartRefused(SESSION_REFUSED)`.
 - `privacySensitive = true` sets `AudioRecord.Builder.setPrivacySensitive` on the microphone record (API 30; not for
   device audio alone). `attributionTag` builds the records in an attribution context of that tag (API 31); declare it
-  with `<attribution android:tag="..." android:label="..."/>` in your manifest. iOS and desktop refuse both.
+  with `<attribution android:tag="..." android:label="..."/>` in your manifest: an undeclared one is refused
+  (`UnsupportedCaptureOption(ATTRIBUTION, COMBINATION_NOT_OFFERED)`). iOS and desktop refuse both.
 - `PreparedRecording.output` and `OutputChanged`: from API 31 the communication device while the call mode is held;
   otherwise from API 33 where media goes; `null` elsewhere.
 - **Monitoring is not low latency.** It goes through `AudioRecord` and `AudioTrack` at the recording rate (the fast

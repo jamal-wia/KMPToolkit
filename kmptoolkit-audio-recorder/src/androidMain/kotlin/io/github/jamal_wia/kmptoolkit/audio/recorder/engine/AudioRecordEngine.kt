@@ -114,12 +114,15 @@ internal class AudioRecordEngine(
                 microphone == null -> no(UnsupportedCode.COMBINATION_NOT_OFFERED)
                 else -> Support.Supported
             },
-            attribution = if (records.sdk < 31) {
-                Support.No(Unsupported(UnsupportedCode.OS_VERSION_TOO_OLD, "31"))
-            } else {
-                Support.Supported
-            },
+            attribution = attributionSupport(request.attributionTag),
         )
+    }
+
+    private fun attributionSupport(tag: String?): Support = when {
+        records.sdk < 31 -> Support.No(Unsupported(UnsupportedCode.OS_VERSION_TOO_OLD, "31"))
+        // The system refuses a tag the manifest does not declare only once a record is built or started.
+        tag != null && !records.declaresAttribution(tag) -> no(UnsupportedCode.COMBINATION_NOT_OFFERED)
+        else -> Support.Supported
     }
 
     /** Whether the record of [request] holds the communication mode, the only one in which playback can be routed. */
@@ -248,8 +251,9 @@ internal class AudioRecordEngine(
 
         // The focus of the playback policy; only the caller touches it.
         private var focus: AutoCloseable? = null
-        // The route to the built-in output: taken with the communication mode, dropped while a headset is there.
-        private val builtIn: MutableStateFlow<AutoCloseable?> = MutableStateFlow(null)
+        // The wish for a built-in output: it lives as long as the recording, also over a pause, so that a reply
+        // played meanwhile in the call mode comes out of it too.
+        private var builtIn: RouteWish? = null
         private val inCommunication: MutableStateFlow<Boolean> = MutableStateFlow(false)
         private val told: MutableStateFlow<AudioOutputKind?> = MutableStateFlow(null)
         private var watching: AutoCloseable? = null
@@ -281,10 +285,7 @@ internal class AudioRecordEngine(
         fun watchOutput(): AudioOutputKind? {
             val now: AudioOutputKind? = playback.output(inCommunication.value)
             told.value = now
-            watching = playback.observeOutput {
-                if (inCommunication.value) routeBuiltIn()
-                tellOutput()
-            }
+            watching = playback.observeOutput { tellOutput() }
             return now
         }
 
@@ -293,32 +294,21 @@ internal class AudioRecordEngine(
             if (told.getAndUpdate { now } != now) emit(0, EngineEvent.OutputChanged(now))
         }
 
-        /**
-         * In the communication mode the system sends playback to the earpiece, so the built-in choice of the policy
-         * is requested there, and withdrawn while a headset is connected. False when the system refuses.
-         */
-        private fun routeBuiltIn(): Boolean {
-            val policy: PlaybackPolicy = request.playback ?: return true
-            if (request.sources.microphoneInput is InputSelection.BluetoothHeadset) return true
-            if (playback.hasCallHeadset()) {
-                dropBuiltIn()
-                return true
-            }
-            if (builtIn.value != null) return true
-            val held: AutoCloseable = playback.routeBuiltIn(policy.builtInOutput) ?: return false
-            // A device change may have routed it meanwhile.
-            if (!builtIn.compareAndSet(null, held)) held.close()
-            // The mode may have been given up while the route was requested.
-            if (!inCommunication.value) dropBuiltIn()
-            return true
+        /** Wishes the built-in output of the policy, unless the input is a Bluetooth headset, which carries both. */
+        private fun wishBuiltIn() {
+            val policy: PlaybackPolicy = request.playback ?: return
+            if (request.sources.microphoneInput is InputSelection.BluetoothHeadset) return
+            builtIn = playback.wishBuiltIn(policy.builtInOutput)
         }
 
         private fun dropBuiltIn() {
-            builtIn.getAndUpdate { null }?.close()
+            builtIn?.close()
+            builtIn = null
         }
 
         suspend fun build(): ActualInput? {
             if (!holdFocus()) throw CaptureRefusedException(SESSION_REFUSED)
+            wishBuiltIn()
             val selection: InputSelection? = request.sources.microphoneInput
             var input: ActualInput? = null
             if (selection != null) {
@@ -387,17 +377,16 @@ internal class AudioRecordEngine(
             if (mode != null || !communicates(request)) return true
             // Below API 29 asking for it during a phone call would take the mode away from the call.
             if (records.sdk < 29 && records.isInCall()) return true
+            // The route of the wish is requested as the mode is taken.
             mode = communicationMode()
             inCommunication.value = true
-            val routed: Boolean = routeBuiltIn()
             tellOutput()
-            return routed
+            return builtIn?.refused != true
         }
 
         private fun releaseMode() {
             val held: AutoCloseable = mode ?: return
             inCommunication.value = false
-            dropBuiltIn()
             held.close()
             mode = null
             tellOutput()
@@ -491,11 +480,13 @@ internal class AudioRecordEngine(
             stopped.value = true
             tracks.forEach { it.halt() }
             releasePlayback()
+            dropBuiltIn()
         }
 
         fun dispose() {
             if (!disposed.compareAndSet(expect = false, update = true)) return
             stop()
+            dropBuiltIn()
             watching?.close()
             tracks.forEach { it.release() }
             route?.close()

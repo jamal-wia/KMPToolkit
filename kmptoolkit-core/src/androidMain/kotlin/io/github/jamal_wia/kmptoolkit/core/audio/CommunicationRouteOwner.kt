@@ -1,0 +1,221 @@
+@file:OptIn(ToolkitInternalApi::class)
+
+package io.github.jamal_wia.kmptoolkit.core.audio
+
+import android.content.Context
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+
+/**
+ * Where the audio of the communication mode goes, for the whole suite. In that mode the system sends playback to the
+ * earpiece, so while a wish is live **and** any hold of the [AudioModeOwner] keeps `MODE_IN_COMMUNICATION` (a
+ * recording's or a player's), the output of the newest wish is requested:
+ *
+ * - with a wired, USB or LE Audio headset or a hearing aid connected, nothing is requested: the system uses it;
+ * - with a classic Bluetooth headset, its call link is requested (call quality), which the system does not do itself;
+ * - otherwise the wished built-in output.
+ *
+ * From API 31 this is a request of the [CommunicationDeviceOwner]; below it, the speakerphone and SCO switches, which
+ * are global there: they are put back once, at the last withdrawal, and the speakerphone only while it still has the
+ * value written here. A process that dies meanwhile leaves them as they are.
+ *
+ * Obtained from [sharedCommunicationRouteOwner]. Safe to call from any thread.
+ */
+@ToolkitInternalApi
+public interface CommunicationRouteOwner {
+    /** Keeps [output] wished until the returned value is released. */
+    public fun wish(output: CommunicationOutput): CommunicationRouteWish
+}
+
+/** A built-in output a call can play on. */
+@ToolkitInternalApi
+public enum class CommunicationOutput { SPEAKER, EARPIECE }
+
+/** One wish for a built-in output. */
+@ToolkitInternalApi
+public interface CommunicationRouteWish {
+    /** Whether the system refused the route the last time one was requested. */
+    public val refused: Boolean
+
+    /** Gives the wish back; idempotent. */
+    public fun release()
+}
+
+/** The process-wide [CommunicationRouteOwner]; only the application context of [context] is kept. */
+@ToolkitInternalApi
+public fun sharedCommunicationRouteOwner(context: Context): CommunicationRouteOwner = SharedOwners.route(context)
+
+/** What is connected that carries call audio. */
+internal enum class CallHeadset { NONE, SYSTEM_ROUTED, CLASSIC_BLUETOOTH }
+
+internal enum class RouteTarget { SPEAKER, EARPIECE, CLASSIC_BLUETOOTH }
+
+/** The platform side of the route, behind a seam so a test needs no device. */
+internal interface RoutePlatform {
+    fun headset(): CallHeadset
+
+    /** Routes call audio to [target] until closed; `null` when the system refuses. */
+    fun route(target: RouteTarget): AutoCloseable?
+
+    fun observeDevices(onChange: () -> Unit): AutoCloseable
+}
+
+internal class DefaultCommunicationRouteOwner(
+    private val platform: RoutePlatform,
+    private val mode: DefaultAudioModeOwner,
+) : CommunicationRouteOwner {
+
+    private val lock: StateMachineLock = StateMachineLock()
+
+    // All guarded by [lock].
+    private val wishes: MutableList<Wish> = mutableListOf()
+    private var target: RouteTarget? = null
+    private var routed: AutoCloseable? = null
+    private var watching: AutoCloseable? = null
+    private var failed: Boolean = false
+
+    init {
+        mode.observe { apply() }
+    }
+
+    override fun wish(output: CommunicationOutput): CommunicationRouteWish = lock.exclusive {
+        val wish = Wish(output)
+        wishes.add(wish)
+        if (watching == null) watching = platform.observeDevices { apply() }
+        applyLocked()
+        wish
+    }
+
+    private fun apply(): Unit = lock.exclusive { applyLocked() }
+
+    private fun applyLocked() {
+        val wanted: RouteTarget? = wanted()
+        if (wanted == null) failed = false
+        if (wanted == target) return
+        // The new route is requested before the old one is given up, so that the earpiece is not heard in between.
+        val next: AutoCloseable? = wanted?.let { platform.route(it) }
+        routed?.close()
+        routed = next
+        target = wanted.takeIf { next != null }
+        failed = wanted != null && next == null
+    }
+
+    private fun wanted(): RouteTarget? {
+        val wish: Wish = wishes.lastOrNull() ?: return null
+        if (!mode.communicating) return null
+        return when (platform.headset()) {
+            CallHeadset.SYSTEM_ROUTED -> null
+            CallHeadset.CLASSIC_BLUETOOTH -> RouteTarget.CLASSIC_BLUETOOTH
+            CallHeadset.NONE -> if (wish.output == CommunicationOutput.SPEAKER) {
+                RouteTarget.SPEAKER
+            } else {
+                RouteTarget.EARPIECE
+            }
+        }
+    }
+
+    private fun release(wish: Wish): Unit = lock.exclusive {
+        if (!wishes.remove(wish)) return@exclusive
+        applyLocked()
+        if (wishes.isEmpty()) {
+            watching?.close()
+            watching = null
+            failed = false
+        }
+    }
+
+    private inner class Wish(val output: CommunicationOutput) : CommunicationRouteWish {
+        override val refused: Boolean get() = lock.exclusive { this in wishes && failed }
+
+        override fun release() {
+            release(this)
+        }
+    }
+}
+
+private val SYSTEM_ROUTED_HEADSETS: Set<Int> = setOf(
+    AudioDeviceInfo.TYPE_WIRED_HEADSET,
+    AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+    AudioDeviceInfo.TYPE_USB_HEADSET,
+    AudioDeviceInfo.TYPE_USB_DEVICE,
+    AudioDeviceInfo.TYPE_BLE_HEADSET,
+    AudioDeviceInfo.TYPE_HEARING_AID,
+)
+
+internal class AndroidRoutePlatform(
+    private val audioManager: AudioManager,
+    private val devices: CommunicationDeviceOwner,
+) : RoutePlatform {
+
+    // Below API 31, guarded by the lock of the owner that calls [route]: how many speakerphone routes are live, what
+    // the switch said before the first and what was written last.
+    private var speakerRoutes: Int = 0
+    private var speakerBefore: Boolean = false
+    private var speakerWritten: Boolean = false
+
+    override fun headset(): CallHeadset {
+        val types: List<Int> = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type }
+        return when {
+            types.any { it in SYSTEM_ROUTED_HEADSETS } -> CallHeadset.SYSTEM_ROUTED
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO in types -> CallHeadset.CLASSIC_BLUETOOTH
+            else -> CallHeadset.NONE
+        }
+    }
+
+    override fun route(target: RouteTarget): AutoCloseable? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val type: Int = when (target) {
+                RouteTarget.SPEAKER -> AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                RouteTarget.EARPIECE -> AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+                RouteTarget.CLASSIC_BLUETOOTH -> AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+            }
+            val device: AudioDeviceInfo = audioManager.availableCommunicationDevices
+                .firstOrNull { it.type == type } ?: return null
+            val hold: CommunicationDeviceHold = try {
+                devices.request(device)
+            } catch (@Suppress("SwallowedException") refused: CommunicationDeviceRefusedException) {
+                return null
+            }
+            return AutoCloseable { hold.release() }
+        }
+        return if (target == RouteTarget.CLASSIC_BLUETOOTH) routeSco() else routeSpeaker(target == RouteTarget.SPEAKER)
+    }
+
+    @Suppress("DEPRECATION") // The speakerphone switch is the only way below API 31.
+    private fun routeSpeaker(on: Boolean): AutoCloseable {
+        if (speakerRoutes == 0) speakerBefore = audioManager.isSpeakerphoneOn
+        speakerRoutes++
+        audioManager.isSpeakerphoneOn = on
+        speakerWritten = on
+        return AutoCloseable {
+            speakerRoutes--
+            // Somebody else's choice made meanwhile stays.
+            if (speakerRoutes == 0 && audioManager.isSpeakerphoneOn == speakerWritten) {
+                audioManager.isSpeakerphoneOn = speakerBefore
+            }
+        }
+    }
+
+    // The system counts the SCO requests of its clients, so this does not take the link from another one.
+    @Suppress("DEPRECATION") // startBluetoothSco is the only way to the call link below API 31.
+    private fun routeSco(): AutoCloseable {
+        audioManager.startBluetoothSco()
+        return AutoCloseable { audioManager.stopBluetoothSco() }
+    }
+
+    override fun observeDevices(onChange: () -> Unit): AutoCloseable {
+        val callback = object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = onChange()
+
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = onChange()
+        }
+        audioManager.registerAudioDeviceCallback(callback, Handler(Looper.getMainLooper()))
+        return AutoCloseable { audioManager.unregisterAudioDeviceCallback(callback) }
+    }
+}
