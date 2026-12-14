@@ -56,6 +56,12 @@ player joins the audio player, and the iOS audio and video modules share one aud
 
 ### Added
 
+- `kmptoolkit-audio-recorder` (desktop, Java Sound): captures 32- or 24-bit integer audio where the line has no float,
+  holds a second of audio in the line so that pauses of the JVM lose nothing, and reports only a busy line as
+  `StartRefused(BUSY)`.
+- `kmptoolkit-audio-recorder`, `kmptoolkit-audio-player` (desktop): `createAudioRecorder` and `createLiveAudioPlayer`
+  take `applicationName`, the name a Linux sound server shows the app as and remembers its volume and device under.
+  The default is the program name; a `VoiceCommunication` player is marked as a phone call (`media.role`).
 - `kmptoolkit-audio-recorder`: the `jvm` target, also for `-testing`.
 - `kmptoolkit-audio-recorder`: `RecordingRequest.playback` (`PlaybackPolicy?`): the loudspeaker or the earpiece when
   no headset is connected, and whether other apps' audio stops, ducks or goes on. A policy is honoured or refused

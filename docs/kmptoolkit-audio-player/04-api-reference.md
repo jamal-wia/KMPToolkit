@@ -436,7 +436,7 @@ public fun createLiveAudioPlayer(context: Context, config: LivePlaybackConfig, c
 // iOS
 public fun createLiveAudioPlayer(config: LivePlaybackConfig, managesAudioSession: Boolean = true, coroutineContext: CoroutineContext = Dispatchers.Default): LiveAudioPlayer
 // desktop JVM
-public fun createLiveAudioPlayer(config: LivePlaybackConfig, backend: DesktopLiveBackend = DesktopLiveBackend.Auto, coroutineContext: CoroutineContext = Dispatchers.Default): LiveAudioPlayer
+public fun createLiveAudioPlayer(config: LivePlaybackConfig, backend: DesktopLiveBackend = DesktopLiveBackend.Auto, coroutineContext: CoroutineContext = Dispatchers.Default, applicationName: String? = null): LiveAudioPlayer
 ```
 
 | Type | Meaning |

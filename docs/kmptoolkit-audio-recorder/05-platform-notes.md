@@ -18,6 +18,8 @@ while the permission is undecided).
 | iOS | App Group on app and extension | broadcast audio |
 | macOS JVM | `NSMicrophoneUsageDescription`, `NSAudioCaptureUsageDescription`, hardened runtime `audio-input` entitlement, `com.apple.security.device.microphone` in the App Sandbox | microphone, device audio |
 | Windows JVM | the desktop-apps microphone privacy switch | the microphone |
+| Linux JVM in Flatpak | `--socket=pulseaudio` | microphone, device audio, playback |
+| Linux JVM in Snap | the `audio-record` plug; `audio-playback` for playback | the microphone; playback |
 
 ## Formats
 
@@ -177,11 +179,23 @@ Behavior to know about:
   `InterruptionPolicy`.
 - Java Sound reports no device changes. A lost device is noticed when a chosen (`InputSelection.Device`) one leaves the
   device list, or when the line keeps returning nothing for about two seconds or does not return for four. Under `DeviceLossPolicy.FollowSystem` the system default is opened instead, under `Stop` the recording
-  ends. A change of the system default is not followed.
+  ends. A change of the system default is not followed on macOS and Windows. On Linux the recording may switch
+  microphones without notice: the `default` ALSA device is a stream of the sound server, which moves it when the user
+  picks another input, and `ActualInput` still names the old one.
+- A capture line holds a second of audio, so a garbage collection or a busy machine does not lose sound. It is read in
+  blocks of 20 ms, so this adds no latency.
+- The widest format of the line is taken: float, else 32-, 24- or 16-bit integer (`ActualFormat.capturePrecision`).
+  On Linux the `default` device converts, so a wider format there does not say what the hardware has.
+- On Linux the named devices of the list are raw ALSA hardware (`plughw`). Choosing one opens the card past PipeWire or
+  PulseAudio and locks it: other applications cannot use that microphone while it records, and a microphone in use is
+  `StartRefused(BUSY)` or `EngineFailure`. Bluetooth microphones and echo-cancel or noise-filter sources are not in the
+  list. `InputSelection.SystemDefault` goes through the server.
+- A line that cannot be had is `StartRefused(BUSY)` only when the system says it is busy; a sandbox or a missing
+  `/dev/snd` permission is an `EngineFailure` with the cause, or `InputUnavailable` where no device is visible at all.
 - The device list is read every two seconds while somebody collects it.
 - Without an explicit `RecordingStorage` path the recorder uses the user's data directory
   (`~/Library/Application Support`, `%APPDATA%`, `$XDG_DATA_HOME` or `~/.local/share`) and, under it, the name of the
-  main class or jar the JVM was started with.
+  `jpackage` launcher, or else of the main class or jar the JVM was started with.
 
 ### macOS native (JDK 22+)
 
@@ -248,14 +262,30 @@ silent playback, loopback and process loopback, the settings of the Voice Captur
 
 ### Linux native (JDK 22+, PulseAudio or PipeWire)
 
-- Needs `libpulse.so.0` and a running sound server (PipeWire serves through `pipewire-pulse`); without them the recorder
-  uses Java Sound.
-- Any sample rate and channel count the server takes: it converts.
-- A choice of input by kind works where the server tells the bus of a device (USB, Bluetooth, built-in).
+- Needs `libpulse.so.0` and a sound server (PipeWire serves through `pipewire-pulse`; a PulseAudio that starts on
+  demand is started). Without them the recorder uses Java Sound; one created ten seconds or more later looks for the
+  server again.
+- Any sample rate the server takes: it converts, and so it does one or two channels. A recording of more than two
+  takes the channels of the input as they are, unmixed, and the recorder converts where the counts differ
+  (`ActualFormat.deviceChannelCount`).
+- A choice of input by kind works where the server tells the bus of a device (USB, Bluetooth, built-in). Wired
+  headphones and headsets on a built-in card are told by the connector in use (`analog-output-headphones`,
+  `[In] Headset`); plugging or pulling one is reported on a running stream within about a fifth of a second, which ends
+  a monitoring that requires headphones. A headphone port whose jack is empty is not wired, and an output that cannot
+  say whether anything is plugged in is of unknown kind, so such a monitoring is refused on it.
 - Device audio is the whole system only (the monitor of the default output); one application cannot be captured.
-  It follows a new default output within about three seconds, and what was not captured meanwhile is reported as lost.
+  It follows a new default output within about three seconds, also when the old one was unplugged, and what was not
+  captured meanwhile is reported as lost. It ends when no other output appears within four seconds.
+- A restarted sound server ends the streams as `EngineDied`, not as a lost device.
+- A Bluetooth headset has a microphone only in its headset profile (HSP/HFP). In the music profile (A2DP)
+  `InputSelection.BluetoothHeadset` is `InputUnavailable` unless the system switches profiles by itself; the library
+  does not switch them.
+- A system suspend is not noticed on any desktop: the capture clock stands still, so the recording goes on as if no
+  time had passed and no `AudioLost` is raised.
+- The server shows the app, and remembers its volume and device, by the `applicationName` of the factory (the program
+  name by default). When it connects the default choice to another device it remembered, `ActualInput` names that one.
 - No voice processing: noise suppression, echo cancellation and gain control are unsupported. A system echo-cancel
-  module, if the user loaded one, appears as an input device like any other.
+  module, if the user loaded one, appears as an input device like any other (with the native host only).
 - The permission is not reported; there is no AAC encoder.
 
 None of the desktop behaviour has been observed on a real microphone: the tests drive fakes. On one Mac, device listing,

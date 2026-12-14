@@ -8,9 +8,11 @@ Package `io.github.jamal_wia.kmptoolkit.audio.recorder`. Everything here is sinc
 |---|---|---|
 | Android | `createAudioRecorder(context, coroutineContext = Dispatchers.Default)` | `createAudioInputs(context)` |
 | iOS | `createAudioRecorder(coroutineContext = Dispatchers.Default, managesAudioSession = true)` | `createAudioInputs(managesAudioSession = true)` |
-| Desktop JVM | `createAudioRecorder(coroutineContext = Dispatchers.Default, backend = DesktopAudioBackend.Auto)` | `createAudioInputs(backend = DesktopAudioBackend.Auto)` |
+| Desktop JVM | `createAudioRecorder(coroutineContext = Dispatchers.Default, backend = DesktopAudioBackend.Auto, applicationName = null)` | `createAudioInputs(backend = DesktopAudioBackend.Auto)` |
 
-A `Job` in `coroutineContext` is ignored. `managesAudioSession = false`: the app owns the `AVAudioSession`; the library
+A `Job` in `coroutineContext` is ignored. `applicationName` is what a Linux sound server shows the app as and remembers
+its volume and device under; `null` is the program name (the `jpackage` launcher, else the jar or main class); set it for a packaged app, because a
+main class such as `MainKt` is shared by many. `managesAudioSession = false`: the app owns the `AVAudioSession`; the library
 never configures or activates it, its category must allow recording and only `InputSelection.SystemDefault` can be
 chosen. `DesktopAudioBackend`: `Auto` uses the native host where there is one (JDK 22+: macOS, Windows, and Linux
 with a PulseAudio or PipeWire server) and Java Sound elsewhere; `JavaSound` forces it; `Native` answers everything as

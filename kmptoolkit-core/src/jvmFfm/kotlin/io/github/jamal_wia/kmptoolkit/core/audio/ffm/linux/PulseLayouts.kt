@@ -12,14 +12,14 @@ import java.lang.foreign.ValueLayout.JAVA_INT
 import java.lang.foreign.ValueLayout.JAVA_LONG
 import java.nio.ByteOrder
 
-/** `PA_CHANNELS_MAX`. */
-private const val CHANNELS_MAX: Long = 32L
-
 /**
  * The structures of `<pulse/...>` headers that are read or written, as laid out by a 64-bit C compiler. The members the
  * host does not use are declared too, so that the offsets come out of the declarations and not out of arithmetic.
  */
 internal object PulseLayouts {
+
+    /** `PA_CHANNELS_MAX`. */
+    const val CHANNELS_MAX: Int = 32
 
     /**
      * Refuses a process the layouts and the native-endian float samples are not written for.
@@ -39,20 +39,20 @@ internal object PulseLayouts {
         paddingLayout(3),
     )
 
-    private val CHANNEL_MAP: StructLayout = structLayout(
+    val CHANNEL_MAP: StructLayout = structLayout(
         JAVA_BYTE.withName("channels"),
         paddingLayout(3),
-        sequenceLayout(CHANNELS_MAX, JAVA_INT).withName("map"),
+        sequenceLayout(CHANNELS_MAX.toLong(), JAVA_INT).withName("map"),
     )
 
     private val CVOLUME: StructLayout = structLayout(
         JAVA_BYTE.withName("channels"),
         paddingLayout(3),
-        sequenceLayout(CHANNELS_MAX, JAVA_INT).withName("values"),
+        sequenceLayout(CHANNELS_MAX.toLong(), JAVA_INT).withName("values"),
     )
 
     /**
-     * `pa_sink_info` and `pa_source_info` up to the property list, where they agree: the related members are the
+     * `pa_sink_info` and `pa_source_info` up to the active port, where they agree: the related members are the
      * monitor source of a sink and the monitored sink of a source.
      */
     val NODE_INFO: StructLayout = structLayout(
@@ -72,6 +72,23 @@ internal object PulseLayouts {
         JAVA_INT.withName("flags"),
         paddingLayout(4),
         ADDRESS.withName("proplist"),
+        JAVA_LONG.withName("configured_latency"),
+        JAVA_INT.withName("base_volume"),
+        JAVA_INT.withName("state"),
+        JAVA_INT.withName("n_volume_steps"),
+        JAVA_INT.withName("card"),
+        JAVA_INT.withName("n_ports"),
+        paddingLayout(4),
+        ADDRESS.withName("ports"),
+        ADDRESS.withName("active_port"),
+    )
+
+    /** `pa_sink_port_info` and `pa_source_port_info` up to whether the port is available. */
+    val PORT_INFO: StructLayout = structLayout(
+        ADDRESS.withName("name"),
+        ADDRESS.withName("description"),
+        JAVA_INT.withName("priority"),
+        JAVA_INT.withName("available"),
     )
 
     /** `pa_server_info` up to the default source. */

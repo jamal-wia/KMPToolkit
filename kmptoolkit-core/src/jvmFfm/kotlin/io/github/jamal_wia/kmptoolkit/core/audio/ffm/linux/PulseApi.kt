@@ -1,5 +1,10 @@
 package io.github.jamal_wia.kmptoolkit.core.audio.ffm.linux
 
+/** `pa_port_available_t`. */
+internal const val PORT_AVAILABLE_UNKNOWN: Int = 0
+internal const val PORT_AVAILABLE_NO: Int = 1
+internal const val PORT_AVAILABLE_YES: Int = 2
+
 /** A sink or source as the sound server describes it. [monitorName] is the source that records a sink. */
 internal class PulseNode(
     val name: String,
@@ -13,6 +18,12 @@ internal class PulseNode(
     val bus: String?,
     val formFactor: String?,
     val deviceClass: String?,
+    /** The connector in use, such as `analog-output-headphones`; `null` for a node without ports. */
+    val activePort: String? = null,
+    /** `pa_channel_position_t` of every channel, `null` when not told. */
+    val channelMap: IntArray? = null,
+    /** Whether something is in [activePort], `PORT_AVAILABLE_UNKNOWN` where the hardware cannot tell. */
+    val portAvailable: Int = PORT_AVAILABLE_UNKNOWN,
 )
 
 /** The nodes of the server and its defaults at one moment. */
@@ -29,9 +40,18 @@ internal class PulseStreamSpec(
     val sampleRate: Int,
     val channelCount: Int,
     val framesPerBuffer: Int,
+    /** The application and stream name; the server remembers volume and device by it. */
+    val name: String,
+    /** `media.role`, `null` for none. */
+    val role: String? = null,
+    /** The positions of the channels, taken as they are, neither remapped nor mixed; `null` for the server's choice. */
+    val channelMap: IntArray? = null,
+    /** How much a capture asks the server to send at a time. */
+    val fragmentFrames: Int = framesPerBuffer,
 ) {
-    fun on(node: String): PulseStreamSpec =
-        PulseStreamSpec(capture, node, pinned, sampleRate, channelCount, framesPerBuffer)
+    fun on(node: String): PulseStreamSpec = PulseStreamSpec(
+        capture, node, pinned, sampleRate, channelCount, framesPerBuffer, name, role, channelMap, fragmentFrames,
+    )
 }
 
 /**
@@ -47,6 +67,9 @@ internal class PulseFragment(val samples: FloatArray?, val length: Int, val ageM
 internal interface PulseStream {
     /** The node the server has connected the stream to now. */
     val deviceName: String?
+
+    /** Asks the server what the node the stream is on looks like now, `null` when it does not tell. */
+    fun node(): PulseNode?
 
     /**
      * Exchanges data with the server, waiting at most [timeoutMillis] when there is nothing to do, or until [wake].
