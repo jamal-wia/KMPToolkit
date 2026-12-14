@@ -26,14 +26,16 @@ class TapInputTest {
             it.set(JAVA_INT, 32, bits)
         }
 
-    private fun Arena.list(vararg buffers: FloatArray?): MemorySegment {
+    private class Buffer(val channels: Int, val samples: FloatArray?)
+
+    private fun Arena.list(vararg buffers: Buffer): MemorySegment {
         val list: MemorySegment = allocate(8L + buffers.size * 16L, 8L)
         list.set(JAVA_INT, 0, buffers.size)
-        buffers.forEachIndexed { index, samples ->
-            if (samples != null) {
-                list.set(JAVA_INT, 8L + index * 16L + 4L, samples.size * 4)
-                list.set(ADDRESS, 8L + index * 16L + 8L, allocateFrom(JAVA_FLOAT, *samples))
-            }
+        buffers.forEachIndexed { index, buffer ->
+            list.set(JAVA_INT, 8L + index * 16L, buffer.channels)
+            val samples: FloatArray = buffer.samples ?: return@forEachIndexed
+            list.set(JAVA_INT, 8L + index * 16L + 4L, samples.size * 4)
+            list.set(ADDRESS, 8L + index * 16L + 8L, allocateFrom(JAVA_FLOAT, *samples))
         }
         return list
     }
@@ -42,12 +44,9 @@ class TapInputTest {
         samples.asSlice(0, frames * channels * 4L).toArray(JAVA_FLOAT)
 
     @Test
-    fun onlyFloatSamplesAreTakenAndTheInterleavingIsRead() {
+    fun onlyFloatSamplesAreTaken() {
         Arena.ofConfined().use { arena ->
-            assertTrue(tapFormat(arena.description(INTERLEAVED_FLOAT))!!.interleaved)
-            val planar: TapFormat = tapFormat(arena.description(1 or 0x20))!!
-            assertFalse(planar.interleaved)
-            assertEquals(2, planar.buffers)
+            assertEquals(2, tapFormat(arena.description(INTERLEAVED_FLOAT))!!.channelCount)
             assertNull(tapFormat(arena.description(4 or 8)))
             assertNull(tapFormat(arena.description(INTERLEAVED_FLOAT, bits = 64)))
         }
@@ -56,9 +55,11 @@ class TapInputTest {
     @Test
     fun theLastBufferIsTheInterleavedTap() {
         Arena.ofConfined().use { arena ->
-            val input = TapInput(TapFormat(48_000, 2, interleaved = true), arena)
+            val input = TapInput(TapFormat(48_000, 2), buffers = 1, arena)
 
-            val frames: Int = input.read(arena.list(floatArrayOf(9f, 9f), floatArrayOf(1f, 2f, 3f, 4f)))
+            val frames: Int = input.read(
+                arena.list(Buffer(1, floatArrayOf(9f, 9f)), Buffer(2, floatArrayOf(1f, 2f, 3f, 4f))),
+            )
 
             assertEquals(2, frames)
             assertContentEquals(floatArrayOf(1f, 2f, 3f, 4f), input.floats(2, 2))
@@ -68,14 +69,34 @@ class TapInputTest {
     @Test
     fun aBufferForEachChannelIsInterleaved() {
         Arena.ofConfined().use { arena ->
-            val input = TapInput(TapFormat(48_000, 2, interleaved = false), arena)
+            val input = TapInput(TapFormat(48_000, 2), buffers = 2, arena)
 
-            val frames: Int = input.read(arena.list(null, floatArrayOf(1f, 3f), floatArrayOf(2f, 4f)))
+            val frames: Int = input.read(
+                arena.list(Buffer(1, null), Buffer(1, floatArrayOf(1f, 3f)), Buffer(1, floatArrayOf(2f, 4f))),
+            )
 
             assertEquals(2, frames)
             assertContentEquals(floatArrayOf(1f, 2f, 3f, 4f), input.floats(2, 2))
-            assertEquals(0, input.read(arena.list(floatArrayOf(1f))))
         }
+    }
+
+    @Test
+    fun aCycleWithoutTheChannelsOfTheFormatCarriesNothing() {
+        Arena.ofConfined().use { arena ->
+            val input = TapInput(TapFormat(48_000, 2), buffers = 1, arena)
+
+            assertEquals(0, input.read(arena.list(Buffer(1, floatArrayOf(1f)))))
+            assertEquals(0, input.read(arena.list(Buffer(4, floatArrayOf(1f, 2f, 3f, 4f)))))
+            assertEquals(0, input.read(arena.list(Buffer(2, null))))
+            assertEquals(0, input.read(arena.list()))
+        }
+    }
+
+    @Test
+    fun theTapStreamsAreThoseBeyondTheDeviceOnes() {
+        assertEquals(1, tapStreamCount(aggregateStreams = 2, deviceStreams = 1))
+        assertEquals(2, tapStreamCount(aggregateStreams = 2, deviceStreams = 0))
+        assertNull(tapStreamCount(aggregateStreams = 1, deviceStreams = 1))
     }
 
     @Test

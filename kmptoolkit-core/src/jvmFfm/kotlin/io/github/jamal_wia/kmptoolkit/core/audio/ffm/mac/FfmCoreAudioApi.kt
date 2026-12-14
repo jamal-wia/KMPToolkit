@@ -165,6 +165,11 @@ internal class FfmCoreAudioApi : CoreAudioApi {
         return if (read.toInt() == 0) null else buffer.getString(0)
     }
 
+    /** Input streams of a device, one buffer each in its IO cycles; `null` when it does not tell. */
+    private fun inputStreams(handle: Int): Int? = Arena.ofConfined().use { arena ->
+        property(arena, handle, "slay", "inpt")?.get(JAVA_INT, 0)
+    }
+
     /** Channels of all streams of one direction: the `AudioBufferList` of the stream configuration. */
     private fun channels(handle: Int, scope: String): Int = Arena.ofConfined().use { arena ->
         val list: MemorySegment = property(arena, handle, "slay", scope) ?: return 0
@@ -482,12 +487,16 @@ internal class FfmCoreAudioApi : CoreAudioApi {
                 }
             }
             tap = holder.get(JAVA_INT, 0)
-            aggregate = createAggregate(arena, tapUid)
+            val output: Int = defaultDevice(input = false)
+            aggregate = createAggregate(arena, tapUid, output)
             val description: MemorySegment = property(arena, tap, "tfmt")
                 ?: throw DesktopAudioException(DesktopAudioError.FAILED)
             val format: TapFormat = tapFormat(description)
                 ?: throw DesktopAudioException(DesktopAudioError.UNSUPPORTED_FORMAT)
-            val unit = Tap(arena, tap, aggregate, format, io)
+            val total: Int = inputStreams(aggregate) ?: throw DesktopAudioException(DesktopAudioError.FAILED)
+            val buffers: Int = tapStreamCount(total, inputStreams(output) ?: 0)
+                ?: throw DesktopAudioException(DesktopAudioError.FAILED)
+            val unit = Tap(arena, tap, aggregate, format, total, buffers, io)
             unit.create()
             return unit
         } catch (error: Throwable) {
@@ -546,8 +555,8 @@ internal class FfmCoreAudioApi : CoreAudioApi {
     private fun numbers(arena: Arena, values: List<Int>): MemorySegment = array(arena, values.map { number(arena, it) })
 
     /** A private aggregate of the default output and the tap, which has an input the tapped sound arrives on. */
-    private fun createAggregate(arena: Arena, tapUid: String): Int {
-        val output: String = stringProperty(defaultDevice(input = false), "uid ")
+    private fun createAggregate(arena: Arena, tapUid: String, device: Int): Int {
+        val output: String = stringProperty(device, "uid ")
             ?: throw DesktopAudioException(DesktopAudioError.DEVICE_NOT_FOUND)
         val tapEntry: MemorySegment = dictionary(
             arena,
@@ -589,12 +598,15 @@ internal class FfmCoreAudioApi : CoreAudioApi {
         private val tap: Int,
         private val aggregate: Int,
         private val format: TapFormat,
+        /** Input streams of the aggregate, of which the last [tapStreams] are the tap's. */
+        private val inputStreams: Int,
+        private val tapStreams: Int,
         private val io: MacIo,
     ) : MacUnit {
         override val sampleRate: Int = format.sampleRate
         override val channelCount: Int = format.channelCount
         override val latencyFrames: Long = 0L
-        private val input: TapInput = TapInput(format, arena)
+        private val input: TapInput = TapInput(format, tapStreams, arena)
         private var procedure: MemorySegment = MemorySegment.NULL
 
         fun create() {
@@ -610,9 +622,8 @@ internal class FfmCoreAudioApi : CoreAudioApi {
 
         // The default output may have inputs of its own (a headset), which the aggregate would otherwise record.
         private fun useTapStreamsOnly() {
-            val count: Int = streams(aggregate, "inpt").size
-            if (count <= format.buffers) return
-            val usage: MemorySegment = streamUsage(arena, procedure, count, format.buffers)
+            if (inputStreams <= tapStreams) return
+            val usage: MemorySegment = streamUsage(arena, procedure, inputStreams, tapStreams)
             checked(
                 setData.invokeWithArguments(
                     aggregate, address(arena, "suse", "inpt"), 0, MemorySegment.NULL, usage.byteSize().toInt(), usage,

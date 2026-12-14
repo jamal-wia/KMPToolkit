@@ -7,14 +7,10 @@ import java.lang.foreign.ValueLayout.JAVA_DOUBLE
 import java.lang.foreign.ValueLayout.JAVA_FLOAT
 import java.lang.foreign.ValueLayout.JAVA_INT
 
-/** What a process tap delivers: 32-bit float, in one buffer of all channels or in one buffer for each. */
-internal class TapFormat(val sampleRate: Int, val channelCount: Int, val interleaved: Boolean) {
-    /** How many buffers of an input cycle are the tap's. */
-    val buffers: Int get() = if (interleaved) 1 else channelCount
-}
+/** What a process tap delivers: 32-bit float. How the channels lie in buffers is told by each cycle. */
+internal class TapFormat(val sampleRate: Int, val channelCount: Int)
 
 private const val FLAG_FLOAT: Int = 1
-private const val FLAG_NON_INTERLEAVED: Int = 0x20
 
 /** The tap format an `AudioStreamBasicDescription` tells, `null` when it is not 32-bit float PCM. */
 internal fun tapFormat(description: MemorySegment): TapFormat? {
@@ -24,14 +20,22 @@ internal fun tapFormat(description: MemorySegment): TapFormat? {
     val float: Boolean = description.get(JAVA_INT, 8) == fourCc("lpcm") && flags and FLAG_FLOAT != 0 &&
         description.get(JAVA_INT, 32) == 32
     if (!float || channels < 1 || rate < 1) return null
-    return TapFormat(rate, channels, interleaved = flags and FLAG_NON_INTERLEAVED == 0)
+    return TapFormat(rate, channels)
 }
 
 /**
- * Takes the tap's samples out of the `AudioBufferList` of an input cycle, where they are the last buffers, after
- * whatever inputs the device under the aggregate has. Real-time thread: [interleaving] is allocated up front.
+ * How many input streams of an aggregate are the tap's: those beyond the ones of the device under it. `null` when
+ * there is none, so that the device's own inputs, microphones among them, are never taken for the tap.
  */
-internal class TapInput(private val format: TapFormat, arena: Arena) {
+internal fun tapStreamCount(aggregateStreams: Int, deviceStreams: Int): Int? =
+    (aggregateStreams - deviceStreams).takeIf { it >= 1 }
+
+/**
+ * Takes the tap's samples out of the `AudioBufferList` of an input cycle, where they are the last [buffers] buffers,
+ * after whatever inputs the device under the aggregate has. Each buffer tells how many channels it interleaves.
+ * Real-time thread: [interleaving] is allocated up front.
+ */
+internal class TapInput(private val format: TapFormat, private val buffers: Int, arena: Arena) {
     private val interleaving: MemorySegment =
         arena.allocate(MAX_FRAMES_PER_SLICE * format.channelCount * 4L, 16L)
 
@@ -39,33 +43,41 @@ internal class TapInput(private val format: TapFormat, arena: Arena) {
     var samples: MemorySegment = MemorySegment.NULL
         private set
 
-    /** @return the frames in [samples], 0 when the cycle carries none. */
+    /** @return the frames in [samples], 0 when the cycle carries none or not the channels of the format. */
     fun read(list: MemorySegment): Int {
         val count: Int = list.reinterpret(8L).get(JAVA_INT, 0)
-        if (count < format.buffers) return 0
-        val buffers: MemorySegment = list.reinterpret(8L + count * 16L)
-        val first: Int = count - format.buffers
-        if (format.interleaved) {
-            val bytes: Int = buffers.get(JAVA_INT, 8L + first * 16L + 4L)
-            val data: MemorySegment = buffers.get(ADDRESS, 8L + first * 16L + 8L)
-            if (data == MemorySegment.NULL) return 0
-            samples = data.reinterpret(bytes.toLong())
-            return bytes / (format.channelCount * 4)
-        }
+        if (count < buffers) return 0
+        val all: MemorySegment = list.reinterpret(8L + count * 16L)
         var frames: Int = MAX_FRAMES_PER_SLICE
-        for (channel: Int in 0 until format.channelCount) {
-            val bytes: Int = buffers.get(JAVA_INT, 8L + (first + channel) * 16L + 4L)
-            val data: MemorySegment = buffers.get(ADDRESS, 8L + (first + channel) * 16L + 8L)
-            if (data == MemorySegment.NULL) return 0
-            frames = minOf(frames, bytes / 4)
-            val source: MemorySegment = data.reinterpret(bytes.toLong())
-            for (frame: Int in 0 until minOf(frames, bytes / 4)) {
-                val at: Long = (frame * format.channelCount + channel).toLong()
-                interleaving.setAtIndex(JAVA_FLOAT, at, source.getAtIndex(JAVA_FLOAT, frame.toLong()))
+        var channel = 0
+        for (index: Int in count - buffers until count) {
+            val at: Long = 8L + index * 16L
+            val channels: Int = all.get(JAVA_INT, at)
+            val bytes: Int = all.get(JAVA_INT, at + 4L)
+            val data: MemorySegment = all.get(ADDRESS, at + 8L)
+            if (data == MemorySegment.NULL || channels < 1 || channel + channels > format.channelCount) return 0
+            // One buffer of all channels is already what is wanted.
+            if (channels == format.channelCount) {
+                samples = data.reinterpret(bytes.toLong())
+                return bytes / (channels * 4)
             }
+            frames = minOf(frames, bytes / (channels * 4))
+            interleave(data.reinterpret(bytes.toLong()), channel, channels, frames)
+            channel += channels
         }
+        if (channel != format.channelCount) return 0
         samples = interleaving
         return frames
+    }
+
+    private fun interleave(source: MemorySegment, first: Int, channels: Int, frames: Int) {
+        for (frame: Int in 0 until frames) {
+            for (channel: Int in 0 until channels) {
+                val to: Long = (frame * format.channelCount + first + channel).toLong()
+                val from: Long = (frame * channels + channel).toLong()
+                interleaving.setAtIndex(JAVA_FLOAT, to, source.getAtIndex(JAVA_FLOAT, from))
+            }
+        }
     }
 }
 
