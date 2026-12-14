@@ -353,6 +353,33 @@ video engine's [notes](../kmptoolkit-video-player-vlcj/05-platform-notes.md) hav
 **Errors.** `VlcAudioPlayerException.Unavailable` (libVLC not found or the wrong architecture) and `.Playback` (VLC
 could not open or play the source, without detail; VLC's own log has it).
 
+## Live playback
+
+`createLiveAudioPlayer` needs no runtime permission and no engine artifact. What differs per platform:
+
+**Android** (`AudioTrack`, float PCM). `start` requests audio focus and fails with `SessionRefused` when the system
+does not grant it; `pause` gives the focus back, except during an interruption, so that its end is still heard. A loss
+of focus pauses the player and is reported as an interruption; the end of a passing loss is only reported
+(`InterruptionEnded`, `resumed = false`), and a loss that only asks to duck is left to the system. With
+`VoiceCommunication` the player holds `MODE_IN_COMMUNICATION` while the output is open, through the owner the suite
+shares with the recorder; the app has to declare `MODIFY_AUDIO_SETTINGS` for the mode to change. A format the device
+cannot build a track for is `UnsupportedFormat`.
+
+**iOS** (a player node on the suite's shared `AVAudioEngine`, which is what lets voice processing cancel its echo next
+to a capture). With `managesAudioSession = true` (the default) the player holds the shared session for playback while
+its output is open, so it does not take the input from a running recording; with `false` the app's own category has
+to allow playback. A `VoiceCommunication` player alone stays in `Playback` and never opens the microphone: voice
+processing is switched on for it only while a recorder is attached to the engine. The system's end of an interruption
+resumes nothing.
+
+**Desktop** (`DesktopLiveBackend`). `Auto` uses the native host where there is one (macOS, Windows, and Linux with
+PulseAudio or PipeWire, all on JDK 22+) and Java Sound otherwise; `Native` fails at `start` with `OutputUnavailable`
+when there is none. Java Sound does not pair the output with an echo canceller, reports neither route changes nor
+interruptions, and tells no latency of the system mixer and device, so there `drain` can end that much early. A device
+that does not open in the requested rate and channel count is `UnsupportedFormat`.
+
+None of the behaviour above has been observed on a device.
+
 ## The load deadline, everywhere
 
 `AudioPlayerConfig.loadTimeout` (30 s by default) bounds `prepare` on **every platform**, Android and iOS included,

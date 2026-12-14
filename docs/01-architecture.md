@@ -239,11 +239,12 @@ The rules for a module that does this:
 
 ## Desktop targets
 
-Nineteen artifacts also publish `jvm`: `kmptoolkit-systembars`, `kmptoolkit-storage`,
+Twenty-one artifacts also publish `jvm`: `kmptoolkit-systembars`, `kmptoolkit-storage`,
 `kmptoolkit-files` and `kmptoolkit-location`, each with its `-testing` fixtures, `kmptoolkit-language`
 with `kmptoolkit-language-compose`, `kmptoolkit-hardware-keys`, `kmptoolkit-hijri`, `kmptoolkit-logging`,
 `kmptoolkit-video-player` with its `-testing` and `-compose` companions, `kmptoolkit-audio-player` with its
-`-testing` fixtures, and the internal support artifact `kmptoolkit-core`. Six more are **JVM-only** — the desktop
+`-testing` fixtures, `kmptoolkit-audio-recorder` with its `-testing` fixtures, and the internal support artifact
+`kmptoolkit-core`. Six more are **JVM-only** — the desktop
 video engines `kmptoolkit-video-player-vlcj` and `kmptoolkit-video-player-javafx`, the desktop audio engines
 `kmptoolkit-audio-player-javafx` and `kmptoolkit-audio-player-vlcj` with their internal adapter
 `kmptoolkit-audio-player-video-bridge`, and the optional JDK 21 key-store bridge
@@ -294,8 +295,6 @@ in **shared** code:
     warning on JDK 24 and newer), and it is deliberately a **bridge**, deprecated when the suite's desktop baseline reaches
     JDK 22. A JDK 21 app without the artifact still has the plain and the app-key stores; the OS-key store answers
     `Unsupported(UNSUPPORTED_RUNTIME)`.
-  - **The desktop audio host uses the same mechanism.** `kmptoolkit-core` applies `kmptoolkit.ffm` too: its
-    `DesktopAudioHost` loads the native hosts of its `ffm` compilation by one class name behind the same gate.
   - **The bar is met by the types, not by the native code.** The desktop target exists because the secure store's *types* sit in
     shared code. A native binding on desktop is the implementation of a capability that type already promises, so it
     ships with the module that owns the type or, where it needs a dependency the core must not carry, as an opt-in artifact
@@ -343,6 +342,13 @@ in **shared** code:
   `kmptoolkit-audio-player-video-bridge`, so the audio player inherits engines that are already hardened and the
   suite keeps one native-player implementation per engine rather than two. The bridge is published only so the two
   engine artifacts resolve; its public symbols are `@ToolkitInternalApi`.
+- **Audio recorder and live playback.** A recording request, its chunk stream and its events are the types of shared
+  code (a speech recognizer, a call screen), and `LiveAudioPlayer` plays in the same place, so
+  `kmptoolkit-audio-recorder` and its `-testing` fixtures publish `jvm` like the player. The desktop half is real and
+  is built the way the secure store's native binding is: `kmptoolkit-core` owns one `DesktopAudioHost` seam that runs
+  on Java Sound on JDK 21, and on JDK 22+ loads the CoreAudio, WASAPI or PulseAudio host of its own `ffm` compilation
+  (`kmptoolkit.ffm`) by one class name behind the same runtime gate. The consumer adds no dependency and no native
+  library. Where a system or a runtime cannot do something, the answer is a typed unsupported, never a silent gap.
 - **Core.** `kmptoolkit-core` is not a capability at all: it holds the cross-module internal API
   (`@ToolkitInternalApi`, `StateMachineLock`). It publishes `jvm` only because
   `kmptoolkit-video-player`, `kmptoolkit-audio-player`, `kmptoolkit-location`, `kmptoolkit-files`, the `jvm` source set of

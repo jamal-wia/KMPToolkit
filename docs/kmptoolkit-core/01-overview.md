@@ -23,7 +23,7 @@ It holds these things:
   video surface both keep the screen on through it.
 - **`SharedAudioSession` and `SharedAudioEngine`** (iOS only, package `...core.audio`) — the one
   place that configures the process-wide `AVAudioSession` from what its holders need, and the one
-  `AVAudioEngine` the suite's audio shares. The audio modules move onto them.
+  `AVAudioEngine` the suite's audio shares. The recorder, the audio player and the video player use them.
 - **`AppAudioBus`** (iOS only, same package) — how the audio of the suite's `AVPlayer`s, which does not
   pass through that engine, reaches app-audio capture.
 - **The Android audio owners** (`AudioModeOwner` and `CommunicationDeviceOwner`, package `core.audio`): the only places the
@@ -60,10 +60,10 @@ for the same reason, and so that playback can be the echo reference of the captu
   no build change either: `kmptoolkit-audio-player` and `kmptoolkit-video-player` expose this artifact as an `api`
   dependency, so the import resolves.) It is pulled in
   transitively by the modules that use it:
-  `kmptoolkit-audio-player`, `kmptoolkit-video-player`, `kmptoolkit-location`, `kmptoolkit-files`, `kmptoolkit-permission` and the
+  `kmptoolkit-audio-player`, `kmptoolkit-audio-recorder`, `kmptoolkit-video-player`, `kmptoolkit-location`, `kmptoolkit-files`, `kmptoolkit-permission` and the
   `jvm` source set of `kmptoolkit-storage` expose it as an `api` dependency (their `@ToolkitInternalApi` and
   `@ToolkitInheritanceApi` declarations have to be resolvable from the modules that opt in), while
-  `kmptoolkit-audio-recorder`, `kmptoolkit-storage-jna` and `kmptoolkit-systembars` (on iOS) use it as an
+  `kmptoolkit-storage-jna` and `kmptoolkit-systembars` (on iOS) use it as an
   implementation detail.
 - **`@ToolkitInternalApi` means no compatibility promise.** Every `@ToolkitInternalApi` symbol in this
   artifact can change or disappear in any release, including a patch release, without a changelog `Breaking` heading. If
@@ -72,7 +72,7 @@ for the same reason, and so that playback can be the echo reference of the captu
 - **It is on the BOM** like every other artifact, so a classpath cannot end up with two different
   releases of it.
 - **It publishes `jvm`** (with `kotlinx-coroutines-core` as an `api` dependency there) because modules that publish `jvm` depend on it: `kmptoolkit-video-player`,
-  `kmptoolkit-audio-player`, `kmptoolkit-location` and `kmptoolkit-files` (on every target), the `jvm` source set of `kmptoolkit-storage`
+  `kmptoolkit-audio-player`, `kmptoolkit-audio-recorder`, `kmptoolkit-location` and `kmptoolkit-files` (on every target), the `jvm` source set of `kmptoolkit-storage`
   and `kmptoolkit-storage-jna` — a module cannot depend on one that lacks a target of its own. See
   `01-architecture.md` § "Desktop targets".
 
