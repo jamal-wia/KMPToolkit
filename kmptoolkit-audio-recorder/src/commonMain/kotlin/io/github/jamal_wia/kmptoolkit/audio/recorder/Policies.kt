@@ -37,7 +37,9 @@ public abstract class StartTrigger internal constructor() {
     }
 
     /**
-     * Once the level has stayed above [thresholdDbfs] for [hold]; pre-roll then includes the onset.
+     * Once the level has stayed above [thresholdDbfs] for [hold], judged one level window at a time, so it fires
+     * at the end of a window. The sound that fired it is recorded from its first frame; the pre-roll is what
+     * precedes it.
      *
      * @throws IllegalArgumentException when [thresholdDbfs] is not finite or above 0, or [hold] is negative.
      */

@@ -4,6 +4,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioChunk
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
 import io.github.jamal_wia.kmptoolkit.audio.recorder.LevelReading
 import io.github.jamal_wia.kmptoolkit.audio.recorder.LossCause
@@ -19,11 +20,17 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.outputs.LevelMeter
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.outputs.ProcessorRunner
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.outputs.framesOf
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.files.FileError
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -59,12 +66,25 @@ internal sealed interface PipelineMessage {
     class Finish(val keepTail: Boolean, val done: (PipelineResult) -> Unit) : PipelineMessage
 }
 
+/** The queue of one pipeline. A message taken off it by a resumption that was then cancelled is not lost. */
+internal class PipelineInbox {
+    // A cell: the channel may report the element from the thread that cancelled, not the one that reads.
+    private val undelivered: MutableStateFlow<PipelineMessage?> = MutableStateFlow(null)
+
+    val messages: Channel<PipelineMessage> =
+        Channel(Channel.UNLIMITED, onUndeliveredElement = { undelivered.value = it })
+
+    fun takeUndelivered(): PipelineMessage? = undelivered.getAndUpdate { null }
+}
+
 /** @param frames position reached, losses included. */
 internal class PipelineResult(
     val frames: Long,
     val preRollFrames: Long,
     val lostFrames: Long,
     val files: List<RecordedFile>,
+    /** Something the pipeline could not carry out; the recording is then not reported as a success. */
+    val failure: Throwable? = null,
 )
 
 /** What the pipeline hands back to the recorder, on the pipeline coroutine. */
@@ -72,6 +92,9 @@ internal interface PipelineListener {
     fun onChunk(chunk: AudioChunk)
     fun onRecordingEvent(event: RecordingEvent)
     fun onLevel(reading: LevelReading)
+
+    /** The level of the input while the recording waits for sound; nothing is recorded, so it has no position. */
+    fun onWaitingLevel(normalized: Float)
 
     /** [frames] of audio recorded so far, pre-roll excluded. */
     fun onElapsed(frames: Long)
@@ -89,7 +112,7 @@ internal class PipelineRunner(
     private val request: RecordingRequest,
     private val format: ActualFormat,
     private var input: ActualInput?,
-    private val messages: Channel<PipelineMessage>,
+    private val inbox: PipelineInbox,
     private val ingest: FrameIngest,
     sinks: List<Pair<OutputId, FileSink>>,
     private val listener: PipelineListener,
@@ -113,6 +136,9 @@ internal class PipelineRunner(
 
     private val openSinks: MutableList<Pair<OutputId, FileSink>> = sinks.toMutableList()
     private val failures: MutableMap<OutputId, OutputError> = mutableMapOf()
+
+    /** Sinks that threw on a write: no longer fed, still to be closed. */
+    private val brokenSinks: MutableList<Pair<OutputId, FileSink>> = mutableListOf()
     private val closedFiles: MutableList<RecordedFile> = mutableListOf()
     private val assemblers: MutableMap<Int, ChunkAssembler> = mutableMapOf()
     private val processors: ProcessorRunner = ProcessorRunner(request.outputs.processors) { id, cause ->
@@ -128,6 +154,16 @@ internal class PipelineRunner(
         },
     )
 
+    private val waitingMeter: LevelMeter = LevelMeter(
+        settings = request.level,
+        sampleRate = sampleRate,
+        channelCount = channelCount,
+        onReading = { listener.onWaitingLevel(it.normalized) },
+        onSilence = { _, _ -> },
+    )
+
+    private var failure: Throwable? = null
+    private var finished: Boolean = false
     private var phase: Phase = Phase.Idle
     private var lostFrames: Long = 0
     private var recordedPreRoll: Long = 0
@@ -137,26 +173,51 @@ internal class PipelineRunner(
     private val position: Long get() = assemblers[0]?.position ?: 0L
 
     /**
-     * Runs until [PipelineMessage.Finish]. If [scope] cannot run it (a dispatcher that was shut down), the
-     * returned job completes without it and [result] stays empty.
+     * Runs until [PipelineMessage.Finish] and completes [result] with what was recorded.
+     *
+     * A worker that stops accepting work must not leave the files open. The coroutine is entered on the caller
+     * ([CoroutineStart.UNDISPATCHED]); when a dispatch is refused, kotlinx.coroutines cancels the job being resumed
+     * and moves it to its fallback dispatcher, so the reading starts again there, with the message that was on its
+     * way kept by [PipelineInbox]. The end is written without dispatching at all.
      */
-    fun start(scope: CoroutineScope, result: CompletableDeferred<PipelineResult>): Job {
-        val job: Job = scope.launch {
-            for (message in messages) {
-                if (message is PipelineMessage.Finish) {
-                    val finished: PipelineResult = withContext(NonCancellable) { finish(message.keepTail) }
-                    message.done(finished)
-                    result.complete(finished)
-                    break
+    fun start(scope: CoroutineScope, result: CompletableDeferred<PipelineResult>): Job =
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                while (!result.isCompleted) {
+                    try {
+                        withContext(NonCancellable) { consume(result) }
+                    } catch (@Suppress("SwallowedException") refused: CancellationException) {
+                        // The dispatcher refused to resume: read on where the coroutine now runs.
+                    }
                 }
-                handle(message)
+            } catch (@Suppress("TooGenericExceptionCaught") thrown: Throwable) {
+                failure = failure ?: thrown
+                result.complete(snapshot())
             }
         }
-        job.invokeOnCompletion {
-            result.complete(PipelineResult(position, recordedPreRoll, lostFrames, closedFiles.toList()))
+
+    private suspend fun consume(result: CompletableDeferred<PipelineResult>) {
+        while (true) {
+            val message: PipelineMessage = inbox.takeUndelivered() ?: inbox.messages.receive()
+            if (message is PipelineMessage.Finish) {
+                withContext(NonCancellable + Dispatchers.Unconfined) {
+                    val done: PipelineResult = finish(message.keepTail)
+                    message.done(done)
+                    result.complete(done)
+                }
+                return
+            }
+            try {
+                handle(message)
+            } catch (@Suppress("TooGenericExceptionCaught") thrown: Throwable) {
+                // The next message, the end above all, is still handled.
+                failure = failure ?: thrown
+            }
         }
-        return job
     }
+
+    private fun snapshot(): PipelineResult =
+        PipelineResult(position, recordedPreRoll, lostFrames, closedFiles.toList(), failure)
 
     private suspend fun handle(message: PipelineMessage) {
         when (message) {
@@ -175,6 +236,7 @@ internal class PipelineRunner(
             is PipelineMessage.Pause -> {
                 phase = Phase.Paused
                 trigger?.reset()
+                waitingMeter.reset()
                 ring.clear()
                 listener.onPaused(message.token, elapsedFrames())
             }
@@ -191,10 +253,10 @@ internal class PipelineRunner(
             is PipelineMessage.PartCompleted ->
                 emit { RecordingEvent.PartCompleted(request.id, it, message.output, message.file) }
 
-            PipelineMessage.StorageLow -> {
+            PipelineMessage.StorageLow -> withContext(NonCancellable + Dispatchers.Unconfined) {
                 for ((id, sink) in openSinks.toList()) {
                     openSinks.removeAll { it.first == id }
-                    closedFiles += sink.finish().map { it.failedWith(OutputError.StorageLow) }
+                    closedFiles += finishSink(id, sink).map { it.failedWith(OutputError.StorageLow) }
                     emit { RecordingEvent.OutputFailed(request.id, it, id, OutputError.StorageLow) }
                 }
             }
@@ -215,7 +277,9 @@ internal class PipelineRunner(
             is EngineEvent.ProcessingChanged ->
                 emit { RecordingEvent.ProcessingChanged(request.id, it, event.applied) }
 
-            is EngineEvent.Interrupted -> emit { RecordingEvent.Interrupted(request.id, it, event.reason) }
+            is EngineEvent.Interrupted -> if (!ignores(event.reason)) {
+                emit { RecordingEvent.Interrupted(request.id, it, event.reason) }
+            }
             EngineEvent.DeviceLost -> if (request.deviceLoss == DeviceLossPolicy.Stop) {
                 emit { RecordingEvent.Interrupted(request.id, it, InterruptionReason.InputDeviceLost) }
             }
@@ -229,6 +293,11 @@ internal class PipelineRunner(
             is EngineEvent.InterruptionEnded -> Unit
         }
     }
+
+    /** A silenced microphone that does not end a recording which is not capturing is not an interruption. */
+    private fun ignores(reason: InterruptionReason): Boolean =
+        reason == InterruptionReason.MicrophoneSilenced && request.interruption == InterruptionPolicy.Stop &&
+            phase != Phase.Running && phase != Phase.Buffering
 
     private fun onBlock(block: FrameBlock) {
         when (phase) {
@@ -244,22 +313,30 @@ internal class PipelineRunner(
         ring.add(block, Long.MAX_VALUE)
         val detector: SoundTrigger = trigger ?: return
         if (block.track != 0) return
+        waitingMeter.feed(block.samples, 0)
         val consumed: Int = detector.feed(block.samples, block.channelCount)
         if (consumed == SoundTrigger.NOT_FIRED) {
             ring.trimAll(preRollFrames + detector.retainFrames)
             return
         }
-        ring.trimAll(preRollFrames + detector.retainFrames + (block.frameCount - consumed))
-        emit { RecordingEvent.TriggerFired(request.id, it) }
+        val afterTrigger: Int = block.frameCount - consumed
+        val soundFrames: Long = detector.retainFrames + afterTrigger
+        ring.trimAll(preRollFrames + soundFrames)
         listener.onTriggerFired()
-        record()
+        record(soundFrames)
+        emit { RecordingEvent.TriggerFired(request.id, it - afterTrigger) }
     }
 
-    /** The buffered audio becomes the start of the recording. */
-    private fun record() {
+    /**
+     * The buffered audio becomes the start of the recording. The last [soundFrames] of it are the sound that fired
+     * the trigger, which is not pre-roll.
+     */
+    private fun record(soundFrames: Long = 0) {
         phase = Phase.Running
+        waitingMeter.reset()
         val buffered: List<FrameBlock> = ring.drain()
-        recordedPreRoll = buffered.filter { it.track == 0 }.sumOf { it.frameCount.toLong() }
+        val frames: Long = buffered.filter { it.track == 0 }.sumOf { it.frameCount.toLong() }
+        recordedPreRoll = (frames - soundFrames).coerceAtLeast(0)
         for (block in buffered) process(block)
     }
 
@@ -285,9 +362,11 @@ internal class PipelineRunner(
             lose(assembler, block.track, restartGap, LossCause.EngineRestart)
             restartGap = 0
         }
-        if (block.track == 0) meter.feed(block.samples, assembler.position)
-        for ((_, sink) in openSinks) sink.write(block.track, block.samples)
+        toSinks { it.write(block.track, block.samples) }
+        val at: Long = assembler.position
         assembler.append(block.samples, block.captureTimeNanos)
+        // After the chunks: what the meter says about a frame follows the chunk that holds it.
+        if (block.track == 0) meter.feed(block.samples, at)
         if (block.track == 0) listener.onElapsed(elapsedFrames())
     }
 
@@ -296,9 +375,42 @@ internal class PipelineRunner(
         assembler.gap(frames)
         lostFrames += frames
         if (track == 0) meter.reset()
-        for ((_, sink) in openSinks) sink.writeSilence(track, frames)
+        toSinks { it.writeSilence(track, frames) }
         listener.onRecordingEvent(RecordingEvent.AudioLost(request.id, at, track, frames, cause))
     }
+
+    /** A sink that throws is a failed output, not a failed recording. */
+    private inline fun toSinks(write: (FileSink) -> Unit) {
+        for ((id, sink) in openSinks.toList()) {
+            try {
+                write(sink)
+            } catch (@Suppress("TooGenericExceptionCaught") thrown: Throwable) {
+                val error: OutputError = sinkError(sink, thrown)
+                fail(id, error)
+                openSinks.removeAll { it.first == id }
+                brokenSinks += id to sink
+                closedFiles += unfinished(id, sink, error)
+            }
+        }
+    }
+
+    private suspend fun finishSink(id: OutputId, sink: FileSink): List<RecordedFile> =
+        try {
+            sink.finish()
+        } catch (@Suppress("TooGenericExceptionCaught") thrown: Throwable) {
+            val error: OutputError = sinkError(sink, thrown)
+            fail(id, error, stillOpen = false)
+            unfinished(id, sink, error)
+        }
+
+    private fun sinkError(sink: FileSink, cause: Throwable): OutputError =
+        OutputError.File(FileError.Io(sink.files.firstOrNull()?.path, cause = cause))
+
+    /** What can be said about the files of a sink that could not close them. */
+    private fun unfinished(id: OutputId, sink: FileSink, error: OutputError): List<RecordedFile> =
+        sink.files.mapIndexed { index, file ->
+            RecordedFile(id, file.path, index + 1, file.track, 0, 0, complete = false, error = error)
+        }
 
     private fun elapsedFrames(): Long = (position - recordedPreRoll).coerceAtLeast(0)
 
@@ -306,13 +418,15 @@ internal class PipelineRunner(
         listener.onRecordingEvent(event(position))
     }
 
-    private fun fail(id: OutputId, error: OutputError) {
-        if (openSinks.none { it.first == id } || id in failures) return
+    private fun fail(id: OutputId, error: OutputError, stillOpen: Boolean = true) {
+        if ((stillOpen && openSinks.none { it.first == id }) || id in failures) return
         failures[id] = error
         emit { RecordingEvent.OutputFailed(request.id, it, id, error) }
     }
 
     private suspend fun finish(keepTail: Boolean): PipelineResult {
+        check(!finished)
+        finished = true
         val started: Boolean = phase == Phase.Running || phase == Phase.Paused
         ring.clear()
         // Loss that no later block could report still happened.
@@ -323,12 +437,16 @@ internal class PipelineRunner(
         }
         if (keepTail) assemblers.values.forEach { it.flush() }
         for ((id, sink) in openSinks) {
+            val files: List<RecordedFile> = finishSink(id, sink)
             val error: OutputError? = failures[id]
-            closedFiles += sink.finish().map { if (error == null) it else it.failedWith(error) }
+            closedFiles += files.map { if (error == null) it else it.failedWith(error) }
         }
         openSinks.clear()
+        // Closed for their handles only: what they held is already reported as incomplete.
+        for ((id, sink) in brokenSinks) finishSink(id, sink)
+        brokenSinks.clear()
         if (keepTail) listener.onElapsed(elapsedFrames())
-        return PipelineResult(position, recordedPreRoll, lostFrames, closedFiles.toList())
+        return snapshot()
     }
 
     private fun RecordedFile.failedWith(error: OutputError): RecordedFile =

@@ -50,7 +50,7 @@ private fun request(layout: TrackLayout): RecordingRequest = RecordingRequest(
     outputs = RecordingOutputs(stream = StreamOutput()),
     sources = AudioSources.combined(
         AudioSources.microphone(),
-        AudioSources.deviceAudio(DeviceAudioScope.entries.first()),
+        AudioSources.deviceAudio(DeviceAudioScope.System),
         layout,
     ),
 )
