@@ -25,6 +25,7 @@ import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AUDIO_ENGINE_BUSY_DOMAIN
 import io.github.jamal_wia.kmptoolkit.core.audio.AppAudioFrames
+import io.github.jamal_wia.kmptoolkit.core.audio.AppAudioSubscription
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineClient
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineClientKind
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineException
@@ -42,17 +43,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 private const val NANOS_PER_SECOND: Long = 1_000_000_000L
-
-/** Player buffers that can wait for the mixer tap, a few seconds at the usual buffer sizes. */
-private const val PLAYER_QUEUE: Int = 64
 
 /**
  * Records what the suite itself plays: the live player and the monitor, read from the shared engine's mixer, and the
@@ -115,7 +111,8 @@ internal class AppAudioCapture(
                 )
             }
             capture.lease = host.attach(capture)
-            capture.unsubscribe = players.subscribe(capture::addPlayerAudio)
+            val subscription: AppAudioSubscription = players.subscribe()
+            lock.exclusive { capture.playerAudio = subscription }
             EngineOpenResult.Opened(
                 format = ActualFormat(
                     requested = request.format,
@@ -161,7 +158,7 @@ internal class AppAudioCapture(
             }
         } ?: return
         capture.observer?.cancel()
-        capture.unsubscribe()
+        capture.playerAudio?.close()
         runCatching { capture.lease?.release() }
         capture.lease = null
         capture.hold?.release()
@@ -217,7 +214,9 @@ internal class AppAudioCapture(
 
         var observer: Job? = null
             private set
-        var unsubscribe: () -> Unit = {}
+
+        /** What the players play; drained on the mixer tap's thread. Written under `lock`. */
+        var playerAudio: AppAudioSubscription? = null
 
         // Guarded by `lock`.
         var delivering: Boolean = false
@@ -230,24 +229,14 @@ internal class AppAudioCapture(
         private var lastEndNanos: Long? = null
         private var first: Boolean = true
 
-        /** Player audio handed over by the render threads; when full the oldest buffer goes. */
-        private val arrived: Channel<Pair<Any, AppAudioFrames>> =
-            Channel(PLAYER_QUEUE, BufferOverflow.DROP_OLDEST)
-
         // Guarded by `lock`.
         private val players: MutableMap<Any, PlayerTrack> = mutableMapOf()
-
-        /** Called on a player's realtime render thread: hands the buffer over without blocking or converting. */
-        fun addPlayerAudio(source: Any, audio: AppAudioFrames) {
-            arrived.trySend(source to audio)
-        }
 
         // Called with `lock` held.
         private fun mixPlayers(samples: FloatArray, frames: Int) {
             val format = spec.request.format
-            while (true) {
-                val (source: Any, audio: AppAudioFrames) = arrived.tryReceive().getOrNull() ?: break
-                if (audio.channelCount !in 1..2 || audio.sampleRate <= 0) continue
+            playerAudio?.drain { source: Any, audio: AppAudioFrames ->
+                if (audio.channelCount !in 1..2 || audio.sampleRate <= 0) return@drain
                 val track: PlayerTrack = players.getOrPut(source) { PlayerTrack() }
                 // At most a second is held back; what a stalled mixer tap cannot take is dropped and not counted
                 // as lost: the mixer's stream is the recording's timeline, and it has no hole.
@@ -264,9 +253,7 @@ internal class AppAudioCapture(
 
         // Called with `lock` held.
         fun discardPlayers() {
-            while (arrived.tryReceive().isSuccess) {
-                // Drains the signals already queued.
-            }
+            playerAudio?.drain { _, _ -> }
             players.clear()
         }
 

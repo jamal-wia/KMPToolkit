@@ -7,7 +7,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SystemMicrophoneMode
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AppAudioBus
-import io.github.jamal_wia.kmptoolkit.core.audio.AppAudioFrames
+import io.github.jamal_wia.kmptoolkit.core.audio.AppAudioSubscription
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineInstance
 
 /** Interleaved Float32 audio of one tap buffer, in the requested rate and the channel count of the tapped bus. */
@@ -80,11 +80,9 @@ internal fun interface IosMixerTapPlatform {
 
 /** What the suite's `AVPlayer`s are playing, which does not pass through the shared engine. */
 internal fun interface IosPlayerAudioPlatform {
-    /** [onAudio] is called on audio threads; returns the function that ends the subscription. */
-    fun subscribe(onAudio: (source: Any, audio: AppAudioFrames) -> Unit): () -> Unit
+    fun subscribe(): AppAudioSubscription
 }
 
 internal object PlatformPlayerAudio : IosPlayerAudioPlatform {
-    override fun subscribe(onAudio: (source: Any, audio: AppAudioFrames) -> Unit): () -> Unit =
-        AppAudioBus.subscribe { source, audio -> onAudio(source, audio) }
+    override fun subscribe(): AppAudioSubscription = AppAudioBus.subscribe()
 }
