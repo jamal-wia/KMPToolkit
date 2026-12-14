@@ -49,7 +49,8 @@ class LiveValueTypesTest {
             usage: LivePlaybackUsage = LivePlaybackUsage.MEDIA,
             underrun: UnderrunPolicy = UnderrunPolicy.PLAY_SILENCE,
             volume: Float = 1f,
-        ): LivePlaybackConfig = LivePlaybackConfig(audio, capacity, threshold, usage, underrun, volume)
+            focus: LiveAudioFocus = LiveAudioFocus.BY_USAGE,
+        ): LivePlaybackConfig = LivePlaybackConfig(audio, capacity, threshold, usage, underrun, volume, focus)
         assertEquals(config(), config())
         assertEquals(config().hashCode(), config().hashCode())
         val variants: List<LivePlaybackConfig> = listOf(
@@ -60,6 +61,7 @@ class LiveValueTypesTest {
             config(usage = LivePlaybackUsage.VOICE_COMMUNICATION),
             config(underrun = UnderrunPolicy.PAUSE_UNTIL_THRESHOLD),
             config(volume = 0.5f),
+            config(focus = LiveAudioFocus.MIX),
         )
         for (variant: LivePlaybackConfig in variants) {
             assertNotEquals(config(), variant)

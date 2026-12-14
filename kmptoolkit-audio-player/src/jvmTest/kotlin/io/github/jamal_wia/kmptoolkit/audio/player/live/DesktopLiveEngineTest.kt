@@ -135,6 +135,16 @@ class DesktopLiveEngineTest {
     }
 
     @Test
+    fun `only the focus a desktop follows anyway is taken`() {
+        val engine = DesktopLiveEngine(host)
+
+        for (focus in LiveAudioFocus.entries) {
+            val taken: Boolean = engine.setAudioFocus(focus) is LiveResult.Success
+            assertEquals(focus == LiveAudioFocus.BY_USAGE || focus == LiveAudioFocus.MIX, taken, "$focus")
+        }
+    }
+
+    @Test
     fun `the line pulls the source and applies the volume`() {
         engine(volume = 0.5f)
         source.queued = 2

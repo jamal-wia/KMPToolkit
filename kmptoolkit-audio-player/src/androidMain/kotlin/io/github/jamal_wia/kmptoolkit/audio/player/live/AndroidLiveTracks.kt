@@ -45,8 +45,13 @@ internal class AndroidLiveFocus(
     private val owner: AudioFocusOwner = sharedAudioFocusOwner(context),
 ) : LiveFocus {
 
-    override fun request(usage: LivePlaybackUsage, listener: (FocusChange) -> Unit): AutoCloseable? {
-        val hold: AudioFocusHold = owner.acquire(focusClaim(usage)) { change ->
+    override fun request(
+        usage: LivePlaybackUsage,
+        focus: LiveAudioFocus,
+        listener: (FocusChange) -> Unit,
+    ): AutoCloseable? {
+        if (focus == LiveAudioFocus.MIX) return AutoCloseable {}
+        val hold: AudioFocusHold = owner.acquire(focusClaim(usage, focus)) { change ->
             when (change) {
                 AudioManager.AUDIOFOCUS_LOSS -> listener(FocusChange.LOST_FOR_GOOD)
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> listener(FocusChange.LOST)
@@ -58,10 +63,15 @@ internal class AndroidLiveFocus(
     }
 }
 
-private fun focusClaim(usage: LivePlaybackUsage): AudioFocusClaim {
+private fun focusClaim(usage: LivePlaybackUsage, focus: LiveAudioFocus): AudioFocusClaim {
     val attributes: AudioAttributes = liveAttributes(usage)
     return AudioFocusClaim(
-        gain = focusGain(usage),
+        gain = when (focus) {
+            LiveAudioFocus.BY_USAGE, LiveAudioFocus.MIX -> focusGain(usage)
+            LiveAudioFocus.STOP_OTHERS -> AudioManager.AUDIOFOCUS_GAIN
+            LiveAudioFocus.PAUSE_OTHERS -> AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+            LiveAudioFocus.DUCK_OTHERS -> AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+        },
         usage = attributes.usage,
         contentType = attributes.contentType,
         stream = when (usage) {

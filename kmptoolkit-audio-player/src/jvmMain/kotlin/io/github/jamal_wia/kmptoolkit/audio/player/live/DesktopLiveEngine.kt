@@ -39,6 +39,16 @@ internal class DesktopLiveEngine(
     private val source: MutableStateFlow<LiveRenderSource?> = MutableStateFlow(null)
     private val output: MutableStateFlow<Output?> = MutableStateFlow(null)
 
+    // A desktop asks nothing of other applications' audio, which is what MIX says.
+    override fun setAudioFocus(focus: LiveAudioFocus): LiveResult<Unit> =
+        if (focus == LiveAudioFocus.BY_USAGE || focus == LiveAudioFocus.MIX) {
+            LiveResult.Success(Unit)
+        } else {
+            LiveResult.Failure(
+                LivePlaybackError.UnsupportedAudioFocus(focus, Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
+            )
+        }
+
     override fun open(format: LiveAudioFormat, usage: LivePlaybackUsage, volume: Float): LiveResult<Unit> {
         close()
         val opened = Output(volume, format.sampleRate / 50, format.channelCount)

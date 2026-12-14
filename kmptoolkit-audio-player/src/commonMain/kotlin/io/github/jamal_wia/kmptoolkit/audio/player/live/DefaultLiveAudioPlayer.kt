@@ -99,6 +99,8 @@ internal class DefaultLiveAudioPlayer(
 
     private fun startOutput(from: LivePlaybackState): LiveResult<Unit> {
         if (!opened) {
+            val focus: LiveResult<Unit> = engine.setAudioFocus(config.audioFocus)
+            if (focus is LiveResult.Failure) return focus
             val open: LiveResult<Unit> = engine.open(config.format, config.usage, config.volume)
             if (open is LiveResult.Failure) return open
             engine.setRenderSource(this)

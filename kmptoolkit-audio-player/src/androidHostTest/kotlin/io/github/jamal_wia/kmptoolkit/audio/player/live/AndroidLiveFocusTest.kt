@@ -11,6 +11,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -31,7 +32,7 @@ class AndroidLiveFocusTest {
     fun `losses, requests to duck and gains of the platform are passed on`() {
         val changes: MutableList<FocusChange> = mutableListOf()
         val request: AutoCloseable? = focus()
-            .request(LivePlaybackUsage.VOICE_COMMUNICATION) { changes.add(it) }
+            .request(LivePlaybackUsage.VOICE_COMMUNICATION, LiveAudioFocus.BY_USAGE) { changes.add(it) }
         assertNotNull(request)
         val platform = shadow.lastAudioFocusRequest.listener
 
@@ -50,18 +51,40 @@ class AndroidLiveFocusTest {
 
     @Test
     fun `a conversation takes the focus for a while and media for good`() {
-        focus().request(LivePlaybackUsage.VOICE_COMMUNICATION) {}
+        focus().request(LivePlaybackUsage.VOICE_COMMUNICATION, LiveAudioFocus.BY_USAGE) {}
         val conversation: Int = shadow.lastAudioFocusRequest.audioFocusRequest.focusGain
-        focus().request(LivePlaybackUsage.MEDIA) {}
+        focus().request(LivePlaybackUsage.MEDIA, LiveAudioFocus.BY_USAGE) {}
 
         assertEquals(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT, conversation)
         assertEquals(AudioManager.AUDIOFOCUS_GAIN, shadow.lastAudioFocusRequest.audioFocusRequest.focusGain)
     }
 
     @Test
+    fun `the focus option picks the gain and MIX asks for nothing`() {
+        val gains: MutableList<Int> = mutableListOf()
+        for (focus in listOf(LiveAudioFocus.DUCK_OTHERS, LiveAudioFocus.PAUSE_OTHERS, LiveAudioFocus.STOP_OTHERS)) {
+            focus().request(LivePlaybackUsage.MEDIA, focus) {}
+            gains.add(shadow.lastAudioFocusRequest.audioFocusRequest.focusGain)
+        }
+        val last = shadow.lastAudioFocusRequest
+
+        assertNotNull(focus().request(LivePlaybackUsage.MEDIA, LiveAudioFocus.MIX) {})
+
+        assertEquals(
+            listOf(
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK,
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT,
+                AudioManager.AUDIOFOCUS_GAIN,
+            ),
+            gains,
+        )
+        assertSame(last, shadow.lastAudioFocusRequest)
+    }
+
+    @Test
     fun `a refusal of the platform is no request`() {
         shadow.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
 
-        assertNull(focus().request(LivePlaybackUsage.MEDIA) {})
+        assertNull(focus().request(LivePlaybackUsage.MEDIA, LiveAudioFocus.BY_USAGE) {})
     }
 }
