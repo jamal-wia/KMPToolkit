@@ -293,10 +293,15 @@ private const val HASHED_PREFIX_KEPT_BYTES: Int = FileAccessConfig.MAX_TEMP_PREF
  * [FileAccessConfig.MAX_TEMP_PREFIX_BYTES]; otherwise the name cut at a code point boundary to 215 UTF-8 bytes, `~`,
  * and the first 8 bytes of SHA-256 of the whole name as 16 lowercase hex characters: at most 232 bytes, stable, and
  * different for two names that share their first 215 bytes (`~` after digits-only legacy matching also keeps a short
- * store's rule from matching it).
+ * store's rule from matching it). A name this host cannot use for a file (Windows: `:`, `*`, a device name) takes
+ * the same hashed shape with the characters replaced, so that asking for the prefix never throws; what the host
+ * makes of the store file itself is then a typed failure of the operation.
  */
 internal fun temporaryPrefixOf(fileName: String): String {
-    if (fileName.toByteArray(StandardCharsets.UTF_8).size <= FileAccessConfig.MAX_TEMP_PREFIX_BYTES) return fileName
+    val usable: Boolean = FileNames.isPlainName(fileName + "0.tmp")
+    if (usable && fileName.toByteArray(StandardCharsets.UTF_8).size <= FileAccessConfig.MAX_TEMP_PREFIX_BYTES) {
+        return fileName
+    }
     var bytes = 0
     var end = 0
     while (end < fileName.length) {
@@ -313,5 +318,11 @@ internal fun temporaryPrefixOf(fileName: String): String {
     }
     val digest: ByteArray = Jca.sha256(fileName.toByteArray(StandardCharsets.UTF_8))
     val hash: String = digest.take(8).joinToString("") { "%02x".format(it) }
-    return fileName.substring(0, end) + "~" + hash
+    val kept: String = fileName.substring(0, end)
+    val prefix: String = kept + "~" + hash
+    if (FileNames.isPlainName(prefix + "0.tmp")) return prefix
+    // A device name is refused whatever follows it, hence the leading "~".
+    return "~" + kept.take(SAFE_PREFIX_CHARS).map { if (it.isLetterOrDigit() || it == '-') it else '_' }.joinToString("") + "~" + hash
 }
+
+private const val SAFE_PREFIX_CHARS: Int = 32
