@@ -6,6 +6,8 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SystemMicrophoneMode
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.AppAudioBus
+import io.github.jamal_wia.kmptoolkit.core.audio.AppAudioFrames
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineInstance
 
 /** Interleaved Float32 audio of one tap buffer, already in the requested rate and channel count. */
@@ -76,6 +78,17 @@ internal fun interface IosMixerTapPlatform {
         channelCount: Int,
         onBlock: (CaptureBlock) -> Unit,
     ): InputTap
+}
+
+/** What the suite's `AVPlayer`s are playing, which does not pass through the shared engine. */
+internal fun interface IosPlayerAudioPlatform {
+    /** [onAudio] is called on audio threads; returns the function that ends the subscription. */
+    fun subscribe(onAudio: (source: Any, audio: AppAudioFrames) -> Unit): () -> Unit
+}
+
+internal object PlatformPlayerAudio : IosPlayerAudioPlatform {
+    override fun subscribe(onAudio: (source: Any, audio: AppAudioFrames) -> Unit): () -> Unit =
+        AppAudioBus.subscribe { source, audio -> onAudio(source, audio) }
 }
 
 internal class UnsupportedChannelCount(val available: Int) :

@@ -134,6 +134,21 @@ Details that tests pin down:
   count as it is when the write runs. A change queued from a background thread therefore never
   overrides a later one made on the main thread.
 
+## `AppAudioBus` (iOS only, package `...core.audio`)
+
+```kotlin
+public object AppAudioBus {
+    public fun subscribe(listener: AppAudioListener): () -> Unit
+    public fun follow(item: AVPlayerItem): () -> Unit
+}
+public fun interface AppAudioListener { public fun onAudio(source: Any, audio: AppAudioFrames) }
+public class AppAudioFrames(samples: FloatArray, frames: Int, sampleRate: Int, channelCount: Int)
+```
+
+The players call `follow` for every item, on the main thread. While somebody is subscribed, the item carries an
+`MTAudioProcessingTap` that passes the audio on unchanged and hands a copy to the listeners, on the system's audio
+threads. A streamed (HLS) item has no track to tap.
+
 ## `SharedAudioSession` (iOS only, package `...core.audio`)
 
 ```kotlin

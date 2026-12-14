@@ -24,6 +24,8 @@ It holds these things:
 - **`SharedAudioSession` and `SharedAudioEngine`** (iOS only, package `...core.audio`) — the one
   place that configures the process-wide `AVAudioSession` from what its holders need, and the one
   `AVAudioEngine` the suite's audio shares. The audio modules move onto them.
+- **`AppAudioBus`** (iOS only, same package) — how the audio of the suite's `AVPlayer`s, which does not
+  pass through that engine, reaches app-audio capture.
 - **The Android audio owners** (`AudioModeOwner` and `CommunicationDeviceOwner`, package `core.audio`): the only places the
   suite changes the process-wide audio mode and communication device, reference counted; the last release withdraws the process's requests.
 - **The desktop audio host** (`DesktopAudioHost`, `jvm`, package `core.audio`): the one seam capture and playback open

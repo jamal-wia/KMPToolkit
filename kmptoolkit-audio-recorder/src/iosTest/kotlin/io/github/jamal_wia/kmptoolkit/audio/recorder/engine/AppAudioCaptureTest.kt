@@ -15,6 +15,9 @@ import io.github.jamal_wia.kmptoolkit.core.audio.newAudioSessionCoordinator
 import kotlinx.coroutines.test.runTest
 import platform.Foundation.NSNotificationCenter
 import kotlin.test.Test
+import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
+import io.github.jamal_wia.kmptoolkit.core.audio.AppAudioFrames
+import kotlin.test.assertNull
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -32,6 +35,8 @@ class AppAudioCaptureTest {
     private val port = Port()
     private val sink = SinkFake()
     private var removed: Int = 0
+    private var playerAudio: ((Any, AppAudioFrames) -> Unit)? = null
+    private val mixed: MutableList<Float> = mutableListOf()
     private var block: (CaptureBlock) -> Unit = {}
 
     private val center = NSNotificationCenter()
@@ -40,6 +45,11 @@ class AppAudioCaptureTest {
 
     private fun capture(manages: Boolean) = AppAudioCapture(
         managesAudioSession = manages,
+        players = { onAudio ->
+            playerAudio = onAudio
+            val end: () -> Unit = { playerAudio = null }
+            end
+        },
         eventDispatcher = UnconfinedTestDispatcher(),
         session = newAudioSessionCoordinator(control, center),
         host = newAudioEngineHost(port),
@@ -124,6 +134,38 @@ class AppAudioCaptureTest {
         unmanaged.close()
 
         assertEquals(emptyList(), control.log)
+    }
+
+    @Test
+    fun playerAudio_isAddedToTheMixerAsItArrives_andOnlyWhileRecording() = runTest {
+        val spec = EngineOpenSpec(request(AudioSources.deviceAudio(DeviceAudioScope.ThisApp)), 3)
+        val recorded = object : EngineSink by sink {
+            override fun onAudio(
+                generation: Long,
+                track: Int,
+                buffer: FloatArray,
+                offset: Int,
+                frames: Int,
+                channelCount: Int,
+                precision: CapturePrecision,
+                captureTimeNanos: Long?,
+                platformGapFrames: Long,
+            ) {
+                mixed += buffer.copyOfRange(offset, offset + frames * channelCount).toList()
+            }
+        }
+        capture.open(spec, recorded)
+        val player = Any()
+        // Before the start nothing is kept.
+        playerAudio?.invoke(player, AppAudioFrames(floatArrayOf(0.5f, 0.5f), 2, 48_000, 1))
+        capture.start()
+        playerAudio?.invoke(player, AppAudioFrames(floatArrayOf(0.25f, 0.25f, 0.25f), 3, 48_000, 1))
+        block(CaptureBlock(floatArrayOf(0.125f, 0.125f), 2, 1L))
+        block(CaptureBlock(floatArrayOf(0.125f, 0.125f), 2, 2L))
+        capture.close()
+
+        assertEquals(listOf(0.375f, 0.375f, 0.375f, 0.125f), mixed)
+        assertNull(playerAudio)
     }
 
     @Test

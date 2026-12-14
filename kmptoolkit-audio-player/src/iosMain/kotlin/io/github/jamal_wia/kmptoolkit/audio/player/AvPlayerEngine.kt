@@ -6,6 +6,7 @@ import kotlin.concurrent.atomics.decrementAndFetch
 import kotlin.concurrent.atomics.incrementAndFetch
 import io.github.jamal_wia.kmptoolkit.core.ReentrantLockHandle
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.AppAudioBus
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionCoordinator
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionHoldSlot
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionMode
@@ -134,6 +135,9 @@ internal class AvPlayerEngine(
 
     /** One loaded source: its AVFoundation objects, observers, and the values the getters return. */
     private class Session(val player: AVPlayer, val item: AVPlayerItem) {
+        /** Ends what [AppAudioBus.follow] began for [item]. Main thread only. */
+        var untap: () -> Unit = {}
+
         // Cells (MutableStateFlow, nothing collects them): written on the main thread (seekTo also on the
         // caller's thread), read by the synchronous getters from the player's polling thread.
         val durationMs: MutableStateFlow<Long> = MutableStateFlow(0L)
@@ -343,6 +347,8 @@ internal class AvPlayerEngine(
             val created = AVPlayer(playerItem = item)
             created.volume = volume
             val loading = Session(created, item)
+            // App-audio capture hears an AVPlayer only through a tap on its item.
+            loading.untap = AppAudioBus.follow(item)
             session.value = loading
             installed.value = loading
             try {
@@ -708,6 +714,7 @@ internal class AvPlayerEngine(
         tearDownObserver?.invoke()
         released.monitor?.cancel()
         released.monitor = null
+        released.untap()
         released.observers.forEach { observer: NSObjectProtocol ->
             NSNotificationCenter.defaultCenter.removeObserver(observer)
         }

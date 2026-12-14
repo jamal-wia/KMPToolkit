@@ -6,6 +6,7 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.FloatVar
 import kotlinx.cinterop.get
 import kotlinx.cinterop.pointed
+import kotlinx.cinterop.set
 import kotlinx.cinterop.value
 import platform.AVFAudio.AVAudioConverter
 import platform.AVFAudio.AVAudioConverterInputStatus_HaveData
@@ -66,5 +67,35 @@ internal class PcmConverter(
             for (frame in 0 until frames) samples[frame * channelCount + channel] = data[frame]
         }
         return samples
+    }
+}
+
+/** A [PcmConverter] over interleaved Float32 frames of one source format, with one or two channels. */
+internal class InterleavedConverter(
+    val sourceSampleRate: Int,
+    val sourceChannelCount: Int,
+    sampleRate: Int,
+    channelCount: Int,
+) {
+    private val from: AVAudioFormat = AVAudioFormat(
+        commonFormat = AVAudioPCMFormatFloat32,
+        sampleRate = sourceSampleRate.toDouble(),
+        channels = sourceChannelCount.toUInt(),
+        interleaved = false,
+    )
+
+    private val converter: PcmConverter = PcmConverter(from, sampleRate, channelCount)
+
+    fun convert(samples: FloatArray): FloatArray {
+        val frames: Int = samples.size / sourceChannelCount
+        if (frames == 0) return FloatArray(0)
+        val buffer = AVAudioPCMBuffer(pCMFormat = from, frameCapacity = frames.toUInt())
+        val channels = buffer.floatChannelData ?: return FloatArray(0)
+        for (channel in 0 until sourceChannelCount) {
+            val data: kotlinx.cinterop.CPointer<FloatVar> = channels[channel] ?: return FloatArray(0)
+            for (frame in 0 until frames) data[frame] = samples[frame * sourceChannelCount + channel]
+        }
+        buffer.frameLength = frames.toUInt()
+        return converter.convert(buffer)
     }
 }

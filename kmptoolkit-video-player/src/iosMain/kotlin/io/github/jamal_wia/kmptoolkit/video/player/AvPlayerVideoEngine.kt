@@ -1,6 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.video.player
 
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.AppAudioBus
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionCoordinator
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionHoldSlot
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionMode
@@ -118,6 +119,9 @@ internal class AvPlayerVideoEngine(
 
     /** One loaded source: its AVFoundation objects, observers, and the values the getters return. */
     private class Session(val asset: AVURLAsset, val item: AVPlayerItem) {
+        /** Ends what [AppAudioBus.follow] began for [item]. Main thread only. */
+        var untap: () -> Unit = {}
+
         // Cells (MutableStateFlow, nothing collects them): written on the main thread (and by seekTo on
         // the caller's thread), read by the synchronous getters from the player's polling thread (D-21, D-24).
         val durationMs: MutableStateFlow<Long> = MutableStateFlow(0L)
@@ -243,6 +247,8 @@ internal class AvPlayerVideoEngine(
             val asset = AVURLAsset(uRL = url, options = options)
             val item = AVPlayerItem(asset = asset)
             val loading = Session(asset, item)
+            // App-audio capture hears an AVPlayer only through a tap on its item.
+            loading.untap = AppAudioBus.follow(item)
             session.value = loading
             try {
                 if (releases.value == epoch) {
@@ -448,6 +454,7 @@ internal class AvPlayerVideoEngine(
     private fun tearDown(released: Session) {
         released.monitor?.cancel()
         released.monitor = null
+        released.untap()
         released.observers.forEach { observer: NSObjectProtocol ->
             NSNotificationCenter.defaultCenter.removeObserver(observer)
         }

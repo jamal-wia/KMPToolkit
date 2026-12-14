@@ -29,7 +29,7 @@ The shared contracts of 8.0.0. The types below are public and complete, but noth
 - `kmptoolkit-files`: the `FileWriter` interface. Nothing returns one yet.
 - `kmptoolkit-core` (internal, `@ToolkitInternalApi`): on Android, `AudioModeOwner` and `CommunicationDeviceOwner` (package `core.audio`), the reference-counted owners of the process-wide audio mode and communication device.
 - `kmptoolkit-core` (internal, `@ToolkitInternalApi`): on desktop, `DesktopAudioHost` over Java Sound with a runtime gate for native hosts on JDK 22+ (none is implemented yet); the `jvm` variant now exposes `kotlinx-coroutines-core`.
-- `kmptoolkit-core` (iOS, internal `@ToolkitInternalApi`, no compatibility promise): a coordinator of the process-wide `AVAudioSession` that merges what its holders need and restores the previous configuration, and a shared `AVAudioEngine` host. The artifact now exposes `kotlinx-coroutines-core` on iOS.
+- `kmptoolkit-core` (iOS, internal `@ToolkitInternalApi`, no compatibility promise): a coordinator of the process-wide `AVAudioSession` that merges what its holders need and restores the previous configuration, a shared `AVAudioEngine` host, and `AppAudioBus`, through which the iOS audio and video players hand what they play to app-audio capture (a processing tap on the `AVPlayerItem`, set only while something listens; streamed items cannot be tapped). The artifact now exposes `kotlinx-coroutines-core` on iOS.
 
 ### Changed
 

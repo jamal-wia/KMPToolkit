@@ -22,6 +22,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.Unsupported
 import io.github.jamal_wia.kmptoolkit.audio.recorder.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.AppAudioFrames
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineClient
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineClientKind
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineHost
@@ -45,8 +46,9 @@ import kotlinx.coroutines.launch
 private const val NANOS_PER_SECOND: Long = 1_000_000_000L
 
 /**
- * Records what the suite itself plays through the shared engine: the live player and the monitor. Audio of an
- * `AVPlayer`, such as the file player, is not on the engine and is not heard here.
+ * Records what the suite itself plays: the live player and the monitor, read from the shared engine's mixer, and the
+ * file and video players, whose `AVPlayer` audio is added to the mixer's as it arrives, without aligning clocks. A
+ * streamed (HLS) item cannot be tapped and is not heard.
  *
  * With [managesAudioSession] `false` no session hold is taken and the app's own category applies.
  */
@@ -54,6 +56,7 @@ internal class AppAudioCapture(
     private val session: AudioSessionCoordinator,
     private val host: AudioEngineHost,
     private val platform: IosMixerTapPlatform,
+    private val players: IosPlayerAudioPlatform,
     private val managesAudioSession: Boolean,
     private val eventDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : AudioInputEngine {
@@ -103,6 +106,7 @@ internal class AppAudioCapture(
                 )
             }
             capture.lease = host.attach(capture)
+            capture.unsubscribe = players.subscribe(capture::addPlayerAudio)
             EngineOpenResult.Opened(
                 format = ActualFormat(
                     requested = request.format,
@@ -143,6 +147,7 @@ internal class AppAudioCapture(
             }
         } ?: return
         capture.observer?.cancel()
+        capture.unsubscribe()
         runCatching { capture.lease?.release() }
         capture.lease = null
         capture.hold?.release()
@@ -191,6 +196,7 @@ internal class AppAudioCapture(
 
         var observer: Job? = null
             private set
+        var unsubscribe: () -> Unit = {}
 
         // Guarded by `lock`.
         var delivering: Boolean = false
@@ -200,8 +206,49 @@ internal class AppAudioCapture(
         private var lastEndNanos: Long? = null
         private var first: Boolean = true
 
+        /** Converters and frames of each player not mixed in yet. */
+        private val converters: MutableMap<Any, InterleavedConverter> = mutableMapOf()
+        private val playing: MutableMap<Any, FloatArray> = mutableMapOf()
+
+        fun addPlayerAudio(source: Any, audio: AppAudioFrames) {
+            if (audio.channelCount !in 1..2 || audio.sampleRate <= 0) return
+            val format = spec.request.format
+            lock.exclusive {
+                if (current !== this || !delivering) return@exclusive
+                val known: InterleavedConverter? = converters[source]
+                val converter: InterleavedConverter = if (
+                    known != null && known.sourceSampleRate == audio.sampleRate &&
+                    known.sourceChannelCount == audio.channelCount
+                ) {
+                    known
+                } else {
+                    InterleavedConverter(audio.sampleRate, audio.channelCount, format.sampleRate, format.channelCount)
+                        .also { converters[source] = it }
+                }
+                var pending: FloatArray = (playing[source] ?: FloatArray(0)) + converter.convert(audio.samples)
+                // At most a second is held back; what a stalled mixer tap cannot take is dropped.
+                val limit: Int = format.sampleRate * format.channelCount
+                if (pending.size > limit) pending = pending.copyOfRange(pending.size - limit, pending.size)
+                playing[source] = pending
+            }
+        }
+
+        // Called with `lock` held.
+        private fun mixPlayers(samples: FloatArray) {
+            val entries = playing.entries.iterator()
+            while (entries.hasNext()) {
+                val entry = entries.next()
+                val held: Int = minOf(samples.size, entry.value.size)
+                for (index in 0 until held) samples[index] = (samples[index] + entry.value[index]).coerceIn(-1f, 1f)
+                if (held == entry.value.size) entries.remove() else {
+                    entry.setValue(entry.value.copyOfRange(held, entry.value.size))
+                }
+            }
+        }
+
         // Called with `lock` held.
         fun forgetGap() {
+            playing.clear()
             lastEndNanos = null
             afterInterruption = false
         }
@@ -276,6 +323,7 @@ internal class AppAudioCapture(
                     afterInterruption = false
                 }
                 lastEndNanos = time?.plus(block.frames * NANOS_PER_SECOND / rate)
+                mixPlayers(block.samples)
                 sink.onAudio(
                     generation = spec.generation,
                     track = 0,

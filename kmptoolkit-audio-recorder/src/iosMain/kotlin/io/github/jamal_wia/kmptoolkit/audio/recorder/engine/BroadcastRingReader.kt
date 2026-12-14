@@ -24,8 +24,6 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.ringPath
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlinx.cinterop.ExperimentalForeignApi
-import kotlinx.cinterop.get
-import kotlinx.cinterop.set
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,9 +34,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import platform.AVFAudio.AVAudioFormat
-import platform.AVFAudio.AVAudioPCMBuffer
-import platform.AVFAudio.AVAudioPCMFormatFloat32
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -173,8 +168,7 @@ internal class BroadcastRingReader(
         private val file: RingFile = RingFile(path)
         private var sessionId: Long? = null
         private var position: Long = 0
-        private var converter: PcmConverter? = null
-        private var from: AVAudioFormat? = null
+        private var converter: InterleavedConverter? = null
 
         /** Most converted frames held back: what the ring itself holds. */
         private var limit: Long = Long.MAX_VALUE
@@ -228,7 +222,7 @@ internal class BroadcastRingReader(
             }
             ended = live && found.header.finished
             lost += found.lostFrames * request.format.sampleRate / found.header.sampleRate
-            if (found.samples.isNotEmpty()) pending += convert(found.samples, found.header.channelCount)
+            if (found.samples.isNotEmpty()) pending += converter?.convert(found.samples) ?: FloatArray(0)
             val excess: Long = pending.size / request.format.channelCount - limit
             if (excess > 0) {
                 pending = pending.copyOfRange(excess.toInt() * request.format.channelCount, pending.size)
@@ -243,27 +237,8 @@ internal class BroadcastRingReader(
         }
 
         private fun open(sampleRate: Int, channelCount: Int) {
-            val format = AVAudioFormat(
-                commonFormat = AVAudioPCMFormatFloat32,
-                sampleRate = sampleRate.toDouble(),
-                channels = channelCount.toUInt(),
-                interleaved = false,
-            )
-            from = format
-            converter = PcmConverter(format, request.format.sampleRate, request.format.channelCount)
-        }
-
-        private fun convert(samples: FloatArray, channelCount: Int): FloatArray {
-            val format: AVAudioFormat = from ?: return FloatArray(0)
-            val frames: Int = samples.size / channelCount
-            val buffer = AVAudioPCMBuffer(pCMFormat = format, frameCapacity = frames.toUInt())
-            val channels = buffer.floatChannelData ?: return FloatArray(0)
-            for (channel in 0 until channelCount) {
-                val data = channels[channel] ?: return FloatArray(0)
-                for (frame in 0 until frames) data[frame] = samples[frame * channelCount + channel]
-            }
-            buffer.frameLength = frames.toUInt()
-            return converter?.convert(buffer) ?: FloatArray(0)
+            val to = request.format
+            converter = InterleavedConverter(sampleRate, channelCount, to.sampleRate, to.channelCount)
         }
     }
 

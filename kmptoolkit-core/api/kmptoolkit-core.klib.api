@@ -50,6 +50,10 @@ final enum class io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionMode : ko
     final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionMode> // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionMode.values|values#static(){}[0]
 }
 
+abstract fun interface io.github.jamal_wia.kmptoolkit.core.audio/AppAudioListener { // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioListener|null[0]
+    abstract fun onAudio(kotlin/Any, io.github.jamal_wia.kmptoolkit.core.audio/AppAudioFrames) // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioListener.onAudio|onAudio(kotlin.Any;io.github.jamal_wia.kmptoolkit.core.audio.AppAudioFrames){}[0]
+}
+
 abstract interface io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineClient { // io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineClient|null[0]
     abstract val kind // io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineClient.kind|{}kind[0]
         abstract fun <get-kind>(): io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineClientKind // io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineClient.kind.<get-kind>|<get-kind>(){}[0]
@@ -176,6 +180,19 @@ sealed interface io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent { /
     }
 }
 
+final class io.github.jamal_wia.kmptoolkit.core.audio/AppAudioFrames { // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioFrames|null[0]
+    constructor <init>(kotlin/FloatArray, kotlin/Int, kotlin/Int, kotlin/Int) // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioFrames.<init>|<init>(kotlin.FloatArray;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+
+    final val channelCount // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioFrames.channelCount|{}channelCount[0]
+        final fun <get-channelCount>(): kotlin/Int // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioFrames.channelCount.<get-channelCount>|<get-channelCount>(){}[0]
+    final val frames // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioFrames.frames|{}frames[0]
+        final fun <get-frames>(): kotlin/Int // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioFrames.frames.<get-frames>|<get-frames>(){}[0]
+    final val sampleRate // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioFrames.sampleRate|{}sampleRate[0]
+        final fun <get-sampleRate>(): kotlin/Int // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioFrames.sampleRate.<get-sampleRate>|<get-sampleRate>(){}[0]
+    final val samples // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioFrames.samples|{}samples[0]
+        final fun <get-samples>(): kotlin/FloatArray // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioFrames.samples.<get-samples>|<get-samples>(){}[0]
+}
+
 final class io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineException : kotlin/IllegalStateException { // io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineException|null[0]
     constructor <init>(kotlin/String, kotlin/String? = ..., kotlin/Long? = ...) // io.github.jamal_wia.kmptoolkit.core.audio/AudioEngineException.<init>|<init>(kotlin.String;kotlin.String?;kotlin.Long?){}[0]
 
@@ -283,6 +300,11 @@ final class io.github.jamal_wia.kmptoolkit.core/StateMachineLock { // io.github.
 
     final fun <#A1: kotlin/Any?> exclusive(kotlin/Function0<#A1>): #A1 // io.github.jamal_wia.kmptoolkit.core/StateMachineLock.exclusive|exclusive(kotlin.Function0<0:0>){0§<kotlin.Any?>}[0]
     final fun submit(kotlin/Function0<kotlin/Unit>) // io.github.jamal_wia.kmptoolkit.core/StateMachineLock.submit|submit(kotlin.Function0<kotlin.Unit>){}[0]
+}
+
+final object io.github.jamal_wia.kmptoolkit.core.audio/AppAudioBus { // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioBus|null[0]
+    final fun follow(platform.AVFoundation/AVPlayerItem): kotlin/Function0<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioBus.follow|follow(platform.AVFoundation.AVPlayerItem){}[0]
+    final fun subscribe(io.github.jamal_wia.kmptoolkit.core.audio/AppAudioListener): kotlin/Function0<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioBus.subscribe|subscribe(io.github.jamal_wia.kmptoolkit.core.audio.AppAudioListener){}[0]
 }
 
 final val io.github.jamal_wia.kmptoolkit.core.audio/SharedAudioEngine // io.github.jamal_wia.kmptoolkit.core.audio/SharedAudioEngine|{}SharedAudioEngine[0]
