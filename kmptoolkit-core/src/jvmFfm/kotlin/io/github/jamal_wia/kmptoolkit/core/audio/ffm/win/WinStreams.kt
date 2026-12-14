@@ -266,7 +266,7 @@ internal abstract class WinStream<C : WinClient>(
             } catch (_: DesktopAudioException) {
                 null // the system cannot say: nothing to tell
             } ?: return
-            if (!halt.value) routeChanged(device)
+            if (!halt.value) tellDevice(device)
         }
 
         private fun pump() {
@@ -327,6 +327,9 @@ internal abstract class WinStream<C : WinClient>(
     protected abstract fun report(error: DesktopAudioException)
 
     protected abstract fun routeChanged(device: DesktopDevice)
+
+    /** Says which device the run is on, with nothing having moved. Stream thread. */
+    protected open fun tellDevice(device: DesktopDevice) = routeChanged(device)
 
     /** The same device was opened again after it was invalidated. Stream thread. */
     protected abstract fun restarted()
@@ -790,6 +793,9 @@ internal class WinRenderStream(
             publish(handed)
             source.onRouteChanged(device)
         }
+
+        // Nothing moved, so what is queued still counts as waiting.
+        override fun tellDevice(device: DesktopDevice) = source.onRouteChanged(device)
 
         override fun restarted() {
             publish(handed)

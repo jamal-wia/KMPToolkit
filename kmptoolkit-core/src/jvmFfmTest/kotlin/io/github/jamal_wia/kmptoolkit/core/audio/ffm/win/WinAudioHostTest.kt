@@ -504,8 +504,19 @@ class WinAudioHostTest {
         talk.start()
         assertEquals("headset", sink.routes.next())
 
-        val answer = host.openRender(request(voice = setOf(DesktopVoiceFeature.ECHO_CANCELLATION)), CountingSource())
-        assertEquals("earpiece", api.renders.next().source)
+        val heard = CountingSource()
+        val answer = host.openRender(request(voice = setOf(DesktopVoiceFeature.ECHO_CANCELLATION)), heard)
+        val playback: FakeRender = api.renders.next()
+        assertEquals("earpiece", playback.source)
+        answer.start()
+        assertEquals("earpiece", heard.routes.next())
+        repeat(2) { playback.writes.next() }
+        answer.stop()
+        // A second run says it again, and nothing of the full buffer counts as played by saying so.
+        answer.start()
+        assertEquals("earpiece", heard.routes.next())
+        answer.stop()
+        assertEquals(0L, answer.playedFrames.value)
 
         val plain = host.openCapture(request(), sink)
         assertEquals("mic", api.captures.next().source)
