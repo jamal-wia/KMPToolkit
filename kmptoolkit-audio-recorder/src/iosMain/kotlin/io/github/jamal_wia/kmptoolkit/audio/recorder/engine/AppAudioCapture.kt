@@ -9,6 +9,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceAudioScope
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingFeature
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingRequest
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
@@ -27,21 +28,34 @@ import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineHost
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineInstance
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineLease
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionCoordinator
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionEvent
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionHold
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionMode
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionNeed
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+private const val NANOS_PER_SECOND: Long = 1_000_000_000L
 
 /**
  * Records what the suite itself plays through the shared engine: the live player and the monitor. Audio of an
  * `AVPlayer`, such as the file player, is not on the engine and is not heard here.
+ *
+ * With [managesAudioSession] `false` no session hold is taken and the app's own category applies.
  */
 internal class AppAudioCapture(
     private val session: AudioSessionCoordinator,
     private val host: AudioEngineHost,
     private val platform: IosMixerTapPlatform,
+    private val managesAudioSession: Boolean,
+    private val eventDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : AudioInputEngine {
 
     private val lock: StateMachineLock = StateMachineLock()
@@ -81,10 +95,13 @@ internal class AppAudioCapture(
         }
         val capture = Capture(spec, sink)
         lock.exclusive { current = capture }
+        capture.observeSession()
         return try {
-            capture.hold = session.acquire(
-                AudioSessionNeed(input = false, mode = AudioSessionMode.DEFAULT, owner = "audio-recorder-app"),
-            )
+            if (managesAudioSession) {
+                capture.hold = session.acquire(
+                    AudioSessionNeed(input = false, mode = AudioSessionMode.DEFAULT, owner = "audio-recorder-app"),
+                )
+            }
             capture.lease = host.attach(capture)
             EngineOpenResult.Opened(
                 format = ActualFormat(
@@ -108,12 +125,24 @@ internal class AppAudioCapture(
     override fun resume(): EngineCallResult = run(RecorderOperation.RESUME)
 
     override fun pause(): EngineCallResult {
-        lock.exclusive { current?.delivering = false }
+        // A pause the app asked for loses nothing.
+        lock.exclusive {
+            current?.let {
+                it.delivering = false
+                it.forgetGap()
+            }
+        }
         return EngineCallResult.Success
     }
 
     override fun stop() {
-        val capture: Capture = lock.exclusive { current?.also { it.delivering = false } } ?: return
+        val capture: Capture = lock.exclusive {
+            current?.also {
+                it.delivering = false
+                it.stopped = true
+            }
+        } ?: return
+        capture.observer?.cancel()
         runCatching { capture.lease?.release() }
         capture.lease = null
         capture.hold?.release()
@@ -130,8 +159,19 @@ internal class AppAudioCapture(
             ?: return EngineCallResult.Failure(RecorderError.EngineFailure(operation))
         return try {
             val lease: AudioEngineLease = checkNotNull(capture.lease)
-            lock.exclusive { capture.delivering = true }
+            val interrupted: Boolean = lock.exclusive {
+                capture.delivering = true
+                if (operation == RecorderOperation.START) capture.forgetGap()
+                if (operation == RecorderOperation.RESUME && capture.interrupted) capture.afterInterruption = true
+                capture.interrupted
+            }
+            if (interrupted) {
+                // The system left the session inactive and stopped the engine behind the lease's back.
+                capture.hold?.reactivate()
+                lease.stop()
+            }
             lease.start()
+            lock.exclusive { capture.interrupted = false }
             EngineCallResult.Success
         } catch (@Suppress("TooGenericExceptionCaught") broken: Throwable) {
             lock.exclusive { capture.delivering = false }
@@ -149,9 +189,46 @@ internal class AppAudioCapture(
         var tap: InputTap? = null
             private set
 
+        var observer: Job? = null
+            private set
+
         // Guarded by `lock`.
         var delivering: Boolean = false
+        var stopped: Boolean = false
+        var interrupted: Boolean = false
+        var afterInterruption: Boolean = false
+        private var lastEndNanos: Long? = null
         private var first: Boolean = true
+
+        // Called with `lock` held.
+        fun forgetGap() {
+            lastEndNanos = null
+            afterInterruption = false
+        }
+
+        fun observeSession() {
+            // Undispatched: the flow has no replay, so it must be collected before the session is acquired.
+            observer = CoroutineScope(eventDispatcher).launch(start = CoroutineStart.UNDISPATCHED) {
+                session.events.collect { onSessionEvent(it) }
+            }
+        }
+
+        private fun onSessionEvent(event: AudioSessionEvent) {
+            lock.exclusive {
+                if (current !== this || stopped) return@exclusive
+                val reported: EngineEvent = when (event) {
+                    is AudioSessionEvent.InterruptionBegan -> {
+                        interrupted = true
+                        first = true
+                        EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(event.wasSuspended))
+                    }
+                    is AudioSessionEvent.InterruptionEnded -> EngineEvent.InterruptionEnded(event.shouldResume)
+                    // The dead engine lease reports a reset; this app's audio has no input route.
+                    is AudioSessionEvent.RouteChanged, AudioSessionEvent.MediaServicesReset -> return@exclusive
+                }
+                sink.onEvent(spec.generation, 0, reported)
+            }
+        }
 
         override val kind: AudioEngineClientKind = AudioEngineClientKind.MONITOR
 
@@ -173,6 +250,7 @@ internal class AppAudioCapture(
         override fun onEngineFailed(error: Throwable) {
             lock.exclusive {
                 if (current !== this) return@exclusive
+                if (stopped) return@exclusive
                 delivering = false
                 sink.onEvent(spec.generation, 0, EngineEvent.Died(null))
             }
@@ -186,6 +264,18 @@ internal class AppAudioCapture(
                     first = false
                     sink.onEvent(spec.generation, 0, EngineEvent.FirstAudio)
                 }
+                val rate: Int = spec.request.format.sampleRate
+                val time: Long? = block.hostTimeNanos
+                val previousEnd: Long? = lastEndNanos
+                var platformGap: Long = block.lostFrames
+                if (afterInterruption) {
+                    if (time != null && previousEnd != null) {
+                        val gap: Long = (time - previousEnd) * rate / NANOS_PER_SECOND
+                        if (gap >= block.frames) platformGap = maxOf(gap, platformGap)
+                    }
+                    afterInterruption = false
+                }
+                lastEndNanos = time?.plus(block.frames * NANOS_PER_SECOND / rate)
                 sink.onAudio(
                     generation = spec.generation,
                     track = 0,
@@ -195,7 +285,7 @@ internal class AppAudioCapture(
                     channelCount = spec.request.format.channelCount,
                     precision = CapturePrecision.FLOAT32,
                     captureTimeNanos = block.hostTimeNanos,
-                    platformGapFrames = 0,
+                    platformGapFrames = platformGap,
                 )
             }
         }

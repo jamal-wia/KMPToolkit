@@ -1,4 +1,4 @@
-@file:OptIn(ToolkitInternalApi::class)
+@file:OptIn(ToolkitInternalApi::class, ExperimentalCoroutinesApi::class)
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
@@ -15,6 +15,13 @@ import io.github.jamal_wia.kmptoolkit.core.audio.newAudioSessionCoordinator
 import kotlinx.coroutines.test.runTest
 import platform.Foundation.NSNotificationCenter
 import kotlin.test.Test
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import platform.AVFAudio.AVAudioSessionInterruptionTypeKey
+import platform.AVFAudio.AVAudioSessionInterruptionTypeEnded
+import platform.AVFAudio.AVAudioSessionInterruptionTypeBegan
+import platform.AVFAudio.AVAudioSessionInterruptionNotification
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -27,8 +34,14 @@ class AppAudioCaptureTest {
     private var removed: Int = 0
     private var block: (CaptureBlock) -> Unit = {}
 
-    private val capture = AppAudioCapture(
-        session = newAudioSessionCoordinator(control, NSNotificationCenter()),
+    private val center = NSNotificationCenter()
+
+    private val capture = capture(manages = true)
+
+    private fun capture(manages: Boolean) = AppAudioCapture(
+        managesAudioSession = manages,
+        eventDispatcher = UnconfinedTestDispatcher(),
+        session = newAudioSessionCoordinator(control, center),
         host = newAudioEngineHost(port),
         platform = { _, _, _, onBlock ->
             block = onBlock
@@ -66,6 +79,51 @@ class AppAudioCaptureTest {
         assertEquals(listOf<EngineEvent>(EngineEvent.FirstAudio), sink.events)
         assertEquals(1, removed)
         assertTrue("restore" in control.log)
+    }
+
+    private fun interruption(type: ULong) {
+        center.postNotificationName(
+            AVAudioSessionInterruptionNotification,
+            null,
+            mapOf<Any?, Any>(AVAudioSessionInterruptionTypeKey to type),
+        )
+    }
+
+    @Test
+    fun anInterruption_isReportedAndResumingItMeasuresTheGap() = runTest {
+        capture.open(EngineOpenSpec(request(AudioSources.deviceAudio(DeviceAudioScope.ThisApp)), 3), sink)
+        capture.start()
+        block(CaptureBlock(FloatArray(480), 480, 1_000_000_000L))
+        interruption(AVAudioSessionInterruptionTypeBegan)
+        port.instances.single().stop()
+        interruption(AVAudioSessionInterruptionTypeEnded)
+        control.log.clear()
+        assertEquals(EngineCallResult.Success, capture.resume())
+        block(CaptureBlock(FloatArray(480), 480, 2_000_000_000L))
+
+        assertTrue("activate" in control.log, control.log.toString())
+        assertTrue(port.instances.single().isRunning)
+        assertEquals(listOf(0L, 47_520L), sink.gaps)
+        assertEquals(
+            listOf(
+                EngineEvent.FirstAudio,
+                EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(false)),
+                EngineEvent.InterruptionEnded(false),
+                EngineEvent.FirstAudio,
+            ),
+            sink.events,
+        )
+    }
+
+    @Test
+    fun anAppOwnedSession_isNotTouched() = runTest {
+        val unmanaged = capture(manages = false)
+        val spec = EngineOpenSpec(request(AudioSources.deviceAudio(DeviceAudioScope.ThisApp)), 3)
+        assertIs<EngineOpenResult.Opened>(unmanaged.open(spec, sink))
+        unmanaged.start()
+        unmanaged.close()
+
+        assertEquals(emptyList(), control.log)
     }
 
     @Test
