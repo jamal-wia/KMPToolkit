@@ -12,6 +12,7 @@ silently folded into `Changed`, since minor version bumps are not yet a compatib
 ### Added
 
 - `kmptoolkit-core` (internal, `@ToolkitInternalApi`): on Android, `AudioModeOwner` and `CommunicationDeviceOwner` (package `core.audio`), the reference-counted owners of the process-wide audio mode and communication device.
+- `kmptoolkit-core` (internal, `@ToolkitInternalApi`): on desktop, `DesktopAudioHost` over Java Sound with a runtime gate for native hosts on JDK 22+ (none is implemented yet); the `jvm` variant now exposes `kotlinx-coroutines-core`.
 
 ## [7.0.0] - <date at release>
 

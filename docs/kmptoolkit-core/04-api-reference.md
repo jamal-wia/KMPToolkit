@@ -165,3 +165,35 @@ process, so each has one reference-counted owner.
 
 The library declares no permission. Both calls need `MODIFY_AUDIO_SETTINGS` in the app's manifest to have an effect.
 
+## `DesktopAudioHost` (`jvm` only)
+
+Package `io.github.jamal_wia.kmptoolkit.core.audio`, all `@ToolkitInternalApi`. `desktopAudioHost(preferNative)` returns
+the process's host, the same instance for the same choice.
+
+```kotlin
+public fun desktopAudioHost(preferNative: Boolean): DesktopAudioHost
+
+public interface DesktopAudioHost {
+    val runtime: DesktopAudioRuntime          // JAVA_SOUND_ONLY, NATIVE_MACOS, NATIVE_WINDOWS, NATIVE_LINUX
+    val nativeFailure: Throwable?             // why a preferred native host could not load
+    val devices: StateFlow<List<DesktopDevice>>
+    fun openCapture(request: DesktopStreamRequest, sink: DesktopCaptureSink): DesktopCaptureStream
+    fun openRender(request: DesktopStreamRequest, source: DesktopRenderSource): DesktopRenderStream
+    fun openDeviceAudio(target: DesktopDeviceAudioTarget, request: DesktopStreamRequest,
+                        sink: DesktopCaptureSink): DesktopCaptureStream
+}
+public interface NativeAudioHostProvider { fun create(osName: String): DesktopAudioHost? }
+```
+
+| Behaviour | Contract |
+|---|---|
+| Runtime gate | With `preferNative` on JDK 22+, the class `core.audio.ffm.NativeAudioHosts` is loaded by name; on older JDKs it is never asked for. No binding exists yet, so the answer is the Java Sound host. A load failure falls back too and is kept in `nativeFailure`. |
+| Failures | `DesktopAudioException` with a `DesktopAudioError`; a Java Sound host answers `openDeviceAudio` with `UNSUPPORTED_RUNTIME`. |
+| Formats | Samples cross the seam as interleaved `Float`. A `FLOAT32` request falls back to 16-bit when the device has no float line; `DesktopStream.format` says which. |
+| Threads | Each running stream has its own daemon thread. After `stop()` returns, no callback runs, unless `stop()` was called from that callback. |
+| Stop and resume | A playback `stop()` keeps the queued sound, `flush()` discards it. A capture restart drops what arrived while stopped. |
+| Lost device | A line that keeps transferring nothing for about two seconds, or that throws, ends the stream with `onError`. |
+| Devices | Java Sound has no device events: the list is read every 2 s, only while `devices` is collected. `value` is the last read. An id is the mixer name, numbered when two devices share it. |
+
+Java Sound gives no capture timestamps and no lost-frame counts: `captureTimeNanos` is `null`, `platformGapFrames` is 0.
+
