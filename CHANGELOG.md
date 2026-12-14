@@ -72,7 +72,7 @@ player joins the audio player, and the iOS audio and video modules share one aud
   when the device lists no effect. A device whose unprocessed source does not open records from the recognition source. The communication mode is held only while recording or playing needs it
   (the live player: while started). The end of an AAC or Opus file is waited for on a slow device, and the
   encoder used is the one the support answer found. The device list has microphones only and names
-  where a built-in one sits.
+  where a built-in one sits. On API 24 to 28 a phone call interrupts a recording.
 - `kmptoolkit-audio-recorder` (iOS): `createAudioRecorder()` and `createAudioInputs()`: capture on the shared engine,
   the app's own playback and a broadcast upload extension. `BroadcastAudioForwarder` puts app and microphone audio into
   the App Group for `AudioSources.broadcastExtension`; with `BroadcastOutputs` the extension also writes its own WAV

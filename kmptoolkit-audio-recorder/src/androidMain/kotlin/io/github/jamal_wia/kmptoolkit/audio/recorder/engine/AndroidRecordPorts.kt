@@ -39,6 +39,10 @@ internal class AndroidRecordFactory(private val context: Context) : RecordFactor
     override fun hasRecordPermission(): Boolean =
         context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
+    override fun isInCall(): Boolean = audioManager.mode.let {
+        it == AudioManager.MODE_IN_CALL || it == AudioManager.MODE_RINGTONE
+    }
+
     override fun supportsUnprocessedSource(): Boolean =
         audioManager.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED) == "true"
 

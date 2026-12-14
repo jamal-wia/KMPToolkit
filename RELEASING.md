@@ -370,7 +370,7 @@ Run on an API 24-25 device or image for A3a, on API 29-30 and on a current devic
 | A3 | Record a few seconds at 8000, 11025, 22050, 44100 and 48000. | Each records, or is refused with a typed error; with "Library resampler" on, a refused rate records. |
 | A3a | API 24-25 only: record a WAV for a minute, with "Split every, s" 10. | Parts appear, each with a correct header and playable. |
 | A4 | Start a recording in another app first, then one here; repeat with the other app starting second. | `MicrophoneBusy` or `InputSilenced`, never a silent file reported as good. |
-| A5 | Call the phone from another one during a recording, once with "Continue after interruption" off and once on. | Off: `Interrupted` with a finished file. On: it goes on after the call and `AudioLost` names the gap. |
+| A5 | (Also on an Android 9 or older phone, if there is one.) Call the phone from another one during a recording, once with "Continue after interruption" off and once on. | Off: `Interrupted` with a finished file. On: it goes on after the call and `AudioLost` names the gap. |
 | A5a | Start "Tone into live player", then take a call. | The player pauses, `Interrupted` is logged, nothing resumes by itself. |
 | A6 | "Foreground service (mic)", "Pause keeps input", record with the screen off for 30 minutes. | No gap. |
 | A7 | "Start in 5 s" and send the app to the background without the service. | `StartRefused` or `InputSilenced`. |

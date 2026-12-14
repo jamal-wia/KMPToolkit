@@ -35,6 +35,9 @@ import kotlinx.coroutines.flow.getAndUpdate
 
 private const val READ_DURATION_DIVISOR: Int = 100 // a read of 10 ms
 
+/** How many reads lie between two looks for a phone call below API 29: half a second. */
+private const val CALL_CHECK_READS: Int = 50
+
 /** What a record without a microphone has: no processing at all. */
 private val NO_PROCESSING: AppliedProcessing =
     AppliedProcessing(Applied.Off, Applied.Off, Applied.Off, Applied.Off, systemMicrophoneMode = null)
@@ -210,6 +213,8 @@ internal class AudioRecordEngine(
 
         /** The processing last told to the recorder; also updated from a platform callback. */
         private val processed: MutableStateFlow<AppliedProcessing?> = MutableStateFlow(null)
+        /** Below API 29: a call was seen and not yet seen to end. */
+        private val inCall: MutableStateFlow<Boolean> = MutableStateFlow(false)
         private val disposed: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
         // Set by stop(): nothing reaches the sink afterwards, whatever thread a late callback comes from.
@@ -296,7 +301,8 @@ internal class AudioRecordEngine(
         }
 
         fun resume(): EngineCallResult {
-            if (request.pause == PauseBehavior.KeepInput) {
+            // Also after an interruption that paused nothing: the records that run are kept.
+            if (request.pause == PauseBehavior.KeepInput || !paused.value) {
                 paused.value = false
                 return EngineCallResult.Success
             }
@@ -520,6 +526,7 @@ internal class AudioRecordEngine(
                 private var framesRead: Long = 0
                 private val overruns = OverrunDetector(record.bufferFrames.toLong())
                 private var awaitingFirst: Boolean = true
+                private var readsUntilCallCheck: Int = 0
 
                 fun step(): Boolean {
                     if (stopping.value) return false
@@ -535,6 +542,7 @@ internal class AudioRecordEngine(
                     val lost: Long = overruns.lostBefore(timestamp?.framePosition, framesRead, frames)
                     val firstFrame: Long = framesRead + lost
                     framesRead = firstFrame + frames
+                    watchCall()
                     // A kept input is read on so that its buffer does not overflow; the audio is dropped.
                     if (paused.value) return true
                     if (awaitingFirst && record.isRecording) {
@@ -553,6 +561,24 @@ internal class AudioRecordEngine(
                         platformGapFrames = lost,
                     )
                     return true
+                }
+
+                /**
+                 * Below API 29 the platform neither silences nor tells a recording about a call, so the audio mode is
+                 * looked at while the microphone is read.
+                 */
+                private fun watchCall() {
+                    if (!isMicrophone || records.sdk >= 29) return
+                    if (readsUntilCallCheck-- > 0) return
+                    readsUntilCallCheck = CALL_CHECK_READS - 1
+                    val calling: Boolean = records.isInCall()
+                    if (inCall.getAndUpdate { calling } == calling) return
+                    val event: EngineEvent = if (calling) {
+                        EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = false))
+                    } else {
+                        EngineEvent.InterruptionEnded(shouldResume = true)
+                    }
+                    emit(index, event)
                 }
 
                 /** Reads into [samples] and returns the number of values, or the platform's negative error code. */

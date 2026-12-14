@@ -71,6 +71,8 @@ written as the audio arrives.
   apps that opt out are silent; voice calls are never captured. The common `DeviceAudioScope` sources are refused.
 - One microphone owner per **process**: a recording in another process of your app (a `android:process` service) counts
   as another app (`MicrophoneBusy(null)` below API 29, silencing from API 29).
+- On API 24 to 28 a phone call is seen from the audio mode, looked at twice a second while audio is read: it is
+  `AudioSessionInterrupted`, handled by the `InterruptionPolicy`. Not seen during a pause that released the input.
 - Silencing is detected from API 29; on 24 to 28 a silenced recording is simply silent. A start refused by the system
   is `StartRefused(UNKNOWN)`, never `BACKGROUND_RESTRICTED`; a silenced start shows as `InputSilenced`. Below API 29 a
   microphone that does not record after start is `MicrophoneBusy(null)`.

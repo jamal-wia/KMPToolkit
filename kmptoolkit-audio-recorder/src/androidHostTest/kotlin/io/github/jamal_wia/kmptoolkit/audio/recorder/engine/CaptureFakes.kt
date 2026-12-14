@@ -119,6 +119,10 @@ internal class FakeRecordFactory(private val log: CallLog) : RecordFactory {
 
     override fun hasRecordPermission(): Boolean = permitted
 
+    var inCall: Boolean = false
+
+    override fun isInCall(): Boolean = inCall
+
     override fun supportsUnprocessedSource(): Boolean = unprocessed
 
     override fun supports(sampleRate: Int, channelCount: Int, encoding: PcmEncoding): Boolean =

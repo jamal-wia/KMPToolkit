@@ -114,6 +114,9 @@ internal interface RecordFactory {
 
     fun hasRecordPermission(): Boolean
 
+    /** Whether a phone call rings or is under way, as the audio mode says. */
+    fun isInCall(): Boolean
+
     /** Whether the device declares an unprocessed input source. */
     fun supportsUnprocessedSource(): Boolean
 

@@ -5,6 +5,7 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 import android.media.MediaRecorder
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RateConversion
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
@@ -182,6 +183,48 @@ class AudioRecordEngineTest {
         assertIs<EngineOpenResult.Opened>(open(harness.engine()))
 
         assertEquals(PcmEncoding.INT16, harness.records.built.single().spec.encoding)
+    }
+
+    private fun FakeRecord.blocks(count: Int) = repeat(count) { floatReads.add { FLOAT_FRAMES } }
+
+    @Test
+    fun `below api 29 a phone call interrupts the recording and its end is told`() = runTest {
+        harness.records.sdk = 28
+        val engine = harness.engine()
+        open(engine)
+        engine.start()
+        val record = harness.records.built.single()
+        record.blocks(150)
+        harness.loops.run(steps = 10)
+        harness.records.inCall = true
+        harness.loops.run(steps = 60)
+        harness.records.inCall = false
+        harness.loops.run(steps = 60)
+        // The interruption paused nothing, so resuming from it keeps the running record.
+        assertEquals(EngineCallResult.Success, engine.resume())
+
+        val told: List<EngineEvent> = harness.sink.events.map { it.second }
+            .filter { it is EngineEvent.Interrupted || it is EngineEvent.InterruptionEnded }
+        assertEquals(
+            listOf(
+                EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = false)),
+                EngineEvent.InterruptionEnded(shouldResume = true),
+            ),
+            told,
+        )
+        assertEquals(1, harness.records.built.size)
+    }
+
+    @Test
+    fun `from api 29 the audio mode is not watched`() = runTest {
+        val engine = harness.engine()
+        open(engine)
+        engine.start()
+        harness.records.inCall = true
+        harness.records.built.single().blocks(2)
+        harness.loops.run(steps = 2)
+
+        assertTrue(harness.sink.events.none { it.second is EngineEvent.Interrupted })
     }
 
     @Test
