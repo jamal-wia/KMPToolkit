@@ -60,6 +60,7 @@ internal class FakeWindowsLibraries {
 
     private fun allocate(dataOut: Pointer, bytes: ByteArray) {
         val memory = Memory(maxOf(1L, bytes.size.toLong()))
+        memory.clear() // the padding byte of an empty block would otherwise be whatever the heap held
         memory.write(0L, bytes, 0, bytes.size)
         allocations[Pointer.nativeValue(memory)] = memory
         allocated.incrementAndGet()
