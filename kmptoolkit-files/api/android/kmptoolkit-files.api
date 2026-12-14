@@ -373,6 +373,24 @@ public final class io/github/jamal_wia/kmptoolkit/files/FileResultKt {
 	public static final fun isSuccess (Lio/github/jamal_wia/kmptoolkit/files/FileResult;)Z
 }
 
+public abstract interface class io/github/jamal_wia/kmptoolkit/files/FileWriter {
+	public abstract fun append ([BII)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
+	public static synthetic fun append$default (Lio/github/jamal_wia/kmptoolkit/files/FileWriter;[BIIILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
+	public abstract fun close ()Lio/github/jamal_wia/kmptoolkit/files/FileResult;
+	public abstract fun getPath ()Ljava/lang/String;
+	public abstract fun getSize ()J
+	public abstract fun sync (Lio/github/jamal_wia/kmptoolkit/files/Durability;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
+	public static synthetic fun sync$default (Lio/github/jamal_wia/kmptoolkit/files/FileWriter;Lio/github/jamal_wia/kmptoolkit/files/Durability;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
+	public abstract fun writeAt (J[BII)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
+	public static synthetic fun writeAt$default (Lio/github/jamal_wia/kmptoolkit/files/FileWriter;J[BIIILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/files/FileWriter$DefaultImpls {
+	public static synthetic fun append$default (Lio/github/jamal_wia/kmptoolkit/files/FileWriter;[BIIILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
+	public static synthetic fun sync$default (Lio/github/jamal_wia/kmptoolkit/files/FileWriter;Lio/github/jamal_wia/kmptoolkit/files/Durability;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
+	public static synthetic fun writeAt$default (Lio/github/jamal_wia/kmptoolkit/files/FileWriter;J[BIIILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
+}
+
 public final class io/github/jamal_wia/kmptoolkit/files/KeyedMutex {
 	public fun <init> ()V
 	public final fun getActiveKeyCount ()I

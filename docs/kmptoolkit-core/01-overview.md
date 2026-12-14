@@ -24,6 +24,11 @@ It holds these things:
 - **`SharedAudioSession` and `SharedAudioEngine`** (iOS only, package `...core.audio`) — the one
   place that configures the process-wide `AVAudioSession` from what its holders need, and the one
   `AVAudioEngine` the suite's audio shares. The audio modules move onto them.
+- **The Android audio owners** (`AudioModeOwner` and `CommunicationDeviceOwner`, package `core.audio`): the only places the
+  suite changes the process-wide audio mode and communication device, reference counted; the last release withdraws the process's requests.
+- **The desktop audio host** (`DesktopAudioHost`, `jvm`, package `core.audio`): the one seam capture and playback open
+  their desktop streams through. It runs on Java Sound; on JDK 22+ it looks for a native host of the `ffm` compilation,
+  and no operating system has one yet.
 
 ## Why it exists
 
@@ -64,7 +69,7 @@ for the same reason, and so that playback can be the echo reference of the captu
   implementation detail.
 - **It is on the BOM** like every other artifact, so a classpath cannot end up with two different
   releases of it.
-- **It publishes `jvm`** only because modules that publish `jvm` depend on it: `kmptoolkit-video-player`,
+- **It publishes `jvm`** (with `kotlinx-coroutines-core` as an `api` dependency there) because modules that publish `jvm` depend on it: `kmptoolkit-video-player`,
   `kmptoolkit-audio-player`, `kmptoolkit-location` and `kmptoolkit-files` (on every target), the `jvm` source set of `kmptoolkit-storage`
   and `kmptoolkit-storage-jna` — a module cannot depend on one that lacks a target of its own. See
   `01-architecture.md` § "Desktop targets".

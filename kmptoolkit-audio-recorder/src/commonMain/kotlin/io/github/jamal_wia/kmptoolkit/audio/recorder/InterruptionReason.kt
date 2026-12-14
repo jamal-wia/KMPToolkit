@@ -71,4 +71,18 @@ public sealed interface InterruptionReason {
      * @since 2.2.0
      */
     public data class EngineDied(public val platformCode: Int? = null) : InterruptionReason
+
+    /**
+     * The input device disappeared and the request's [DeviceLossPolicy] says to stop.
+     *
+     * @since 8.0.0
+     */
+    public data object InputDeviceLost : InterruptionReason
+
+    /**
+     * The capture of device audio ended: the Android `MediaProjection` stopped or the iOS broadcast finished.
+     *
+     * @since 8.0.0
+     */
+    public data object ProjectionStopped : InterruptionReason
 }

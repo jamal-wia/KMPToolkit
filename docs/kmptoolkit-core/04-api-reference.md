@@ -211,3 +211,68 @@ One `AVAudioEngine` for the process, used only on one private serial queue. All 
 | Session holds | Every client holds its own `AudioSessionHold` while its lease may run, and stops or releases the lease before the hold. |
 | Media-services reset | The engine is dropped, every client gets `onEngineFailed(AudioEngineResetException)` once, its lease is dead, and the next `attach` creates a new engine. |
 | Configuration change | Every client is told once, then the engine is restarted if needed; a failure goes to `onEngineFailed`. |
+
+## `AudioModeOwner`, `CommunicationDeviceOwner` (Android only)
+
+Package `io.github.jamal_wia.kmptoolkit.core.audio`. `AudioManager.mode` and the communication device are one setting per
+process, so each has one reference-counted owner.
+
+```kotlin
+@ToolkitInternalApi public interface AudioModeOwner { public fun acquire(mode: Int): AudioModeHold }
+@ToolkitInternalApi public interface AudioModeHold { public fun release() }
+@ToolkitInternalApi public fun sharedAudioModeOwner(context: Context): AudioModeOwner
+
+@ToolkitInternalApi public interface CommunicationDeviceOwner {
+    public fun request(device: AudioDeviceInfo): CommunicationDeviceHold
+}
+@ToolkitInternalApi public interface CommunicationDeviceHold { public fun release() }
+@ToolkitInternalApi public enum class CommunicationDeviceRefusal { UNSUPPORTED, REFUSED, FAILED }
+@ToolkitInternalApi public class CommunicationDeviceRefusedException : RuntimeException { val reason: CommunicationDeviceRefusal }
+@ToolkitInternalApi public fun sharedCommunicationDeviceOwner(context: Context): CommunicationDeviceOwner
+```
+
+| Behaviour | Contract |
+|---|---|
+| Restore (mode) | The last live hold's release writes the mode the first hold found, if it was `MODE_NORMAL` or `MODE_IN_COMMUNICATION`, and `MODE_NORMAL` otherwise. A read that still shows the previous round's mode (the platform applies writes late) counts as what that round restored. |
+| Nested holds | The newest live hold's mode or device is in force; releasing it returns to the previous one. |
+| Foreign change | The last release withdraws this process's requests anyway (clears the device, restores the mode): a request left behind would come back into force later. An earlier release does not overwrite a mode or device somebody else set. |
+| Device restore | The last release calls `clearCommunicationDevice()`, which removes only this process's request. No earlier device is requested again, so a choice the same app made before the first hold is withdrawn. |
+| Same process | The request slot is per process. A component of the app that sets the mode or device itself while a suite hold lives must go through the owner, or set it again after the release. |
+| Below API 31 | `request` throws `UNSUPPORTED`; Bluetooth SCO there is the caller's job. |
+| Refusal | A refused or failing request throws and counts nothing. |
+| `release()` | Idempotent. Safe from any thread. |
+
+The library declares no permission. Both calls need `MODIFY_AUDIO_SETTINGS` in the app's manifest to have an effect.
+
+## `DesktopAudioHost` (`jvm` only)
+
+Package `io.github.jamal_wia.kmptoolkit.core.audio`, all `@ToolkitInternalApi`. `desktopAudioHost(preferNative)` returns
+the process's host, the same instance for the same choice.
+
+```kotlin
+public fun desktopAudioHost(preferNative: Boolean): DesktopAudioHost
+
+public interface DesktopAudioHost {
+    val runtime: DesktopAudioRuntime          // JAVA_SOUND_ONLY, NATIVE_MACOS, NATIVE_WINDOWS, NATIVE_LINUX
+    val nativeFailure: Throwable?             // why a preferred native host could not load
+    val devices: StateFlow<List<DesktopDevice>>
+    fun openCapture(request: DesktopStreamRequest, sink: DesktopCaptureSink): DesktopCaptureStream
+    fun openRender(request: DesktopStreamRequest, source: DesktopRenderSource): DesktopRenderStream
+    fun openDeviceAudio(target: DesktopDeviceAudioTarget, request: DesktopStreamRequest,
+                        sink: DesktopCaptureSink): DesktopCaptureStream
+}
+public interface NativeAudioHostProvider { fun create(osName: String): DesktopAudioHost? }
+```
+
+| Behaviour | Contract |
+|---|---|
+| Runtime gate | With `preferNative` on JDK 22+, the class `core.audio.ffm.NativeAudioHosts` is loaded by name; on older JDKs it is never asked for. No binding exists yet, so the answer is the Java Sound host. A load failure falls back too and is kept in `nativeFailure`. |
+| Failures | `DesktopAudioException` with a `DesktopAudioError`; a Java Sound host answers `openDeviceAudio` with `UNSUPPORTED_RUNTIME`. |
+| Formats | Samples cross the seam as interleaved `Float`. A `FLOAT32` request falls back to 16-bit when the device has no float line; `DesktopStream.format` says which. |
+| Threads | Each running stream has its own daemon thread. After `stop()` returns, no callback runs, unless `stop()` was called from that callback. |
+| Stop and resume | A playback `stop()` keeps the queued sound, `flush()` discards it. A capture restart drops what arrived while stopped. |
+| Lost device | A line that keeps transferring nothing for about two seconds, or that throws, ends the stream with `onError`. |
+| Devices | Java Sound has no device events: the list is read every 2 s, only while `devices` is collected. `value` is the last read. An id is the mixer name, numbered when two devices share it. |
+
+Java Sound gives no capture timestamps and no lost-frame counts: `captureTimeNanos` is `null`, `platformGapFrames` is 0.
+

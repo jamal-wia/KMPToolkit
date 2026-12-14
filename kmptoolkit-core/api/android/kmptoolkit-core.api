@@ -20,3 +20,42 @@ public abstract interface annotation class io/github/jamal_wia/kmptoolkit/core/T
 public abstract interface annotation class io/github/jamal_wia/kmptoolkit/core/ToolkitInternalApi : java/lang/annotation/Annotation {
 }
 
+public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/AudioModeHold {
+	public abstract fun release ()V
+}
+
+public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/AudioModeOwner {
+	public abstract fun acquire (I)Lio/github/jamal_wia/kmptoolkit/core/audio/AudioModeHold;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/AudioModeOwnerKt {
+	public static final fun sharedAudioModeOwner (Landroid/content/Context;)Lio/github/jamal_wia/kmptoolkit/core/audio/AudioModeOwner;
+}
+
+public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/CommunicationDeviceHold {
+	public abstract fun release ()V
+}
+
+public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/CommunicationDeviceOwner {
+	public abstract fun request (Landroid/media/AudioDeviceInfo;)Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationDeviceHold;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/CommunicationDeviceOwnerKt {
+	public static final fun sharedCommunicationDeviceOwner (Landroid/content/Context;)Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationDeviceOwner;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/CommunicationDeviceRefusal : java/lang/Enum {
+	public static final field FAILED Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationDeviceRefusal;
+	public static final field REFUSED Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationDeviceRefusal;
+	public static final field UNSUPPORTED Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationDeviceRefusal;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationDeviceRefusal;
+	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationDeviceRefusal;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/CommunicationDeviceRefusedException : java/lang/RuntimeException {
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationDeviceRefusal;Ljava/lang/Throwable;)V
+	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationDeviceRefusal;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getReason ()Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationDeviceRefusal;
+}
+

@@ -1,14 +1,19 @@
 plugins {
     id("kmptoolkit.library")
     id("kmptoolkit.publish")
+    // Robolectric for the Android audio owners (ShadowAudioManager).
+    id("kmptoolkit.androidtest")
+    // The `ffm` compilation of the jvm target: the native desktop audio hosts, loaded by name on JDK 22+.
+    id("kmptoolkit.ffm")
 }
 
 kmptoolkitPublish {
     pomName.set("KMPToolkit Core")
     pomDescription.set(
         "Internal support artifact of the KMPToolkit suite: the cross-module internal API marker, " +
-            "the state-machine lock the suite's players and recorder share, and the shared iOS audio " +
-            "session and engine. Not meant to be " +
+            "the state-machine lock the suite's players and recorder share, the shared iOS audio " +
+            "session and engine, the owners of the process-wide Android audio settings and the " +
+            "desktop audio host. Not meant to be " +
             "depended on directly — it is pulled in transitively by the modules that need it, and " +
             "nothing in it carries a compatibility promise."
     )
@@ -29,6 +34,10 @@ kotlin {
     sourceSets {
         iosMain.dependencies {
             // api: the audio-session coordinator exposes its events as a Flow.
+            api(libs.kotlinx.coroutines.core)
+        }
+        jvmMain.dependencies {
+            // api: DesktopAudioHost.devices is a StateFlow.
             api(libs.kotlinx.coroutines.core)
         }
         commonTest.dependencies {

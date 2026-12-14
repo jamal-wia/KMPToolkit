@@ -9,20 +9,30 @@ silently folded into `Changed`, since minor version bumps are not yet a compatib
 
 ## [Unreleased]
 
+The shared contracts of 8.0.0. The types below are public and complete, but nothing records, plays or writes through them yet.
+
 ### Breaking
 
+- `kmptoolkit-audio-recorder`: new `RecorderError` cases (`MicrophoneBusy`, `UnsupportedProcessing`, `UnsupportedSource`, `UnsupportedCodec`, `InputUnavailable`, `OutputOpenFailed`, `StartRefused`) and `InterruptionReason` cases (`InputDeviceLost`, `ProjectionStopped`); nothing reports them yet. An exhaustive `when` over either type no longer compiles without them.
 - `kmptoolkit-audio-recorder` (iOS): `createAudioRecorder` gains `managesAudioSession: Boolean = true` as its last parameter. Kotlin call sites compile unchanged; precompiled callers and Swift call sites pass the new argument.
 - `kmptoolkit-audio-recorder` (iOS): only one recorder of the process can hold the microphone. `prepare()` of a second one, while the first is prepared, fails with `EngineFailure(PREPARE)`.
 - `kmptoolkit-audio-recorder`, `kmptoolkit-audio-player`, `kmptoolkit-video-player` (iOS): releasing the last holder of the audio session restores the category, mode and options found before. A player used to leave the session in `Playback`.
 
-### Changed
-
-- iOS: the recorder, the audio player and the video player share one audio-session coordinator. A player loading during a recording no longer switches the session to `Playback`, and a recording that ends under a loaded player leaves it in `Playback`.
-- iOS players: a session the system refuses to configure or activate now fails the load (`PlayerState.Error` / `VideoPlayerState.Error`) instead of being ignored.
-
 ### Added
 
+- `kmptoolkit-audio-recorder`: the value types of a recording request (`RecordingRequest`, `AudioSources`, `CaptureFormat`, `ProcessingRequest`, `InputSelection`, `RecordingOutputs`, the policies), of its read-back and results (`PreparedRecording`, `RecordingEvent`, `RecordingResult`, `AudioChunk`, `LevelReading`, `SupportReport`), `AudioInputs`, `wav.PcmFormat`, the Android `AudioSources.deviceAudio(projection)` and iOS `AudioSources.broadcastExtension` sources, and the internal engine, encoder and monitor ports.
+- `kmptoolkit-audio-recorder` and `-testing`: the `jvm` target. There is no desktop capture yet: `prepare` fails with a typed error.
+- `kmptoolkit-audio-player`: the live player types (`live.LiveAudioPlayer`, `LivePlaybackConfig`, states, events, errors and the internal `LiveOutputEngine`). There is no factory yet.
+- `kmptoolkit-files`: the `FileWriter` interface. Nothing returns one yet.
+- `kmptoolkit-core` (internal, `@ToolkitInternalApi`): on Android, `AudioModeOwner` and `CommunicationDeviceOwner` (package `core.audio`), the reference-counted owners of the process-wide audio mode and communication device.
+- `kmptoolkit-core` (internal, `@ToolkitInternalApi`): on desktop, `DesktopAudioHost` over Java Sound with a runtime gate for native hosts on JDK 22+ (none is implemented yet); the `jvm` variant now exposes `kotlinx-coroutines-core`.
 - `kmptoolkit-core` (iOS, internal `@ToolkitInternalApi`, no compatibility promise): a coordinator of the process-wide `AVAudioSession` that merges what its holders need and restores the previous configuration, and a shared `AVAudioEngine` host. The artifact now exposes `kotlinx-coroutines-core` on iOS.
+
+### Changed
+
+- `kmptoolkit-audio-recorder`: `kmptoolkit-core` and `kmptoolkit-files` are now `api` dependencies.
+- iOS: the recorder, the audio player and the video player share one audio-session coordinator. A player loading during a recording no longer switches the session to `Playback`, and a recording that ends under a loaded player leaves it in `Playback`.
+- iOS players: a session the system refuses to configure or activate now fails the load (`PlayerState.Error` / `VideoPlayerState.Error`) instead of being ignored.
 
 ## [7.0.0] - <date at release>
 

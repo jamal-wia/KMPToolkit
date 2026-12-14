@@ -325,3 +325,27 @@ public interface AudioRecorder {
      */
     public fun release()
 }
+
+/**
+ * What [AudioRecorder] opened for a request.
+ *
+ * @param input the microphone in use; null when the sources contain no microphone.
+ * @param files the first part of each file output.
+ * @since 8.0.0
+ */
+public class PreparedRecording(
+    public val id: RecordingId,
+    public val format: ActualFormat,
+    public val input: ActualInput?,
+    public val processing: AppliedProcessing,
+    public val files: List<PlannedFile>,
+) {
+    override fun equals(other: Any?): Boolean =
+        this === other || other is PreparedRecording && id == other.id && format == other.format &&
+            input == other.input && processing == other.processing && files == other.files
+
+    override fun hashCode(): Int = listOf(id, format, input, processing, files).hashCode()
+
+    override fun toString(): String =
+        "PreparedRecording(id=$id, format=$format, input=$input, processing=$processing, files=$files)"
+}

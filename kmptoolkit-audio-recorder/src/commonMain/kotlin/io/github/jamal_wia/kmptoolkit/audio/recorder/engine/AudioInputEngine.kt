@@ -1,0 +1,165 @@
+package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
+
+import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualFormat
+import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AppliedProcessing
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
+import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
+import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
+import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest
+import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * Microphone permission as the platform reports it; [Unknown] on desktop.
+ *
+ * @since 8.0.0
+ */
+@ToolkitInternalApi
+public enum class PermissionState { Granted, Denied, NotDetermined, Unknown }
+
+/**
+ * The platform input, reduced to the calls the recorder needs. An engine decides no policy and reports only what the
+ * platform tells it.
+ *
+ * Calls come in this order, from one caller at a time:
+ * - [open] opens the platform input; no audio is delivered yet. A refused open leaves nothing open.
+ * - [start] makes audio flow. The recorder calls it from its own start, or already at prepare when the request has
+ *   pre-roll or a trigger.
+ * - [pause] stops delivery; with [io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior.ReleaseInput] in
+ *   `spec.request` the engine also releases the platform input, with `KeepInput` it keeps it open. [resume] continues,
+ *   reopening where needed. Blocks already in flight may still arrive after [pause]; the recorder discards them.
+ * - [stop] ends delivery: nothing reaches the sink after it returns. A stopped engine is not started again.
+ * - [close] releases everything. [stop] and [close] may be called in any state and repeatedly; after [close] the engine
+ *   may be opened again.
+ *
+ * @since 8.0.0
+ */
+@ToolkitInternalApi
+public interface AudioInputEngine {
+    /** Never requests the permission. */
+    public fun permission(): PermissionState
+
+    public suspend fun support(request: RecordingRequest): SupportReport
+
+    /** Opens the platform input or inputs and pushes audio and events to [sink], from any thread, until [close]. */
+    public suspend fun open(spec: EngineOpenSpec, sink: EngineSink): EngineOpenResult
+
+    public fun start(): EngineCallResult
+
+    public fun pause(): EngineCallResult
+
+    public fun resume(): EngineCallResult
+
+    /** Idempotent, never throws. */
+    public fun stop()
+
+    /** Idempotent, never throws. */
+    public fun close()
+
+    public val devices: StateFlow<List<AudioDeviceInfo>>
+}
+
+/**
+ * What to open.
+ *
+ * @param generation token the engine passes back to the sink, so audio of an old session is discarded.
+ * @since 8.0.0
+ */
+@ToolkitInternalApi
+public class EngineOpenSpec(
+    public val request: RecordingRequest,
+    public val generation: Long,
+)
+
+/**
+ * Outcome of [AudioInputEngine.open].
+ *
+ * @since 8.0.0
+ */
+@ToolkitInternalApi
+public sealed interface EngineOpenResult {
+    public class Opened(
+        public val format: ActualFormat,
+        public val input: ActualInput?,
+        public val processing: AppliedProcessing,
+    ) : EngineOpenResult
+
+    public class Refused(public val error: RecorderError) : EngineOpenResult
+}
+
+/**
+ * Outcome of a start, pause or resume of the engine.
+ *
+ * @since 8.0.0
+ */
+@ToolkitInternalApi
+public sealed interface EngineCallResult {
+    public data object Success : EngineCallResult
+
+    public data class Failure(public val error: RecorderError) : EngineCallResult
+}
+
+/**
+ * Where an engine delivers. Called from platform threads; never blocks.
+ *
+ * @since 8.0.0
+ */
+@ToolkitInternalApi
+public interface EngineSink {
+    /**
+     * Audio of [track]. [buffer] holds [frames] interleaved frames from [offset] (an index into the array) and is
+     * copied before this returns, so the engine may reuse it.
+     *
+     * @param platformGapFrames frames the platform lost right before this block.
+     */
+    public fun onAudio(
+        generation: Long,
+        track: Int,
+        buffer: FloatArray,
+        offset: Int,
+        frames: Int,
+        channelCount: Int,
+        precision: CapturePrecision,
+        captureTimeNanos: Long?,
+        platformGapFrames: Long,
+    )
+
+    /**
+     * Something the platform reported about [track]; 0 for what belongs to no particular track
+     * (interruption, processing).
+     */
+    public fun onEvent(generation: Long, track: Int, event: EngineEvent)
+}
+
+/**
+ * What an engine reports on its own.
+ *
+ * @since 8.0.0
+ */
+@ToolkitInternalApi
+public sealed interface EngineEvent {
+    /** The first non-empty platform buffer after open, resume or restart. */
+    public data object FirstAudio : EngineEvent
+
+    public data class InputChanged(public val input: ActualInput) : EngineEvent
+
+    public data class Silenced(public val silenced: Boolean) : EngineEvent
+
+    public data class Interrupted(public val reason: InterruptionReason) : EngineEvent
+
+    public data class InterruptionEnded(public val shouldResume: Boolean) : EngineEvent
+
+    public data class ProcessingChanged(public val applied: AppliedProcessing) : EngineEvent
+
+    /** The selected input device disappeared. */
+    public data object DeviceLost : EngineEvent
+
+    /** The engine restarted the input and [gapFrames] are missing. */
+    public data class Restarted(public val gapFrames: Long) : EngineEvent
+
+    /** The input broke beyond use. */
+    public data class Died(public val platformCode: Int?) : EngineEvent
+}
