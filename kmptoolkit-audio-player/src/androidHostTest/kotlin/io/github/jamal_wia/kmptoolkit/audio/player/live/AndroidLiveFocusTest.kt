@@ -1,0 +1,50 @@
+@file:OptIn(ToolkitInternalApi::class)
+
+package io.github.jamal_wia.kmptoolkit.audio.player.live
+
+import android.app.Application
+import android.content.Context
+import android.media.AudioManager
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class AndroidLiveFocusTest {
+
+    private val application: Application = RuntimeEnvironment.getApplication()
+    private val shadow = shadowOf(application.getSystemService(Context.AUDIO_SERVICE) as AudioManager)
+
+    @Test
+    fun `losses and gains of the platform are passed on and ducking is not`() {
+        val changes: MutableList<FocusChange> = mutableListOf()
+        val request: AutoCloseable? = AndroidLiveFocus(application)
+            .request(LivePlaybackUsage.VoiceCommunication) { changes.add(it) }
+        assertNotNull(request)
+        val platform = shadow.lastAudioFocusRequest.listener
+
+        platform.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        platform.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+        platform.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        platform.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+        request.close()
+
+        assertEquals(listOf(FocusChange.LOST, FocusChange.REGAINED, FocusChange.LOST_FOR_GOOD), changes)
+        assertNotNull(shadow.lastAbandonedAudioFocusRequest)
+    }
+
+    @Test
+    fun `a refusal of the platform is no request`() {
+        shadow.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+
+        assertNull(AndroidLiveFocus(application).request(LivePlaybackUsage.Media) {})
+    }
+}

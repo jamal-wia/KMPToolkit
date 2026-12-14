@@ -2,6 +2,7 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
+import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
@@ -65,18 +66,47 @@ internal object ThreadRenderLoops : RenderLoops {
     }
 }
 
+/** What the platform says about the audio focus of a request. */
+internal enum class FocusChange {
+    /** Taken for a while, as by a phone call; [REGAINED] follows. */
+    LOST,
+
+    /** Taken for good; nothing follows. */
+    LOST_FOR_GOOD,
+
+    REGAINED,
+}
+
+internal fun interface LiveFocus {
+    /** Null when the platform refuses. [listener] is called on a platform thread until the request is closed. */
+    fun request(usage: LivePlaybackUsage, listener: (FocusChange) -> Unit): AutoCloseable?
+}
+
 /**
  * Live playback over `AudioTrack`. Calls come from one caller at a time; a render loop pulls while started. With
  * [LivePlaybackUsage.VoiceCommunication] it holds the communication mode while the output is open.
+ *
+ * It holds the audio focus while started. A loss pauses the output and is reported as an interruption; nothing starts
+ * again by itself, the end of a passing loss is only reported.
+ *
+ * A [LiveRenderSource] must not call the engine from the render thread's own callbacks while another thread may be
+ * pausing or closing it.
  */
 internal class AudioTrackLiveEngine(
     private val tracks: LiveTrackFactory,
     private val loops: RenderLoops,
     private val communicationMode: () -> AutoCloseable,
+    private val audioFocus: LiveFocus,
 ) : LiveOutputEngine {
 
     private val output: MutableStateFlow<Output?> = MutableStateFlow(null)
     private var source: LiveRenderSource? = null
+
+    // Focus changes arrive on a platform thread; this orders them with the caller. The three fields below are its.
+    private val lock: StateMachineLock = StateMachineLock()
+    private var focus: AutoCloseable? = null
+    private var listening: Any? = null // identifies the request whose changes still count
+    private var interrupted: Boolean = false
 
     override fun open(format: LiveAudioFormat, usage: LivePlaybackUsage, volume: Float): LiveResult<Unit> {
         close()
@@ -92,9 +122,12 @@ internal class AudioTrackLiveEngine(
                 if (!held) track.release()
             }
         }
-        val opened = Output(track, mode, format)
+        val opened = Output(track, mode, format, usage)
         output.value = opened
-        track.setRoutingListener { track.route?.let { source?.onRouteChanged(it) } }
+        track.setRoutingListener {
+            // A report already posted to the platform thread may run after close.
+            if (output.value === opened) track.route?.let { source?.onRouteChanged(it) }
+        }
         return LiveResult.Success(Unit)
     }
 
@@ -102,26 +135,96 @@ internal class AudioTrackLiveEngine(
         this.source = source
     }
 
-    override fun start(): LiveResult<Unit> = output.value?.let { it.run(); LiveResult.Success(Unit) } ?: closed()
+    override fun start(): LiveResult<Unit> = lock.exclusive {
+        val opened: Output = output.value ?: return@exclusive closed()
+        if (focus == null || interrupted) {
+            val granted: AutoCloseable = requestFocus(opened.usage)
+                ?: return@exclusive LiveResult.Failure(
+                    LivePlaybackError.SessionRefused(domain = "android.audio_focus", code = null),
+                )
+            focus?.close()
+            focus = granted
+            interrupted = false
+        }
+        opened.run()
+        LiveResult.Success(Unit)
+    }
 
-    override fun pause(): LiveResult<Unit> = output.value?.let { it.halt(); LiveResult.Success(Unit) } ?: closed()
+    override fun pause(): LiveResult<Unit> = lock.exclusive {
+        val opened: Output = output.value ?: return@exclusive closed()
+        opened.halt()
+        // While interrupted the request stays, or the end of the interruption would never be heard of.
+        if (!interrupted) abandonFocus()
+        LiveResult.Success(Unit)
+    }
 
     override fun flush() {
-        output.value?.flush()
+        lock.exclusive { output.value?.flush() }
     }
 
     override suspend fun drain() {
         val opened: Output = output.value ?: return
         val target: Int = opened.rendered.value
-        // Wrap-safe: the difference of two 32 bit positions.
-        while (output.value === opened && target - opened.track.playbackHeadFrames > 0) {
+        // Wrap-safe: the difference of two 32 bit positions. A failed output never plays the rest.
+        while (output.value === opened && !opened.failed.value && target - opened.track.playbackHeadFrames > 0) {
             delay(10.milliseconds)
         }
     }
 
     override fun close() {
-        output.getAndUpdate { null }?.dispose()
+        lock.exclusive {
+            abandonFocus()
+            output.getAndUpdate { null }?.dispose()
+        }
     }
+
+    private fun requestFocus(usage: LivePlaybackUsage): AutoCloseable? {
+        val token = Any()
+        val previous: Any? = listening
+        listening = token
+        val granted: AutoCloseable? = audioFocus.request(usage) { onFocus(token, it) }
+        if (granted == null) listening = previous
+        return granted
+    }
+
+    private fun abandonFocus() {
+        listening = null
+        interrupted = false
+        focus?.close()
+        focus = null
+    }
+
+    private fun onFocus(token: Any, change: FocusChange) {
+        // The source is told outside the lock, so that it may take locks of its own.
+        val report: Report? = lock.exclusive {
+            val opened: Output? = output.value
+            if (opened == null || listening !== token) return@exclusive null
+            val wasInterrupted: Boolean = interrupted
+            when (change) {
+                FocusChange.LOST -> {
+                    interrupted = true
+                    opened.halt()
+                }
+                FocusChange.LOST_FOR_GOOD -> {
+                    opened.halt()
+                    abandonFocus()
+                }
+                FocusChange.REGAINED -> interrupted = false
+            }
+            when {
+                change != FocusChange.REGAINED && !wasInterrupted -> Report.INTERRUPTED
+                change == FocusChange.REGAINED && wasInterrupted -> Report.ENDED
+                else -> null
+            }
+        }
+        when (report) {
+            Report.INTERRUPTED -> source?.onInterrupted()
+            Report.ENDED -> source?.onInterruptionEnded(shouldResume = true)
+            null -> Unit
+        }
+    }
+
+    private enum class Report { INTERRUPTED, ENDED }
 
     private fun closed(): LiveResult<Unit> = LiveResult.Failure(LivePlaybackError.OutputUnavailable(platformCode = null))
 
@@ -129,7 +232,10 @@ internal class AudioTrackLiveEngine(
         val track: LiveTrack,
         private val mode: AutoCloseable?,
         format: LiveAudioFormat,
+        val usage: LivePlaybackUsage,
     ) {
+        val failed: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
         private val channels: Int = format.channelCount
         private val blockFrames: Int = maxOf(1, format.sampleRate / BLOCK_DIVISOR)
         private val block: FloatArray = FloatArray(blockFrames * channels)
@@ -190,6 +296,7 @@ internal class AudioTrackLiveEngine(
             }
             val written: Int = track.write(block, pendingOffset, pendingSize)
             if (written < 0) {
+                failed.value = true
                 if (!stopping.value) source?.onFailed(LivePlaybackError.OutputUnavailable(written))
                 return false
             }

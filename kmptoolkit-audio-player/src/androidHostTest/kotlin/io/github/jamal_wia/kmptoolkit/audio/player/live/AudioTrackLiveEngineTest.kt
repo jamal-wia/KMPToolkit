@@ -69,13 +69,34 @@ private class CountingSource : LiveRenderSource {
         routes.add(output)
     }
 
-    override fun onInterrupted() = Unit
+    val interruptions: MutableList<String> = mutableListOf()
 
-    override fun onInterruptionEnded(shouldResume: Boolean) = Unit
+    override fun onInterrupted() {
+        interruptions.add("began")
+    }
+
+    override fun onInterruptionEnded(shouldResume: Boolean) {
+        interruptions.add("ended($shouldResume)")
+    }
 
     override fun onFailed(error: LivePlaybackError) {
         failures.add(error)
     }
+}
+
+private class FakeFocus : LiveFocus {
+    var refuses: Boolean = false
+    val listeners: MutableList<(FocusChange) -> Unit> = mutableListOf()
+    var held: Int = 0
+
+    override fun request(usage: LivePlaybackUsage, listener: (FocusChange) -> Unit): AutoCloseable? {
+        if (refuses) return null
+        listeners.add(listener)
+        held++
+        return AutoCloseable { held-- }
+    }
+
+    fun change(change: FocusChange) = listeners.last().invoke(change)
 }
 
 private class Loops : RenderLoops {
@@ -101,6 +122,7 @@ class AudioTrackLiveEngineTest {
     private val source = CountingSource()
     private var modeHeld = 0
     private var trackRefused = false
+    private val focus = FakeFocus()
     private val engine = AudioTrackLiveEngine(
         tracks = { _, _, _ -> if (trackRefused) null else track },
         loops = loops,
@@ -108,6 +130,7 @@ class AudioTrackLiveEngineTest {
             modeHeld++
             AutoCloseable { modeHeld-- }
         },
+        audioFocus = focus,
     ).also { it.setRenderSource(source) }
 
     private fun openAndStart(usage: LivePlaybackUsage = LivePlaybackUsage.Media) {
@@ -217,5 +240,98 @@ class AudioTrackLiveEngineTest {
         track.routing!!.invoke()
 
         assertEquals(listOf(LiveOutputRoute.BLUETOOTH), source.routes)
+    }
+
+    @Test
+    fun `a passing focus loss pauses and its end is only reported`() {
+        openAndStart()
+
+        focus.change(FocusChange.LOST)
+        focus.change(FocusChange.LOST)
+
+        assertEquals(1, loops.joins)
+        assertEquals("pause", track.log.last())
+        focus.change(FocusChange.REGAINED)
+        assertEquals(listOf("began", "ended(true)"), source.interruptions)
+        assertEquals(1, loops.steps.size)
+    }
+
+    @Test
+    fun `a pause while interrupted keeps the request so that the end is heard`() {
+        openAndStart()
+        focus.change(FocusChange.LOST)
+
+        engine.pause()
+
+        assertEquals(1, focus.held)
+        focus.change(FocusChange.REGAINED)
+        assertEquals(listOf("began", "ended(true)"), source.interruptions)
+    }
+
+    @Test
+    fun `a focus lost for good is abandoned and asked again on start`() {
+        openAndStart()
+
+        focus.change(FocusChange.LOST_FOR_GOOD)
+
+        assertEquals(0, focus.held)
+        assertEquals(listOf("began"), source.interruptions)
+        engine.start()
+        assertEquals(1, focus.held)
+        assertEquals(2, loops.steps.size)
+    }
+
+    @Test
+    fun `a refused focus refuses the start`() {
+        engine.open(MONO, LivePlaybackUsage.Media, 1f)
+        focus.refuses = true
+
+        val started = engine.start()
+
+        assertIs<LivePlaybackError.SessionRefused>(assertIs<LiveResult.Failure>(started).error)
+        assertTrue(loops.steps.isEmpty())
+    }
+
+    @Test
+    fun `pause and close give the focus back and late changes are ignored`() {
+        openAndStart()
+
+        engine.pause()
+        assertEquals(0, focus.held)
+        focus.change(FocusChange.LOST)
+        engine.start()
+        engine.close()
+        focus.change(FocusChange.LOST)
+
+        assertEquals(0, focus.held)
+        assertEquals(emptyList(), source.interruptions)
+    }
+
+    @Test
+    fun `a route report that arrives after close is dropped`() {
+        openAndStart()
+        track.route = LiveOutputRoute.SPEAKER
+        val posted: () -> Unit = track.routing!!
+
+        engine.close()
+        posted()
+
+        assertEquals(emptyList(), source.routes)
+    }
+
+    @Test
+    fun `drain of an output that failed ends`() = runTest {
+        openAndStart()
+        loops.run()
+        track.takes.add(-6)
+        val drain = launch { engine.drain() }
+        runCurrent()
+        assertTrue(drain.isActive)
+
+        loops.run()
+        advanceTimeBy(20)
+        runCurrent()
+
+        assertTrue(drain.isCompleted)
     }
 }

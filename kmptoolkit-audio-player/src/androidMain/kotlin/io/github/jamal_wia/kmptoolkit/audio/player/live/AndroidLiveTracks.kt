@@ -2,13 +2,16 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
+import android.annotation.TargetApi
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRouting
 import android.media.AudioTrack
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
@@ -26,7 +29,55 @@ internal fun androidLiveEngine(context: Context): AudioTrackLiveEngine {
                 sharedAudioModeOwner(application).acquire(AudioManager.MODE_IN_COMMUNICATION)
             AutoCloseable { hold.release() }
         },
+        audioFocus = AndroidLiveFocus(application),
     )
+}
+
+/** The audio focus of the system. A loss that only asks to duck is left to the system to duck. */
+internal class AndroidLiveFocus(context: Context) : LiveFocus {
+    private val audioManager: AudioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+    override fun request(usage: LivePlaybackUsage, listener: (FocusChange) -> Unit): AutoCloseable? {
+        val platform = AudioManager.OnAudioFocusChangeListener { change ->
+            when (change) {
+                AudioManager.AUDIOFOCUS_LOSS -> listener(FocusChange.LOST_FOR_GOOD)
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> listener(FocusChange.LOST)
+                AudioManager.AUDIOFOCUS_GAIN -> listener(FocusChange.REGAINED)
+            }
+        }
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            requestSince26(usage, platform)
+        } else {
+            requestBefore26(usage, platform)
+        }
+    }
+
+    @TargetApi(Build.VERSION_CODES.O)
+    private fun requestSince26(
+        usage: LivePlaybackUsage,
+        listener: AudioManager.OnAudioFocusChangeListener,
+    ): AutoCloseable? {
+        val request: AudioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(liveAttributes(usage))
+            .setOnAudioFocusChangeListener(listener, Handler(Looper.getMainLooper()))
+            .build()
+        if (audioManager.requestAudioFocus(request) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return null
+        return AutoCloseable { audioManager.abandonAudioFocusRequest(request) }
+    }
+
+    @Suppress("DEPRECATION") // AudioFocusRequest does not exist below API 26.
+    private fun requestBefore26(
+        usage: LivePlaybackUsage,
+        listener: AudioManager.OnAudioFocusChangeListener,
+    ): AutoCloseable? {
+        val stream: Int = when (usage) {
+            LivePlaybackUsage.Media -> AudioManager.STREAM_MUSIC
+            LivePlaybackUsage.VoiceCommunication -> AudioManager.STREAM_VOICE_CALL
+        }
+        val answer: Int = audioManager.requestAudioFocus(listener, stream, AudioManager.AUDIOFOCUS_GAIN)
+        if (answer != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return null
+        return AutoCloseable { audioManager.abandonAudioFocus(listener) }
+    }
 }
 
 private object AndroidLiveTracks : LiveTrackFactory {
@@ -48,7 +99,7 @@ private object AndroidLiveTracks : LiveTrackFactory {
             val minimum: Int = AudioTrack.getMinBufferSize(format.sampleRate, mask, AudioFormat.ENCODING_PCM_FLOAT)
             if (minimum <= 0) return null
             AudioTrack.Builder()
-                .setAudioAttributes(attributes(usage))
+                .setAudioAttributes(liveAttributes(usage))
                 .setAudioFormat(audioFormat.build())
                 .setBufferSizeInBytes(minimum * 2)
                 .setTransferMode(AudioTrack.MODE_STREAM)
@@ -65,19 +116,19 @@ private object AndroidLiveTracks : LiveTrackFactory {
         track.setVolume(volume)
         return AndroidLiveTrack(track)
     }
+}
 
-    private fun attributes(usage: LivePlaybackUsage): AudioAttributes {
-        val builder: AudioAttributes.Builder = AudioAttributes.Builder()
-        when (usage) {
-            LivePlaybackUsage.Media -> builder
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-            LivePlaybackUsage.VoiceCommunication -> builder
-                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-        }
-        return builder.build()
+private fun liveAttributes(usage: LivePlaybackUsage): AudioAttributes {
+    val builder: AudioAttributes.Builder = AudioAttributes.Builder()
+    when (usage) {
+        LivePlaybackUsage.Media -> builder
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+        LivePlaybackUsage.VoiceCommunication -> builder
+            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
     }
+    return builder.build()
 }
 
 private class AndroidLiveTrack(private val track: AudioTrack) : LiveTrack {
