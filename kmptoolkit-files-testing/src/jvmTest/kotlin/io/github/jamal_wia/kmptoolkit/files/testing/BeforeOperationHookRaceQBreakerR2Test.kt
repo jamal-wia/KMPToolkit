@@ -1,6 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.files.testing
 
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -24,12 +25,18 @@ class BeforeOperationHookRaceQBreakerR2Test {
 
     @Test
     fun anOperationStartedAfterASetterReturnedNeverRunsAnOlderEqualHook() {
-        val total: Int = 5_000
+        val rounds: Int = 500
+        val perRound: Int = 10
+        val total: Int = 1 + rounds * perRound
         val fake: FakeFileAccess = FakeFileAccess()
         val installed: AtomicInteger = AtomicInteger(-1) // published by the writer AFTER each setter returned
         val violation: java.util.concurrent.atomic.AtomicReference<String?> = java.util.concurrent.atomic.AtomicReference(null)
         val ran: AtomicInteger = AtomicInteger(0)
-        val done: AtomicBoolean = AtomicBoolean(false)
+        val barrier: CyclicBarrier = CyclicBarrier(2)
+        // A hang guard only: the barrier breaks, and the run fails, when the other side never arrives.
+        fun meet() {
+            barrier.await(60, TimeUnit.SECONDS)
+        }
         val readerLocal: ThreadLocal<Int> = ThreadLocal.withInitial { -1 }
         val sink: (Int) -> Unit = { index: Int ->
             ran.incrementAndGet()
@@ -38,25 +45,37 @@ class BeforeOperationHookRaceQBreakerR2Test {
         }
         fake.beforeOperation = EqualHook(0, sink)
         installed.set(0)
+        fun operate() {
+            readerLocal.set(installed.get())
+            fake.readBytes("/probe", 16)
+        }
+        // Every round the reader operates while the writer replaces the hook, and once more after the writer's last
+        // setter of the round has returned, so both windows are met on every run.
         val reader: Thread = Thread {
-            while (!done.get()) {
-                readerLocal.set(installed.get())
-                fake.readBytes("/probe", 16)
+            repeat(rounds) {
+                meet()
+                repeat(perRound) { operate() }
+                meet()
+                operate()
             }
         }
+        reader.isDaemon = true
         reader.start()
-        try {
-            for (index: Int in 1 until total) {
+        var index: Int = 1
+        repeat(rounds) {
+            meet()
+            repeat(perRound) {
                 fake.beforeOperation = EqualHook(index, sink)
                 installed.set(index)
+                index++
             }
-        } finally {
-            done.set(true)
-            reader.join(30_000)
+            meet()
         }
+        reader.join(60_000)
         assertTrue(!reader.isAlive, "the reader ended")
         assertNull(violation.get(), "publication order of equal hooks")
-        assertTrue(ran.get() > 0, "control: the reader ran hooks while the writer replaced them")
+        assertEquals(total, index, "control: every hook was installed")
+        assertEquals(rounds * (perRound + 1), ran.get(), "control: every operation of the reader ran a hook")
         val last: EqualHook = EqualHook(total, sink)
         fake.beforeOperation = last
         assertSame(last, fake.beforeOperation, "the getter returns the exact function that was set, equal or not")

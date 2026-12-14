@@ -61,6 +61,20 @@ class NativeExecutorTest {
     }
 
     @Test
+    fun `a caller resumed by the outcome no longer finds its own call pending`() = runBlocking {
+        val release = CountDownLatch(1)
+        var pending: Int = -1
+        // Unconfined: the caller continues inline on the native thread, at the very instant the outcome is delivered.
+        val caller = launch(Dispatchers.Unconfined) {
+            executor.call(null) { release.await(HANG_BOUND_MS, TimeUnit.MILLISECONDS) }
+            pending = executor.pendingCalls
+        }
+        release.countDown()
+        caller.join()
+        assertEquals(0, pending)
+    }
+
+    @Test
     fun `no thread exists before the first call and exactly one thread serves every call`() = runBlocking {
         assertEquals(0, factory.created.size, "the thread must start lazily")
         val first: NativeOutcome<Int> = executor.call(null) { 7 }

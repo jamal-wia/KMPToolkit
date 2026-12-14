@@ -10,7 +10,6 @@ kmptoolkit-activity/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/ac
 kmptoolkit-activity/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/activity/LifecycleActivityTrackerStormTest.kt:TH1:1
 kmptoolkit-activity/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/activity/LifecycleActivityTrackerStormTest.kt:TH2:19
 kmptoolkit-activity/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/activity/TrackerApiMatrixTest.kt:TH6:1
-kmptoolkit-activity/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/activity/TrackerStableWindowThreadsTest.kt:TH2:2
 kmptoolkit-audio-player/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/player/ActivityContextLeakTest.kt:TH1:1
 kmptoolkit-audio-player/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/player/ActivityRotationTest.kt:TH1:1
 kmptoolkit-audio-player/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/player/ActivityRotationTest.kt:TH2:2

@@ -1692,15 +1692,8 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/internal/encode
 	public static synthetic fun open$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/internal/encode/ogg/OggOpusStream$Companion;Lio/github/jamal_wia/kmptoolkit/files/FileWriter;[BLjava/lang/String;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/internal/encode/ogg/OggOpusStream;
 }
 
-public final class io/github/jamal_wia/kmptoolkit/audio/recorder/internal/encode/ogg/OggPageWriter {
-	public fun <init> (Lio/github/jamal_wia/kmptoolkit/files/FileWriter;I)V
-	public final fun writePacket ([BJZZ)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
-	public static synthetic fun writePacket$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/internal/encode/ogg/OggPageWriter;[BJZZILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
-}
-
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/internal/encode/ogg/OpusHeadersKt {
 	public static final fun opusHead (III)[B
-	public static final fun opusTags (Ljava/lang/String;)[B
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/wav/PcmFormat {

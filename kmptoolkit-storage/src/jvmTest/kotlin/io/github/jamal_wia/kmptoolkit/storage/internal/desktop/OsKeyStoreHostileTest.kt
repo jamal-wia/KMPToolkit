@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalCoroutinesApi::class)
+@file:OptIn(ExperimentalCoroutinesApi::class, InternalCoroutinesApi::class)
 
 package io.github.jamal_wia.kmptoolkit.storage.internal.desktop
 
@@ -15,6 +15,7 @@ import java.nio.channels.FileChannel
 import java.util.Base64
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingDeque
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 import kotlin.test.Test
@@ -23,9 +24,15 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Delay
+import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
@@ -38,8 +45,8 @@ import kotlinx.coroutines.test.runTest
 /**
  * Hostile cases of the OS-key store (group sto-desktop, round 3): the Windows and Linux paths, hung and cancelled native
  * calls, a file system that refuses locks, the lock budget of reads, a seeded storm, handle release and re-init. Every wait
- * on another thread has a hang bound; limits run on virtual time (`runTest`) only where the real native thread is blocked on a
- * latch, so an idle scheduler firing the limit is exactly the scenario.
+ * on another thread has a hang bound; a limit on a real native thread is fired by hand ([ManualLimits]) once the call it
+ * limits is known to be running, never by a clock.
  */
 class OsKeyStoreHostileTest {
 
@@ -53,6 +60,28 @@ class OsKeyStoreHostileTest {
     }
 
     private fun SecureTestRig.freshCache(): OsKeyCache = OsKeyCache()
+
+    /**
+     * Runs on [Dispatchers.IO] and lets no time limit pass by itself: a limit armed by `withTimeoutOrNull` waits
+     * until the test fires it. The last one armed is the limit of the call in flight.
+     */
+    private class ManualLimits : CoroutineDispatcher(), Delay {
+        private val armed = LinkedBlockingDeque<Runnable>()
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) = Dispatchers.IO.dispatch(context, block)
+
+        override fun scheduleResumeAfterDelay(timeMillis: Long, continuation: CancellableContinuation<Unit>): Unit =
+            error("no delay is expected here")
+
+        override fun invokeOnTimeout(timeMillis: Long, block: Runnable, context: CoroutineContext): DisposableHandle {
+            armed.addLast(block)
+            return DisposableHandle { armed.remove(block) }
+        }
+
+        fun fireLatest() {
+            checkNotNull(armed.pollLast()) { "no limit is armed" }.run()
+        }
+    }
 
     // ---- Windows ----
 
@@ -149,8 +178,11 @@ class OsKeyStoreHostileTest {
     // ---- a hung or cancelled native call ----
 
     @Test
-    fun `a hung non-interactive fetch answers Unavailable at the limit, touches nothing and the thread count stays one`() = runTest {
-        val rig = SecureTestRig(DesktopOs.MACOS, dispatcher = StandardTestDispatcher(testScheduler))
+    fun `a hung non-interactive fetch answers Unavailable at the limit, touches nothing and the thread count stays one`() = runBlocking {
+        // The limit is fired by hand once the native call is known to be running: a virtual clock would fire it
+        // whenever the test thread was idle, which can be before the native thread has picked the call up.
+        val limits = ManualLimits()
+        val rig = SecureTestRig(DesktopOs.MACOS, dispatcher = limits)
         rig.use {
             val threads = CopyOnWriteArraySet<Thread>()
             val seedStore: JvmSecureKeyValueStorage = rig.store()
@@ -167,14 +199,15 @@ class OsKeyStoreHostileTest {
             }
             val store: JvmSecureKeyValueStorage = rig.store(options = DesktopSecureStorageOptions(allowUserInteraction = false), cache = OsKeyCache())
 
-            val answer: StorageResult<String?> = store.get("k")
+            val answer = async(Dispatchers.Default) { store.get("k") }
+            await(entered, "the native call to start")
+            limits.fireLatest()
 
-            assertIs<StorageError.Unavailable>(assertFailure(answer))
-            assertEquals(0L, entered.count, "control: the native call was really running")
+            assertIs<StorageError.Unavailable>(assertFailure(answer.await()))
             assertContentEquals(before, rig.dataFile().readBytes())
             assertEquals(1, threads.size, "one native thread serves every call")
             hang.countDown()
-            // The late result was discarded; the executor is usable again.
+            // The late result was discarded; the executor is usable again. No limit is fired from here on.
             rig.fake.before = {}
             assertEquals(StorageResult.Success("v"), store.get("k"))
         }
