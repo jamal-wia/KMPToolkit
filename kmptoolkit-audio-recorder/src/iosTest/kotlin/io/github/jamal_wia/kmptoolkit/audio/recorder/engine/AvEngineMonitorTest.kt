@@ -19,12 +19,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
-private class Node : MonitorNode {
-    var playing: Boolean = false
+private class Node(val gain: Float) : MonitorNode {
+    var muted: Boolean = false
     var closed: Boolean = false
-    val played: MutableList<() -> Unit> = mutableListOf()
-    override fun schedule(samples: FloatArray, offset: Int, frames: Int, onPlayed: () -> Unit) { played += onPlayed }
-    override fun play() { playing = true }
+    override fun setMuted(muted: Boolean) { this.muted = muted }
     override fun close() { closed = true }
 }
 
@@ -32,8 +30,7 @@ private class MonitorPlatform : IosMonitorPlatform {
     var headphones: Boolean = true
     val nodes: MutableList<Node> = mutableListOf()
     override fun headphonesConnected(): Boolean = headphones
-    override fun createNode(engine: AudioEngineInstance, format: PcmFormat, gain: Float): MonitorNode =
-        Node().also { nodes += it }
+    override fun createNode(engine: AudioEngineInstance, gain: Float): MonitorNode = Node(gain).also { nodes += it }
 }
 
 class AvEngineMonitorTest {
@@ -44,14 +41,13 @@ class AvEngineMonitorTest {
     private val center = NSNotificationCenter()
     private val format = PcmFormat(48_000, 1, SampleFormat.FLOAT32)
 
-    private fun monitor() = AvEngineMonitor(
+    private fun monitor(manages: Boolean = true) = AvEngineMonitor(
         session = newAudioSessionCoordinator(control, center),
         host = newAudioEngineHost(port),
         platform = platform,
+        managesAudioSession = manages,
         eventDispatcher = UnconfinedTestDispatcher(),
     )
-
-    private fun AvEngineMonitor.write() = write(FloatArray(480), 0, 480)
 
     @Test
     fun withoutHeadphones_monitoringIsRefusedUnlessTheRequestAllowsTheSpeaker() = runTest {
@@ -64,17 +60,11 @@ class AvEngineMonitorTest {
     }
 
     @Test
-    fun write_dropsBlocksOnceTheQueueIsFull_andResumesWhenOnePlayed() = runTest {
-        val monitor = monitor()
-        monitor.start(Monitoring(), format)
-        val node = platform.nodes.single()
-        repeat(6) { monitor.write() }
-        assertEquals(4, node.played.size)
-        node.played.first().invoke()
-        monitor.write()
+    fun start_wiresTheInputAndRunsTheEngine() = runTest {
+        monitor().start(Monitoring(gain = 0.5f), format)
 
-        assertEquals(5, node.played.size)
-        assertEquals(true, node.playing)
+        assertEquals(0.5f, platform.nodes.single().gain)
+        assertEquals(true, port.instances.single().isRunning)
     }
 
     @Test
@@ -83,27 +73,25 @@ class AvEngineMonitorTest {
         monitor.start(Monitoring(), format)
         platform.headphones = false
         center.postNotificationName(AVAudioSessionRouteChangeNotification, null, null)
-        monitor.write()
-        assertEquals(0, platform.nodes.single().played.size)
+        assertEquals(true, platform.nodes.single().muted)
+        port.changed()
+        assertEquals(true, platform.nodes.last().muted)
         platform.headphones = true
         center.postNotificationName(AVAudioSessionRouteChangeNotification, null, null)
-        monitor.write()
 
-        assertEquals(1, platform.nodes.single().played.size)
+        assertEquals(false, platform.nodes.last().muted)
     }
 
     @Test
-    fun configurationChange_replacesTheNodeAndPlaysItOnARunningEngine() = runTest {
+    fun configurationChange_rewiresTheInput() = runTest {
         val monitor = monitor()
         monitor.start(Monitoring(), format)
         port.instances.single().stop()
         port.changed()
-        monitor.write()
 
         val (old, new) = platform.nodes
         assertEquals(true, old.closed)
-        assertEquals(true, new.playing)
-        assertEquals(1, new.played.size)
+        assertEquals(false, new.closed)
         assertEquals(true, port.instances.single().isRunning)
     }
 
@@ -113,9 +101,17 @@ class AvEngineMonitorTest {
         monitor.start(Monitoring(), format)
         monitor.stop()
         monitor.stop()
-        monitor.write()
 
         assertEquals(true, platform.nodes.single().closed)
         assertEquals("restore", control.log.last())
+    }
+
+    @Test
+    fun anAppOwnedSession_isNotTouched() = runTest {
+        val monitor = monitor(manages = false)
+        assertEquals(Support.Supported, monitor.start(Monitoring(), format))
+        monitor.stop()
+
+        assertEquals(emptyList(), control.log)
     }
 }

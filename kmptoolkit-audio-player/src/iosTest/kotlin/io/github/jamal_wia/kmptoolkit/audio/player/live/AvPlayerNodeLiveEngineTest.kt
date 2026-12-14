@@ -117,10 +117,26 @@ class AvPlayerNodeLiveEngineTest {
         session = newAudioSessionCoordinator(control, center),
         host = newAudioEngineHost(port),
         platform = platform,
+        managesAudioSession = true,
         eventDispatcher = UnconfinedTestDispatcher(),
     )
 
     private val node: Node get() = platform.nodes.last()
+
+    @Test
+    fun anAppOwnedSession_isNotTouched() {
+        val unmanaged = AvPlayerNodeLiveEngine(
+            session = newAudioSessionCoordinator(control, center),
+            host = newAudioEngineHost(port),
+            platform = platform,
+            managesAudioSession = false,
+            eventDispatcher = UnconfinedTestDispatcher(),
+        )
+        assertIs<LiveResult.Success<Unit>>(unmanaged.open(LiveAudioFormat(16_000, 1), LivePlaybackUsage.Media, 1f))
+        unmanaged.close()
+
+        assertEquals(emptyList<String>(), control.log.toList())
+    }
 
     private fun started() {
         assertIs<LiveResult.Success<Unit>>(engine.open(LiveAudioFormat(16_000, 1), LivePlaybackUsage.Media, 1f))

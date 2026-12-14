@@ -53,12 +53,15 @@ internal interface IosLivePlatform {
  * Live output on a player node of the suite's shared `AVAudioEngine`, which is what lets voice processing cancel its
  * echo next to a capture.
  *
+ * With [managesAudioSession] `false` no session hold is taken and the app's own category must allow playback.
+ *
  * The calls come from one caller at a time. No session or engine call is made while [lock] is held.
  */
 internal class AvPlayerNodeLiveEngine(
     private val session: AudioSessionCoordinator,
     private val host: AudioEngineHost,
     private val platform: IosLivePlatform,
+    private val managesAudioSession: Boolean,
     private val eventDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : LiveOutputEngine {
 
@@ -78,9 +81,11 @@ internal class AvPlayerNodeLiveEngine(
         lock.exclusive { output = opened }
         opened.observeSession()
         return try {
-            opened.hold = session.acquire(
-                AudioSessionNeed(input = false, mode = AudioSessionMode.DEFAULT, owner = "audio-player-live"),
-            )
+            if (managesAudioSession) {
+                opened.hold = session.acquire(
+                    AudioSessionNeed(input = false, mode = AudioSessionMode.DEFAULT, owner = "audio-player-live"),
+                )
+            }
             opened.lease = host.attach(opened)
             LiveResult.Success(Unit)
         } catch (refused: AudioSessionRefusedException) {

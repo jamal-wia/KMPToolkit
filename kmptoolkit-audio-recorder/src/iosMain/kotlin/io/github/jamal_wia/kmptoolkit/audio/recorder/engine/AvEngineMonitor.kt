@@ -26,16 +26,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/** Blocks queued for playback beyond this are dropped: late monitoring is worse than a gap. */
-private const val MAX_QUEUED_BLOCKS: Int = 4
-
-/** One player node of the shared engine. Created and closed on the engine queue. */
+/** The input wired through a gain node into the shared engine's mixer. Created and closed on the engine queue. */
 internal interface MonitorNode {
-    /** Queues interleaved Float32 frames; [onPlayed] runs once they are consumed or dropped. */
-    fun schedule(samples: FloatArray, offset: Int, frames: Int, onPlayed: () -> Unit)
-
-    /** Starts playing after the engine is running. */
-    fun play()
+    fun setMuted(muted: Boolean)
 
     /** Idempotent, never throws. */
     fun close()
@@ -46,18 +39,23 @@ internal interface IosMonitorPlatform {
     /** Whether the current output is something only the user hears. */
     fun headphonesConnected(): Boolean
 
-    fun createNode(engine: AudioEngineInstance, format: PcmFormat, gain: Float): MonitorNode
+    /** @throws io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineException when there is no usable input. */
+    fun createNode(engine: AudioEngineInstance, gain: Float): MonitorNode
 }
 
 /**
- * Plays the captured microphone back through the shared engine.
+ * Lets the user hear the microphone while recording: the platform plays the input itself, so the latency is the
+ * hardware's and nothing goes through the recorder.
  *
- * [start] and [stop] come from one caller at a time; [write] comes from the delivering thread.
+ * With [managesAudioSession] `false` no session hold is taken and the app's own category must allow recording.
+ *
+ * [start] and [stop] come from one caller at a time.
  */
 internal class AvEngineMonitor(
     private val session: AudioSessionCoordinator,
     private val host: AudioEngineHost,
     private val platform: IosMonitorPlatform,
+    private val managesAudioSession: Boolean,
     private val eventDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : MonitorPort {
 
@@ -65,7 +63,6 @@ internal class AvEngineMonitor(
 
     // Guarded by `lock`.
     private var node: MonitorNode? = null
-    private var queued: Int = 0
     private var muted: Boolean = false
 
     private var hold: AudioSessionHold? = null
@@ -89,16 +86,20 @@ internal class AvEngineMonitor(
                     if (event !is AudioSessionEvent.RouteChanged) return@collect
                     // Feeding the speaker would loop back into the microphone.
                     val mute: Boolean = monitoring.requireHeadphones && !platform.headphonesConnected()
-                    lock.exclusive { muted = mute }
+                    lock.exclusive {
+                        muted = mute
+                        node?.setMuted(mute)
+                    }
                 }
             }
-            hold = session.acquire(
-                AudioSessionNeed(input = false, mode = AudioSessionMode.DEFAULT, owner = "audio-recorder-monitor"),
-            )
-            val attached: AudioEngineLease = host.attach(Client(monitoring, format))
+            if (managesAudioSession) {
+                hold = session.acquire(
+                    AudioSessionNeed(input = false, mode = AudioSessionMode.DEFAULT, owner = "audio-recorder-monitor"),
+                )
+            }
+            val attached: AudioEngineLease = host.attach(Client(monitoring))
             lease = attached
             attached.start()
-            lock.exclusive { node?.play() }
             Support.Supported
         } catch (@Suppress("TooGenericExceptionCaught") broken: Throwable) {
             stop()
@@ -106,39 +107,29 @@ internal class AvEngineMonitor(
         }
     }
 
-    override fun write(samples: FloatArray, offset: Int, frames: Int) {
-        lock.exclusive {
-            val target: MonitorNode = node ?: return@exclusive
-            if (muted || frames <= 0 || queued >= MAX_QUEUED_BLOCKS) return@exclusive
-            queued++
-            // The completion arrives on a platform thread and may come from inside schedule.
-            target.schedule(samples, offset, frames) { lock.submit { queued-- } }
-        }
-    }
+    /** The input is wired to the output by the platform; there is nothing to feed. */
+    override fun write(samples: FloatArray, offset: Int, frames: Int) = Unit
 
     override fun stop() {
         observer?.cancel()
         observer = null
-        lock.exclusive {
-            muted = false
-            queued = 0
-        }
+        lock.exclusive { muted = false }
         runCatching { lease?.release() }
         lease = null
         hold?.release()
         hold = null
     }
 
-    private inner class Client(
-        private val monitoring: Monitoring,
-        private val format: PcmFormat,
-    ) : AudioEngineClient {
+    private inner class Client(private val monitoring: Monitoring) : AudioEngineClient {
 
         override val kind: AudioEngineClientKind = AudioEngineClientKind.MONITOR
 
         override fun onAttach(engine: AudioEngineInstance) {
-            val created: MonitorNode = platform.createNode(engine, format, monitoring.gain)
-            lock.exclusive { node = created }
+            val created: MonitorNode = platform.createNode(engine, monitoring.gain)
+            lock.exclusive {
+                node = created
+                if (muted) created.setMuted(true)
+            }
         }
 
         override fun onDetach(engine: AudioEngineInstance) {
@@ -148,9 +139,6 @@ internal class AvEngineMonitor(
         override fun onConfigurationChange(engine: AudioEngineInstance) {
             drop()
             onAttach(engine)
-            // A node may only play on a running engine, and the host restarts it only after every client was told.
-            lease?.start()
-            lock.exclusive { node?.play() }
         }
 
         override fun onEngineFailed(error: Throwable) {
@@ -158,10 +146,7 @@ internal class AvEngineMonitor(
         }
 
         private fun drop() {
-            val old: MonitorNode? = lock.exclusive {
-                queued = 0
-                node.also { node = null }
-            }
+            val old: MonitorNode? = lock.exclusive { node.also { node = null } }
             old?.close()
         }
     }

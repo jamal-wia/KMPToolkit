@@ -2,18 +2,13 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
-import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.PcmFormat
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineException
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineInstance
 import kotlinx.cinterop.ExperimentalForeignApi
-import kotlinx.cinterop.get
-import kotlinx.cinterop.set
 import platform.AVFAudio.AVAudioEngine
-import platform.AVFAudio.AVAudioFormat
-import platform.AVFAudio.AVAudioPCMBuffer
-import platform.AVFAudio.AVAudioPCMFormatFloat32
-import platform.AVFAudio.AVAudioPlayerNode
+import platform.AVFAudio.AVAudioInputNode
+import platform.AVFAudio.AVAudioMixerNode
 import platform.AVFAudio.AVAudioSession
 import platform.AVFAudio.AVAudioSessionPortBluetoothA2DP
 import platform.AVFAudio.AVAudioSessionPortBluetoothHFP
@@ -22,6 +17,7 @@ import platform.AVFAudio.AVAudioSessionPortDescription
 import platform.AVFAudio.AVAudioSessionPortHeadphones
 import platform.AVFAudio.AVAudioSessionPortUSBAudio
 import platform.AVFAudio.currentRoute
+import platform.AVFAudio.inputAvailable
 
 internal object PlatformIosMonitor : IosMonitorPlatform {
 
@@ -37,56 +33,31 @@ internal object PlatformIosMonitor : IosMonitorPlatform {
         }
     }
 
-    override fun createNode(engine: AudioEngineInstance, format: PcmFormat, gain: Float): MonitorNode {
+    override fun createNode(engine: AudioEngineInstance, gain: Float): MonitorNode {
         val av: AVAudioEngine = engine.engine ?: throw AudioEngineException("The audio engine is gone.")
-        val playback = AVAudioFormat(
-            commonFormat = AVAudioPCMFormatFloat32,
-            sampleRate = format.sampleRate.toDouble(),
-            channels = format.channelCount.toUInt(),
-            interleaved = false,
-        )
-        val player = AVAudioPlayerNode()
-        av.attachNode(player)
-        av.connect(player, av.mainMixerNode, playback)
-        player.volume = gain
+        val input: AVAudioInputNode = av.inputNode
+        val format = input.outputFormatForBus(0u)
+        // Connecting a bus without a usable format raises an Objective-C exception, which cannot be caught here.
+        if (format.sampleRate <= 0.0 || format.channelCount == 0u || !AVAudioSession.sharedInstance().inputAvailable) {
+            throw AudioEngineException("The device has no usable audio input.")
+        }
+        val level = AVAudioMixerNode()
+        av.attachNode(level)
+        av.connect(input, level, format)
+        av.connect(level, av.mainMixerNode, format)
+        level.outputVolume = gain
         return object : MonitorNode {
             private var closed = false
 
-            override fun schedule(samples: FloatArray, offset: Int, frames: Int, onPlayed: () -> Unit) {
-                val buffer: AVAudioPCMBuffer = planarBuffer(playback, samples, offset, frames, format.channelCount)
-                    ?: return onPlayed()
-                player.scheduleBuffer(buffer, completionHandler = onPlayed)
-            }
-
-            override fun play() {
-                if (!closed) player.play()
+            override fun setMuted(muted: Boolean) {
+                if (!closed) level.outputVolume = if (muted) 0f else gain
             }
 
             override fun close() {
                 if (closed) return
                 closed = true
-                runCatching {
-                    player.stop()
-                    av.detachNode(player)
-                }
+                runCatching { av.detachNode(level) }
             }
         }
-    }
-
-    private fun planarBuffer(
-        format: AVAudioFormat,
-        samples: FloatArray,
-        offset: Int,
-        frames: Int,
-        channelCount: Int,
-    ): AVAudioPCMBuffer? {
-        val buffer = AVAudioPCMBuffer(pCMFormat = format, frameCapacity = frames.toUInt())
-        val channels = buffer.floatChannelData ?: return null
-        for (channel in 0 until channelCount) {
-            val data = channels[channel] ?: return null
-            for (frame in 0 until frames) data[frame] = samples[offset + frame * channelCount + channel]
-        }
-        buffer.frameLength = frames.toUInt()
-        return buffer
     }
 }
