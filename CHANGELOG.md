@@ -9,13 +9,16 @@ silently folded into `Changed`, since minor version bumps are not yet a compatib
 
 ## [Unreleased]
 
-The shared contracts of 8.0.0. The types below are public and complete, but nothing records, plays or writes through them yet.
+The shared contracts of 8.0.0 and the recorder core over them. No platform captures, plays or writes anything yet: the recorder's `prepare` fails with `InputUnavailable(UNSUPPORTED_RUNTIME)` on every platform until the engines land.
 
 ### Breaking
 
-- `kmptoolkit-audio-recorder`: new `RecorderError` cases (`MicrophoneBusy`, `UnsupportedProcessing`, `UnsupportedSource`, `UnsupportedCodec`, `InputUnavailable`, `OutputOpenFailed`, `StartRefused`) and `InterruptionReason` cases (`InputDeviceLost`, `ProjectionStopped`); nothing reports them yet. An exhaustive `when` over either type no longer compiles without them.
-- `RecorderError.UnsupportedFormat` now carries `requested: CaptureFormat` and `reason: Unsupported` instead of
-  `format: AudioFormat`, and `InterruptionReason.AudioSessionInterrupted` is a class carrying `wasSuspended`.
+- `kmptoolkit-audio-recorder`: `AudioRecorder` is rebuilt around a PCM pipeline. `prepare(RecordingRequest)` returns `PreparedRecording`; `stop()` returns `RecordingResult`; `levelSamples` is replaced by `levelReadings`; `audio`, `events`, `input` and `processing` are new; the interface requires `ToolkitInheritanceApi` opt-in to implement.
+- `kmptoolkit-audio-recorder`: `RecorderState` carries a `RecordingId` instead of an output path, gains `Armed` and `WaitingForSound`, `Completed`/`Interrupted` carry a `RecordingResult`, `Failed` carries a partial result; `outputPath` is removed and `isActive` includes `WaitingForSound`.
+- `kmptoolkit-audio-recorder`: `RecordedFile` is now one file (or part) of one output; `AudioRecorderConfig`, `AudioFormat`, `RecorderError.RecordingLost` and `InterruptionReason.StorageLow` are removed (low space now ends the file outputs with `OutputError.StorageLow` and the recording goes on).
+- `kmptoolkit-audio-recorder`: `createAudioRecorder` no longer takes a configuration: `createAudioRecorder(context, coroutineContext)` on Android, `createAudioRecorder(coroutineContext)` on iOS. The `MediaRecorder` and `AVAudioRecorder` engines are removed.
+- `RecorderError.UnsupportedFormat` now carries `requested: CaptureFormat` and `reason: Unsupported`, and `InterruptionReason.AudioSessionInterrupted` is a class carrying `wasSuspended`.
+- `kmptoolkit-audio-recorder`: new `RecorderError` cases (`MicrophoneBusy`, `UnsupportedProcessing`, `UnsupportedSource`, `UnsupportedCodec`, `InputUnavailable`, `OutputOpenFailed`, `StartRefused`) and `InterruptionReason` cases (`InputDeviceLost`, `ProjectionStopped`).
 
 ### Added
 

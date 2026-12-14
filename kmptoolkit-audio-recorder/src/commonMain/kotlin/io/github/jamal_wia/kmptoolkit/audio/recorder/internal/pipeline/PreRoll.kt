@@ -34,6 +34,10 @@ internal class PreRollRing(private val sampleRate: Int) {
         sizes[track] = size
     }
 
+    fun trimAll(limitFrames: Long) {
+        for (track in tracks.keys.toList()) trim(track, limitFrames)
+    }
+
     /** Empties the ring in arrival order. The first block of each track carries no loss: it is frame 0. */
     fun drain(): List<FrameBlock> {
         val started: MutableSet<Int> = mutableSetOf()
@@ -68,7 +72,11 @@ internal class SoundTrigger(
     /** Frames the ring has to keep beyond the pre-roll, so that the onset is not lost. */
     val retainFrames: Long get() = run + inWindow
 
-    fun feed(samples: FloatArray, channelCount: Int): Boolean {
+    /**
+     * Frames of [samples] up to and including the one that fired the trigger, or [NOT_FIRED].
+     * [retainFrames] then counts the sound up to that frame.
+     */
+    fun feed(samples: FloatArray, channelCount: Int): Int {
         for (frame in 0 until samples.size / channelCount) {
             for (channel in 0 until channelCount) {
                 peak = maxOf(peak, abs(samples[frame * channelCount + channel]))
@@ -78,15 +86,19 @@ internal class SoundTrigger(
                 run = if (loud) run + inWindow else 0
                 inWindow = 0
                 peak = 0f
-                if (loud && run >= holdFrames) return true
+                if (loud && run >= holdFrames) return frame + 1
             }
         }
-        return false
+        return NOT_FIRED
     }
 
     fun reset() {
         inWindow = 0
         peak = 0f
         run = 0
+    }
+
+    companion object {
+        const val NOT_FIRED: Int = -1
     }
 }

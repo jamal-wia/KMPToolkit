@@ -1,5 +1,9 @@
 # kmptoolkit-audio-recorder — Guide
 
+> **8.0.0 (unreleased).** The recorder API was replaced. What follows still describes 7.0.0 and will be rewritten
+> before the release; until then the KDoc of `AudioRecorder`, `RecordingRequest` and `RecorderState` is the
+> reference, and the changes are listed under `[Unreleased]` in `CHANGELOG.md`. No platform captures audio yet.
+
 Common scenarios, from a first recording to the edges that bite.
 
 ## The lifecycle

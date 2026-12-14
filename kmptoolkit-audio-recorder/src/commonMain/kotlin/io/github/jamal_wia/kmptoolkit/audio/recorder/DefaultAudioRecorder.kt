@@ -1,6 +1,28 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.AudioInputEngine
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EncoderPort
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineCallResult
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineEvent
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineOpenResult
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineOpenSpec
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.MonitorPort
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.PermissionState
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.MicrophoneOwners
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.outputs.FileSink
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.outputs.FileSinkFactory
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.outputs.FileSinkListener
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.outputs.FileSinkOpening
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.outputs.FileSinkSpec
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.outputs.LossyFanOut
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.pipeline.FrameIngest
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.pipeline.PipelineListener
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.pipeline.PipelineMessage
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.pipeline.PipelineResult
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.pipeline.PipelineRunner
+import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.PcmFormat
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInheritanceApi
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration
@@ -11,114 +33,68 @@ import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * The whole of this module's behavior: the transition table from [AudioRecorder], the pre-checks
- * that turn a doomed recording into a typed error before the microphone is touched, the
- * elapsed-time bookkeeping, the input-level meter, and what happens when the system ends a
- * recording on its own. Everything platform-specific is behind [RecorderEngine] and
- * [RecordingFileSystem], which is what lets all of it be tested on the JVM and in the iOS simulator
- * against fakes.
+ * The state machine of [AudioRecorder] over one [AudioInputEngine]. The audio itself goes through a
+ * [PipelineRunner], one per recording; this class decides the transitions.
  *
  * ### Threading
  *
- * The public contract is still "call the operations from one thread", but the recorder is entered
- * from other threads too: the ticker and meter coroutines, and whatever thread the platform reports
- * an event on. Every transition therefore runs under one [StateMachineLock] (`gate`): the public
- * operations through `exclusive`, engine events and ticker output through `submit`, which never
- * blocks a platform callback thread. Everything marked "guarded" below is touched only under it.
+ * The app calls from one thread, but engines, sinks and the pipeline report from others. Every transition runs
+ * under [gate]: operations through `exclusive`, reports through `submit`, which never blocks the reporting thread.
+ * Slow work never runs under it. Whoever finishes a recording (stop, cancel, the system) first sets [finalizing];
+ * operations that arrive meanwhile wait for it or are refused, and [release] leaves the engine to it.
  *
- * Slow work never runs while holding the lock, because a callback or a main-thread call could be
- * waiting for it — with one deliberate exception, [release], which is synchronous by contract and
- * finishes the engine inline on the caller's thread (the platform stop, the engine release and, on
- * iOS, the audio-session IPC) unless a finalizer or an in-flight `prepare` owns it. Nothing can
- * wait on the lock meanwhile: every other entry point is the same caller's own thread or `submit`,
- * which never blocks. Finalizing a long container (`engine.stop()`) is the slow call: the operation or
- * event that wins the lock records in [finalizing] that the session is being finished by it,
- * releases the lock, does the slow call on [workerContext], and takes the lock again to publish
- * the outcome. Events that arrive meanwhile see the marker and are dropped, so a `stop()` is never
- * reported as a failure and a `cancel()` never as a saved recording; `release()` arriving meanwhile
- * flips the state to `Released` and leaves `engine.release()` to the finalizer, so the engine is
- * never driven from two threads. An in-flight `prepare()` has the same ownership: while the state
- * is `Preparing` the engine's `prepare` runs on the worker, so `release()` flips the state and
- * leaves the engine to `prepare`'s own tail, which undoes the preparation when it sees `released`;
- * a `release()` that landed before the worker started is seen by a check under the lock, so the
- * microphone is never opened for a recorder that is already gone.
+ * Commands reach the pipeline through the same queue as the audio, so what is recorded is decided by the order of
+ * the two and not by timing.
  *
- * Every `prepare()` starts a new session ([session]); engine events carry the session they were
- * registered with and a stale one is dropped, which keeps an event from one recording from ending
- * the next one even when both use the same explicit output path. The ticker, the meter and the
- * silence debounce belong to the session: the transition that ends it cancels them, and what they
- * publish is fenced by an epoch checked under the lock.
- *
- * @param workerContext the single place this module decides what thread anything runs on: the
- *   [elapsed] ticker's and [level] meter's scope, and the `withContext` that keeps
- *   `prepare`/`stop`/`cancel`'s filesystem and encoder work off the caller's thread. The engines
- *   deliberately do no dispatching of their own, so a consumer who passes a context here really
- *   does control all of it. A [Job] in it is ignored.
- * @param silenceDebounce how long the input must stay silenced before it ends the recording; a
- *   brief handover (an assistant taking the microphone for a moment) must not.
- * @param freeSpacePollInterval how often the free-space watchdog looks, at most, while recording.
+ * @param workerContext where the pipeline and everything slow runs. A [Job] in it is ignored.
+ * @param silenceDebounce how long the input must stay silenced before it ends a recording.
+ * @param ingestCapacity how many engine blocks may wait for the pipeline before audio is reported lost.
  */
-@OptIn(ToolkitInternalApi::class)
+@OptIn(ToolkitInternalApi::class, ToolkitInheritanceApi::class)
 internal class DefaultAudioRecorder(
-    private val engine: RecorderEngine,
+    private val engine: AudioInputEngine,
+    private val encoders: EncoderPort,
+    private val monitor: MonitorPort,
+    private val fileSinks: FileSinkFactory,
     private val fileSystem: RecordingFileSystem,
-    private val config: AudioRecorderConfig,
     workerContext: CoroutineContext,
     private val epochClock: EpochClock,
     private val fileNameToken: FileNameToken = FileNameToken.Random,
     private val timeSource: TimeSource = TimeSource.Monotonic,
-    private val silenceDebounce: Duration = DEFAULT_SILENCE_DEBOUNCE,
     private val freeSpacePollInterval: Duration = DEFAULT_FREE_SPACE_POLL_INTERVAL,
+    private val silenceDebounce: Duration = DEFAULT_SILENCE_DEBOUNCE,
+    private val owners: MicrophoneOwners = MicrophoneOwners.process,
+    private val ingestCapacity: Int = DEFAULT_INGEST_CAPACITY,
 ) : AudioRecorder {
 
-    /**
-     * The consumer's context without any [Job] it carries. A Job in the context handed to the
-     * factory (say a `viewModelScope`'s) would replace the [SupervisorJob] below, so [release] would
-     * cancel the consumer's own Job, and every `withContext(workerContext)` run from a
-     * non-cancellable finalization would become a child of it and be cancelled with it — skipping
-     * `engine.release()` and leaving the microphone held. Stripped once, here, and used for the
-     * scope and for every hop to the worker. (`this.` where an initializer uses it: there the
-     * constructor parameter of the same name would shadow it.)
-     */
     private val workerContext: CoroutineContext = workerContext.minusKey(Job)
 
-    /**
-     * Owned by this recorder and cancelled by [release]. Visible to the module's own tests so they
-     * can assert that release really does stop the ticker rather than merely resetting [elapsed].
-     */
-    internal val scope: CoroutineScope = CoroutineScope(SupervisorJob() + this.workerContext)
+    /** Timers; cancelled by [release]. */
+    private val timers: CoroutineScope = CoroutineScope(SupervisorJob() + this.workerContext)
+
+    /** Pipelines and finalizations; never cancelled, so a release cannot lose the end of a file. */
+    private val finishers: CoroutineScope = CoroutineScope(SupervisorJob() + this.workerContext)
 
     private val gate: StateMachineLock = StateMachineLock()
-
-    /**
-     * Whether an operation or event is still finishing a session off the lock. Visible to the
-     * module's own tests, which need a point after which the engine is certain to be settled.
-     */
-    internal val isFinalizing: Boolean get() = gate.exclusive { finalizing != null }
 
     private val _state: MutableStateFlow<RecorderState> = MutableStateFlow(RecorderState.Idle)
     override val state: StateFlow<RecorderState> = _state.asStateFlow()
@@ -129,447 +105,551 @@ internal class DefaultAudioRecorder(
     private val _level: MutableStateFlow<Float> = MutableStateFlow(0f)
     override val level: StateFlow<Float> = _level.asStateFlow()
 
-    // Not a StateFlow: a waveform needs every sample, repeats included, and a StateFlow would drop
-    // each one that equals its predecessor. DROP_OLDEST keeps the meter from ever suspending on a
-    // slow collector, which would stall metering for everyone.
-    private val _levelSamples: MutableSharedFlow<Float> = MutableSharedFlow(
-        extraBufferCapacity = LEVEL_SAMPLE_BUFFER,
+    private val _input: MutableStateFlow<ActualInput?> = MutableStateFlow(null)
+    override val input: StateFlow<ActualInput?> = _input.asStateFlow()
+
+    private val _processing: MutableStateFlow<AppliedProcessing?> = MutableStateFlow(null)
+    override val processing: StateFlow<AppliedProcessing?> = _processing.asStateFlow()
+
+    private val _levelReadings: MutableSharedFlow<LevelReading> = MutableSharedFlow(
+        extraBufferCapacity = LEVEL_BUFFER,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
-    override val levelSamples: Flow<Float> = _levelSamples.asSharedFlow()
+    override val levelReadings: Flow<LevelReading> = _levelReadings.asSharedFlow()
 
-    /** What the free-space watchdog keeps free, or `null` when the check is switched off. */
-    private val freeSpaceReserve: Long? = freeSpaceReserveBytes(config.minimumFreeSpaceBytes)
+    private val stream: LossyFanOut<AudioChunk> = LossyFanOut(
+        keyOf = { it.recordingId to it.track },
+        weightOf = { it.frameCount + it.droppedFrames },
+        report = { chunk, lost ->
+            listOf(
+                if (lost == 0L) {
+                    chunk
+                } else {
+                    AudioChunk(
+                        chunk.recordingId, chunk.track, chunk.samples, chunk.channelCount, chunk.startFrame,
+                        chunk.droppedFrames + lost, chunk.captureTimeNanos,
+                    )
+                },
+            )
+        },
+    )
+    override val audio: Flow<AudioChunk> = stream.items
+
+    private val eventStream: LossyFanOut<RecordingEvent> = LossyFanOut(
+        keyOf = { it.recordingId },
+        weightOf = { 1L },
+        report = { event, lost ->
+            if (lost == 0L) {
+                listOf(event)
+            } else {
+                listOf(RecordingEvent.EventsLost(event.recordingId, event.position, lost), event)
+            }
+        },
+    )
+    override val events: Flow<RecordingEvent> = eventStream.items
 
     // --- Guarded by `gate` ---
 
-    private var segmentStart: TimeMark? = null
-    private var completedSegments: Duration = Duration.ZERO
     private var released: Boolean = false
+    private var generation: Long = 0
+    private var current: Session? = null
+    private var finalizing: CompletableDeferred<Unit>? = null
 
-    /** Incremented by every `prepare()`; an engine event carries the value it was registered under. */
-    private var session: Long = 0
+    /** Claims on the explicit paths of the last recording, kept while the recorder may still delete them. */
+    private var keptClaims: Map<String, OutputPathClaim> = emptyMap()
 
-    /**
-     * Non-null while an operation or event is finishing the session off the lock (the slow
-     * `engine.stop()`, the file deletion); its [Finalization.done] is completed, under the lock,
-     * when the outcome is published. Never a public state: [state] keeps saying what it said until
-     * the outcome lands.
-     */
-    private var finalizing: Finalization? = null
+    private inner class Session(val request: RecordingRequest, val token: Long) : PipelineListener {
+        val messages: Channel<PipelineMessage> = Channel(Channel.UNLIMITED)
+        val ingest: FrameIngest = FrameIngest(
+            generation = token,
+            format = request.format.sampleFormat,
+            channelCount = request.format.channelCount,
+            messages = messages,
+            capacity = ingestCapacity,
+            monitor = { samples -> monitor.write(samples, 0, samples.size / request.format.channelCount) },
+            onEvent = { _, event -> gate.submit { onEngineEvent(this@Session, event) } },
+        )
+        val result: CompletableDeferred<PipelineResult> = CompletableDeferred()
+        var runner: Job? = null
+        var format: ActualFormat? = null
+        val sinks: MutableList<Pair<OutputId, FileSink>> = mutableListOf()
+        val directories: MutableSet<String> = mutableSetOf()
+        var microphone: MicrophoneOwners.Claim? = null
+        val claims: MutableMap<String, OutputPathClaim> = mutableMapOf()
 
-    /**
-     * The claim this recorder keeps on its session's output path from a successful `prepare()` until
-     * the session's file is deleted or the next `prepare()` / `release()` lets go (see
-     * [OutputPathOwners]). Every deletion of a session file goes through it, so a recorder never
-     * deletes a file a newer recorder has since taken over on the same explicit path. Lock held.
-     */
-    private var sessionClaim: OutputPathClaim? = null
+        /** Explicit paths that held a file before this recording: a failed prepare leaves them alone. */
+        val existing: MutableSet<String> = mutableSetOf()
+        var monitoring: Boolean = false
+        var watchdog: Job? = null
+        var silence: Job? = null
+        var silenceEpoch: Long = 0
+        var spaceChecked: TimeMark = timeSource.markNow()
+        var storageLow: Boolean = false
+        var interruptedBy: InterruptionReason? = null
+        var waitingAtPause: Boolean = false
+        var pauseToken: Long = 0
 
-    private var tickerJob: Job? = null
-    private var tickerEpoch: Long = 0
-    private var meterJob: Job? = null
-    private var meterEpoch: Long = 0
-    private var silenceJob: Job? = null
-    private var silenceEpoch: Long = 0
+        override fun onChunk(chunk: AudioChunk) {
+            stream.offer(chunk, request.outputs.stream?.bufferedChunks ?: return)
+        }
 
-    /** Where [elapsed] stood when the input went silent; only while a silence is being debounced. */
-    private var silencedAt: Duration? = null
+        override fun onRecordingEvent(event: RecordingEvent) {
+            eventStream.offer(event, EVENT_BUFFER)
+        }
 
-    /**
-     * When the free-space watchdog last looked, for the session: set by `start()`, cleared by
-     * `prepare()`, and deliberately *not* reset by `resume()` — a ticker only lives from one
-     * start/resume to the next pause, so a mark kept by the ticker itself would restart on every
-     * resume and a user who pauses more often than the poll interval would never be checked. A
-     * MutableStateFlow used for its compareAndSet rather than a plain guarded field, because the
-     * ticker claims a poll with a compare-and-set, off the lock, so two tickers (one just cancelled,
-     * one just started) can never both poll for the same interval.
-     */
-    private val lastSpaceCheck: MutableStateFlow<TimeMark?> = MutableStateFlow(null)
+        override fun onLevel(reading: LevelReading) {
+            _levelReadings.tryEmit(reading)
+            gate.submit {
+                if (current === this && _state.value is RecorderState.Recording) _level.value = reading.normalized
+            }
+        }
+
+        override fun onElapsed(frames: Long) {
+            gate.submit { if (current === this && !released) _elapsed.value = durationOf(frames, request) }
+        }
+
+        override fun onPaused(token: Long, frames: Long) {
+            gate.submit {
+                val state: RecorderState = _state.value
+                if (current === this && token == pauseToken && state is RecorderState.Paused) {
+                    _elapsed.value = durationOf(frames, request)
+                    _state.value = RecorderState.Paused(state.id, durationOf(frames, request))
+                }
+            }
+        }
+
+        override fun onTriggerFired() {
+            gate.submit {
+                if (current === this && _state.value is RecorderState.WaitingForSound) {
+                    _state.value = RecorderState.Recording(request.id)
+                } else if (current === this) {
+                    waitingAtPause = false
+                }
+            }
+        }
+    }
 
     // --- prepare ---
 
-    override suspend fun prepare(outputPath: String?): RecorderResult<String> {
-        // One claim per call, dropped whatever way the call ends (see OutputPathOwners).
-        val claim = OutputPathClaim()
-        try {
-            return prepareClaiming(outputPath, claim)
-        } finally {
-            // A successful prepare handed the claim to the session (sessionClaim); any other way
-            // out drops it.
-            if (gate.exclusive { sessionClaim !== claim }) OutputPathOwners.release(claim)
-        }
-    }
-
-    private suspend fun prepareClaiming(outputPath: String?, claim: OutputPathClaim): RecorderResult<String> {
-        var token: Long
+    override suspend fun prepare(request: RecordingRequest): RecorderResult<PreparedRecording> {
+        val session: Session
         while (true) {
-            when (val step: Begin<RecorderResult<String>, Long> = gate.exclusive { beginPrepare() }) {
-                is Begin.Done -> return step.result
-                is Begin.Wait -> step.pending.await()
-                is Begin.Go -> {
-                    token = step.go
-                    break
-                }
-            }
-        }
-
-        val path: String
-        val storage: StorageCheck
-        try {
-            if (!engine.hasRecordAudioPermission()) return failPrepare(RecorderError.PermissionDenied)
-            if (!engine.supportsFormat(config.format)) {
-                return failPrepare(RecorderError.UnsupportedFormat(CaptureFormat(), Unsupported(UnsupportedCode.PLATFORM_CANNOT)))
-            }
-
-            path = outputPath ?: generateOutputPath()
-            // Guarded before the filesystem is touched: NSURL.fileURLWithPath raises on a blank path,
-            // and Kotlin/Native cannot catch an Objective-C exception, so an unchecked blank string
-            // would kill the process instead of producing a RecorderError.
-            if (path.isBlank() || !fileSystem.isAbsolute(path)) {
-                return failPrepare(RecorderError.DirectoryNotWritable(path))
-            }
-            val directory: String = fileSystem.parentOf(path)
-                ?: return failPrepare(RecorderError.DirectoryNotWritable(path))
-            // Before the file is looked at: from here on this call is the path's owner until a later
-            // recorder takes the path over, and only the owner's tail may delete (undoPreparation).
-            OutputPathOwners.claim(path, claim)
-            storage = withContext(workerContext) {
-                // Before ensureWritableDirectory and the engine touch anything: undoPreparation
-                // deletes only a file this call created.
-                val existed: Boolean = fileSystem.exists(path)
-                if (!fileSystem.ensureWritableDirectory(directory)) {
-                    StorageCheck(RecorderError.DirectoryNotWritable(directory), null, existed)
-                } else {
-                    checkFreeSpace(directory, existed)
-                }
-            }
-        } catch (cancellation: CancellationException) {
-            // A CancellationException while the caller is still active can only be the worker context
-            // refusing the hop (a closed executor), the same case runFinalization calls hopLost.
-            if (currentCoroutineContext().isActive) {
-                return failPrepare(RecorderError.EngineFailure(RecorderOperation.PREPARE, cancellation))
-            }
-            // Nothing is open yet, so there is nothing to undo — but Preparing must not outlive the
-            // call: every operation, prepare included, is illegal from it, so a recorder left there
-            // could never be used again.
-            // Released is terminal: a release() that landed meanwhile keeps its state.
-            gate.exclusive { if (!released) _state.value = RecorderState.Idle }
-            throw cancellation
-        } catch (@Suppress("TooGenericExceptionCaught") failure: Throwable) {
-            // A platform call before the engine ran threw (an unresolvable app directory, a
-            // filesystem error). Failure is a value here too: left alone, the state would stay
-            // Preparing and every later operation but release() would be refused.
-            return failPrepare(RecorderError.EngineFailure(RecorderOperation.PREPARE, failure))
-        }
-        storage.error?.let { error -> return failPrepare(error) }
-
-        // A release() that already landed must not be followed by the microphone opening. The check
-        // is under the lock; what slips in after it is covered by release() leaving the engine to
-        // the tail below while the state is Preparing.
-        gate.exclusive { if (released) releasedFailure(RecorderOperation.PREPARE) else null }
-            ?.let { return it }
-
-        val prepareFailure: Throwable?
-        try {
-            prepareFailure = runOnWorker { engine.prepare(path, config, storage.maxFileSizeBytes) }
-        } catch (cancellation: CancellationException) {
-            // Leave nothing half-open behind: the caller's coroutine is going away, and a native
-            // recorder holding the microphone plus a zero-byte file would outlive it. The block may even
-            // have finished on the worker before the resume was refused, so this runs either way.
-            //
-            // A CancellationException while the caller is still active can only be the worker context
-            // refusing the hop (a closed executor), the same case runFinalization calls hopLost: that
-            // is a failure to report, not a cancellation to rethrow.
-            val callerCancelled: Boolean = !currentCoroutineContext().isActive
-            val refused: RecorderResult.Failure? = gate.exclusive {
-                undoPreparation(path, storage.pathExisted, claim)
+            var discard = false
+            var wait: CompletableDeferred<Unit>? = null
+            var refused: RecorderResult.Failure? = null
+            var started: Session? = null
+            gate.exclusive {
+                val state: RecorderState = _state.value
                 when {
-                    callerCancelled -> {
-                        // Released is terminal: a release() that landed meanwhile keeps its state.
-                        if (!released) _state.value = RecorderState.Idle
-                        null
+                    released -> refused = releasedFailure(RecorderOperation.PREPARE)
+                    finalizing != null -> wait = finalizing
+                    state is RecorderState.Ready || state is RecorderState.Armed -> discard = true
+                    state is RecorderState.Idle || state is RecorderState.Completed ||
+                        state is RecorderState.Interrupted || state is RecorderState.Failed -> {
+                        dropKeptClaims()
+                        _elapsed.value = Duration.ZERO
+                        _state.value = RecorderState.Preparing
+                        started = Session(request, ++generation)
                     }
-                    released -> releasedFailure(RecorderOperation.PREPARE)
-                    else -> fail(RecorderError.EngineFailure(RecorderOperation.PREPARE, cancellation))
+                    else -> refused = illegal(state, RecorderOperation.PREPARE)
                 }
             }
-            if (refused == null) throw cancellation
-            return refused
+            refused?.let { return it }
+            wait?.await()
+            if (discard) cancel()
+            session = started ?: continue
+            break
         }
+        return openSession(session)
+    }
 
+    private suspend fun openSession(session: Session): RecorderResult<PreparedRecording> {
+        var prepared: PreparedRecording? = null
+        var failure: RecorderError? = null
+        try {
+            var refusal: RecorderError? = null
+            var opened: PreparedRecording? = null
+            withContext(workerContext) {
+                refusal = open(session) { opened = it }
+            }
+            failure = refusal
+            if (failure == null) {
+                val result: PreparedRecording = checkNotNull(opened)
+                gate.exclusive {
+                    if (!released) {
+                        current = session
+                        _input.value = result.input
+                        _processing.value = result.processing
+                        val armed: Boolean = isArmed(session.request)
+                        _state.value = if (armed) {
+                            RecorderState.Armed(session.request.id)
+                        } else {
+                            RecorderState.Ready(session.request.id)
+                        }
+                        prepared = result
+                    }
+                }
+            }
+        } catch (cancellation: CancellationException) {
+            // Cancelled while the caller is active: the worker context refused the hop.
+            if (!currentCoroutineContext().isActive) throw cancellation
+            failure = RecorderError.EngineFailure(RecorderOperation.PREPARE, cancellation)
+        } catch (@Suppress("TooGenericExceptionCaught") thrown: Throwable) {
+            failure = RecorderError.EngineFailure(RecorderOperation.PREPARE, thrown)
+        } finally {
+            if (prepared == null) {
+                withContext(NonCancellable) { discardSession(session) }
+                gate.exclusive {
+                    if (!released) {
+                        _input.value = null
+                        _processing.value = null
+                        _state.value = failure?.let { RecorderState.Failed(it) } ?: RecorderState.Idle
+                    }
+                }
+            }
+        }
+        prepared?.let { return RecorderResult.Success(it) }
         return gate.exclusive {
-            // release() may have run while the call above was suspended — the documented threading
-            // contract allows it, and Released is terminal. Undo the preparation rather than
-            // resurrect a dead recorder, which would both overwrite Released and leak the handle
-            // release() could not reach because the engine had not been assigned yet.
             if (released) {
-                undoPreparation(path, storage.pathExisted, claim)
-                return@exclusive releasedFailure(RecorderOperation.PREPARE)
+                releasedFailure(RecorderOperation.PREPARE)
+            } else {
+                RecorderResult.Failure(checkNotNull(failure))
             }
-            if (prepareFailure != null) {
-                undoPreparation(path, storage.pathExisted, claim)
-                return@exclusive fail(
-                    RecorderError.EngineFailure(RecorderOperation.PREPARE, prepareFailure)
-                )
-            }
-            // Listeners go on only now: nothing the engine reports while preparing can end a
-            // recording that does not exist yet.
-            engine.setEventListener(listenerFor(token))
-            sessionClaim = claim
-            // The only place a claim becomes a session: the takeover of the path is final from here.
-            OutputPathOwners.commit(path, claim)
-            _state.value = RecorderState.Ready(path)
-            RecorderResult.Success(path)
         }
     }
 
-    /** Lock held. */
-    private fun beginPrepare(): Begin<RecorderResult<String>, Long> {
-        if (released) return Begin.Done(releasedFailure(RecorderOperation.PREPARE))
-        finalizing?.let { pending -> return Begin.Wait(pending.done) }
-        val current: RecorderState = _state.value
-        when (current) {
-            RecorderState.Idle,
-            is RecorderState.Ready,
-            is RecorderState.Completed,
-            is RecorderState.Interrupted,
-            is RecorderState.Failed,
-            -> Unit
-
-            else -> return Begin.Done(illegal(current, RecorderOperation.PREPARE))
+    /** Opens everything the request names, filling [session]. The caller undoes a refusal. */
+    private suspend fun open(session: Session, done: (PreparedRecording) -> Unit): RecorderError? {
+        val request: RecordingRequest = session.request
+        val usesMicrophone: Boolean = request.sources.microphoneInput != null
+        if (usesMicrophone) {
+            val permission: PermissionState = engine.permission()
+            if (permission == PermissionState.Denied || permission == PermissionState.NotDetermined) {
+                return RecorderError.PermissionDenied
+            }
         }
+        checkSupport(request)?.let { return it }
+        if (usesMicrophone) {
+            session.microphone = owners.claim(request.id) ?: return RecorderError.MicrophoneBusy(owners.current)
+        }
+        val generatedDirectory: String = generatedDirectory(request.storage)
+        val directoryOf: Map<OutputId, String> = request.outputs.files.associate { output ->
+            val path: String? = output.path
+            val directory: String = if (path == null) {
+                generatedDirectory
+            } else {
+                if (!fileSystem.isAbsolute(path)) return RecorderError.DirectoryNotWritable(path)
+                fileSystem.parentOf(path) ?: return RecorderError.DirectoryNotWritable(path)
+            }
+            output.id to directory
+        }
+        for (directory in directoryOf.values.toSet()) {
+            checkDirectory(directory, request.minimumFreeSpaceBytes)?.let { return it }
+            session.directories += directory
+        }
+        for (path in request.outputs.files.mapNotNull { it.path }) {
+            val claim = OutputPathClaim()
+            OutputPathOwners.claim(path, claim)
+            session.claims[path] = claim
+            if (fileSystem.exists(path)) session.existing += path
+        }
+        // A release() that already landed must not be followed by the microphone opening.
+        if (gate.exclusive { released }) return RecorderError.AlreadyReleased(RecorderOperation.PREPARE)
 
-        // A Ready file was opened but never recorded into, so it is this module's litter to clear
-        // up. A Completed or Interrupted file belongs to the caller and is deliberately left alone,
-        // as is the one a failed stop or a lost recording left behind.
-        discardPreparedButUnusedFile(current)
-        dropSessionClaim()
-        engine.release()
-        resetTiming()
-        lastSpaceCheck.value = null
-        session++
-        _state.value = RecorderState.Preparing
-        return Begin.Go(session)
+        val opened: EngineOpenResult.Opened =
+            when (val result: EngineOpenResult = engine.open(EngineOpenSpec(request, session.token), session.ingest)) {
+                is EngineOpenResult.Refused -> return result.error
+                is EngineOpenResult.Opened -> result
+            }
+        session.format = opened.format
+
+        val pcm: PcmFormat = pcmOf(request)
+        val baseName = "${request.storage.fileNamePrefix}_${epochClock.nowMillis()}_${fileNameToken.next()}"
+        val tracks: Int = if (request.sources.layout == TrackLayout.Separate) 2 else 1
+        for (output in request.outputs.files) {
+            val spec = FileSinkSpec(
+                output, pcm, tracks, request.split, directoryOf.getValue(output.id), baseName,
+            )
+            val listener = object : FileSinkListener {
+                override fun onFailed(error: OutputError) {
+                    session.messages.trySend(PipelineMessage.SinkFailed(output.id, error))
+                }
+
+                override fun onPartCompleted(file: RecordedFile) {
+                    session.messages.trySend(PipelineMessage.PartCompleted(output.id, file))
+                }
+            }
+            when (val opening: FileSinkOpening = fileSinks.open(spec, listener)) {
+                is FileSinkOpening.Refused -> return opening.error
+                is FileSinkOpening.Opened -> session.sinks += output.id to opening.sink
+            }
+        }
+        request.monitoring?.let { monitoring ->
+            val answer: Support = monitor.start(monitoring, pcm)
+            if (answer != Support.Supported) return RecorderError.UnsupportedSource(reasonOf(answer))
+            session.monitoring = true
+        }
+        session.runner = PipelineRunner(
+            request = request,
+            format = opened.format,
+            input = opened.input,
+            messages = session.messages,
+            ingest = session.ingest,
+            sinks = session.sinks.toList(),
+            listener = session,
+        ).start(finishers, session.result)
+        if (isArmed(request)) {
+            session.ingest.monitoring.value = session.monitoring
+            val started: EngineCallResult = engine.start()
+            if (started is EngineCallResult.Failure) return started.error
+        }
+        done(
+            PreparedRecording(
+                id = request.id,
+                format = opened.format,
+                input = opened.input,
+                processing = opened.processing,
+                files = session.sinks.flatMap { it.second.files },
+            ),
+        )
+        return null
     }
 
-    private fun failPrepare(error: RecorderError): RecorderResult.Failure = gate.exclusive {
-        if (released) releasedFailure(RecorderOperation.PREPARE) else fail(error)
+    private suspend fun checkSupport(request: RecordingRequest): RecorderError? {
+        val report: SupportReport = engine.support(request)
+        (report.format as? Support.No)?.let { return RecorderError.UnsupportedFormat(request.format, it.reason) }
+        (report.sources as? Support.No)?.let { return RecorderError.UnsupportedSource(it.reason) }
+        (report.input as? Support.No)?.let { return RecorderError.InputUnavailable(it.reason) }
+        val wanted: Map<ProcessingFeature, Toggle> = mapOf(
+            ProcessingFeature.NOISE_SUPPRESSION to request.processing.noiseSuppression,
+            ProcessingFeature.ECHO_CANCELLATION to request.processing.echoCancellation,
+            ProcessingFeature.GAIN_CONTROL to request.processing.gainControl,
+            ProcessingFeature.VOICE_ISOLATION to request.processing.voiceIsolation,
+        )
+        for ((feature, toggle) in wanted) {
+            val answer: Support.No = report.processing[feature] as? Support.No ?: continue
+            if (toggle == Toggle.On) return RecorderError.UnsupportedProcessing(feature, answer.reason)
+        }
+        if (request.pause == PauseBehavior.KeepInput) {
+            (report.pauseKeepInput as? Support.No)?.let { return RecorderError.UnsupportedSource(it.reason) }
+        }
+        // Mixing two tracks is not implemented yet.
+        if (request.sources.layout is TrackLayout.Mixed) {
+            return RecorderError.UnsupportedSource(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED))
+        }
+        val pcm: PcmFormat = pcmOf(request)
+        for (output in request.outputs.files.filterIsInstance<EncodedOutput>()) {
+            val answer: Support = encoders.support(output.codec, pcm)
+            if (answer is Support.No) return RecorderError.UnsupportedCodec(output.id, answer.reason)
+        }
+        request.monitoring?.let { monitoring ->
+            val answer: Support = monitor.support(monitoring, pcm)
+            if (answer is Support.No) return RecorderError.UnsupportedSource(answer.reason)
+        }
+        return null
     }
+
+    private fun checkDirectory(directory: String, minimumFreeSpaceBytes: Long): RecorderError? {
+        if (!fileSystem.ensureWritableDirectory(directory)) return RecorderError.DirectoryNotWritable(directory)
+        if (minimumFreeSpaceBytes == 0L) return null
+        val available: Long = fileSystem.freeSpaceBytes(directory)
+        // -1: the platform could not tell, which is not "low".
+        if (available < 0 || available >= minimumFreeSpaceBytes) return null
+        return RecorderError.InsufficientStorage(directory, minimumFreeSpaceBytes, available)
+    }
+
+    private fun generatedDirectory(storage: RecordingStorage): String =
+        storage.directoryPath ?: fileSystem.resolve(
+            fileSystem.appPrivateDirectory(),
+            storage.directoryName ?: fileSystem.applicationIdentifier(),
+        )
 
     // --- start / pause / resume ---
 
     override fun start(): RecorderResult<Unit> = gate.exclusive {
-        val current: RecorderState = _state.value
+        val state: RecorderState = _state.value
         if (released) return@exclusive releasedFailure(RecorderOperation.START)
-        if (finalizing != null || current !is RecorderState.Ready) {
-            return@exclusive illegal(current, RecorderOperation.START)
+        val session: Session? = current
+        if (finalizing != null || session == null ||
+            (state !is RecorderState.Ready && state !is RecorderState.Armed)
+        ) {
+            return@exclusive illegal(state, RecorderOperation.START)
         }
-
-        try {
-            engine.start()
-        } catch (@Suppress("TooGenericExceptionCaught") failure: Throwable) {
-            engine.release()
-            deleteOwned(current.outputPath, sessionClaim)
-            dropSessionClaim()
-            return@exclusive fail(RecorderError.EngineFailure(RecorderOperation.START, failure))
+        val waiting: Boolean = session.request.trigger is StartTrigger.OnSound
+        // Queued before the engine starts, so that nothing it delivers can precede it.
+        session.messages.trySend(PipelineMessage.Start(waiting))
+        session.ingest.monitoring.value = session.monitoring
+        if (state is RecorderState.Ready) {
+            val started: EngineCallResult = engineCall(RecorderOperation.START) { engine.start() }
+            if (started is EngineCallResult.Failure) {
+                val done: CompletableDeferred<Unit> = takeOver(session)
+                _state.value = RecorderState.Failed(started.error)
+                finishers.launch {
+                    withContext(NonCancellable) { discardSession(session) }
+                    gate.exclusive { endFinalize(done) }
+                }
+                return@exclusive RecorderResult.Failure(started.error)
+            }
         }
-
-        completedSegments = Duration.ZERO
-        val mark: TimeMark = timeSource.markNow()
-        segmentStart = mark
-        _elapsed.value = Duration.ZERO
-        // The poll interval counts from the moment capture began, once per recording.
-        lastSpaceCheck.value = timeSource.markNow()
-        startTicker(base = Duration.ZERO, mark = mark, outputPath = current.outputPath)
-        startMeter()
-        _state.value = RecorderState.Recording(current.outputPath)
+        _state.value = if (waiting) {
+            RecorderState.WaitingForSound(session.request.id)
+        } else {
+            RecorderState.Recording(session.request.id)
+        }
+        session.spaceChecked = timeSource.markNow()
+        startWatchdog(session)
         SUCCESS
     }
 
     override fun pause(): RecorderResult<Unit> = gate.exclusive {
-        val current: RecorderState = _state.value
+        val state: RecorderState = _state.value
         if (released) return@exclusive releasedFailure(RecorderOperation.PAUSE)
-        if (finalizing != null || current !is RecorderState.Recording) {
-            return@exclusive illegal(current, RecorderOperation.PAUSE)
+        val session: Session? = current
+        if (finalizing != null || session == null ||
+            (state !is RecorderState.Recording && state !is RecorderState.WaitingForSound)
+        ) {
+            return@exclusive illegal(state, RecorderOperation.PAUSE)
         }
-
-        try {
-            engine.pause()
-        } catch (@Suppress("TooGenericExceptionCaught") failure: Throwable) {
-            // The recording is still running — an engine that refuses to pause has not stopped
-            // capturing, so reporting Paused here would desynchronize state from reality.
-            return@exclusive RecorderResult.Failure(
-                RecorderError.EngineFailure(RecorderOperation.PAUSE, failure)
-            )
+        val waiting: Boolean = state is RecorderState.WaitingForSound
+        // Queued first: what the engine still delivers while pausing is not recorded.
+        session.messages.trySend(PipelineMessage.Pause(++session.pauseToken))
+        val paused: EngineCallResult = engineCall(RecorderOperation.PAUSE) { engine.pause() }
+        if (paused is EngineCallResult.Failure) {
+            session.messages.trySend(PipelineMessage.Resume(waiting))
+            return@exclusive RecorderResult.Failure(paused.error)
         }
-
-        stopTicker()
-        stopMeter()
-        // A silence being debounced is not an interruption once nothing is captured; resume() asks
-        // the engine again.
-        stopSilence()
-        freezeElapsed()
-        _state.value = RecorderState.Paused(current.outputPath, _elapsed.value)
+        session.waitingAtPause = waiting
+        session.ingest.monitoring.value = false
+        stopTimers(session)
+        _level.value = 0f
+        _state.value = RecorderState.Paused(session.request.id, _elapsed.value)
         SUCCESS
     }
 
     override fun resume(): RecorderResult<Unit> = gate.exclusive {
-        val current: RecorderState = _state.value
+        val state: RecorderState = _state.value
         if (released) return@exclusive releasedFailure(RecorderOperation.RESUME)
-        if (finalizing != null || current !is RecorderState.Paused) {
-            return@exclusive illegal(current, RecorderOperation.RESUME)
+        val session: Session? = current
+        if (finalizing != null || session == null || state !is RecorderState.Paused) {
+            return@exclusive illegal(state, RecorderOperation.RESUME)
         }
-
-        try {
-            engine.resume()
-        } catch (@Suppress("TooGenericExceptionCaught") failure: Throwable) {
-            return@exclusive RecorderResult.Failure(
-                RecorderError.EngineFailure(RecorderOperation.RESUME, failure)
-            )
+        val waiting: Boolean = session.waitingAtPause
+        session.messages.trySend(PipelineMessage.Resume(waiting))
+        val resumed: EngineCallResult = engineCall(RecorderOperation.RESUME) { engine.resume() }
+        if (resumed is EngineCallResult.Failure) {
+            session.messages.trySend(PipelineMessage.Pause(session.pauseToken))
+            return@exclusive RecorderResult.Failure(resumed.error)
         }
-
-        val mark: TimeMark = timeSource.markNow()
-        segmentStart = mark
-        startTicker(base = completedSegments, mark = mark, outputPath = current.outputPath)
-        startMeter()
-        _state.value = RecorderState.Recording(current.outputPath)
+        session.ingest.monitoring.value = session.monitoring
+        _state.value = if (waiting) {
+            RecorderState.WaitingForSound(session.request.id)
+        } else {
+            RecorderState.Recording(session.request.id)
+        }
+        startWatchdog(session)
         SUCCESS
     }
 
-    // --- stop ---
+    private inline fun engineCall(operation: RecorderOperation, call: () -> EngineCallResult): EngineCallResult =
+        try {
+            call()
+        } catch (@Suppress("TooGenericExceptionCaught") thrown: Throwable) {
+            EngineCallResult.Failure(RecorderError.EngineFailure(operation, thrown))
+        }
 
-    override suspend fun stop(): RecorderResult<RecordedFile> {
-        var finalization: Finalization
+    // --- stop / cancel ---
+
+    override suspend fun stop(): RecorderResult<RecordingResult> {
+        val session: Session
+        val done: CompletableDeferred<Unit>
         while (true) {
-            when (val step: Begin<RecorderResult<RecordedFile>, Finalization> = gate.exclusive { beginStop() }) {
-                is Begin.Done -> return step.result
-                is Begin.Wait -> step.pending.await()
-                is Begin.Go -> {
-                    finalization = step.go
-                    break
+            var answer: RecorderResult<RecordingResult>? = null
+            var wait: CompletableDeferred<Unit>? = null
+            var taken: Pair<Session, CompletableDeferred<Unit>>? = null
+            gate.exclusive {
+                val state: RecorderState = _state.value
+                val active: Session? = current
+                when {
+                    released -> answer = releasedFailure(RecorderOperation.STOP)
+                    finalizing != null -> wait = finalizing
+                    state is RecorderState.Interrupted -> answer = RecorderResult.Success(state.result)
+                    active != null && state.isActive -> taken = active to takeOver(active)
+                    else -> answer = illegal(state, RecorderOperation.STOP)
                 }
             }
+            answer?.let { return it }
+            wait?.await()
+            val (takenSession, takenDone) = taken ?: continue
+            session = takenSession
+            done = takenDone
+            break
         }
-
-        // Runs to completion even if the caller is cancelled on the way in or out. The ticker is
-        // already stopped, so abandoning part-way would leave the state saying Recording over an
-        // engine that may already have stopped. NonCancellable is applied around the whole tail, on
-        // the caller's own dispatcher, and not just around the hop to the worker: a coroutine
-        // cancelled while the hop ran is not resumed after it, so a state update placed after a
-        // non-cancellable hop would still be skipped. The caller observes its cancellation at its next
-        // suspension point at the latest.
-        return withContext(NonCancellable) { finishStop(finalization) }
+        // Runs to the end even if the caller is cancelled: the recording is already taken over.
+        return withContext(NonCancellable) { finishRecording(session, done, reason = null) }
     }
-
-    /** Lock held. */
-    private fun beginStop(): Begin<RecorderResult<RecordedFile>, Finalization> {
-        if (released) return Begin.Done(releasedFailure(RecorderOperation.STOP))
-        finalizing?.let { pending -> return Begin.Wait(pending.done) }
-        val current: RecorderState = _state.value
-        return when (current) {
-            is RecorderState.Recording -> Begin.Go(beginFinalize(current.outputPath))
-            is RecorderState.Paused -> Begin.Go(beginFinalize(current.outputPath))
-            // Already finalized by the system: the file is the answer, and nothing changes.
-            is RecorderState.Interrupted -> Begin.Done(RecorderResult.Success(current.recording))
-            else -> Begin.Done(illegal(current, RecorderOperation.STOP))
-        }
-    }
-
-    private suspend fun finishStop(finalization: Finalization): RecorderResult<RecordedFile> =
-        // Finalizing the container is the one genuinely slow call in the whole module.
-        runFinalization(
-            finalization,
-            releasesEngine = true,
-            slow = {
-                engine.stop()
-                // The encoder answered, but the file it wrote may have been deleted or replaced under
-                // the recording (a cache cleaner, the user, another process). Completed promises an
-                // existing, closed file, so a result that is not one is a failed stop.
-                check(fileSystem.isRegularFile(finalization.path)) {
-                    "The recording file is missing or is not a regular file: ${finalization.path}"
-                }
-            },
-        ) { stopFailure: Throwable? ->
-            if (stopFailure != null) {
-                // Whatever was captured up to this point stays on disk: it may be salvageable, and
-                // deleting a user's audio because the encoder complained on close is not a call a
-                // library gets to make. `release()` documents the same rule.
-                fail(
-                    RecorderError.EngineFailure(RecorderOperation.STOP, stopFailure),
-                    finalization.path,
-                )
-            } else {
-                val recording = RecordedFile(finalization.path, finalization.duration)
-                // A release() that landed while the container was being finalized keeps its
-                // terminal state.
-                if (!released) _state.value = RecorderState.Completed(recording)
-                RecorderResult.Success(recording)
-            }
-        }
-
-    // --- cancel ---
 
     override suspend fun cancel(): RecorderResult<Unit> {
-        var plan: CancelPlan
+        var session: Session? = null
+        var files: List<RecordedFile> = emptyList()
+        var claims: Map<String, OutputPathClaim> = emptyMap()
+        val done: CompletableDeferred<Unit>
         while (true) {
-            when (val step: Begin<RecorderResult<Unit>, CancelPlan> = gate.exclusive { beginCancel() }) {
-                is Begin.Done -> return step.result
-                is Begin.Wait -> step.pending.await()
-                is Begin.Go -> {
-                    plan = step.go
-                    break
+            var refused: RecorderResult.Failure? = null
+            var wait: CompletableDeferred<Unit>? = null
+            var taken: CompletableDeferred<Unit>? = null
+            gate.exclusive {
+                val state: RecorderState = _state.value
+                val active: Session? = current
+                val finished: RecordingResult? = when (state) {
+                    is RecorderState.Interrupted -> state.result
+                    is RecorderState.Failed -> state.partial
+                    else -> null
+                }
+                when {
+                    released -> refused = releasedFailure(RecorderOperation.CANCEL)
+                    finalizing != null -> wait = finalizing
+                    active != null -> {
+                        session = active
+                        taken = takeOver(active)
+                    }
+                    finished != null -> {
+                        files = finished.files
+                        claims = keptClaims
+                        taken = CompletableDeferred<Unit>().also { finalizing = it }
+                    }
+                    else -> refused = illegal(state, RecorderOperation.CANCEL)
                 }
             }
+            refused?.let { return it }
+            wait?.await()
+            done = taken ?: continue
+            break
         }
-
-        // Non-cancellable for the same reason as stop(), and around the whole tail for the same
-        // reason: with the ticker gone, a half-finished cancel would leave a live recorder behind a
-        // state that still says it is recording.
         withContext(NonCancellable) {
-            runFinalization(
-                plan.finalization,
-                releasesEngine = plan.holdsEngine,
-                slow = { if (plan.engineActive) stopEngineQuietly() },
-                afterRelease = { deleteOwned(plan.path, plan.finalization.claim) },
-            ) { _: Throwable? ->
-                resetTiming()
-                // The file is gone, so the path is nobody's: a later recorder starts from scratch.
-                dropSessionClaim()
-                if (!released) _state.value = RecorderState.Idle
+            try {
+                val active: Session? = session
+                if (active != null) {
+                    discardSession(active, keepExisting = false)
+                } else {
+                    withContext(workerContext) {
+                        for (file in files) delete(file.path, claims)
+                    }
+                }
+            } finally {
+                gate.exclusive {
+                    dropKeptClaims()
+                    stream.clear()
+                    if (!released) {
+                        _elapsed.value = Duration.ZERO
+                        _input.value = null
+                        _processing.value = null
+                        _state.value = RecorderState.Idle
+                    }
+                    endFinalize(done)
+                }
             }
         }
         return SUCCESS
-    }
-
-    /** Lock held. */
-    private fun beginCancel(): Begin<RecorderResult<Unit>, CancelPlan> {
-        if (released) return Begin.Done(releasedFailure(RecorderOperation.CANCEL))
-        finalizing?.let { pending -> return Begin.Wait(pending.done) }
-        val current: RecorderState = _state.value
-        return when (current) {
-            is RecorderState.Ready ->
-                Begin.Go(CancelPlan(beginFinalize(current.outputPath), engineActive = false, holdsEngine = true))
-
-            is RecorderState.Recording ->
-                Begin.Go(CancelPlan(beginFinalize(current.outputPath), engineActive = true, holdsEngine = true))
-
-            is RecorderState.Paused ->
-                Begin.Go(CancelPlan(beginFinalize(current.outputPath), engineActive = true, holdsEngine = true))
-
-            // The engine was already released when the system ended the recording: only the file
-            // is left to delete.
-            is RecorderState.Interrupted ->
-                Begin.Go(CancelPlan(beginFinalize(current.recording.path), engineActive = false, holdsEngine = false))
-
-            is RecorderState.Failed -> {
-                val path: String = current.outputPath
-                    ?: return Begin.Done(illegal(current, RecorderOperation.CANCEL))
-                Begin.Go(CancelPlan(beginFinalize(path), engineActive = false, holdsEngine = false))
-            }
-
-            else -> Begin.Done(illegal(current, RecorderOperation.CANCEL))
-        }
     }
 
     // --- release ---
@@ -578,631 +658,387 @@ internal class DefaultAudioRecorder(
         gate.exclusive {
             if (released) return@exclusive
             released = true
-
-            val current: RecorderState = _state.value
-            stopTicker()
-            stopMeter()
-            stopSilence()
-            // Inline on the calling thread, not on workerContext: release() is not suspending (see
-            // its KDoc — a teardown path has no coroutine left to launch in), so there is nowhere
-            // to hand this off to that would still have finished by the time the caller's object is
-            // gone. The exception is a session some operation is already finishing off the lock:
-            // that finalizer owns the engine and frees it when it is done, so the engine is never
-            // driven from two threads at once.
-            if (finalizing == null && current != RecorderState.Preparing) {
-                // Not while Preparing either: engine.prepare() is running on the worker, and prepare's
-                // own tail undoes the preparation when it sees `released`. Only here: a finalizer owns the engine and beginFinalize already detached the
-                // listener, so touching it now would be a second thread driving the engine.
-                engine.setEventListener(null)
-                if (current.isActive) stopEngineQuietly()
-                engine.release()
-                // A Recording/Paused file holds audio the user produced and is kept. A Ready file
-                // holds nothing and can never be cleaned up later, because prepare() — the only
-                // thing that discards it — can no longer run on a released recorder.
-                discardPreparedButUnusedFile(current)
-                dropSessionClaim()
-            }
-            resetTiming()
-            _state.value = RecorderState.Released
-            scope.cancel()
-        }
-    }
-
-    // --- Events from the engine and from the watchdogs ---
-
-    /** The listener an engine reports to for [token]'s session. Never blocks the platform thread. */
-    private fun listenerFor(token: Long): (EngineEvent) -> Unit = { event: EngineEvent ->
-        gate.submit { handleEvent(token, event) }
-    }
-
-    /** Lock held. */
-    private fun handleEvent(token: Long, event: EngineEvent) {
-        if (released || token != session) return
-        // Already being finished by an operation or by an earlier event: only the first thing that
-        // ends a session counts. The engine's listener was detached when that finalization began,
-        // so what can still arrive here is a callback that was already queued behind it.
-        if (finalizing != null) return
-        val current: RecorderState = _state.value
-        when (event) {
-            is EngineEvent.Interrupted -> {
-                // The microphone is not captured while Paused, so silencing it ends nothing.
-                if (event.reason == InterruptionReason.MicrophoneSilenced &&
-                    current !is RecorderState.Recording
-                ) {
-                    return
-                }
-                endBySystem(current, event.reason, frozenAt = null)
-            }
-
-            is EngineEvent.InputSilenced -> onInputSilenced(token, current, event.silenced)
-        }
-    }
-
-    /** Lock held. */
-    private fun onInputSilenced(token: Long, current: RecorderState, silenced: Boolean) {
-        if (current !is RecorderState.Recording) return
-        if (!silenced) {
-            stopSilence()
-            return
-        }
-        if (silenceJob != null) return
-        // Elapsed freezes where the silence began, not where it was reported.
-        val began: Duration = currentElapsed()
-        startSilenceDebounce(token, began)
-    }
-
-    /** Lock held. */
-    private fun startSilenceDebounce(token: Long, began: Duration) {
-        stopSilence()
-        silencedAt = began
-        val epoch: Long = silenceEpoch
-        silenceJob = scope.launch {
-            delay(silenceDebounce)
-            gate.submit { onSilenceDebounced(token, epoch) }
-        }
-    }
-
-    /** Lock held. */
-    private fun onSilenceDebounced(token: Long, epoch: Long) {
-        if (released || token != session || finalizing != null || epoch != silenceEpoch) return
-        val current: RecorderState = _state.value
-        if (current !is RecorderState.Recording) return
-        endBySystem(current, InterruptionReason.MicrophoneSilenced, frozenAt = silencedAt)
-    }
-
-    /**
-     * Runs [block] on a coroutine of the recorder's own scope that `release()` cannot cut short:
-     * the body runs in [NonCancellable], and the coroutine starts atomically, so a `release()` that
-     * cancels the scope before the dispatcher has picked it up still lets [block] run to the end.
-     * Both halves matter. Without the first, a release that lands mid-way cancels the hop; without
-     * the second, a release that lands before the start skips the body altogether, and the engine
-     * (which `release()` leaves to a finalizer that is running) is never released.
-     *
-     * Not `launch(NonCancellable)`: that parents the coroutine to [NonCancellable] instead of to
-     * the scope, which kotlinx.coroutines deprecated as a break of structured concurrency.
-     */
-    @OptIn(DelicateCoroutinesApi::class) // CoroutineStart.ATOMIC: the cancellation-before-start guarantee above.
-    private fun launchNonCancellable(block: suspend () -> Unit) {
-        scope.launch(start = CoroutineStart.ATOMIC) {
-            withContext(NonCancellable) { block() }
-        }
-    }
-
-    /**
-     * The system ended the session. Lock held; the slow part runs off it on a coroutine of the
-     * recorder's own scope, which `release()` cancels — hence [launchNonCancellable], so a release
-     * that lands meanwhile cannot strand the engine unreleased.
-     */
-    private fun endBySystem(current: RecorderState, reason: InterruptionReason, frozenAt: Duration?) {
-        when (current) {
-            is RecorderState.Recording -> finishBySystem(current.outputPath, reason, frozenAt)
-            is RecorderState.Paused -> finishBySystem(current.outputPath, reason, frozenAt)
-            is RecorderState.Ready -> {
-                val finalization: Finalization = beginFinalize(current.outputPath)
-                launchNonCancellable {
-                    // Nothing was captured, so there is nothing to finalize or to keep: the empty
-                    // file is this module's litter.
-                    runFinalization(
-                        finalization,
-                        releasesEngine = true,
-                        slow = {},
-                        afterRelease = { deleteOwned(finalization.path, finalization.claim) },
-                    ) { _: Throwable? ->
-                        resetTiming()
-                        dropSessionClaim()
-                        if (!released) {
-                            _state.value = RecorderState.Failed(RecorderError.RecordingLost(reason))
+            val session: Session? = current
+            val state: RecorderState = _state.value
+            // A finalization in flight owns the engine; so does a prepare.
+            if (finalizing == null && session != null) {
+                current = null
+                stopTimers(session)
+                closeInput(session)
+                val discard: Boolean = state is RecorderState.Ready || state is RecorderState.Armed
+                closeEngine()
+                session.microphone?.let(owners::release)
+                session.messages.trySend(PipelineMessage.Finish(keepTail = !discard) {})
+                if (discard) {
+                    finishers.launch {
+                        withContext(NonCancellable) {
+                            val result: PipelineResult = session.result.await()
+                            deleteFiles(session, result, keepExisting = false)
+                            releaseClaims(session.claims)
                         }
                     }
+                } else {
+                    releaseClaims(session.claims)
                 }
             }
+            dropKeptClaims()
+            _level.value = 0f
+            _elapsed.value = Duration.ZERO
+            _input.value = null
+            _processing.value = null
+            _state.value = RecorderState.Released
+            timers.cancel()
+        }
+    }
 
-            else -> Unit
+    // --- Ending a recording ---
+
+    /** Takes the recording over for whoever is going to finish it. Lock held. */
+    private fun takeOver(session: Session): CompletableDeferred<Unit> {
+        stopTimers(session)
+        _level.value = 0f
+        return CompletableDeferred<Unit>().also { finalizing = it }
+    }
+
+    /** Lock held. */
+    private fun endFinalize(done: CompletableDeferred<Unit>) {
+        finalizing = null
+        current = null
+        done.complete(Unit)
+    }
+
+    /** Stops the engine delivering and the monitor. Returns what the engine threw, if anything. */
+    private fun closeInput(session: Session): Throwable? {
+        var failure: Throwable? = null
+        try {
+            engine.stop()
+        } catch (@Suppress("TooGenericExceptionCaught") thrown: Throwable) {
+            failure = thrown
+        }
+        session.ingest.monitoring.value = false
+        session.ingest.close()
+        if (session.monitoring) {
+            try {
+                monitor.stop()
+            } catch (@Suppress("TooGenericExceptionCaught", "SwallowedException") thrown: Throwable) {
+                // Monitoring is over either way, and the recording is not affected.
+            }
+        }
+        return failure
+    }
+
+    private fun closeEngine() {
+        try {
+            engine.close()
+        } catch (@Suppress("TooGenericExceptionCaught", "SwallowedException") thrown: Throwable) {
+            // The contract says it never throws; nothing is left to do with the handle if it does.
+        }
+    }
+
+    /** Ends the pipeline, or the sinks when it never started. */
+    private suspend fun finishPipeline(session: Session, keepTail: Boolean): PipelineResult {
+        if (session.runner == null) {
+            val files: List<RecordedFile> = session.sinks.flatMap { it.second.finish() }
+            return PipelineResult(0, 0, 0, files)
+        }
+        session.messages.trySend(PipelineMessage.Finish(keepTail) {})
+        return session.result.await()
+    }
+
+    /** Closes everything of [session] and deletes what it created. */
+    private suspend fun discardSession(session: Session, keepExisting: Boolean = true) {
+        try {
+            withContext(workerContext) { discardNow(session, keepExisting) }
+        } catch (cancellation: CancellationException) {
+            // Only the hop can have been refused here: do it in place.
+            discardNow(session, keepExisting)
+        }
+    }
+
+    private suspend fun discardNow(session: Session, keepExisting: Boolean) {
+        closeInput(session)
+        val result: PipelineResult = finishPipeline(session, keepTail = false)
+        closeEngine()
+        deleteFiles(session, result, keepExisting)
+        session.microphone?.let(owners::release)
+        releaseClaims(session.claims)
+    }
+
+    private fun deleteFiles(session: Session, result: PipelineResult, keepExisting: Boolean) {
+        val paths: Set<String> =
+            (session.sinks.flatMap { it.second.files }.map { it.path } + result.files.map { it.path }).toSet()
+        for (path in paths) {
+            if (keepExisting && path in session.existing) continue
+            delete(path, session.claims)
+        }
+    }
+
+    /** An explicit path is deleted only while its claim still owns it: a newer recorder may have taken it. */
+    private fun delete(path: String, claims: Map<String, OutputPathClaim>) {
+        val claim: OutputPathClaim? = claims[path]
+        if (claim == null) {
+            fileSystem.delete(path)
+        } else {
+            OutputPathOwners.deleteIfOwner(path, claim) { fileSystem.delete(path) }
+        }
+    }
+
+    private fun releaseClaims(claims: Map<String, OutputPathClaim>) {
+        for (claim in claims.values) OutputPathOwners.release(claim)
+    }
+
+    /** Lock held. */
+    private fun dropKeptClaims() {
+        releaseClaims(keptClaims)
+        keptClaims = emptyMap()
+    }
+
+    /** Finishes a recording for [stop] ([reason] null) or because the system ended it. Runs non-cancellable. */
+    private suspend fun finishRecording(
+        session: Session,
+        done: CompletableDeferred<Unit>,
+        reason: InterruptionReason?,
+    ): RecorderResult<RecordingResult> {
+        var failure: Throwable? = null
+        var result: PipelineResult? = null
+        try {
+            withContext(workerContext) {
+                failure = closeInput(session)
+                result = finishPipeline(session, keepTail = true)
+                closeEngine()
+            }
+        } catch (cancellation: CancellationException) {
+            if (failure == null) failure = cancellation
+        }
+        val finished: PipelineResult = result ?: run {
+            failure = closeInput(session) ?: failure
+            val late: PipelineResult = finishPipeline(session, keepTail = true)
+            closeEngine()
+            late
+        }
+        val recording = RecordingResult(
+            id = session.request.id,
+            frames = finished.frames,
+            duration = durationOf(finished.frames, session.request),
+            format = checkNotNull(session.format),
+            files = finished.files,
+            lostFrames = finished.lostFrames,
+        )
+        return gate.exclusive {
+            try {
+                session.microphone?.let(owners::release)
+                // Commit: the files are this recording's now, until the next prepare or release.
+                for ((path, claim) in session.claims) OutputPathOwners.commit(path, claim)
+                if (released) releaseClaims(session.claims) else keptClaims = session.claims.toMap()
+                if (!released) {
+                    _elapsed.value = durationOf(finished.frames - finished.preRollFrames, session.request)
+                    _input.value = null
+                    _processing.value = null
+                }
+                val thrown: Throwable? = failure
+                when {
+                    thrown != null -> {
+                        val error = RecorderError.EngineFailure(RecorderOperation.STOP, thrown)
+                        if (!released) _state.value = RecorderState.Failed(error, recording)
+                        RecorderResult.Failure(error)
+                    }
+                    else -> {
+                        if (!released) {
+                            _state.value = if (reason == null) {
+                                RecorderState.Completed(recording)
+                            } else {
+                                RecorderState.Interrupted(recording, reason)
+                            }
+                        }
+                        RecorderResult.Success(recording)
+                    }
+                }
+            } finally {
+                endFinalize(done)
+            }
+        }
+    }
+
+    /** The system ended the recording. Lock held; the slow part runs off it. */
+    private fun endBySystem(session: Session, reason: InterruptionReason) {
+        val state: RecorderState = _state.value
+        val done: CompletableDeferred<Unit> = takeOver(session)
+        finishers.launch {
+            withContext(NonCancellable) {
+                if (state is RecorderState.Ready || state is RecorderState.Armed) {
+                    // Nothing was recorded, so there is nothing to keep.
+                    discardSession(session, keepExisting = false)
+                    gate.exclusive {
+                        val empty = RecordingResult(
+                            session.request.id, 0, Duration.ZERO, checkNotNull(session.format), emptyList(), 0,
+                        )
+                        if (!released) _state.value = RecorderState.Interrupted(empty, reason)
+                        endFinalize(done)
+                    }
+                } else {
+                    finishRecording(session, done, reason)
+                }
+            }
+        }
+    }
+
+    // --- What the engine reports ---
+
+    /** Lock held. */
+    private fun onEngineEvent(session: Session, event: EngineEvent) {
+        if (released || finalizing != null || current !== session) return
+        val state: RecorderState = _state.value
+        val capturing: Boolean =
+            state is RecorderState.Recording || state is RecorderState.WaitingForSound
+        when (event) {
+            is EngineEvent.Interrupted -> {
+                val reason: InterruptionReason = event.reason
+                val continuable: Boolean = reason is InterruptionReason.AudioSessionInterrupted ||
+                    reason == InterruptionReason.MicrophoneSilenced
+                if (continuable && session.request.interruption == InterruptionPolicy.Continue) {
+                    session.interruptedBy = reason
+                } else if (reason != InterruptionReason.MicrophoneSilenced || capturing) {
+                    endBySystem(session, reason)
+                }
+            }
+            is EngineEvent.InterruptionEnded -> onInterruptionEnded(session, state, event.shouldResume)
+            is EngineEvent.Silenced -> if (event.silenced) {
+                if (capturing && session.request.interruption == InterruptionPolicy.Stop) debounceSilence(session)
+            } else {
+                stopSilence(session)
+            }
+            EngineEvent.DeviceLost -> if (session.request.deviceLoss == DeviceLossPolicy.Stop) {
+                endBySystem(session, InterruptionReason.InputDeviceLost)
+            }
+            is EngineEvent.Died -> endBySystem(session, InterruptionReason.EngineDied(event.platformCode))
+            is EngineEvent.InputChanged -> _input.value = event.input
+            is EngineEvent.ProcessingChanged -> _processing.value = event.applied
+            EngineEvent.FirstAudio, is EngineEvent.Restarted -> Unit
         }
     }
 
     /** Lock held. */
-    private fun finishBySystem(path: String, reason: InterruptionReason, frozenAt: Duration?) {
-        val finalization: Finalization = beginFinalize(path, frozenAt)
-        launchNonCancellable {
-            runFinalization(
-                finalization,
-                releasesEngine = true,
-                slow = {
-                    engine.stop()
-                    // Interrupted promises a finalized, existing file, as Completed does: a file that
-                    // was deleted or replaced under the recording is a lost one, with the path kept.
-                    check(fileSystem.isRegularFile(finalization.path)) {
-                        "The recording file is missing or is not a regular file: ${finalization.path}"
-                    }
-                },
-            ) { failure: Throwable? ->
-                if (!released) {
-                    _state.value = if (failure == null) {
-                        RecorderState.Interrupted(RecordedFile(finalization.path, finalization.duration), reason)
-                    } else {
-                        RecorderState.Failed(RecorderError.RecordingLost(reason, failure), path)
-                    }
+    private fun onInterruptionEnded(session: Session, state: RecorderState, shouldResume: Boolean) {
+        val reason: InterruptionReason = session.interruptedBy ?: return
+        session.interruptedBy = null
+        if (!shouldResume) {
+            endBySystem(session, reason)
+            return
+        }
+        if (state is RecorderState.Paused) {
+            // The app paused meanwhile; its own resume() reopens the input.
+            session.messages.trySend(PipelineMessage.InterruptionEnded(resumed = false))
+            return
+        }
+        session.messages.trySend(PipelineMessage.ExpectInterruptionGap)
+        if (state !is RecorderState.Ready) {
+            val resumed: EngineCallResult = engineCall(RecorderOperation.RESUME) { engine.resume() }
+            if (resumed is EngineCallResult.Failure) {
+                endBySystem(session, reason)
+                return
+            }
+        }
+        session.messages.trySend(PipelineMessage.InterruptionEnded(resumed = true))
+    }
+
+    // --- Timers ---
+
+    /** Lock held. */
+    private fun debounceSilence(session: Session) {
+        if (session.silence != null) return
+        val epoch: Long = session.silenceEpoch
+        session.silence = timers.launch {
+            delay(silenceDebounce)
+            gate.submit {
+                if (released || finalizing != null || current !== session || epoch != session.silenceEpoch) {
+                    return@submit
+                }
+                val state: RecorderState = _state.value
+                if (state is RecorderState.Recording || state is RecorderState.WaitingForSound) {
+                    session.messages.trySend(
+                        PipelineMessage.Interrupted(InterruptionReason.MicrophoneSilenced),
+                    )
+                    endBySystem(session, InterruptionReason.MicrophoneSilenced)
                 }
             }
         }
     }
 
-    // --- Finalization marker ---
+    private fun stopSilence(session: Session) {
+        session.silenceEpoch++
+        session.silence?.cancel()
+        session.silence = null
+    }
 
-    /**
-     * Takes the session over for an operation or event that will finish it off the lock: stops
-     * everything the session owns, freezes elapsed (at [frozenAt] when the event knows better than
-     * "now"), detaches the engine's listener and sets [finalizing]. Lock held.
-     */
-    private fun beginFinalize(path: String, frozenAt: Duration? = null): Finalization {
-        stopTicker()
-        stopMeter()
-        stopSilence()
-        if (_state.value.isActive) {
-            if (frozenAt == null) {
-                freezeElapsed()
-            } else {
-                _elapsed.value = frozenAt
-                completedSegments = frozenAt
-                segmentStart = null
+    /** Lock held. Looks at the free space of every output directory while recording. */
+    private fun startWatchdog(session: Session) {
+        session.watchdog?.cancel()
+        val reserve: Long = freeSpaceReserveBytes(session.request.minimumFreeSpaceBytes) ?: return
+        if (session.directories.isEmpty() || session.storageLow) return
+        val directories: List<String> = session.directories.toList()
+        session.watchdog = timers.launch {
+            while (true) {
+                // Counted from the last look, so pausing often does not put the check off for ever.
+                delay(freeSpacePollInterval - session.spaceChecked.elapsedNow())
+                session.spaceChecked = timeSource.markNow()
+                if (directories.any { fileSystem.freeSpaceBytes(it) in 0 until reserve }) {
+                    session.storageLow = true
+                    session.messages.trySend(PipelineMessage.StorageLow)
+                    break
+                }
             }
         }
-        engine.setEventListener(null)
-        val finalization = Finalization(path, _elapsed.value, sessionClaim)
-        finalizing = finalization
-        return finalization
     }
 
-    /** Publishes the end of a finalization. Lock held. */
-    private fun endFinalize(finalization: Finalization) {
-        finalizing = null
-        // A released recorder has no later prepare() or release() to let go of its claim.
-        if (released) dropSessionClaim()
-        finalization.done.complete(Unit)
-    }
-
-    private class Finalization(
-        val path: String,
-        val duration: Duration,
-        /** The session's path claim at the moment it was taken over; deletions are fenced by it. */
-        val claim: OutputPathClaim?,
-    ) {
-        val done: CompletableDeferred<Unit> = CompletableDeferred()
-    }
-
-    private class CancelPlan(
-        val finalization: Finalization,
-        /** The platform recorder is capturing and has to be stopped before it is released. */
-        val engineActive: Boolean,
-        /** The engine still holds a native handle this plan has to release. */
-        val holdsEngine: Boolean,
-    ) {
-        val path: String get() = finalization.path
-    }
-
-    /** What a transition decided under the lock. */
-    private sealed interface Begin<out R, out G> {
-        /** Settled without leaving the lock. */
-        class Done<R>(val result: R) : Begin<R, Nothing>
-
-        /** Another operation or event is finishing the session: wait for it, then decide again. */
-        class Wait(val pending: CompletableDeferred<Unit>) : Begin<Nothing, Nothing>
-
-        /** Go on with the slow part, off the lock. */
-        class Go<G>(val go: G) : Begin<Nothing, G>
+    /** Lock held. */
+    private fun stopTimers(session: Session) {
+        session.watchdog?.cancel()
+        session.watchdog = null
+        stopSilence(session)
     }
 
     // --- Helpers ---
 
-    /**
-     * The one place a session is finished off the lock — a `stop()`, a `cancel()`, a system event —
-     * so that none of them can forget a step.
-     *
-     * One hop to [workerContext] does everything slow, in this order: [slow] (the encoder's
-     * `stop()`), `engine.release()` when [releasesEngine] (the finalizer owns the engine, so it is
-     * freed here and never from the caller's thread — on iOS releasing deactivates the audio
-     * session, which is blocking IPC), then [afterRelease] (deleting a file). Whatever [slow] throws
-     * is handed to [publish] as a value, after the engine was released. Then the lock is taken once,
-     * only to [publish] the outcome; [endFinalize] runs in a `finally` there, so nothing that goes
-     * wrong on the way can leave [finalizing] set and every later `prepare`/`stop`/`cancel` waiting
-     * for it forever.
-     *
-     * Callers run non-cancellable. The only thing that can still escape the hop is a cancellation
-     * of the hop itself — a dispatcher that was shut down; it is treated as a failure of [slow],
-     * and both the engine release and [afterRelease] run on the spot, under the lock, because the hop
-     * may never have got to them. If it did run before its resume was refused, the repeats are harmless:
-     * releasing is idempotent and the fenced delete is a no-op once the first one ended the claim.
-     */
-    private suspend fun <R> runFinalization(
-        finalization: Finalization,
-        releasesEngine: Boolean,
-        slow: () -> Unit,
-        afterRelease: () -> Unit = {},
-        publish: (Throwable?) -> R,
-    ): R {
-        val failure: Throwable? = try {
-            runOnWorker {
-                var slowFailure: Throwable? = null
-                try {
-                    slow()
-                } catch (@Suppress("TooGenericExceptionCaught") thrown: Throwable) {
-                    slowFailure = thrown
-                }
-                if (releasesEngine) engine.release()
-                afterRelease()
-                slowFailure?.let { thrown: Throwable -> throw thrown }
-            }
-        } catch (cancellation: CancellationException) {
-            cancellation
-        }
-        // A cancellation can only be the hop itself having been refused or cut short.
-        val hopLost: Boolean = failure is CancellationException
-        return gate.exclusive {
-            try {
-                if (hopLost) {
-                    if (releasesEngine) engine.release()
-                    afterRelease()
-                }
-                publish(failure)
-            } finally {
-                endFinalize(finalization)
-            }
-        }
-    }
+    private fun isArmed(request: RecordingRequest): Boolean =
+        request.preRoll > Duration.ZERO || request.trigger is StartTrigger.OnSound
 
-    /**
-     * Runs [block] on [workerContext] and returns whatever it threw, rather than letting the
-     * throwable cross the `withContext` boundary.
-     *
-     * That boundary is exactly where kotlinx.coroutines' stacktrace recovery replaces an exception
-     * with a *copy* carrying an augmented stack trace. The copy is helpful when the exception is
-     * being rethrown, and wrong here: [RecorderError.EngineFailure.cause] promises the throwable
-     * the platform produced, and a consumer matching on identity — or on a field of a custom
-     * platform exception the copy could not reproduce — would get something else.
-     * `CancellationException` is deliberately still allowed through, since it is control flow and
-     * not a value.
-     */
-    private suspend fun runOnWorker(block: suspend () -> Unit): Throwable? =
-        withContext(workerContext) {
-            try {
-                block()
-                null
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (@Suppress("TooGenericExceptionCaught") failure: Throwable) {
-                failure
-            }
-        }
+    private fun pcmOf(request: RecordingRequest): PcmFormat =
+        PcmFormat(request.format.sampleRate, request.format.channelCount, request.format.sampleFormat)
 
-    /**
-     * Undoes a preparation that will not be used. Runs inline rather than on [workerContext],
-     * because one of its callers is the cancellation path of `prepare`, where `withContext`
-     * would refuse to start at all. Both calls it makes are documented as non-throwing best effort
-     * and neither waits on I/O of any consequence — deleting a file that was opened and never
-     * written to. Lock held.
-     */
-    private fun undoPreparation(path: String, pathExisted: Boolean, claim: OutputPathClaim) {
-        engine.release()
-        // A file that was already at an explicit outputPath is the caller's: a failed or cancelled
-        // attempt must not delete it. (The platform may already have truncated it; that is documented.)
-        // Nor may a tail whose path a newer recorder has taken over: by now the file there may be
-        // that recorder's finished recording, not the one this attempt created.
-        if (!pathExisted) OutputPathOwners.deleteIfOwner(path, claim) { fileSystem.delete(path) }
-    }
+    private fun durationOf(frames: Long, request: RecordingRequest): Duration =
+        (frames.toDouble() / request.format.sampleRate).seconds
 
-    private fun discardPreparedButUnusedFile(current: RecorderState) {
-        if (current is RecorderState.Ready) deleteOwned(current.outputPath, sessionClaim)
-    }
-
-    /**
-     * Deletes a session file only while [claim] still owns its path: a newer recorder that took the
-     * same explicit path over owns whatever is there now. No claim means nothing to delete.
-     */
-    private fun deleteOwned(path: String, claim: OutputPathClaim?) {
-        if (claim != null) OutputPathOwners.deleteIfOwner(path, claim) { fileSystem.delete(path) }
-    }
-
-    /** Lets go of the session's path claim. Lock held. */
-    private fun dropSessionClaim() {
-        sessionClaim?.let { claim: OutputPathClaim -> OutputPathOwners.release(claim) }
-        sessionClaim = null
-    }
-
-    private fun checkFreeSpace(directory: String, existed: Boolean): StorageCheck {
-        if (config.minimumFreeSpaceBytes == 0L) return StorageCheck(null, null, existed)
-        val available: Long = fileSystem.freeSpaceBytes(directory)
-        // A platform that cannot answer reports -1; refusing to record on an unknown is worse than
-        // letting the recording fail later, so an unknown is treated as "enough".
-        if (available < 0) return StorageCheck(null, null, existed)
-        if (available < config.minimumFreeSpaceBytes) {
-            return StorageCheck(
-                RecorderError.InsufficientStorage(
-                    path = directory,
-                    requiredBytes = config.minimumFreeSpaceBytes,
-                    availableBytes = available,
-                ),
-                null,
-                existed,
-            )
-        }
-        // The platform's own size limit, as a backstop for a disk that fills faster than the
-        // watchdog polls: what is free now, less the reserve finalizing needs.
-        val reserve: Long = freeSpaceReserve ?: 0L
-        val limit: Long = available - reserve
-        // A limit the platform would reject is omitted, not passed on: Android's setMaxFileSize
-        // throws for anything up to 1 KiB, and that RuntimeException would surface as a misleading
-        // EngineFailure(PREPARE). The backstop is only a backstop; the free-space watchdog still
-        // applies, and prepare() keeps failing only when free space is below the minimum.
-        return StorageCheck(null, limit.takeIf { it >= MIN_MAX_FILE_SIZE_BYTES }, existed)
-    }
-
-    private class StorageCheck(val error: RecorderError?, val maxFileSizeBytes: Long?, val pathExisted: Boolean)
-
-    private fun generateOutputPath(): String {
-        val storage: RecordingStorage = config.storage
-        val directory: String = storage.directoryPath ?: fileSystem.resolve(
-            fileSystem.appPrivateDirectory(),
-            storage.directoryName ?: fileSystem.applicationIdentifier(),
-        )
-        // The timestamp keeps names sortable; the token is what keeps them apart. Without it, two
-        // recorders sharing the directory in one millisecond — or a clock stepped back onto an
-        // instant already used — would hand two recordings one path, and the second recorder's
-        // undoPreparation() would delete the first one's file.
-        val name: String = "${storage.fileNamePrefix}_${epochClock.nowMillis()}_${fileNameToken.next()}" +
-            ".${config.format.extension}"
-        return fileSystem.resolve(directory, name)
-    }
-
-    private fun stopEngineQuietly() {
-        try {
-            engine.stop()
-        } catch (@Suppress("TooGenericExceptionCaught", "SwallowedException") failure: Throwable) {
-            // Deliberate: both `cancel()` and `release()` are already throwing the recording away,
-            // and `engine.release()` next to it frees the handle either way. There is no outcome a
-            // caller could act on and no state left to corrupt.
-        }
-    }
-
-    /**
-     * [base] and [mark] are passed by value rather than read from the fields, so the ticker
-     * coroutine shares no mutable state with the transitions: what it computes is published through
-     * the lock, fenced by [tickerEpoch], so a tick computed before a pause, stop or release that
-     * has since landed can never overwrite the value that transition froze. Lock held.
-     *
-     * The free-space watchdog lives in the same loop rather than in a coroutine of its own: one
-     * coroutine per recording is all this module launches while recording, and the poll rides on
-     * the wake-up that is already there. When the timer's interval is longer than the watchdog's,
-     * the loop wakes at the watchdog's interval instead and publishes `elapsed` only once a full
-     * timer interval has passed, so `durationUpdateInterval` never decides how often the disk is
-     * looked at (successive polls are at most two watchdog intervals apart).
-     */
-    private fun startTicker(base: Duration, mark: TimeMark, outputPath: String) {
-        stopTicker()
-        val epoch: Long = tickerEpoch
-        val token: Long = session
-        val reserve: Long? = freeSpaceReserve
-        val directory: String? = if (reserve == null) null else fileSystem.parentOf(outputPath)
-        tickerJob = scope.launch {
-            var sincePublish: Duration = Duration.ZERO
-            while (true) {
-                // With the watchdog on, the loop wakes at least every freeSpacePollInterval even when
-                // the timer's interval is longer, so a coarse durationUpdateInterval never slows the
-                // poll down; the step never overshoots the next publish, so elapsed does not drift.
-                val untilPublish: Duration = config.durationUpdateInterval - sincePublish
-                val step: Duration =
-                    if (reserve != null && directory != null) minOf(untilPublish, freeSpacePollInterval) else untilPublish
-                delay(step)
-                sincePublish += step
-                val tick: Duration = base + mark.elapsedNow()
-                // Do not publish a tick computed before a stopTicker() that has already landed;
-                // the transition that cancelled us has the authoritative value.
-                ensureActive()
-                if (sincePublish >= config.durationUpdateInterval) {
-                    sincePublish = Duration.ZERO
-                    gate.submit { if (epoch == tickerEpoch) _elapsed.value = tick }
-                }
-                if (reserve != null && directory != null && claimSpaceCheck()) {
-                    val free: Long = fileSystem.freeSpaceBytes(directory)
-                    // -1 is "the platform could not tell", which is not "low".
-                    if (free in 0 until reserve) {
-                        // Fenced like the tick above: a low reading taken before a pause() that has
-                        // since landed must not end the paused recording. resume() starts a new
-                        // ticker, which polls again and ends it correctly if space is still low.
-                        gate.submit {
-                            if (epoch == tickerEpoch) {
-                                handleEvent(token, EngineEvent.Interrupted(InterruptionReason.StorageLow))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    /** Whether a free-space poll is due; if so, this caller owns it and the interval restarts. */
-    private fun claimSpaceCheck(): Boolean {
-        val last: TimeMark = lastSpaceCheck.value ?: return false
-        if (last.elapsedNow() < freeSpacePollInterval) return false
-        return lastSpaceCheck.compareAndSet(last, timeSource.markNow())
-    }
-
-    /** Lock held. */
-    private fun stopTicker() {
-        tickerEpoch++
-        tickerJob?.cancel()
-        tickerJob = null
-    }
-
-    /**
-     * Meters the input for as long as someone is watching [level] or [levelSamples]. Collecting
-     * the two `subscriptionCount`s is what makes metering demand-driven: a recorder whose level
-     * nobody collects never calls the engine, and the first collector to arrive — or the last to
-     * leave — starts or stops the sampling without any transition on the recorder itself. The two
-     * flows share this one meter, so watching both does not sample the microphone twice.
-     *
-     * Nothing here reads a field the transitions write: the interval and floor come from the
-     * immutable [config]. Each sample, `peakDbfs()` call included, is taken and published under the
-     * lock, fenced by [meterEpoch] (see [sampleLevel]). Lock held.
-     */
-    private fun startMeter() {
-        stopMeter()
-        val epoch: Long = meterEpoch
-        meterJob = scope.launch {
-            combine(
-                _level.subscriptionCount,
-                _levelSamples.subscriptionCount,
-            ) { levelCollectors: Int, sampleCollectors: Int ->
-                levelCollectors + sampleCollectors > 0
-            }
-                .distinctUntilChanged()
-                .collectLatest { subscribed: Boolean ->
-                    if (!subscribed) {
-                        gate.submit { if (epoch == meterEpoch) _level.value = 0f }
-                        return@collectLatest
-                    }
-                    // The peak is "since the previous call", so the first call measures an
-                    // arbitrary stretch before anyone was watching. Reading it only to throw it
-                    // away is what makes the first published value cover one interval.
-                    sampleLevel(epoch, publish = false)
-                    while (true) {
-                        delay(config.levelUpdateInterval)
-                        sampleLevel(epoch, publish = true)
-                    }
-                }
-        }
-    }
-
-    /** Lock held. */
-    private fun stopMeter() {
-        meterEpoch++
-        meterJob?.cancel()
-        meterJob = null
-        _level.value = 0f
-    }
-
-    /**
-     * Takes one meter sample under the lock, behind [epoch]. Every transition that stops or releases
-     * the engine either holds the lock (release) or advances [meterEpoch] first
-     * (`beginFinalize` -> `stopMeter`), so the engine's `peakDbfs()` can never overlap its
-     * `stop()` or `release()` — `AVAudioRecorder` documents no thread safety. The call is cheap, so
-     * running it on whichever thread holds the lock is fine; the sample is dropped when the epoch is
-     * stale, so neither [level] nor [levelSamples] shows one from after the transition that ended the
-     * metering. A `null` answer (not recording any more, or the platform could not answer) keeps the
-     * last value rather than drawing a gap; with [publish] `false` the answer is discarded.
-     */
-    private fun sampleLevel(epoch: Long, publish: Boolean) {
-        gate.submit {
-            if (epoch != meterEpoch) return@submit
-            // Defence in depth: the engine contract says peakDbfs never throws, but a throw inside a
-            // submitted action would surface from an unrelated call, so it counts as "no answer".
-            val dbfs: Float? = try {
-                engine.peakDbfs()
-            } catch (@Suppress("TooGenericExceptionCaught", "SwallowedException") failure: Exception) {
-                null
-            }
-            // Re-checked: an engine that reports from inside the call can have ended the metering.
-            if (publish && dbfs != null && epoch == meterEpoch) {
-                val value: Float = normalizedLevel(dbfs, config.levelFloorDbfs)
-                _level.value = value
-                _levelSamples.tryEmit(value)
-            }
-        }
-    }
-
-    /** Lock held. */
-    private fun stopSilence() {
-        silenceEpoch++
-        silenceJob?.cancel()
-        silenceJob = null
-        silencedAt = null
-    }
-
-    private fun freezeElapsed() {
-        _elapsed.value = currentElapsed()
-        completedSegments = _elapsed.value
-        segmentStart = null
-    }
-
-    private fun currentElapsed(): Duration =
-        completedSegments + (segmentStart?.elapsedNow() ?: Duration.ZERO)
-
-    private fun resetTiming() {
-        segmentStart = null
-        completedSegments = Duration.ZERO
-        _elapsed.value = Duration.ZERO
-    }
+    private fun reasonOf(answer: Support): Unsupported =
+        (answer as? Support.No)?.reason ?: Unsupported(UnsupportedCode.PLATFORM_CANNOT)
 
     private fun releasedFailure(operation: RecorderOperation): RecorderResult.Failure =
         RecorderResult.Failure(RecorderError.AlreadyReleased(operation))
 
-    private fun illegal(
-        state: RecorderState,
-        operation: RecorderOperation,
-    ): RecorderResult.Failure = RecorderResult.Failure(RecorderError.IllegalState(state, operation))
-
-    /** Lock held. A released recorder keeps its terminal state. */
-    private fun fail(error: RecorderError, outputPath: String? = null): RecorderResult.Failure {
-        if (!released) _state.value = RecorderState.Failed(error, outputPath)
-        return RecorderResult.Failure(error)
-    }
+    private fun illegal(state: RecorderState, operation: RecorderOperation): RecorderResult.Failure =
+        RecorderResult.Failure(RecorderError.IllegalState(state, operation))
 
     private companion object {
-        /** About three seconds of samples at the default interval; see [_levelSamples]. */
-        const val LEVEL_SAMPLE_BUFFER = 64
+        const val LEVEL_BUFFER = 64
+        const val EVENT_BUFFER = 256
         val SUCCESS: RecorderResult<Unit> = RecorderResult.Success(Unit)
     }
 }
 
-/**
- * How long the input must stay silenced before it ends the recording. Long enough that an
- * assistant or a notification taking the microphone for a moment does not cost the user their
- * recording, short enough that a call does not leave minutes of silence in the file.
- */
+/** How long the input must stay silenced before it ends a recording. */
 internal val DEFAULT_SILENCE_DEBOUNCE: Duration = 400.milliseconds
 
 /** How often, at most, the watchdog looks at free space while recording. */
 internal val DEFAULT_FREE_SPACE_POLL_INTERVAL: Duration = 2.seconds
 
-/** The smallest reserve the watchdog keeps free for finalizing the file. */
+/** Engine blocks that may wait for the pipeline: a few seconds of audio at platform block sizes. */
+internal const val DEFAULT_INGEST_CAPACITY: Int = 256
+
+/** The smallest reserve the watchdog keeps free for finalizing files. */
 internal const val MIN_FREE_SPACE_RESERVE_BYTES: Long = 2L * 1024 * 1024
 
 /**
- * The smallest size limit worth handing to a platform recorder. Android's `setMaxFileSize` throws
- * for a limit between 1 byte and 1 KiB, so a limit below this is not passed on at all.
- */
-internal const val MIN_MAX_FILE_SIZE_BYTES: Long = 64L * 1024
-
-/**
- * What the free-space watchdog keeps free while recording, derived from
- * [AudioRecorderConfig.minimumFreeSpaceBytes], or `null` when that is `0` — the consumer switched
- * storage checking off, and the watchdog is part of it.
- *
- * Half the configured minimum, but never less than 2 MiB and never more than the minimum itself.
- * The reserve is what finalizing needs: an MPEG-4 file's index (`moov`) grows with the length of
- * the recording, a few hundred kilobytes for a very long one, so 2 MiB covers it with a margin.
- * Half the minimum scales that with a consumer who asked for more headroom, and the cap keeps a
- * small minimum from putting the reserve above the very number that let the recording start.
+ * What the watchdog keeps free while recording: half the configured minimum, at least 2 MiB, never more than the
+ * minimum itself; `null` when the minimum is 0, which switches storage checking off.
  */
 internal fun freeSpaceReserveBytes(minimumFreeSpaceBytes: Long): Long? {
     if (minimumFreeSpaceBytes == 0L) return null

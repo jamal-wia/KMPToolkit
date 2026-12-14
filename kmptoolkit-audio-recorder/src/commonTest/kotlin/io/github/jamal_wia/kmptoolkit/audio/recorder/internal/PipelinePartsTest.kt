@@ -19,7 +19,6 @@ import kotlin.math.log10
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -124,12 +123,12 @@ class PipelinePartsTest {
     @Test
     fun triggerFiresAtTheWindowThatCompletesTheHold() {
         val trigger = SoundTrigger(thresholdDbfs = -20f, holdFrames = 20, windowFrames = 10)
-        assertFalse(trigger.feed(FloatArray(10) { 0.5f }, 1))
-        assertFalse(trigger.feed(FloatArray(10), 1))
+        assertEquals(SoundTrigger.NOT_FIRED, trigger.feed(FloatArray(10) { 0.5f }, 1))
+        assertEquals(SoundTrigger.NOT_FIRED, trigger.feed(FloatArray(10), 1))
         assertEquals(0L, trigger.retainFrames)
-        assertFalse(trigger.feed(FloatArray(19) { 0.5f }, 1))
+        assertEquals(SoundTrigger.NOT_FIRED, trigger.feed(FloatArray(19) { 0.5f }, 1))
         assertEquals(19L, trigger.retainFrames)
-        assertTrue(trigger.feed(FloatArray(1) { 0.5f }, 1))
+        assertEquals(1, trigger.feed(FloatArray(5) { 0.5f }, 1))
     }
 
     @Test

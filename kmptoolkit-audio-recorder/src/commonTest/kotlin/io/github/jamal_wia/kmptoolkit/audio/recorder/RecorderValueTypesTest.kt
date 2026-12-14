@@ -458,7 +458,7 @@ class RecorderValueTypesTest {
             result(frames = 2),
             result(duration = 2.seconds),
             result(captured = otherFormat),
-            result(files = listOf(RecordedFile("/a", 1.seconds))),
+            result(files = listOf(RecordedFile(OutputId("w"), "/a", 1, 0, 0, 16_000, true, null))),
             result(lost = 1),
         )
     }
@@ -526,13 +526,13 @@ class RecorderValueTypesTest {
             RecordingEvent.OutputFailed(id, 1, other, OutputError.StorageLow),
             RecordingEvent.OutputFailed(id, 1, out, OutputError.Backlog(1)),
         )
-        val file = RecordedFile("/a", 1.seconds)
+        val file = RecordedFile(OutputId("w"), "/a", 1, 0, 0, 16_000, true, null)
         assertValue<RecordingEvent>(
             { RecordingEvent.PartCompleted(id, 1, out, file) },
             RecordingEvent.PartCompleted(b, 1, out, file),
             RecordingEvent.PartCompleted(id, 2, out, file),
             RecordingEvent.PartCompleted(id, 1, other, file),
-            RecordingEvent.PartCompleted(id, 1, out, RecordedFile("/b", 1.seconds)),
+            RecordingEvent.PartCompleted(id, 1, out, RecordedFile(OutputId("w"), "/b", 1, 0, 0, 16_000, true, null)),
         )
         assertValue<RecordingEvent>(
             { RecordingEvent.EventsLost(id, 1, 2) },
