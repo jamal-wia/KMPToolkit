@@ -257,6 +257,7 @@ internal class Harness(
     fileNameToken: FileNameToken = FileNameToken { "token" },
     /** Instead of [engine], for tests of an engine made of engines. */
     input: AudioInputEngine? = null,
+    requestPermission: (suspend (ScriptedEngine) -> Unit)? = null,
 ) {
     val engine: ScriptedEngine = ScriptedEngine()
     val sinks: FakeSinks = FakeSinks(fileSystem)
@@ -273,6 +274,7 @@ internal class Harness(
         timeSource = scope.testTimeSource,
         owners = owners,
         ingestCapacity = ingestCapacity,
+        requestPermission = requestPermission?.let { ask -> { ask(engine) } },
     )
     val chunks: MutableList<AudioChunk> = mutableListOf()
     val events: MutableList<RecordingEvent> = mutableListOf()

@@ -93,6 +93,22 @@ class RecorderStateMachineTest {
     }
 
     @Test
+    fun anUndecidedPermissionIsAskedForWhereTheRecorderCanAsk() = runTest {
+        var asked = 0
+        val harness = Harness(this, requestPermission = { engine ->
+            asked++
+            engine.permissionState = PermissionState.Granted
+        })
+        harness.engine.permissionState = PermissionState.NotDetermined
+        assertTrue(harness.recorder.prepare(request()).isSuccess)
+        assertEquals(1, asked)
+        harness.recorder.cancel()
+        harness.engine.permissionState = PermissionState.Denied
+        assertEquals(RecorderError.PermissionDenied, harness.recorder.prepare(request()).errorOrNull())
+        assertEquals(1, asked)
+    }
+
+    @Test
     fun preChecksRefuseBeforeAnythingIsOpened() = runTest {
         val harness = Harness(this)
         harness.engine.permissionState = PermissionState.NotDetermined

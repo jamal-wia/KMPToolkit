@@ -75,6 +75,8 @@ import kotlinx.coroutines.withContext
  * @param workerContext where the pipeline and everything slow runs. A [Job] in it is ignored.
  * @param silenceDebounce how long the input must stay silenced before it ends a recording.
  * @param ingestCapacity how many engine blocks may wait for the pipeline before audio is reported lost.
+ * @param requestPermission asks the user for the microphone, where the platform library may do that (desktop); an
+ *   application asks itself on the mobile platforms.
  */
 @OptIn(ToolkitInternalApi::class, ToolkitInheritanceApi::class)
 internal class DefaultAudioRecorder(
@@ -91,6 +93,7 @@ internal class DefaultAudioRecorder(
     private val silenceDebounce: Duration = DEFAULT_SILENCE_DEBOUNCE,
     private val owners: MicrophoneOwners = MicrophoneOwners.process,
     private val ingestCapacity: Int = DEFAULT_INGEST_CAPACITY,
+    private val requestPermission: (suspend () -> Unit)? = null,
 ) : AudioRecorder {
 
     private val workerContext: CoroutineContext = workerContext.minusKey(Job)
@@ -376,6 +379,7 @@ internal class DefaultAudioRecorder(
         val request: RecordingRequest = session.request
         val usesMicrophone: Boolean = request.sources.microphoneInput != null
         if (usesMicrophone) {
+            if (engine.permission() == PermissionState.NotDetermined) requestPermission?.invoke()
             val permission: PermissionState = engine.permission()
             if (permission == PermissionState.Denied || permission == PermissionState.NotDetermined) {
                 return RecorderError.PermissionDenied
