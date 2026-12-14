@@ -8,5 +8,5 @@ internal actual fun newStorageUnderTest(): StorageUnderTest {
     val probe: File = File(root, "probe-case").apply { writeBytes(byteArrayOf(1)) }
     val caseSensitive: Boolean = !File(root, probe.name.uppercase()).exists()
     probe.delete()
-    return StorageUnderTest(AndroidOutcomeStorage(File(root, "outcomes"), File(root, "partial")), keepsCaseApart = caseSensitive) { root.deleteRecursively() }
+    return StorageUnderTest(deviceOutcomeStorage(File(root, "outcomes"), File(root, "partial")), keepsCaseApart = caseSensitive) { root.deleteRecursively() }
 }
