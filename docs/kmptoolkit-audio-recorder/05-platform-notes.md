@@ -39,8 +39,18 @@ written as the audio arrives.
   requested one; with `AllowLibraryResampler`, 48 or 44.1 kHz is opened when it is refused and converted.
   `ActualFormat.deviceSampleRate` is reported from API 29 and is `null` below.
 - Processing is off by default: the source is `UNPROCESSED` where supported, otherwise `VOICE_RECOGNITION`. Noise
-  suppression or echo cancellation use `VOICE_COMMUNICATION`. A feature the device lacks is `HARDWARE_ABSENT`; voice
-  isolation is `PLATFORM_CANNOT`. `OpusApplication` is ignored.
+  suppression or echo cancellation use `VOICE_COMMUNICATION`. Voice isolation is `PLATFORM_CANNOT`. `OpusApplication`
+  is ignored.
+- **What the read-back can tell.** Vendors may process in the audio HAL or DSP, which Android neither lists nor lets an
+  app switch off. A feature is `Off` only where the source cannot carry it (all three on `UNPROCESSED`, noise
+  suppression and gain control on `VOICE_RECOGNITION`), `On` when the effect or, from API 29, the running recording
+  says so, and `Unknown` otherwise. For the same reason echo cancellation and noise suppression are not refused when
+  the device lists no effect: `support` answers `Unknown` for a feature without one. Gain control alone records from
+  `VOICE_RECOGNITION`, so without the effect it is refused as `HARDWARE_ABSENT`.
+- **Echo cancellation needs the far end as a call.** Many devices remove only what is played with
+  `USAGE_VOICE_COMMUNICATION` while the audio mode is `MODE_IN_COMMUNICATION`. The live player with
+  `LivePlaybackUsage.VoiceCommunication` does both; another player must do the same, or the recording reports echo
+  cancellation and still holds the echo.
 - Input selection includes Bluetooth; `preferHighQuality` has no effect. A Bluetooth headset whose input is not listed
   when recording opens is not pinned, so its removal is not reported as a lost device.
 - **Bluetooth headset:** `prepare` waits up to 4 seconds for the link (the communication device from API 31, plus the

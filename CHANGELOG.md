@@ -67,7 +67,9 @@ player joins the audio player, and the iOS audio and video modules share one aud
   capture of the microphone and of other apps' playback (`AudioSources.deviceAudio(projection)`), processing,
   WAV, FLAC, AAC and Opus files, monitoring, and the library resampler when allowed. An overrun is reported
   as lost audio. A Bluetooth headset is waited for, for up to 4 seconds, before the recording opens; if it does not
-  come up, `prepare` fails with `InputUnavailable`.
+  come up, `prepare` fails with `InputUnavailable`. Processing is read back `Off` only where the audio source cannot
+  carry it and `Unknown` where a vendor may process by itself; echo cancellation and noise suppression are not refused
+  when the device lists no effect.
 - `kmptoolkit-audio-recorder` (iOS): `createAudioRecorder()` and `createAudioInputs()`: capture on the shared engine,
   the app's own playback and a broadcast upload extension. `BroadcastAudioForwarder` puts app and microphone audio into
   the App Group for `AudioSources.broadcastExtension`; with `BroadcastOutputs` the extension also writes its own WAV

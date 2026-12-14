@@ -61,6 +61,7 @@ internal class FakeRecord(
     override val routedDeviceId: Int? get() = routed
     override var deviceSampleRate: Int? = null
     override val isSilenced: Boolean? get() = silenced
+    override var activeEffects: Set<ProcessingFeature> = emptySet()
 
     override fun setRoutingListener(listener: (() -> Unit)?) {
         routing = listener
@@ -210,7 +211,11 @@ internal class FakeProcessing(private val log: CallLog) : CaptureProcessing {
 
     override fun source(request: ProcessingRequest): Int = source
 
-    override fun attach(sessionId: Int, request: ProcessingRequest): AttachedProcessing = object : AttachedProcessing {
+    override fun attach(
+        sessionId: Int,
+        request: ProcessingRequest,
+        source: Int,
+    ): AttachedProcessing = object : AttachedProcessing {
         override val applied: AppliedProcessing = OFF
 
         override fun release() = log.add("effects($sessionId).release")

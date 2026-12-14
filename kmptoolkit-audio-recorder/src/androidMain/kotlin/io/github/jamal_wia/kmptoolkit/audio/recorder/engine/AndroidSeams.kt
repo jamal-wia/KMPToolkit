@@ -4,6 +4,7 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
 import android.os.Process
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
+import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingFeature
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 
 /*
@@ -63,6 +64,12 @@ internal interface AudioRecordPort {
 
     /** Whether the platform silences this client right now; null before API 29 or when it cannot be read. */
     val isSilenced: Boolean?
+
+    /**
+     * The processing the platform says runs on this record (API 29); empty when it names none or does not tell. What a
+     * vendor does in the HAL may not be listed.
+     */
+    val activeEffects: Set<ProcessingFeature>
 
     fun setRoutingListener(listener: (() -> Unit)?)
 

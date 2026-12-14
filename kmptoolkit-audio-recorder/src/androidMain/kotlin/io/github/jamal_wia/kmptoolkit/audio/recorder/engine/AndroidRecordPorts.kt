@@ -16,11 +16,14 @@ import android.media.AudioRecord
 import android.media.AudioRecordingConfiguration
 import android.media.AudioRouting
 import android.media.AudioTimestamp
+import android.media.audiofx.AudioEffect
 import android.media.projection.MediaProjection
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingFeature
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import java.util.UUID
 import java.util.concurrent.Executor
 
 private const val BUFFER_DURATION_DIVISOR: Int = 2 // at least 500 ms of audio buffered by the platform
@@ -140,6 +143,20 @@ private class AndroidRecordPort(
         } else {
             null
         }
+
+    override val activeEffects: Set<ProcessingFeature>
+        get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            record.activeRecordingConfiguration?.effects.orEmpty().mapNotNull { featureOf(it.type) }.toSet()
+        } else {
+            emptySet()
+        }
+
+    private fun featureOf(effectType: UUID): ProcessingFeature? = when (effectType) {
+        AudioEffect.EFFECT_TYPE_AEC -> ProcessingFeature.ECHO_CANCELLATION
+        AudioEffect.EFFECT_TYPE_NS -> ProcessingFeature.NOISE_SUPPRESSION
+        AudioEffect.EFFECT_TYPE_AGC -> ProcessingFeature.GAIN_CONTROL
+        else -> null
+    }
 
     override fun setRoutingListener(listener: (() -> Unit)?) {
         routingListener?.let { record.removeOnRoutingChangedListener(it) }

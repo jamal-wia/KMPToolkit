@@ -198,6 +198,9 @@ internal class AudioRecordEngine(
         private var deviceTrack: DeviceTrack? = null
         private var deviceInput: ActualInput? = null // the input of a recording without a microphone
         private val paused: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
+        /** The processing last told to the recorder; also updated from a platform callback. */
+        private val processed: MutableStateFlow<AppliedProcessing?> = MutableStateFlow(null)
         private val disposed: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
         // Set by stop(): nothing reaches the sink afterwards, whatever thread a late callback comes from.
@@ -244,7 +247,24 @@ internal class AudioRecordEngine(
             )
         }
 
-        fun applied(): AppliedProcessing = tracks.first().effects?.applied ?: NO_PROCESSING
+        fun applied(): AppliedProcessing = (tracks.first().effects?.applied ?: NO_PROCESSING)
+            .also { processed.value = it }
+
+        /** The platform names the running effects only for a running record. */
+        private fun refreshProcessing(attached: AttachedProcessing, record: AudioRecordPort) {
+            val running: Set<ProcessingFeature> = bestEffort { record.activeEffects }.orEmpty()
+            val before: AppliedProcessing = attached.applied
+            fun read(feature: ProcessingFeature, value: Applied): Applied =
+                if (feature in running) Applied.On else value
+            val applied = AppliedProcessing(
+                noiseSuppression = read(ProcessingFeature.NOISE_SUPPRESSION, before.noiseSuppression),
+                echoCancellation = read(ProcessingFeature.ECHO_CANCELLATION, before.echoCancellation),
+                gainControl = read(ProcessingFeature.GAIN_CONTROL, before.gainControl),
+                voiceIsolation = before.voiceIsolation,
+                systemMicrophoneMode = before.systemMicrophoneMode,
+            )
+            if (processed.getAndUpdate { applied } != applied) emit(0, EngineEvent.ProcessingChanged(applied))
+        }
 
         fun start(): EngineCallResult {
             paused.value = false
@@ -376,7 +396,7 @@ internal class AudioRecordEngine(
                         channels = count
                         built = true
                         if (isMicrophone) {
-                            effects = processing.attach(record.sessionId, request.processing)
+                            effects = processing.attach(record.sessionId, request.processing, checkNotNull(source))
                             route?.bind(record) { emit(index, it) }
                         }
                         return
@@ -398,8 +418,14 @@ internal class AudioRecordEngine(
 
             fun start(operation: RecorderOperation): RecorderError? {
                 val record: AudioRecordPort = record()
+                val attached: AttachedProcessing? = effects
                 if (isMicrophone) {
-                    bestEffort { record.setSilenceListener { emit(index, EngineEvent.Silenced(it)) } }
+                    bestEffort {
+                        record.setSilenceListener { silenced ->
+                            emit(index, EngineEvent.Silenced(silenced))
+                            attached?.let { refreshProcessing(it, record) }
+                        }
+                    }
                 }
                 try {
                     record.start()
@@ -411,6 +437,7 @@ internal class AudioRecordEngine(
                 if (isMicrophone && bestEffort { record.isSilenced } == true) {
                     emit(index, EngineEvent.Silenced(true))
                 }
+                attached?.let { refreshProcessing(it, record) }
                 val stopping = MutableStateFlow(false)
                 halting = stopping
                 val reader = Reader(record, stopping, rate, channels)

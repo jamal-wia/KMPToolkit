@@ -25,8 +25,11 @@ internal interface CaptureProcessing {
     /** The `MediaRecorder.AudioSource` the microphone record is built with. */
     fun source(request: ProcessingRequest): Int
 
-    /** Creates and configures the effects of the record session [sessionId] and reads back what is applied. */
-    fun attach(sessionId: Int, request: ProcessingRequest): AttachedProcessing
+    /**
+     * Creates and configures the effects of the record session [sessionId] and reads back what is applied to audio of
+     * [source], the `MediaRecorder.AudioSource` the record was built with.
+     */
+    fun attach(sessionId: Int, request: ProcessingRequest, source: Int): AttachedProcessing
 }
 
 internal interface AttachedProcessing {
