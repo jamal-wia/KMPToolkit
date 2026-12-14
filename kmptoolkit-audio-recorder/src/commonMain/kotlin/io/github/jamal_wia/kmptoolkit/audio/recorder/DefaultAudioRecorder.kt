@@ -237,6 +237,9 @@ internal class DefaultAudioRecorder(
         var storageLow: Boolean = false
         var watchdogEpoch: Long = 0
         var interruptedBy: InterruptionReason? = null
+
+        /** Tells the end of an earlier interruption apart from the running one. */
+        var interruptionEpoch: Long = 0
         var waitingAtPause: Boolean = false
         var pauseToken: Long = 0
 
@@ -819,7 +822,7 @@ internal class DefaultAudioRecorder(
         val answer: Support = try {
             monitor.start(monitoring, pcmOf(session.request)) {
                 // Off the reporting thread: stopping the monitor may wait for it.
-                timers.launch { gate.submit { onMonitorLost(session, epoch) } }
+                timers.launch { gate.exclusive { onMonitorLost(session, epoch) } }
             }
         } catch (@Suppress("TooGenericExceptionCaught", "SwallowedException") thrown: Throwable) {
             Support.No(Unsupported(UnsupportedCode.UNSUPPORTED_RUNTIME))
@@ -1040,6 +1043,7 @@ internal class DefaultAudioRecorder(
         when (event) {
             is EngineEvent.Interrupted -> {
                 val reason: InterruptionReason = event.reason
+                session.interruptionEpoch++
                 val continuable: Boolean = reason is InterruptionReason.AudioSessionInterrupted ||
                     reason == InterruptionReason.MicrophoneSilenced
                 if (continuable && session.request.interruption == InterruptionPolicy.Continue) {
@@ -1080,7 +1084,32 @@ internal class DefaultAudioRecorder(
             return
         }
         session.messages.trySend(PipelineMessage.ExpectInterruptionGap)
-        if (state !is RecorderState.Ready) {
+        if (state is RecorderState.Ready) {
+            session.messages.trySend(PipelineMessage.InterruptionEnded(resumed = true))
+            return
+        }
+        // Not from here: this may run on the thread that reported the event, under locks of the engine, and
+        // resume() may wait for a thread that needs them.
+        val interruption: Long = session.interruptionEpoch
+        val pauses: Long = session.pauseToken
+        timers.launch { gate.exclusive { resumeAfterInterruption(session, reason, interruption, pauses) } }
+    }
+
+    /** Lock held, on a coroutine of the recorder. */
+    private fun resumeAfterInterruption(
+        session: Session,
+        reason: InterruptionReason,
+        interruption: Long,
+        pauses: Long,
+    ) {
+        // A new interruption has its own end.
+        if (released || finalizing != null || current !== session || interruption != session.interruptionEpoch) return
+        if (_state.value is RecorderState.Paused) {
+            session.messages.trySend(PipelineMessage.InterruptionEnded(resumed = false))
+            return
+        }
+        // A pause and resume of the app meanwhile has reopened the input already.
+        if (pauses == session.pauseToken) {
             val resumed: EngineCallResult = engineCall(RecorderOperation.RESUME) { engine.resume() }
             if (resumed is EngineCallResult.Failure) {
                 endBySystem(session, reason)

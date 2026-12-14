@@ -1,4 +1,4 @@
-@file:OptIn(ToolkitInternalApi::class, ExperimentalForeignApi::class, ExperimentalCoroutinesApi::class)
+@file:OptIn(ToolkitInternalApi::class, ExperimentalForeignApi::class, ExperimentalCoroutinesApi::class, DelicateCoroutinesApi::class)
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
@@ -45,6 +45,14 @@ import platform.AVFAudio.AVAudioSessionInterruptionTypeEnded
 import platform.AVFAudio.AVAudioSessionInterruptionTypeKey
 import platform.AVFAudio.AVAudioSessionRouteChangeNotification
 import platform.Foundation.NSNotificationCenter
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlin.time.Duration.Companion.seconds
 import kotlin.test.Test
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -138,6 +146,8 @@ internal class CaptureFake : IosCapturePlatform {
 }
 
 internal class SinkFake : EngineSink {
+    var onReported: (EngineEvent) -> Unit = {}
+
     val events: MutableList<EngineEvent> = mutableListOf()
     val audio: MutableList<String> = mutableListOf()
     val gaps: MutableList<Long> = mutableListOf()
@@ -157,7 +167,10 @@ internal class SinkFake : EngineSink {
         gaps += platformGapFrames
         channelCounts += channelCount
     }
-    override fun onEvent(generation: Long, track: Int, event: EngineEvent) { events += event }
+    override fun onEvent(generation: Long, track: Int, event: EngineEvent) {
+        events += event
+        onReported(event)
+    }
 }
 
 private const val SECOND: Long = 1_000_000_000L
@@ -216,6 +229,30 @@ class AvEngineCaptureTest {
         assertEquals(Applied.Off, opened.processing.echoCancellation)
         platform.block(block(0))
         assertEquals(emptyList(), sink.audio)
+    }
+
+    /**
+     * What the recorder does with an event may wait for the engine queue, and the queue waits for the
+     * capture's lock in a configuration change: the event must not be reported under that lock.
+     */
+    @Test
+    fun events_areReportedWithoutTheLockAConfigurationChangeTakes() = runTest {
+        val engine = engine()
+        engine.opened()
+        assertEquals(EngineCallResult.Success, engine.start())
+        var changed = false
+        sink.onReported = { event ->
+            if (event is EngineEvent.Interrupted) {
+                val queue: Deferred<Unit> = GlobalScope.async(Dispatchers.Default) { port.changed() }
+                // A hang guard only: with the lock held by this thread the change could never finish.
+                runBlocking { withTimeout(60.seconds) { queue.await() } }
+                changed = true
+            }
+        }
+
+        interruption(AVAudioSessionInterruptionTypeBegan)
+
+        assertTrue(changed)
     }
 
     @Test

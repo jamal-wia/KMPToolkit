@@ -285,9 +285,10 @@ internal class AppAudioCapture(
         }
 
         private fun onSessionEvent(event: AudioSessionEvent) {
-            lock.exclusive {
-                if (current !== this || stopped) return@exclusive
-                val reported: EngineEvent = when (event) {
+            // Decided under the lock, reported outside it: the sink may run work that waits for another thread.
+            val reported: EngineEvent? = lock.exclusive {
+                if (current !== this || stopped) return@exclusive null
+                when (event) {
                     is AudioSessionEvent.InterruptionBegan -> {
                         interrupted = true
                         first = true
@@ -295,10 +296,10 @@ internal class AppAudioCapture(
                     }
                     is AudioSessionEvent.InterruptionEnded -> EngineEvent.InterruptionEnded(event.shouldResume)
                     // The dead engine lease reports a reset; this app's audio has no input route.
-                    is AudioSessionEvent.RouteChanged, AudioSessionEvent.MediaServicesReset -> return@exclusive
+                    is AudioSessionEvent.RouteChanged, AudioSessionEvent.MediaServicesReset -> null
                 }
-                sink.onEvent(spec.generation, 0, reported)
             }
+            if (reported != null) sink.onEvent(spec.generation, 0, reported)
         }
 
         override val kind: AudioEngineClientKind = AudioEngineClientKind.MIXER_TAP
@@ -321,27 +322,30 @@ internal class AppAudioCapture(
         }
 
         override fun onEngineFailed(error: Throwable) {
-            lock.exclusive {
-                if (current !== this) return@exclusive
-                if (stopped) return@exclusive
+            val died: Boolean = lock.exclusive {
+                if (current !== this || stopped) return@exclusive false
                 // An interrupted session refuses every start; resuming restarts the engine.
-                if (interrupted && error !is AudioEngineResetException) return@exclusive
+                if (interrupted && error !is AudioEngineResetException) return@exclusive false
                 delivering = false
-                sink.onEvent(spec.generation, 0, EngineEvent.Died(null))
+                true
             }
+            if (died) sink.onEvent(spec.generation, 0, EngineEvent.Died(null))
         }
 
         private fun deliver(block: CaptureBlock) {
             if (block.frames <= 0) return
+            val announce: Boolean = lock.exclusive {
+                val due: Boolean = current === this && delivering && first
+                if (due) first = false
+                due
+            }
+            // Outside the lock, and before the audio it is about.
+            if (announce) sink.onEvent(spec.generation, 0, EngineEvent.FirstAudio)
             lock.exclusive {
                 if (current !== this) return@exclusive
                 if (!delivering) {
                     discardPlayers()
                     return@exclusive
-                }
-                if (first) {
-                    first = false
-                    sink.onEvent(spec.generation, 0, EngineEvent.FirstAudio)
                 }
                 val rate: Int = spec.request.format.sampleRate
                 val time: Long? = block.hostTimeNanos

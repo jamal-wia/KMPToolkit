@@ -117,7 +117,12 @@ public class StateMachineLock {
         }
     }
 
-    /** Runs [action] now if the lock is free, else hands it to the holder. Never blocks. */
+    /**
+     * Runs [action] now if the lock is free, else hands it to the holder. Never blocks.
+     *
+     * The action may run on the submitting thread, under whatever locks that thread holds, or on the holder's:
+     * it must not block and must not call into a platform or an engine that may wait for another thread.
+     */
     public fun submit(action: () -> Unit) {
         while (true) {
             val current: List<() -> Unit> = queued.load()

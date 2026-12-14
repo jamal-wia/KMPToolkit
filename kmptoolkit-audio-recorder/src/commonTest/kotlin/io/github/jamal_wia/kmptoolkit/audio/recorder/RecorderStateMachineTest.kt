@@ -212,6 +212,40 @@ class RecorderStateMachineTest {
         assertTrue(harness.state is RecorderState.Interrupted)
     }
 
+    /**
+     * The end of an interruption is reported on a platform thread that may hold the engine's locks, so the
+     * engine is not resumed from inside the report.
+     */
+    @Test
+    fun theResumeAfterAnInterruptionLeavesTheReportingCallFirst() = runTest {
+        val harness = Harness(this)
+        harness.record(request(interruption = InterruptionPolicy.Continue))
+        harness.engine.event(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(false)))
+
+        harness.engine.event(EngineEvent.InterruptionEnded(shouldResume = true))
+
+        assertEquals("start", harness.engine.calls.last())
+        harness.settle()
+        assertEquals("resume", harness.engine.calls.last())
+        harness.recorder.release()
+    }
+
+    @Test
+    fun aNewInterruptionBeforeTheResumeCancelsIt() = runTest {
+        val harness = Harness(this)
+        harness.record(request(interruption = InterruptionPolicy.Continue))
+        harness.engine.event(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(false)))
+        harness.engine.event(EngineEvent.InterruptionEnded(shouldResume = true))
+        harness.engine.event(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(false)))
+        harness.settle()
+
+        assertEquals("start", harness.engine.calls.last())
+        harness.engine.event(EngineEvent.InterruptionEnded(shouldResume = true))
+        harness.settle()
+        assertEquals("resume", harness.engine.calls.last())
+        harness.recorder.release()
+    }
+
     @Test
     fun anInterruptionBeforeTheStartLeavesAnEmptyResult() = runTest {
         val harness = Harness(this)
