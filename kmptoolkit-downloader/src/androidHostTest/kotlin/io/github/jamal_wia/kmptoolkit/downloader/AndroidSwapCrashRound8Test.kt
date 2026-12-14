@@ -20,13 +20,13 @@ import java.util.zip.ZipOutputStream
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertNotNull
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import org.junit.Assume
 import org.junit.runner.RunWith
 
 /**
@@ -408,7 +408,7 @@ class AndroidSwapCrashRound8Test {
             val unit: TestUnit = unitFor(group, archive)
             val storage: DownloaderStorage = newStorage(rename = posixRename)
             val target = File(storage.getResourcePath(unit))
-            Assume.assumeTrue("this host cannot create symbolic links", linkOrNull(target, File(root, "nowhere")) != null)
+            assertNotNull(linkOrNull(target, File(root, "nowhere")))
             assertFalse(target.exists(), "the link must dangle")
             assertTrue(Files.isSymbolicLink(target.toPath()))
             commit(storage, unit, archive)
@@ -430,7 +430,7 @@ class AndroidSwapCrashRound8Test {
             val target = File(storage.getResourcePath(unit))
             val live = File(root, "live-elsewhere").apply { mkdirs() }
             File(live, "keep.txt").writeText("keep")
-            Assume.assumeTrue("this host cannot create symbolic links", linkOrNull(target, live) != null)
+            assertNotNull(linkOrNull(target, live))
             commit(storage, unit, archive)
             assertFalse(Files.isSymbolicLink(target.toPath()), "the link survived the commit")
             assertTrue(sameTree(newTree, treeOf(target)))

@@ -325,8 +325,7 @@ class AndroidEnvironmentRound9Test {
             val live = File(root, "live-elsewhere").apply { mkdirs() }
             File(live, "keep.txt").writeText("keep")
             val link = File(trashDir, "2")
-            val linked: Boolean = runCatching { java.nio.file.Files.createSymbolicLink(link.toPath(), live.toPath()) }.isSuccess
-            Assume.assumeTrue("this host cannot create symbolic links", linked)
+            java.nio.file.Files.createSymbolicLink(link.toPath(), live.toPath())
             stage(storage, unitA, zip(newA))
             storage.commitResource(unitA)
             val target = File(storage.getResourcePath(unitA))
