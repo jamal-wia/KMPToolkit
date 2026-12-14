@@ -6,6 +6,7 @@ import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioException
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopCaptureSink
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopCaptureStream
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDevice
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDeviceKind
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopRenderSource
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopRenderStream
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopSampleFormat
@@ -80,6 +81,7 @@ internal abstract class MacStream(
     // Guarded by [lock].
     private var unit: MacUnit? = null
     private var device: Int = route.initial
+    private var kind: DesktopDeviceKind? = null
     private var worker: Worker? = null
     private var closed: Boolean = false
 
@@ -183,6 +185,7 @@ internal abstract class MacStream(
                 throw DesktopAudioException(DesktopAudioError.FAILED, platformCode = status.toLong())
             }
             worker = next
+            kind = api.describe(device)?.device?.kind
             afterStart(opened)
             next.watching = watches?.invoke(::present)?.watch(progress = { cycles.get() }) { onStall(next) }
             next.thread.start()
@@ -197,7 +200,12 @@ internal abstract class MacStream(
         val follow: (() -> MacDevice?)? = route.follow
         val now: MacDevice? = if (follow == null) null else follow() ?: return false
         return lock.exclusive {
-            if (now != null && now.handle != device) moveTo(now) else api.isAlive(device) && refresh()
+            if (now != null && now.handle != device) {
+                moveTo(now)
+            } else {
+                now?.let { noteKind(it.device) }
+                api.isAlive(device) && refresh()
+            }
         }
     }
 
@@ -217,9 +225,22 @@ internal abstract class MacStream(
     private fun moveTo(target: MacDevice): Boolean {
         val running: Worker = live() ?: return true
         if (!swap(target.handle)) return false
+        kind = target.device.kind
         running.moved.value = target.device
         wake()
         return true
+    }
+
+    /**
+     * Lock held. The same device can become another kind of output: on Intel Macs headphones plugged into the jack are
+     * a data source of the built-in device, so nothing moves when they are taken out.
+     */
+    private fun noteKind(current: DesktopDevice) {
+        if (current.kind == kind) return
+        kind = current.kind
+        val running: Worker = live() ?: return
+        running.moved.value = current
+        wake()
     }
 
     /** Opens the unit again on the same device, for a route that opens differently now. */

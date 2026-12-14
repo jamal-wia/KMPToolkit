@@ -54,11 +54,32 @@ class DesktopMonitorTest {
         native.devices.value = listOf(output(DesktopDeviceKind.WIRED))
         var lost = 0
         assertEquals(Support.Supported, monitor.start(Monitoring(), format) { lost++ })
-        native.devices.value = listOf(output(DesktopDeviceKind.BUILT_IN))
-        monitor.write(floatArrayOf(0.5f), 0, 1)
+        val source = native.renders.single().source
+        source.onRouteChanged(output(DesktopDeviceKind.BUILT_IN))
+        source.onRouteChanged(output(DesktopDeviceKind.BUILT_IN))
         monitor.write(floatArrayOf(0.5f), 0, 1)
 
         assertEquals(1, lost)
+        // What is queued would be played aloud, into the microphone.
+        assertEquals(0, source.read(FloatArray(1), 1))
+    }
+
+    @Test
+    fun `writing a block does not enumerate the devices`() {
+        val native = FakeDesktopAudioHost(DesktopAudioRuntime.NATIVE_WINDOWS)
+        native.devices.value = listOf(
+            DesktopDevice(
+                "out", "out", isInput = false, isOutput = true,
+                kind = DesktopDeviceKind.WIRED, isDefaultOutput = true,
+            ),
+        )
+        val monitor = DesktopMonitor(native)
+        assertEquals(Support.Supported, monitor.start(Monitoring(), format))
+        val reads: Int = native.deviceReads
+
+        repeat(1_000) { monitor.write(floatArrayOf(0.5f), 0, 1) }
+
+        assertEquals(reads, native.deviceReads)
     }
 
     @Test

@@ -259,6 +259,24 @@ class MacAudioHostTest {
     }
 
     @Test
+    fun aDeviceThatBecomesAnotherKindReportsARouteChangeWithoutReopening() = runTest {
+        api.devices = listOf(device(1, "one", DesktopDeviceKind.WIRED))
+        val stream = host().openCapture(request(), sink)
+        stream.start()
+        runCurrent()
+        tick()
+        api.devices = listOf(device(1, "one", DesktopDeviceKind.BUILT_IN))
+
+        tick()
+
+        assertEquals("one", sink.routes.next())
+        assertEquals(1, api.units.size)
+        tick()
+        stream.close()
+        assertTrue(sink.routes.isEmpty())
+    }
+
+    @Test
     fun aNewDefaultOfAnotherRateLosesTheCapture() = runTest {
         val stream = host().openCapture(request(), sink)
         stream.start()

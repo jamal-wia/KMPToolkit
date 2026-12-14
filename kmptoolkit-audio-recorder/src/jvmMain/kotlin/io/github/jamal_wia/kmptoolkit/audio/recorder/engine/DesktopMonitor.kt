@@ -77,12 +77,9 @@ internal class DesktopMonitor(private val host: DesktopAudioHost) : MonitorPort 
     }
 
     override fun write(samples: FloatArray, offset: Int, frames: Int) {
+        // On the capture thread: the device list is not read here, as that enumerates every device. An output that
+        // stops being wired is told by the stream's own route change.
         val current: Playing = playing.value ?: return
-        if (current.needsHeadphones && outputKind() != DesktopDeviceKind.WIRED) {
-            // What is queued would be played aloud, into the microphone.
-            current.lose()
-            return
-        }
         val copy = FloatArray(frames * current.channels) { (samples[offset + it] * current.gain).coerceIn(-1f, 1f) }
         current.blocks.trySend(copy)
     }

@@ -19,6 +19,7 @@ import io.github.jamal_wia.kmptoolkit.core.audio.DesktopRenderStream
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamFormat
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamRequest
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopVoiceFeature
+import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** A host with no sound card: the test plays the platform, calling the sinks on its own thread. */
@@ -26,7 +27,21 @@ internal class FakeDesktopAudioHost(
     override val runtime: DesktopAudioRuntime = DesktopAudioRuntime.JAVA_SOUND_ONLY,
 ) : DesktopAudioHost {
 
-    override val devices: MutableStateFlow<List<DesktopDevice>> = MutableStateFlow(emptyList())
+    /** How often [devices] was read: on a native host every read enumerates the machine's devices. */
+    var deviceReads: Int = 0
+        private set
+
+    private val deviceList: MutableStateFlow<List<DesktopDevice>> = MutableStateFlow(emptyList())
+
+    @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
+    override val devices: MutableStateFlow<List<DesktopDevice>> =
+        object : MutableStateFlow<List<DesktopDevice>> by deviceList {
+            override var value: List<DesktopDevice>
+                get() = deviceList.value.also { deviceReads++ }
+                set(new) {
+                    deviceList.value = new
+                }
+        }
 
     val captures: MutableList<Capture> = mutableListOf()
     val renders: MutableList<Render> = mutableListOf()
