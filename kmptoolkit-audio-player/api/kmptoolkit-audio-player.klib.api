@@ -70,8 +70,11 @@ abstract interface io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPla
     abstract fun start(): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer.start|start(){}[0]
     abstract fun write(kotlin/FloatArray, kotlin/Int = ..., kotlin/Int = ...): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult<kotlin/Int> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer.write|write(kotlin.FloatArray;kotlin.Int;kotlin.Int){}[0]
     abstract fun write(kotlin/ShortArray, kotlin/Int = ..., kotlin/Int = ...): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult<kotlin/Int> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer.write|write(kotlin.ShortArray;kotlin.Int;kotlin.Int){}[0]
+    abstract fun writePcm16(kotlin/ByteArray, kotlin/Int = ..., kotlin/Int = ...): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult<kotlin/Int> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer.writePcm16|writePcm16(kotlin.ByteArray;kotlin.Int;kotlin.Int){}[0]
     abstract suspend fun drain(): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer.drain|drain(){}[0]
     abstract suspend fun writeAll(kotlin/FloatArray, kotlin/Int = ..., kotlin/Int = ...): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer.writeAll|writeAll(kotlin.FloatArray;kotlin.Int;kotlin.Int){}[0]
+    abstract suspend fun writeAll(kotlin/ShortArray, kotlin/Int = ..., kotlin/Int = ...): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer.writeAll|writeAll(kotlin.ShortArray;kotlin.Int;kotlin.Int){}[0]
+    abstract suspend fun writeAllPcm16(kotlin/ByteArray, kotlin/Int = ..., kotlin/Int = ...): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioPlayer.writeAllPcm16|writeAllPcm16(kotlin.ByteArray;kotlin.Int;kotlin.Int){}[0]
 }
 
 abstract interface io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputEngine { // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputEngine|null[0]

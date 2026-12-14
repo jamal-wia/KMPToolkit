@@ -42,6 +42,33 @@ private val OK: LiveResult<Unit> = LiveResult.Success(Unit)
 
 class LiveAudioPlayerTest {
     @Test
+    fun aStereoWriteCountsSamplesAndBytesSoThatOffsetsAddUp() {
+        val player = FakeLiveAudioPlayer(
+            LivePlaybackConfig(
+                LiveAudioFormat(8_000, 2),
+                bufferCapacity = 10.milliseconds,
+                startThreshold = 2.milliseconds,
+            ),
+        )
+
+        assertEquals(LiveResult.Success(20), player.write(ramp(0, 20)))
+        assertEquals(LiveResult.Success(40), player.writePcm16(ByteArray(40)))
+        assertEquals(20L, player.bufferedFrames.value)
+    }
+
+    @Test
+    fun pcm16BytesPlayAsTheSamplesTheyEncode() {
+        val player = FakeLiveAudioPlayer(config())
+        assertEquals(OK, player.start())
+        val bytes = byteArrayOf(0x00, 0x40, 0x00, 0x80.toByte())
+
+        player.writePcm16(ByteArray(0))
+        repeat(8) { player.writePcm16(bytes) }
+
+        assertContentEquals(floatArrayOf(0.5f, -1f), player.output.pull(2))
+    }
+
+    @Test
     fun aFlushBetweenReservingAndQueueingLeavesNothingBuffered() {
         lateinit var player: DefaultLiveAudioPlayer
         player = DefaultLiveAudioPlayer(ScriptedLiveOutput(), config(), EmptyCoroutineContext) { sent ->

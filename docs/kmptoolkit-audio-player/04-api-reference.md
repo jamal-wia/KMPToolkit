@@ -441,7 +441,7 @@ public fun createLiveAudioPlayer(config: LivePlaybackConfig, backend: DesktopLiv
 
 | Type | Meaning |
 |---|---|
-| `LiveAudioPlayer` | plays PCM the app pushes: `start`, `write`, `writeAll`, `pause`, `resume`, `flush`, `drain`, `release`; `state`, `bufferedFrames`, `events`; implementing it needs `@OptIn(ToolkitInheritanceApi::class)` |
+| `LiveAudioPlayer` | plays PCM the app pushes: `start`, `write`, `writePcm16`, `writeAll`, `writeAllPcm16`, `pause`, `resume`, `flush`, `drain`, `release`; `state`, `bufferedFrames`, `events`; implementing it needs `@OptIn(ToolkitInheritanceApi::class)` |
 | `LiveAudioFormat`, `LivePlaybackConfig` | 8000..192000 Hz, 1..8 channels; `startThreshold` in 0..`bufferCapacity`; `volume` 0..1 |
 | `LivePlaybackUsage`, `UnderrunPolicy` | what the playback is for, and what an empty queue does |
 | `LivePlaybackState`, `LivePlaybackEvent`, `LiveOutputRoute` | lifecycle and events with frame positions |
@@ -453,8 +453,8 @@ public fun createLiveAudioPlayer(config: LivePlaybackConfig, backend: DesktopLiv
 ### `createLiveAudioPlayer(engine, config, coroutineContext)`
 
 `@ToolkitInternalApi`, for the platform factories and test doubles. The player keeps a queue of at most
-`bufferCapacity`; `write` never blocks and returns the frames it accepted, `writeAll` suspends until all are
-queued. `start` leads to `Buffering` until `startThreshold` is queued, then `Playing`. A pull that finds too little
+`bufferCapacity`; `write` and `writePcm16` never block and return the array elements (samples, or bytes) they accepted, in whole frames;
+`writeAll` (`Float`, `Short`) and `writeAllPcm16` suspend until all are queued. `start` leads to `Buffering` until `startThreshold` is queued, then `Playing`. A pull that finds too little
 emits `Underrun(position, frames)`; with `PauseUntilThreshold` the player then buffers again. `drain` plays what is
 queued and ends in `Ended`; `flush` drops it. An interruption pauses the player, a draining one too (`drain` then
 returns `IllegalState(Paused)`); it is reported and never resumed by itself. Control calls are thread-safe.

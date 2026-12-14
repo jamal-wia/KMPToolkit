@@ -420,9 +420,10 @@ player.drain()                        // play what is queued, then Ended
 player.release()
 ```
 
-- **Feeding it.** Samples are interleaved `Float` or `Short`, in whole frames. `write` never blocks and returns how
-  many frames it accepted, which is fewer than offered when the queue (`bufferCapacity`) is full; `writeAll` (`Float`
-  samples only) suspends until everything is queued. You may write before `start`.
+- **Feeding it.** Samples are interleaved `Float` or `Short`, or little-endian 16-bit PCM bytes (`writePcm16`), in whole
+  frames. `write` never blocks and returns how many array elements (samples, or bytes) it accepted, so that
+  `offset += written.value` goes on with the rest; it is fewer than offered when the queue (`bufferCapacity`) is full.
+  `writeAll` and `writeAllPcm16` suspend until everything is queued. You may write before `start`.
 - **A queue that runs dry** is reported as `LivePlaybackEvent.Underrun`. `UnderrunPolicy.PlaySilence` keeps the output
   running; `PauseUntilThreshold` goes back to `Buffering` until the start threshold is queued again.
 - **Stopping.** `pause` and `resume` keep the queue, `flush` drops it (for example when the user interrupts an

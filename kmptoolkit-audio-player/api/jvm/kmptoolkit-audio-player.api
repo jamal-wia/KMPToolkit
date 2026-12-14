@@ -258,13 +258,22 @@ public abstract interface class io/github/jamal_wia/kmptoolkit/audio/player/live
 	public static synthetic fun write$default (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer;[FIIILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
 	public static synthetic fun write$default (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer;[SIIILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
 	public abstract fun writeAll ([FIILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun writeAll ([SIILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun writeAll$default (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer;[FIILkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun writeAll$default (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer;[SIILkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public abstract fun writeAllPcm16 ([BIILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun writeAllPcm16$default (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer;[BIILkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public abstract fun writePcm16 ([BII)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
+	public static synthetic fun writePcm16$default (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer;[BIIILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer$DefaultImpls {
 	public static synthetic fun write$default (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer;[FIIILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
 	public static synthetic fun write$default (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer;[SIIILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
 	public static synthetic fun writeAll$default (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer;[FIILkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun writeAll$default (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer;[SIILkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun writeAllPcm16$default (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer;[BIILkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun writePcm16$default (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer;[BIIILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayerFactory_jvmKt {

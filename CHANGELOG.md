@@ -112,7 +112,7 @@ player joins the audio player, and the iOS audio and video modules share one aud
 - `kmptoolkit-audio-recorder-testing`: the new `FakeAudioRecorder`, `createTestAudioRecorder` (the real recorder over a
   `ScriptedAudioInput`), `FakeAudioInputs` and `sineSamples`.
 - `kmptoolkit-audio-player` (Android, iOS, `jvm`): `live.createLiveAudioPlayer` and `LiveAudioPlayer`, which plays PCM
-  the app pushes: bounded queue, start threshold, underrun policy, drain and flush. An interruption pauses it and it
+  the app pushes as `Float`, `Short` or 16-bit PCM bytes: bounded queue, start threshold, underrun policy, drain and flush. An interruption pauses it and it
   never resumes by itself. On Android a
   `VoiceCommunication` player takes the audio focus only for a while, ducks when asked to and renders on an
   audio-priority thread.
