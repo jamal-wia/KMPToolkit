@@ -1,8 +1,14 @@
-@file:OptIn(ExperimentalCoroutinesApi::class)
+@file:OptIn(ExperimentalCoroutinesApi::class, ToolkitInternalApi::class)
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.testing
 
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioChunk
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioRecorder
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
+import io.github.jamal_wia.kmptoolkit.audio.recorder.LossCause
+import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingEvent
+import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingId
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineEvent
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderResult
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderState
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingOutputs
@@ -10,6 +16,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingResult
 import io.github.jamal_wia.kmptoolkit.audio.recorder.StreamOutput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.WavOutput
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.files.testing.FakeFileAccess
 import kotlin.reflect.KClass
 import kotlin.test.Test
@@ -65,6 +72,63 @@ class TestAudioRecorderTest {
         ) { input.play() }
         val fake: List<KClass<out RecorderState>> = drive(FakeAudioRecorder()) {}
         assertEquals(real, fake)
+    }
+
+    private class Told(
+        val states: List<KClass<out RecorderState>>,
+        /** Track, start, frames and dropped frames of each chunk. */
+        val chunks: List<List<Long>>,
+        val events: List<Pair<KClass<out RecordingEvent>, Long>>,
+    )
+
+    private suspend fun TestScope.record(recorder: AudioRecorder, audio: () -> Unit): Told {
+        val states: List<RecorderState> = states(recorder)
+        val chunks: MutableList<AudioChunk> = mutableListOf()
+        val events: MutableList<RecordingEvent> = mutableListOf()
+        val eager = UnconfinedTestDispatcher(testScheduler)
+        backgroundScope.launch(eager) { recorder.audio.collect { chunks += it } }
+        backgroundScope.launch(eager) { recorder.events.collect { events += it } }
+        assertIs<RecorderResult.Success<*>>(recorder.prepare(request()))
+        assertIs<RecorderResult.Success<*>>(recorder.start())
+        audio()
+        testScheduler.runCurrent()
+        return Told(
+            states.map { it::class },
+            chunks.map { listOf(it.track.toLong(), it.startFrame, it.frameCount.toLong(), it.droppedFrames) },
+            events.map { it::class to it.position },
+        )
+    }
+
+    /** One script: a chunk, a chunk lost by the platform, a chunk, and a call that ends the recording. */
+    @Test
+    fun theFakeTellsWhatTheRealRecorderTellsForOneScript() = runTest {
+        val frames = 4_800
+        val reason = InterruptionReason.AudioSessionInterrupted(wasSuspended = false)
+        val input = ScriptedAudioInput(
+            listOf(
+                ScriptStep.Audio(FloatArray(frames) { 0.5f }),
+                ScriptStep.Gap(frames.toLong()),
+                ScriptStep.Audio(FloatArray(frames) { 0.5f }),
+                ScriptStep.Event(EngineEvent.Interrupted(reason)),
+            ),
+        )
+        val real: Told = record(
+            createTestAudioRecorder(input, testTimeSource, StandardTestDispatcher(testScheduler)),
+        ) { input.play() }
+        val fakeRecorder = FakeAudioRecorder()
+        val fake: Told = record(fakeRecorder) {
+            val id: RecordingId = fakeRecorder.requests.single().id
+            fakeRecorder.emitChunk(FloatArray(frames) { 0.5f })
+            fakeRecorder.emitEvent(
+                RecordingEvent.AudioLost(id, frames.toLong(), 0, frames.toLong(), LossCause.PlatformOverrun),
+            )
+            fakeRecorder.emitChunk(FloatArray(frames) { 0.5f }, droppedFrames = frames.toLong())
+            fakeRecorder.simulateInterruption(reason)
+        }
+        assertEquals(real.states, fake.states)
+        assertEquals(real.chunks, fake.chunks)
+        assertEquals(real.events, fake.events)
+        assertEquals(2, real.chunks.size)
     }
 
     @Test
