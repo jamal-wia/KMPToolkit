@@ -7,8 +7,8 @@ Package `io.github.jamal_wia.kmptoolkit.audio.recorder`. Everything here is sinc
 | Platform | Recorder | Inputs |
 |---|---|---|
 | Android | `createAudioRecorder(context, coroutineContext = Dispatchers.Default)` | `createAudioInputs(context)` |
-| iOS | `createAudioRecorder(coroutineContext = Dispatchers.Default, managesAudioSession = true)` | `createAudioInputs(managesAudioSession = true)` |
-| Desktop JVM | `createAudioRecorder(coroutineContext = Dispatchers.Default, backend = DesktopAudioBackend.Auto)` | `createAudioInputs(backend = DesktopAudioBackend.Auto)` |
+| iOS | `createAudioRecorder(managesAudioSession = true, coroutineContext = Dispatchers.Default)` | `createAudioInputs(managesAudioSession = true)` |
+| Desktop JVM | `createAudioRecorder(backend = DesktopAudioBackend.Auto, coroutineContext = Dispatchers.Default)` | `createAudioInputs(backend = DesktopAudioBackend.Auto)` |
 
 A `Job` in `coroutineContext` is ignored. `managesAudioSession = false`: the app owns the `AVAudioSession`; the library
 never configures or activates it, its category must allow recording and only `InputSelection.SystemDefault` can be
@@ -52,7 +52,7 @@ the second time with the exact elapsed.
 | `start()`, `pause()`, `resume(): RecorderResult<Unit>` | a refused `resume` leaves the state `Paused` |
 | `suspend stop(): RecorderResult<RecordingResult>` | finishes every output; undelivered chunks still arrive |
 | `suspend cancel(): RecorderResult<Unit>` | closes the input and deletes every created file |
-| `release()` | idempotent, never throws; an active recording is stopped and kept, its last writes may finish just after |
+| `release()`, `close()` | idempotent, never throws; an active recording is stopped and kept, its last writes may finish just after |
 
 Call the operations from one thread. Only `IllegalArgumentException` (request constructors) and
 `CancellationException` are thrown.

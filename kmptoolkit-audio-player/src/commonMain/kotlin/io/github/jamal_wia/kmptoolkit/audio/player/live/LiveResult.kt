@@ -11,6 +11,22 @@ public sealed interface LiveResult<out T> {
     public data class Failure(public val error: LivePlaybackError) : LiveResult<Nothing>
 }
 
+/** The value on success, `null` on failure. */
+public fun <T> LiveResult<T>.getOrNull(): T? = when (this) {
+    is LiveResult.Success -> value
+    is LiveResult.Failure -> null
+}
+
+/** The error on failure, `null` on success. */
+public fun <T> LiveResult<T>.errorOrNull(): LivePlaybackError? = when (this) {
+    is LiveResult.Success -> null
+    is LiveResult.Failure -> error
+}
+
+/** Whether this is a [LiveResult.Success]. */
+public val LiveResult<*>.isSuccess: Boolean
+    get() = this is LiveResult.Success
+
 /**
  * Why a live playback operation failed.
  *

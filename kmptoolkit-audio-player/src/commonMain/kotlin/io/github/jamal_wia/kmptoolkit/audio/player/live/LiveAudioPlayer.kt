@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
  * @since 8.0.0
  */
 @SubclassOptInRequired(ToolkitInheritanceApi::class)
-public interface LiveAudioPlayer {
+public interface LiveAudioPlayer : AutoCloseable {
     public val state: StateFlow<LivePlaybackState>
 
     /** Frames queued and not yet taken for playback. */
@@ -78,4 +78,7 @@ public interface LiveAudioPlayer {
 
     /** Idempotent, never throws. */
     public fun release()
+
+    /** [release], so that a player works with `use`. */
+    override fun close(): Unit = release()
 }

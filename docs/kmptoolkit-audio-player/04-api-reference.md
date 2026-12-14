@@ -441,11 +441,11 @@ public fun createLiveAudioPlayer(config: LivePlaybackConfig, backend: DesktopLiv
 
 | Type | Meaning |
 |---|---|
-| `LiveAudioPlayer` | plays PCM the app pushes: `start`, `write`, `writePcm16`, `writeAll`, `writeAllPcm16`, `pause`, `resume`, `flush`, `drain`, `release`; `state`, `bufferedFrames`, `events`; implementing it needs `@OptIn(ToolkitInheritanceApi::class)` |
+| `LiveAudioPlayer` | plays PCM the app pushes: `start`, `write`, `writePcm16`, `writeAll`, `writeAllPcm16`, `pause`, `resume`, `flush`, `drain`, `release` (also as `close`); `state`, `bufferedFrames`, `events`; implementing it needs `@OptIn(ToolkitInheritanceApi::class)` |
 | `LiveAudioFormat`, `LivePlaybackConfig` | 8000..192000 Hz, 1..8 channels; `startThreshold` in 0..`bufferCapacity`; `volume` 0..1 |
 | `LivePlaybackUsage`, `UnderrunPolicy` | what the playback is for, and what an empty queue does |
 | `LivePlaybackState`, `LivePlaybackEvent`, `LiveOutputRoute` | lifecycle and events with frame positions |
-| `LiveResult`, `LivePlaybackError` | typed outcomes |
+| `LiveResult`, `LivePlaybackError` | typed outcomes; `getOrNull()`, `errorOrNull()`, `isSuccess` |
 | `DesktopLiveBackend` (`jvm`) | which desktop implementation to use |
 
 `LiveOutputEngine` and `LiveRenderSource` are `@ToolkitInternalApi`.

@@ -32,9 +32,9 @@ player joins the audio player, and the iOS audio and video modules share one aud
   types have new cases (`MicrophoneBusy`, `UnsupportedProcessing`, `UnsupportedSource`, `UnsupportedCodec`,
   `InputUnavailable`, `OutputOpenFailed`, `StartRefused`; `InputDeviceLost`, `ProjectionStopped`).
 - `kmptoolkit-audio-recorder`: `createAudioRecorder` no longer takes a configuration:
-  `createAudioRecorder(context, coroutineContext)` on Android, `createAudioRecorder(coroutineContext)` on iOS. On iOS
-  it also gains `managesAudioSession: Boolean = true` as its last parameter: Kotlin call sites compile unchanged,
-  precompiled callers and Swift call sites pass the new argument. The `MediaRecorder` and `AVAudioRecorder` engines are
+  `createAudioRecorder(context, coroutineContext)` on Android, `createAudioRecorder(managesAudioSession,
+  coroutineContext)` on iOS. A positional iOS call that passed only a context names it now; Swift call sites pass both.
+  The `MediaRecorder` and `AVAudioRecorder` engines are
   removed.
 - `kmptoolkit-audio-recorder`: on every platform only one recorder of the process can hold the microphone (a recording
   that uses no microphone, such as device audio only, is not counted). While the first is prepared, `prepare()` of a
@@ -80,6 +80,9 @@ player joins the audio player, and the iOS audio and video modules share one aud
   refused; `ProcessingRequest.VoiceCommunication` asks that way, `VoiceCommunicationStrict` keeps the refusal.
 - `kmptoolkit-audio-recorder`: `AudioChunk.sampleRate`, `startTime`, `toPcm16LittleEndian()` and `toShortArray()`;
   `RecordingResult.preRollFrames` and `preRoll` tell where the recording was started.
+- `kmptoolkit-audio-recorder`, `kmptoolkit-audio-player`: `AudioRecorder`, `AudioInputs` and `LiveAudioPlayer` are
+  `AutoCloseable` (`close()` is `release()`); `LiveResult` has `getOrNull()`, `errorOrNull()` and `isSuccess`. In every
+  factory `managesAudioSession` and `backend` come before `coroutineContext`.
 - `kmptoolkit-audio-recorder` (Android): `createAudioRecorder(context)` and `createAudioInputs(context)`: `AudioRecord`
   capture of the microphone and of other apps' playback (`AudioSources.deviceAudio(projection)`), processing,
   WAV, FLAC, AAC and Opus files, monitoring, and the library resampler when allowed. An overrun is reported

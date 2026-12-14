@@ -57,6 +57,17 @@ class LiveAudioPlayerTest {
     }
 
     @Test
+    fun useReleasesThePlayerAndItsResultsAnswerWithoutAWhen() {
+        val player = FakeLiveAudioPlayer(config())
+
+        player.use { assertTrue(it.start().isSuccess) }
+
+        assertEquals(LivePlaybackState.Released, player.state.value)
+        assertEquals(LivePlaybackError.AlreadyReleased, player.start().errorOrNull())
+        assertEquals(null, player.write(ramp(0, 1)).getOrNull())
+    }
+
+    @Test
     fun pcm16BytesPlayAsTheSamplesTheyEncode() {
         val player = FakeLiveAudioPlayer(config())
         assertEquals(OK, player.start())

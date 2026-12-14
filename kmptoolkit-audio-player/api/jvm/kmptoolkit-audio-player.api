@@ -243,7 +243,8 @@ public final class io/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFor
 	public fun toString ()Ljava/lang/String;
 }
 
-public abstract interface class io/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer {
+public abstract interface class io/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer : java/lang/AutoCloseable {
+	public fun close ()V
 	public abstract fun drain (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun flush ()Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
 	public abstract fun getBufferedFrames ()Lkotlinx/coroutines/flow/StateFlow;
@@ -268,6 +269,7 @@ public abstract interface class io/github/jamal_wia/kmptoolkit/audio/player/live
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer$DefaultImpls {
+	public static fun close (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer;)V
 	public static synthetic fun write$default (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer;[FIIILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
 	public static synthetic fun write$default (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer;[SIIILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
 	public static synthetic fun writeAll$default (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer;[FIILkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
@@ -523,6 +525,12 @@ public final class io/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult$S
 	public final fun getValue ()Ljava/lang/Object;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/audio/player/live/LiveResultKt {
+	public static final fun errorOrNull (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackError;
+	public static final fun getOrNull (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;)Ljava/lang/Object;
+	public static final fun isSuccess (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;)Z
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/player/live/UnderrunPolicy : java/lang/Enum {

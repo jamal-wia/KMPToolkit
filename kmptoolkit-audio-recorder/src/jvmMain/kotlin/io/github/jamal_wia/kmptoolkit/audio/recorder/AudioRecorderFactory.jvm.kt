@@ -31,8 +31,8 @@ import kotlinx.coroutines.Dispatchers
  */
 @OptIn(ToolkitInternalApi::class)
 public fun createAudioRecorder(
-    coroutineContext: CoroutineContext = Dispatchers.Default,
     backend: DesktopAudioBackend = DesktopAudioBackend.Auto,
+    coroutineContext: CoroutineContext = Dispatchers.Default,
 ): AudioRecorder = createDesktopRecorder(
     host = desktopHost(backend),
     fileSystem = DesktopRecordingFileSystem(),

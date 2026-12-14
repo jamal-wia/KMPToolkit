@@ -33,7 +33,7 @@ import kotlinx.coroutines.flow.StateFlow
  * @since 8.0.0
  */
 @SubclassOptInRequired(ToolkitInheritanceApi::class)
-public interface AudioRecorder {
+public interface AudioRecorder : AutoCloseable {
     /** Lifecycle position. Starts at [RecorderState.Idle]. */
     public val state: StateFlow<RecorderState>
 
@@ -110,6 +110,9 @@ public interface AudioRecorder {
      * path by another recorder waits until they are complete. Idempotent, never throws.
      */
     public fun release()
+
+    /** [release], so that a recorder works with `use`. */
+    override fun close(): Unit = release()
 }
 
 /**

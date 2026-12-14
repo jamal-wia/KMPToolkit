@@ -337,16 +337,17 @@ abstract interface io.github.jamal_wia.kmptoolkit.audio.recorder.wav/WavWriter {
     abstract fun write(kotlin/FloatArray, kotlin/Int = ..., kotlin/Int = ...): io.github.jamal_wia.kmptoolkit.audio.recorder.wav/WavResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.audio.recorder.wav/WavWriter.write|write(kotlin.FloatArray;kotlin.Int;kotlin.Int){}[0]
 }
 
-abstract interface io.github.jamal_wia.kmptoolkit.audio.recorder/AudioInputs { // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioInputs|null[0]
+abstract interface io.github.jamal_wia.kmptoolkit.audio.recorder/AudioInputs : kotlin/AutoCloseable { // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioInputs|null[0]
     abstract val devices // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioInputs.devices|{}devices[0]
         abstract fun <get-devices>(): kotlinx.coroutines.flow/StateFlow<kotlin.collections/List<io.github.jamal_wia.kmptoolkit.audio.recorder/AudioDeviceInfo>> // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioInputs.devices.<get-devices>|<get-devices>(){}[0]
 
     abstract fun release() // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioInputs.release|release(){}[0]
     abstract fun showSystemMicrophoneModePicker(): io.github.jamal_wia.kmptoolkit.audio.recorder/Support // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioInputs.showSystemMicrophoneModePicker|showSystemMicrophoneModePicker(){}[0]
     abstract suspend fun support(io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingRequest): io.github.jamal_wia.kmptoolkit.audio.recorder/SupportReport // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioInputs.support|support(io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest){}[0]
+    open fun close() // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioInputs.close|close(){}[0]
 }
 
-abstract interface io.github.jamal_wia.kmptoolkit.audio.recorder/AudioRecorder { // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioRecorder|null[0]
+abstract interface io.github.jamal_wia.kmptoolkit.audio.recorder/AudioRecorder : kotlin/AutoCloseable { // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioRecorder|null[0]
     abstract val audio // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioRecorder.audio|{}audio[0]
         abstract fun <get-audio>(): kotlinx.coroutines.flow/Flow<io.github.jamal_wia.kmptoolkit.audio.recorder/AudioChunk> // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioRecorder.audio.<get-audio>|<get-audio>(){}[0]
     abstract val elapsed // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioRecorder.elapsed|{}elapsed[0]
@@ -371,6 +372,7 @@ abstract interface io.github.jamal_wia.kmptoolkit.audio.recorder/AudioRecorder {
     abstract suspend fun cancel(): io.github.jamal_wia.kmptoolkit.audio.recorder/RecorderResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioRecorder.cancel|cancel(){}[0]
     abstract suspend fun prepare(io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingRequest): io.github.jamal_wia.kmptoolkit.audio.recorder/RecorderResult<io.github.jamal_wia.kmptoolkit.audio.recorder/PreparedRecording> // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioRecorder.prepare|prepare(io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest){}[0]
     abstract suspend fun stop(): io.github.jamal_wia.kmptoolkit.audio.recorder/RecorderResult<io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingResult> // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioRecorder.stop|stop(){}[0]
+    open fun close() // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioRecorder.close|close(){}[0]
 }
 
 sealed interface <#A: out kotlin/Any?> io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EncoderResult { // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EncoderResult|null[0]
@@ -2191,4 +2193,4 @@ final fun io.github.jamal_wia.kmptoolkit.audio.recorder.internal.encode.ogg/opus
 final fun io.github.jamal_wia.kmptoolkit.audio.recorder.wav/openWavWriter(io.github.jamal_wia.kmptoolkit.files/FileAccess, kotlin/String, io.github.jamal_wia.kmptoolkit.audio.recorder.wav/PcmFormat, io.github.jamal_wia.kmptoolkit.files/WriteOptions = ...): io.github.jamal_wia.kmptoolkit.audio.recorder.wav/WavResult<io.github.jamal_wia.kmptoolkit.audio.recorder.wav/WavWriter> // io.github.jamal_wia.kmptoolkit.audio.recorder.wav/openWavWriter|openWavWriter(io.github.jamal_wia.kmptoolkit.files.FileAccess;kotlin.String;io.github.jamal_wia.kmptoolkit.audio.recorder.wav.PcmFormat;io.github.jamal_wia.kmptoolkit.files.WriteOptions){}[0]
 final fun io.github.jamal_wia.kmptoolkit.audio.recorder/createAudioInputs(kotlin/Boolean = ...): io.github.jamal_wia.kmptoolkit.audio.recorder/AudioInputs // io.github.jamal_wia.kmptoolkit.audio.recorder/createAudioInputs|createAudioInputs(kotlin.Boolean){}[0]
 final fun io.github.jamal_wia.kmptoolkit.audio.recorder/createAudioRecorder(io.github.jamal_wia.kmptoolkit.audio.recorder.engine/AudioInputEngine, io.github.jamal_wia.kmptoolkit.files/FileAccess, kotlin.coroutines/CoroutineContext, kotlin.time/TimeSource = ..., io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EncoderPort? = ..., io.github.jamal_wia.kmptoolkit.audio.recorder.engine/MonitorPort? = ...): io.github.jamal_wia.kmptoolkit.audio.recorder/AudioRecorder // io.github.jamal_wia.kmptoolkit.audio.recorder/createAudioRecorder|createAudioRecorder(io.github.jamal_wia.kmptoolkit.audio.recorder.engine.AudioInputEngine;io.github.jamal_wia.kmptoolkit.files.FileAccess;kotlin.coroutines.CoroutineContext;kotlin.time.TimeSource;io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EncoderPort?;io.github.jamal_wia.kmptoolkit.audio.recorder.engine.MonitorPort?){}[0]
-final fun io.github.jamal_wia.kmptoolkit.audio.recorder/createAudioRecorder(kotlin.coroutines/CoroutineContext = ..., kotlin/Boolean = ...): io.github.jamal_wia.kmptoolkit.audio.recorder/AudioRecorder // io.github.jamal_wia.kmptoolkit.audio.recorder/createAudioRecorder|createAudioRecorder(kotlin.coroutines.CoroutineContext;kotlin.Boolean){}[0]
+final fun io.github.jamal_wia.kmptoolkit.audio.recorder/createAudioRecorder(kotlin/Boolean = ..., kotlin.coroutines/CoroutineContext = ...): io.github.jamal_wia.kmptoolkit.audio.recorder/AudioRecorder // io.github.jamal_wia.kmptoolkit.audio.recorder/createAudioRecorder|createAudioRecorder(kotlin.Boolean;kotlin.coroutines.CoroutineContext){}[0]

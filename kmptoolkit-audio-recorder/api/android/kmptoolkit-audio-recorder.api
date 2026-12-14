@@ -99,11 +99,16 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/AudioDeviceInfo
 	public fun toString ()Ljava/lang/String;
 }
 
-public abstract interface class io/github/jamal_wia/kmptoolkit/audio/recorder/AudioInputs {
+public abstract interface class io/github/jamal_wia/kmptoolkit/audio/recorder/AudioInputs : java/lang/AutoCloseable {
+	public fun close ()V
 	public abstract fun getDevices ()Lkotlinx/coroutines/flow/StateFlow;
 	public abstract fun release ()V
 	public abstract fun showSystemMicrophoneModePicker ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;
 	public abstract fun support (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecordingRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/audio/recorder/AudioInputs$DefaultImpls {
+	public static fun close (Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioInputs;)V
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/AudioOutputKind : java/lang/Enum {
@@ -123,8 +128,9 @@ public abstract interface class io/github/jamal_wia/kmptoolkit/audio/recorder/Au
 	public abstract fun process (Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioChunk;)V
 }
 
-public abstract interface class io/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorder {
+public abstract interface class io/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorder : java/lang/AutoCloseable {
 	public abstract fun cancel (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun close ()V
 	public abstract fun getAudio ()Lkotlinx/coroutines/flow/Flow;
 	public abstract fun getElapsed ()Lkotlinx/coroutines/flow/StateFlow;
 	public abstract fun getEvents ()Lkotlinx/coroutines/flow/Flow;
@@ -139,6 +145,10 @@ public abstract interface class io/github/jamal_wia/kmptoolkit/audio/recorder/Au
 	public abstract fun resume ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderResult;
 	public abstract fun start ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderResult;
 	public abstract fun stop (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorder$DefaultImpls {
+	public static fun close (Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorder;)V
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorderFactory_androidKt {

@@ -49,7 +49,7 @@ recorder.prepare(
 ## Swift call sites
 
 The iOS factory was `createAudioRecorder(config, coroutineContext)` and is now
-`createAudioRecorder(coroutineContext, managesAudioSession)`. Swift sees no Kotlin default values, so pass both.
+`createAudioRecorder(managesAudioSession, coroutineContext)`. Swift sees no Kotlin default values, so pass both.
 
 ## Behaviour changes that compile unchanged
 
