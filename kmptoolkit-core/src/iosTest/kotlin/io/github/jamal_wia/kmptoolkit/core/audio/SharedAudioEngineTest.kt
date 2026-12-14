@@ -258,6 +258,26 @@ class SharedAudioEngineTest {
     }
 
     @Test
+    fun `a player's request takes effect only while an input is attached`() {
+        host.attach(FakeClient(port, "live", AudioEngineClientKind.PLAYER, voiceProcessing = true)).start()
+        assertEquals(0, port.log.count { it.startsWith("voiceProcessing") })
+        port.log.clear()
+
+        val input = host.attach(capture())
+        assertEquals(
+            listOf("stop", "voiceProcessing true", "attach capture", "change live", "start"),
+            port.log,
+        )
+        port.log.clear()
+        input.release()
+
+        assertEquals(
+            listOf("detach capture", "stop", "voiceProcessing false", "change live", "start"),
+            port.log,
+        )
+    }
+
+    @Test
     fun `a failed attach that had switched voice processing tells the other clients`() {
         host.attach(player()).start()
         val input = capture(voiceProcessing = true)

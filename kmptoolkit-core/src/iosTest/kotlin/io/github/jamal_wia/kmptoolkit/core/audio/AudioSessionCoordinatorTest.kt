@@ -469,6 +469,23 @@ class AudioSessionCoordinatorTest {
         assertEquals(emptyList<String>(), control.log)
     }
 
+    @Test
+    fun `a preferred input refused on reactivation is dropped and the session stays active`() {
+        val input = coordinator.acquire(recorder())
+        input.setPreferredInput("mic-1")
+        control.refusePreferredInput = true
+        control.log.clear()
+
+        val refusal = assertFailsWith<AudioSessionRefusedException> { input.reactivate() }
+
+        assertEquals(AudioSessionRefusedException.Stage.PREFERRED_INPUT, refusal.stage)
+        assertEquals(listOf("activate", "preferredInput mic-1", "preferredInput null"), control.log)
+        control.log.clear()
+        input.reactivate()
+        input.release()
+        assertEquals(0, control.count("preferredInput"), "the dropped preference was set or cleared again")
+    }
+
     // --- media services reset ---
 
     @Test

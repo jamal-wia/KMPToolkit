@@ -167,7 +167,7 @@ Reference-counted holds on the process-wide `AVAudioSession`. All `@ToolkitInter
 | Deactivation | Only when the hold released last is an input hold. |
 | Refusal | `acquire` throws `AudioSessionRefusedException` and counts nothing; `release` never throws. |
 | Preferred input | Set by port UID on a hold; cleared when that hold is released. |
-| Reactivation | `reactivate` applies the merged configuration if changed or unknown, activates, and sets the hold's preferred input again; no new epoch. A refusal throws and keeps the hold. |
+| Reactivation | `reactivate` applies the merged configuration if changed or unknown, activates, and sets the hold's preferred input again; no new epoch. A refusal throws and keeps the hold; a `PREFERRED_INPUT` refusal means the session is active and the preference was dropped. |
 | Events | Interruption began and ended, route change (with the port UIDs of the previous inputs), media-services reset, observed for any sender. No replay: subscribe before `acquire` (`launch(start = CoroutineStart.UNDISPATCHED)` or `onSubscription`). |
 
 ## `SharedAudioEngine` (iOS only, package `...core.audio`)
@@ -193,7 +193,7 @@ One `AVAudioEngine` for the process, used only on one private serial queue. All 
 | Lifetime | Created by the first `attach`, stopped and dropped by the last `release`. |
 | Running | While at least one lease has `start`ed and not `stop`ped. |
 | Clients | `INPUT` (one at a time), `PLAYER`, `MONITOR`. `onAttach`, `onDetach`, `onConfigurationChange` and `onEngineFailed` run on the engine queue and may call their lease. |
-| Voice processing | On while an input or player client asks for it; switched only with the engine stopped. Every other client then gets `onConfigurationChange` before the restart. |
+| Voice processing | On while an input client is attached and it or a player client asks for it (a player alone never opens the microphone); switched only with the engine stopped. Every other client then gets `onConfigurationChange` before the restart. |
 | Attach failure | `onDetach` is not called; the client removes what it added before throwing. |
 | Session holds | Every client holds its own `AudioSessionHold` while its lease may run, and stops or releases the lease before the hold. |
 | Media-services reset | The engine is dropped, every client gets `onEngineFailed(AudioEngineResetException)` once, its lease is dead, and the next `attach` creates a new engine. |

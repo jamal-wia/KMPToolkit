@@ -164,7 +164,8 @@ public interface AudioSessionHold {
      * Applies what the live holds need again and activates the session, keeping the hold: after an
      * interruption has ended, or after a media-services reset. A preferred input this hold set is set
      * again. Ignored after [release]; throws [AudioSessionRefusedException] and leaves the hold counted
-     * when refused.
+     * when refused. A `PREFERRED_INPUT` refusal means that the session is active and the preference was
+     * dropped.
      */
     public fun reactivate()
 
@@ -313,7 +314,15 @@ internal class DefaultAudioSessionCoordinator(
             consumeReset()
             apply(merge(holds.map { it.need }))
             control.activate()
-            if (preferredBy === hold) control.setPreferredInput(preferredPort)
+            if (preferredBy !== hold) return@locked
+            try {
+                control.setPreferredInput(preferredPort)
+            } catch (refusal: Throwable) {
+                preferredBy = null
+                preferredPort = null
+                runCatching { control.setPreferredInput(null) }
+                throw refusal
+            }
         }
     }
 

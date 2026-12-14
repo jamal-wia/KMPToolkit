@@ -115,7 +115,8 @@ public interface AudioEngineLease {
  * capture. It is created when the first client attaches and dropped when the last one leaves. It runs
  * while any attached client needs it.
  *
- * Voice processing is on while an attached input or player client asks for it. It is switched only with
+ * Voice processing is on while an input client is attached and it or a player client asks for it: a
+ * player's request alone never opens the microphone. It is switched only with
  * the engine stopped, and after every switch each other client gets
  * [AudioEngineClient.onConfigurationChange] before the engine is started again.
  *
@@ -161,7 +162,7 @@ internal class DefaultAudioEngineHost(private val port: AudioEnginePort) : Audio
         val engine: AudioEngineInstance = instance ?: open()
         val wasRunning: Boolean = engine.isRunning
         val lease: Lease = Lease(client)
-        val switching: Boolean = lease.asksVoiceProcessing && !voiceProcessing
+        val switching: Boolean = !voiceProcessing && wantsVoiceProcessing(leases + lease)
         try {
             if (switching) switchVoiceProcessing(engine, true)
             client.onAttach(engine)
@@ -195,6 +196,11 @@ internal class DefaultAudioEngineHost(private val port: AudioEnginePort) : Audio
         runCatching { if (engine.isRunning) engine.stop() }
         runCatching { engine.close() }
     }
+
+    // A player's request takes effect only next to an input: with none there is no echo to cancel, and
+    // turning voice processing on would open the microphone for an app that only plays.
+    private fun wantsVoiceProcessing(attached: List<Lease>): Boolean =
+        attached.any { it.isInput } && attached.any { it.asksVoiceProcessing }
 
     private fun switchVoiceProcessing(engine: AudioEngineInstance, enabled: Boolean) {
         if (engine.isRunning) engine.stop()
@@ -272,7 +278,7 @@ internal class DefaultAudioEngineHost(private val port: AudioEnginePort) : Audio
                     close()
                     return@onQueue
                 }
-                if (voiceProcessing && leases.none { it.asksVoiceProcessing }) {
+                if (voiceProcessing && !wantsVoiceProcessing(leases)) {
                     runCatching { switchVoiceProcessing(engine, false) }
                     tellConfigurationChanged(engine)
                     // A callback may have released the remaining leases.
