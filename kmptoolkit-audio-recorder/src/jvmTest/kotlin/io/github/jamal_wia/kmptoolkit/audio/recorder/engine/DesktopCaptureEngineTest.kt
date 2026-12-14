@@ -41,6 +41,7 @@ import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -215,7 +216,7 @@ class DesktopCaptureEngineTest {
             files = emptyList(),
             sources = AudioSources.combined(
                 AudioSources.microphone(),
-                AudioSources.deviceAudio(DeviceAudioScope.Process(42)),
+                AudioSources.deviceAudio(DeviceAudioScope.Process(42, includeChildren = false)),
                 TrackLayout.Separate,
             ),
         )
@@ -224,7 +225,9 @@ class DesktopCaptureEngineTest {
         engine.start()
         native.captures[1].deliver(0.5f)
 
-        assertEquals(42L, assertIs<DesktopDeviceAudioTarget.OtherProcess>(native.targets.single()).pid)
+        val target = assertIs<DesktopDeviceAudioTarget.OtherProcess>(native.targets.single())
+        assertEquals(42L, target.pid)
+        assertFalse(target.includeChildren)
         assertEquals(1, sink.audio.single().track)
     }
 

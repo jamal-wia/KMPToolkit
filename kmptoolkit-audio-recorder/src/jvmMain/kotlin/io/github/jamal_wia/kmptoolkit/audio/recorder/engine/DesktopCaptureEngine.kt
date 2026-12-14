@@ -153,7 +153,7 @@ internal class DesktopCaptureEngine(
     private fun target(scope: DeviceAudioScope): DesktopDeviceAudioTarget = when (scope) {
         DeviceAudioScope.System -> DesktopDeviceAudioTarget.WholeSystem
         DeviceAudioScope.ThisApp -> DesktopDeviceAudioTarget.OwnProcess
-        is DeviceAudioScope.Process -> DesktopDeviceAudioTarget.OtherProcess(scope.processId)
+        is DeviceAudioScope.Process -> DesktopDeviceAudioTarget.OtherProcess(scope.processId, scope.includeChildren)
         else -> error("unknown device audio scope $scope")
     }
 

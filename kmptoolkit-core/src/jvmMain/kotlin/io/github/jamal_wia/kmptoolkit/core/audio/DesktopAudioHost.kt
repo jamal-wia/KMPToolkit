@@ -128,7 +128,11 @@ public sealed interface DesktopDeviceAudioTarget {
 
     public data object OwnProcess : DesktopDeviceAudioTarget
 
-    public class OtherProcess(public val pid: Long) : DesktopDeviceAudioTarget
+    /**
+     * The process [pid], with its children when [includeChildren]. A host that cannot capture what was asked answers
+     * [DesktopDeviceAudioSupport.Status.PLATFORM_CANNOT].
+     */
+    public class OtherProcess(public val pid: Long, public val includeChildren: Boolean = true) : DesktopDeviceAudioTarget
 }
 
 /** Why a host call or a running stream failed. */

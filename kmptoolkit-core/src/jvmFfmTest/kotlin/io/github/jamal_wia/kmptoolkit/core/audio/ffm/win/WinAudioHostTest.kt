@@ -307,6 +307,18 @@ class WinAudioHostTest {
     }
 
     @Test
+    fun oneProcessWithoutItsChildrenIsRefusedNotWidened() = runTest {
+        val host = host()
+        val alone = DesktopDeviceAudioTarget.OtherProcess(7, includeChildren = false)
+
+        assertEquals(DesktopDeviceAudioSupport.Status.PLATFORM_CANNOT, host.deviceAudioSupport(alone).status)
+        val refused = assertFailsWith<DesktopAudioException> { host.openDeviceAudio(alone, request(), sink) }
+
+        assertEquals(DesktopAudioError.UNSUPPORTED_RUNTIME, refused.error)
+        assertNull(api.captures.peek())
+    }
+
+    @Test
     fun voiceProcessingIsMonoAtARateOfTheDspAndEchoCancellationKeepsAPlayback() = runTest {
         val echo = setOf(DesktopVoiceFeature.ECHO_CANCELLATION)
         val host = host()

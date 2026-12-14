@@ -103,7 +103,8 @@ public abstract class DeviceAudioScope internal constructor() {
     }
 
     /**
-     * One process tree (desktop: Windows 10 build 20348 and newer, macOS 14.2 and newer).
+     * One process tree (desktop: Windows 10 build 20348 and newer, macOS 14.2 and newer). Windows captures a process
+     * only with its children, so [includeChildren] `false` is answered as unsupported there.
      *
      * @throws IllegalArgumentException when [processId] is not positive.
      */

@@ -233,7 +233,8 @@ Behavior to know about:
   11025, 16000 or 22050 Hz only; a processed request at another rate or in stereo is `UnsupportedFormat`. Voice
   isolation is unsupported.
 - A choice of input by kind works. Device audio delivers the mix rate of the output device; one process needs build
-  20348.
+  20348 and is captured with its children only (`includeChildren = false` is unsupported). The system scope includes
+  this app's own sound.
 - The permission is read from the privacy switches; Windows shows no prompt.
 
 On one Windows PC (build 26300, over SSH, no microphone and only a virtual output), device listing, the permission read,

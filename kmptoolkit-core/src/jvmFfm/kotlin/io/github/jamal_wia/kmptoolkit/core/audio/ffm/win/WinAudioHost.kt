@@ -97,15 +97,18 @@ internal class WinAudioHost(
     /** The privacy switches of the system; there is no prompt, so [requestPermission] only reads them again. */
     override fun permission(): DesktopPermission = api.microphonePermission()
 
-    override fun deviceAudioSupport(target: DesktopDeviceAudioTarget): DesktopDeviceAudioSupport =
-        if (target == DesktopDeviceAudioTarget.WholeSystem || api.osBuild() >= PROCESS_LOOPBACK_BUILD) {
+    override fun deviceAudioSupport(target: DesktopDeviceAudioTarget): DesktopDeviceAudioSupport = when {
+        target is DesktopDeviceAudioTarget.OtherProcess && !target.includeChildren ->
+            DesktopDeviceAudioSupport(DesktopDeviceAudioSupport.Status.PLATFORM_CANNOT)
+
+        target == DesktopDeviceAudioTarget.WholeSystem || api.osBuild() >= PROCESS_LOOPBACK_BUILD ->
             DesktopDeviceAudioSupport(DesktopDeviceAudioSupport.Status.SUPPORTED)
-        } else {
-            DesktopDeviceAudioSupport(
-                DesktopDeviceAudioSupport.Status.OS_VERSION_TOO_OLD,
-                "10.0.$PROCESS_LOOPBACK_BUILD",
-            )
-        }
+
+        else -> DesktopDeviceAudioSupport(
+            DesktopDeviceAudioSupport.Status.OS_VERSION_TOO_OLD,
+            "10.0.$PROCESS_LOOPBACK_BUILD",
+        )
+    }
 
     override fun openCapture(request: DesktopStreamRequest, sink: DesktopCaptureSink): DesktopCaptureStream {
         val first: WinEndpoint = endpoint(request.deviceId, input = true)
@@ -142,7 +145,11 @@ internal class WinAudioHost(
         val route: WinRoute<WinCaptureClient> = when (target) {
             DesktopDeviceAudioTarget.WholeSystem -> systemRoute(request)
             DesktopDeviceAudioTarget.OwnProcess -> processRoute(processId, request)
-            is DesktopDeviceAudioTarget.OtherProcess -> processRoute(target.pid, request)
+            is DesktopDeviceAudioTarget.OtherProcess -> {
+                // Process loopback takes a process with its whole tree; there is no mode for one process alone.
+                if (!target.includeChildren) throw DesktopAudioException(DesktopAudioError.UNSUPPORTED_RUNTIME)
+                processRoute(target.pid, request)
+            }
         }
         return WinCaptureStream(api, route, ::watch, request.framesPerBuffer, counts = false, sink)
     }
