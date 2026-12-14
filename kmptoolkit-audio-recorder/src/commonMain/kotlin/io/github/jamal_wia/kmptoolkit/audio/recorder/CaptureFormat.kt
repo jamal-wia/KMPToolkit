@@ -65,7 +65,11 @@ public enum class SampleFormat { INT16, INT24, FLOAT32 }
  * @since 8.0.0
  */
 public enum class RateConversion {
-    /** Strict: only the platform converts, a rate it cannot deliver is an unsupported format. */
+    /**
+     * Strict: the library does not convert, a rate the platform cannot deliver is an unsupported format. The
+     * platform's own converter may still run; [ActualFormat.deviceSampleRate] reports the hardware rate where the
+     * platform tells it.
+     */
     PLATFORM_ONLY,
 
     /** The default: the library resamples where the platform cannot, and [ActualFormat.resampledFrom] says so. */

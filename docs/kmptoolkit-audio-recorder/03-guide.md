@@ -45,8 +45,10 @@ it never completes. A slow collector loses the oldest chunks of its own buffer (
 of the pre-roll) and the next chunk carries `droppedFrames`:
 `next.startFrame == previous.startFrame + previous.frameCount + next.droppedFrames`. The WAV is unaffected by a slow
 collector. With several collectors the sample array is shared: treat it as read-only. Where the hardware or a desktop host does not
-open at 16 kHz the library resamples and says so in `ActualFormat.resampledFrom`; an app that must have the hardware
-rate passes `RateConversion.PLATFORM_ONLY` and gets `UnsupportedFormat` instead.
+open at 16 kHz the library resamples and says so in `ActualFormat.resampledFrom`; an app that must not have the library
+convert passes `RateConversion.PLATFORM_ONLY` and gets `UnsupportedFormat` instead; the system may still convert, and
+`ActualFormat.deviceSampleRate` (where the platform tells it) says what the hardware runs at, so an app that wants
+unconverted audio requests that rate.
 
 ### Two-way conversation
 

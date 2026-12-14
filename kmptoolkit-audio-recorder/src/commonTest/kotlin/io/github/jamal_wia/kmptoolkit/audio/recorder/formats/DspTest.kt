@@ -19,6 +19,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.SampleFormat
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.log10
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.test.Test
@@ -67,7 +68,22 @@ class ResamplerTest {
     @Test
     fun whatTheNewRateCannotHoldIsSuppressed() {
         val out: FloatArray = convert(tone(48_000, 48_000, 14_000.0), 48_000, 16_000, 1_000)
-        assertTrue(rms(out) < 0.005, "rms ${rms(out)}")
+        // 60 dB below the 0.354 RMS of the input tone.
+        assertTrue(rms(out) < 0.000354, "rms ${rms(out)}")
+    }
+
+    @Test
+    fun aToneJustAboveTheNewNyquistFrequencyDoesNotFoldBack() {
+        val out: FloatArray = convert(tone(48_000, 48_000, 8_500.0), 48_000, 16_000, 1_000)
+        // 40 dB below the input tone.
+        assertTrue(rms(out) < 0.00354, "rms ${rms(out)}")
+    }
+
+    @Test
+    fun aToneOfSpeechKeepsItsLevel() {
+        val out: FloatArray = convert(tone(48_000, 48_000, 6_000.0), 48_000, 16_000, 1_000)
+        val gainDecibels: Double = 20.0 * log10(rms(out) / rms(tone(16_000, 16_000, 6_000.0)))
+        assertTrue(abs(gainDecibels) < 1.0, "gain $gainDecibels dB")
     }
 
     @Test
