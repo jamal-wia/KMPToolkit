@@ -57,9 +57,12 @@ public fun createAudioRecorder(
 }
 
 /** The recorder's view of a [FileAccess], with `/` paths. */
-private class FileAccessRecordingFileSystem(private val files: FileAccess) : RecordingFileSystem {
+internal class FileAccessRecordingFileSystem(
+    private val files: FileAccess,
     // path-hygiene-ignore: PH4 the default directory of a recorder over an injected file system, not a host path
-    override fun appPrivateDirectory(): String = "/recordings"
+    private val base: String = "/recordings",
+) : RecordingFileSystem {
+    override fun appPrivateDirectory(): String = base
 
     override fun applicationIdentifier(): String = "app"
 
