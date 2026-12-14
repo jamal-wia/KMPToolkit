@@ -49,6 +49,15 @@ internal fun deviceKind(transport: Int, dataSource: Int): DesktopDeviceKind = wh
     else -> DesktopDeviceKind.UNKNOWN
 }
 
+private const val HOST_CLOCK_TOLERANCE_NANOS: Long = 2_000_000_000L
+
+/**
+ * [hostNanos] when it is on the clock of [nowNanos], else [NO_HOST_TIME]: a translated JVM may read another timebase
+ * than the one the system counts its host time in.
+ */
+internal fun trustedHostTime(hostNanos: Long, nowNanos: Long): Long =
+    if (hostNanos - nowNanos in -HOST_CLOCK_TOLERANCE_NANOS..HOST_CLOCK_TOLERANCE_NANOS) hostNanos else NO_HOST_TIME
+
 /** Whether the bundle at [path] is an application that does not say what it uses. */
 internal fun isApplicationWithout(path: String, described: Boolean): Boolean =
     !described && path.trimEnd('/').endsWith(".app")
@@ -321,7 +330,7 @@ internal class FfmCoreAudioApi : CoreAudioApi {
         val stamp: MemorySegment = timestamp.reinterpret(64L)
         // kAudioTimeStampHostTimeValid
         if (stamp.get(JAVA_INT, 56) and 2 == 0) return NO_HOST_TIME
-        return stamp.get(JAVA_LONG, 8) * timebase.first / timebase.second
+        return trustedHostTime(stamp.get(JAVA_LONG, 8) * timebase.first / timebase.second, System.nanoTime())
     }
 
     override fun openUnit(spec: MacUnitSpec, io: MacIo): MacUnit {

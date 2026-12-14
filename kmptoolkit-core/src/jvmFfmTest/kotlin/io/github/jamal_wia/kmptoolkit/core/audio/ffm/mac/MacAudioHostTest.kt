@@ -842,6 +842,15 @@ class MacAudioHostTest {
     }
 
     @Test
+    fun aHostTimeOfAnotherClockIsNotTold() {
+        val now = 100_000_000_000L
+        assertEquals(now - 1_000_000_000L, trustedHostTime(now - 1_000_000_000L, now))
+        assertEquals(now + 1_000_000L, trustedHostTime(now + 1_000_000L, now))
+        assertEquals(NO_HOST_TIME, trustedHostTime(now * 41, now))
+        assertEquals(NO_HOST_TIME, trustedHostTime(now / 41, now))
+    }
+
+    @Test
     fun onlyAnApplicationBundleWithoutTheKeyLacksIt() {
         assertTrue(isApplicationWithout("/Applications/Notes.app/", described = false))
         assertTrue(!isApplicationWithout("/Applications/Notes.app", described = true))
