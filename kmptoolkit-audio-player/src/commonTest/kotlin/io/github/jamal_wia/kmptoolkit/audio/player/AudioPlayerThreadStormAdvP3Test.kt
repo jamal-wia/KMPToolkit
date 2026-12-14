@@ -6,6 +6,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -202,7 +203,7 @@ class AudioPlayerThreadStormAdvP3Test {
     }
 
     @Test
-    fun `eight threads of every operation with abandoned prepares and short deadlines leave a coherent player`() = runTest {
+    fun `eight threads of every operation with abandoned prepares and short deadlines leave a coherent player`() = runTest(timeout = HANG_GUARD) {
         val visited: MutableStateFlow<Set<String>> = MutableStateFlow(emptySet())
         val tallies: MutableStateFlow<Long> = MutableStateFlow(0L)
         for (seed in 1L..10L) storm(seed, reports = false, visited, tallies)
@@ -211,11 +212,19 @@ class AudioPlayerThreadStormAdvP3Test {
     }
 
     @Test
-    fun `the same storm with two more threads reporting completion failure and stalls from the engine side`() = runTest {
+    fun `the same storm with two more threads reporting completion failure and stalls from the engine side`() = runTest(timeout = HANG_GUARD) {
         val visited: MutableStateFlow<Set<String>> = MutableStateFlow(emptySet())
         val tallies: MutableStateFlow<Long> = MutableStateFlow(0L)
         for (seed in 101L..110L) storm(seed, reports = true, visited, tallies)
         assertTrue(tallies.value > 20_000L, "control: operations ran, saw ${tallies.value}")
         assertTrue(visited.value.containsAll(listOf("Playing", "Completed", "Error", "Idle", "Ready")), "control: states seen ${visited.value}")
+    }
+
+    private companion object {
+        /**
+         * Only turns a wedged run into a failure: ten real-thread seeds take most of a minute on a loaded Windows
+         * machine, which is where the default of `runTest` sits.
+         */
+        val HANG_GUARD = 10.minutes
     }
 }
