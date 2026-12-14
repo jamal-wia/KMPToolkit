@@ -286,7 +286,7 @@ public interface NativeAudioHostProvider { fun create(osName: String): DesktopAu
 
 | Behaviour | Contract |
 |---|---|
-| Runtime gate | With `preferNative` on JDK 22+, the class `core.audio.ffm.NativeAudioHosts` is loaded by name; on older JDKs it is never asked for. macOS and Windows have native hosts; on Linux the answer is the Java Sound host. A load failure falls back too and is kept in `nativeFailure`. |
+| Runtime gate | With `preferNative` on JDK 22+, the class `core.audio.ffm.NativeAudioHosts` is loaded by name; on older JDKs it is never asked for. macOS, Windows and Linux have native hosts. A load failure (on Linux also: no `libpulse.so.0` or no sound server) falls back too and is kept in `nativeFailure`. |
 | Failures | `DesktopAudioException` with a `DesktopAudioError` and, when the system gave one, its `platformCode`; a Java Sound host answers `openDeviceAudio` with `UNSUPPORTED_RUNTIME`. |
 | Formats | Samples cross the seam as interleaved `Float`. A `FLOAT32` request falls back to 16-bit when the device has no float line; `DesktopStream.format` says which. |
 | Threads | Each running stream has its own daemon thread. After `stop()` returns, no callback runs, unless `stop()` was called from that callback. Callbacks run on normal, never real-time, threads and one at a time per stream. |
@@ -324,4 +324,18 @@ The Windows host (JDK 22+, `ffm`, WASAPI in shared mode, Windows 10 and newer):
 | Device audio | `WholeSystem` is a loopback of an output device (a named one with `deviceId`), kept running by a silent playback. `OwnProcess` and `OtherProcess` capture a process and its children from build 20348 (`OS_VERSION_TOO_OLD` below), at the default output's mix rate. One process without its children (`includeChildren = false`) is `PLATFORM_CANNOT`. `WholeSystem` includes this app's own output. |
 | Permission | Read from the privacy switches in the registry: `DENIED` when one says so, `GRANTED` when the user's says "Allow", else `UNKNOWN`. Windows shows no prompt. |
 | AAC | `createAacWriter` writes `.m4a` through the Media Foundation sink writer: 44100 or 48000 Hz, one or two channels, the offered bit rate (96 to 192 kbit/s) nearest to the asked one. An edition without the media features answers `UNSUPPORTED_RUNTIME`. |
+
+The Linux host (JDK 22+, `ffm`, over `libpulse`; PipeWire serves the same protocol):
+
+| Behaviour | Contract |
+|---|---|
+| Server | The host is created only when a PulseAudio server answers; it is never started by the library. |
+| Formats | 32-bit float at the rate and channel count asked for: the server converts. |
+| Devices | Sources are inputs and sinks outputs, ids are their PulseAudio names. Monitor sources are not listed. The server is asked every 2 s on a connection the queries share; `value` answers from the last answer without a round-trip, and a query that fails keeps the list. |
+| Following defaults | A stream on the default device is moved by the server, which `onRouteChanged` reports. A stream opened on a named device never moves and ends with `DEVICE_LOST` when the device goes, within about three seconds where the server would keep it running (PipeWire). |
+| Device audio | `WholeSystem` records the monitor of the default sink and follows it within about three seconds, reporting what was missed as `platformGapFrames`. An output that sends nothing while idle does not end the stream; the silent time is reported the same way when sound returns. Own or other process: `PLATFORM_CANNOT` (`openDeviceAudio` fails with `FAILED`). |
+| Processing, permission, AAC | None: no voice processing, `UNKNOWN` permission, no AAC encoder. |
+| Bindings | 64-bit little-endian processes only; anything else falls back to Java Sound. |
+| Capture time | The clock at the read minus the latency the server tells; `null` until it tells one. Holes the server reports are `platformGapFrames`. |
+| Playback position | `playedFrames` is what was written minus the server's latency; `latencyFrames` is 0. |
 

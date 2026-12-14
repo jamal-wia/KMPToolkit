@@ -188,9 +188,9 @@ both platforms, record `M4A` and transcode, or use `AudioRecord` directly.
 Since 8.0.0. Capture goes through Java Sound (`javax.sound.sampled`), part of JDK 21, on macOS, Windows and Linux.
 On macOS and Windows with JDK 22+, `DesktopAudioBackend.Auto` and `Native` use CoreAudio or WASAPI instead (see
 "macOS native" and "Windows native" below; a run on JDK 22+ needs `--enable-native-access=ALL-UNNAMED` to stay free of
-warnings). Elsewhere `Auto` and `JavaSound`
-behave the same and `Native` answers everything as unsupported (`UNSUPPORTED_RUNTIME`). The two lists below describe
-Java Sound.
+warnings). Linux with JDK 22+ and a running PulseAudio or PipeWire server uses PulseAudio (see "Linux native").
+Elsewhere `Auto` and `JavaSound` behave the same and `Native` answers everything as unsupported
+(`UNSUPPORTED_RUNTIME`). The two lists below describe Java Sound.
 
 What works: the live stream, levels, custom processors, pause and resume, the device list, the choice of the system
 default or a named device (`InputSelection.Device`), monitoring with `requireHeadphones = false`.
@@ -264,8 +264,22 @@ Behavior to know about:
 On one Windows PC (build 26300, over SSH, no microphone and only a virtual output), device listing, the permission read,
 silent playback, loopback and process loopback, the settings of the Voice Capture DSP and AAC writing were run for real.
 
+### Linux native (JDK 22+, PulseAudio or PipeWire)
+
+- Needs `libpulse.so.0` and a running sound server (PipeWire serves through `pipewire-pulse`); without them the recorder
+  uses Java Sound.
+- Any sample rate and channel count the server takes: it converts.
+- A choice of input by kind works where the server tells the bus of a device (USB, Bluetooth, built-in).
+- Device audio is the whole system only (the monitor of the default output); one application cannot be captured.
+  It follows a new default output within about three seconds, and what was not captured meanwhile is reported as lost.
+- No voice processing: noise suppression, echo cancellation and gain control are unsupported. A system echo-cancel
+  module, if the user loaded one, appears as an input device like any other.
+- The permission is not reported; there is no AAC encoder.
+
 None of the desktop behaviour has been observed on a real microphone: the tests drive fakes. On one Mac, device listing,
-the permission read, silent playback and AAC writing were run for real.
+the permission read, silent playback and AAC writing were run for real. The Linux host was run in containers
+with null sinks and no sound hardware, against PulseAudio and against PipeWire 1.4 through `pipewire-pulse`: devices,
+capture, playback, following the default output, device removal and server loss.
 
 ## When the system ends a recording
 

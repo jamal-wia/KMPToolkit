@@ -7,7 +7,7 @@ plugins {
 }
 
 // Not published, never in the BOM (the BOM lists only projects named kmptoolkit-*; `kmptoolkit.publish` is not applied), and
-// not a library: the JVM publication smoke of the desktop audio player (audio plan 5.9).
+// not a library: the JVM publication smoke of the desktop audio player (audio plan 5.9) and recorder.
 //
 //   ./gradlew :smoke-audio-desktop:smokeAudioDesktop                          project dependencies (default)
 //   ./gradlew :smoke-audio-desktop:smokeAudioDesktop -PusePublishedArtifacts  the released artifacts by coordinate, through the BOM
@@ -49,10 +49,12 @@ dependencies {
         implementation("io.github.jamal-wia:kmptoolkit-audio-player")
         implementation("io.github.jamal-wia:kmptoolkit-audio-player-javafx")
         implementation("io.github.jamal-wia:kmptoolkit-audio-player-vlcj")
+        implementation("io.github.jamal-wia:kmptoolkit-audio-recorder")
     } else {
         implementation(project(":kmptoolkit-audio-player"))
         implementation(project(":kmptoolkit-audio-player-javafx"))
         implementation(project(":kmptoolkit-audio-player-vlcj"))
+        implementation(project(":kmptoolkit-audio-recorder"))
     }
     implementation(libs.kotlinx.coroutines.core)
     runtimeOnly(openJfx(libs.openjfx.base)) { isTransitive = false }

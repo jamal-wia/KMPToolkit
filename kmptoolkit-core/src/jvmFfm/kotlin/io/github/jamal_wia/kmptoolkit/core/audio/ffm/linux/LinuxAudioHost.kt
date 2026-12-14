@@ -1,0 +1,197 @@
+package io.github.jamal_wia.kmptoolkit.core.audio.ffm.linux
+
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioError
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioException
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioHost
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioRuntime
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopCaptureSink
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopCaptureStream
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDevice
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDeviceAudioSupport
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDeviceAudioTarget
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDeviceKind
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopRenderSource
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopRenderStream
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStallWatch
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamRequest
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/**
+ * The host over the PulseAudio client library, for the process.
+ *
+ * @throws DesktopAudioException when no sound server answers, so that the Java Sound host serves instead.
+ * @throws NoSuchElementException or [IllegalArgumentException] when the library is missing.
+ */
+internal fun linuxAudioHost(): DesktopAudioHost {
+    val api = FfmPulseApi()
+    val first: PulseSnapshot = api.snapshot()
+    return LinuxAudioHost(api, CoroutineScope(SupervisorJob() + Dispatchers.IO), first = first)
+}
+
+/**
+ * [DesktopAudioHost] over PulseAudio: sources and sinks as devices, the monitor of the default sink as the sound of the
+ * machine. The server converts to the rate and channel count asked for. It offers no per-application capture and no
+ * voice processing, and it has no AAC encoder.
+ *
+ * The server is asked for its devices every [pollInterval] on [scope]; [devices] answers from the last answer, so
+ * reading it costs no round-trip, and a query that fails keeps the list.
+ */
+internal class LinuxAudioHost(
+    private val api: PulseApi,
+    private val scope: CoroutineScope,
+    private val nanoTime: () -> Long = System::nanoTime,
+    private val pollInterval: Duration = 2.seconds,
+    first: PulseSnapshot? = null,
+) : DesktopAudioHost {
+
+    override val runtime: DesktopAudioRuntime = DesktopAudioRuntime.NATIVE_LINUX
+
+    private val known: MutableStateFlow<PulseSnapshot> =
+        MutableStateFlow(first ?: snapshotOrNull() ?: PulseSnapshot(emptyList(), null, null))
+
+    private val listed: MutableStateFlow<List<DesktopDevice>> = MutableStateFlow(known.value.devices())
+
+    override val devices: StateFlow<List<DesktopDevice>> = listed.asStateFlow()
+
+    init {
+        scope.launch {
+            while (true) {
+                delay(pollInterval)
+                snapshotOrNull()?.let(::learn)
+            }
+        }
+    }
+
+    private fun learn(snapshot: PulseSnapshot) {
+        known.value = snapshot
+        listed.value = snapshot.devices()
+    }
+
+    private fun snapshotOrNull(): PulseSnapshot? = try {
+        api.snapshot()
+    } catch (_: DesktopAudioException) {
+        null
+    }
+
+    override fun deviceAudioSupport(target: DesktopDeviceAudioTarget): DesktopDeviceAudioSupport =
+        DesktopDeviceAudioSupport(
+            if (target == DesktopDeviceAudioTarget.WholeSystem) {
+                DesktopDeviceAudioSupport.Status.SUPPORTED
+            } else {
+                DesktopDeviceAudioSupport.Status.PLATFORM_CANNOT
+            },
+        )
+
+    override fun openCapture(request: DesktopStreamRequest, sink: DesktopCaptureSink): DesktopCaptureStream {
+        requireNode(request.deviceId, isSink = false)
+        val route = route(request, capture = true)
+        return LinuxCaptureStream(api, route, ::watch, ::describe, nanoTime, request.framesPerBuffer, sink).open()
+    }
+
+    override fun openRender(request: DesktopStreamRequest, source: DesktopRenderSource): DesktopRenderStream {
+        requireNode(request.deviceId, isSink = true)
+        val route = route(request, capture = false)
+        return LinuxRenderStream(api, route, ::watch, ::describe, request.framesPerBuffer, source).open()
+    }
+
+    override fun openDeviceAudio(
+        target: DesktopDeviceAudioTarget,
+        request: DesktopStreamRequest,
+        sink: DesktopCaptureSink,
+    ): DesktopCaptureStream {
+        if (target != DesktopDeviceAudioTarget.WholeSystem) {
+            // The platform cannot, as deviceAudioSupport says; the error values have no word for that.
+            throw DesktopAudioException(DesktopAudioError.FAILED)
+        }
+        val now: PulseSnapshot = api.snapshot()
+        // The recording follows what is known, so that has to be as new as the node it starts on.
+        learn(now)
+        val monitor: String = now.defaultMonitor()
+            ?: throw DesktopAudioException(DesktopAudioError.DEVICE_NOT_FOUND)
+        // The server does not move a monitor recording with the default output, so the host does.
+        val route = Route(
+            spec(request, capture = true, monitor, pinned = true),
+            follow = { known.value.defaultMonitor() },
+            // An idle output may send nothing at all: that is not a loss while its monitor exists.
+            mayBeSilent = { node -> known.value.nodes.any { it.name == node } },
+        )
+        return LinuxCaptureStream(api, route, ::watch, ::describe, nanoTime, request.framesPerBuffer, sink).open()
+    }
+
+    private fun watch(present: () -> Boolean): DesktopStallWatch = DesktopStallWatch(scope, present = present)
+
+    /** From what is already known: this runs on a stream thread. */
+    private fun describe(node: String, capture: Boolean): DesktopDevice {
+        val snapshot: PulseSnapshot = known.value
+        return snapshot.devices().firstOrNull { it.id == node } ?: DesktopDevice(
+            id = node,
+            name = snapshot.nodes.firstOrNull { it.name == node }?.description ?: node,
+            isInput = capture,
+            isOutput = !capture,
+        )
+    }
+
+    /** A named device pins the stream to it: it ends once that node is no longer listed. */
+    private fun route(request: DesktopStreamRequest, capture: Boolean): Route {
+        val name: String? = request.deviceId
+        return Route(
+            spec(request, capture, name, pinned = name != null),
+            gone = { name != null && known.value.nodes.none { it.name == name } },
+        )
+    }
+
+    private fun requireNode(name: String?, isSink: Boolean) {
+        if (name == null) return
+        val now: PulseSnapshot = api.snapshot()
+        // [route] looks for the node in what is known, so that has to know it.
+        learn(now)
+        val found: Boolean = now.nodes.any { it.name == name && it.isSink == isSink && !it.isMonitor }
+        if (!found) throw DesktopAudioException(DesktopAudioError.DEVICE_NOT_FOUND)
+    }
+
+    private fun spec(request: DesktopStreamRequest, capture: Boolean, device: String?, pinned: Boolean) =
+        PulseStreamSpec(
+            capture = capture,
+            device = device,
+            pinned = pinned,
+            sampleRate = request.format.sampleRate,
+            channelCount = request.format.channelCount,
+            framesPerBuffer = request.framesPerBuffer,
+        )
+}
+
+internal fun PulseSnapshot.defaultMonitor(): String? =
+    nodes.firstOrNull { it.isSink && it.name == defaultSink }?.monitorName
+
+/** The microphones and outputs; monitors are the sound of the machine, not devices. */
+internal fun PulseSnapshot.devices(): List<DesktopDevice> = nodes.filterNot { it.isMonitor }.map { node ->
+    DesktopDevice(
+        id = node.name,
+        name = node.description,
+        isInput = !node.isSink,
+        isOutput = node.isSink,
+        kind = node.kind(),
+        isDefaultInput = !node.isSink && node.name == defaultSource,
+        isDefaultOutput = node.isSink && node.name == defaultSink,
+        sampleRates = listOf(node.sampleRate).filter { it > 0 },
+        maxChannelCount = node.channelCount.takeIf { it > 0 },
+    )
+}
+
+private fun PulseNode.kind(): DesktopDeviceKind = when {
+    bus == "bluetooth" -> DesktopDeviceKind.BLUETOOTH
+    bus == "usb" -> DesktopDeviceKind.USB
+    deviceClass == "abstract" -> DesktopDeviceKind.VIRTUAL
+    formFactor == "headset" || formFactor == "headphone" -> DesktopDeviceKind.WIRED
+    bus == "pci" || bus == "isa" || formFactor == "internal" -> DesktopDeviceKind.BUILT_IN
+    else -> DesktopDeviceKind.UNKNOWN
+}
