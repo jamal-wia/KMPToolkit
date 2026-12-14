@@ -28,7 +28,7 @@ import kotlinx.coroutines.flow.StateFlow
  *
  * Call the operations from one thread; the flows can be collected from anywhere. The caller owns the recorder and
  * calls [release] once. This library declares no permission and requests none, except on a macOS
- * desktop, where [prepare] asks while the permission is undecided.
+ * desktop with the native host (JDK 22+), where [prepare] asks while the permission is undecided.
  *
  * @since 8.0.0
  */

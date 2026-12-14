@@ -12,8 +12,9 @@ Package `io.github.jamal_wia.kmptoolkit.audio.recorder`. Everything here is sinc
 
 A `Job` in `coroutineContext` is ignored. `managesAudioSession = false`: the app owns the `AVAudioSession`; the library
 never configures or activates it, its category must allow recording and only `InputSelection.SystemDefault` can be
-chosen. `DesktopAudioBackend`: `Auto` uses the native host where there is one (macOS, Windows, JDK 22+) and Java Sound
-elsewhere; `JavaSound` forces it; `Native` answers everything as unsupported when there is no native host.
+chosen. `DesktopAudioBackend`: `Auto` uses the native host where there is one (JDK 22+: macOS, Windows, and Linux
+with a PulseAudio or PipeWire server) and Java Sound elsewhere; `JavaSound` forces it; `Native` answers everything as
+unsupported when there is no native host.
 
 ## `AudioRecorder`
 
@@ -99,7 +100,13 @@ Call the operations from one thread. Only `IllegalArgumentException` (request co
 ## Audio values
 
 **Chunk invariant**, per collector and track:
-`next.startFrame == previous.startFrame + previous.frameCount + next.droppedFrames`. Only the last chunk is shorter.
+`next.startFrame == previous.startFrame + previous.frameCount + next.droppedFrames`. A chunk holds
+round(`sampleRate` x `chunkDuration`) frames, except one closed early by a loss (the next chunk then carries
+`droppedFrames`) and the last one, produced by `stop`.
+
+**Channel count.** When a source does not deliver the requested number of channels the recorder converts, and
+`ActualFormat.deviceChannelCount` names the source count where known: many to one is the average, one to many is a
+copy; between two layouts of several channels the first ones are kept and missing ones repeat.
 
 **Conversion rule.** Samples are quantised once, to `sampleFormat`, before any output: integers scale by 32768 or
 8388608, round to nearest with ties away from zero and clamp; NaN becomes 0; float is clamped to `[-1, 1]`. So the
@@ -150,8 +157,9 @@ On iOS `bitRate` becomes the nearest rate the encoder offers for the format.
 
 ## Files of a recording
 
-Generated names are `<prefix>_<millis>_<token>_<outputId>[_t1]_p<NN>.<ext>` (`<ext>` is `wav`, `flac`, `m4a` or, for Opus, `ogg`);
-with an explicit path, part 1 keeps it and later parts get `_p<NN>` before the extension. A duration limit is exact; a byte limit is exact for WAV and
+Generated names are `<prefix>_<millis>_<token>_<outputId>[_t1]_p<NN>.<ext>` (`<ext>` is `wav`, `flac`, `m4a` or, for
+Opus, `opus`). With an explicit path, part 1 of track 0 keeps it; track 1 of `TrackLayout.Separate` adds `_t1`, and
+later parts add `_p<NN>`, before the extension. A duration limit is exact; a byte limit is exact for WAV and
 applied between writes for encoded files. A file output that falls further behind than its backlog ends with
 `OutputError.Backlog` after writing what was queued. On iOS files are created with `CompleteUnlessOpen`; a split
 recording that goes on while the device is locked has not been observed on a device yet.

@@ -9,14 +9,22 @@ The recorder was rebuilt. Find call sites with
 | `prepare(path)` | `EncodedOutput(..., path = path)` or `WavOutput(path = path)` |
 | `AudioFormat.M4A` with `bitRate` | `EncodedOutput(OutputId("m4a"), Codec.Aac(128_000))`; the bit rate is per channel |
 | `AudioFormat.WAV` (iOS only) | `WavOutput` (every platform) |
-| `AudioFormat.AAC` (ADTS) | removed: use `Codec.Flac`, `Codec.Opus` (Android) or `WavOutput` to survive a crash, or `Codec.Aac` |
+| `AudioFormat.AAC` (ADTS) | removed: use `Codec.Flac`, `Codec.Opus` (Android, iOS) or `WavOutput` to survive a crash, or `Codec.Aac` |
 | `sampleRate` in the config | `CaptureFormat(sampleRate = ...)`; default 48000 |
 | `AudioRecorderConfig.levelFloorDbfs` | `RecordingRequest.level` (`LevelSettings`) |
+| `channelCount` | `CaptureFormat(channelCount = ...)` |
+| `storage`, `minimumFreeSpaceBytes` | same names on `RecordingRequest`; the reserve rule is unchanged |
+| `levelUpdateInterval` | `LevelSettings.window` |
+| `durationUpdateInterval` | removed: `elapsed` moves as audio arrives, see `CaptureFormat.chunkDuration` |
+| `AudioRecorderConfig.HIGH_QUALITY` | `CaptureFormat(48_000, 2)` with `Codec.Aac(128_000)`: the bit rate is now per channel, so 256 000 would mean 512 kbit/s |
+| `AudioRecorderConfig.DEFAULT_*` | removed |
+| `RecordedFile.duration` | `RecordingResult.duration` |
+| `RecorderState.Completed.recording` | `Completed.result.files` |
 | `RecorderState` with an output path, `state.outputPath` | states carry a `RecordingId`; paths are in `PreparedRecording.files` / `RecordingResult.files` |
 | `Completed` / `Interrupted` with a `RecordedFile` | with a `RecordingResult` (several files) |
 | `stop()` returning `RecordedFile` | returns `RecordingResult` |
 | `levelSamples` | `levelReadings.map { it.normalized }` |
-| `InterruptionReason.StorageLow` | `RecordingEvent.OutputFailed(error = OutputError.StorageLow)`; the recording goes on |
+| `InterruptionReason.StorageLow` | `RecordingEvent.OutputFailed(error = OutputError.StorageLow)`; the recording goes on. With files only, `stop()` on that event |
 | `RecorderError.RecordingLost` | `Interrupted` or `Failed` with `RecordedFile.complete == false` |
 | `UnsupportedFormat(format)` | `UnsupportedFormat(requested: CaptureFormat, reason: Unsupported)` |
 | `AudioSessionInterrupted` (object) | `AudioSessionInterrupted(wasSuspended)` |
@@ -38,10 +46,14 @@ recorder.prepare(
 )
 ```
 
+## Swift call sites
+
+The iOS factory was `createAudioRecorder(config, coroutineContext)` and is now
+`createAudioRecorder(coroutineContext, managesAudioSession)`. Swift sees no Kotlin default values, so pass both.
+
 ## Behaviour changes that compile unchanged
 
-- iOS: `createAudioRecorder` takes a new `managesAudioSession` argument (Swift call sites pass it). One recorder of the
-  process holds the microphone (`MicrophoneBusy` for a second). Players no longer switch the session to `Playback`
+- iOS: one recorder of the process holds the microphone (`MicrophoneBusy` for a second). Players no longer switch the session to `Playback`
   during a recording, and releasing the last holder restores the category found before.
 - Android: M4A is now encoded from PCM with `MediaCodec`, with different encoder settings.
 - `release()` returns before the files of an active recording are closed.

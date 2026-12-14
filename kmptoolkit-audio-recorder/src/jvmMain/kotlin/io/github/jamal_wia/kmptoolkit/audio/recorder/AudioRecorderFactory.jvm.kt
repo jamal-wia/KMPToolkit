@@ -21,8 +21,9 @@ import kotlinx.coroutines.Dispatchers
  * Creates an [AudioRecorder] for a desktop JVM, capturing the microphone through the operating system.
  *
  * On JDK 21 (Java Sound) only the microphone exists: processing, device audio and a choice of input by kind are
- * answered as unsupported; the native hosts of JDK 22+ (macOS, Windows) add them. WAV and FLAC files are written on
- * every runtime, AAC through the operating system's encoder behind a native host.
+ * answered as unsupported. The native hosts of JDK 22+ add device audio and the choice by kind (macOS, Windows, Linux)
+ * and processing (macOS, Windows). WAV and FLAC files are written on every runtime, AAC through the operating system's
+ * encoder behind the native host of macOS or Windows.
  *
  * @param coroutineContext where the recorder does its work. A `Job` in it is ignored.
  * @param backend [DesktopAudioBackend.Native] answers everything as unsupported when the native host cannot be used.

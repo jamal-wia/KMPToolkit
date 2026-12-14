@@ -48,10 +48,11 @@ Common to all of them:
 
 - **Not a speech recognizer.** It delivers audio; recognition, models and chunking for them are yours.
 - **Not a permission requester** and it declares no permission. The one exception is the desktop JVM on macOS, where
-  `prepare()` asks the system while the permission is undecided.
+  `prepare()` asks the system while the permission is undecided, with the native host only (JDK 22+).
 - **Not a background service starter.** No foreground service, notification or wake lock; see the platform notes.
 - **Not a way to capture what a system does not allow.** No app can capture other apps on iOS outside a broadcast
-  extension, voice calls are never capturable on Android, and Linux has no device audio here.
+  extension, voice calls are never capturable on Android, and Linux gives only the whole system, through the native
+  host (JDK 22+).
 - **Not a player.** Live playback is in `kmptoolkit-audio-player`.
 - **Not a resumer by default.** `InterruptionPolicy.Stop` ends the recording on a system interruption; `Continue` is
   opt-in.

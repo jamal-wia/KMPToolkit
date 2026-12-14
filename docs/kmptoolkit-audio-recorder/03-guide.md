@@ -64,7 +64,8 @@ val request = RecordingRequest(
 ```
 
 Monitoring starts with `start()`, stops while paused and returns on `resume()`. `prepare()` refuses monitoring the
-platform cannot do now (`UnsupportedSource`); on desktop `requireHeadphones = true` is always refused. Losing the
+platform cannot do now (`UnsupportedSource`); on desktop `requireHeadphones = true` works only with a native host and
+a default output it reports as a wired headphone (see the platform notes). Losing the
 headphones stops monitoring, the recording goes on and `RecordingEvent.MonitoringStopped` is told.
 
 ### Long recording
@@ -103,7 +104,7 @@ A processor runs on the pipeline: do not block it. One that throws is ended with
 ```kotlin
 // Android: a MediaProjection the app obtained with the user's consent
 val device = AudioSources.deviceAudio(projection)
-// or, on iOS (the app's own audio) and desktop (System, ThisApp or Process(pid)):
+// or, on iOS (ThisApp only) and desktop (macOS and Windows: System, ThisApp, Process(pid); Linux: System):
 val device = AudioSources.deviceAudio(DeviceAudioScope.ThisApp)
 
 val sources = AudioSources.combined(AudioSources.microphone(), device, TrackLayout.Separate) // or Mixed()
@@ -111,19 +112,24 @@ val sources = AudioSources.combined(AudioSources.microphone(), device, TrackLayo
 
 `Separate` writes one file per track (track 1 has `_t1` in the name) and chunks carry `track`; `Mixed` writes one mix.
 On Android the common `DeviceAudioScope` sources are refused: only the projection overload works. Desktop processes:
-Windows needs `includeChildren = true`, macOS needs `false`; choose by `AudioInputs.support`.
+Windows needs `includeChildren = true`, macOS needs `false`; choose by `AudioInputs.support`. Desktop device audio needs
+a native host (JDK 22+).
 
 ### Broadcast extension (iOS)
 
-1. Add an App Group to the app and to a Broadcast Upload Extension target.
+1. Add an App Group to the app and to a Broadcast Upload Extension target. The extension target links your shared
+   Kotlin framework (the forwarder is Kotlin), and it runs under the extension memory limit, so keep that framework and
+   what the extension does small.
 2. In the extension's `RPBroadcastSampleHandler` create one
    `BroadcastAudioForwarder(BroadcastAudioChannel("group.com.example"))`, pass every sample buffer to
    `forward(sampleBuffer, type)` and call `broadcastFinished()` at the end.
 3. In the app record `AudioSources.broadcastExtension(channel, BroadcastTrack.MIXED)`.
 4. The user starts the broadcast with the system picker; your app cannot start it.
 
-The app has to be running to record. `BroadcastOutputs(wav = true)` or `flac = true` (files written by the extension
-itself) is not available yet and the constructor throws. Not observed on a device.
+The app has to be running to record. `BroadcastOutputs(wav = true)` and/or `flac = true` make the extension also write
+files of its own into the App Group, whether or not the app runs; a file it cannot write is told to a recording app
+as `RecordingEvent.ExtensionFileFailed`. See
+[the API reference](04-api-reference.md#broadcastaudioforwarder-ios-only). Not observed on a device.
 
 ### Network streaming both ways
 
@@ -175,7 +181,7 @@ With `InterruptionPolicy.Continue` the first two carry on when the system allows
 
 `events` delivers, with frame positions: `InputStarted` (the microphone really delivers), `InputChanged`,
 `InputSilenced`, `AudioLost`, `Interrupted`, `InterruptionEnded`, `ProcessingChanged`, `SilenceChanged`,
-`MonitoringStopped`, `TriggerFired`, `OutputFailed`, `PartCompleted`, `EventsLost`. Collect before `prepare` to see
+`MonitoringStopped`, `TriggerFired`, `OutputFailed`, `PartCompleted`, `ExtensionFileFailed`, `EventsLost`. Collect before `prepare` to see
 everything.
 
 ## Ownership and release
@@ -188,5 +194,5 @@ Release `AudioInputs` and players too. A cancelled `prepare` leaves nothing open
 - Collecting `audio` after `start()` and missing the first chunks.
 - Treating `release()` as if the files were closed when it returns.
 - Assuming a feature exists: ask `support` or handle the typed refusal.
-- Leaving `requireHeadphones = true` on desktop.
+- Expecting `requireHeadphones = true` to work on Java Sound, or with a USB or Bluetooth output on desktop.
 - Recording in the background without the Android foreground service or the iOS background mode.

@@ -33,11 +33,21 @@ The library declares no permission, no manifest entry and no `Info.plist` key. A
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />  <!-- device audio -->
+
+<!-- inside <application>: your own service, with the types you need -->
+<service
+    android:name=".RecordingService"
+    android:exported="false"
+    android:foregroundServiceType="microphone|mediaProjection" />
 ```
 
 Without a `microphone` foreground service, Android silences a backgrounded recording (`MicrophoneSilenced`, API 29+).
-Device audio also needs your own `MediaProjection` consent flow and, from Android 14, a running `mediaProjection`
-foreground service before you obtain the projection.
+Start that service while your app is visible: Android 11+ gives a service started from the background no microphone,
+and Android 14 refuses to start it.
+
+Device audio also needs your own `MediaProjection` consent flow and, from Android 10, a running foreground service of
+type `mediaProjection` before you call `getMediaProjection`. From Android 14, start that service after the user has
+given consent.
 
 ### iOS
 
@@ -57,8 +67,9 @@ extension needs an App Group on the app and on the extension, see [the guide](03
 - macOS: `NSMicrophoneUsageDescription` in the launching application's bundle; under the hardened runtime the
   `com.apple.security.device.audio-input` entitlement; `NSAudioCaptureUsageDescription` for device audio.
 - Windows: the "Let desktop apps access your microphone" privacy switch must be on.
-- JDK 21 gives the microphone through Java Sound only. JDK 22+ adds the native CoreAudio and WASAPI hosts on macOS and
-  Windows; start the JVM with `--enable-native-access=ALL-UNNAMED`.
+- Linux: nothing to declare. The native host needs `libpulse.so.0` and a PulseAudio or PipeWire server.
+- JDK 21 gives the microphone through Java Sound only. JDK 22+ adds the native hosts: CoreAudio (macOS), WASAPI
+  (Windows) and PulseAudio (Linux); start the JVM with `--enable-native-access=ALL-UNNAMED`.
 
 ## 3. Create the recorder
 

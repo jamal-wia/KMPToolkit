@@ -5,14 +5,14 @@ What the consuming app declares, what each platform really does, and what was ne
 
 ## Permissions and manifest entries — your responsibility
 
-The module declares none and requests none (desktop macOS excepted: `prepare()` asks while the permission is
-undecided).
+The module declares none and requests none (desktop macOS with the native host, JDK 22+, excepted: `prepare()` asks
+while the permission is undecided).
 
 | Platform | What | For |
 |---|---|---|
 | Android | `RECORD_AUDIO` (runtime) | every recording, device audio included |
 | Android | `MODIFY_AUDIO_SETTINGS` | communication mode and the Bluetooth headset microphone have no effect without it |
-| Android | foreground service of type `microphone` / `mediaProjection` | background recording / device audio |
+| Android | foreground service of type `microphone` / `mediaProjection` | background recording (start it while the app is visible) / device audio (Android 10+) |
 | iOS | `NSMicrophoneUsageDescription` | the microphone; without it the app is terminated |
 | iOS | `UIBackgroundModes` `audio` | recording in the background or with the screen locked |
 | iOS | App Group on app and extension | broadcast audio |
@@ -25,7 +25,7 @@ undecided).
 |---|---|---|---|---|---|
 | Live stream, WAV, FLAC | yes | yes | yes | yes | yes |
 | AAC (`.m4a`) | yes | yes, up to 2 channels | no | yes, up to 2 channels | no |
-| Opus (`.ogg`) | API 29+ | no | no | no | no |
+| Opus (`.opus`) | API 29+ | yes, up to 2 channels | no | no | no |
 
 M4A is written by the platform muxer to its path and is not readable if the process dies. WAV, FLAC and Opus files are
 written as the audio arrives.
@@ -34,7 +34,7 @@ written as the audio arrives.
 
 - Capture is `AudioRecord`; float is tried first, then 32-bit, 24-bit and 16-bit as the version allows. The rate is the
   requested one; with `AllowLibraryResampler`, 48 or 44.1 kHz is opened when it is refused and converted.
-  `ActualFormat.deviceSampleRate` is always `null`.
+  `ActualFormat.deviceSampleRate` is reported from API 29 and is `null` below.
 - Processing is off by default: the source is `UNPROCESSED` where supported, otherwise `VOICE_RECOGNITION`. Noise
   suppression or echo cancellation use `VOICE_COMMUNICATION`. A feature the device lacks is `HARDWARE_ABSENT`; voice
   isolation is `PLATFORM_CANNOT`. `OpusApplication` is ignored.
@@ -45,6 +45,8 @@ written as the audio arrives.
   also if another party changed the device meanwhile. Set it again afterwards if you need it.
 - Device audio: API 29+, a `MediaProjection` per session. Only `MEDIA`, `GAME` and `UNKNOWN` usages can be captured;
   apps that opt out are silent; voice calls are never captured. The common `DeviceAudioScope` sources are refused.
+- One microphone owner per **process**: a recording in another process of your app (a `android:process` service) counts
+  as another app (`MicrophoneBusy(null)` below API 29, silencing from API 29).
 - Silencing is detected from API 29; on 24 to 28 a silenced recording is simply silent. A start refused by the system
   is `StartRefused(UNKNOWN)`, never `BACKGROUND_RESTRICTED`; a silenced start shows as `InputSilenced`. Below API 29 a
   microphone that does not record after start is `MicrophoneBusy(null)`.
@@ -62,7 +64,8 @@ written as the audio arrives.
   it and `preferHighQuality`); `BuiltInWithBluetoothOutput` keeps A2DP output with the built-in microphone.
 - Device audio: only `DeviceAudioScope.ThisApp` (what the suite itself plays: live player, monitor, file and video
   players; not streamed HLS items, and clocks are not aligned) and a broadcast extension. No app can capture other apps
-  otherwise. A broadcast needs no permission of your app; the user starts it.
+  otherwise. A broadcast needs no permission of your app; the user starts it. Time in which a broadcast delivered nothing
+  is reported as lost audio. The extension can also write WAV and FLAC files of its own (`BroadcastOutputs`).
 - Silencing is not reported (`silenceReporting` is `PLATFORM_CANNOT`); interruptions are.
 - Files are created with the `CompleteUnlessOpen` protection class, so they can be written while the device is locked.
 - **Opus** is encoded by the system (`AVAudioConverter`) into Ogg, at 8, 12, 16, 24 or 48 kHz, mono or stereo; other
@@ -73,16 +76,14 @@ written as the audio arrives.
 ## Desktop (JVM)
 
 Capture goes through Java Sound (`javax.sound.sampled`), part of JDK 21, on macOS, Windows and Linux.
-Linux has no native host yet: it records through Java Sound on every runtime.
-On macOS and Windows with JDK 22+, `DesktopAudioBackend.Auto` and `Native` use CoreAudio or WASAPI instead (see
-"macOS native" and "Windows native" below; a run on JDK 22+ needs `--enable-native-access=ALL-UNNAMED` to stay free of
-warnings). Linux with JDK 22+ and a running PulseAudio or PipeWire server uses PulseAudio (see "Linux native").
+With JDK 22+, `DesktopAudioBackend.Auto` and `Native` use a native host instead: CoreAudio on macOS, WASAPI on Windows,
+and PulseAudio on Linux with a running PulseAudio or PipeWire server (see "macOS native", "Windows native" and "Linux
+native" below; a run on JDK 22+ needs `--enable-native-access=ALL-UNNAMED` to stay free of warnings).
 Elsewhere `Auto` and `JavaSound` behave the same and `Native` answers everything as unsupported
 (`UNSUPPORTED_RUNTIME`). The two lists below describe Java Sound.
 
 What works: the live stream, levels, custom processors, pause and resume, the device list, the choice of the system
-default or a named device (`InputSelection.Device`), monitoring with `requireHeadphones = false` (no desktop host, native or not,
-tells whether the output is a headphone).
+default or a named device (`InputSelection.Device`), monitoring with `requireHeadphones = false`.
 
 What does not:
 
@@ -97,7 +98,7 @@ What does not:
   converted by the recorder.
 - Monitoring with `requireHeadphones` on the native hosts works when the default output is a wired headphone jack; a
   built-in speaker is `HARDWARE_ABSENT`, and a USB, Bluetooth or unknown output, which may be a speaker, is
-  `PLATFORM_CANNOT`.
+  `PLATFORM_CANNOT`. Java Sound tells nothing about outputs, so there it is `UNSUPPORTED_RUNTIME`.
 
 Behavior to know about:
 
@@ -120,7 +121,8 @@ Behavior to know about:
 
 - The system converts the microphone, and device audio, to the requested rate (`AudioConverter`);
   `ActualFormat.deviceSampleRate` is the device's own (usually 48 kHz). A conversion the system cannot make is
-  `UnsupportedFormat`.
+  `UnsupportedFormat` under `RateConversion.PlatformOnly`; with `AllowLibraryResampler` the recorder then opens 48 or
+  44.1 kHz and converts (`ActualFormat.resampledFrom`).
 - Noise suppression and echo cancellation come only together, and gain control only with both: a request for one of the
   three alone, or for gain control with just one of the others, is `UnsupportedProcessing`. Voice isolation is
   unsupported.
@@ -130,8 +132,8 @@ Behavior to know about:
 - Other applications are turned down as little as the system allows while the voice unit runs.
 - Device audio of `ThisApp` or of a `Process` needs that process to be playing when the recording is prepared; macOS
   knows no audio object for a silent one, and the source is `InputUnavailable`.
-- A choice of input by kind works. Device audio needs macOS 14.2 and delivers the system's stereo float format, so ask for two
-  channels: a mono request is refused.
+- A choice of input by kind works. Device audio needs macOS 14.2. The system delivers stereo; a mono request is
+  averaged by the recorder.
 - One process is captured without its children only: `DeviceAudioScope.Process` needs `includeChildren = false`, the
   default `true` is `UnsupportedSource`. Windows is the other way round, so portable code chooses by the answer of
   `AudioInputs.support`. What the whole-system scope contains differs too: see each platform's notes.
@@ -147,8 +149,9 @@ Behavior to know about:
 - A recording on the default device follows it to another one, keeping the rate and channels it started with.
 - A processed (voice) capture holds the microphone only while it records, and its audio carries no capture time.
 - Noise suppression, echo cancellation and gain control come from the Voice Capture DSP, which gives mono at 8000,
-  11025, 16000 or 22050 Hz only; a processed request at another rate or in stereo is `UnsupportedFormat`. Voice
-  isolation is unsupported.
+  11025, 16000 or 22050 Hz only. A stereo request is filled from that mono. Another rate is captured at 16 kHz:
+  `UnsupportedFormat` under `RateConversion.PlatformOnly`, converted with `AllowLibraryResampler`. Voice isolation is
+  unsupported.
 - A choice of input by kind works. Device audio is converted to the requested rate the same way; one process needs build
   20348 and is captured with its children only (`includeChildren = false` is unsupported). The system scope includes
   this app's own sound.
@@ -191,4 +194,4 @@ Nothing below has been observed on a device or a real microphone; the tests driv
 | iOS capture, converter, voice processing, routes, monitoring, app-audio tap, broadcast across processes, locked-device writing | not observed |
 | macOS microphone, voice processing, process tap | not observed (device listing, permission read, silent playback and AAC writing ran on one Mac) |
 | Windows microphone and capture DSP | not observed (device listing, permission read, silent playback, loopback, DSP settings and AAC writing ran on one PC without a microphone) |
-| Linux, JDK 22 and 24 runtimes | not observed |
+| Linux on sound hardware, JDK 22 and 24 runtimes | not observed (Linux ran in containers with null sinks) |

@@ -48,8 +48,10 @@ fun recordsTheScript() = runTest {
 `createTestAudioRecorder(input, timeSource, coroutineContext, files)` runs the real recorder: states, chunks, positions,
 losses, events and files behave as on a device, and audio arrives only when the test calls `play()`, which delivers up to
 the next `ScriptStep.Hold`. Steps: `Audio(samples, track)`, `Gap(frames, track)`, `Event(event, track)`, `Hold`.
-Files go to `files`, by default an in-memory `FakeFileAccess`. Only FLAC can be encoded (WAV is written) and there is no
-monitoring. `ScriptedAudioInput` is `@ToolkitInternalApi`; it gives no capture timestamps unless built with a time
+Files go to `files`, by default an in-memory `FakeFileAccess`; to read them back, add `kmptoolkit-files-testing` and
+pass your own `FakeFileAccess()`. Only FLAC can be encoded (WAV is written) and there is no
+monitoring. `ScriptStep.Event` takes an engine event, which needs `@OptIn(ToolkitInternalApi::class)`.
+`ScriptedAudioInput` gives no capture timestamps unless built with a time
 source, answers "supported" to every question unless `supportAnswer` is set, refuses with `openFailure` when set and
 refuses `start` after `stop`.
 
