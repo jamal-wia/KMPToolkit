@@ -23,6 +23,7 @@ import kotlin.test.assertTrue
 
 class IosAacEncodersTest {
 
+    // timing-hygiene-ignore: TH4 create a file with a random name that only this test instance writes and deletes
     private val path: String = NSTemporaryDirectory() + NSUUID().UUIDString + ".m4a"
     private val format = PcmFormat(16_000, 1, SampleFormat.FLOAT32)
     private val second = FloatArray(16_000) { (sin(2 * PI * 440 * it / 16_000) * 0.5).toFloat() }
