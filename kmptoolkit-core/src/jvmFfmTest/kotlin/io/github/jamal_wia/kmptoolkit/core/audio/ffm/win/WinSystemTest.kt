@@ -187,7 +187,11 @@ class WinSystemTest {
 
     // Counts what arrives and keeps none of it.
     private fun capture(target: DesktopDeviceAudioTarget) {
-        val enough = CountDownLatch(50) // low-level-sync: blocking-thread - as above
+        // One latch for the first run and one for the run after a stop.
+        val first = CountDownLatch(50) // low-level-sync: blocking-thread - as above
+        val second = CountDownLatch(50) // low-level-sync: blocking-thread - as above
+        val enough: java.util.concurrent.atomic.AtomicReference<CountDownLatch> = // low-level-sync: blocking-thread - read by the stream thread
+            java.util.concurrent.atomic.AtomicReference(first)
         val errors: MutableList<DesktopAudioException> = java.util.Collections.synchronizedList(mutableListOf())
         val host: DesktopAudioHost = host()
         // A process that plays nothing may be given nothing: give it a playback of its own.
@@ -205,7 +209,7 @@ class WinSystemTest {
             DesktopStreamRequest(DesktopStreamFormat(48_000, 2, DesktopSampleFormat.FLOAT32)),
             object : DesktopCaptureSink {
                 override fun onAudio(buffer: FloatArray, frames: Int, captureTimeNanos: Long?, platformGapFrames: Long) {
-                    enough.countDown()
+                    enough.get().countDown()
                 }
 
                 override fun onError(error: DesktopAudioException) {
@@ -214,10 +218,15 @@ class WinSystemTest {
             },
         )
         stream.start()
-        val arrived: Boolean = enough.await(HANG_SECONDS, TimeUnit.SECONDS)
+        val arrived: Boolean = first.await(HANG_SECONDS, TimeUnit.SECONDS)
+        stream.stop()
+        enough.set(second)
+        stream.start()
+        val resumed: Boolean = second.await(HANG_SECONDS, TimeUnit.SECONDS)
         stream.close()
         output.close()
         assertNull(errors.firstOrNull())
-        assertTrue(arrived, "$target delivered ${50 - enough.count} blocks")
+        assertTrue(arrived, "$target delivered ${50 - first.count} blocks")
+        assertTrue(resumed, "$target delivered ${50 - second.count} blocks after a stop")
     }
 }

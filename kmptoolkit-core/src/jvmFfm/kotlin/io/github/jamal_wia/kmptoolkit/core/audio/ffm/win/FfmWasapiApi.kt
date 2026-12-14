@@ -641,6 +641,7 @@ private class WasapiCaptureClient(
 ) : WinCaptureClient {
     override val sampleRate: Int = spec.sampleRate
     override val channelCount: Int = spec.channelCount
+    private val ofProcess: Boolean = spec.source is WinSource.Process
 
     private val arena: Arena = Arena.ofShared()
     private val data: MemorySegment = arena.allocate(PTR)
@@ -658,9 +659,17 @@ private class WasapiCaptureClient(
         comCall(client, 11)
     }
 
-    // Some clients refuse; what is left then is only old sound, not a reason to fail.
     override fun reset() {
-        comCall(client, 12)
+        if (ofProcess) {
+            // A process loopback client that was reset delivers nothing any more, so what waits is read and dropped.
+            try {
+                read { _, _, _, _, _ -> true }
+            } catch (_: DesktopAudioException) {
+                // What is left is only old sound, not a reason to fail.
+            }
+        } else {
+            comCall(client, 12)
+        }
     }
 
     override fun read(packets: WinPackets) {
