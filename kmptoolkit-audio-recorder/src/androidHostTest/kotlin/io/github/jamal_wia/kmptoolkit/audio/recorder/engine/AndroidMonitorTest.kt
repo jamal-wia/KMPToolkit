@@ -9,6 +9,8 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.audio.recorder.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.PcmFormat
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -39,6 +41,7 @@ class AndroidMonitorTest {
     private val written: MutableList<List<Float>> = mutableListOf()
     private var released = 0
     private var refuses = false
+    private var whileWriting: () -> Unit = {}
     private val monitor = AndroidMonitor(
         tracks = {
             if (refuses) {
@@ -46,6 +49,7 @@ class AndroidMonitorTest {
             } else {
                 object : MonitorTrack {
                     override fun write(samples: FloatArray, size: Int) {
+                        whileWriting()
                         written.add(samples.copyOf(size).toList())
                     }
 
@@ -93,6 +97,29 @@ class AndroidMonitorTest {
 
         assertEquals(1, released)
         assertTrue(outputs.observers.isEmpty())
+    }
+
+    @Test
+    fun `a stop does not wait for a write in progress`() {
+        val entered = CountDownLatch(1)
+        val stopped = CountDownLatch(1)
+        outputs.present.add(AudioDeviceInfo.TYPE_WIRED_HEADSET)
+        monitor.start(Monitoring(), STEREO)
+        var stoppedDuringWrite = false
+        whileWriting = {
+            entered.countDown()
+            // Hang guard only: a stop that waits for this write never counts the latch down.
+            stoppedDuringWrite = stopped.await(60, TimeUnit.SECONDS)
+        }
+        val delivery = Thread { monitor.write(floatArrayOf(0f, 0f), 0, 1) }.also { it.start() }
+        check(entered.await(60, TimeUnit.SECONDS)) { "the write never started" }
+
+        monitor.stop()
+        stopped.countDown()
+        delivery.join()
+
+        assertTrue(stoppedDuringWrite)
+        assertEquals(1, released)
     }
 
     @Test

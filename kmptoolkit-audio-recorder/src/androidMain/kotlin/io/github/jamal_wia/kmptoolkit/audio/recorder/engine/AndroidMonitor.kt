@@ -14,7 +14,8 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.Unsupported
 import io.github.jamal_wia.kmptoolkit.audio.recorder.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.PcmFormat
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
-import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 
 /** One output stream for monitoring. */
 internal interface MonitorTrack {
@@ -49,12 +50,11 @@ internal class AndroidMonitor(
     private val devices: DeviceCatalog,
 ) : MonitorPort {
 
-    // Guards [track] against a release while a write is in it; both calls return at once.
-    private val lock: StateMachineLock = StateMachineLock()
-    private var track: MonitorTrack? = null
-    private var observed: AutoCloseable? = null
-    private var gain: Float = 1f
-    private var channels: Int = 1
+    // The delivery thread only reads this cell, so a release never makes it wait. One write may still go into a track
+    // that is being released, which the platform answers with an error nobody needs.
+    private val playing: MutableStateFlow<Playing?> = MutableStateFlow(null)
+
+    // Used by the delivery thread alone.
     private var scratch: FloatArray = FloatArray(0)
 
     override fun support(monitoring: Monitoring, format: PcmFormat): Support =
@@ -70,38 +70,51 @@ internal class AndroidMonitor(
         if (answer != Support.Supported) return answer
         val created: MonitorTrack = tracks.create(format)
             ?: return Support.No(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED))
-        lock.exclusive {
-            track = created
-            gain = monitoring.gain
-            channels = format.channelCount
-        }
+        val opened = Playing(created, monitoring.gain, format.channelCount)
+        playing.value = opened
         if (monitoring.requireHeadphones) {
-            val observing: AutoCloseable = devices.observe { if (!headphones()) stop() }
-            lock.exclusive { observed = observing }
+            opened.observation.value = devices.observe { if (!headphones()) stop() }
+            // The last headphone may have gone while the observation was being set up.
+            if (playing.value !== opened) opened.stopObserving()
         }
         return Support.Supported
     }
 
     override fun write(samples: FloatArray, offset: Int, frames: Int) {
-        lock.exclusive {
-            val playing: MonitorTrack = track ?: return@exclusive
-            val size: Int = frames * channels
-            if (scratch.size < size) scratch = FloatArray(size)
-            for (i in 0 until size) scratch[i] = (samples[offset + i] * gain).coerceIn(-1f, 1f)
-            playing.write(scratch, size)
-        }
+        val current: Playing = playing.value ?: return
+        val size: Int = frames * current.channels
+        if (scratch.size < size) scratch = FloatArray(size)
+        for (i in 0 until size) scratch[i] = (samples[offset + i] * current.gain).coerceIn(-1f, 1f)
+        current.track.write(scratch, size)
     }
 
     override fun stop() {
-        val observing: AutoCloseable? = lock.exclusive {
-            track?.release()
-            track = null
-            observed.also { observed = null }
-        }
-        observing?.close()
+        val stopped: Playing = playing.getAndUpdate { null } ?: return
+        stopped.track.release()
+        stopped.stopObserving()
     }
 
     private fun headphones(): Boolean = devices.outputs().any { it.type in HEADPHONE_TYPES }
+
+    private class Playing(val track: MonitorTrack, val gain: Float, val channels: Int) {
+        val observation: MutableStateFlow<AutoCloseable?> = MutableStateFlow(null)
+
+        fun stopObserving() {
+            observation.getAndUpdate { null }?.close()
+        }
+    }
+}
+
+/**
+ * The attributes of the monitor track. From API 29 no capture may take it: the app's own playback is otherwise
+ * captured into a device-audio track.
+ */
+internal fun monitorAttributes(): AudioAttributes {
+    val builder: AudioAttributes.Builder = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        builder.setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_NONE)
+    }
+    return builder.build()
 }
 
 /** The real monitoring tracks: low latency from API 26, the plain mode before. */
@@ -116,9 +129,7 @@ internal object AndroidMonitorTracks : MonitorTracks {
         if (minimum <= 0) return null
         val track: AudioTrack = try {
             val builder: AudioTrack.Builder = AudioTrack.Builder()
-                .setAudioAttributes(
-                    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build(),
-                )
+                .setAudioAttributes(monitorAttributes())
                 .setAudioFormat(
                     AudioFormat.Builder()
                         .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
