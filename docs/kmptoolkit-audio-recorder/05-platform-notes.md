@@ -161,6 +161,7 @@ Behavior to know about:
 - A choice of input by kind works. Device audio is converted to the requested rate the same way; one process needs build
   20348 and is captured with its children only (`includeChildren = false` is unsupported). The system scope includes
   this app's own sound.
+- While a captured process plays nothing, its track is silence of the same length (nothing is cut out of the time).
 - AAC is written by Media Foundation at 44.1 or 48 kHz, one or two channels.
 - The permission is read from the privacy switches; Windows shows no prompt.
 

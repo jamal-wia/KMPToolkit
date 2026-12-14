@@ -235,6 +235,10 @@ internal class FakeWasapi : WasapiApi {
 
     override fun osBuild(): Int = build
 
+    val now: MutableStateFlow<Long> = MutableStateFlow(1_000_000_000L)
+
+    override fun nanoTime(): Long = now.value
+
     override fun createAacFile(path: String, sampleRate: Int, channelCount: Int, bytesPerSecond: Int): WinAacFile {
         aacRequests.add(listOf(path, sampleRate, channelCount, bytesPerSecond))
         return aacFile

@@ -27,6 +27,12 @@ private const val NANOS_PER_SECOND: Long = 1_000_000_000L
 internal const val REOPEN_ATTEMPTS: Int = 20
 internal const val REOPEN_PAUSE_MILLIS: Int = 250
 
+/** How far behind the clock a source that says nothing is filled with silence: later packets are not that late. */
+internal const val FILL_LAG_NANOS: Long = 200_000_000L
+
+/** How much later than expected a packet of such a source may start before the difference counts as silence. */
+private const val FILL_JITTER_NANOS: Long = 20_000_000L
+
 /** Makes the stall watch of one stream, which asks [present] whether its device still serves. */
 internal typealias Watches = (present: () -> Boolean) -> DesktopStallWatch
 
@@ -541,6 +547,9 @@ internal abstract class WinStream<C : WinClient>(
 /**
  * A capture: packets are gathered into blocks of [framesPerBuffer] for [sink]. [counts] is whether only received sound
  * counts as progress; a loopback may be silent for long, so there the thread's own rounds count.
+ *
+ * With [silenceClock], in the time domain of the packets, the source is one that sends nothing while it is silent: the
+ * time it says nothing is handed over as zeros, so that positions stay true to the clock.
  */
 internal class WinCaptureStream(
     api: WasapiApi,
@@ -551,6 +560,7 @@ internal class WinCaptureStream(
     private val sink: DesktopCaptureSink,
     override val deviceSampleRate: Int? = null,
     override val deviceChannelCount: Int? = null,
+    private val silenceClock: (() -> Long)? = null,
 ) : DesktopCaptureStream {
 
     private lateinit var block: FloatArray
@@ -578,13 +588,40 @@ internal class WinCaptureStream(
     ) {
         override fun step(client: WinCaptureClient, halt: StateFlow<Boolean>) {
             if (!counts) progress.update { it + 1 }
+            var received = false
             client.read { samples, frames, timeNanos, devicePosition, discontinuity ->
+                received = true
                 if (counts) progress.update { it + 1 }
                 if (reopened) reportRestart(timeNanos)
-                endNanos = timeNanos?.plus(nanosOf(frames.toLong()))
+                fillBefore(timeNanos, halt)
+                endNanos = (timeNanos ?: endNanos)?.plus(nanosOf(frames.toLong()))
                 noteGap(devicePosition, frames, discontinuity)
                 deliver(samples, frames, timeNanos, halt)
                 !halt.value
+            }
+            if (!received) silenceClock?.let { fill(it() - FILL_LAG_NANOS, format.sampleRate / framesPerBuffer, halt) }
+        }
+
+        // The silence between the last packet and one that starts at [timeNanos].
+        private fun fillBefore(timeNanos: Long?, halt: StateFlow<Boolean>) {
+            val end: Long = endNanos ?: return
+            if (silenceClock == null || timeNanos == null || timeNanos - end <= FILL_JITTER_NANOS) return
+            fill(timeNanos, 0, halt)
+        }
+
+        // Zeros from where the sound ended up to [until], if that is at least [least] frames (a block when waiting).
+        private fun fill(until: Long, least: Int, halt: StateFlow<Boolean>) {
+            val end: Long = endNanos ?: return
+            var missing: Long = (until - end) * format.sampleRate / NANOS_PER_SECOND
+            if (missing <= 0 || (least > 0 && missing < framesPerBuffer)) return
+            var done: Long = 0
+            endNanos = end + nanosOf(missing)
+            val zeros: MemorySegment = MemorySegment.ofArray(FloatArray(framesPerBuffer * format.channelCount))
+            while (missing > 0 && !halt.value) {
+                val frames: Int = minOf(missing, framesPerBuffer.toLong()).toInt()
+                deliver(zeros, frames, end + nanosOf(done), halt)
+                done += frames
+                missing -= frames
             }
         }
 
@@ -641,7 +678,9 @@ internal class WinCaptureStream(
         private fun reportRestart(timeNanos: Long?) {
             reopened = false
             val end: Long? = endNanos
-            val missing: Long = if (end == null || timeNanos == null) 0L else maxOf(0L, timeNanos - end)
+            // A source filled with silence has the gap in its zeros already.
+            val told: Boolean = silenceClock != null || end == null || timeNanos == null
+            val missing: Long = if (told) 0L else maxOf(0L, timeNanos - end)
             sink.onRestarted(missing * format.sampleRate / NANOS_PER_SECOND)
         }
 
@@ -650,7 +689,7 @@ internal class WinCaptureStream(
             buffered = 0
             gap = 0
             expectedPosition = null
-            endNanos = null
+            endNanos = silenceClock?.invoke()
             reopened = false
         }
 

@@ -160,6 +160,8 @@ internal class WinAudioHost(
         return WinCaptureStream(
             api, route, ::watch, request.framesPerBuffer, counts = false, sink,
             deviceSampleRate = output?.mixRate, deviceChannelCount = output?.mixChannels,
+            // A process loopback gives nothing while the process plays nothing; the whole system's has its keeper.
+            silenceClock = if (target == DesktopDeviceAudioTarget.WholeSystem) null else api::nanoTime,
         )
     }
 
@@ -185,7 +187,9 @@ internal class WinAudioHost(
         if (api.osBuild() < PROCESS_LOOPBACK_BUILD) throw DesktopAudioException(DesktopAudioError.UNSUPPORTED_RUNTIME)
         // The system mixes a process tree into whatever format is asked.
         val rate: Int = request.format.sampleRate
-        return WinRoute(follow = null, initial = null) { _, _, signal ->
+        // A silent playback of our own keeps our process tree audible to the loopback; another one is filled with zeros.
+        val own: Boolean = pid == processId
+        return WinRoute(follow = null, initial = null, keeps = own) { _, _, signal ->
             val spec = WinClientSpec(
                 source = WinSource.Process(pid),
                 input = true,
@@ -193,9 +197,16 @@ internal class WinAudioHost(
                 channelCount = request.format.channelCount,
                 bufferFrames = rate / 2,
             )
-            WinOpened(api.openCapture(spec, signal))
+            val client: WinCaptureClient = api.openCapture(spec, signal)
+            WinOpened(client, if (own) outputKeeper() else null)
         }
     }
+
+    /** A silent playback on the default output, moving with it. */
+    private fun outputKeeper(): WinKeeper = WinKeeper(
+        target = { api.defaultEndpointId(false) },
+        open = { id -> api.endpoint(id, input = false)?.let(::silentPlayback) },
+    )
 
     private fun openMicrophone(
         input: WinEndpoint,
@@ -223,11 +234,7 @@ internal class WinAudioHost(
         val client: WinCaptureClient = api.openCapture(spec, signal)
         if (DesktopVoiceFeature.ECHO_CANCELLATION !in voice) return WinOpened(client)
         // The canceller listens to the default output, so the silence plays there.
-        val keeper = WinKeeper(
-            target = { api.defaultEndpointId(false) },
-            open = { id -> api.endpoint(id, input = false)?.let(::silentPlayback) },
-        )
-        return WinOpened(client, keeper, followsKeeper = true)
+        return WinOpened(client, outputKeeper(), followsKeeper = true)
     }
 
     /** A playback on [output] at its mix format, `null` when it cannot be opened. */

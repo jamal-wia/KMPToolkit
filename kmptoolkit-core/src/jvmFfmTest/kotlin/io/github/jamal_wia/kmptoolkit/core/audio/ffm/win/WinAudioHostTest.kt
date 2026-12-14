@@ -381,6 +381,8 @@ class WinAudioHostTest {
         assertEquals("process $OWN_PID", api.captures.next().source)
         assertEquals("process 7", api.captures.next().source)
         assertEquals(16_000, own.format.sampleRate)
+        // Only our own process is kept audible by a playback of ours.
+        assertEquals("speakers", api.renders.next().source)
         assertNull(api.renders.peek())
         own.close()
         other.close()
@@ -398,6 +400,31 @@ class WinAudioHostTest {
             host.openDeviceAudio(DesktopDeviceAudioTarget.OwnProcess, request(), sink)
         }
         assertEquals(DesktopAudioError.UNSUPPORTED_RUNTIME, refused.error)
+    }
+
+    @Test
+    fun theSilenceOfAnotherProcessIsHandedOverAsZerosOfTheSameLength() = runTest {
+        val stream = host().openDeviceAudio(DesktopDeviceAudioTarget.OtherProcess(7), request(rate = 48_000), sink)
+        val start: Long = api.now.value
+        stream.start()
+        val client: FakeCapture = api.captures.next()
+        val signal: FakeSignal = api.signals.next()
+
+        // 48 frames of silence are older than the lag.
+        api.now.value = start + FILL_LAG_NANOS + 1_000_000L
+        signal.set()
+        repeat(12) {
+            val block: Block = sink.blocks.next()
+            assertEquals(List(4) { 0f }, block.samples)
+            assertEquals(start + it * 4 * 1_000_000_000L / 48_000, block.timeNanos)
+        }
+        // A packet 30 ms after the zeros ended: 1440 frames of silence come before it.
+        client.emit(1f, 2f, 3f, 4f, timeNanos = start + 31_000_000L)
+        repeat(360) { assertEquals(List(4) { 0f }, sink.blocks.next().samples) }
+
+        assertEquals(listOf(1f, 2f, 3f, 4f), sink.blocks.next().samples)
+        assertNull(sink.errors.peek())
+        stream.close()
     }
 
     @Test

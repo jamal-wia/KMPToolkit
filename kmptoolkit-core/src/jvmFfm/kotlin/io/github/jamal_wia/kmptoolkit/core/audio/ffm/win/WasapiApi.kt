@@ -124,6 +124,9 @@ internal interface WasapiApi {
 
     fun isActive(id: String): Boolean
 
+    /** The clock the packets are timed with, that of `System.nanoTime`. */
+    fun nanoTime(): Long = System.nanoTime()
+
     fun signal(): WinSignal
 
     /** [signal] is set by the system when a packet is ready. */
