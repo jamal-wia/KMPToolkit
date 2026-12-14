@@ -27,14 +27,27 @@ private const val NANOS_PER_SECOND: Long = 1_000_000_000L
 private const val MICROS_PER_SECOND: Long = 1_000_000L
 private const val NANOS_PER_MICRO: Long = 1_000L
 
+/** A followed recording that received nothing for longer than this lost that time. */
+private const val SILENCE_NANOS: Long = NANOS_PER_SECOND
+
+/** A bound on the stale fragments dropped before a run, far above what a client queue holds. */
+private const val STALE_FRAGMENTS_MAX: Int = 10_000
+
 /** Makes the stall watch of one stream, which asks [present] whether its device still serves. */
 internal typealias Watches = (present: () -> Boolean) -> DesktopStallWatch
 
+/** A node as a device of a stream that captures or plays on it. */
+internal typealias Describes = (node: String, capture: Boolean) -> DesktopDevice
+
 /**
  * What a stream connects. [follow] names the node it should be on now, for a stream the server does not move by itself;
- * `null` for the others.
+ * `null` for the others. A stream on a node [mayBeSilent] says yes to is not lost for sending nothing.
  */
-internal class Route(val spec: PulseStreamSpec, val follow: (() -> String?)? = null)
+internal class Route(
+    val spec: PulseStreamSpec,
+    val follow: (() -> String?)? = null,
+    val mayBeSilent: (node: String) -> Boolean = { false },
+)
 
 /**
  * Lifecycle of a stream whose connection is driven by a thread of its own, one per run from [start] to [stop]. The
@@ -46,11 +59,16 @@ internal abstract class LinuxStream(
     private val api: PulseApi,
     private val route: Route,
     private val watches: Watches,
+    private val describes: Describes,
 ) {
     private val lock: StateMachineLock = StateMachineLock()
 
     /** Grows with every piece of sound moved: what the stall watch counts. */
-    protected val moved: MutableStateFlow<Long> = MutableStateFlow(0L)
+    private val moved: MutableStateFlow<Long> = MutableStateFlow(0L)
+
+    protected fun progressed() {
+        moved.update { it + 1 }
+    }
 
     // Guarded by [lock].
     private var connection: PulseStream? = null
@@ -65,12 +83,14 @@ internal abstract class LinuxStream(
         val target: MutableStateFlow<String?> = MutableStateFlow(null)
         val thread: Thread = Thread(this, name).apply { isDaemon = true }
         var watching: Job? = null
-        private var node: String? = null
+        val node: MutableStateFlow<String?> = MutableStateFlow(route.spec.device)
 
         override fun run() {
             previous?.join()
             try {
                 if (!halt.value) pump()
+            } catch (error: DesktopAudioException) {
+                if (!halt.value) die(error)
             } catch (error: Exception) {
                 if (!halt.value) die(DesktopAudioException(DesktopAudioError.FAILED, error))
             } finally {
@@ -83,12 +103,12 @@ internal abstract class LinuxStream(
             var pulse: PulseStream = current() ?: return
             beforeRun(pulse)
             pulse.cork(false)
-            node = pulse.deviceName
+            node.value = pulse.deviceName
             while (!halt.value) {
                 failure.value?.let { return die(it) }
                 target.value?.let { wanted ->
                     target.value = null
-                    if (node != wanted) pulse = moveTo(pulse, wanted) ?: return
+                    if (node.value != wanted) pulse = moveTo(pulse, wanted) ?: return
                 }
                 val worked: Boolean = step(pulse)
                 val error: Int = pulse.iterate(if (worked) 0 else IDLE_MILLIS)
@@ -96,8 +116,8 @@ internal abstract class LinuxStream(
                     return die(DesktopAudioException(DesktopAudioError.DEVICE_LOST, platformCode = error.toLong()))
                 }
                 val now: String? = pulse.deviceName
-                if (now != node && now != null) {
-                    node = now
+                if (now != node.value && now != null) {
+                    node.value = now
                     movedTo(now)
                 }
             }
@@ -108,6 +128,7 @@ internal abstract class LinuxStream(
         /** Connects a followed stream to [wanted]; `null` when that failed, which lost the stream. */
         private fun moveTo(old: PulseStream, wanted: String): PulseStream? {
             val spec: PulseStreamSpec = route.spec
+            beforeMove()
             val fresh: PulseStream = try {
                 api.open(spec.on(wanted))
             } catch (error: DesktopAudioException) {
@@ -117,15 +138,13 @@ internal abstract class LinuxStream(
             lock.exclusive { connection = fresh }
             old.dispose()
             fresh.cork(false)
-            node = wanted
+            afterMove()
+            node.value = wanted
             movedTo(wanted)
             return fresh
         }
 
-        private fun movedTo(node: String) {
-            val device: DesktopDevice = describe(node) ?: DesktopDevice(node, node, isInput = true, isOutput = false)
-            routeChanged(device)
-        }
+        private fun movedTo(node: String) = routeChanged(describes(node, route.spec.capture))
 
         /** The run is over before anybody stops it, so that start() tries again. */
         private fun die(error: DesktopAudioException) {
@@ -151,13 +170,6 @@ internal abstract class LinuxStream(
 
     private fun current(): PulseStream? = lock.exclusive { connection }
 
-    private fun describe(node: String): DesktopDevice? = try {
-        val snapshot: PulseSnapshot = api.snapshot()
-        snapshot.devices().firstOrNull { it.id == node }
-    } catch (_: DesktopAudioException) {
-        null
-    }
-
     /** Connects; called once, by the factory. @throws DesktopAudioException when it cannot. */
     fun prepare() {
         val opened: PulseStream = api.open(route.spec)
@@ -175,6 +187,11 @@ internal abstract class LinuxStream(
 
     protected open fun afterRun(pulse: PulseStream) = Unit
 
+    /** A followed stream is about to leave its node, then it flows from the new one. */
+    protected open fun beforeMove() = Unit
+
+    protected open fun afterMove() = Unit
+
     /** Wakes the running thread; safe from any thread. */
     protected fun wake() {
         lock.exclusive { connection?.wake() }
@@ -186,7 +203,10 @@ internal abstract class LinuxStream(
             if (closed || connection == null || (last != null && !last.halt.value)) return@exclusive
             val next = Worker(last)
             worker = next
-            next.watching = watches { present(next) }.watch(progress = { moved.value }) { onStall(next) }
+            next.watching = watches { present(next) }.watch(
+                progress = { moved.value },
+                waiting = { next.node.value?.let(route.mayBeSilent) != true },
+            ) { onStall(next) }
             next.thread.start()
         }
     }
@@ -251,6 +271,7 @@ internal class LinuxCaptureStream(
     api: PulseApi,
     route: Route,
     watches: Watches,
+    describes: Describes,
     private val nanoTime: () -> Long,
     private val framesPerBuffer: Int,
     private val sink: DesktopCaptureSink,
@@ -266,19 +287,45 @@ internal class LinuxCaptureStream(
     private var blockTime: Long? = null
     private var gap: Long = 0L
 
-    private val stream: LinuxStream = object : LinuxStream("kmptoolkit-pulse-capture", api, route, watches) {
+    /** When the frame after the last one taken should have been captured; `null` while no time was told. */
+    private var nextTime: Long? = null
+    private var moveStarted: Long = 0L
+    private var moveNanos: Long = 0L
+
+    /** The next fragment is the first after a move. */
+    private var justMoved: Boolean = false
+
+    /** A followed recording measures what it did not receive: across a move, or while its output sent nothing. */
+    private val followed: Boolean = route.follow != null
+
+    private val stream: LinuxStream = object : LinuxStream("kmptoolkit-pulse-capture", api, route, watches, describes) {
         override fun step(pulse: PulseStream): Boolean {
             val fragment: PulseFragment = pulse.peek() ?: return false
-            moved.update { it + 1 }
+            progressed()
             take(fragment)
             return true
         }
 
+        override fun beforeMove() {
+            // What the old node delivered goes out under its own time.
+            deliver()
+            moveStarted = nanoTime()
+        }
+
+        override fun afterMove() {
+            moveNanos = nanoTime() - moveStarted
+            justMoved = true
+        }
+
         override fun beforeRun(pulse: PulseStream) {
-            // What arrived before the previous stop is stale.
+            // What arrived before the previous stop is stale: the flush resets the server, the peeks empty the client.
             pulse.flush()
+            var left: Int = STALE_FRAGMENTS_MAX
+            while (left > 0 && pulse.peek() != null) left--
             filled = 0
             gap = 0L
+            nextTime = null
+            justMoved = false
         }
 
         override fun report(error: DesktopAudioException) = sink.onError(error)
@@ -289,22 +336,45 @@ internal class LinuxCaptureStream(
     private fun take(fragment: PulseFragment) {
         val channels: Int = format.channelCount
         val samples: FloatArray? = fragment.samples
+        val first: Long? = fragment.ageMicros?.let { nanoTime() - it * NANOS_PER_MICRO }
+        if (followed) measureSilence(first)
+        val frames: Int = fragment.length / channels
+        nextTime = (first ?: nextTime)?.plus(framesNanos(frames))
         if (samples == null) {
             // What was before the hole goes out first, so that the gap stands where it is.
             deliver()
-            gap += (fragment.length / channels).toLong()
+            gap += frames.toLong()
             return
         }
-        val first: Long? = fragment.ageMicros?.let { nanoTime() - it * NANOS_PER_MICRO }
         var at = 0
         while (at < fragment.length) {
-            if (filled == 0) blockTime = first?.let { it + (at / channels) * NANOS_PER_SECOND / format.sampleRate }
+            if (filled == 0) blockTime = first?.let { it + framesNanos(at / channels) }
             val count: Int = minOf(fragment.length - at, block.size - filled)
             samples.copyInto(block, filled, at, at + count)
             filled += count
             at += count
             if (filled == block.size) deliver()
         }
+    }
+
+    private fun framesNanos(frames: Int): Long = frames * NANOS_PER_SECOND / format.sampleRate
+
+    /**
+     * Counts the time between the last frame taken and one captured at [first] as lost: any such time across a move,
+     * and only a long one otherwise, since the times are estimates. A move with no time told lost what it lasted.
+     */
+    private fun measureSilence(first: Long?) {
+        val afterMove: Boolean = justMoved
+        justMoved = false
+        val since: Long? = nextTime
+        val lost: Long = when {
+            since != null && first != null -> (first - since).takeIf { afterMove || it > SILENCE_NANOS } ?: 0L
+            afterMove -> moveNanos
+            else -> 0L
+        }
+        if (lost <= 0L) return
+        deliver()
+        gap += lost / NANOS_PER_MICRO * format.sampleRate / MICROS_PER_SECOND
     }
 
     private fun deliver() {
@@ -337,6 +407,7 @@ internal class LinuxRenderStream(
     api: PulseApi,
     route: Route,
     watches: Watches,
+    describes: Describes,
     private val framesPerBuffer: Int,
     private val source: DesktopRenderSource,
 ) : DesktopRenderStream {
@@ -356,7 +427,7 @@ internal class LinuxRenderStream(
     // Stream thread only.
     private var flushed: Int = 0
 
-    private val stream: LinuxStream = object : LinuxStream("kmptoolkit-pulse-render", api, route, watches) {
+    private val stream: LinuxStream = object : LinuxStream("kmptoolkit-pulse-render", api, route, watches, describes) {
         override fun step(pulse: PulseStream): Boolean {
             discard(pulse)
             publish(pulse)
@@ -372,7 +443,7 @@ internal class LinuxRenderStream(
             }
             val error: Int = pulse.write(block, block.size)
             if (error != 0) throw DesktopAudioException(DesktopAudioError.DEVICE_LOST, platformCode = error.toLong())
-            moved.update { it + 1 }
+            progressed()
             return true
         }
 

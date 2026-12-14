@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.core.audio.ffm.linux
 
+import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioError
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioException
 import io.github.jamal_wia.kmptoolkit.core.audio.ffm.mac.NATIVE_LINKER
@@ -56,14 +57,22 @@ private const val MICROS_PER_MILLI: Int = 1_000
 /** `size_t` of -1, what the library returns for a failed size query. */
 private const val SIZE_FAILED: Long = -1L
 
-private const val NODE_INFO_BYTES: Long = 352L
-private const val SERVER_INFO_BYTES: Long = 64L
-private const val BUFFER_ATTR_BYTES: Long = 20L
-private const val SAMPLE_SPEC_BYTES: Long = 12L
+private const val UNSET: Int = -1
 
-/** The functions of `libpulse.so.0` that are used. */
+private fun nodeOffset(vararg path: String): Long = PulseLayouts.offset(PulseLayouts.NODE_INFO, *path)
+
+private fun serverOffset(member: String): Long = PulseLayouts.offset(PulseLayouts.SERVER_INFO, member)
+
+/**
+ * The functions of `libpulse.so.0` that are used.
+ *
+ * @throws IllegalArgumentException when the library is missing or the process is not 64-bit little-endian.
+ */
 internal class PulseLibrary {
-    private val lookup: SymbolLookup = SymbolLookup.libraryLookup("libpulse.so.0", Arena.global())
+    private val lookup: SymbolLookup = run {
+        PulseLayouts.requireSupported()
+        SymbolLookup.libraryLookup("libpulse.so.0", Arena.global())
+    }
 
     private fun call(name: String, result: MemoryLayout, vararg arguments: MemoryLayout): MethodHandle =
         NATIVE_LINKER.downcallHandle(symbol(name), FunctionDescriptor.of(result, *arguments))
@@ -123,6 +132,15 @@ private fun failure(code: Int): DesktopAudioException = DesktopAudioException(
     platformCode = code.toLong(),
 )
 
+/** Whatever the binding throws leaves the seam as the one declared exception. */
+private fun <T> declared(block: () -> T): T = try {
+    block()
+} catch (error: DesktopAudioException) {
+    throw error
+} catch (error: Throwable) {
+    throw DesktopAudioException(DesktopAudioError.FAILED, error)
+}
+
 private fun string(pointer: MemorySegment): String? =
     if (pointer == MemorySegment.NULL) null else pointer.reinterpret(Long.MAX_VALUE).getString(0)
 
@@ -142,11 +160,12 @@ private class PulseConnection(private val pa: PulseLibrary) {
             pa.mainloopFree.invokeWithArguments(loop)
             throw DesktopAudioException(DesktopAudioError.FAILED)
         }
+        var connected = false
         try {
             connect()
-        } catch (error: DesktopAudioException) {
-            dispose()
-            throw error
+            connected = true
+        } finally {
+            if (!connected) dispose()
         }
     }
 
@@ -258,55 +277,81 @@ private object InfoUpcalls {
  * [PulseApi] over `libpulse`, with the plain mainloop driven by the caller's thread and states polled, so the only
  * upcalls are the answers to the queries of [snapshot].
  *
- * The offsets are those of the 64-bit layout of `pa_sink_info` and `pa_source_info`, which agree up to the property
- * list, and of `pa_server_info`.
+ * The queries share one connection, kept while it serves; every stream has a connection of its own.
  */
 internal class FfmPulseApi(private val pa: PulseLibrary = PulseLibrary()) : PulseApi {
 
-    override fun snapshot(): PulseSnapshot {
-        val connection = PulseConnection(pa)
-        try {
-            val nodes: MutableList<PulseNode> = mutableListOf()
-            var defaultSink: String? = null
-            var defaultSource: String? = null
-            Arena.ofConfined().use { arena ->
-                val server: MemorySegment = InfoUpcalls.singleStub(arena) { raw ->
-                    val info: MemorySegment = raw.reinterpret(SERVER_INFO_BYTES)
-                    defaultSink = string(info.get(ADDRESS, 48))
-                    defaultSource = string(info.get(ADDRESS, 56))
-                }
-                val sinks: MemorySegment = InfoUpcalls.listStub(arena) { nodes += node(it, isSink = true) }
-                val sources: MemorySegment = InfoUpcalls.listStub(arena) { nodes += node(it, isSink = false) }
-                listOf(
-                    pa.contextServerInfo to server,
-                    pa.contextSinkList to sinks,
-                    pa.contextSourceList to sources,
-                ).forEach { (query, callback) ->
-                    connection.finish(
-                        query.invokeWithArguments(connection.context, callback, MemorySegment.NULL) as MemorySegment,
-                    )
-                }
+    private val queries: StateMachineLock = StateMachineLock()
+
+    // Guarded by [queries].
+    private var queryConnection: PulseConnection? = null
+
+    override fun snapshot(): PulseSnapshot = declared {
+        queries.exclusive {
+            // A kept connection may have died with a restarted server; a fresh one answers for that.
+            queryConnection?.let { kept -> answerOrDrop(kept) } ?: run {
+                val fresh = PulseConnection(pa)
+                queryConnection = fresh
+                answerOrDrop(fresh) ?: throw DesktopAudioException(DesktopAudioError.FAILED)
             }
-            return PulseSnapshot(nodes, defaultSink, defaultSource)
-        } finally {
-            connection.dispose()
         }
     }
 
+    /** Queries lock held. `null` when [connection] failed, which also dropped it. */
+    private fun answerOrDrop(connection: PulseConnection): PulseSnapshot? {
+        var answered: PulseSnapshot? = null
+        try {
+            answered = query(connection)
+        } catch (_: DesktopAudioException) {
+            return null
+        } finally {
+            if (answered == null) {
+                queryConnection = null
+                connection.dispose()
+            }
+        }
+        return answered
+    }
+
+    private fun query(connection: PulseConnection): PulseSnapshot {
+        val nodes: MutableList<PulseNode> = mutableListOf()
+        var defaultSink: String? = null
+        var defaultSource: String? = null
+        Arena.ofConfined().use { arena ->
+            val server: MemorySegment = InfoUpcalls.singleStub(arena) { raw ->
+                val info: MemorySegment = raw.reinterpret(PulseLayouts.SERVER_INFO.byteSize())
+                defaultSink = string(info.get(ADDRESS, serverOffset("default_sink_name")))
+                defaultSource = string(info.get(ADDRESS, serverOffset("default_source_name")))
+            }
+            val sinks: MemorySegment = InfoUpcalls.listStub(arena) { nodes += node(it, isSink = true) }
+            val sources: MemorySegment = InfoUpcalls.listStub(arena) { nodes += node(it, isSink = false) }
+            listOf(
+                pa.contextServerInfo to server,
+                pa.contextSinkList to sinks,
+                pa.contextSourceList to sources,
+            ).forEach { (query, callback) ->
+                connection.finish(
+                    query.invokeWithArguments(connection.context, callback, MemorySegment.NULL) as MemorySegment,
+                )
+            }
+        }
+        return PulseSnapshot(nodes, defaultSink, defaultSource)
+    }
+
     private fun node(raw: MemorySegment, isSink: Boolean): PulseNode {
-        val info: MemorySegment = raw.reinterpret(NODE_INFO_BYTES)
-        val properties: MemorySegment = info.get(ADDRESS, 344)
+        val info: MemorySegment = raw.reinterpret(PulseLayouts.NODE_INFO.byteSize())
+        val properties: MemorySegment = info.get(ADDRESS, nodeOffset("proplist"))
         // At the same place a sink has its monitor source and a source the sink it monitors (-1: none).
-        val relatedIndex: Int = info.get(JAVA_INT, 308)
-        val relatedName: String? = string(info.get(ADDRESS, 312))
+        val relatedIndex: Int = info.get(JAVA_INT, nodeOffset("related_index"))
+        val relatedName: String? = string(info.get(ADDRESS, nodeOffset("related_name")))
         return PulseNode(
-            name = string(info.get(ADDRESS, 0)).orEmpty(),
-            description = string(info.get(ADDRESS, 16)).orEmpty(),
+            name = string(info.get(ADDRESS, nodeOffset("name"))).orEmpty(),
+            description = string(info.get(ADDRESS, nodeOffset("description"))).orEmpty(),
             isSink = isSink,
-            isMonitor = !isSink && relatedIndex != -1,
+            isMonitor = !isSink && relatedIndex != UNSET,
             monitorName = if (isSink) relatedName else null,
-            sampleRate = info.get(JAVA_INT, 28),
-            channelCount = info.get(JAVA_BYTE, 32).toInt(),
+            sampleRate = info.get(JAVA_INT, nodeOffset("sample_spec", "rate")),
+            channelCount = info.get(JAVA_BYTE, nodeOffset("sample_spec", "channels")).toInt(),
             bus = property(properties, "device.bus"),
             formFactor = property(properties, "device.form_factor"),
             deviceClass = property(properties, "device.class"),
@@ -317,13 +362,14 @@ internal class FfmPulseApi(private val pa: PulseLibrary = PulseLibrary()) : Puls
         string(pa.proplistGets.invokeWithArguments(properties, arena.allocateFrom(key)) as MemorySegment)
     }
 
-    override fun open(spec: PulseStreamSpec): PulseStream {
+    override fun open(spec: PulseStreamSpec): PulseStream = declared {
         val connection = PulseConnection(pa)
-        return try {
-            FfmPulseStream(pa, connection, spec)
-        } catch (error: DesktopAudioException) {
-            connection.dispose()
-            throw error
+        var opened: PulseStream? = null
+        try {
+            opened = FfmPulseStream(pa, connection, spec)
+            opened
+        } finally {
+            if (opened == null) connection.dispose()
         }
     }
 }
@@ -356,10 +402,11 @@ private class FfmPulseStream(
     }
 
     private fun create(spec: PulseStreamSpec): MemorySegment {
-        val sampleSpec: MemorySegment = arena.allocate(SAMPLE_SPEC_BYTES, 4)
-        sampleSpec.set(JAVA_INT, 0, SAMPLE_FLOAT32LE)
-        sampleSpec.set(JAVA_INT, 4, spec.sampleRate)
-        sampleSpec.set(JAVA_BYTE, 8, spec.channelCount.toByte())
+        val sampleSpec: MemorySegment = arena.allocate(PulseLayouts.SAMPLE_SPEC)
+        val channelsAt: Long = PulseLayouts.offset(PulseLayouts.SAMPLE_SPEC, "channels")
+        sampleSpec.set(JAVA_INT, PulseLayouts.offset(PulseLayouts.SAMPLE_SPEC, "format"), SAMPLE_FLOAT32LE)
+        sampleSpec.set(JAVA_INT, PulseLayouts.offset(PulseLayouts.SAMPLE_SPEC, "rate"), spec.sampleRate)
+        sampleSpec.set(JAVA_BYTE, channelsAt, spec.channelCount.toByte())
         val created = pa.streamNew.invokeWithArguments(
             connection.context, arena.allocateFrom(CLIENT_NAME), sampleSpec, MemorySegment.NULL,
         ) as MemorySegment
@@ -376,14 +423,12 @@ private class FfmPulseStream(
 
     private fun connect(created: MemorySegment, spec: PulseStreamSpec) {
         val blockBytes: Int = spec.framesPerBuffer * spec.channelCount * Float.SIZE_BYTES
-        // maxlength, tlength, prebuf, minreq, fragsize; -1 leaves one to the server.
-        val attributes: MemorySegment = arena.allocate(BUFFER_ATTR_BYTES, 4)
-        for (index: Int in 0 until 5) attributes.setAtIndex(JAVA_INT, index.toLong(), -1)
-        if (spec.capture) {
-            attributes.setAtIndex(JAVA_INT, 4, blockBytes)
-        } else {
-            attributes.setAtIndex(JAVA_INT, 1, blockBytes * RENDER_BLOCKS)
-        }
+        // All bits set, which is -1, leaves a member to the server.
+        val attributes: MemorySegment = arena.allocate(PulseLayouts.BUFFER_ATTR)
+        attributes.fill(0xFF.toByte())
+        val member: String = if (spec.capture) "fragsize" else "tlength"
+        val wanted: Int = if (spec.capture) blockBytes else blockBytes * RENDER_BLOCKS
+        attributes.set(JAVA_INT, PulseLayouts.offset(PulseLayouts.BUFFER_ATTR, member), wanted)
         val flags: Int = FLAG_START_CORKED or FLAG_INTERPOLATE_TIMING or FLAG_AUTO_TIMING_UPDATE or
             FLAG_ADJUST_LATENCY or if (spec.pinned) FLAG_DONT_MOVE else 0
         val device: MemorySegment = spec.device?.let { arena.allocateFrom(it) } ?: MemorySegment.NULL

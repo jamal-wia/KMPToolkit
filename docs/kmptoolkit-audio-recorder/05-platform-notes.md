@@ -229,6 +229,7 @@ Behavior to know about:
 - Any sample rate and channel count the server takes: it converts.
 - A choice of input by kind works where the server tells the bus of a device (USB, Bluetooth, built-in).
 - Device audio is the whole system only (the monitor of the default output); one application cannot be captured.
+  It follows a new default output within about three seconds, and what was not captured meanwhile is reported as lost.
 - No voice processing: noise suppression, echo cancellation and gain control are unsupported. A system echo-cancel
   module, if the user loaded one, appears as an input device like any other.
 - The permission is not reported; there is no AAC encoder.

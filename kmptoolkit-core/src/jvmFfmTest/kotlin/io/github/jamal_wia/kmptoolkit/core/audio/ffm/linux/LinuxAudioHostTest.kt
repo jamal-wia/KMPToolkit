@@ -3,11 +3,13 @@ package io.github.jamal_wia.kmptoolkit.core.audio.ffm.linux
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioError
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioException
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopCaptureSink
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopCaptureStream
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDevice
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDeviceAudioSupport
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDeviceAudioTarget
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDeviceKind
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopRenderSource
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopRenderStream
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopSampleFormat
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamFormat
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamRequest
@@ -60,6 +62,16 @@ private class FakeStream(val spec: PulseStreamSpec) : PulseStream {
     val room: MutableStateFlow<Int> = MutableStateFlow(0)
     val latency: MutableStateFlow<Long> = MutableStateFlow(0L)
 
+    /**
+     * Returns once the thread of a run takes sound: what is queued before that is stale and dropped by the host.
+     * Gives the events up to then.
+     */
+    fun awaitRun(): List<String> {
+        val seen: MutableList<String> = mutableListOf()
+        while (seen.lastOrNull() != "uncork") seen += events.next()
+        return seen
+    }
+
     fun signal() = signals.put(Unit)
 
     fun deliver(vararg samples: Float, ageMicros: Long? = null) {
@@ -87,10 +99,12 @@ private class FakeStream(val spec: PulseStreamSpec) : PulseStream {
 
     override fun writableSamples(): Int = room.value
 
+    val writeError: MutableStateFlow<Int> = MutableStateFlow(0)
+
     override fun write(samples: FloatArray, count: Int): Int {
         room.update { it - count }
         written.put(samples.copyOf(count).toList())
-        return 0
+        return writeError.value
     }
 
     override fun latencyMicros(): Long = latency.value
@@ -105,9 +119,22 @@ private class FakePulse : PulseApi {
 
     val streams: CopyOnWriteArrayList<FakeStream> = CopyOnWriteArrayList()
 
-    override fun snapshot(): PulseSnapshot = PulseSnapshot(nodes.value, defaultSink.value, "mic")
+    /** While set, the server answers no query and opens nothing. */
+    val down: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
-    override fun open(spec: PulseStreamSpec): PulseStream = FakeStream(spec).also { streams += it }
+    private fun answer() {
+        if (down.value) throw DesktopAudioException(DesktopAudioError.FAILED)
+    }
+
+    override fun snapshot(): PulseSnapshot {
+        answer()
+        return PulseSnapshot(nodes.value, defaultSink.value, "mic")
+    }
+
+    override fun open(spec: PulseStreamSpec): PulseStream {
+        answer()
+        return FakeStream(spec).also { streams += it }
+    }
 }
 
 private class Block(val samples: List<Float>, val time: Long?, val gap: Long)
@@ -132,7 +159,29 @@ class LinuxAudioHostTest {
     private val api = FakePulse()
     private val sink = Sink()
 
-    private fun TestScope.host() = LinuxAudioHost(api, backgroundScope, nanoTime = { 10_000_000_000L })
+    private val clock: MutableStateFlow<Long> = MutableStateFlow(10_000_000_000L)
+
+    private fun TestScope.host() = LinuxAudioHost(api, backgroundScope, nanoTime = { clock.value })
+
+    private fun TestScope.follow() {
+        repeat(3) { tick() }
+    }
+
+    /** A recording of the machine's sound at 1000 frames a second, started. */
+    private fun TestScope.deviceAudio(): DesktopCaptureStream {
+        val stream = host().openDeviceAudio(DesktopDeviceAudioTarget.WholeSystem, request(rate = 1_000), sink)
+        stream.start()
+        api.streams.single().awaitRun()
+        runCurrent()
+        return stream
+    }
+
+    private fun addHdmi() {
+        api.nodes.update {
+            it + sink("hdmi") + source("hdmi.monitor", monitor = true)
+        }
+        api.defaultSink.value = "hdmi"
+    }
 
     private fun request(rate: Int = 16_000, id: String? = null) =
         DesktopStreamRequest(DesktopStreamFormat(rate, 1, DesktopSampleFormat.FLOAT32), id, framesPerBuffer = 4)
@@ -191,6 +240,7 @@ class LinuxAudioHostTest {
         assertEquals(DesktopStreamFormat(1_000, 1, DesktopSampleFormat.FLOAT32), stream.format)
         val pulse: FakeStream = api.streams.single()
         stream.start()
+        assertEquals(listOf("flush", "uncork"), pulse.awaitRun())
 
         pulse.deliver(1f, 2f, ageMicros = 2_000)
         pulse.hole(3)
@@ -210,7 +260,7 @@ class LinuxAudioHostTest {
         // The block starts 4 frames into the fragment whose first frame was 6 ms old.
         assertEquals(9_998_000_000L, last.time)
         stream.close()
-        assertEquals(listOf("flush", "uncork", "cork", "dispose"), pulse.events.toList())
+        assertEquals(listOf("cork", "dispose"), pulse.events.toList())
     }
 
     @Test
@@ -252,6 +302,7 @@ class LinuxAudioHostTest {
         val stream = host().openCapture(request(), sink)
         val pulse: FakeStream = api.streams.single()
         stream.start()
+        pulse.awaitRun()
         runCurrent()
 
         repeat(3) { tick() }
@@ -276,9 +327,8 @@ class LinuxAudioHostTest {
         assertEquals("flush", first.events.next())
         assertEquals("uncork", first.events.next())
 
-        api.nodes.update { it + sink("hdmi") }
-        api.defaultSink.value = "hdmi"
-        tick()
+        addHdmi()
+        follow()
         first.signal()
 
         assertEquals("dispose", first.events.next())
@@ -353,5 +403,193 @@ class LinuxAudioHostTest {
 
         assertEquals(listOf("dispose"), pulse.events.toList())
         assertNull(sink.errors.poll())
+    }
+
+    @Test
+    fun theDeviceListIsRefreshedByPollingAndKeptWhenTheServerDoesNotAnswer() = runTest {
+        val devices = host().devices
+        assertEquals(listOf("speaker", "mic"), devices.value.map { it.id })
+
+        api.nodes.update { it + source("usb") }
+        assertEquals(listOf("speaker", "mic"), devices.value.map { it.id })
+        repeat(2) { tick() }
+        assertEquals(listOf("speaker", "mic", "usb"), devices.value.map { it.id })
+
+        api.down.value = true
+        repeat(4) { tick() }
+        assertEquals(listOf("speaker", "mic", "usb"), devices.value.map { it.id })
+    }
+
+    @Test
+    fun aRefusedWriteIsALostDeviceWithTheServersCode() = runTest {
+        val errors: LinkedBlockingQueue<DesktopAudioException> = LinkedBlockingQueue()
+        val source = object : DesktopRenderSource {
+            override fun read(buffer: FloatArray, frames: Int): Int = frames
+
+            override fun onError(error: DesktopAudioException) = errors.put(error)
+        }
+        val stream = host().openRender(request(), source)
+        val pulse: FakeStream = api.streams.single()
+        pulse.writeError.value = 11
+        pulse.room.value = 4
+
+        stream.start()
+
+        val error: DesktopAudioException = errors.next()
+        assertEquals(DesktopAudioError.DEVICE_LOST, error.error)
+        assertEquals(11L, error.platformCode)
+        stream.close()
+    }
+
+    @Test
+    fun aMovedStreamIsDescribedFromWhatIsKnownInItsOwnDirection() = runTest {
+        val routes: LinkedBlockingQueue<DesktopDevice> = LinkedBlockingQueue()
+        val source = object : DesktopRenderSource {
+            override fun read(buffer: FloatArray, frames: Int): Int = frames
+
+            override fun onError(error: DesktopAudioException) = Unit
+
+            override fun onRouteChanged(device: DesktopDevice) = routes.put(device)
+        }
+        val stream = host().openRender(request(), source)
+        val pulse: FakeStream = api.streams.single()
+        stream.start()
+        assertEquals("uncork", pulse.events.next())
+        // The server cannot be asked: what the stream thread tells comes from what the host knew.
+        api.down.value = true
+
+        pulse.node.value = "new"
+        pulse.signal()
+
+        val device: DesktopDevice = routes.next()
+        assertEquals("new", device.id)
+        assertTrue(device.isOutput)
+        assertTrue(!device.isInput)
+        stream.close()
+    }
+
+    @Test
+    fun followingTheDefaultSendsOutThePartialBlockAndReportsWhatWasMissed() = runTest {
+        val stream = deviceAudio()
+        val first: FakeStream = api.streams.single()
+        // Two frames captured at 9.990 s and 9.991 s.
+        first.deliver(1f, 2f, ageMicros = 10_000)
+        addHdmi()
+        follow()
+        first.signal()
+
+        val partial: Block = sink.blocks.next()
+        assertEquals(listOf(1f, 2f), partial.samples)
+        assertEquals(9_990_000_000L, partial.time)
+        assertEquals(0L, partial.gap)
+        assertEquals("hdmi.monitor", sink.routes.next())
+        // The new stream starts at 9.996 s: 4 frames are missing after 9.992 s.
+        val second: FakeStream = api.streams.last()
+        second.deliver(3f, 4f, 5f, 6f, ageMicros = 4_000)
+        val after: Block = sink.blocks.next()
+        assertEquals(listOf(3f, 4f, 5f, 6f), after.samples)
+        assertEquals(4L, after.gap)
+        stream.close()
+    }
+
+    @Test
+    fun aMoveThatCannotOpenEndsTheStreamAndAnotherStartTriesAgain() = runTest {
+        val stream = deviceAudio()
+        val first: FakeStream = api.streams.single()
+        addHdmi()
+        follow()
+        api.down.value = true
+
+        first.signal()
+
+        assertEquals(DesktopAudioError.FAILED, sink.errors.next().error)
+        stream.stop()
+        api.down.value = false
+        stream.start()
+        first.awaitRun()
+        first.deliver(1f, 2f, 3f, 4f)
+        assertEquals(listOf(1f, 2f, 3f, 4f), sink.blocks.next().samples)
+        stream.close()
+    }
+
+    @Test
+    fun anIdleOutputDoesNotEndDeviceAudioAndTheSilentTimeIsReported() = runTest {
+        val stream = deviceAudio()
+        val pulse: FakeStream = api.streams.single()
+        pulse.deliver(1f, 2f, 3f, 4f, ageMicros = 4_000)
+        assertEquals(0L, sink.blocks.next().gap)
+
+        repeat(30) { tick() }
+        assertTrue(sink.errors.isEmpty())
+        clock.update { it + 3_000_000_000L }
+        pulse.deliver(5f, 6f, 7f, 8f, ageMicros = 4_000)
+
+        // The recording had reached 10.000 s; the fragment was captured at 12.996 s.
+        assertEquals(2_996L, sink.blocks.next().gap)
+        stream.close()
+    }
+
+    @Test
+    fun whatWasQueuedBeforeARunIsNotDelivered() = runTest {
+        val stream = host().openCapture(request(), sink)
+        val pulse: FakeStream = api.streams.single()
+        pulse.deliver(9f, 9f, 9f, 9f)
+        stream.start()
+        assertEquals("flush", pulse.events.next())
+        assertEquals("uncork", pulse.events.next())
+
+        pulse.deliver(1f, 2f, 3f, 4f)
+
+        assertEquals(listOf(1f, 2f, 3f, 4f), sink.blocks.next().samples)
+        stream.close()
+    }
+
+    @Test
+    fun closingFromTheAudioCallbackFreesTheStreamOnce() = runTest {
+        val host = host()
+        val holder: MutableStateFlow<DesktopCaptureStream?> = MutableStateFlow(null)
+        val closing = object : DesktopCaptureSink {
+            override fun onAudio(buffer: FloatArray, frames: Int, captureTimeNanos: Long?, platformGapFrames: Long) {
+                holder.value?.close()
+            }
+
+            override fun onError(error: DesktopAudioException) = Unit
+        }
+        val stream = host.openCapture(request(), closing)
+        holder.value = stream
+        val pulse: FakeStream = api.streams.single()
+        stream.start()
+        pulse.awaitRun()
+
+        pulse.deliver(1f, 2f, 3f, 4f)
+
+        assertEquals(listOf("cork", "dispose"), listOf(pulse.events.next(), pulse.events.next()))
+        stream.close()
+        assertNull(pulse.events.poll())
+    }
+
+    @Test
+    fun aBlockReadWhileFlushedIsNotQueued() = runTest {
+        val reads: MutableStateFlow<Int> = MutableStateFlow(0)
+        val holder: MutableStateFlow<DesktopRenderStream?> = MutableStateFlow(null)
+        val source = object : DesktopRenderSource {
+            override fun read(buffer: FloatArray, frames: Int): Int {
+                val next: Int = reads.updateAndGet { it + 1 }
+                buffer.fill(next.toFloat())
+                if (next == 1) holder.value?.flush()
+                return frames
+            }
+
+            override fun onError(error: DesktopAudioException) = Unit
+        }
+        val stream = host().openRender(request(), source)
+        holder.value = stream
+        val pulse: FakeStream = api.streams.single()
+        pulse.room.value = 4
+
+        stream.start()
+
+        assertContentEquals(listOf(2f, 2f, 2f, 2f), pulse.written.next())
+        stream.close()
     }
 }

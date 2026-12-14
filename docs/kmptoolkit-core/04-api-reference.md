@@ -227,10 +227,11 @@ The Linux host (JDK 22+, `ffm`, over `libpulse`; PipeWire serves the same protoc
 |---|---|
 | Server | The host is created only when a PulseAudio server answers; it is never started by the library. |
 | Formats | 32-bit float at the rate and channel count asked for: the server converts. |
-| Devices | Sources are inputs and sinks outputs, ids are their PulseAudio names. Monitor sources are not listed. `value` is asked from the server on every access; collectors get changes, looked for every 2 s. |
+| Devices | Sources are inputs and sinks outputs, ids are their PulseAudio names. Monitor sources are not listed. The server is asked every 2 s on a connection the queries share; `value` answers from the last answer without a round-trip, and a query that fails keeps the list. |
 | Following defaults | A stream on the default device is moved by the server, which `onRouteChanged` reports. A stream opened on a named device never moves and ends with `DEVICE_LOST` when the device goes. |
-| Device audio | `WholeSystem` records the monitor of the default sink and follows it within a second. Own or other process: `PLATFORM_CANNOT`. |
+| Device audio | `WholeSystem` records the monitor of the default sink and follows it within about three seconds, reporting what was missed as `platformGapFrames`. An output that sends nothing while idle does not end the stream; the silent time is reported the same way when sound returns. Own or other process: `PLATFORM_CANNOT` (`openDeviceAudio` fails with `FAILED`). |
 | Processing, permission, AAC | None: no voice processing, `UNKNOWN` permission, no AAC encoder. |
+| Bindings | 64-bit little-endian processes only; anything else falls back to Java Sound. |
 | Capture time | The clock at the read minus the latency the server tells; `null` until it tells one. Holes the server reports are `platformGapFrames`. |
 | Playback position | `playedFrames` is what was written minus the server's latency; `latencyFrames` is 0. |
 

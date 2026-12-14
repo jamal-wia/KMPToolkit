@@ -18,13 +18,12 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 /**
  * The host over the PulseAudio client library, for the process.
@@ -34,43 +33,48 @@ import kotlinx.coroutines.flow.flow
  */
 internal fun linuxAudioHost(): DesktopAudioHost {
     val api = FfmPulseApi()
-    api.snapshot()
-    return LinuxAudioHost(api, CoroutineScope(SupervisorJob() + Dispatchers.IO))
+    val first: PulseSnapshot = api.snapshot()
+    return LinuxAudioHost(api, CoroutineScope(SupervisorJob() + Dispatchers.IO), first = first)
 }
 
 /**
  * [DesktopAudioHost] over PulseAudio: sources and sinks as devices, the monitor of the default sink as the sound of the
  * machine. The server converts to the rate and channel count asked for. It offers no per-application capture and no
- * voice processing, and it has no AAC encoder. Device changes are polled.
+ * voice processing, and it has no AAC encoder.
+ *
+ * The server is asked for its devices every [pollInterval] on [scope]; [devices] answers from the last answer, so
+ * reading it costs no round-trip, and a query that fails keeps the list.
  */
 internal class LinuxAudioHost(
     private val api: PulseApi,
     private val scope: CoroutineScope,
     private val nanoTime: () -> Long = System::nanoTime,
     private val pollInterval: Duration = 2.seconds,
+    first: PulseSnapshot? = null,
 ) : DesktopAudioHost {
 
     override val runtime: DesktopAudioRuntime = DesktopAudioRuntime.NATIVE_LINUX
 
-    /** [StateFlow.value] is asked from the server each time; a collector gets the changes, looked for every interval. */
-    @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
-    override val devices: StateFlow<List<DesktopDevice>> = object : StateFlow<List<DesktopDevice>> {
-        override val value: List<DesktopDevice> get() = readDevices()
+    private val known: MutableStateFlow<PulseSnapshot> =
+        MutableStateFlow(first ?: snapshotOrNull() ?: PulseSnapshot(emptyList(), null, null))
 
-        override val replayCache: List<List<DesktopDevice>> get() = listOf(value)
+    private val listed: MutableStateFlow<List<DesktopDevice>> = MutableStateFlow(known.value.devices())
 
-        override suspend fun collect(collector: FlowCollector<List<DesktopDevice>>): Nothing {
-            flow {
-                while (true) {
-                    emit(readDevices())
-                    delay(pollInterval)
-                }
-            }.distinctUntilChanged().collect(collector)
-            error("the device list never ends")
+    override val devices: StateFlow<List<DesktopDevice>> = listed.asStateFlow()
+
+    init {
+        scope.launch {
+            while (true) {
+                delay(pollInterval)
+                snapshotOrNull()?.let(::learn)
+            }
         }
     }
 
-    private fun readDevices(): List<DesktopDevice> = snapshotOrNull()?.devices().orEmpty()
+    private fun learn(snapshot: PulseSnapshot) {
+        known.value = snapshot
+        listed.value = snapshot.devices()
+    }
 
     private fun snapshotOrNull(): PulseSnapshot? = try {
         api.snapshot()
@@ -90,13 +94,13 @@ internal class LinuxAudioHost(
     override fun openCapture(request: DesktopStreamRequest, sink: DesktopCaptureSink): DesktopCaptureStream {
         requireNode(request.deviceId, isSink = false)
         val route = Route(spec(request, capture = true, request.deviceId, pinned = request.deviceId != null))
-        return LinuxCaptureStream(api, route, ::watch, nanoTime, request.framesPerBuffer, sink).open()
+        return LinuxCaptureStream(api, route, ::watch, ::describe, nanoTime, request.framesPerBuffer, sink).open()
     }
 
     override fun openRender(request: DesktopStreamRequest, source: DesktopRenderSource): DesktopRenderStream {
         requireNode(request.deviceId, isSink = true)
         val route = Route(spec(request, capture = false, request.deviceId, pinned = request.deviceId != null))
-        return LinuxRenderStream(api, route, ::watch, request.framesPerBuffer, source).open()
+        return LinuxRenderStream(api, route, ::watch, ::describe, request.framesPerBuffer, source).open()
     }
 
     override fun openDeviceAudio(
@@ -105,16 +109,33 @@ internal class LinuxAudioHost(
         sink: DesktopCaptureSink,
     ): DesktopCaptureStream {
         if (target != DesktopDeviceAudioTarget.WholeSystem) {
-            throw DesktopAudioException(DesktopAudioError.UNSUPPORTED_RUNTIME)
+            // The platform cannot, as deviceAudioSupport says; the error values have no word for that.
+            throw DesktopAudioException(DesktopAudioError.FAILED)
         }
         val monitor: String = api.snapshot().defaultMonitor()
             ?: throw DesktopAudioException(DesktopAudioError.DEVICE_NOT_FOUND)
         // The server does not move a monitor recording with the default output, so the host does.
-        val route = Route(spec(request, capture = true, monitor, pinned = true)) { snapshotOrNull()?.defaultMonitor() }
-        return LinuxCaptureStream(api, route, ::watch, nanoTime, request.framesPerBuffer, sink).open()
+        val route = Route(
+            spec(request, capture = true, monitor, pinned = true),
+            follow = { known.value.defaultMonitor() },
+            // An idle output may send nothing at all: that is not a loss while its monitor exists.
+            mayBeSilent = { node -> known.value.nodes.any { it.name == node } },
+        )
+        return LinuxCaptureStream(api, route, ::watch, ::describe, nanoTime, request.framesPerBuffer, sink).open()
     }
 
     private fun watch(present: () -> Boolean): DesktopStallWatch = DesktopStallWatch(scope, present = present)
+
+    /** From what is already known: this runs on a stream thread. */
+    private fun describe(node: String, capture: Boolean): DesktopDevice {
+        val snapshot: PulseSnapshot = known.value
+        return snapshot.devices().firstOrNull { it.id == node } ?: DesktopDevice(
+            id = node,
+            name = snapshot.nodes.firstOrNull { it.name == node }?.description ?: node,
+            isInput = capture,
+            isOutput = !capture,
+        )
+    }
 
     private fun requireNode(name: String?, isSink: Boolean) {
         if (name == null) return
