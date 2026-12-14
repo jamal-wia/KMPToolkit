@@ -314,7 +314,7 @@ class WinAudioHostTest {
         assertEquals(DesktopDeviceAudioSupport.Status.PLATFORM_CANNOT, host.deviceAudioSupport(alone).status)
         val refused = assertFailsWith<DesktopAudioException> { host.openDeviceAudio(alone, request(), sink) }
 
-        assertEquals(DesktopAudioError.UNSUPPORTED_RUNTIME, refused.error)
+        assertEquals(DesktopAudioError.PLATFORM_CANNOT, refused.error)
         assertNull(api.captures.peek())
     }
 

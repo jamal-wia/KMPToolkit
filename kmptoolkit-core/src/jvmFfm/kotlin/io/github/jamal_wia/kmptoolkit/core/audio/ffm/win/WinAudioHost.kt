@@ -147,7 +147,7 @@ internal class WinAudioHost(
             DesktopDeviceAudioTarget.OwnProcess -> processRoute(processId, request)
             is DesktopDeviceAudioTarget.OtherProcess -> {
                 // Process loopback takes a process with its whole tree; there is no mode for one process alone.
-                if (!target.includeChildren) throw DesktopAudioException(DesktopAudioError.UNSUPPORTED_RUNTIME)
+                if (!target.includeChildren) throw DesktopAudioException(DesktopAudioError.PLATFORM_CANNOT)
                 processRoute(target.pid, request)
             }
         }

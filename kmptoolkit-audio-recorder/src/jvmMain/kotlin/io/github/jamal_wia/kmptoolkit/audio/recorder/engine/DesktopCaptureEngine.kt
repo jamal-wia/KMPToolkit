@@ -493,6 +493,8 @@ internal class DesktopCaptureEngine(
                     DesktopAudioError.PERMISSION_DENIED -> RecorderError.PermissionDenied
                     DesktopAudioError.DEVICE_LOST -> RecorderError.InputUnavailable(reason = null)
                     DesktopAudioError.FAILED -> RecorderError.EngineFailure(operation, error)
+                    DesktopAudioError.PLATFORM_CANNOT ->
+                        RecorderError.UnsupportedSource(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
                 }
 
             /** Runs on the thread of the stream that died. */

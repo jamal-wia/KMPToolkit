@@ -151,6 +151,9 @@ class DesktopCaptureEngineTest {
             DesktopAudioError.FAILED to {
                 it is RecorderError.EngineFailure && it.operation == RecorderOperation.PREPARE
             },
+            DesktopAudioError.PLATFORM_CANNOT to {
+                it == RecorderError.UnsupportedSource(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
+            },
         )
         assertEquals(DesktopAudioError.entries.toSet(), expected.keys)
         for ((failure, matches) in expected) {

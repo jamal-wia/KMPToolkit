@@ -150,6 +150,9 @@ public enum class DesktopAudioError {
     /** A running stream stopped delivering or accepting sound. */
     DEVICE_LOST,
     FAILED,
+
+    /** The operating system has no way to do what was asked, as [DesktopDeviceAudioSupport.Status.PLATFORM_CANNOT]. */
+    PLATFORM_CANNOT,
 }
 
 /** A [DesktopAudioHost] failure. */

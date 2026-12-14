@@ -31,6 +31,7 @@ public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError :
 	public static final field DEVICE_NOT_FOUND Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError;
 	public static final field FAILED Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError;
 	public static final field PERMISSION_DENIED Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError;
+	public static final field PLATFORM_CANNOT Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError;
 	public static final field UNSUPPORTED_FORMAT Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError;
 	public static final field UNSUPPORTED_RUNTIME Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
