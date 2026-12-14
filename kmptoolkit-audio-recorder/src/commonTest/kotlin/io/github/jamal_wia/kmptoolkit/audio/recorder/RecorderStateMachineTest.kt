@@ -182,7 +182,7 @@ class RecorderStateMachineTest {
         harness.engine.supportAnswer = null
         harness.fileSystem.freeSpace = 5
         assertEquals(
-            RecorderError.InsufficientStorage("/recordings", 8L * 1024 * 1024, 5),
+            RecorderError.InsufficientStorage(RECORDINGS, 8L * 1024 * 1024, 5),
             harness.recorder.prepare(request()).errorOrNull(),
         )
         assertTrue(harness.engine.calls.none { it == "open" })

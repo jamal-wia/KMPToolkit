@@ -31,7 +31,10 @@ import kotlinx.coroutines.flow.getAndUpdate
  * [drain] waits until the stream's played position, plus the latency the host tells, has passed the last frame of
  * sound. Java Sound tells no latency of the system mixer and the device, so there a drain can end that much early.
  */
-internal class DesktopLiveEngine(private val host: DesktopAudioHost) : LiveOutputEngine {
+internal class DesktopLiveEngine(
+    private val host: DesktopAudioHost,
+    private val applicationName: String? = null,
+) : LiveOutputEngine {
 
     private val source: MutableStateFlow<LiveRenderSource?> = MutableStateFlow(null)
     private val output: MutableStateFlow<Output?> = MutableStateFlow(null)
@@ -49,6 +52,7 @@ internal class DesktopLiveEngine(private val host: DesktopAudioHost) : LiveOutpu
                     } else {
                         emptySet()
                     },
+                    applicationName = applicationName,
                 ),
                 opened,
             )
@@ -185,12 +189,13 @@ private class UnavailableLiveEngine : LiveOutputEngine {
 /** The output behind [backend], for the platform factory of the live player. */
 internal fun desktopLiveOutputEngine(
     backend: DesktopAudioBackend,
+    applicationName: String? = null,
     host: (preferNative: Boolean) -> DesktopAudioHost = ::desktopAudioHost,
 ): LiveOutputEngine = when (backend) {
-    DesktopAudioBackend.AUTO -> DesktopLiveEngine(host(true))
-    DesktopAudioBackend.JAVA_SOUND -> DesktopLiveEngine(host(false))
+    DesktopAudioBackend.AUTO -> DesktopLiveEngine(host(true), applicationName)
+    DesktopAudioBackend.JAVA_SOUND -> DesktopLiveEngine(host(false), applicationName)
     DesktopAudioBackend.NATIVE -> host(true)
         .takeIf { it.runtime != DesktopAudioRuntime.JAVA_SOUND_ONLY }
-        ?.let(::DesktopLiveEngine)
+        ?.let { DesktopLiveEngine(it, applicationName) }
         ?: UnavailableLiveEngine()
 }

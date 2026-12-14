@@ -19,6 +19,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.testing.ScriptStep
 import io.github.jamal_wia.kmptoolkit.audio.recorder.testing.ScriptedAudioInput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.testing.createTestAudioRecorder
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.files.Paths
 import io.github.jamal_wia.kmptoolkit.files.FileAccess
 import io.github.jamal_wia.kmptoolkit.files.FileResult
 import io.github.jamal_wia.kmptoolkit.files.testing.FakeFileAccess
@@ -39,7 +40,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.testTimeSource
 
 private const val DATA: String = "/lab"
-private const val CHECKLIST: String = "/lab/audio-lab-checklist.tsv"
+private val CHECKLIST: String = Paths.join("/lab", "audio-lab-checklist.tsv")
 private const val FRAMES: Int = 1_600
 
 /** A 1 kHz tone at 16 kHz, one default chunk long. */

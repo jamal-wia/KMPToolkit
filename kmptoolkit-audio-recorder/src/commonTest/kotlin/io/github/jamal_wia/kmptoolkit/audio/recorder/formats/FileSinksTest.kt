@@ -2,6 +2,7 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.formats
 
+import io.github.jamal_wia.kmptoolkit.audio.recorder.RECORDINGS
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AnyEncoder
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Codec
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DefaultAudioRecorder
@@ -55,6 +56,11 @@ private val FORMAT = PcmFormat(16_000, 1, SampleFormat.INT16)
 
 /** The recorder's view of the fake file system. */
 private class FilesView(private val files: FakeFileAccess) : RecordingFileSystem by FakeRecordingFileSystem() {
+    // The configured directory is a host path ([RECORDINGS]); the in-memory files are named by logical paths.
+    override fun resolve(directory: String, name: String): String =
+        // path-hygiene-ignore: PH4 logical names of the in-memory file system, never a host path
+        (if (directory == RECORDINGS) "/recordings" else directory) + "/" + name
+
     override fun ensureWritableDirectory(path: String): Boolean = true
     override fun freeSpaceBytes(path: String): Long = Long.MAX_VALUE
     override fun exists(path: String): Boolean = files.metadata(path) != null

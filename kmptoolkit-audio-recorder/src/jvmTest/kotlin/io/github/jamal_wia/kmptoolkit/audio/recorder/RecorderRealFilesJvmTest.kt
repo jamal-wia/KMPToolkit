@@ -6,29 +6,26 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
+import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import io.github.jamal_wia.kmptoolkit.testsupport.TestPaths
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
-import org.junit.Assume.assumeTrue
 
 internal class RecorderRealFilesJvmTest : RecorderRealFilesTests() {
     override val files: FileAccess = createFileAccess()
 
-    override fun newRoot(): String = Files.createTempDirectory("recorder").toRealPath().toString().replace('\\', '/')
+    override fun newRoot(): String = Files.createTempDirectory("recorder").toRealPath().toString()
 
     override fun deleteTree(path: String) {
         // Links are removed, never followed.
         Files.walk(Path.of(path)).use { walk -> walk.sorted(Comparator.reverseOrder()).forEach(Files::delete) }
     }
 
-    /** Skips where the host does not let this user create links. */
     private fun link(path: String, target: String) {
-        val made: Boolean = runCatching { Files.createSymbolicLink(Path.of(path), Path.of(target)) }.isSuccess
-        assumeTrue("symbolic links are not available", made)
+        Files.createSymbolicLink(Path.of(path), Path.of(target))
     }
 
     private fun exists(path: String): Boolean = Files.exists(Path.of(path), LinkOption.NOFOLLOW_LINKS)
@@ -43,7 +40,8 @@ internal class RecorderRealFilesJvmTest : RecorderRealFilesTests() {
     }
 
     @Test
-    fun aDestinationReplacedByADanglingLinkIsNotACompleteFile() = runTest {
+    fun aDestinationReplacedByADanglingLinkIsNotACompleteFile() = recorderTest {
+        TestHost.assumePosixFileSemantics("Windows keeps the name of an open file taken until it is closed")
         val (rig, path) = replacedByLink(TestPaths.join(root, "nowhere"))
         assertTrue(stopped(rig).files.none { it.complete })
         rig.recorder.cancel()
@@ -51,7 +49,8 @@ internal class RecorderRealFilesJvmTest : RecorderRealFilesTests() {
     }
 
     @Test
-    fun aDestinationReplacedByALinkToAFileLeavesTheTargetUntouched() = runTest {
+    fun aDestinationReplacedByALinkToAFileLeavesTheTargetUntouched() = recorderTest {
+        TestHost.assumePosixFileSemantics("Windows keeps the name of an open file taken until it is closed")
         File(TestPaths.join(root, "target")).writeBytes(byteArrayOf(1, 2, 3))
         val (rig, _) = replacedByLink(TestPaths.join(root, "target"))
         stopped(rig)
@@ -59,7 +58,8 @@ internal class RecorderRealFilesJvmTest : RecorderRealFilesTests() {
     }
 
     @Test
-    fun cancelRemovesALinkThatTookTheFilesPlaceAndNeverItsTarget() = runTest {
+    fun cancelRemovesALinkThatTookTheFilesPlaceAndNeverItsTarget() = recorderTest {
+        TestHost.assumePosixFileSemantics("Windows keeps the name of an open file taken until it is closed")
         File(TestPaths.join(root, "target")).writeBytes(byteArrayOf(1, 2, 3))
         val (rig, path) = replacedByLink(TestPaths.join(root, "target"))
         rig.recorder.cancel()
@@ -69,7 +69,8 @@ internal class RecorderRealFilesJvmTest : RecorderRealFilesTests() {
     }
 
     @Test
-    fun cancelLeavesADirectoryWithContentThatTookTheFilesPlace() = runTest {
+    fun cancelLeavesADirectoryWithContentThatTookTheFilesPlace() = recorderTest {
+        TestHost.assumePosixFileSemantics("Windows keeps the name of an open file taken until it is closed")
         val rig: Rig = rig()
         val path: String = prepared(rig, request()).single()
         files.delete(path)

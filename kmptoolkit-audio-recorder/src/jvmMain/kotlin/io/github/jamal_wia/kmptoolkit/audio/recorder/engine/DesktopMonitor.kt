@@ -32,7 +32,10 @@ internal const val MONITOR_QUEUE_BLOCKS: Int = 4
  * needs a native host and a default output it reports as wired; Java Sound does not tell what an output is, and a
  * USB or Bluetooth output may as well be a speaker. It is lost when the default output stops being wired.
  */
-internal class DesktopMonitor(private val host: DesktopAudioHost) : MonitorPort {
+internal class DesktopMonitor(
+    private val host: DesktopAudioHost,
+    private val applicationName: String? = null,
+) : MonitorPort {
 
     private val playing: MutableStateFlow<Playing?> = MutableStateFlow(null)
 
@@ -58,6 +61,7 @@ internal class DesktopMonitor(private val host: DesktopAudioHost) : MonitorPort 
                 DesktopStreamRequest(
                     DesktopStreamFormat(format.sampleRate, format.channelCount, DesktopSampleFormat.FLOAT32),
                     framesPerBuffer = maxOf(1, format.sampleRate / 100),
+                    applicationName = applicationName,
                 ),
                 queue,
             )

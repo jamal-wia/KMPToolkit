@@ -149,8 +149,8 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorder$D
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorderFactory_jvmKt {
 	public static final fun createAudioInputs (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioBackend;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioInputs;
 	public static synthetic fun createAudioInputs$default (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioBackend;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioInputs;
-	public static final fun createAudioRecorder (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioBackend;Lkotlin/coroutines/CoroutineContext;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorder;
-	public static synthetic fun createAudioRecorder$default (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioBackend;Lkotlin/coroutines/CoroutineContext;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorder;
+	public static final fun createAudioRecorder (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioBackend;Lkotlin/coroutines/CoroutineContext;Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorder;
+	public static synthetic fun createAudioRecorder$default (Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioBackend;Lkotlin/coroutines/CoroutineContext;Ljava/lang/String;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorder;
 }
 
 public abstract class io/github/jamal_wia/kmptoolkit/audio/recorder/AudioSources {

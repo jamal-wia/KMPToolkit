@@ -20,6 +20,7 @@ class PulseLayoutsTest {
         assertEquals(308L, node("related_index"))
         assertEquals(312L, node("related_name"))
         assertEquals(344L, node("proplist"))
+        assertEquals(392L, node("active_port"))
         assertEquals(48L, PulseLayouts.offset(PulseLayouts.SERVER_INFO, "default_sink_name"))
         assertEquals(56L, PulseLayouts.offset(PulseLayouts.SERVER_INFO, "default_source_name"))
         assertEquals(12L, PulseLayouts.SAMPLE_SPEC.byteSize())

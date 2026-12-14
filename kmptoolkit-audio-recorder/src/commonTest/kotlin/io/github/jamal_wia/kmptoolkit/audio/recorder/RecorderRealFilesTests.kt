@@ -12,6 +12,7 @@ import io.github.jamal_wia.kmptoolkit.files.FileResult
 import io.github.jamal_wia.kmptoolkit.files.FileWriter
 import io.github.jamal_wia.kmptoolkit.files.WriteOptions
 import io.github.jamal_wia.kmptoolkit.files.getOrNull
+import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import io.github.jamal_wia.kmptoolkit.testsupport.TestPaths
 import kotlin.random.Random
 import kotlin.test.AfterTest
@@ -28,6 +29,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestResult
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.testTimeSource
@@ -60,10 +62,26 @@ internal abstract class RecorderRealFilesTests {
 
     protected class Rig(val engine: ScriptedEngine, val recorder: AudioRecorder)
 
+    private val rigs: MutableList<Rig> = mutableListOf()
+
+    /**
+     * [runTest] that releases every rig when the body ends, however it ends. A recorder left recording by a
+     * failed assertion or a skipped test keeps its free-space watchdog scheduled, and [runTest] would then
+     * advance virtual time for ever instead of reporting.
+     */
+    protected fun recorderTest(body: suspend TestScope.() -> Unit): TestResult = runTest {
+        try {
+            body()
+        } finally {
+            rigs.forEach { it.recorder.release() }
+            rigs.clear()
+        }
+    }
+
     protected fun TestScope.rig(access: FileAccess = files): Rig {
         val engine = ScriptedEngine()
         val dispatcher = StandardTestDispatcher(testScheduler)
-        return Rig(engine, createAudioRecorder(engine, access, dispatcher, testTimeSource))
+        return Rig(engine, createAudioRecorder(engine, access, dispatcher, testTimeSource)).also { rigs += it }
     }
 
     protected fun request(
@@ -110,7 +128,7 @@ internal abstract class RecorderRealFilesTests {
     }
 
     @Test
-    fun aRecordingLeavesExactlyItsFilesAndACancelledOneNothing() = runTest {
+    fun aRecordingLeavesExactlyItsFilesAndACancelledOneNothing() = recorderTest {
         val rig: Rig = rig()
         val outputs = listOf(WavOutput(), EncodedOutput(OutputId("flac"), Codec.Flac()))
         val announced: List<String> = prepared(rig, request(outputs))
@@ -126,7 +144,7 @@ internal abstract class RecorderRealFilesTests {
     }
 
     @Test
-    fun everyFinishedFileIsPlayableAndNeverDeletedByTheRecorderItCameFrom() = runTest {
+    fun everyFinishedFileIsPlayableAndNeverDeletedByTheRecorderItCameFrom() = recorderTest {
         val rig: Rig = rig()
         val kept: MutableList<String> = mutableListOf()
 
@@ -157,7 +175,7 @@ internal abstract class RecorderRealFilesTests {
     }
 
     @Test
-    fun aResultTheAppDeletedIsPlainAbsence() = runTest {
+    fun aResultTheAppDeletedIsPlainAbsence() = recorderTest {
         val rig: Rig = rig()
         prepared(rig, request())
         record(rig)
@@ -170,7 +188,8 @@ internal abstract class RecorderRealFilesTests {
     }
 
     @Test
-    fun aDirectoryDeletedBeforeOrDuringARecording() = runTest {
+    fun aDirectoryDeletedBeforeOrDuringARecording() = recorderTest {
+        TestHost.assumePosixFileSemantics("Windows does not delete a directory holding an open file")
         val rig: Rig = rig()
         val directory = TestPaths.join(root, "nested/deeper")
         prepared(rig, request(directory = directory))
@@ -190,7 +209,7 @@ internal abstract class RecorderRealFilesTests {
     }
 
     @Test
-    fun aFullVolumeMidRecordingKeepsTheFileAndNoLitter() = runTest {
+    fun aFullVolumeMidRecordingKeepsTheFileAndNoLitter() = recorderTest {
         var full = false
         val scarce: FileAccess = object : FileAccess by files {
             override fun freeSpaceBytes(path: String): Long? = if (full) 0L else files.freeSpaceBytes(path)
@@ -208,7 +227,7 @@ internal abstract class RecorderRealFilesTests {
     }
 
     @Test
-    fun aParentThatIsAFileIsRefusedBeforeTheInputIsOpened() = runTest {
+    fun aParentThatIsAFileIsRefusedBeforeTheInputIsOpened() = recorderTest {
         files.writeAtomically(TestPaths.join(root, "plain"), byteArrayOf(1))
         val rig: Rig = rig()
         val result = rig.recorder.prepare(request(directory = TestPaths.join(root, "plain/inside")))
@@ -218,7 +237,7 @@ internal abstract class RecorderRealFilesTests {
     }
 
     @Test
-    fun aPrepareThatFindsNoSpaceLeavesNothingOfItsOwn() = runTest {
+    fun aPrepareThatFindsNoSpaceLeavesNothingOfItsOwn() = recorderTest {
         files.writeAtomically(TestPaths.join(root, "mine.wav"), byteArrayOf(1, 2, 3))
         val scarce: FileAccess = object : FileAccess by files {
             override fun createWriter(path: String, options: WriteOptions): FileResult<FileWriter> =
@@ -234,7 +253,8 @@ internal abstract class RecorderRealFilesTests {
     }
 
     @Test
-    fun aRecorderThatGaveItsPathAwayNeverDeletesTheNextOnesFile() = runTest {
+    fun aRecorderThatGaveItsPathAwayNeverDeletesTheNextOnesFile() = recorderTest {
+        TestHost.assumePosixFileSemantics("Windows refuses to replace a file another writer holds open")
         val path = TestPaths.join(root, "shared.wav")
         val first: Rig = rig()
         val second: Rig = rig()
@@ -249,7 +269,7 @@ internal abstract class RecorderRealFilesTests {
     }
 
     @Test
-    fun eightRecordersPreparingInOneNewDirectoryAtOnceAllComplete() = runTest {
+    fun eightRecordersPreparingInOneNewDirectoryAtOnceAllComplete() = recorderTest {
         val directory = TestPaths.join(root, "a/b/c")
         val rigs: List<Rig> = List(8) { rig() }
         // The scripted microphones are apart: each recorder of the factory owns its own.
@@ -266,7 +286,7 @@ internal abstract class RecorderRealFilesTests {
     }
 
     @Test
-    fun randomOperationSequencesNeverLeaveLitter() = runTest {
+    fun randomOperationSequencesNeverLeaveLitter() = recorderTest {
         files.createDirectories(TestPaths.join(root, "taken.wav"))
         for (seed in 0 until 12) {
             val random = Random(seed)
@@ -322,7 +342,7 @@ internal abstract class RecorderRealFilesTests {
     }
 
     @Test
-    fun anOwnerOfASharedPathNeverLosesItsFileToAnotherRecorder() = runTest {
+    fun anOwnerOfASharedPathNeverLosesItsFileToAnotherRecorder() = recorderTest {
         files.createDirectories(TestPaths.join(root, "x"))
         val spellings: List<List<String>> = listOf("a", "b").map {
             // path-hygiene-ignore: PH4 the unnormalised spellings of one path are what the test is about
@@ -389,7 +409,7 @@ internal abstract class RecorderRealFilesTests {
     }
 
     @Test
-    fun aDirectoryNameThatClimbsOutOfTheBaseIsNotWrittenOutsideIt() = runTest {
+    fun aDirectoryNameThatClimbsOutOfTheBaseIsNotWrittenOutsideIt() = recorderTest {
         val base = TestPaths.join(root, "base")
         val dispatcher = StandardTestDispatcher(testScheduler)
         val engine = ScriptedEngine()
@@ -419,7 +439,7 @@ internal abstract class RecorderRealFilesTests {
     }
 
     @Test
-    fun hostileExplicitPathsGiveATypedAnswerAndTheRecorderStaysUsable() = runTest {
+    fun hostileExplicitPathsGiveATypedAnswerAndTheRecorderStaysUsable() = recorderTest {
         files.createDirectories(TestPaths.join(root, "folder.wav"))
         files.writeAtomically(TestPaths.join(root, "folder.wav/keep"), byteArrayOf(7))
         val rig: Rig = rig()

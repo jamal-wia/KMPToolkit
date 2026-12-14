@@ -356,7 +356,7 @@ rows are measurements, never test verdicts.
 |---|---|
 | Android | `./gradlew :sample:installDebug`, then "Audio Lab" on the sample's main screen. |
 | iOS | Open `sample/ios-host/AudioLab.xcodeproj` and run `AudioLab` on a device; signing and the App Group are in `sample/ios-host/README.md`. The simulator has no broadcast picker and no Bluetooth. |
-| Desktop | `./gradlew :sample:shared:run` (JDK 25). Add `-Paudiolab.jdk=21` to run as a JDK 21 app does, on Java Sound (rows M1, W1, L1). On macOS rows M1c, M2, M2a, M3, M3a, M3b and M4 need `./gradlew :sample:shared:runDistributable`, the packaged app: under `run`, macOS asks for the permissions as the terminal or IDE. Files go to `~/AudioLab`; details in `sample/README.md`. |
+| Desktop | `./gradlew :sample:shared:run` (JDK 25). Add `-Paudiolab.jdk=21` to run as a JDK 21 app does, on Java Sound (rows M1, W1, L1). On macOS rows M1c, M2, M2a, M3, M3a, M3b and M4 need `./gradlew :sample:shared:runDistributable`, the packaged app: under `run`, macOS asks for the permissions as the terminal or IDE. The checklist and exports go to `~/AudioLab`; each recording's path is shown under "Result and files" ("Open"). Details in `sample/README.md`. |
 
 The screen's sections are used by name below. "Request" holds the format, sources, input, processing, outputs and
 policies; press "Permission", "Prepare", "Start" and "Stop" under "Recording". "Log" shows every event with its
@@ -386,7 +386,7 @@ Run on an API 24-25 device or image for A3a, on API 29-30 and on a current devic
 | A12 | Load the device (screen recording plus a heavy app) during a long recording. | Every loss is an `AudioLost` with a position; chunk capture times advance with the audio. Record whether overruns are ever told. Then 10 minutes with no added load: no `AudioLost` at all. |
 | A13 | "Monitoring" with wired headphones: clap at the microphone, record the headphone output with another device; then try without headphones. | Note the offset as the latency; wired headphones on Android: at most 200 ms. Without headphones it is refused or reported as stopped. |
 | A14 | "Loop the stream" for 5 minutes. | Note the number of underruns in the log. |
-| A15 | "Open in a separate process (A15)", record there and rotate the device. | Recording goes on. Mark this row after the others, or in one process only. |
+| A15 | "Open in a separate process (A15)", record there and rotate the device. | Recording goes on. Both processes save into one checklist; press "Export results" in either after a save. |
 | A16 | "Allow screen capture", sources "Device audio", then "Both, separate" and "Both, mixed", with a media app and a voice-call app. | Media is captured, the call app stays silent, separate tracks stay aligned over a silent stretch. |
 | A16a | Stop the screen capture from the system notification while recording device audio. | `ProjectionStopped`; files are finished. |
 
