@@ -54,7 +54,7 @@ the second time with the exact elapsed.
 | `suspend cancel(): RecorderResult<Unit>` | closes the input and deletes every created file |
 | `release()`, `close()` | idempotent, never throws; an active recording is stopped and kept, its last writes may finish just after |
 
-Call the operations from one thread. Only `IllegalArgumentException` (request constructors) and
+Operations may be called from any thread, one at a time in the order you mean. Only `IllegalArgumentException` (request constructors) and
 `CancellationException` are thrown.
 
 ## Processing

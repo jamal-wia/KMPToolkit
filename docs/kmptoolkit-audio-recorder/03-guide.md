@@ -262,14 +262,81 @@ With `InterruptionPolicy.Continue` the first two carry on when the system allows
 `MonitoringStopped`, `TriggerFired`, `OutputFailed`, `PartCompleted`, `ExtensionFileFailed`, `EventsLost`. Collect before `prepare` to see
 everything.
 
+## Recording in the background
+
+The recorder has to live as long as the recording must, which is longer than the screen that started it. A recorder
+released in a ViewModel's `onCleared` ends the recording when the user navigates away.
+
+**Android.** Keep the recorder in an application-scoped holder and run a foreground service of type `microphone` (and
+`mediaProjection` for device audio) while it records. The library starts no service and shows no notification.
+
+```kotlin
+object Recording {                                   // or a singleton of your DI graph
+    private var instance: AudioRecorder? = null
+    fun recorder(context: Context): AudioRecorder =
+        instance ?: createAudioRecorder(context.applicationContext).also { instance = it }
+}
+
+class RecordingService : Service() {
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Your channel and notification; a tap on it should lead back to the recording screen.
+        ServiceCompat.startForeground(
+            this, NOTIFICATION_ID, notification(),
+            if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0,
+        )
+        return START_NOT_STICKY
+    }
+}
+```
+
+Start the service while the app is visible, then `prepare` and `start`; after `stop` or `cancel` call `stopService`. The
+screen only observes `Recording.recorder(context).state`. On API 33+ ask for `POST_NOTIFICATIONS` if the notification
+must be visible.
+
+**iOS.** Add the `audio` background mode and own the recorder outside the screen (an app-level object): releasing it in
+`deinit` or `onDisappear` of a view ends the recording.
+
+**Desktop.** Nothing special.
+
+Ask for the microphone permission before `prepare`; `kmptoolkit-permission` does it with `CommonPermission.Microphone`.
+
+## Finding recordings after a crash
+
+A generated file name does not carry the `RecordingId`. To match files to your sessions after the process is killed,
+store `PreparedRecording.files` together with your session between `prepare` and `start`, or give each output its own
+`path`. A WAV, FLAC or Opus file found there is readable up to its last write; M4A is not.
+
+```kotlin
+val prepared = recorder.prepare(request).getOrNull() ?: return
+sessions.save(sessionId, prepared.files.map { it.path })
+recorder.start()
+```
+
+## More recipes
+
+- **Save the last 30 seconds.** `preRoll = 30.seconds` keeps them while the recorder is `Armed`; `start()` then `stop()`
+  writes them, and the next `prepare` opens the input again.
+- **Push-to-talk.** `pause()` and `resume()` with `PauseBehavior.KeepInput` answer at once and the privacy indicator stays
+  on. With the default `ReleaseInput` every press waits for the device to open again.
+- **Choosing a microphone.** `AudioInputs.devices.value.filter { it.isInput }` lists them and
+  `InputSelection.Device(id)` takes one. Before storing an `AudioDeviceId` see whether it lasts: on Android it does not
+  (it is new after a reconnect or a restart; store the kind and name), on iOS it is the port's UID, on a native desktop
+  host it is kept across restarts, and on Java Sound it is the device name, numbered when two share it.
+- **Device audio from common code.** The device source is per platform, since Android needs a `MediaProjection`:
+  declare `expect fun deviceAudioSource(): AudioSources?` and return `null` where you have none.
+
 ## Ownership and release
 
-Whoever creates the recorder releases it, once: a ViewModel's `onCleared`, a component's `doOnDestroy`, a `deinit`.
-Release `AudioInputs` and players too. A cancelled `prepare` leaves nothing open.
+The object that lives as long as the recording must owns the recorder and releases it, once: an application-scoped
+holder or a service, or, when the recording ends with its screen, a ViewModel's `onCleared`, a component's
+`doOnDestroy`, a `deinit`. Release `AudioInputs` and players too. A cancelled `prepare` leaves nothing open.
 
 ## Common mistakes
 
-- Collecting `audio` after `start()` and missing the first chunks.
+- Collecting `AudioRecorder.audio` after `start()` and missing the first chunks: `PreparedRecording.audio` misses
+  none.
 - Treating `release()` as if the files were closed when it returns.
 - Assuming a feature exists: ask `support` or handle the typed refusal.
 - Expecting `requireHeadphones = true` to work on Java Sound, or with a USB or Bluetooth output on desktop.

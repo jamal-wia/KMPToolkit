@@ -26,7 +26,8 @@ import kotlinx.coroutines.flow.StateFlow
  * [state] can publish [RecorderState.Paused] twice, the second time with the exact elapsed. Nothing is thrown except
  * [IllegalArgumentException] from request constructors and `CancellationException`.
  *
- * Call the operations from one thread; the flows can be collected from anywhere. The caller owns the recorder and
+ * Operations may be called from any thread, since transitions are serialised, but call them one at a time in the
+ * order you mean. The flows can be collected from anywhere. The caller owns the recorder and
  * calls [release] once. This library declares no permission and requests none, except on a macOS
  * desktop with the native host (JDK 22+), where [prepare] asks while the permission is undecided.
  *

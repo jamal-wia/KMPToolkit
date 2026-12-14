@@ -17,7 +17,7 @@ val prepared: PreparedRecording = when (val result = recorder.prepare(request)) 
 }
 // Buffered since prepare, completes after the last chunk of this recording.
 scope.launch { prepared.audio?.collect { chunk -> send(chunk.samples) } }
-recorder.start().errorOrNull()?.let(::handle)
+recorder.start().errorOrNull()?.let(::handle)    // StartRefused, MicrophoneBusy: nothing is recording
 ```
 
 ## What it does
@@ -60,7 +60,8 @@ Common to all of them:
 - **Not a player.** Live playback is in `kmptoolkit-audio-player`.
 - **Not a resumer by default.** `InterruptionPolicy.Stop` ends the recording on a system interruption; `Continue` is
   opt-in.
-- **Not safe to drive from several threads.** Call the operations from one thread; collect the flows from anywhere.
+- **Not a scheduler of your calls.** Any thread may call the operations and transitions are serialised, but their order
+  is yours: do not race `start`, `stop` and `release` against each other. Collect the flows from anywhere.
 - **Not self-releasing.** Call `release()`.
 
 Much of the platform behaviour is **not observed on a device**: the tests drive fakes. See "Verified on a device" in the
