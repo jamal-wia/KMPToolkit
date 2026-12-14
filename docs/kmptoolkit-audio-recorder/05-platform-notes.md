@@ -16,7 +16,7 @@ while the permission is undecided).
 | iOS | `NSMicrophoneUsageDescription` | the microphone; without it the app is terminated |
 | iOS | `UIBackgroundModes` `audio` | recording in the background or with the screen locked |
 | iOS | App Group on app and extension | broadcast audio |
-| macOS JVM | `NSMicrophoneUsageDescription`, `NSAudioCaptureUsageDescription`, hardened runtime `audio-input` entitlement | microphone, device audio |
+| macOS JVM | `NSMicrophoneUsageDescription`, `NSAudioCaptureUsageDescription`, hardened runtime `audio-input` entitlement, `com.apple.security.device.microphone` in the App Sandbox | microphone, device audio |
 | Windows JVM | the desktop-apps microphone privacy switch | the microphone |
 
 ## Formats
@@ -105,6 +105,9 @@ What does not:
 
 Behavior to know about:
 
+- The native hosts run Java code on the audio threads of the system, so a garbage collection longer than one device
+  buffer (about 10 ms) is an audible dropout in playback and, in capture, a reported gap. A low-pause collector (ZGC)
+  helps two-way audio.
 - **Permission is never reported.** On macOS the permission prompt belongs to the launching application, which needs
   `NSMicrophoneUsageDescription` in its bundle and, when it runs under the hardened runtime (a notarized application),
   the `com.apple.security.device.audio-input` entitlement. A denied application reads exact zeros; Windows with "Let
@@ -143,7 +146,26 @@ Behavior to know about:
 - The system scope leaves this app's own sound out.
 - AAC is written by the system encoder at its standard rates, one or two channels.
 - A denied audio-capture permission is expected to yield silence, not an error.
-- The permission is reported, and `prepare()` asks for it while it is undecided.
+- The permission is reported, and `prepare()` asks for it while it is undecided. **macOS ends a process that asks
+  without the usage description.** A packaged `.app` without `NSMicrophoneUsageDescription` is therefore never asked:
+  `prepare()` fails with `PermissionDenied`, and so does device audio without `NSAudioCaptureUsageDescription`. A JVM
+  that is not packaged is asked, because the responsible application, a terminal or an IDE, cannot be read.
+- The keys belong to the application that asks. A packaged app is that application: with Compose Desktop they go
+  into `nativeDistributions { macOS { infoPlist { extraKeysRawXml = "..." } } }`, with `jpackage` into the
+  `Info.plist` given by `--resource-dir`. Under `java` or `./gradlew run` the terminal or IDE owns the permission and
+  the prompt names it. In the App Sandbox the microphone also needs `com.apple.security.device.microphone`; whether
+  a sandboxed application may tap device audio is not verified.
+- The microphone is opened with all its input channels, up to eight, and a request for fewer averages them
+  (`ActualFormat.deviceChannelCount` tells the count of the device). A microphone on any input of an interface is
+  heard, at a level divided by the number of inputs.
+- A recording stays in the format it began with when the input changes under it: a new default device, another
+  sample rate set in Audio MIDI Setup or another channel count is converted to it, and `InputChanged` reports a new
+  device. A device chosen by id that leaves and is back within a second keeps serving; one that stays away is lost.
+  The id of a USB device without a serial number names its port, so in another port it is another device.
+- Device audio runs over the default output and follows it to another one. It is lost, like a microphone, when the
+  system stops delivering it (`coreaudiod` restarting, for one).
+- The private aggregate devices behind device audio and voice processing are not listed.
+- Long recordings with the display asleep or the app hidden (idle sleep, App Nap) have not been observed.
 
 ### Windows native (JDK 22+)
 
