@@ -32,9 +32,9 @@ player joins the audio player, and the iOS audio and video modules share one aud
   types have new cases (`MicrophoneBusy`, `UnsupportedProcessing`, `UnsupportedSource`, `UnsupportedCodec`,
   `InputUnavailable`, `OutputOpenFailed`, `StartRefused`; `InputDeviceLost`, `ProjectionStopped`).
 - `kmptoolkit-audio-recorder`: `createAudioRecorder` no longer takes a configuration:
-  `createAudioRecorder(context, coroutineContext)` on Android, `createAudioRecorder(coroutineContext)` on iOS. On iOS
-  it also gains `managesAudioSession: Boolean = true` as its last parameter: Kotlin call sites compile unchanged,
-  precompiled callers and Swift call sites pass the new argument. The `MediaRecorder` and `AVAudioRecorder` engines are
+  `createAudioRecorder(context, coroutineContext)` on Android, `createAudioRecorder(managesAudioSession,
+  coroutineContext)` on iOS. A positional iOS call that passed only a context names it now; Swift call sites pass both.
+  The `MediaRecorder` and `AVAudioRecorder` engines are
   removed.
 - `kmptoolkit-audio-recorder`: on every platform only one recorder of the process can hold the microphone (a recording
   that uses no microphone, such as device audio only, is not counted). While the first is prepared, `prepare()` of a
@@ -76,6 +76,27 @@ player joins the audio player, and the iOS audio and video modules share one aud
   `AudioInputs`, `wav.PcmFormat`). One recording gives any mix of a live chunk stream, WAV, FLAC, AAC and Opus files
   (split by duration or size, one file per separate track), level and silence readings, a custom processor and
   monitoring, with pause, pre-roll and start-on-sound. Generated Opus files are named `.opus`.
+- `kmptoolkit-audio-recorder`: `PreparedRecording.audio` is the stream of that one recording, buffered from `prepare`
+  and completed after its last chunk. The chunks of a pre-roll or of the sound that fired a trigger no longer
+  overflow the buffer of a collector: `StreamOutput.bufferedChunks` counts on top of them.
+- `kmptoolkit-audio-recorder`: `CaptureFormat.rateConversion` defaults to `RateConversion.ALLOW_LIBRARY_RESAMPLER`, so
+  a request for a rate the hardware does not open works everywhere and `ActualFormat.resampledFrom` tells;
+  `RateConversion.PLATFORM_ONLY` is the strict mode.
+- `kmptoolkit-audio-recorder`: `Toggle.IF_AVAILABLE` applies a processing feature where the platform has it and is never
+  refused; `ProcessingRequest.VoiceCommunication` asks that way, `VoiceCommunicationStrict` keeps the refusal.
+- `kmptoolkit-audio-recorder`: `AudioChunk.sampleRate`, `startTime`, `toPcm16LittleEndian()` and `toShortArray()`;
+  `RecordingResult.preRollFrames` and `preRoll` tell where the recording was started.
+- `kmptoolkit-audio-recorder`, `kmptoolkit-audio-player`: `AudioRecorder`, `AudioInputs` and `LiveAudioPlayer` are
+  `AutoCloseable` (`close()` is `release()`); `LiveResult` has `getOrNull()`, `errorOrNull()` and `isSuccess`. In every
+  factory `managesAudioSession` and `backend` come before `coroutineContext`.
+- `kmptoolkit-core`: `core.audio.Unsupported` and `UnsupportedCode`, the typed reason shared by the recorder and
+  by `LivePlaybackError.UnsupportedFormat`.
+- `kmptoolkit-audio-recorder` (iOS): `BroadcastAudioForwarder(appGroupIdentifier, writeWav, writeFlac)`, so that a
+  Swift broadcast handler needs no Kotlin wrapper.
+- `kmptoolkit-audio-recorder-testing`: script steps `Interruption`, `InterruptionEnded`, `InputChanged`, `Silenced` and
+  `DeviceLost`, which need no internal API, and `FakeAudioRecorder.emitChunk(..., track)`.
+- Every enum new in 8.0.0 has SCREAMING_SNAKE_CASE entries (`Toggle.ON`, `InterruptionPolicy.STOP`), and the recorder
+  and the live player share one `core.audio.DesktopAudioBackend`.
 - `kmptoolkit-audio-recorder` (Android): `createAudioRecorder(context)` and `createAudioInputs(context)`: `AudioRecord`
   capture of the microphone and of other apps' playback (`AudioSources.deviceAudio(projection)`), processing,
   WAV, FLAC, AAC and Opus files, monitoring, and the library resampler when allowed. An overrun is reported
@@ -101,14 +122,14 @@ player joins the audio player, and the iOS audio and video modules share one aud
 - `kmptoolkit-audio-recorder`: a source that cannot deliver the requested channel count is converted by the library
   (many to one by averaging, one to many by copying); `ActualFormat.deviceChannelCount` names the source count.
   `ActualFormat.deviceSampleRate` names the hardware rate where it differs. Mixed sources are aligned by capture time
-  and may arrive at different rates; a stall is told once as `LossCause.SourceStalled`. Monitoring starts with
+  and may arrive at different rates; a stall is told once as `LossCause.SOURCE_STALLED`. Monitoring starts with
   `start()`, stops while paused and returns on resume; `RecordingEvent.MonitoringStopped` says when it is lost.
 - `kmptoolkit-audio-recorder`: `wav.WavCodec`, `wav.WavWriter`, `openWavWriter`, `WavResult` and `WavError`: PCM16,
   PCM24 and float WAV files whose header is exact after every write.
 - `kmptoolkit-audio-recorder-testing`: the new `FakeAudioRecorder`, `createTestAudioRecorder` (the real recorder over a
   `ScriptedAudioInput`), `FakeAudioInputs` and `sineSamples`.
 - `kmptoolkit-audio-player` (Android, iOS, `jvm`): `live.createLiveAudioPlayer` and `LiveAudioPlayer`, which plays PCM
-  the app pushes: bounded queue, start threshold, underrun policy, drain and flush. An interruption pauses it and it
+  the app pushes as `Float`, `Short` or 16-bit PCM bytes: bounded queue, start threshold, underrun policy, drain and flush. An interruption pauses it and it
   never resumes by itself. On Android a
   `VoiceCommunication` player takes the audio focus only for a while, ducks when asked to and renders on an
   audio-priority thread.

@@ -13,7 +13,7 @@ import io.github.jamal_wia.kmptoolkit.audio.player.live.createLiveAudioPlayer
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioInputs
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioRecorder
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources
-import io.github.jamal_wia.kmptoolkit.audio.recorder.DesktopAudioBackend
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioBackend
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceAudioScope
 import io.github.jamal_wia.kmptoolkit.audio.recorder.createAudioInputs
 import io.github.jamal_wia.kmptoolkit.audio.recorder.createAudioRecorder
@@ -28,13 +28,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
 /**
- * The desktop Audio Lab. `-Paudiolab.backend=Auto|Native|JavaSound` on the Gradle `run` picks the recorder backend; the live player
+ * The desktop Audio Lab. `-Paudiolab.backend=AUTO|NATIVE|JAVA_SOUND` on the Gradle `run` picks the recorder backend; the live player
  * follows its own default. Rows M1/W1/L1 want `-Paudiolab.jdk=21`, where only Java Sound exists.
  */
 private class DesktopLabPlatform : LabPlatform {
     private val backend: DesktopAudioBackend = DesktopAudioBackend.entries.firstOrNull {
         it.name.equals(System.getProperty("audiolab.backend"), ignoreCase = true)
-    } ?: DesktopAudioBackend.Auto
+    } ?: DesktopAudioBackend.AUTO
 
     private val directory: File = File(System.getProperty("user.home"), "AudioLab").also { it.mkdirs() }
 

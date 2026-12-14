@@ -1,5 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
+
 /**
  * Outcome of a [LiveAudioPlayer] operation.
  *
@@ -11,6 +13,22 @@ public sealed interface LiveResult<out T> {
     public data class Failure(public val error: LivePlaybackError) : LiveResult<Nothing>
 }
 
+/** The value on success, `null` on failure. */
+public fun <T> LiveResult<T>.getOrNull(): T? = when (this) {
+    is LiveResult.Success -> value
+    is LiveResult.Failure -> null
+}
+
+/** The error on failure, `null` on success. */
+public fun <T> LiveResult<T>.errorOrNull(): LivePlaybackError? = when (this) {
+    is LiveResult.Success -> null
+    is LiveResult.Failure -> error
+}
+
+/** Whether this is a [LiveResult.Success]. */
+public val LiveResult<*>.isSuccess: Boolean
+    get() = this is LiveResult.Success
+
 /**
  * Why a live playback operation failed.
  *
@@ -21,10 +39,10 @@ public sealed interface LivePlaybackError {
 
     public data object AlreadyReleased : LivePlaybackError
 
-    /** [reason] is a diagnostic code, never text to display. */
+    /** The output cannot play [format]; [reason] says why. */
     public class UnsupportedFormat(
         public val format: LiveAudioFormat,
-        public val reason: String?,
+        public val reason: Unsupported,
     ) : LivePlaybackError {
         override fun equals(other: Any?): Boolean =
             this === other || other is UnsupportedFormat &&

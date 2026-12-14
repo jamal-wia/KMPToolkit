@@ -26,7 +26,7 @@ internal class IosDeviceAudioEngine(
         MutableStateFlow<List<AudioDeviceInfo>>(emptyList()).asStateFlow()
 
     // Neither the app's own audio nor a broadcast the user started needs a permission of the app.
-    override fun permission(): PermissionState = PermissionState.Granted
+    override fun permission(): PermissionState = PermissionState.GRANTED
 
     override suspend fun support(request: RecordingRequest): SupportReport = of(request.sources).support(request)
 

@@ -117,7 +117,7 @@ internal class TrackMixer(
         captureNanos: Long? = null,
         arrivalNanos: Long = 0,
         gapFrames: Long = 0,
-        cause: LossCause = LossCause.PlatformOverrun,
+        cause: LossCause = LossCause.PLATFORM_OVERRUN,
         droppedFrames: Long = 0,
     ): List<Mixed> {
         val state: Track = tracks[track]
@@ -136,7 +136,7 @@ internal class TrackMixer(
             align(track, frames, captureNanos, arrivalNanos)
         }
         for (i in samples.indices) samples[i] *= gains[track]
-        if (dropped > 0) push(state, Segment(dropped, null, LossCause.IngestOverflow))
+        if (dropped > 0) push(state, Segment(dropped, null, LossCause.INGEST_OVERFLOW))
         if (gap > 0) push(state, Segment(gap, null, cause))
         if (frames > 0) push(state, Segment(frames.toLong(), samples, null))
         return mix(ready(), drained = false)
@@ -178,7 +178,7 @@ internal class TrackMixer(
         // Where this track starts, seen from the position mixed so far.
         val start: Long = first.position + offset - position
         if (start > 0) {
-            push(state, Segment(start, null, LossCause.SourceStalled))
+            push(state, Segment(start, null, LossCause.SOURCE_STALLED))
         } else {
             // Either it started before the other one, or the mix has already gone past its start.
             state.late = -start
@@ -228,7 +228,7 @@ internal class TrackMixer(
                 val step: Int = minOf(segment.frames, (frames - done).toLong()).toInt()
                 val samples: FloatArray? = segment.samples
                 if (samples == null) {
-                    if (segment.cause == LossCause.SourceStalled) {
+                    if (segment.cause == LossCause.SOURCE_STALLED) {
                         extendStall(track, position + done, step.toLong())
                     } else {
                         closeStall(number, track, position + done, gaps)
@@ -252,7 +252,7 @@ internal class TrackMixer(
                 // The uneven tail of a stopping input is no loss, a track that never delivered is.
                 if (drained && track.delivered) {
                     closeStall(number, track, position + done, gaps)
-                    gaps += MixGap(number, done.toLong(), (frames - done).toLong(), LossCause.SourceStalled, true)
+                    gaps += MixGap(number, done.toLong(), (frames - done).toLong(), LossCause.SOURCE_STALLED, true)
                 } else {
                     extendStall(track, position + done, (frames - done).toLong())
                     track.stalled = track.delivered
@@ -277,7 +277,7 @@ internal class TrackMixer(
         if (track.stallFrames == 0L) return
         // A stall still open at the end stops where the uneven tail began.
         val start: Long = minOf(track.stallStart, end)
-        gaps += MixGap(number, start - position, track.stallFrames, LossCause.SourceStalled)
+        gaps += MixGap(number, start - position, track.stallFrames, LossCause.SOURCE_STALLED)
         track.stallFrames = 0
     }
 

@@ -1,5 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.AudioInputEngine
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EncoderPort
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineCallResult
@@ -17,6 +19,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.outputs.FileSinkFa
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.outputs.FileSinkListener
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.outputs.FileSinkOpening
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.outputs.FileSinkSpec
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.outputs.LossyBuffer
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.outputs.LossyFanOut
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.pipeline.FrameIngest
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.pipeline.PipelineInbox
@@ -30,6 +33,7 @@ import io.github.jamal_wia.kmptoolkit.core.ToolkitInheritanceApi
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.files.FileError
 import kotlin.coroutines.CoroutineContext
+import kotlin.math.ceil
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -45,15 +49,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -127,11 +128,13 @@ internal class DefaultAudioRecorder(
     private val _processing: MutableStateFlow<AppliedProcessing?> = MutableStateFlow(null)
     override val processing: StateFlow<AppliedProcessing?> = _processing.asStateFlow()
 
-    private val _levelReadings: MutableSharedFlow<LevelReading> = MutableSharedFlow(
-        extraBufferCapacity = LEVEL_BUFFER,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    private val levelStream: LossyFanOut<LevelReading> = LossyFanOut(
+        keyOf = {},
+        groupOf = {},
+        weightOf = { 1L },
+        report = { reading, _ -> listOf(reading) },
     )
-    override val levelReadings: Flow<LevelReading> = _levelReadings.asSharedFlow()
+    override val levelReadings: Flow<LevelReading> = levelStream.items
 
     private val stream: LossyFanOut<AudioChunk> = LossyFanOut(
         keyOf = { it.recordingId to it.track },
@@ -143,8 +146,8 @@ internal class DefaultAudioRecorder(
                     chunk
                 } else {
                     AudioChunk(
-                        chunk.recordingId, chunk.track, chunk.samples, chunk.channelCount, chunk.startFrame,
-                        chunk.droppedFrames + lost, chunk.captureTimeNanos,
+                        chunk.recordingId, chunk.track, chunk.samples, chunk.channelCount, chunk.sampleRate,
+                        chunk.startFrame, chunk.droppedFrames + lost, chunk.captureTimeNanos,
                     )
                 },
             )
@@ -171,6 +174,9 @@ internal class DefaultAudioRecorder(
     private var released: Boolean = false
     private var generation: Long = 0
     private var current: Session? = null
+
+    /** The stream of the last prepared recording, emptied when that recording is cancelled. */
+    private var lastAudio: LossyBuffer<AudioChunk>? = null
     private var finalizing: CompletableDeferred<Unit>? = null
 
     /** Claims on the explicit paths of the last recording, kept while the recorder may still delete them. */
@@ -218,6 +224,11 @@ internal class DefaultAudioRecorder(
         )
         val result: CompletableDeferred<PipelineResult> = CompletableDeferred()
         var runner: Job? = null
+
+        /** [PreparedRecording.audio]; holds what is not taken until the recording ends, then completes. */
+        val audio: LossyBuffer<AudioChunk>? = if (request.outputs.stream != null) stream.newBuffer() else null
+        private val chunkCapacity: Int = chunkCapacityOf(request)
+        private val levelCapacity: Int = levelCapacityOf(request)
         var format: ActualFormat? = null
         val sinks: MutableList<Pair<OutputId, FileSink>> = mutableListOf()
         val directories: MutableSet<String> = mutableSetOf()
@@ -246,8 +257,14 @@ internal class DefaultAudioRecorder(
         /** What the engine reported before the recording was published; handled right after. Guarded by the gate. */
         val early: MutableList<EngineEvent> = mutableListOf()
 
+        init {
+            // The pipeline completes the result after it delivered its last chunk.
+            result.invokeOnCompletion { audio?.close() }
+        }
+
         override fun onChunk(chunk: AudioChunk) {
-            stream.offer(chunk, request.outputs.stream?.bufferedChunks ?: return)
+            stream.offer(chunk, chunkCapacity)
+            audio?.offer(chunk, chunkCapacity)
         }
 
         override fun onRecordingEvent(event: RecordingEvent) {
@@ -255,7 +272,7 @@ internal class DefaultAudioRecorder(
         }
 
         override fun onLevel(reading: LevelReading) {
-            _levelReadings.tryEmit(reading)
+            levelStream.offer(reading, levelCapacity)
             gate.submit {
                 if (current === this && _state.value is RecorderState.Recording) _level.value = reading.normalized
             }
@@ -341,6 +358,7 @@ internal class DefaultAudioRecorder(
                 gate.exclusive {
                     if (!released) {
                         current = session
+                        lastAudio = session.audio
                         _input.value = result.input
                         _processing.value = result.processing
                         val armed: Boolean = isArmed(session.request)
@@ -388,13 +406,15 @@ internal class DefaultAudioRecorder(
         val request: RecordingRequest = session.request
         val usesMicrophone: Boolean = request.sources.microphoneInput != null
         if (usesMicrophone) {
-            if (engine.permission() == PermissionState.NotDetermined) requestPermission?.invoke()
+            if (engine.permission() == PermissionState.NOT_DETERMINED) requestPermission?.invoke()
             val permission: PermissionState = engine.permission()
-            if (permission == PermissionState.Denied || permission == PermissionState.NotDetermined) {
+            if (permission == PermissionState.DENIED || permission == PermissionState.NOT_DETERMINED) {
                 return RecorderError.PermissionDenied
             }
         }
-        checkSupport(request)?.let { return it }
+        val resolved: ResolvedProcessing = resolveProcessing(request, engine::support)
+        var asked: RecordingRequest = resolved.request
+        checkSupport(asked, resolved.report)?.let { return it }
         if (usesMicrophone) {
             session.microphone = owners.claim(request.id) ?: return RecorderError.MicrophoneBusy(owners.current)
         }
@@ -422,11 +442,20 @@ internal class DefaultAudioRecorder(
         // A release() that already landed must not be followed by the microphone opening.
         if (isReleased()) return releasedWhilePreparing
 
-        val opened: EngineOpenResult.Opened =
-            when (val result: EngineOpenResult = engine.open(EngineOpenSpec(request, session.token), session.ingest)) {
-                is EngineOpenResult.Refused -> return result.error
-                is EngineOpenResult.Opened -> result
+        val opened: EngineOpenResult.Opened
+        while (true) {
+            val result: EngineOpenResult = engine.open(EngineOpenSpec(asked, session.token), session.ingest)
+            if (result is EngineOpenResult.Opened) {
+                opened = result
+                break
             }
+            // An engine may learn only by trying that a best-effort feature is not there.
+            val error: RecorderError = (result as EngineOpenResult.Refused).error
+            val feature: ProcessingFeature = (error as? RecorderError.UnsupportedProcessing)?.feature ?: return error
+            if (request.processing.toggle(feature) != Toggle.IF_AVAILABLE) return error
+            if (asked.processing.toggle(feature) != Toggle.ON) return error
+            asked = asked.withProcessing(asked.processing.with(listOf(feature), Toggle.OFF))
+        }
         session.format = opened.format
         if (isReleased()) return releasedWhilePreparing
         // The engine names the rate it delivers when that is not the requested one; the ingest converts.
@@ -490,6 +519,7 @@ internal class DefaultAudioRecorder(
                 processing = opened.processing,
                 files = session.sinks.flatMap { it.second.files },
                 output = opened.output,
+                audio = session.audio?.items,
             ),
         )
         return null
@@ -500,22 +530,15 @@ internal class DefaultAudioRecorder(
     private val releasedWhilePreparing: RecorderError
         get() = RecorderError.AlreadyReleased(RecorderOperation.PREPARE)
 
-    private suspend fun checkSupport(request: RecordingRequest): RecorderError? {
-        val report: SupportReport = engine.support(request)
+    private suspend fun checkSupport(request: RecordingRequest, report: SupportReport): RecorderError? {
         (report.format as? Support.No)?.let { return RecorderError.UnsupportedFormat(request.format, it.reason) }
         (report.sources as? Support.No)?.let { return RecorderError.UnsupportedSource(it.reason) }
         (report.input as? Support.No)?.let { return RecorderError.InputUnavailable(it.reason) }
-        val wanted: Map<ProcessingFeature, Toggle> = mapOf(
-            ProcessingFeature.NOISE_SUPPRESSION to request.processing.noiseSuppression,
-            ProcessingFeature.ECHO_CANCELLATION to request.processing.echoCancellation,
-            ProcessingFeature.GAIN_CONTROL to request.processing.gainControl,
-            ProcessingFeature.VOICE_ISOLATION to request.processing.voiceIsolation,
-        )
-        for ((feature, toggle) in wanted) {
+        for (feature in ProcessingFeature.entries) {
             val answer: Support.No = report.processing[feature] as? Support.No ?: continue
-            if (toggle == Toggle.On) return RecorderError.UnsupportedProcessing(feature, answer.reason)
+            if (request.processing.toggle(feature) == Toggle.ON) return RecorderError.UnsupportedProcessing(feature, answer.reason)
         }
-        if (request.pause == PauseBehavior.KeepInput) {
+        if (request.pause == PauseBehavior.KEEP_INPUT) {
             (report.pauseKeepInput as? Support.No)?.let { return RecorderError.UnsupportedSource(it.reason) }
         }
         if (request.playback != null) {
@@ -726,6 +749,7 @@ internal class DefaultAudioRecorder(
                 gate.exclusive {
                     dropKeptClaims()
                     stream.clear()
+                    lastAudio?.clear()
                     if (!released) {
                         _elapsed.value = Duration.ZERO
                         _input.value = null
@@ -972,6 +996,7 @@ internal class DefaultAudioRecorder(
             format = checkNotNull(session.format),
             files = finished.files,
             lostFrames = finished.lostFrames,
+            preRollFrames = finished.preRollFrames,
         )
         return gate.exclusive {
             try {
@@ -1051,7 +1076,7 @@ internal class DefaultAudioRecorder(
                 val continuable: Boolean = reason is InterruptionReason.AudioSessionInterrupted ||
                     reason == InterruptionReason.BuiltInMicrophoneMuted ||
                     reason == InterruptionReason.MicrophoneSilenced
-                if (continuable && session.request.interruption == InterruptionPolicy.Continue) {
+                if (continuable && session.request.interruption == InterruptionPolicy.CONTINUE) {
                     session.interruptedBy = reason
                 } else if (reason != InterruptionReason.MicrophoneSilenced || capturing) {
                     endBySystem(session, reason)
@@ -1060,12 +1085,12 @@ internal class DefaultAudioRecorder(
             is EngineEvent.InterruptionEnded -> onInterruptionEnded(session, state, event.shouldResume)
             is EngineEvent.Silenced -> if (event.silenced) {
                 val ends: Boolean = engine.silenceEndsRecording &&
-                    session.request.interruption == InterruptionPolicy.Stop
+                    session.request.interruption == InterruptionPolicy.STOP
                 if (capturing && ends) debounceSilence(session)
             } else {
                 stopSilence(session)
             }
-            EngineEvent.DeviceLost -> if (session.request.deviceLoss == DeviceLossPolicy.Stop) {
+            EngineEvent.DeviceLost -> if (session.request.deviceLoss == DeviceLossPolicy.STOP) {
                 endBySystem(session, InterruptionReason.InputDeviceLost)
             }
             is EngineEvent.Died -> endBySystem(session, InterruptionReason.EngineDied(event.platformCode))
@@ -1198,6 +1223,27 @@ internal class DefaultAudioRecorder(
 
     private fun isArmed(request: RecordingRequest): Boolean =
         request.preRoll > Duration.ZERO || request.trigger is StartTrigger.OnSound
+
+    /** The audio kept before recording begins that reaches the outputs in one go; zero without pre-roll. */
+    private fun burstOf(request: RecordingRequest): Duration {
+        val trigger: StartTrigger.OnSound? = request.trigger as? StartTrigger.OnSound
+        if (request.preRoll == Duration.ZERO && trigger == null) return Duration.ZERO
+        return request.preRoll + (trigger?.hold ?: Duration.ZERO) + request.level.window
+    }
+
+    /** [StreamOutput.bufferedChunks] on top of the chunks of the pre-roll and trigger burst, of each track. */
+    private fun chunkCapacityOf(request: RecordingRequest): Int {
+        val buffered: Int = request.outputs.stream?.bufferedChunks ?: return 0
+        val burst: Duration = burstOf(request)
+        if (burst == Duration.ZERO) return buffered
+        val tracks: Int = if (request.sources.layout == TrackLayout.Separate) 2 else 1
+        // Two chunks of margin for the partial ones at both ends.
+        val chunks: Long = (ceil(burst / request.format.chunkDuration).toLong() + 2) * tracks
+        return (buffered + chunks).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    }
+
+    private fun levelCapacityOf(request: RecordingRequest): Int =
+        LEVEL_BUFFER + ceil(burstOf(request) / request.level.window).toInt()
 
     private fun pcmOf(request: RecordingRequest): PcmFormat =
         PcmFormat(request.format.sampleRate, request.format.channelCount, request.format.sampleFormat)

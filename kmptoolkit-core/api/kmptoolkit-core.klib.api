@@ -51,6 +51,22 @@ final enum class io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionMode : ko
     final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionMode> // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionMode.values|values#static(){}[0]
 }
 
+final enum class io.github.jamal_wia.kmptoolkit.core.audio/UnsupportedCode : kotlin/Enum<io.github.jamal_wia.kmptoolkit.core.audio/UnsupportedCode> { // io.github.jamal_wia.kmptoolkit.core.audio/UnsupportedCode|null[0]
+    enum entry COMBINATION_NOT_OFFERED // io.github.jamal_wia.kmptoolkit.core.audio/UnsupportedCode.COMBINATION_NOT_OFFERED|null[0]
+    enum entry HARDWARE_ABSENT // io.github.jamal_wia.kmptoolkit.core.audio/UnsupportedCode.HARDWARE_ABSENT|null[0]
+    enum entry NOT_PERMITTED_BY_SOURCE_APP // io.github.jamal_wia.kmptoolkit.core.audio/UnsupportedCode.NOT_PERMITTED_BY_SOURCE_APP|null[0]
+    enum entry OPTIONAL_MODULE_MISSING // io.github.jamal_wia.kmptoolkit.core.audio/UnsupportedCode.OPTIONAL_MODULE_MISSING|null[0]
+    enum entry OS_VERSION_TOO_OLD // io.github.jamal_wia.kmptoolkit.core.audio/UnsupportedCode.OS_VERSION_TOO_OLD|null[0]
+    enum entry PLATFORM_CANNOT // io.github.jamal_wia.kmptoolkit.core.audio/UnsupportedCode.PLATFORM_CANNOT|null[0]
+    enum entry UNSUPPORTED_RUNTIME // io.github.jamal_wia.kmptoolkit.core.audio/UnsupportedCode.UNSUPPORTED_RUNTIME|null[0]
+
+    final val entries // io.github.jamal_wia.kmptoolkit.core.audio/UnsupportedCode.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.jamal_wia.kmptoolkit.core.audio/UnsupportedCode> // io.github.jamal_wia.kmptoolkit.core.audio/UnsupportedCode.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.jamal_wia.kmptoolkit.core.audio/UnsupportedCode // io.github.jamal_wia.kmptoolkit.core.audio/UnsupportedCode.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.core.audio/UnsupportedCode> // io.github.jamal_wia.kmptoolkit.core.audio/UnsupportedCode.values|values#static(){}[0]
+}
+
 abstract interface io.github.jamal_wia.kmptoolkit.core.audio/AppAudioSubscription { // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioSubscription|null[0]
     abstract fun close() // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioSubscription.close|close(){}[0]
     abstract fun drain(kotlin/Function2<kotlin/Any, io.github.jamal_wia.kmptoolkit.core.audio/AppAudioFrames, kotlin/Unit>) // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioSubscription.drain|drain(kotlin.Function2<kotlin.Any,io.github.jamal_wia.kmptoolkit.core.audio.AppAudioFrames,kotlin.Unit>){}[0]
@@ -306,6 +322,19 @@ final class io.github.jamal_wia.kmptoolkit.core.audio/SessionSnapshot { // io.gi
     final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core.audio/SessionSnapshot.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.core.audio/SessionSnapshot.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.core.audio/SessionSnapshot.toString|toString(){}[0]
+}
+
+final class io.github.jamal_wia.kmptoolkit.core.audio/Unsupported { // io.github.jamal_wia.kmptoolkit.core.audio/Unsupported|null[0]
+    constructor <init>(io.github.jamal_wia.kmptoolkit.core.audio/UnsupportedCode, kotlin/String? = ...) // io.github.jamal_wia.kmptoolkit.core.audio/Unsupported.<init>|<init>(io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode;kotlin.String?){}[0]
+
+    final val code // io.github.jamal_wia.kmptoolkit.core.audio/Unsupported.code|{}code[0]
+        final fun <get-code>(): io.github.jamal_wia.kmptoolkit.core.audio/UnsupportedCode // io.github.jamal_wia.kmptoolkit.core.audio/Unsupported.code.<get-code>|<get-code>(){}[0]
+    final val minimumPlatformVersion // io.github.jamal_wia.kmptoolkit.core.audio/Unsupported.minimumPlatformVersion|{}minimumPlatformVersion[0]
+        final fun <get-minimumPlatformVersion>(): kotlin/String? // io.github.jamal_wia.kmptoolkit.core.audio/Unsupported.minimumPlatformVersion.<get-minimumPlatformVersion>|<get-minimumPlatformVersion>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core.audio/Unsupported.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.core.audio/Unsupported.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.core.audio/Unsupported.toString|toString(){}[0]
 }
 
 final class io.github.jamal_wia.kmptoolkit.core/StateMachineLock { // io.github.jamal_wia.kmptoolkit.core/StateMachineLock|null[0]

@@ -191,7 +191,7 @@ class PipelinePartsTest {
                 ProcessorOutput(OutputId("c")) { calls += "c" },
             ),
         ) { id, _ -> failures += id }
-        val chunk = AudioChunk(RecordingId("r"), 0, FloatArray(1), 1, 0, 0, null)
+        val chunk = AudioChunk(RecordingId("r"), 0, FloatArray(1), 1, 16_000, 0, 0, null)
         runner.process(chunk)
         runner.process(chunk)
         assertEquals(listOf("a", "c", "a", "c"), calls)

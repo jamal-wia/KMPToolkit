@@ -41,8 +41,8 @@ public class LivePlaybackConfig(
     public val format: LiveAudioFormat,
     public val bufferCapacity: Duration = 2.seconds,
     public val startThreshold: Duration = 100.milliseconds,
-    public val usage: LivePlaybackUsage = LivePlaybackUsage.Media,
-    public val underrun: UnderrunPolicy = UnderrunPolicy.PlaySilence,
+    public val usage: LivePlaybackUsage = LivePlaybackUsage.MEDIA,
+    public val underrun: UnderrunPolicy = UnderrunPolicy.PLAY_SILENCE,
     public val volume: Float = 1f,
 ) {
     init {
@@ -70,11 +70,11 @@ public class LivePlaybackConfig(
  *
  * @since 8.0.0
  */
-public enum class LivePlaybackUsage { Media, VoiceCommunication }
+public enum class LivePlaybackUsage { MEDIA, VOICE_COMMUNICATION }
 
 /**
  * What happens when the queue runs dry.
  *
  * @since 8.0.0
  */
-public enum class UnderrunPolicy { PlaySilence, PauseUntilThreshold }
+public enum class UnderrunPolicy { PLAY_SILENCE, PAUSE_UNTIL_THRESHOLD }

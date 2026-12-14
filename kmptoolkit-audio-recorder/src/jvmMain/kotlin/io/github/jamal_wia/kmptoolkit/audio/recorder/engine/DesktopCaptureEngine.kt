@@ -27,8 +27,8 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.StartRefusal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
-import io.github.jamal_wia.kmptoolkit.audio.recorder.Unsupported
-import io.github.jamal_wia.kmptoolkit.audio.recorder.UnsupportedCode
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.PcmFormat
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioError
@@ -74,7 +74,7 @@ internal const val SILENCE_HEURISTIC_SECONDS: Int = 2
  * [SILENCE_HEURISTIC_SECONDS] of them from the start the engine reports [EngineEvent.Silenced], and takes it back when
  * sound arrives. A muted or idle virtual input looks the same, so this never ends a recording.
  *
- * A lost input is reopened on the system default under [DeviceLossPolicy.FollowSystem], but only when the lost stream
+ * A lost input is reopened on the system default under [DeviceLossPolicy.FOLLOW_SYSTEM], but only when the lost stream
  * had delivered sound, so that a broken device cannot be reopened for ever.
  *
  * [open] talks to the platform on [openContext]. `pause` with a released input, `stop` and `close` wait for the stream
@@ -109,10 +109,10 @@ internal class DesktopCaptureEngine(
     override val trackRates: List<Int?>? get() = session.value?.rates()
 
     override fun permission(): PermissionState = when (host.permission()) {
-        DesktopPermission.GRANTED -> PermissionState.Granted
-        DesktopPermission.DENIED -> PermissionState.Denied
-        DesktopPermission.NOT_DETERMINED -> PermissionState.NotDetermined
-        DesktopPermission.UNKNOWN -> PermissionState.Unknown
+        DesktopPermission.GRANTED -> PermissionState.GRANTED
+        DesktopPermission.DENIED -> PermissionState.DENIED
+        DesktopPermission.NOT_DETERMINED -> PermissionState.NOT_DETERMINED
+        DesktopPermission.UNKNOWN -> PermissionState.UNKNOWN
     }
 
     override val silenceEndsRecording: Boolean get() = false
@@ -316,9 +316,9 @@ internal class DesktopCaptureEngine(
 
         private fun Map<DesktopVoiceFeature, Boolean>.toProcessing(): AppliedProcessing {
             fun of(feature: DesktopVoiceFeature): Applied = when (this[feature]) {
-                true -> Applied.On
-                false -> Applied.Off
-                null -> Applied.Unknown
+                true -> Applied.ON
+                false -> Applied.OFF
+                null -> Applied.UNKNOWN
             }
             return AppliedProcessing(
                 noiseSuppression = of(DesktopVoiceFeature.NOISE_SUPPRESSION),
@@ -338,12 +338,12 @@ internal class DesktopCaptureEngine(
 
         fun pause(): EngineCallResult {
             paused.value = true
-            if (request.pause == PauseBehavior.ReleaseInput) tracks.forEach { it.release() }
+            if (request.pause == PauseBehavior.RELEASE_INPUT) tracks.forEach { it.release() }
             return EngineCallResult.Success
         }
 
         fun resume(): EngineCallResult {
-            if (request.pause == PauseBehavior.KeepInput) {
+            if (request.pause == PauseBehavior.KEEP_INPUT) {
                 tracks.forEach { it.announceNextAudio() }
                 paused.value = false
                 return EngineCallResult.Success
@@ -470,7 +470,7 @@ internal class DesktopCaptureEngine(
             }
 
             private val mayResample: Boolean
-                get() = request.format.rateConversion == RateConversion.AllowLibraryResampler
+                get() = request.format.rateConversion == RateConversion.ALLOW_LIBRARY_RESAMPLER
 
             /** A rate other than the requested one is converted by the recorder; it is chosen once per track. */
             private fun acceptable(delivered: Int): Boolean {
@@ -599,7 +599,7 @@ internal class DesktopCaptureEngine(
                 val dead: DesktopCaptureStream = reader.stream ?: return
                 if (stopped.value || disposed.value || stream.value !== dead) return
                 val gone: Boolean = error.error == DesktopAudioError.DEVICE_LOST
-                if (gone && request.deviceLoss == DeviceLossPolicy.Stop) {
+                if (gone && request.deviceLoss == DeviceLossPolicy.STOP) {
                     emit(index, EngineEvent.DeviceLost)
                 } else if (!gone || scope != null || !reader.delivered || !followDefault(dead)) {
                     emit(index, EngineEvent.Died(error.platformCode?.toInt()))
@@ -749,7 +749,7 @@ private fun RecordingRequest.asked(): List<ProcessingFeature> = with(processing)
         ProcessingFeature.ECHO_CANCELLATION to echoCancellation,
         ProcessingFeature.GAIN_CONTROL to gainControl,
         ProcessingFeature.VOICE_ISOLATION to voiceIsolation,
-    ).filter { it.second == Toggle.On }.map { it.first }
+    ).filter { it.second == Toggle.ON }.map { it.first }
 }
 
 private fun ProcessingFeature.voice(): DesktopVoiceFeature = when (this) {

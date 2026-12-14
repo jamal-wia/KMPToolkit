@@ -116,23 +116,46 @@ internal class DefaultLiveAudioPlayer(
 
     override fun write(samples: FloatArray, offset: Int, length: Int): LiveResult<Int> {
         requireRange(samples.size, offset, length)
-        return enqueue(length) { frames -> samples.copyOfRange(offset, offset + frames * channels) }
+        return enqueue(length / channels) { frames -> samples.copyOfRange(offset, offset + frames * channels) }
+            .inUnits(channels)
     }
 
     override fun write(samples: ShortArray, offset: Int, length: Int): LiveResult<Int> {
         requireRange(samples.size, offset, length)
-        return enqueue(length) { frames -> FloatArray(frames * channels) { samples[offset + it] / 32_768f } }
+        return enqueue(length / channels) { frames ->
+            FloatArray(frames * channels) { samples[offset + it] / PCM16_SCALE }
+        }.inUnits(channels)
+    }
+
+    override fun writePcm16(bytes: ByteArray, offset: Int, length: Int): LiveResult<Int> {
+        val bytesPerFrame: Int = channels * 2
+        require(offset >= 0 && length >= 0 && offset <= bytes.size - length) {
+            "range offset=$offset length=$length does not fit size ${bytes.size}"
+        }
+        require(length % bytesPerFrame == 0) { "length must be whole frames, was $length bytes" }
+        return enqueue(length / bytesPerFrame) { frames ->
+            FloatArray(frames * channels) { index ->
+                val at: Int = offset + index * 2
+                ((bytes[at].toInt() and 0xFF) or (bytes[at + 1].toInt() shl 8)).toShort() / PCM16_SCALE
+            }
+        }.inUnits(bytesPerFrame)
+    }
+
+    /** A count of frames as a count of the caller's array elements, so that it adds up to an offset. */
+    private fun LiveResult<Int>.inUnits(perFrame: Int): LiveResult<Int> = when (this) {
+        is LiveResult.Success -> LiveResult.Success(value * perFrame)
+        is LiveResult.Failure -> this
     }
 
     // No gate: a writer may be a platform audio thread, and a control call holds the gate across platform calls.
-    private fun enqueue(length: Int, copy: (frames: Int) -> FloatArray): LiveResult<Int> {
+    private fun enqueue(wantedFrames: Int, copy: (frames: Int) -> FloatArray): LiveResult<Int> {
         val now: LivePlaybackState = mutableState.value
         if (now is LivePlaybackState.Released || now is LivePlaybackState.Failed || now == LivePlaybackState.Draining) {
             return refused(now)
         }
         // Read before reserving: a flush from here on either takes the block off the queue or is seen below.
         val before: Int = epoch.value
-        val wanted: Long = (length / channels).toLong()
+        val wanted: Long = wantedFrames.toLong()
         var accepted: Long
         while (true) {
             val buffered: Long = queued.value
@@ -151,14 +174,30 @@ internal class DefaultLiveAudioPlayer(
 
     override suspend fun writeAll(samples: FloatArray, offset: Int, length: Int): LiveResult<Unit> {
         requireRange(samples.size, offset, length)
+        return writeEverything(offset, length) { from, left -> write(samples, from, left) }
+    }
+
+    override suspend fun writeAll(samples: ShortArray, offset: Int, length: Int): LiveResult<Unit> {
+        requireRange(samples.size, offset, length)
+        return writeEverything(offset, length) { from, left -> write(samples, from, left) }
+    }
+
+    override suspend fun writeAllPcm16(bytes: ByteArray, offset: Int, length: Int): LiveResult<Unit> =
+        writeEverything(offset, length) { from, left -> writePcm16(bytes, from, left) }
+
+    private suspend fun writeEverything(
+        offset: Int,
+        length: Int,
+        write: (from: Int, left: Int) -> LiveResult<Int>,
+    ): LiveResult<Unit> {
         var from: Int = offset
         var left: Int = length
         while (true) {
-            when (val written: LiveResult<Int> = write(samples, from, left)) {
+            when (val written: LiveResult<Int> = write(from, left)) {
                 is LiveResult.Failure -> return written
                 is LiveResult.Success -> {
-                    from += written.value * channels
-                    left -= written.value * channels
+                    from += written.value
+                    left -= written.value
                 }
             }
             if (left == 0) return SUCCESS
@@ -197,7 +236,7 @@ internal class DefaultLiveAudioPlayer(
         } else {
             dropQueued()
             if (opened) engine.flush()
-            if (config.underrun == UnderrunPolicy.PauseUntilThreshold) {
+            if (config.underrun == UnderrunPolicy.PAUSE_UNTIL_THRESHOLD) {
                 mutableState.compareAndSet(LivePlaybackState.Playing, LivePlaybackState.Buffering)
             }
             SUCCESS
@@ -292,7 +331,7 @@ internal class DefaultLiveAudioPlayer(
         destination.fill(0f, offset + copied * channels, offset + frames * channels)
         if (now == LivePlaybackState.Playing && copied < frames) {
             mutableEvents.tryEmit(LivePlaybackEvent.Underrun(played.value, (frames - copied).toLong()))
-            if (config.underrun == UnderrunPolicy.PauseUntilThreshold) {
+            if (config.underrun == UnderrunPolicy.PAUSE_UNTIL_THRESHOLD) {
                 mutableState.compareAndSet(LivePlaybackState.Playing, LivePlaybackState.Buffering)
             }
         }
@@ -381,5 +420,6 @@ internal class DefaultLiveAudioPlayer(
 
     private companion object {
         val SUCCESS: LiveResult<Unit> = LiveResult.Success(Unit)
+        const val PCM16_SCALE: Float = 32_768f
     }
 }

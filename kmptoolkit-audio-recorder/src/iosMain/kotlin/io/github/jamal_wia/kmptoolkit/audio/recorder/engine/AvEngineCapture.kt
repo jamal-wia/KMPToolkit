@@ -22,8 +22,8 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.StartRefusal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SystemMicrophoneMode
-import io.github.jamal_wia.kmptoolkit.audio.recorder.Unsupported
-import io.github.jamal_wia.kmptoolkit.audio.recorder.UnsupportedCode
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineClient
@@ -167,7 +167,7 @@ internal class AvEngineCapture(
         plan.refusals.entries.firstOrNull()?.let {
             return refused(RecorderError.UnsupportedProcessing(it.key, it.value))
         }
-        if (platform.permission() != PermissionState.Granted) return refused(RecorderError.PermissionDenied)
+        if (platform.permission() != PermissionState.GRANTED) return refused(RecorderError.PermissionDenied)
         val selection: InputSelection = checkNotNull(request.sources.microphoneInput)
         if (!managesAudioSession) {
             if (!platform.categoryAllowsRecording()) {
@@ -239,7 +239,7 @@ internal class AvEngineCapture(
                 it.forgetGap()
             }
         } ?: return EngineCallResult.Failure(RecorderError.EngineFailure(RecorderOperation.PAUSE))
-        if (capture.request.pause == PauseBehavior.ReleaseInput) capture.releaseInput()
+        if (capture.request.pause == PauseBehavior.RELEASE_INPUT) capture.releaseInput()
         return EngineCallResult.Success
     }
 
@@ -646,7 +646,7 @@ internal class AvEngineCapture(
                 applied = now
                 interrupted
             }
-            if (voice) platform.setDucking(engine, request.playback?.otherApps == OtherAppsAudio.Duck)
+            if (voice) platform.setDucking(engine, request.playback?.otherApps == OtherAppsAudio.DUCK)
             // Voice processing switches the session to voice chat behind the coordinator's back, and switching it
             // off leaves it there: a raw recording would go on with the system's voice equalisation.
             if (voiceWasOn && !voice && !interruptedNow) runCatching { lock.exclusive { hold }?.reconfigure() }
@@ -776,8 +776,8 @@ internal class AvEngineCapture(
                     val before: AppliedProcessing = applied ?: return@exclusive null
                     if (before.systemMicrophoneMode == mode) return@exclusive null
                     val now: AppliedProcessing = iosAppliedProcessing(
-                        voiceProcessing = before.echoCancellation == Applied.On,
-                        gainControl = before.gainControl == Applied.On,
+                        voiceProcessing = before.echoCancellation == Applied.ON,
+                        gainControl = before.gainControl == Applied.ON,
                         microphoneMode = mode,
                     )
                     applied = now

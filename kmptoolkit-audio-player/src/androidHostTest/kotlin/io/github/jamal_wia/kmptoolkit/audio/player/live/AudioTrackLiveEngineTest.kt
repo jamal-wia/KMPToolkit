@@ -155,7 +155,7 @@ class AudioTrackLiveEngineTest {
         audioFocus = focus,
     ).also { it.setRenderSource(source) }
 
-    private fun openAndStart(usage: LivePlaybackUsage = LivePlaybackUsage.Media) {
+    private fun openAndStart(usage: LivePlaybackUsage = LivePlaybackUsage.MEDIA) {
         engine.open(MONO, usage, volume = 1f)
         engine.start()
     }
@@ -215,7 +215,7 @@ class AudioTrackLiveEngineTest {
 
     @Test
     fun `close ends a drain, the loop, the track and the communication mode`() = runTest {
-        openAndStart(LivePlaybackUsage.VoiceCommunication)
+        openAndStart(LivePlaybackUsage.VOICE_COMMUNICATION)
         loops.run()
         val drain = launch { engine.drain() }
         runCurrent()
@@ -236,7 +236,7 @@ class AudioTrackLiveEngineTest {
     @Test
     fun `the communication mode is held only while started`() {
         engine.setRenderSource(source)
-        engine.open(MONO, LivePlaybackUsage.VoiceCommunication, 1f)
+        engine.open(MONO, LivePlaybackUsage.VOICE_COMMUNICATION, 1f)
         assertEquals(0, modeHeld)
 
         engine.start()
@@ -260,7 +260,7 @@ class AudioTrackLiveEngineTest {
     @Test
     fun `a request to duck lowers the volume until the focus is back and interrupts nothing`() {
         engine.setRenderSource(source)
-        engine.open(MONO, LivePlaybackUsage.VoiceCommunication, 0.5f)
+        engine.open(MONO, LivePlaybackUsage.VOICE_COMMUNICATION, 0.5f)
         engine.start()
 
         focus.change(FocusChange.DUCK)
@@ -286,7 +286,7 @@ class AudioTrackLiveEngineTest {
     fun `a format without a track is unsupported and start without one unavailable`() {
         trackRefused = true
 
-        val opened = engine.open(MONO, LivePlaybackUsage.VoiceCommunication, 1f)
+        val opened = engine.open(MONO, LivePlaybackUsage.VOICE_COMMUNICATION, 1f)
 
         assertIs<LivePlaybackError.UnsupportedFormat>(assertIs<LiveResult.Failure>(opened).error)
         assertIs<LiveResult.Failure>(engine.start())
@@ -344,7 +344,7 @@ class AudioTrackLiveEngineTest {
 
     @Test
     fun `a refused focus refuses the start`() {
-        engine.open(MONO, LivePlaybackUsage.Media, 1f)
+        engine.open(MONO, LivePlaybackUsage.MEDIA, 1f)
         focus.refuses = true
 
         val started = engine.start()
@@ -447,7 +447,7 @@ class AudioTrackLiveEngineTest {
             },
         )
         track.takes.add(-6)
-        threaded.open(MONO, LivePlaybackUsage.Media, volume = 1f)
+        threaded.open(MONO, LivePlaybackUsage.MEDIA, volume = 1f)
         threaded.start()
         assertTrue(failing.await(GUARD_SECONDS, TimeUnit.SECONDS), "the write never failed")
 

@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
  * @since 8.0.0
  */
 @SubclassOptInRequired(ToolkitInheritanceApi::class)
-public interface AudioInputs {
+public interface AudioInputs : AutoCloseable {
     /** Inputs, and outputs where relevant, kept current. */
     public val devices: StateFlow<List<AudioDeviceInfo>>
 
@@ -23,4 +23,7 @@ public interface AudioInputs {
 
     /** Releases what discovery holds. */
     public fun release()
+
+    /** [release], so that it works with `use`. */
+    override fun close(): Unit = release()
 }

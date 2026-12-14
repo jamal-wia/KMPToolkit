@@ -21,8 +21,8 @@ public sealed interface InterruptionReason {
      * the time the app was suspended; stop the recording when the app goes to the background if
      * that matters.
      *
-     * With [InterruptionPolicy.Stop], the default, the recording is over and the files hold the audio up to when
-     * the library observed the interruption; [InterruptionPolicy.Continue] carries on when the system allows it.
+     * With [InterruptionPolicy.STOP], the default, the recording is over and the files hold the audio up to when
+     * the library observed the interruption; [InterruptionPolicy.CONTINUE] carries on when the system allows it.
      *
      * @param wasSuspended whether the system reports that the interruption is the app having been
      *   suspended (iOS only), rather than another client taking the session.
@@ -32,7 +32,7 @@ public sealed interface InterruptionReason {
 
     /**
      * The hardware muted the built-in microphone, as a closed iPad cover does. iOS only, from iOS 14.5.
-     * [InterruptionPolicy.Continue] carries on when the microphone is back.
+     * [InterruptionPolicy.CONTINUE] carries on when the microphone is back.
      *
      * @since 8.0.0
      */
@@ -46,7 +46,7 @@ public sealed interface InterruptionReason {
      * end a recording. Not detectable on Android API 24 to 28, where such a recording simply
      * records silence.
      *
-     * Ends a recording only with [InterruptionPolicy.Stop]. The files include the silence recorded while the
+     * Ends a recording only with [InterruptionPolicy.STOP]. The files include the silence recorded while the
      * debounce ran.
      *
      * @since 2.2.0

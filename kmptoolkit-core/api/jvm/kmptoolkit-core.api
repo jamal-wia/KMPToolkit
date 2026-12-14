@@ -25,6 +25,15 @@ public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/Deskto
 	public abstract fun write ([FII)V
 }
 
+public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioBackend : java/lang/Enum {
+	public static final field AUTO Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioBackend;
+	public static final field JAVA_SOUND Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioBackend;
+	public static final field NATIVE Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioBackend;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioBackend;
+	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioBackend;
+}
+
 public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError : java/lang/Enum {
 	public static final field BUSY Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError;
 	public static final field DEVICE_LOST Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioError;
@@ -278,5 +287,28 @@ public final class io/github/jamal_wia/kmptoolkit/core/audio/DesktopVoiceFeature
 
 public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/NativeAudioHostProvider {
 	public abstract fun create (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/core/audio/DesktopAudioHost;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/Unsupported {
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/core/audio/UnsupportedCode;Ljava/lang/String;)V
+	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/core/audio/UnsupportedCode;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCode ()Lio/github/jamal_wia/kmptoolkit/core/audio/UnsupportedCode;
+	public final fun getMinimumPlatformVersion ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/UnsupportedCode : java/lang/Enum {
+	public static final field COMBINATION_NOT_OFFERED Lio/github/jamal_wia/kmptoolkit/core/audio/UnsupportedCode;
+	public static final field HARDWARE_ABSENT Lio/github/jamal_wia/kmptoolkit/core/audio/UnsupportedCode;
+	public static final field NOT_PERMITTED_BY_SOURCE_APP Lio/github/jamal_wia/kmptoolkit/core/audio/UnsupportedCode;
+	public static final field OPTIONAL_MODULE_MISSING Lio/github/jamal_wia/kmptoolkit/core/audio/UnsupportedCode;
+	public static final field OS_VERSION_TOO_OLD Lio/github/jamal_wia/kmptoolkit/core/audio/UnsupportedCode;
+	public static final field PLATFORM_CANNOT Lio/github/jamal_wia/kmptoolkit/core/audio/UnsupportedCode;
+	public static final field UNSUPPORTED_RUNTIME Lio/github/jamal_wia/kmptoolkit/core/audio/UnsupportedCode;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/core/audio/UnsupportedCode;
+	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/core/audio/UnsupportedCode;
 }
 

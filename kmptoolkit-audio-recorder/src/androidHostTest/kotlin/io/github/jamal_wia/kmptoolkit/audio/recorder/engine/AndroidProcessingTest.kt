@@ -9,7 +9,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingRequest
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
-import io.github.jamal_wia.kmptoolkit.audio.recorder.UnsupportedCode
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -63,9 +63,9 @@ class AndroidProcessingTest {
     @Test
     fun `echo or noise processing uses the communication source and gain alone does not`() {
         unprocessed = true
-        val echo = ProcessingRequest(echoCancellation = Toggle.On)
-        val noise = ProcessingRequest(noiseSuppression = Toggle.On)
-        val gain = ProcessingRequest(gainControl = Toggle.On)
+        val echo = ProcessingRequest(echoCancellation = Toggle.ON)
+        val noise = ProcessingRequest(noiseSuppression = Toggle.ON)
+        val gain = ProcessingRequest(gainControl = Toggle.ON)
 
         assertEquals(MediaRecorder.AudioSource.VOICE_COMMUNICATION, processing.source(echo))
         assertEquals(MediaRecorder.AudioSource.VOICE_COMMUNICATION, processing.source(noise))
@@ -82,9 +82,9 @@ class AndroidProcessingTest {
         val applied = attach(ProcessingRequest.Off).applied
 
         assertTrue(effects.calls.isEmpty())
-        assertEquals(Applied.Off, applied.noiseSuppression)
-        assertEquals(Applied.Off, applied.echoCancellation)
-        assertEquals(Applied.Off, applied.gainControl)
+        assertEquals(Applied.OFF, applied.noiseSuppression)
+        assertEquals(Applied.OFF, applied.echoCancellation)
+        assertEquals(Applied.OFF, applied.gainControl)
         assertNull(applied.systemMicrophoneMode)
     }
 
@@ -93,18 +93,18 @@ class AndroidProcessingTest {
         val applied = attach(ProcessingRequest.Off).applied
 
         assertTrue(effects.calls.isEmpty())
-        assertEquals(Applied.Off, applied.noiseSuppression)
-        assertEquals(Applied.Off, applied.gainControl)
-        assertEquals(Applied.Unknown, applied.echoCancellation)
+        assertEquals(Applied.OFF, applied.noiseSuppression)
+        assertEquals(Applied.OFF, applied.gainControl)
+        assertEquals(Applied.UNKNOWN, applied.echoCancellation)
     }
 
     @Test
     fun `the communication source gets the features not asked for turned off but not claimed off`() {
-        val attached = attach(ProcessingRequest(echoCancellation = Toggle.On))
+        val attached = attach(ProcessingRequest(echoCancellation = Toggle.ON))
 
-        assertEquals(Applied.On, attached.applied.echoCancellation)
-        assertEquals(Applied.Unknown, attached.applied.noiseSuppression)
-        assertEquals(Applied.Unknown, attached.applied.gainControl)
+        assertEquals(Applied.ON, attached.applied.echoCancellation)
+        assertEquals(Applied.UNKNOWN, attached.applied.noiseSuppression)
+        assertEquals(Applied.UNKNOWN, attached.applied.gainControl)
         assertTrue("enable(NOISE_SUPPRESSION,false)" in effects.calls)
         attached.release()
         assertEquals(3, effects.calls.count { it.startsWith("release(") })
@@ -115,20 +115,20 @@ class AndroidProcessingTest {
         effects.uncreatable = setOf(ProcessingFeature.NOISE_SUPPRESSION)
         effects.reports = { feature, set -> if (feature == ProcessingFeature.GAIN_CONTROL) null else set }
 
-        val applied = attach(ProcessingRequest.VoiceCommunication).applied
+        val applied = attach(ProcessingRequest.VoiceCommunicationStrict).applied
 
-        assertEquals(Applied.Unknown, applied.noiseSuppression)
-        assertEquals(Applied.Unknown, applied.gainControl)
-        assertEquals(Applied.On, applied.echoCancellation)
+        assertEquals(Applied.UNKNOWN, applied.noiseSuppression)
+        assertEquals(Applied.UNKNOWN, applied.gainControl)
+        assertEquals(Applied.ON, applied.echoCancellation)
     }
 
     @Test
     fun `the read back is what the platform reports, not what was asked`() {
         effects.reports = { _, _ -> false }
 
-        assertEquals(Applied.Unknown, attach(ProcessingRequest.VoiceCommunication).applied.echoCancellation)
+        assertEquals(Applied.UNKNOWN, attach(ProcessingRequest.VoiceCommunicationStrict).applied.echoCancellation)
         // Gain control alone records from the recognition source, which cannot bring it by itself.
-        assertEquals(Applied.Off, attach(ProcessingRequest(gainControl = Toggle.On)).applied.gainControl)
+        assertEquals(Applied.OFF, attach(ProcessingRequest(gainControl = Toggle.ON)).applied.gainControl)
     }
 
     @Test
@@ -136,19 +136,19 @@ class AndroidProcessingTest {
         effects.available = emptySet()
         effects.uncreatable = ProcessingFeature.entries.toSet()
 
-        assertNull(processing.refusal(ProcessingRequest.VoiceCommunication))
-        assertNull(processing.refusal(ProcessingRequest(noiseSuppression = Toggle.On)))
+        assertNull(processing.refusal(ProcessingRequest.VoiceCommunicationStrict))
+        assertNull(processing.refusal(ProcessingRequest(noiseSuppression = Toggle.ON)))
         assertEquals(Support.Unknown, processing.support(ProcessingFeature.ECHO_CANCELLATION))
         assertEquals(Support.Unknown, processing.support(ProcessingFeature.NOISE_SUPPRESSION))
-        assertEquals(Applied.Unknown, attach(ProcessingRequest.VoiceCommunication).applied.echoCancellation)
+        assertEquals(Applied.UNKNOWN, attach(ProcessingRequest.VoiceCommunicationStrict).applied.echoCancellation)
     }
 
     @Test
     fun `voice isolation and gain control the source cannot bring are refused`() {
         effects.available = setOf(ProcessingFeature.NOISE_SUPPRESSION)
 
-        val isolation = processing.refusal(ProcessingRequest(voiceIsolation = Toggle.On))
-        val gain = processing.refusal(ProcessingRequest(gainControl = Toggle.On))
+        val isolation = processing.refusal(ProcessingRequest(voiceIsolation = Toggle.ON))
+        val gain = processing.refusal(ProcessingRequest(gainControl = Toggle.ON))
 
         assertEquals(
             UnsupportedCode.PLATFORM_CANNOT,
@@ -165,12 +165,12 @@ class AndroidProcessingTest {
         harness.records.onBuild = { it.activeEffects = setOf(ProcessingFeature.NOISE_SUPPRESSION) }
         val engine = harness.engine()
         val opened = engine.open(EngineOpenSpec(request(), generation = 1), harness.sink)
-        assertEquals(Applied.Off, assertIs<EngineOpenResult.Opened>(opened).processing.noiseSuppression)
+        assertEquals(Applied.OFF, assertIs<EngineOpenResult.Opened>(opened).processing.noiseSuppression)
 
         engine.start()
 
         val changed = harness.sink.events.map { it.second }.filterIsInstance<EngineEvent.ProcessingChanged>()
-        assertEquals(listOf(Applied.On), changed.map { it.applied.noiseSuppression })
+        assertEquals(listOf(Applied.ON), changed.map { it.applied.noiseSuppression })
         engine.close()
     }
 
@@ -181,13 +181,13 @@ class AndroidProcessingTest {
 
         val opened = assertIs<EngineOpenResult.Opened>(
             engine.open(
-                EngineOpenSpec(request { this.processing = ProcessingRequest.VoiceCommunication }, 1),
+                EngineOpenSpec(request { this.processing = ProcessingRequest.VoiceCommunicationStrict }, 1),
                 harness.sink,
             ),
         )
 
         assertEquals(MediaRecorder.AudioSource.VOICE_COMMUNICATION, harness.records.built.single().spec.source)
-        assertEquals(Applied.On, opened.processing.noiseSuppression)
+        assertEquals(Applied.ON, opened.processing.noiseSuppression)
         engine.close()
         assertEquals(3, effects.calls.count { it.startsWith("release(") })
     }

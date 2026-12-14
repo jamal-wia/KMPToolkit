@@ -26,8 +26,8 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.StartRefusal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
-import io.github.jamal_wia.kmptoolkit.audio.recorder.Unsupported
-import io.github.jamal_wia.kmptoolkit.audio.recorder.UnsupportedCode
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,7 +40,7 @@ private const val CALL_CHECK_READS: Int = 50
 
 /** What a record without a microphone has: no processing at all. */
 private val NO_PROCESSING: AppliedProcessing =
-    AppliedProcessing(Applied.Off, Applied.Off, Applied.Off, Applied.Off, systemMicrophoneMode = null)
+    AppliedProcessing(Applied.OFF, Applied.OFF, Applied.OFF, Applied.OFF, systemMicrophoneMode = null)
 
 /** Rates tried, in order, when the requested one is refused and the recorder may resample. */
 private val FALLBACK_RATES: List<Int> = listOf(48_000, 44_100)
@@ -49,7 +49,7 @@ private val FALLBACK_RATES: List<Int> = listOf(48_000, 44_100)
  * Android capture over `AudioRecord`: one record per source, each read by a loop of its own. It reports what the platform
  * does and decides no policy.
  *
- * When the requested rate is refused and [RateConversion.AllowLibraryResampler] is set, audio is delivered at the rate
+ * When the requested rate is refused and [RateConversion.ALLOW_LIBRARY_RESAMPLER] is set, audio is delivered at the rate
  * the platform opened and `ActualFormat.resampledFrom` names it; resampling is the recorder's job.
  */
 internal class AudioRecordEngine(
@@ -73,7 +73,7 @@ internal class AudioRecordEngine(
     override val devices: StateFlow<List<AudioDeviceInfo>> = DeviceListFlow(catalog, observeDevices)
 
     override fun permission(): PermissionState =
-        if (records.hasRecordPermission()) PermissionState.Granted else PermissionState.Denied
+        if (records.hasRecordPermission()) PermissionState.GRANTED else PermissionState.DENIED
 
     override suspend fun support(request: RecordingRequest): SupportReport {
         val microphone: InputSelection? = request.sources.microphoneInput
@@ -151,7 +151,7 @@ internal class AudioRecordEngine(
                 ProcessingFeature.ECHO_CANCELLATION to echoCancellation,
                 ProcessingFeature.GAIN_CONTROL to gainControl,
                 ProcessingFeature.VOICE_ISOLATION to voiceIsolation,
-            ).firstOrNull { it.second == Toggle.On }?.first
+            ).firstOrNull { it.second == Toggle.ON }?.first
         }
         return when {
             asked != null -> RecorderError.UnsupportedProcessing(
@@ -165,8 +165,8 @@ internal class AudioRecordEngine(
     }
 
     private fun rates(format: CaptureFormat): List<Int> = when (format.rateConversion) {
-        RateConversion.PlatformOnly -> listOf(format.sampleRate)
-        RateConversion.AllowLibraryResampler -> (listOf(format.sampleRate) + FALLBACK_RATES).distinct()
+        RateConversion.PLATFORM_ONLY -> listOf(format.sampleRate)
+        RateConversion.ALLOW_LIBRARY_RESAMPLER -> (listOf(format.sampleRate) + FALLBACK_RATES).distinct()
     }
 
     /** The requested channel count, then mono and stereo: the recorder converts what a record delivers. */
@@ -271,7 +271,7 @@ internal class AudioRecordEngine(
             val running: Set<ProcessingFeature> = bestEffort { record.activeEffects }.orEmpty()
             val before: AppliedProcessing = attached.applied
             fun read(feature: ProcessingFeature, value: Applied): Applied =
-                if (feature in running) Applied.On else value
+                if (feature in running) Applied.ON else value
             val applied = AppliedProcessing(
                 noiseSuppression = read(ProcessingFeature.NOISE_SUPPRESSION, before.noiseSuppression),
                 echoCancellation = read(ProcessingFeature.ECHO_CANCELLATION, before.echoCancellation),
@@ -315,7 +315,7 @@ internal class AudioRecordEngine(
 
         fun pause(): EngineCallResult {
             paused.value = true
-            if (request.pause == PauseBehavior.ReleaseInput) {
+            if (request.pause == PauseBehavior.RELEASE_INPUT) {
                 tracks.forEach { it.halt() }
                 tracks.forEach { it.release() }
             }
@@ -325,7 +325,7 @@ internal class AudioRecordEngine(
 
         fun resume(): EngineCallResult {
             // Also after an interruption that paused nothing: the records that run are kept.
-            if (request.pause == PauseBehavior.KeepInput || !paused.value) {
+            if (request.pause == PauseBehavior.KEEP_INPUT || !paused.value) {
                 if (paused.value) holdMode()
                 paused.value = false
                 return EngineCallResult.Success

@@ -75,8 +75,8 @@ internal class AndroidLiveFocus(context: Context) : LiveFocus {
         listener: AudioManager.OnAudioFocusChangeListener,
     ): AutoCloseable? {
         val stream: Int = when (usage) {
-            LivePlaybackUsage.Media -> AudioManager.STREAM_MUSIC
-            LivePlaybackUsage.VoiceCommunication -> AudioManager.STREAM_VOICE_CALL
+            LivePlaybackUsage.MEDIA -> AudioManager.STREAM_MUSIC
+            LivePlaybackUsage.VOICE_COMMUNICATION -> AudioManager.STREAM_VOICE_CALL
         }
         val answer: Int = audioManager.requestAudioFocus(listener, stream, focusGain(usage))
         if (answer != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return null
@@ -89,8 +89,8 @@ internal class AndroidLiveFocus(context: Context) : LiveFocus {
  * good.
  */
 private fun focusGain(usage: LivePlaybackUsage): Int = when (usage) {
-    LivePlaybackUsage.Media -> AudioManager.AUDIOFOCUS_GAIN
-    LivePlaybackUsage.VoiceCommunication -> AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+    LivePlaybackUsage.MEDIA -> AudioManager.AUDIOFOCUS_GAIN
+    LivePlaybackUsage.VOICE_COMMUNICATION -> AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
 }
 
 private object AndroidLiveTracks : LiveTrackFactory {
@@ -134,10 +134,10 @@ private object AndroidLiveTracks : LiveTrackFactory {
 private fun liveAttributes(usage: LivePlaybackUsage): AudioAttributes {
     val builder: AudioAttributes.Builder = AudioAttributes.Builder()
     when (usage) {
-        LivePlaybackUsage.Media -> builder
+        LivePlaybackUsage.MEDIA -> builder
             .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-        LivePlaybackUsage.VoiceCommunication -> builder
+        LivePlaybackUsage.VOICE_COMMUNICATION -> builder
             .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
     }

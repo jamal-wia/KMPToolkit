@@ -32,12 +32,14 @@ import io.github.jamal_wia.kmptoolkit.files.Paths
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.nanoseconds
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 
 private const val BUFFER: Int = 256
 
@@ -78,6 +80,9 @@ public class FakeAudioRecorder(
     private val _audio: MutableSharedFlow<AudioChunk> = hotFlow()
     override val audio: Flow<AudioChunk> = _audio.asSharedFlow()
 
+    /** [PreparedRecording.audio] of the recording under way; closed when that recording ends. */
+    private var recordingAudio: Channel<AudioChunk>? = null
+
     private val _events: MutableSharedFlow<RecordingEvent> = hotFlow()
     override val events: Flow<RecordingEvent> = _events.asSharedFlow()
 
@@ -105,6 +110,9 @@ public class FakeAudioRecorder(
     private var files: List<PlannedFile> = emptyList()
     private val outputFailures: MutableMap<OutputId, OutputError> = mutableMapOf()
     private var frames: Long = 0
+
+    /** Position of the device-audio track of separate tracks; [frames] is that of track 0. */
+    private var deviceFrames: Long = 0
     private var scriptedResult: RecordingResult? = null
     private var pausedWhileWaiting: Boolean = false
     private var sequence: Long = 0
@@ -137,13 +145,22 @@ public class FakeAudioRecorder(
         this.request = request
         sequence++
         files = request.outputs.files.map { PlannedFile(it.id, it.path ?: generatePath(request, it), track = 0) }
-        val applied = AppliedProcessing(Applied.Off, Applied.Off, Applied.Off, Applied.Off, systemMicrophoneMode = null)
+        val applied = AppliedProcessing(Applied.OFF, Applied.OFF, Applied.OFF, Applied.OFF, systemMicrophoneMode = null)
         _input.value = actualInput
         _processing.value = applied
         val armed: Boolean = request.preRoll > Duration.ZERO || request.trigger is StartTrigger.OnSound
         _state.value = if (armed) RecorderState.Armed(request.id) else RecorderState.Ready(request.id)
+        val audioOfRecording: Channel<AudioChunk>? = if (request.outputs.stream == null) {
+            null
+        } else {
+            Channel(BUFFER, BufferOverflow.DROP_OLDEST)
+        }
+        recordingAudio = audioOfRecording
         return RecorderResult.Success(
-            PreparedRecording(request.id, format(request), actualInput, applied, files),
+            PreparedRecording(
+                request.id, format(request), actualInput, applied, files,
+                audio = audioOfRecording?.receiveAsFlow(),
+            ),
         )
     }
 
@@ -201,6 +218,7 @@ public class FakeAudioRecorder(
         take(RecorderOperation.STOP)?.let { return fail(it, result()) }
         val result: RecordingResult = scriptedResult ?: result()
         scriptedResult = null
+        endAudio(discard = false)
         _state.value = RecorderState.Completed(result)
         return RecorderResult.Success(result)
     }
@@ -215,7 +233,10 @@ public class FakeAudioRecorder(
         }
         when {
             current is RecorderState.Ready || current is RecorderState.Armed || current.isUnderWay() -> discard()
-            finished != null -> _deletedPaths += finished.files.map { it.path }
+            finished != null -> {
+                endAudio(discard = true)
+                _deletedPaths += finished.files.map { it.path }
+            }
             else -> return illegal(current, RecorderOperation.CANCEL)
         }
         reset()
@@ -228,6 +249,7 @@ public class FakeAudioRecorder(
         if (current == RecorderState.Released) return
         releaseCount++
         if (current is RecorderState.Ready || current is RecorderState.Armed) discardFiles()
+        endAudio(discard = false)
         reset()
         _state.value = RecorderState.Released
     }
@@ -236,20 +258,32 @@ public class FakeAudioRecorder(
      * Delivers audio of the microphone, as a device would while recording: advances [elapsed] and, when the request
      * asked for a stream, emits it on [audio]. Ignored, with `false`, unless the state is Recording.
      *
-     * @throws IllegalArgumentException when [samples] is not whole frames of the requested channel count.
+     * @param track 0 is the microphone or the only track, 1 the device audio of separate tracks; only track 0
+     *   advances [elapsed].
+     * @throws IllegalArgumentException when [samples] is not whole frames of the requested channel count, or [track]
+     *   is not 0 or 1.
      */
-    public fun emitChunk(samples: FloatArray, droppedFrames: Long = 0): Boolean {
+    public fun emitChunk(samples: FloatArray, droppedFrames: Long = 0, track: Int = 0): Boolean {
+        require(track == 0 || track == 1) { "track must be 0 or 1, was $track" }
         val request: RecordingRequest = request ?: return false
         if (_state.value !is RecorderState.Recording) return false
         val channels: Int = request.format.channelCount
         require(samples.size % channels == 0) { "samples must be whole frames, was ${samples.size}" }
-        val start: Long = frames + droppedFrames
-        frames = start + samples.size / channels
-        _elapsed.value = duration(frames, request)
+        val start: Long = (if (track == 0) frames else deviceFrames) + droppedFrames
+        val end: Long = start + samples.size / channels
+        if (track == 0) {
+            frames = end
+            _elapsed.value = duration(frames, request)
+        } else {
+            deviceFrames = end
+        }
         if (request.outputs.stream != null) {
-            _audio.tryEmit(
-                AudioChunk(request.id, 0, samples, channels, start, droppedFrames, captureTimeNanos = null),
+            val chunk = AudioChunk(
+                request.id, track, samples, channels, request.format.sampleRate, start, droppedFrames,
+                captureTimeNanos = null,
             )
+            _audio.tryEmit(chunk)
+            recordingAudio?.trySend(chunk)
         }
         return true
     }
@@ -287,6 +321,7 @@ public class FakeAudioRecorder(
         } else {
             result()
         }
+        endAudio(discard = false)
         _state.value = RecorderState.Interrupted(result, reason)
         _events.tryEmit(RecordingEvent.Interrupted(id, frames, reason))
         return true
@@ -316,7 +351,17 @@ public class FakeAudioRecorder(
         return RecordingResult(request.id, frames, duration(frames, request), format(request), recorded, 0)
     }
 
+    /** Completes [PreparedRecording.audio]; [discard] also throws away what was not taken. */
+    private fun endAudio(discard: Boolean) {
+        val channel: Channel<AudioChunk> = recordingAudio ?: return
+        if (discard) {
+            while (channel.tryReceive().isSuccess) continue
+        }
+        channel.close()
+    }
+
     private fun discard() {
+        endAudio(discard = true)
         discardFiles()
         _level.value = 0f
     }
@@ -328,6 +373,7 @@ public class FakeAudioRecorder(
 
     private fun reset() {
         frames = 0
+        deviceFrames = 0
         files = emptyList()
         outputFailures.clear()
         pausedWhileWaiting = false
@@ -368,6 +414,7 @@ public class FakeAudioRecorder(
         RecorderResult.Failure(RecorderError.IllegalState(state, operation))
 
     private fun fail(error: RecorderError, partial: RecordingResult? = null): RecorderResult.Failure {
+        endAudio(discard = false)
         _state.value = RecorderState.Failed(error, partial)
         return RecorderResult.Failure(error)
     }

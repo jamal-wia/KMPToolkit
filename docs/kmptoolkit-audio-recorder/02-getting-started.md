@@ -45,6 +45,10 @@ Without a `microphone` foreground service, Android silences a backgrounded recor
 Start that service while your app is visible: Android 11+ gives a service started from the background no microphone,
 and Android 14 refuses to start it.
 
+By the Android documentation the library's Bluetooth routing needs no `BLUETOOTH_CONNECT` (not verified on a device).
+On API 33+ your service's notification needs `POST_NOTIFICATIONS` to be visible. A service to copy is in
+[the guide](03-guide.md#recording-in-the-background).
+
 Device audio also needs your own `MediaProjection` consent flow and, from Android 10, a running foreground service of
 type `mediaProjection` before you call `getMediaProjection`. From Android 14, start that service after the user has
 given consent.
@@ -59,7 +63,8 @@ given consent.
 <array><string>audio</string></array>
 ```
 
-Without the usage description iOS terminates the app. Ask for the permission yourself before `prepare()`. A broadcast
+Without the usage description iOS terminates the app. Ask for the permission yourself before `prepare()`
+(`kmptoolkit-permission` does it with `CommonPermission.Microphone`). A broadcast
 extension needs an App Group on the app and on the extension, see [the guide](03-guide.md#broadcast-extension-ios).
 
 ### Desktop JVM
@@ -80,6 +85,9 @@ val recorder: AudioRecorder = createAudioRecorder(context)   // androidMain
 val recorder: AudioRecorder = createAudioRecorder()          // iosMain and jvmMain
 ```
 
+Swift code cannot build a `RecordingRequest` comfortably: Kotlin/Native exports no default arguments and passes
+`Duration` as an opaque number. Build requests in Kotlin, in a shared view model or a small function Swift calls.
+
 ## 4. Record
 
 ```kotlin
@@ -89,7 +97,7 @@ suspend fun record(recorder: AudioRecorder): RecordingResult? {
         is RecorderResult.Success -> Unit
         is RecorderResult.Failure -> { handle(prepared.error); return null }
     }
-    recorder.start()
+    recorder.start().errorOrNull()?.let { handle(it); recorder.cancel(); return null }
     delay(3.seconds)                 // in a real app: until the user stops
     return recorder.stop().getOrNull()
 }

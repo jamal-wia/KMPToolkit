@@ -1,12 +1,16 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * What a finished recording produced.
  *
  * @param frames frames recorded, pre-roll included.
  * @param lostFrames frames of the recording that were lost.
+ * @param preRollFrames frames of [frames] kept from before [AudioRecorder.start] (or before the sound that fired
+ *   the trigger): the position where the recording "started" in every file. [AudioRecorder.elapsed] counts from
+ *   there.
  * @since 8.0.0
  */
 public class RecordingResult(
@@ -16,17 +20,21 @@ public class RecordingResult(
     public val format: ActualFormat,
     public val files: List<RecordedFile>,
     public val lostFrames: Long,
+    public val preRollFrames: Long = 0,
 ) {
+    /** [preRollFrames] as time. */
+    public val preRoll: Duration get() = (preRollFrames.toDouble() / format.requested.sampleRate).seconds
+
     override fun equals(other: Any?): Boolean =
         this === other || other is RecordingResult && id == other.id && frames == other.frames &&
             duration == other.duration && format == other.format && files == other.files &&
-            lostFrames == other.lostFrames
+            lostFrames == other.lostFrames && preRollFrames == other.preRollFrames
 
-    override fun hashCode(): Int = listOf(id, frames, duration, format, files, lostFrames).hashCode()
+    override fun hashCode(): Int = listOf(id, frames, duration, format, files, lostFrames, preRollFrames).hashCode()
 
     override fun toString(): String =
         "RecordingResult(id=$id, frames=$frames, duration=$duration, format=$format, files=$files, " +
-            "lostFrames=$lostFrames)"
+            "lostFrames=$lostFrames, preRollFrames=$preRollFrames)"
 }
 
 /**
