@@ -15,6 +15,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 
 /** How long a stream thread sleeps in the server connection when it has nothing to do. */
@@ -26,6 +27,19 @@ private const val UNTOLD_QUEUE_SECONDS: Int = 2
 private const val NANOS_PER_SECOND: Long = 1_000_000_000L
 private const val MICROS_PER_SECOND: Long = 1_000_000L
 private const val NANOS_PER_MICRO: Long = 1_000L
+
+/** `PA_ERR_CONNECTIONTERMINATED` and `PA_ERR_KILLED`. */
+internal const val PULSE_CONNECTION_TERMINATED: Int = 11
+internal const val PULSE_STREAM_KILLED: Int = 12
+
+/**
+ * What a `pa_error` of a running stream means: a server that went away is not a lost device, which is still there when
+ * it comes back.
+ */
+private fun streamFailure(code: Int): DesktopAudioException = DesktopAudioException(
+    if (code == PULSE_CONNECTION_TERMINATED) DesktopAudioError.FAILED else DesktopAudioError.DEVICE_LOST,
+    platformCode = code.toLong(),
+)
 
 /** A followed recording that received nothing for longer than this lost that time. */
 private const val SILENCE_NANOS: Long = NANOS_PER_SECOND
@@ -86,6 +100,9 @@ internal abstract class LinuxStream(
 
         /** The node a followed stream should move to. */
         val target: MutableStateFlow<String?> = MutableStateFlow(null)
+
+        /** A followed stream the server ended, waiting for a node to move to; the stall watch bounds the wait. */
+        val orphaned: MutableStateFlow<Boolean> = MutableStateFlow(false)
         val thread: Thread = Thread(this, name).apply { isDaemon = true }
         var watching: Job? = null
         val node: MutableStateFlow<String?> = MutableStateFlow(route.spec.device)
@@ -113,14 +130,24 @@ internal abstract class LinuxStream(
                 failure.value?.let { return die(it) }
                 // Looked at before anything is taken: nothing of another device is delivered.
                 if (rerouted(pulse)) return die(DesktopAudioException(DesktopAudioError.DEVICE_LOST))
-                target.value?.let { wanted ->
-                    target.value = null
-                    if (node.value != wanted) pulse = moveTo(pulse, wanted) ?: return
+                target.getAndUpdate { null }?.let { wanted ->
+                    if (orphaned.value) {
+                        // A node that cannot be opened yet is tried again at the next look.
+                        pulse = reopen(pulse, wanted) ?: pulse
+                    } else if (node.value != wanted) {
+                        pulse = moveTo(pulse, wanted) ?: return
+                    }
                 }
-                val worked: Boolean = step(pulse)
+                val worked: Boolean = !orphaned.value && step(pulse)
                 val error: Int = pulse.iterate(if (worked) 0 else IDLE_MILLIS)
+                if (orphaned.value) continue
                 if (error != 0 && !halt.value) {
-                    return die(DesktopAudioException(DesktopAudioError.DEVICE_LOST, platformCode = error.toLong()))
+                    // A server that moves nothing by itself ends the stream of a removed node: a followed one waits
+                    // for the node that takes its place.
+                    if (route.follow == null || error == PULSE_CONNECTION_TERMINATED) return die(streamFailure(error))
+                    beforeMove()
+                    orphaned.value = true
+                    continue
                 }
                 val now: String? = pulse.deviceName
                 if (pinnedTo == null && now != node.value && now != null) {
@@ -134,20 +161,36 @@ internal abstract class LinuxStream(
 
         /** Connects a followed stream to [wanted]; `null` when that failed, which lost the stream. */
         private fun moveTo(old: PulseStream, wanted: String): PulseStream? {
-            val spec: PulseStreamSpec = route.spec
             beforeMove()
             val fresh: PulseStream = try {
-                api.open(spec.on(wanted))
+                api.open(route.spec.on(wanted))
             } catch (error: DesktopAudioException) {
                 die(error)
                 return null
             }
+            return adopt(old, fresh, wanted)
+        }
+
+        /** Replaces the ended stream of a followed node; `null` when [wanted] cannot be opened now. */
+        private fun reopen(old: PulseStream, wanted: String): PulseStream? {
+            val fresh: PulseStream = try {
+                api.open(route.spec.on(wanted))
+            } catch (_: DesktopAudioException) {
+                return null
+            }
+            orphaned.value = false
+            return adopt(old, fresh, wanted)
+        }
+
+        private fun adopt(old: PulseStream, fresh: PulseStream, wanted: String): PulseStream {
             lock.exclusive { connection = fresh }
             old.dispose()
             fresh.cork(false)
             afterMove()
-            node.value = wanted
-            movedTo(wanted)
+            if (node.value != wanted) {
+                node.value = wanted
+                movedTo(wanted)
+            }
             return fresh
         }
 
@@ -220,7 +263,7 @@ internal abstract class LinuxStream(
             worker = next
             next.watching = watches { present(next) }.watch(
                 progress = { moved.value },
-                waiting = { next.node.value?.let(route.mayBeSilent) != true },
+                waiting = { next.orphaned.value || next.node.value?.let(route.mayBeSilent) != true },
             ) { onStall(next) }
             next.thread.start()
         }
@@ -460,7 +503,7 @@ internal class LinuxRenderStream(
                 return true
             }
             val error: Int = pulse.write(block, block.size)
-            if (error != 0) throw DesktopAudioException(DesktopAudioError.DEVICE_LOST, platformCode = error.toLong())
+            if (error != 0) throw streamFailure(error)
             progressed()
             return true
         }

@@ -88,9 +88,25 @@ private class FakeStream(val spec: PulseStreamSpec) : PulseStream {
         signal()
     }
 
+    /** An entry for every [iterate] that begins after one has reported [error]. */
+    private val reported: LinkedBlockingQueue<Unit> = LinkedBlockingQueue()
+
+    // Stream thread only.
+    private var told: Boolean = false
+
+    /** Ends the stream as the server does, and returns once the thread waits again after it has seen that. */
+    fun die(code: Int) {
+        error.value = code
+        signal()
+        reported.next()
+    }
+
     override fun iterate(timeoutMillis: Int): Int {
+        if (told) reported.put(Unit)
         if (timeoutMillis > 0) signals.next()
-        return error.value
+        val result: Int = error.value
+        if (result != 0) told = true
+        return result
     }
 
     override fun wake() = signal()
@@ -137,6 +153,9 @@ private class FakePulse : PulseApi {
 
     override fun open(spec: PulseStreamSpec): PulseStream {
         answer()
+        if (spec.device != null && nodes.value.none { it.name == spec.device }) {
+            throw DesktopAudioException(DesktopAudioError.DEVICE_NOT_FOUND)
+        }
         return FakeStream(spec).also { streams += it }
     }
 }
@@ -281,6 +300,61 @@ class LinuxAudioHostTest {
         assertEquals(12L, error.platformCode)
         stream.close()
         assertEquals("dispose", pulse.events.last())
+    }
+
+    @Test
+    fun aServerThatWentAwayIsAFailureAndNotALostDevice() = runTest {
+        val stream = host().openCapture(request(), sink)
+        val pulse: FakeStream = api.streams.single()
+        stream.start()
+
+        pulse.error.value = 11
+        pulse.signal()
+
+        val error: DesktopAudioException = sink.errors.next()
+        assertEquals(DesktopAudioError.FAILED, error.error)
+        assertEquals(11L, error.platformCode)
+        stream.close()
+    }
+
+    @Test
+    fun deviceAudioWhoseSinkWasRemovedGoesOnWithTheNewDefaultAndReportsTheGap() = runTest {
+        val stream = deviceAudio()
+        val first: FakeStream = api.streams.single()
+        first.deliver(1f, 2f, 3f, 4f, ageMicros = 4_000)
+        assertEquals(0L, sink.blocks.next().gap)
+
+        api.nodes.update { nodes -> nodes.filterNot { it.name == "speaker" || it.name == "speaker.monitor" } }
+        first.die(12)
+        clock.update { it + 3_000_000_000L }
+        addHdmi()
+        follow()
+        first.signal()
+
+        assertEquals("hdmi.monitor", sink.routes.next())
+        val second: FakeStream = api.streams.last()
+        assertEquals("hdmi.monitor", second.spec.device)
+        second.deliver(5f, 6f, 7f, 8f, ageMicros = 4_000)
+        val after: Block = sink.blocks.next()
+        assertEquals(listOf(5f, 6f, 7f, 8f), after.samples)
+        // 10.000 s were reached; the new stream starts at 12.996 s.
+        assertEquals(2_996L, after.gap)
+        assertTrue(sink.errors.isEmpty())
+        stream.close()
+    }
+
+    @Test
+    fun deviceAudioWhoseSinkWasRemovedEndsWhenNoOtherAppears() = runTest {
+        val stream = deviceAudio()
+        val first: FakeStream = api.streams.single()
+        api.nodes.update { nodes -> nodes.filterNot { it.name == "speaker" || it.name == "speaker.monitor" } }
+        first.die(12)
+
+        repeat(6) { tick() }
+
+        assertEquals(DesktopAudioError.DEVICE_LOST, sink.errors.next().error)
+        assertEquals(1, api.streams.size)
+        stream.close()
     }
 
     @Test
@@ -478,14 +552,14 @@ class LinuxAudioHostTest {
         }
         val stream = host().openRender(request(), source)
         val pulse: FakeStream = api.streams.single()
-        pulse.writeError.value = 11
+        pulse.writeError.value = 12
         pulse.room.value = 4
 
         stream.start()
 
         val error: DesktopAudioException = errors.next()
         assertEquals(DesktopAudioError.DEVICE_LOST, error.error)
-        assertEquals(11L, error.platformCode)
+        assertEquals(12L, error.platformCode)
         stream.close()
     }
 

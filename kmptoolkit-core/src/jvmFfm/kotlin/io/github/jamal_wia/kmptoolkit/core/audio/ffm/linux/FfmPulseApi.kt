@@ -42,7 +42,6 @@ private const val FLAG_ADJUST_LATENCY: Int = 0x2000
 private const val ERROR_ACCESS: Int = 1
 private const val ERROR_INVALID: Int = 3
 private const val ERROR_NOENTITY: Int = 5
-private const val ERROR_CONNECTIONTERMINATED: Int = 11
 private const val ERROR_NOTSUPPORTED: Int = 19
 private const val ERROR_BUSY: Int = 26
 
@@ -461,7 +460,10 @@ private class FfmPulseStream(
         return errorCode()
     }
 
-    private fun errorCode(): Int = connection.errno().takeIf { it != 0 } ?: ERROR_CONNECTIONTERMINATED
+    private fun errorCode(): Int = when {
+        connection.dead() -> PULSE_CONNECTION_TERMINATED
+        else -> connection.errno().takeIf { it != 0 } ?: PULSE_STREAM_KILLED
+    }
 
     override fun wake() = connection.wake()
 
