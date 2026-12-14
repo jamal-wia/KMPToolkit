@@ -1,0 +1,137 @@
+package io.github.jamal_wia.kmptoolkit.core.audio.ffm.win
+
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDevice
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopPermission
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopVoiceFeature
+import java.lang.foreign.MemorySegment
+
+/** An active audio endpoint with the format its engine mixes in. */
+internal class WinEndpoint(val device: DesktopDevice, val mixRate: Int, val mixChannels: Int)
+
+/** Where a client takes its sound from, or plays it to. */
+internal sealed interface WinSource {
+    /** A device endpoint; with [loopback] what the output device plays. */
+    class Endpoint(val id: String, val loopback: Boolean = false) : WinSource
+
+    /** What the process [pid] and its children play, whatever device they use. */
+    class Process(val pid: Long) : WinSource
+}
+
+/**
+ * What to open. The stream is shared mode, interleaved 32-bit float at [sampleRate] and [channelCount]; the system
+ * converts to and from its mix format. A non-empty [voice] opens the voice capture DSP instead: mono, at one of
+ * [VOICE_RATES].
+ */
+internal class WinClientSpec(
+    val source: WinSource,
+    val input: Boolean,
+    val sampleRate: Int,
+    val channelCount: Int,
+    val bufferFrames: Int,
+    val voice: Set<DesktopVoiceFeature> = emptySet(),
+)
+
+/** The rates the voice capture DSP can give. */
+internal val VOICE_RATES: List<Int> = listOf(8_000, 11_025, 16_000, 22_050)
+
+/** An auto-reset event: what a stream thread sleeps on, set by the system or by [set]. */
+internal interface WinSignal {
+    fun set()
+
+    /** Returns when the signal was set, or after about a period of the system without it. */
+    fun await()
+
+    fun close()
+}
+
+/** A client of one source. Used by one thread at a time; failures are [io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioException]. */
+internal interface WinClient {
+    val sampleRate: Int
+    val channelCount: Int
+
+    fun start()
+
+    /** Never throws. */
+    fun stop()
+
+    /** Never throws. */
+    fun dispose()
+}
+
+/** Takes one captured packet. */
+internal fun interface WinPackets {
+    /**
+     * [samples] holds [frames] interleaved floats and is valid during the call only. [timeNanos] is in the domain of
+     * `System.nanoTime`; [devicePosition] is the position of the first frame in the device's own count. Returns `false`
+     * to stop the read.
+     */
+    fun packet(
+        samples: MemorySegment,
+        frames: Int,
+        timeNanos: Long?,
+        devicePosition: Long?,
+        discontinuity: Boolean,
+    ): Boolean
+}
+
+internal interface WinCaptureClient : WinClient {
+    /** Discards what was captured and not yet read; only while stopped. Never throws. */
+    fun reset() = Unit
+
+    /** Hands over every packet that is waiting; returns at once when there is none. */
+    fun read(packets: WinPackets)
+
+    /** Which processing is on or off, as read back; empty without processing. */
+    fun applied(): Map<DesktopVoiceFeature, Boolean> = emptyMap()
+}
+
+internal interface WinRenderClient : WinClient {
+    val bufferFrames: Int
+    val latencyFrames: Long
+
+    /** Frames written and not yet taken by the device. */
+    fun queuedFrames(): Int
+
+    /** Queues [frames] frames of [samples]; they must fit in the buffer. */
+    fun write(samples: FloatArray, frames: Int)
+
+    /** Discards what is queued; only while stopped. */
+    fun reset()
+}
+
+/** An AAC file being written; the calls return an `HRESULT`, 0 or more for success. */
+internal interface WinAacFile {
+    fun write(samples: FloatArray, offset: Int, frames: Int): Int
+
+    fun close(): Int
+}
+
+/** The system calls of the Windows host. */
+internal interface WasapiApi {
+    fun endpoints(): List<WinEndpoint>
+
+    /** The active endpoint [id] of one direction, `null` when there is none; no other endpoint is opened for it. */
+    fun endpoint(id: String, input: Boolean): WinEndpoint?
+
+    /** The id of the default endpoint, `null` when there is none. */
+    fun defaultEndpointId(input: Boolean): String?
+
+    fun isActive(id: String): Boolean
+
+    fun signal(): WinSignal
+
+    /** [signal] is set by the system when a packet is ready. */
+    fun openCapture(spec: WinClientSpec, signal: WinSignal): WinCaptureClient
+
+    /** [signal], when given, is set by the system when there is room. */
+    fun openRender(spec: WinClientSpec, signal: WinSignal?): WinRenderClient
+
+    fun hasVoiceCapture(): Boolean
+
+    fun microphonePermission(): DesktopPermission
+
+    /** The Windows build number, 0 when it cannot be read. */
+    fun osBuild(): Int
+
+    fun createAacFile(path: String, sampleRate: Int, channelCount: Int, bytesPerSecond: Int): WinAacFile
+}

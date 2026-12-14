@@ -128,7 +128,11 @@ public sealed interface DesktopDeviceAudioTarget {
 
     public data object OwnProcess : DesktopDeviceAudioTarget
 
-    public class OtherProcess(public val pid: Long) : DesktopDeviceAudioTarget
+    /**
+     * The process [pid], with its children when [includeChildren]. A host that cannot capture what was asked answers
+     * [DesktopDeviceAudioSupport.Status.PLATFORM_CANNOT].
+     */
+    public class OtherProcess(public val pid: Long, public val includeChildren: Boolean = true) : DesktopDeviceAudioTarget
 }
 
 /** Why a host call or a running stream failed. */
@@ -146,6 +150,9 @@ public enum class DesktopAudioError {
     /** A running stream stopped delivering or accepting sound. */
     DEVICE_LOST,
     FAILED,
+
+    /** The operating system has no way to do what was asked, as [DesktopDeviceAudioSupport.Status.PLATFORM_CANNOT]. */
+    PLATFORM_CANNOT,
 }
 
 /** A [DesktopAudioHost] failure. */
