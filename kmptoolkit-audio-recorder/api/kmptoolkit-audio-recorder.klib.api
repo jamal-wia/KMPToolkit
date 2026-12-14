@@ -1705,6 +1705,7 @@ final class io.github.jamal_wia.kmptoolkit.audio.recorder/BroadcastAudioChannel 
 
 final class io.github.jamal_wia.kmptoolkit.audio.recorder/BroadcastAudioForwarder { // io.github.jamal_wia.kmptoolkit.audio.recorder/BroadcastAudioForwarder|null[0]
     constructor <init>(io.github.jamal_wia.kmptoolkit.audio.recorder/BroadcastAudioChannel, io.github.jamal_wia.kmptoolkit.audio.recorder/BroadcastOutputs = ...) // io.github.jamal_wia.kmptoolkit.audio.recorder/BroadcastAudioForwarder.<init>|<init>(io.github.jamal_wia.kmptoolkit.audio.recorder.BroadcastAudioChannel;io.github.jamal_wia.kmptoolkit.audio.recorder.BroadcastOutputs){}[0]
+    constructor <init>(kotlin/String, kotlin/Boolean, kotlin/Boolean) // io.github.jamal_wia.kmptoolkit.audio.recorder/BroadcastAudioForwarder.<init>|<init>(kotlin.String;kotlin.Boolean;kotlin.Boolean){}[0]
 
     final fun broadcastFinished() // io.github.jamal_wia.kmptoolkit.audio.recorder/BroadcastAudioForwarder.broadcastFinished|broadcastFinished(){}[0]
     final fun forward(kotlinx.cinterop/CPointer<cnames.structs/opaqueCMSampleBuffer>, kotlin/Long) // io.github.jamal_wia.kmptoolkit.audio.recorder/BroadcastAudioForwarder.forward|forward(kotlinx.cinterop.CPointer<cnames.structs.opaqueCMSampleBuffer>;kotlin.Long){}[0]

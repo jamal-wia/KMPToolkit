@@ -2,6 +2,8 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.testing
 
+import kotlinx.coroutines.flow.toList
+import io.github.jamal_wia.kmptoolkit.audio.recorder.getOrNull
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioChunk
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
@@ -158,5 +160,23 @@ class ScriptedAudioInputTest {
         val input = ScriptedAudioInput(emptyList())
         input.openFailure = RecorderError.MicrophoneBusy(null)
         assertIs<EngineOpenResult.Refused>(input.open(EngineOpenSpec(request(), 1), Sink()))
+    }
+
+    @Test
+    fun separateTracksKeepTheirOwnPositions() = runTest {
+        val recorder = FakeAudioRecorder()
+        val prepared = recorder.prepare(
+            RecordingRequest(outputs = RecordingOutputs(stream = StreamOutput())),
+        ).getOrNull()!!
+        recorder.start()
+
+        recorder.emitChunk(FloatArray(10))
+        recorder.emitChunk(FloatArray(4), track = 1)
+        recorder.emitChunk(FloatArray(6), track = 1)
+        recorder.stop()
+
+        val chunks = prepared.audio!!.toList()
+        assertEquals(listOf(0, 1, 1), chunks.map { it.track })
+        assertEquals(listOf(0L, 0L, 4L), chunks.map { it.startFrame })
     }
 }

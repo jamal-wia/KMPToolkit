@@ -85,6 +85,10 @@ player joins the audio player, and the iOS audio and video modules share one aud
   factory `managesAudioSession` and `backend` come before `coroutineContext`.
 - `kmptoolkit-core`: `core.audio.Unsupported` and `UnsupportedCode`, the typed reason shared by the recorder and
   by `LivePlaybackError.UnsupportedFormat`.
+- `kmptoolkit-audio-recorder` (iOS): `BroadcastAudioForwarder(appGroupIdentifier, writeWav, writeFlac)`, so that a
+  Swift broadcast handler needs no Kotlin wrapper.
+- `kmptoolkit-audio-recorder-testing`: script steps `Interruption`, `InterruptionEnded`, `InputChanged`, `Silenced` and
+  `DeviceLost`, which need no internal API, and `FakeAudioRecorder.emitChunk(..., track)`.
 - `kmptoolkit-audio-recorder` (Android): `createAudioRecorder(context)` and `createAudioInputs(context)`: `AudioRecord`
   capture of the microphone and of other apps' playback (`AudioSources.deviceAudio(projection)`), processing,
   WAV, FLAC, AAC and Opus files, monitoring, and the library resampler when allowed. An overrun is reported

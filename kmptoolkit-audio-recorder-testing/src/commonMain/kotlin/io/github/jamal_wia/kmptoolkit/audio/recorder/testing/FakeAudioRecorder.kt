@@ -110,6 +110,9 @@ public class FakeAudioRecorder(
     private var files: List<PlannedFile> = emptyList()
     private val outputFailures: MutableMap<OutputId, OutputError> = mutableMapOf()
     private var frames: Long = 0
+
+    /** Position of the device-audio track of separate tracks; [frames] is that of track 0. */
+    private var deviceFrames: Long = 0
     private var scriptedResult: RecordingResult? = null
     private var pausedWhileWaiting: Boolean = false
     private var sequence: Long = 0
@@ -255,19 +258,28 @@ public class FakeAudioRecorder(
      * Delivers audio of the microphone, as a device would while recording: advances [elapsed] and, when the request
      * asked for a stream, emits it on [audio]. Ignored, with `false`, unless the state is Recording.
      *
-     * @throws IllegalArgumentException when [samples] is not whole frames of the requested channel count.
+     * @param track 0 is the microphone or the only track, 1 the device audio of separate tracks; only track 0
+     *   advances [elapsed].
+     * @throws IllegalArgumentException when [samples] is not whole frames of the requested channel count, or [track]
+     *   is not 0 or 1.
      */
-    public fun emitChunk(samples: FloatArray, droppedFrames: Long = 0): Boolean {
+    public fun emitChunk(samples: FloatArray, droppedFrames: Long = 0, track: Int = 0): Boolean {
+        require(track == 0 || track == 1) { "track must be 0 or 1, was $track" }
         val request: RecordingRequest = request ?: return false
         if (_state.value !is RecorderState.Recording) return false
         val channels: Int = request.format.channelCount
         require(samples.size % channels == 0) { "samples must be whole frames, was ${samples.size}" }
-        val start: Long = frames + droppedFrames
-        frames = start + samples.size / channels
-        _elapsed.value = duration(frames, request)
+        val start: Long = (if (track == 0) frames else deviceFrames) + droppedFrames
+        val end: Long = start + samples.size / channels
+        if (track == 0) {
+            frames = end
+            _elapsed.value = duration(frames, request)
+        } else {
+            deviceFrames = end
+        }
         if (request.outputs.stream != null) {
             val chunk = AudioChunk(
-                request.id, 0, samples, channels, request.format.sampleRate, start, droppedFrames,
+                request.id, track, samples, channels, request.format.sampleRate, start, droppedFrames,
                 captureTimeNanos = null,
             )
             _audio.tryEmit(chunk)
@@ -361,6 +373,7 @@ public class FakeAudioRecorder(
 
     private fun reset() {
         frames = 0
+        deviceFrames = 0
         files = emptyList()
         outputFailures.clear()
         pausedWhileWaiting = false

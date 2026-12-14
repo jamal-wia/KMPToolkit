@@ -142,7 +142,7 @@ a native host (JDK 22+).
 
 1. Add an App Group to the app and to a Broadcast Upload Extension target. The extension target links your shared
    Kotlin framework (the forwarder is Kotlin), and it runs under the extension memory limit, so keep that framework and
-   what the extension does small.
+   what the extension does small (see below).
 2. In the extension's `RPBroadcastSampleHandler` create one
    `BroadcastAudioForwarder(BroadcastAudioChannel("group.com.example"))`, pass every sample buffer to
    `forward(sampleBuffer, type)` and call `broadcastFinished()` at the end.
@@ -154,32 +154,55 @@ keeps it alive. The `audio` background mode alone does not, since reading the br
 once iOS suspends the app more than the ring holds is reported as lost. For a broadcast of another app let the
 extension write the files itself.
 
-The extension's principal class is a Swift `RPBroadcastSampleHandler`. Kotlin/Native exports no default arguments and
-passes `Duration` as an opaque number, so build the forwarder in a small Kotlin class of your own and call that:
+Give the extension a small framework module of its own: a framework that also carries your UI would not fit the
+extension's memory limit of about 50 MB. It exports the recorder, so Swift uses the forwarder without a wrapper:
 
 ```kotlin
-public class Broadcast(appGroupIdentifier: String) {
-    private val forwarder = BroadcastAudioForwarder(BroadcastAudioChannel(appGroupIdentifier))
-
-    public fun forward(sampleBuffer: COpaquePointer, type: RPSampleBufferType) {
-        forwarder.forward(sampleBuffer.reinterpret(), type)
+// broadcast/build.gradle.kts
+kotlin {
+    listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
+        target.binaries.framework {
+            baseName = "Broadcast"
+            isStatic = true
+            export("io.github.jamal-wia:kmptoolkit-audio-recorder:<version>")
+        }
     }
-
-    public fun finished() { forwarder.broadcastFinished() }
+    sourceSets {
+        commonMain.dependencies {
+            api("io.github.jamal-wia:kmptoolkit-audio-recorder:<version>") // export needs api
+        }
+    }
 }
 ```
 
 ```swift
-class SampleHandler: RPBroadcastSampleHandler {
-    private let broadcast = Broadcast(appGroupIdentifier: "group.com.example")
+import Broadcast
+import ReplayKit
 
-    override func processSampleBuffer(_ sampleBuffer: CMSampleBuffer, with type: RPSampleBufferType) {
-        broadcast.forward(sampleBuffer: Unmanaged.passUnretained(sampleBuffer).toOpaque(), type: Int64(type.rawValue))
+class SampleHandler: RPBroadcastSampleHandler {
+    private var forwarder: BroadcastAudioForwarder?
+
+    override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
+        forwarder = BroadcastAudioForwarder(appGroupIdentifier: "group.com.example", writeWav: false, writeFlac: false)
     }
 
-    override func broadcastFinished() { broadcast.finished() }
+    override func processSampleBuffer(_ sampleBuffer: CMSampleBuffer, with type: RPSampleBufferType) {
+        forwarder?.forward(
+            sampleBuffer: Unmanaged.passUnretained(sampleBuffer).toOpaque(),
+            type: Int64(type.rawValue)
+        )
+    }
+
+    override func broadcastFinished() {
+        forwarder?.broadcastFinished()
+        forwarder = nil
+    }
 }
 ```
+
+A Kotlin module needs at least one source file to build a framework; an empty one will do. Kotlin/Native passes
+`Duration` as an opaque number, so the three-argument constructor keeps the default channel name and ring; a different
+`BroadcastAudioChannel` is built in Kotlin.
 
 `BroadcastOutputs(wav = true)` and/or `flac = true` make the extension also write
 files of its own into the App Group, whether or not the app runs; a file it cannot write is told to a recording app

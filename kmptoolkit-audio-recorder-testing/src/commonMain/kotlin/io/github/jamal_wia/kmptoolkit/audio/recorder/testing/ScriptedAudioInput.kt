@@ -3,6 +3,8 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder.testing
 
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualFormat
+import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Applied
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AppliedProcessing
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
@@ -37,6 +39,22 @@ public sealed interface ScriptStep {
     /** The platform loses [frames] before the next audio of [track]. */
     public class Gap(public val frames: Long, public val track: Int = 0) : ScriptStep
 
+    /** A phone call, another app or the system takes the input for [reason]. */
+    public class Interruption(public val reason: InterruptionReason) : ScriptStep
+
+    /** The interruption is over; with [shouldResume] the platform expects the recording to go on. */
+    public class InterruptionEnded(public val shouldResume: Boolean = true) : ScriptStep
+
+    /** Another microphone is used from now on. */
+    public class InputChanged(public val input: ActualInput) : ScriptStep
+
+    /** The system silences the input, or stops doing so. */
+    public class Silenced(public val silenced: Boolean) : ScriptStep
+
+    /** The chosen device is gone. */
+    public data object DeviceLost : ScriptStep
+
+    /** Any engine report the steps above do not name; needs the internal engine API. */
     public class Event(public val event: EngineEvent, public val track: Int = 0) : ScriptStep
 
     /** Delivery stops here until [ScriptedAudioInput.play] is called again. */
@@ -182,6 +200,13 @@ public class ScriptedAudioInput(
 
                 is ScriptStep.Gap -> gaps[step.track] = (gaps[step.track] ?: 0L) + step.frames
                 is ScriptStep.Event -> target.onEvent(generation, step.track, step.event)
+                is ScriptStep.Interruption ->
+                    target.onEvent(generation, 0, EngineEvent.Interrupted(step.reason))
+                is ScriptStep.InterruptionEnded ->
+                    target.onEvent(generation, 0, EngineEvent.InterruptionEnded(step.shouldResume))
+                is ScriptStep.InputChanged -> target.onEvent(generation, 0, EngineEvent.InputChanged(step.input))
+                is ScriptStep.Silenced -> target.onEvent(generation, 0, EngineEvent.Silenced(step.silenced))
+                ScriptStep.DeviceLost -> target.onEvent(generation, 0, EngineEvent.DeviceLost)
                 ScriptStep.Hold -> return consumed
             }
         }

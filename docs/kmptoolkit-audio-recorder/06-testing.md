@@ -21,7 +21,7 @@ recorder.emitChunk(sineSamples(...))               // advances elapsed and emits
 recorder.stop()
 ```
 
-The test plays the platform: `emitChunk(samples, droppedFrames)`, `emitEvent`, `emitLevel`,
+The test plays the platform: `emitChunk(samples, droppedFrames, track)`, `emitEvent`, `emitLevel`,
 `simulateInterruption(reason)`, `simulateOutputFailure(output, error)`. It answers as told: `permissionGranted`,
 `actualInput`, `failNext(operation, error)`, `completeWith(result)`. It records `requests`, `deletedPaths` and
 `releaseCount`.
@@ -35,7 +35,6 @@ It does not check free space, platform support or the microphone owner, and writ
 ## The real recorder over a scripted microphone
 
 ```kotlin
-@OptIn(ToolkitInternalApi::class)
 @Test
 fun recordsTheScript() = runTest {
     val input = ScriptedAudioInput(listOf(ScriptStep.Audio(sineSamples(...)), ScriptStep.Gap(160), ScriptStep.Hold))
@@ -47,10 +46,12 @@ fun recordsTheScript() = runTest {
 
 `createTestAudioRecorder(input, timeSource, coroutineContext, files)` runs the real recorder: states, chunks, positions,
 losses, events and files behave as on a device, and audio arrives only when the test calls `play()`, which delivers up to
-the next `ScriptStep.Hold`. Steps: `Audio(samples, track)`, `Gap(frames, track)`, `Event(event, track)`, `Hold`.
+the next `ScriptStep.Hold`. Steps: `Audio(samples, track)`, `Gap(frames, track)`, `Interruption(reason)`,
+`InterruptionEnded(shouldResume)`, `InputChanged(input)`, `Silenced(silenced)`, `DeviceLost`, `Hold` and, for other engine
+reports, `Event(event, track)`.
 Files go to `files`, by default an in-memory `FakeFileAccess`; to read them back, add `kmptoolkit-files-testing` and
 pass your own `FakeFileAccess()`. Only FLAC can be encoded (WAV is written) and there is no
-monitoring. `ScriptStep.Event` takes an engine event, which needs `@OptIn(ToolkitInternalApi::class)`.
+monitoring. Only `ScriptStep.Event` needs `@OptIn(ToolkitInternalApi::class)`: it takes an engine event.
 `ScriptedAudioInput` gives no capture timestamps unless built with a time
 source, answers "supported" to every question unless `supportAnswer` is set, refuses with `openFailure` when set and
 refuses `start` after `stop`.
