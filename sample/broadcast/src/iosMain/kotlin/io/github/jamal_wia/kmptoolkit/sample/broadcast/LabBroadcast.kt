@@ -1,3 +1,6 @@
+// The iosMain metadata compilation does not take the opt-ins the build script gives the platform compilations.
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+
 package io.github.jamal_wia.kmptoolkit.sample.broadcast
 
 import io.github.jamal_wia.kmptoolkit.audio.recorder.BroadcastAudioChannel
