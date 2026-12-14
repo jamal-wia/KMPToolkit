@@ -22,6 +22,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.concurrent.thread
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -654,5 +655,32 @@ class MacAudioHostTest {
         writer.finish()
         writer.finish()
         assertFailsWith<DesktopAudioException> { writer.write(FloatArray(4), 0, 4) }
+    }
+
+    @Test
+    fun disconnectingTheEchoSlotParksUntilTheCycleInsideHasLeft() {
+        val slot = EchoSlot()
+        val entered = Semaphore(0)
+        val leave = Semaphore(0)
+        val inside = MacIo { _, _, _ ->
+            entered.release()
+            leave.acquireUninterruptibly()
+        }
+        slot.connect(inside)
+        val cycle = thread { slot.process(MemorySegment.ofArray(FloatArray(1)), 1, NO_HOST_TIME) }
+        assertTrue(entered.tryAcquire(HANG_SECONDS, TimeUnit.SECONDS))
+        val disconnecting = thread { slot.disconnect(inside) }
+
+        // Waiting, not spinning: a spin stays RUNNABLE and fails on the bound.
+        val bound: Long = System.nanoTime() + TimeUnit.SECONDS.toNanos(HANG_SECONDS)
+        while (disconnecting.state != Thread.State.WAITING) {
+            check(System.nanoTime() < bound) { "disconnect never parked, ${disconnecting.state}" }
+            Thread.yield()
+        }
+        leave.release()
+
+        disconnecting.join(TimeUnit.SECONDS.toMillis(HANG_SECONDS))
+        cycle.join(TimeUnit.SECONDS.toMillis(HANG_SECONDS))
+        assertTrue(!disconnecting.isAlive && !cycle.isAlive)
     }
 }

@@ -48,6 +48,9 @@ internal class Route(
     val exclusive: Boolean = false,
 )
 
+/** How a run was ended: a stop made outside its callbacks still gets what the run holds. */
+private enum class Halt { OUTSIDE, OWN }
+
 /**
  * Lifecycle of a stream whose sound moves in a system IO procedure. A thread of its own delivers to the caller, one per
  * run from [start] to [stop]; the IO procedure only copies to or from [ring] and wakes it.
@@ -86,12 +89,9 @@ internal abstract class MacStream(
     private var closed: Boolean = false
 
     private inner class Worker(private val previous: Worker?) : Runnable {
-        val halt: MutableStateFlow<Boolean> = MutableStateFlow(false)
-
-        /** A stop made outside a callback still gets what the run holds. */
-        // low-level-sync: blocking-thread - written before [halt] is set, read after it was seen
-        @Volatile
-        var flushes: Boolean = false
+        /** `null` while the run goes on. */
+        val halt: MutableStateFlow<Halt?> = MutableStateFlow(null)
+        val halted: Boolean get() = halt.value != null
         val failure: MutableStateFlow<DesktopAudioException?> = MutableStateFlow(null)
         val moved: MutableStateFlow<DesktopDevice?> = MutableStateFlow(null)
         val thread: Thread = Thread(this, name).apply { isDaemon = true }
@@ -101,7 +101,7 @@ internal abstract class MacStream(
             previous?.join()
             try {
                 onRun()
-                while (!halt.value) {
+                while (!halted) {
                     failure.value?.let { error ->
                         finish(this)
                         died()
@@ -110,11 +110,11 @@ internal abstract class MacStream(
                     }
                     moved.getAndUpdateNull()?.let { routeChanged(it) }
                     // low-level-sync: blocking-thread - the IO thread must not block, so it wakes this thread by unpark
-                    if (!halt.value && !step()) LockSupport.park(this)
+                    if (!halted && !step()) LockSupport.park(this)
                 }
-                if (flushes) onHalted()
+                if (halt.value == Halt.OUTSIDE) onHalted()
             } catch (error: Exception) {
-                if (!halt.value) {
+                if (!halted) {
                     finish(this)
                     died()
                     report(DesktopAudioException(DesktopAudioError.FAILED, error))
@@ -177,22 +177,21 @@ internal abstract class MacStream(
 
     private fun wake() {
         // low-level-sync: native-callback - unpark never blocks; a spurious wake only repeats one look
-        LockSupport.unpark(currentThread)
+        LockSupport.unpark(currentThread.value)
     }
 
-    // low-level-sync: native-callback - read by the real-time thread, which must not take the lock
-    @Volatile
-    private var currentThread: Thread? = null
+    /** Read by the real-time thread: reading a cell takes no lock, and only other threads write it. */
+    private val currentThread: MutableStateFlow<Thread?> = MutableStateFlow(null)
 
     fun start() {
         lock.exclusive {
             val last: Worker? = worker
-            if (closed || (last != null && !last.halt.value && last.failure.value == null)) return@exclusive
+            if (closed || (last != null && !last.halted && last.failure.value == null)) return@exclusive
             // Gone when it could not be opened again.
             val opened: MacUnit = unit ?: throw DesktopAudioException(DesktopAudioError.FAILED)
             beforeStart()
             val next = Worker(last)
-            currentThread = next.thread
+            currentThread.value = next.thread
             val status: Int = opened.start()
             if (status != 0) {
                 throw DesktopAudioException(DesktopAudioError.FAILED, platformCode = status.toLong())
@@ -232,7 +231,7 @@ internal abstract class MacStream(
     val running: Boolean get() = lock.exclusive { live() != null }
 
     /** Lock held. */
-    private fun live(): Worker? = worker?.takeIf { !it.halt.value && it.failure.value == null }
+    private fun live(): Worker? = worker?.takeIf { !it.halted && it.failure.value == null }
 
     /** Lock held. `false` when the new default cannot take over, which loses the stream. */
     private fun moveTo(target: MacDevice): Boolean {
@@ -296,7 +295,7 @@ internal abstract class MacStream(
 
     private fun onStall(run: Worker) {
         lock.exclusive {
-            if (worker !== run || run.halt.value) return@exclusive
+            if (worker !== run || run.halted) return@exclusive
             unit?.stop()
             run.failure.value = DesktopAudioException(DesktopAudioError.DEVICE_LOST)
             wake()
@@ -307,7 +306,7 @@ internal abstract class MacStream(
     private fun finish(run: Worker) {
         lock.submit {
             if (worker === run) {
-                run.halt.value = true
+                run.halt.compareAndSet(null, Halt.OWN)
                 unit?.stop()
             }
         }
@@ -334,9 +333,8 @@ internal abstract class MacStream(
     /** Lock held. Returns the latest run, so every stop and close waits for it. */
     private fun halt(): Worker? {
         val run: Worker = worker ?: return null
-        if (!run.halt.value) {
-            run.flushes = Thread.currentThread() !== run.thread
-            run.halt.value = true
+        val halt: Halt = if (Thread.currentThread() === run.thread) Halt.OWN else Halt.OUTSIDE
+        if (run.halt.compareAndSet(null, halt)) {
             run.watching?.cancel()
             unit?.stop()
             // low-level-sync: blocking-thread - the thread may be parked for an IO cycle that will not come
