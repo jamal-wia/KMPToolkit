@@ -70,6 +70,7 @@ internal class FfmCoreAudioApi : CoreAudioApi {
     // HAL
     private val propertySize = coreAudio.call("AudioObjectGetPropertyDataSize", JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS)
     private val propertyData = coreAudio.call("AudioObjectGetPropertyData", JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS)
+    private val setData = coreAudio.call("AudioObjectSetPropertyData", JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT, ADDRESS)
     private val createIoProc = coreAudio.call("AudioDeviceCreateIOProcID", JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, ADDRESS)
     private val destroyIoProc = coreAudio.call("AudioDeviceDestroyIOProcID", JAVA_INT, JAVA_INT, ADDRESS)
     private val startDevice = coreAudio.call("AudioDeviceStart", JAVA_INT, JAVA_INT, ADDRESS)
@@ -463,8 +464,11 @@ internal class FfmCoreAudioApi : CoreAudioApi {
             }
             tap = holder.get(JAVA_INT, 0)
             aggregate = createAggregate(arena, tapUid)
-            val format: MemorySegment = property(arena, tap, "tfmt") ?: throw DesktopAudioException(DesktopAudioError.FAILED)
-            val unit = Tap(arena, tap, aggregate, format.get(JAVA_DOUBLE, 0).toInt(), format.get(JAVA_INT, 28), io)
+            val description: MemorySegment = property(arena, tap, "tfmt")
+                ?: throw DesktopAudioException(DesktopAudioError.FAILED)
+            val format: TapFormat = tapFormat(description)
+                ?: throw DesktopAudioException(DesktopAudioError.UNSUPPORTED_FORMAT)
+            val unit = Tap(arena, tap, aggregate, format, io)
             unit.create()
             return unit
         } catch (error: Throwable) {
@@ -536,7 +540,6 @@ internal class FfmCoreAudioApi : CoreAudioApi {
                 "uid" to string("io.github.jamal-wia.kmptoolkit.tap.${UUID.randomUUID()}", arena),
                 "name" to string("kmptoolkit tap", arena),
                 "private" to number(arena, 1),
-                "tapautostart" to number(arena, 1),
                 "master" to string(output, arena),
                 "subdevices" to array(arena, listOf(dictionary(arena, listOf("uid" to string(output, arena))))),
                 "taps" to array(arena, listOf(tapEntry)),
@@ -566,11 +569,13 @@ internal class FfmCoreAudioApi : CoreAudioApi {
         private val arena: Arena,
         private val tap: Int,
         private val aggregate: Int,
-        override val sampleRate: Int,
-        override val channelCount: Int,
+        private val format: TapFormat,
         private val io: MacIo,
     ) : MacUnit {
+        override val sampleRate: Int = format.sampleRate
+        override val channelCount: Int = format.channelCount
         override val latencyFrames: Long = 0L
+        private val input: TapInput = TapInput(format, arena)
         private var procedure: MemorySegment = MemorySegment.NULL
 
         fun create() {
@@ -581,26 +586,35 @@ internal class FfmCoreAudioApi : CoreAudioApi {
             val holder: MemorySegment = arena.allocate(ADDRESS)
             checked(createIoProc.invokeWithArguments(aggregate, stub, MemorySegment.NULL, holder))
             procedure = holder.get(ADDRESS, 0)
+            useTapStreamsOnly()
         }
 
-        /** `AudioDeviceIOProc`. The tap's stream is the last one, after whatever inputs the output device has. */
+        // The default output may have inputs of its own (a headset), which the aggregate would otherwise record.
+        private fun useTapStreamsOnly() {
+            val count: Int = streams(aggregate, "inpt").size
+            if (count <= format.buffers) return
+            val usage: MemorySegment = streamUsage(arena, procedure, count, format.buffers)
+            checked(
+                setData.invokeWithArguments(
+                    aggregate, address(arena, "suse", "inpt"), 0, MemorySegment.NULL, usage.byteSize().toInt(), usage,
+                ),
+            )
+        }
+
+        /** `AudioDeviceIOProc`. */
         @Suppress("unused", "UNUSED_PARAMETER")
         fun onDevice(
             device: Int,
             now: MemorySegment,
-            input: MemorySegment,
+            data: MemorySegment,
             inputTime: MemorySegment,
             output: MemorySegment,
             outputTime: MemorySegment,
             client: MemorySegment,
         ): Int = guarded {
-            if (input == MemorySegment.NULL) return@guarded
-            val count: Int = input.reinterpret(8L).get(JAVA_INT, 0)
-            if (count < 1) return@guarded
-            val buffer: MemorySegment = input.reinterpret(8L + count * 16L).asSlice(8L + (count - 1) * 16L, 16L)
-            val bytes: Int = buffer.get(JAVA_INT, 4)
-            val frames: Int = bytes / (channelCount * 4)
-            if (frames > 0) io.process(buffer.get(ADDRESS, 8).reinterpret(bytes.toLong()), frames, hostNanos(inputTime))
+            if (data == MemorySegment.NULL) return@guarded
+            val frames: Int = input.read(data)
+            if (frames > 0) io.process(input.samples, frames, hostNanos(inputTime))
         }
 
         override fun start(): Int = startDevice.invokeWithArguments(aggregate, procedure) as Int
