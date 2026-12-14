@@ -106,7 +106,7 @@ class AvAudioRecorderEngineSyncBreakerR1Test {
         assertContentEquals(
             listOf(
                 EngineEvent.Interrupted(InterruptionReason.EngineDied()),
-                EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted),
+                EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = false)),
             ),
             events.toList(),
         )

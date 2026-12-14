@@ -24,9 +24,11 @@ public sealed interface InterruptionReason {
      * the file holds the audio up to when the library observed the interruption — for a call or
      * Siri that is when it began, for a suspension it is when the app returned.
      *
+     * @param wasSuspended whether the system reports that the interruption is the app having been
+     *   suspended (iOS only), rather than another client taking the session.
      * @since 2.2.0
      */
-    public data object AudioSessionInterrupted : InterruptionReason
+    public data class AudioSessionInterrupted(public val wasSuspended: Boolean) : InterruptionReason
 
     /**
      * The OS kept the recorder running but silenced its input, so the file keeps growing with

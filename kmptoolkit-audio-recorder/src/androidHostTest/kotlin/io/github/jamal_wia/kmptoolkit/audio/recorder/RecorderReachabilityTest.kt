@@ -34,7 +34,7 @@ class RecorderReachabilityTest {
                     when (round % 4) {
                         1 -> recorder.stop()
                         2 -> recorder.cancel()
-                        3 -> engine.emit(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted))
+                        3 -> engine.emit(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = false)))
                         else -> Unit
                     }
                     job.cancel()

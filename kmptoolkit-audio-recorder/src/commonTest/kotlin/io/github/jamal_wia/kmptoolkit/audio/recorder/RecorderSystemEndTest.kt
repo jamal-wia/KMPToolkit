@@ -30,7 +30,7 @@ class RecorderSystemEndTest {
 
     /** Reasons the engine reports directly; [InterruptionReason.MicrophoneSilenced] is debounced. */
     private val directReasons: List<InterruptionReason> = listOf(
-        InterruptionReason.AudioSessionInterrupted,
+        InterruptionReason.AudioSessionInterrupted(wasSuspended = false),
         InterruptionReason.StorageLow,
         InterruptionReason.EngineDied(),
         InterruptionReason.EngineDied(platformCode = 100),
@@ -142,7 +142,7 @@ class RecorderSystemEndTest {
         passTime(fixture, 1.seconds)
         assertTrue(samples.isNotEmpty() && fixture.recorder.level.value > 0f, "metering must be running")
 
-        fixture.engine.emit(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted))
+        fixture.engine.emit(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = false)))
         runCurrent()
         val samplesAtTransition: Int = samples.size
         val peakCallsAtTransition: Int = fixture.engine.peakCalls
@@ -217,7 +217,7 @@ class RecorderSystemEndTest {
         fixture.engine.emit(EngineEvent.Interrupted(InterruptionReason.StorageLow))
         fixture.engine.emit(EngineEvent.Interrupted(InterruptionReason.EngineDied()))
         runCurrent()
-        fixture.engine.emitToStaleListener(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted))
+        fixture.engine.emitToStaleListener(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = false)))
         runCurrent()
 
         assertEquals(
@@ -237,9 +237,9 @@ class RecorderSystemEndTest {
         // A submit already queued when the engine's listener was detached still reaches the
         // recorder; whichever way round the two reasons are, the first one stands.
         val pairs: List<Pair<InterruptionReason, InterruptionReason>> = listOf(
-            InterruptionReason.EngineDied() to InterruptionReason.AudioSessionInterrupted,
+            InterruptionReason.EngineDied() to InterruptionReason.AudioSessionInterrupted(wasSuspended = false),
             InterruptionReason.StorageLow to InterruptionReason.EngineDied(),
-            InterruptionReason.AudioSessionInterrupted to InterruptionReason.EngineDied(7),
+            InterruptionReason.AudioSessionInterrupted(wasSuspended = false) to InterruptionReason.EngineDied(7),
         )
         pairs.forEach { (first: InterruptionReason, queued: InterruptionReason) ->
             runRecorderTest { fixture ->
@@ -281,7 +281,7 @@ class RecorderSystemEndTest {
         runRecorderTest { fixture ->
             val path = "$DEFAULT_DIRECTORY/same.m4a"
             fixture.recording(path)
-            fixture.engine.emit(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted))
+            fixture.engine.emit(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = false)))
             runCurrent()
             assertIs<RecorderState.Interrupted>(fixture.recorder.state.value)
             fixture.recording(path)
@@ -381,7 +381,7 @@ class RecorderSystemEndTest {
         val states: List<RecorderState> = collectStates(fixture)
         fixture.engine.onStop = {
             fixture.engine.emitToStaleListener(
-                EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted),
+                EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = false)),
             )
         }
 
@@ -493,7 +493,7 @@ class RecorderSystemEndTest {
             val releasesBefore: Int = fixture.engine.releaseCount
             fixture.engine.onStop = { fixture.recorder.release() }
 
-            fixture.engine.emit(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted))
+            fixture.engine.emit(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = false)))
             runCurrent()
 
             assertEquals(RecorderState.Released, fixture.recorder.state.value)
@@ -591,7 +591,7 @@ class RecorderSystemEndTest {
     fun `prepare from interrupted starts a fresh recording and never deletes the interrupted file`() =
         runRecorderTest { fixture ->
             fixture.recording()
-            fixture.engine.emit(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted))
+            fixture.engine.emit(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = false)))
             runCurrent()
             assertIs<RecorderState.Interrupted>(fixture.recorder.state.value)
 
@@ -633,7 +633,7 @@ class RecorderSystemEndTest {
         runRecorderTest { fixture ->
             val path: String = fixture.prepared()
             fixture.engine.onStart = {
-                fixture.engine.emit(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted))
+                fixture.engine.emit(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = false)))
             }
 
             assertEquals(RecorderResult.Success(Unit), fixture.recorder.start())
@@ -642,7 +642,7 @@ class RecorderSystemEndTest {
             assertEquals(
                 RecorderState.Interrupted(
                     RecordedFile(path, Duration.ZERO),
-                    InterruptionReason.AudioSessionInterrupted,
+                    InterruptionReason.AudioSessionInterrupted(wasSuspended = false),
                 ),
                 fixture.recorder.state.value,
             )

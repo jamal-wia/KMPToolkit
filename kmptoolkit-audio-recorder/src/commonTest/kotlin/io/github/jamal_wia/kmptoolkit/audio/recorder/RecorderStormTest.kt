@@ -682,7 +682,7 @@ class RecorderStormTest {
                         val event: EngineEvent = when (own.nextInt(40)) {
                             0 -> EngineEvent.Interrupted(InterruptionReason.StorageLow)
                             1 -> EngineEvent.Interrupted(InterruptionReason.EngineDied(own.nextInt(5)))
-                            2 -> EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted)
+                            2 -> EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = false))
                             else -> EngineEvent.InputSilenced(own.nextBoolean())
                         }
                         target?.invoke(event)

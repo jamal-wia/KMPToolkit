@@ -57,11 +57,14 @@ public sealed interface RecorderError {
     ) : RecorderError
 
     /**
-     * The requested [format] has no native encoder on this platform. Currently this is only
-     * [AudioFormat.WAV] on Android — see `docs/kmptoolkit-audio-recorder/05-platform-notes.md` for
-     * the support matrix.
+     * The requested [requested] format cannot be delivered; [reason] says why.
+     *
+     * @since 8.0.0
      */
-    public data class UnsupportedFormat(public val format: AudioFormat) : RecorderError
+    public data class UnsupportedFormat(
+        public val requested: CaptureFormat,
+        public val reason: Unsupported,
+    ) : RecorderError
 
     /**
      * The platform recorder rejected [operation]. [cause] is the underlying exception where the

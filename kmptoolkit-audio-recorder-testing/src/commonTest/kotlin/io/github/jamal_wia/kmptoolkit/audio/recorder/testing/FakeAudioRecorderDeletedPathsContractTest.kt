@@ -1,5 +1,8 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder.testing
 
+import io.github.jamal_wia.kmptoolkit.audio.recorder.UnsupportedCode
+import io.github.jamal_wia.kmptoolkit.audio.recorder.Unsupported
+import io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderOperation
@@ -18,7 +21,7 @@ class FakeAudioRecorderDeletedPathsContractTest {
     fun `a failure the real recorder reports before it opens any file deletes no path`() = runTest {
         val errors: List<RecorderError> = listOf(
             RecorderError.PermissionDenied,
-            RecorderError.UnsupportedFormat(AudioFormat.WAV),
+            RecorderError.UnsupportedFormat(CaptureFormat(), Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
             RecorderError.DirectoryNotWritable("/notes"),
             RecorderError.InsufficientStorage(path = "/notes", requiredBytes = 8L, availableBytes = 1L),
         )

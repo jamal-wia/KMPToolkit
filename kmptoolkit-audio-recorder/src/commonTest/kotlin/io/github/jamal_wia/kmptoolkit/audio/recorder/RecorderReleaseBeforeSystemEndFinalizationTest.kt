@@ -26,7 +26,7 @@ class RecorderReleaseBeforeSystemEndFinalizationTest {
             val releasesBefore: Int = fixture.engine.releaseCount
 
             // emit() hands the finalization to the recorder's scope; the test dispatcher has not run it yet.
-            fixture.engine.emit(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted))
+            fixture.engine.emit(EngineEvent.Interrupted(InterruptionReason.AudioSessionInterrupted(wasSuspended = false)))
             fixture.recorder.release()
             runCurrent()
 
