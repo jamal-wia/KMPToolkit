@@ -428,7 +428,7 @@ What the player relies on, written down since 7.0.0 so that an engine can be bui
 
 ## Live playback types (`...audio.player.live`)
 
-*Since 8.0.0.* The contract only: **there is no factory yet**.
+*Since 8.0.0.* There is no platform factory yet.
 
 | Type | Meaning |
 |---|---|
@@ -440,3 +440,13 @@ What the player relies on, written down since 7.0.0 so that an engine can be bui
 | `DesktopLiveBackend` (`jvm`) | which desktop implementation to use |
 
 `LiveOutputEngine` and `LiveRenderSource` are `@ToolkitInternalApi`.
+
+### `createLiveAudioPlayer(engine, config, coroutineContext)`
+
+`@ToolkitInternalApi`, for the platform factories and test doubles. The player keeps a queue of at most
+`bufferCapacity`; `write` never blocks and returns the frames it accepted, `writeAll` suspends until all are
+queued. `start` leads to `Buffering` until `startThreshold` is queued, then `Playing`. A pull that finds too little
+emits `Underrun(position, frames)`; with `PauseUntilThreshold` the player then buffers again. `drain` plays what is
+queued and ends in `Ended`; `flush` drops it. An interruption pauses the player; it is reported and never resumed
+by itself. Control calls are thread-safe.
+
