@@ -4,6 +4,7 @@ import io.github.jamal_wia.kmptoolkit.video.player.VideoSource
 import java.io.File
 import java.io.FileNotFoundException
 import java.net.URI
+import java.text.Normalizer
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.AfterTest
@@ -63,7 +64,9 @@ class JavaFxResolverHostileR7AdversarialTest {
         for (name: String in listOf("a#b.mp4", "a?b=c&d.mp4", "100%25.mp4", "100%.mp4", "a b  c.mp4", "a;b,c.mp4", "[x].mp4", "ü ß 日本.mp4", "-v.mp4", "a:b.mp4", "a'b\"c.mp4", " leading.mp4", "tab\there.mp4", "a+b.mp4", "a@b.mp4", "a{b}.mp4", "a^b|c.mp4")) {
             val file = File(dir.toFile(), name)
             val created: Boolean = runCatching { file.writeBytes(byteArrayOf(1)); true }.getOrDefault(false)
-            if (!created) continue
+            // A file system that cannot hold the name may still report success: NTFS writes "a:b.mp4" into a stream
+            // of a file "a". Only a name the directory then lists is a file of that name.
+            if (!created || dir.toFile().list().orEmpty().none { Normalizer.normalize(it, Normalizer.Form.NFC) == name }) continue
             val uri: String = resolveSourceUri(VideoSource.File(file.path), loader)
             val parsed: URI = URI(uri)
             assertEquals("file", parsed.scheme, "scheme for '$name'")
