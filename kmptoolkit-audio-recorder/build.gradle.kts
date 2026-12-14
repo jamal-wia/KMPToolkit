@@ -45,6 +45,8 @@ kotlin {
             implementation(libs.kotlinx.coroutines.test)
             // Not published; the path converter and host assumptions for the file-system tests.
             implementation(project(":test-support"))
+            // Test scope only: the writers and file outputs run against the fake file system.
+            implementation(project(":kmptoolkit-files-testing"))
         }
     }
 }
