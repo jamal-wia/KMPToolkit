@@ -9,7 +9,8 @@ class PulseLayoutsTest {
 
     private fun node(vararg path: String): Long = PulseLayouts.offset(PulseLayouts.NODE_INFO, *path)
 
-    // The numbers are what a 64-bit C compiler gives for the headers, checked there with offsetof.
+    // The numbers follow the 64-bit C layout rules for the headers. A real PulseAudio server's answers, read at these
+    // offsets on 2026-12-14, gave the right names, rates, monitors and properties.
     @Test
     fun theOffsetsAreThoseOfTheCompiledHeaders() {
         assertEquals(0L, node("name"))

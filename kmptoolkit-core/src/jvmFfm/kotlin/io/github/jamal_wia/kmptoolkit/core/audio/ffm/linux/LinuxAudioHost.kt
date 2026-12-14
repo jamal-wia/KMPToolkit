@@ -112,7 +112,10 @@ internal class LinuxAudioHost(
             // The platform cannot, as deviceAudioSupport says; the error values have no word for that.
             throw DesktopAudioException(DesktopAudioError.FAILED)
         }
-        val monitor: String = api.snapshot().defaultMonitor()
+        val now: PulseSnapshot = api.snapshot()
+        // The recording follows what is known, so that has to be as new as the node it starts on.
+        learn(now)
+        val monitor: String = now.defaultMonitor()
             ?: throw DesktopAudioException(DesktopAudioError.DEVICE_NOT_FOUND)
         // The server does not move a monitor recording with the default output, so the host does.
         val route = Route(

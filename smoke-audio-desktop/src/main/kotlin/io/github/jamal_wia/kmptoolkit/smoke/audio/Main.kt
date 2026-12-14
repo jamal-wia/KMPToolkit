@@ -5,6 +5,14 @@ import io.github.jamal_wia.kmptoolkit.audio.player.AudioSource
 import io.github.jamal_wia.kmptoolkit.audio.player.PlayerState
 import io.github.jamal_wia.kmptoolkit.audio.player.javafx.createJavaFxAudioPlayer
 import io.github.jamal_wia.kmptoolkit.audio.player.javafx.isJavaFxAudioPlayerAvailable
+import io.github.jamal_wia.kmptoolkit.audio.player.live.DesktopLiveBackend
+import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveAudioFormat
+import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveAudioPlayer
+import io.github.jamal_wia.kmptoolkit.audio.player.live.LivePlaybackConfig
+import io.github.jamal_wia.kmptoolkit.audio.player.live.LivePlaybackError
+import io.github.jamal_wia.kmptoolkit.audio.player.live.LivePlaybackState
+import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveResult
+import io.github.jamal_wia.kmptoolkit.audio.player.live.createLiveAudioPlayer
 import io.github.jamal_wia.kmptoolkit.audio.player.vlcj.createVlcjAudioPlayer
 import io.github.jamal_wia.kmptoolkit.audio.player.vlcj.isVlcAudioPlayerAvailable
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioRecorder
@@ -33,7 +41,8 @@ import kotlinx.coroutines.withTimeout
  * desktop engine artifacts resolve (project dependencies by default, the released coordinates with -PusePublishedArtifacts) and
  * run. It creates both players (creation touches no native code), prints both probes, and for every engine whose probe says it can
  * run, plays a generated one-second WAV through prepare, play, Completed and release. Then the recorder takes two seconds of the
- * default input into a WAV and a FLAC file of equal length; a machine with no usable microphone skips that step.
+ * default input into a WAV and a FLAC file of equal length; a machine with no usable microphone skips that step. Last, the
+ * live player plays a second of a tone and drains; a machine with no usable output skips that step.
  *
  *   SMOKE-RESULT: PASS                  every engine passed
  *   SMOKE-RESULT: PASS-WITH-SKIP (...)  the named engines were unavailable here, at least one other passed
@@ -41,20 +50,21 @@ import kotlinx.coroutines.withTimeout
  */
 
 private const val SAMPLE_RATE: Int = 8_000
+private const val LIVE_SAMPLE_RATE: Int = 16_000
 private const val STEP_BOUND_SECONDS: Int = 30
 private const val BLOCKING_BOUND_SECONDS: Int = 30
 
 /**
- * With the smoke required, macOS and Linux must record through their native host: `Auto` could fall back to Java Sound
- * and pass without having run it.
+ * With the smoke required, macOS and Linux must record and play through their native host: `Auto` could fall back to
+ * Java Sound and pass without having run it.
  */
-private fun recorderBackend(required: Boolean): DesktopAudioBackend {
+private fun nativeRequired(required: Boolean): Boolean {
     val os: String = System.getProperty("os.name").lowercase()
-    val native: Boolean = os.startsWith("mac") || os.startsWith("linux")
-    return if (required && native) DesktopAudioBackend.Native else DesktopAudioBackend.Auto
+    return required && (os.startsWith("mac") || os.startsWith("linux"))
 }
 
-private fun runRecorder(directory: File, backend: DesktopAudioBackend): EngineOutcome {
+private fun runRecorder(directory: File, native: Boolean): EngineOutcome {
+    val backend: DesktopAudioBackend = if (native) DesktopAudioBackend.Native else DesktopAudioBackend.Auto
     println("recorder: backend=$backend")
     var recorder: AudioRecorder? = null
     var outcome: EngineOutcome = try {
@@ -65,6 +75,44 @@ private fun runRecorder(directory: File, backend: DesktopAudioBackend): EngineOu
     }
     try {
         bounded("recorder release") { recorder?.release() }
+    } catch (e: Throwable) {
+        outcome = EngineOutcome.Failed("release: ${e::class.java.name}: ${e.message}")
+    }
+    return outcome
+}
+
+/** Queues one second of a 440 Hz tone into the live player and waits until it has been played. */
+private suspend fun playLiveTone(player: LiveAudioPlayer): EngineOutcome {
+    val tone = FloatArray(LIVE_SAMPLE_RATE) { (0.25 * sin(2.0 * PI * 440.0 * it / LIVE_SAMPLE_RATE)).toFloat() }
+    val started: LiveResult<Unit> = player.start()
+    if (started is LiveResult.Failure) {
+        return if (started.error is LivePlaybackError.OutputUnavailable) {
+            EngineOutcome.Unavailable
+        } else {
+            EngineOutcome.Failed("start: ${started.error}")
+        }
+    }
+    val written: LiveResult<Unit> = player.writeAll(tone)
+    if (written is LiveResult.Failure) return EngineOutcome.Failed("write: ${written.error}")
+    val drained: LiveResult<Unit> = player.drain()
+    if (drained is LiveResult.Failure) return EngineOutcome.Failed("drain: ${drained.error}")
+    val end: LivePlaybackState = player.state.value
+    return if (end is LivePlaybackState.Ended) EngineOutcome.Passed else EngineOutcome.Failed("ended in $end")
+}
+
+private fun runLivePlayer(native: Boolean): EngineOutcome {
+    val backend: DesktopLiveBackend = if (native) DesktopLiveBackend.Native else DesktopLiveBackend.Auto
+    println("live: backend=$backend")
+    var player: LiveAudioPlayer? = null
+    var outcome: EngineOutcome = try {
+        val config = LivePlaybackConfig(LiveAudioFormat(LIVE_SAMPLE_RATE, channelCount = 1))
+        val created: LiveAudioPlayer = createLiveAudioPlayer(config, backend).also { player = it }
+        runBlocking { withTimeout(STEP_BOUND_SECONDS.seconds) { playLiveTone(created) } }
+    } catch (e: Throwable) {
+        EngineOutcome.Failed("${e::class.java.name}: ${e.message}")
+    }
+    try {
+        bounded("live release") { player?.release() }
     } catch (e: Throwable) {
         outcome = EngineOutcome.Failed("release: ${e::class.java.name}: ${e.message}")
     }
@@ -153,7 +201,8 @@ fun main() {
         val outcomes: Map<String, EngineOutcome> = linkedMapOf(
             "javafx" to runEngine("javafx", ::isJavaFxAudioPlayerAvailable, javafx, directory),
             "vlcj" to runEngine("vlcj", ::isVlcAudioPlayerAvailable, vlcj, directory),
-            "recorder" to runRecorder(directory, recorderBackend(required)),
+            "recorder" to runRecorder(directory, nativeRequired(required)),
+            "live" to runLivePlayer(nativeRequired(required)),
         )
         judge(outcomes, required)
     } catch (e: Throwable) {

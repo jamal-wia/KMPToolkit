@@ -285,7 +285,10 @@ public interface DesktopAudioHost {
     public val nativeFailure: Throwable?
         get() = null
 
-    /** The devices as of the last look; the value is refreshed only while the flow is collected. */
+    /**
+     * The devices as of the last look. A host looks either while the flow is collected or on its own, so the value of a
+     * flow nobody collects may be old.
+     */
     public val devices: StateFlow<List<DesktopDevice>>
 
     /** The processing a microphone ([deviceId], `null` for the default) can be opened with; none on Java Sound. */
