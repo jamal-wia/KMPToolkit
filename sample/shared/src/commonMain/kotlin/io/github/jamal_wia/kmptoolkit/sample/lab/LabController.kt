@@ -15,6 +15,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioRecorder
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderResult
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderState
+import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingEvent
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingResult
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SampleFormat
@@ -52,6 +53,7 @@ public data class StreamStats(
     public val slowChunks: Int = 0,
     public val slowDroppedFrames: Long = 0,
     public val processorChunks: Int = 0,
+    public val silent: Boolean = false,
 )
 
 /** Where the live player takes its sound from. */
@@ -178,7 +180,10 @@ public class LabController(
                 }
             },
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                recorder.events.collect { event -> note("event: $event") }
+                recorder.events.collect { event: RecordingEvent ->
+                    note("event: $event")
+                    if (event is RecordingEvent.SilenceChanged) _stats.update { it.copy(silent = event.silent) }
+                }
             },
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 recorder.input.collect { input -> if (input != null) note("input: $input") }

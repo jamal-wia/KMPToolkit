@@ -129,6 +129,7 @@ private fun Meter(controller: LabController) {
     val stats: StreamStats by controller.stats.collectAsState()
     val slow: Boolean by controller.slowCollector.collectAsState()
     LinearProgressIndicator(progress = { level }, modifier = Modifier.fillMaxWidth())
+    Text(if (stats.silent) "SILENCE" else "sound")
     Text(
         "chunks ${stats.chunks}, position ${stats.position}, dropped ${stats.droppedFrames}, " +
             "tone ${stats.frequency ?: "-"} Hz, capture time ${stats.captureTimeNanos ?: "unknown"}, " +

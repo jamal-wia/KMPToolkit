@@ -79,13 +79,13 @@ internal class AndroidLabPlatform(private val application: Application) : LabPla
 
     override fun openFile(path: String): String = runCatching {
         val uri = FileProvider.getUriForFile(application, "${application.packageName}.files", File(path))
-        val view: Intent = Intent(Intent.ACTION_SEND)
-            .setType(mimeType(path))
-            .putExtra(Intent.EXTRA_STREAM, uri)
+        // VIEW, not SEND: row A2 is about the system player.
+        val view: Intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, mimeType(path))
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         application.startActivity(Intent.createChooser(view, path).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        "shared $path"
-    }.getOrElse { "cannot share $path: ${it.message}" }
+        "opened $path"
+    }.getOrElse { "cannot open $path: ${it.message}" }
 
     override fun exportText(text: String): String {
         val clipboard = application.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
