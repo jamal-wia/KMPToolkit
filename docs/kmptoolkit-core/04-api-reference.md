@@ -134,6 +134,99 @@ Details that tests pin down:
   count as it is when the write runs. A change queued from a background thread therefore never
   overrides a later one made on the main thread.
 
+## `AppAudioBus` (iOS only, package `...core.audio`)
+
+```kotlin
+public object AppAudioBus {
+    public fun subscribe(listener: AppAudioListener): () -> Unit
+    public fun follow(item: AVPlayerItem): () -> Unit
+}
+public fun interface AppAudioListener { public fun onAudio(source: Any, audio: AppAudioFrames) }
+public class AppAudioFrames(samples: FloatArray, frames: Int, sampleRate: Int, channelCount: Int)
+```
+
+The players call `follow` for every item, on the main thread. While somebody is subscribed, the item carries an
+`MTAudioProcessingTap` that passes the audio on unchanged and hands a copy to the listeners, on the system's audio
+threads. A streamed (HLS) item has no track to tap.
+
+## `SharedAudioSession` (iOS only, package `...core.audio`)
+
+```kotlin
+public val SharedAudioSession: AudioSessionCoordinator
+public fun newAudioSessionCoordinator(control: AudioSessionControl, notificationCenter: NSNotificationCenter = ...): AudioSessionCoordinator
+
+public interface AudioSessionCoordinator {
+    public fun acquire(need: AudioSessionNeed): AudioSessionHold
+    public val events: Flow<AudioSessionEvent>
+}
+public interface AudioSessionHold {
+    public fun release()
+    public fun reactivate()
+    public fun setPreferredInput(port: String?)
+}
+public class AudioSessionNeed(input: Boolean, mode: AudioSessionMode, options: AudioSessionOptions = ..., owner: String)
+```
+
+Reference-counted holds on the process-wide `AVAudioSession`. All `@ToolkitInternalApi`, as are the types they use
+(`AudioSessionMode`, `AudioSessionCategory`, `AudioSessionOptions`, `AudioSessionRefusedException`,
+`AudioSessionEvent`, `SessionSnapshot`, `AudioSessionControl`).
+
+| Rule | Contract |
+|---|---|
+| Category | `PlayAndRecord` while any input hold lives, otherwise `Playback`. |
+| Mode | The most recent input hold's; with no input hold, the most recent playback hold's. |
+| Options | Bluetooth HFP and high-quality recording (iOS 26) from the input hold; A2DP, default-to-speaker and mix-with-others are the OR over the live holds. In `Playback` only mix-with-others applies. |
+| Applying | `setCategory` only when the configuration changes or is unknown (first use, after the last release, after a media-services reset). The session is activated on every `acquire`. |
+| Single input | A second input hold is refused (`SET_CATEGORY`, domain `kmptoolkit`, code 1) and not counted. |
+| Restore | The category, mode and options found before the first hold are put back at the last release. |
+| Deactivation | Only when the hold released last is an input hold. |
+| Refusal | `acquire` throws `AudioSessionRefusedException` and counts nothing; `release` never throws. |
+| Preferred input | Set by port UID on a hold; cleared when that hold is released. |
+| Reactivation | `reactivate` applies the merged configuration if changed or unknown, activates, and sets the hold's preferred input again; no new epoch. A refusal throws and keeps the hold; a `PREFERRED_INPUT` refusal means the session is active and the preference was dropped. |
+| Events | Interruption began and ended, route change (with the port UIDs of the previous inputs), media-services reset, observed for any sender. No replay: subscribe before `acquire` (`launch(start = CoroutineStart.UNDISPATCHED)` or `onSubscription`). |
+
+```kotlin
+public class AudioSessionHoldSlot(coordinator: AudioSessionCoordinator) {
+    public fun adopt(owner: Any)
+    public fun acquire(need: AudioSessionNeed, owner: Any)
+    public fun release(owner: Any)
+    public fun releaseAll()
+}
+```
+
+The one hold of an object that loads one source after another (the players). A load takes over the hold of the
+one before with `adopt`, replaces it with `acquire` (new hold first, then the old one is released) and gives back
+what it still owns with `release` if it fails. Owners are compared by identity.
+
+## `SharedAudioEngine` (iOS only, package `...core.audio`)
+
+```kotlin
+public val SharedAudioEngine: AudioEngineHost
+public fun newAudioEngineHost(port: AudioEnginePort): AudioEngineHost
+
+public interface AudioEngineHost { public fun attach(client: AudioEngineClient): AudioEngineLease }
+public interface AudioEngineLease {
+    public fun start()
+    public fun stop()
+    public fun release()
+}
+```
+
+One `AVAudioEngine` for the process, used only on one private serial queue. All `@ToolkitInternalApi`, as are
+`AudioEngineClient`, `AudioEngineClientKind`, `AudioEngineInstance`, `AudioEnginePort`, `AudioEngineException` and
+`AudioEngineResetException`.
+
+| Behaviour | Contract |
+|---|---|
+| Lifetime | Created by the first `attach`, stopped and dropped by the last `release`. |
+| Running | While at least one lease has `start`ed and not `stop`ped. |
+| Clients | `INPUT` (one at a time), `PLAYER`, `MONITOR`. `onAttach`, `onDetach`, `onConfigurationChange` and `onEngineFailed` run on the engine queue and may call their lease. |
+| Voice processing | On while an input client is attached and it or a player client asks for it (a player alone never opens the microphone); switched only with the engine stopped. Every other client then gets `onConfigurationChange` before the restart. |
+| Attach failure | `onDetach` is not called; the client removes what it added before throwing. |
+| Session holds | Every client holds its own `AudioSessionHold` while its lease may run, and stops or releases the lease before the hold. |
+| Media-services reset | The engine is dropped, every client gets `onEngineFailed(AudioEngineResetException)` once, its lease is dead, and the next `attach` creates a new engine. |
+| Configuration change | Every client is told once, then the engine is restarted if needed; a failure goes to `onEngineFailed`. |
+
 ## `AudioModeOwner`, `CommunicationDeviceOwner` (Android only)
 
 Package `io.github.jamal_wia.kmptoolkit.core.audio`. `AudioManager.mode` and the communication device are one setting per

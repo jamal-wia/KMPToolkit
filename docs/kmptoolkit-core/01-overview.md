@@ -5,7 +5,7 @@ promise to you. It exists so that two modules can share a piece of code without 
 publishing it as its own API. The one exception is the public opt-in marker `@ToolkitInheritanceApi`
 (below), which is a promise.
 
-It holds:
+It holds these things:
 
 - **`@ToolkitInheritanceApi`** — the public opt-in marker for interfaces only KMPToolkit implements
   (`AudioPlayer`, `VideoPlayer`, `VideoControlsScope`). One marker means one suite-wide meaning, and
@@ -21,6 +21,11 @@ It holds:
 - **`SharedIdleTimer`** (iOS only, with `IdleTimerHolder` and `IdleTimerHold`) is the one
   reference-counted holder of `UIApplication.idleTimerDisabled`. The system-bars wake lock and the
   video surface both keep the screen on through it.
+- **`SharedAudioSession` and `SharedAudioEngine`** (iOS only, package `...core.audio`) — the one
+  place that configures the process-wide `AVAudioSession` from what its holders need, and the one
+  `AVAudioEngine` the suite's audio shares. The audio modules move onto them.
+- **`AppAudioBus`** (iOS only, same package) — how the audio of the suite's `AVPlayer`s, which does not
+  pass through that engine, reaches app-audio capture.
 - **The Android audio owners** (`AudioModeOwner` and `CommunicationDeviceOwner`, package `core.audio`): the only places the
   suite changes the process-wide audio mode and communication device, reference counted; the last release withdraws the process's requests.
 - **The desktop audio host** (`DesktopAudioHost`, `jvm`, package `core.audio`): the one seam capture and playback open
@@ -43,6 +48,11 @@ One holder that both modules depend on is the only place a shared count can live
 
 The marker moved here for the same reason: it was declared in `kmptoolkit-video-player`, so any
 other module wanting to mark something internal would have had to depend on a video player.
+
+The audio session is one per process too. A module that sets the category on its own takes it from
+whoever set it before: a player load could take the input from a running recording. The shared
+coordinator counts holds and computes the configuration from all of them. The shared engine exists
+for the same reason, and so that playback can be the echo reference of the capture.
 
 ## What it means for you
 

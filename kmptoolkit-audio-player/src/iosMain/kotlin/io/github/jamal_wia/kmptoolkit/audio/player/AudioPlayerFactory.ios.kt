@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.audio.player
 
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlinx.coroutines.Dispatchers
 import platform.Foundation.NSBundle
 import kotlin.coroutines.CoroutineContext
@@ -20,14 +21,12 @@ import kotlin.coroutines.CoroutineContext
  * @param assetSubdirectories bundle subdirectories searched, in order, after the bundle root — for
  *   example `listOf("compose-resources")` for a Compose Multiplatform app, or `listOf("sounds")` for
  *   a resource folder copied with its directory structure preserved.
- * @param managesAudioSession whether the player switches the shared `AVAudioSession` to the
- *   playback category and activates it while loading. Left `true` because without it playback is
- *   silent under the ringer switch and stops at screen lock, which is almost never what a caller
- *   wants. Set it to `false` when the app configures the session itself — that setting is
- *   process-wide, and an app mixing recording with playback must own it. [AudioPlayer.release]
- *   and [AudioPlayer.unload] never deactivate the session, because other audio of the app may be
- *   using it: an app that wants other apps' audio to resume deactivates it itself (with
- *   `NotifyOthersOnDeactivation`) or passes `false`. See
+ * @param managesAudioSession whether the player holds the shared `AVAudioSession` for playback from a
+ *   load until the source is released, through the coordinator the suite's audio modules share. Left
+ *   `true` because without it playback is silent under the ringer switch and stops at screen lock,
+ *   which is almost never what a caller wants. Set it to `false` when the app configures the session
+ *   itself, for example for its own recording or audio engine. A player never deactivates the session,
+ *   and the last hold of the process puts the previous category back. See
  *   `docs/kmptoolkit-audio-player/05-platform-notes.md`.
  * @param coroutineContext context for the position-polling coroutine. The default is
  *   [Dispatchers.Main], so that `AVPlayer` — which documents no thread safety and which this engine
@@ -38,6 +37,7 @@ import kotlin.coroutines.CoroutineContext
  *   belongs to the caller.
  * @return a player in [PlayerState.Idle].
  */
+@OptIn(ToolkitInternalApi::class)
 public fun createAudioPlayer(
     config: AudioPlayerConfig = AudioPlayerConfig(),
     assetBundle: NSBundle = NSBundle.mainBundle,

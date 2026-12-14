@@ -18,6 +18,7 @@ import platform.Foundation.timeIntervalSince1970
 @OptIn(ToolkitInternalApi::class)
 public fun createAudioRecorder(
     coroutineContext: CoroutineContext = Dispatchers.Default,
+    managesAudioSession: Boolean = true,
 ): AudioRecorder = DefaultAudioRecorder(
     engine = UnavailableAudioInputEngine(),
     encoders = UnavailableEncoderPort,

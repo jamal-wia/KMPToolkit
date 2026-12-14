@@ -1,0 +1,418 @@
+@file:OptIn(ToolkitInternalApi::class)
+
+package io.github.jamal_wia.kmptoolkit.core.audio
+
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import platform.AVFAudio.AVAudioSessionInterruptionNotification
+import platform.AVFAudio.AVAudioSessionInterruptionOptionKey
+import platform.AVFAudio.AVAudioSessionInterruptionOptionShouldResume
+import platform.AVFAudio.AVAudioSessionInterruptionTypeBegan
+import platform.AVFAudio.AVAudioSessionInterruptionTypeKey
+import platform.AVFAudio.AVAudioSessionInterruptionWasSuspendedKey
+import platform.AVFAudio.AVAudioSessionMediaServicesWereResetNotification
+import platform.AVFAudio.AVAudioSessionPortDescription
+import platform.AVFAudio.AVAudioSessionRouteChangeNotification
+import platform.AVFAudio.AVAudioSessionRouteChangePreviousRouteKey
+import platform.AVFAudio.AVAudioSessionRouteChangeReasonKey
+import platform.AVFAudio.AVAudioSessionRouteDescription
+import platform.Foundation.NSLock
+import platform.Foundation.NSNotification
+import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSNumber
+
+/** The session modes the suite uses. */
+@ToolkitInternalApi
+public enum class AudioSessionMode { DEFAULT, MEASUREMENT, VOICE_CHAT, MOVIE_PLAYBACK }
+
+/** The two session categories the suite sets. */
+@ToolkitInternalApi
+public enum class AudioSessionCategory { PLAY_AND_RECORD, PLAYBACK }
+
+/** The category options a holder asks for; how they are merged is described on [AudioSessionCoordinator]. */
+@ToolkitInternalApi
+public data class AudioSessionOptions(
+    public val bluetoothHfp: Boolean = false,
+    public val bluetoothA2dp: Boolean = false,
+    public val bluetoothHighQualityRecording: Boolean = false,
+    public val defaultToSpeaker: Boolean = false,
+    public val mixWithOthers: Boolean = false,
+)
+
+/** What one module needs from the process-wide `AVAudioSession` while it holds it. */
+@ToolkitInternalApi
+public class AudioSessionNeed(
+    /** True for a recorder: forces `PlayAndRecord` while the hold lives. */
+    public val input: Boolean,
+    public val mode: AudioSessionMode,
+    public val options: AudioSessionOptions = AudioSessionOptions(),
+    /** A short name of the holder, used only in diagnostic messages. */
+    public val owner: String,
+)
+
+/** A refusal of the system (or of the coordinator's single-input rule). Nothing is swallowed into a log. */
+@ToolkitInternalApi
+public class AudioSessionRefusedException(
+    public val stage: Stage,
+    public val errorDomain: String?,
+    public val errorCode: Long?,
+    message: String,
+) : IllegalStateException(message) {
+    public enum class Stage { SET_CATEGORY, ACTIVATE, PREFERRED_INPUT }
+}
+
+/** A system event of the shared session, in the order the system reported it. */
+@ToolkitInternalApi
+public sealed interface AudioSessionEvent {
+
+    /** An interruption began; [wasSuspended] tells that the app was suspended and learns of it late. */
+    public data class InterruptionBegan(public val wasSuspended: Boolean) : AudioSessionEvent
+
+    /** An interruption ended; [shouldResume] is the system's advice. */
+    public data class InterruptionEnded(public val shouldResume: Boolean) : AudioSessionEvent
+
+    /**
+     * The audio route changed. [reason] is the raw `AVAudioSessionRouteChangeReason`, null if the system
+     * gave none; [previousInputs] are the port UIDs of the inputs of the route before the change, empty if
+     * it had none or the system did not tell.
+     */
+    public data class RouteChanged(
+        public val reason: ULong?,
+        public val previousInputs: List<String> = emptyList(),
+    ) : AudioSessionEvent
+
+    /** The media services were reset: every audio object of the process is dead. */
+    public data object MediaServicesReset : AudioSessionEvent
+}
+
+/** The category, mode and option bits the session had, as the system reports them. */
+@ToolkitInternalApi
+public data class SessionSnapshot(
+    public val category: String?,
+    public val mode: String?,
+    public val options: ULong,
+)
+
+/** The platform operations on the session, behind a seam: a Kotlin/Native test cannot drive the real one. */
+@ToolkitInternalApi
+public interface AudioSessionControl {
+    /** The current category, mode and options. Never throws. */
+    public fun snapshot(): SessionSnapshot
+
+    /** `setCategory`; throws [AudioSessionRefusedException] (`SET_CATEGORY`). */
+    public fun configure(category: AudioSessionCategory, mode: AudioSessionMode, options: AudioSessionOptions)
+
+    /** `setActive(true)`; throws [AudioSessionRefusedException] (`ACTIVATE`). */
+    public fun activate()
+
+    /** `setActive(false, notifyOthersOnDeactivation)`. Never throws. */
+    public fun deactivate()
+
+    /** Puts back what [snapshot] returned; throws [AudioSessionRefusedException] (`SET_CATEGORY`). */
+    public fun restore(snapshot: SessionSnapshot)
+
+    /** Sets the preferred input by port UID, or clears it with null; throws with `PREFERRED_INPUT`. */
+    public fun setPreferredInput(port: String?)
+}
+
+/**
+ * Reference-counted holds on the shared `AVAudioSession`. The configuration is a function of the live
+ * holds, so one module never takes the session from under another.
+ *
+ * - Category: `PlayAndRecord` while any input hold lives, otherwise `Playback`.
+ * - Mode: that of the most recent input hold; with no input hold, of the most recent playback hold.
+ * - Options: Bluetooth HFP and high-quality recording come from the input hold; A2DP, default-to-speaker
+ *   and mix-with-others are the OR over the live holds. In `Playback` only mix-with-others applies (the
+ *   others are not valid there).
+ * - `setCategory` runs only when the merged configuration differs from the one last applied, or nothing
+ *   is known to be applied (first use, after the last release, after a media-services reset). The session
+ *   is activated on every [acquire], because the system may have deactivated it meanwhile.
+ * - Only one input hold may live at a time.
+ * - Before the first hold the current category, mode and options are saved; the last release puts them
+ *   back, and then deactivates the session if the released hold was an input one. A playback hold that is
+ *   released last never deactivates it.
+ * - A refused [acquire] counts nothing and re-applies what the remaining holds need.
+ */
+@ToolkitInternalApi
+public interface AudioSessionCoordinator {
+
+    /**
+     * Counts a hold, applies the merged configuration and activates the session. Throws
+     * [AudioSessionRefusedException], counting nothing, when refused. Synchronous; safe from any thread.
+     */
+    public fun acquire(need: AudioSessionNeed): AudioSessionHold
+
+    /**
+     * Interruptions, route changes and resets. There is no replay: only events that happen while
+     * collecting are delivered, so subscribe before [acquire] (`launch(start = CoroutineStart.UNDISPATCHED)`,
+     * or acquire from `onSubscription`), or an interruption right after activation is missed.
+     */
+    public val events: Flow<AudioSessionEvent>
+}
+
+/** One hold on the session. */
+@ToolkitInternalApi
+public interface AudioSessionHold {
+    /** Gives the hold back and reapplies what the remaining holds need. Idempotent, never throws. */
+    public fun release()
+
+    /**
+     * Applies what the live holds need again and activates the session, keeping the hold: after an
+     * interruption has ended, or after a media-services reset. A preferred input this hold set is set
+     * again. Ignored after [release]; throws [AudioSessionRefusedException] and leaves the hold counted
+     * when refused. A `PREFERRED_INPUT` refusal means that the session is active and the preference was
+     * dropped.
+     */
+    public fun reactivate()
+
+    /**
+     * Sets the preferred input (a port UID), or clears it with null. A preference set by this hold is
+     * cleared when the hold is released. Ignored after [release]; throws [AudioSessionRefusedException]
+     * with `PREFERRED_INPUT` when the system refuses.
+     */
+    public fun setPreferredInput(port: String?)
+}
+
+/** The process-wide coordinator over the real `AVAudioSession`. */
+@ToolkitInternalApi
+public val SharedAudioSession: AudioSessionCoordinator =
+    DefaultAudioSessionCoordinator(PlatformAudioSessionControl, NSNotificationCenter.defaultCenter)
+
+/**
+ * A coordinator over another [control], for the tests of the modules that share [SharedAudioSession]. The
+ * system events are observed on [notificationCenter] for as long as the center lives.
+ */
+@ToolkitInternalApi
+public fun newAudioSessionCoordinator(
+    control: AudioSessionControl,
+    notificationCenter: NSNotificationCenter = NSNotificationCenter.defaultCenter,
+): AudioSessionCoordinator = DefaultAudioSessionCoordinator(control, notificationCenter)
+
+/** The configuration the live holds ask for. */
+private data class SessionConfiguration(
+    val category: AudioSessionCategory,
+    val mode: AudioSessionMode,
+    val options: AudioSessionOptions,
+)
+
+/** Merges the needs of the live holds, oldest first. [needs] is not empty. */
+private fun merge(needs: List<AudioSessionNeed>): SessionConfiguration {
+    val input: AudioSessionNeed? = needs.lastOrNull { it.input }
+    val category: AudioSessionCategory =
+        if (input != null) AudioSessionCategory.PLAY_AND_RECORD else AudioSessionCategory.PLAYBACK
+    val playAndRecord: Boolean = category == AudioSessionCategory.PLAY_AND_RECORD
+    return SessionConfiguration(
+        category = category,
+        mode = (input ?: needs.last()).mode,
+        options = AudioSessionOptions(
+            bluetoothHfp = input?.options?.bluetoothHfp == true,
+            bluetoothA2dp = playAndRecord && needs.any { it.options.bluetoothA2dp },
+            bluetoothHighQualityRecording = input?.options?.bluetoothHighQualityRecording == true,
+            defaultToSpeaker = playAndRecord && needs.any { it.options.defaultToSpeaker },
+            mixWithOthers = needs.any { it.options.mixWithOthers },
+        ),
+    )
+}
+
+/**
+ * The coordinator. [onContended] is called, for tests, when a caller finds the lock taken and is about
+ * to block on it.
+ */
+internal class DefaultAudioSessionCoordinator(
+    private val control: AudioSessionControl,
+    notificationCenter: NSNotificationCenter,
+    private val onContended: () -> Unit = {},
+) : AudioSessionCoordinator {
+
+    // low-level-sync: native-callback - acquire and release are synchronous (release runs on cleanup paths that cannot suspend), and the lock is held across the platform call so a last release cannot deactivate the session another caller was just given
+    private val lock: NSLock = NSLock()
+
+    // Guarded by `lock`.
+    private val holds: MutableList<Hold> = mutableListOf()
+    private var applied: SessionConfiguration? = null
+    private var saved: SessionSnapshot? = null
+    private var preferredBy: Hold? = null
+    private var preferredPort: String? = null
+    private var restoreFailures: Int = 0
+
+    /** Set by the reset observer, which must not take [lock]; consumed under it. */
+    private val resetPending: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
+    private val eventFlow: MutableSharedFlow<AudioSessionEvent> = MutableSharedFlow(
+        extraBufferCapacity = EVENT_BUFFER,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+
+    override val events: Flow<AudioSessionEvent> = eventFlow.asSharedFlow()
+
+    /** How many holds are live, for the module's own tests. */
+    internal val holdCount: Int get() = locked { holds.size }
+
+    /** How many times putting the saved configuration back was refused, for the module's own tests. */
+    internal val restoreFailureCount: Int get() = locked { restoreFailures }
+
+    init {
+        observe(notificationCenter)
+    }
+
+    override fun acquire(need: AudioSessionNeed): AudioSessionHold = locked {
+        val other: Hold? = holds.firstOrNull { it.need.input }
+        if (need.input && other != null) {
+            throw AudioSessionRefusedException(
+                stage = AudioSessionRefusedException.Stage.SET_CATEGORY,
+                errorDomain = REFUSAL_DOMAIN,
+                errorCode = INPUT_ALREADY_HELD,
+                message = "The audio input is already held by '${other.need.owner}'; '${need.owner}' cannot take it.",
+            )
+        }
+        consumeReset()
+        if (holds.isEmpty()) saved = control.snapshot()
+        try {
+            apply(merge(holds.map { it.need } + need))
+            control.activate()
+        } catch (refusal: Throwable) {
+            if (holds.isEmpty()) restoreSaved() else runCatching { apply(merge(holds.map { it.need })) }
+            throw refusal
+        }
+        Hold(need).also { holds.add(it) }
+    }
+
+    private fun release(hold: Hold) {
+        locked {
+            if (!holds.remove(hold)) return@locked
+            consumeReset()
+            if (preferredBy === hold) {
+                preferredBy = null
+                preferredPort = null
+                runCatching { control.setPreferredInput(null) }
+            }
+            if (holds.isNotEmpty()) {
+                runCatching { apply(merge(holds.map { it.need })) }
+            } else {
+                restoreSaved()
+                if (hold.need.input) runCatching { control.deactivate() }
+            }
+        }
+    }
+
+    private fun setPreferredInput(hold: Hold, port: String?) {
+        locked {
+            if (hold !in holds) return@locked
+            control.setPreferredInput(port)
+            preferredBy = if (port != null) hold else null
+            preferredPort = port
+        }
+    }
+
+    private fun reactivate(hold: Hold) {
+        locked {
+            if (hold !in holds) return@locked
+            consumeReset()
+            apply(merge(holds.map { it.need }))
+            control.activate()
+            if (preferredBy !== hold) return@locked
+            try {
+                control.setPreferredInput(preferredPort)
+            } catch (refusal: Throwable) {
+                preferredBy = null
+                preferredPort = null
+                runCatching { control.setPreferredInput(null) }
+                throw refusal
+            }
+        }
+    }
+
+    /** Applies [target] unless it is what was last applied. Call under [lock]. */
+    private fun apply(target: SessionConfiguration) {
+        if (target == applied) return
+        applied = null
+        control.configure(target.category, target.mode, target.options)
+        applied = target
+    }
+
+    /** Puts back what the epoch started with. Call under [lock]. */
+    private fun restoreSaved() {
+        val snapshot: SessionSnapshot = saved ?: return
+        saved = null
+        applied = null
+        runCatching { control.restore(snapshot) }.onFailure { restoreFailures++ }
+    }
+
+    private fun consumeReset() {
+        if (resetPending.compareAndSet(expect = true, update = false)) applied = null
+    }
+
+    // The coordinator lives as long as its center, so the observers are never removed. Each block
+    // catches everything: an exception must not cross back into the notification center.
+    private fun observe(center: NSNotificationCenter) {
+        center.addObserverForName(AVAudioSessionInterruptionNotification, null, null) { notification: NSNotification? ->
+            runCatching { interruptionOf(notification)?.let { eventFlow.tryEmit(it) } }
+        }
+        center.addObserverForName(AVAudioSessionRouteChangeNotification, null, null) { notification: NSNotification? ->
+            runCatching {
+                val reason: NSNumber? = notification?.userInfo?.get(AVAudioSessionRouteChangeReasonKey) as? NSNumber
+                val previous = notification?.userInfo?.get(AVAudioSessionRouteChangePreviousRouteKey)
+                    as? AVAudioSessionRouteDescription
+                val inputs: List<String> = previous?.inputs.orEmpty()
+                    .mapNotNull { (it as? AVAudioSessionPortDescription)?.UID }
+                eventFlow.tryEmit(AudioSessionEvent.RouteChanged(reason?.unsignedLongValue, inputs))
+            }
+        }
+        center.addObserverForName(AVAudioSessionMediaServicesWereResetNotification, null, null) { _: NSNotification? ->
+            runCatching {
+                resetPending.value = true
+                eventFlow.tryEmit(AudioSessionEvent.MediaServicesReset)
+            }
+        }
+    }
+
+    private fun interruptionOf(notification: NSNotification?): AudioSessionEvent? {
+        val userInfo: Map<Any?, *> = notification?.userInfo ?: return null
+        val type: NSNumber = userInfo[AVAudioSessionInterruptionTypeKey] as? NSNumber ?: return null
+        if (type.unsignedLongValue == AVAudioSessionInterruptionTypeBegan) {
+            val suspended: NSNumber? = userInfo[AVAudioSessionInterruptionWasSuspendedKey] as? NSNumber
+            return AudioSessionEvent.InterruptionBegan(wasSuspended = suspended?.boolValue == true)
+        }
+        val options: NSNumber? = userInfo[AVAudioSessionInterruptionOptionKey] as? NSNumber
+        val bits: ULong = options?.unsignedLongValue ?: 0uL
+        return AudioSessionEvent.InterruptionEnded(
+            shouldResume = bits and AVAudioSessionInterruptionOptionShouldResume != 0uL,
+        )
+    }
+
+    private inline fun <T> locked(block: () -> T): T {
+        if (!lock.tryLock()) {
+            onContended()
+            lock.lock()
+        }
+        try {
+            return block()
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    private inner class Hold(val need: AudioSessionNeed) : AudioSessionHold {
+        override fun release() {
+            release(this)
+        }
+
+        override fun reactivate() {
+            reactivate(this)
+        }
+
+        override fun setPreferredInput(port: String?) {
+            setPreferredInput(this, port)
+        }
+    }
+
+    private companion object {
+        const val EVENT_BUFFER: Int = 64
+        const val REFUSAL_DOMAIN: String = "kmptoolkit"
+        const val INPUT_ALREADY_HELD: Long = 1L
+    }
+}

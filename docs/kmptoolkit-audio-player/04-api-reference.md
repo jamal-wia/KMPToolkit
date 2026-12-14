@@ -316,7 +316,7 @@ Backed by `AVFoundation.AVPlayer`.
 - `assetBundle` / `assetSubdirectories` — where `AudioSource.Asset` is looked up: the bundle root
   first, then each subdirectory in order. Compose Multiplatform apps pass
   `listOf("compose-resources")`.
-- `managesAudioSession` — whether to switch the shared `AVAudioSession` to the playback category.
+- `managesAudioSession` — whether to hold the shared `AVAudioSession` for playback while a source is loaded.
   See [`05-platform-notes.md`](05-platform-notes.md) before turning it off, and before leaving it on
   in an app that also records.
 - `coroutineContext` — hosts the position-polling coroutine. Defaults to `Dispatchers.Main` (it was

@@ -6,6 +6,12 @@ import kotlin.concurrent.atomics.decrementAndFetch
 import kotlin.concurrent.atomics.incrementAndFetch
 import io.github.jamal_wia.kmptoolkit.core.ReentrantLockHandle
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.AppAudioBus
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionCoordinator
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionHoldSlot
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionMode
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionNeed
+import io.github.jamal_wia.kmptoolkit.core.audio.SharedAudioSession
 import io.github.jamal_wia.kmptoolkit.core.newReentrantLock
 import kotlinx.cinterop.CValue
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -26,8 +32,6 @@ import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
-import platform.AVFAudio.AVAudioSession
-import platform.AVFAudio.AVAudioSessionCategoryPlayback
 import platform.AVFAudio.setActive
 import platform.AVFoundation.AVPlayer
 import platform.AVFoundation.AVPlayerItem
@@ -93,14 +97,24 @@ import platform.darwin.dispatch_get_main_queue
  * @param assetBundle bundle searched for [AudioSource.Asset]; see `createAudioPlayer` in this
  *   source set.
  * @param assetSubdirectories bundle subdirectories searched after the bundle root.
- * @param managesAudioSession whether to switch the shared `AVAudioSession` to the playback category.
+ * @param managesAudioSession whether to hold the shared `AVAudioSession` for playback, from a load until the
+ *   source is released.
+ * @param audioSession the coordinator the hold is taken from; another one is injected only by tests.
  */
 @OptIn(ExperimentalForeignApi::class, ExperimentalAtomicApi::class, ToolkitInternalApi::class, ExperimentalCoroutinesApi::class)
 internal class AvPlayerEngine(
     private val assetBundle: NSBundle,
     private val assetSubdirectories: List<String>,
-    private val managesAudioSession: Boolean,
+    managesAudioSession: Boolean,
+    audioSession: AudioSessionCoordinator,
 ) : PlaybackEngine {
+
+    /** The engine over the process-wide audio session. */
+    constructor(
+        assetBundle: NSBundle,
+        assetSubdirectories: List<String>,
+        managesAudioSession: Boolean,
+    ) : this(assetBundle, assetSubdirectories, managesAudioSession, SharedAudioSession)
 
     /**
      * Holder of a value stored in a cell, without `equals`: every set creates a new one, so the cell always sees a
@@ -121,6 +135,9 @@ internal class AvPlayerEngine(
 
     /** One loaded source: its AVFoundation objects, observers, and the values the getters return. */
     private class Session(val player: AVPlayer, val item: AVPlayerItem) {
+        /** Ends what [AppAudioBus.follow] began for [item]. Main thread only. */
+        var untap: () -> Unit = {}
+
         // Cells (MutableStateFlow, nothing collects them): written on the main thread (seekTo also on the
         // caller's thread), read by the synchronous getters from the player's polling thread.
         val durationMs: MutableStateFlow<Long> = MutableStateFlow(0L)
@@ -276,14 +293,29 @@ internal class AvPlayerEngine(
             tearDownObserverCell.value = Slot(value)
         }
 
+    /** The session hold of the loaded or loading source; null when the app owns the session. */
+    private val sessionHold: AudioSessionHoldSlot? =
+        if (managesAudioSession) AudioSessionHoldSlot(audioSession) else null
+
     override fun setListener(listener: PlaybackEngineListener?) {
         this.listener.value = Slot(listener)
     }
 
     override suspend fun load(source: AudioSource) {
-        release()
+        releaseSource()
         val epoch: Int = releases.load()
+        // The hold of the source before is kept until this load has its own, and given back if it fails.
+        val owner = Any()
+        sessionHold?.adopt(owner)
+        try {
+            loadSource(source, epoch, owner)
+        } catch (failure: Throwable) {
+            sessionHold?.release(owner)
+            throw failure
+        }
+    }
 
+    private suspend fun loadSource(source: AudioSource, epoch: Int, owner: Any) {
         val url: NSURL = resolveUrl(source)
 
         // The main-thread body runs as a coroutine of its own on mainScope and the caller only awaits it: a cancelled
@@ -305,12 +337,18 @@ internal class AvPlayerEngine(
             // apps' audio, and nothing would undo it. The caller's job is asked too, because a caller on the main
             // thread that was cancelled resumes, and cancels this body, only after the body has run.
             val wanted: Boolean = releases.load() == epoch && caller?.isActive != false
-            if (managesAudioSession && wanted) activateAudioSession()
+            if (wanted) {
+                sessionHold?.acquire(SESSION_NEED, owner)
+                // A release() from another thread while the session was being acquired found nothing to give back.
+                if (releases.load() != epoch) sessionHold?.release(owner)
+            }
 
             val item = AVPlayerItem(uRL = url)
             val created = AVPlayer(playerItem = item)
             created.volume = volume
             val loading = Session(created, item)
+            // App-audio capture hears an AVPlayer only through a tap on its item.
+            loading.untap = AppAudioBus.follow(item)
             session.value = loading
             installed.value = loading
             try {
@@ -336,6 +374,8 @@ internal class AvPlayerEngine(
                 // compareAndSet so a concurrent release() that already took the session tears it down
                 // exactly once.
                 if (session.compareAndSet(loading, null)) tearDown(loading)
+                // The caller may have left before this body took the hold, so the body gives it back too.
+                sessionHold?.release(owner)
                 throw failure
             }
         }
@@ -354,6 +394,7 @@ internal class AvPlayerEngine(
                 if (cause == null) {
                     val orphan: Session = body.getCompleted()
                     if (session.compareAndSet(orphan, null)) onMain { tearDown(orphan) }
+                    sessionHold?.release(owner)
                 }
             }
         }
@@ -477,6 +518,12 @@ internal class AvPlayerEngine(
     override fun positionMs(): Long = session.value?.positionMs?.value ?: 0L
 
     override fun release() {
+        releaseSource()
+        sessionHold?.releaseAll()
+    }
+
+    /** Takes the loaded or loading source out of service, leaving the session hold alone. */
+    private fun releaseSource() {
         // The swap comes first and is atomic: from here on no callback of that session passes its
         // "still current" check, whichever thread release() was called from.
         val released: Session? = withCallbackLock {
@@ -667,6 +714,7 @@ internal class AvPlayerEngine(
         tearDownObserver?.invoke()
         released.monitor?.cancel()
         released.monitor = null
+        released.untap()
         released.observers.forEach { observer: NSObjectProtocol ->
             NSNotificationCenter.defaultCenter.removeObserver(observer)
         }
@@ -743,12 +791,6 @@ internal class AvPlayerEngine(
         }
     }
 
-    private fun activateAudioSession() {
-        val audioSession: AVAudioSession = AVAudioSession.sharedInstance()
-        audioSession.setCategory(AVAudioSessionCategoryPlayback, error = null)
-        audioSession.setActive(true, error = null)
-    }
-
     private fun CValue<CMTime>?.toMillis(): Long {
         val time: CValue<CMTime> = this ?: return 0L
         val seconds: Double = CMTimeGetSeconds(time)
@@ -757,6 +799,12 @@ internal class AvPlayerEngine(
     }
 
     private companion object {
+        val SESSION_NEED: AudioSessionNeed = AudioSessionNeed(
+            input = false,
+            mode = AudioSessionMode.DEFAULT,
+            owner = "kmptoolkit-audio-player",
+        )
+
         const val RELEASED_WHILE_LOADING: String = "The engine was released while loading"
         const val MILLIS_PER_SECOND: Double = 1000.0
         const val MAX_SEEK_MS: Long = Int.MAX_VALUE.toLong()

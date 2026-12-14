@@ -185,17 +185,20 @@ Apple could change it without notice. It applies to the playlist and segment req
 makes for that asset. If you would rather not depend on it, use a signed URL (query-string token)
 and pass no headers — a source with no headers creates the asset with no options at all.
 
-**The audio session.** With `managesAudioSession = true` (the default), loading a source sets the
-shared `AVAudioSession` to `AVAudioSessionCategoryPlayback` with mode `AVAudioSessionModeMoviePlayback`
-and activates it — without that, a video's sound is muted by the ringer switch. The setting is
-process-wide; pass `managesAudioSession = false` when the app owns the session (for example because
-it also records, or mixes with other audio). The session is left active after `release()`: it is
-shared by every player and by `kmptoolkit-audio-player`, so no single player can tell when it is
-safe to deactivate. An app that wants other apps' audio to resume deactivates it itself
-(`setActive(false, withOptions: .notifyOthersOnDeactivation)`) when it knows no player is running,
-or passes `managesAudioSession = false`. Interruptions (a call, Siri, a route change) are not
-observed: the player neither pauses nor reports them. The `audio` background mode is not needed —
-background playback is out of scope for this module.
+**The audio session.** With `managesAudioSession = true` (the default), a player holds the shared
+`AVAudioSession` from a load until the source is released (or the load fails or is cancelled),
+through the coordinator that `kmptoolkit-audio-recorder` and `kmptoolkit-audio-player` share. Alone,
+that sets `AVAudioSessionCategoryPlayback` with mode `AVAudioSessionModeMoviePlayback` and activates
+it — without that, a video's sound is muted by the ringer switch. While a recorder of the suite holds
+the input, the category stays `PlayAndRecord`. When the last hold of the process is given back, the
+category, mode and options found before the first one are restored. A player never deactivates the
+session: an app that wants other apps' audio to resume deactivates it itself
+(`setActive(false, withOptions: .notifyOthersOnDeactivation)`) when it knows no player is running. A
+session the system refuses fails the load as `VideoPlayerState.Error`. The coordinator sees only the
+suite's modules: pass `managesAudioSession = false` when the app owns the session, for example for
+its own recording or audio engine. Interruptions (a call, Siri, a route change) are not observed: the
+player neither pauses nor reports them. The `audio` background mode is not needed — background
+playback is out of scope for this module.
 
 **Rendering.** The player itself is headless. `kmptoolkit-video-player-compose` renders it through
 an `AVPlayerLayer` bound to the `AVPlayer` returned by the `@ToolkitInternalApi`

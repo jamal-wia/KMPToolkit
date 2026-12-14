@@ -21,11 +21,15 @@ The shared contracts of 8.0.0 and the recorder core over them. No platform captu
 - `kmptoolkit-audio-recorder`: new `RecorderError` cases (`MicrophoneBusy`, `UnsupportedProcessing`, `UnsupportedSource`, `UnsupportedCodec`, `InputUnavailable`, `OutputOpenFailed`, `StartRefused`) and `InterruptionReason` cases (`InputDeviceLost`, `ProjectionStopped`).
 - `kmptoolkit-files`: `FileAccess` gains the abstract `openWriter(path, expectedSize)` and `createWriter(path, options)`. A custom implementation must add it; a decorator written with `by delegate` forwards it. The `@ToolkitInternalApi` SPI gains `FileSystemOps.openForWrite` and `WritableFile.writeAt` and `size`.
 - `kmptoolkit-files-testing`: `FakeOperation` gains `OpenForWrite` (an exhaustive `when` over it needs a branch), and `FileAccessContract` checks `openWriter`, so a custom implementation that runs the contract must keep it.
+- `kmptoolkit-audio-recorder` (iOS): `createAudioRecorder` gains `managesAudioSession: Boolean = true` as its last parameter. Kotlin call sites compile unchanged; precompiled callers and Swift call sites pass the new argument.
+- `kmptoolkit-audio-recorder` (iOS): only one recorder of the process can hold the microphone. `prepare()` of a second one, while the first is prepared, fails with `MicrophoneBusy`.
+- `kmptoolkit-audio-recorder`, `kmptoolkit-audio-player`, `kmptoolkit-video-player` (iOS): releasing the last holder of the audio session restores the category, mode and options found before. A player used to leave the session in `Playback`.
 
 - `kmptoolkit-audio-recorder-testing`: `FakeAudioRecorder` is rewritten for the 8.0.0 `AudioRecorder`: `failNextOperationWith` is `failNext(operation, error)`, `emitLevel` takes a `LevelReading`, `advanceElapsed` is replaced by `emitChunk`, and `simulateRecordingLost`, `preparedPaths` and `completedRecordings` are removed (`requests` lists what was prepared).
 ### Added
 
 - `kmptoolkit-audio-recorder`: the value types of a recording request (`RecordingRequest`, `AudioSources`, `CaptureFormat`, `ProcessingRequest`, `InputSelection`, `RecordingOutputs`, the policies), of its read-back and results (`PreparedRecording`, `RecordingEvent`, `RecordingResult`, `AudioChunk`, `LevelReading`, `SupportReport`), `AudioInputs`, `wav.PcmFormat`, the Android `AudioSources.deviceAudio(projection)` and iOS `AudioSources.broadcastExtension` sources, and the internal engine, encoder and monitor ports.
+- `kmptoolkit-audio-recorder` (iOS): `BroadcastAudioForwarder`, which a broadcast upload extension uses to put app and microphone audio into the App Group. The app cannot record from it yet.
 - `kmptoolkit-audio-recorder` and `-testing`: the `jvm` target. There is no desktop capture yet: `prepare` fails with a typed error.
 - `kmptoolkit-audio-player`: the live player types (`live.LiveAudioPlayer`, `LivePlaybackConfig`, states, events, errors and the internal `LiveOutputEngine`). There is no platform factory yet.
 - `kmptoolkit-audio-recorder`: `wav.WavCodec`, `wav.WavWriter`, `openWavWriter`, `WavResult` and `WavError`: PCM16, PCM24 and float WAV files whose header is exact after every write.
@@ -39,12 +43,15 @@ The shared contracts of 8.0.0 and the recorder core over them. No platform captu
 - `kmptoolkit-files`: `FileAccess.createWriter` creates a new file and keeps it open; recordings are written through it, so a split recording goes on while an iOS device is locked.
 - `kmptoolkit-audio-recorder`: `LossCause.SourceStalled`, told once per stall; mixed sources are aligned by their capture times (again after a stall) and may arrive at different rates, separate tracks share one time line.
 - `kmptoolkit-files` (Android, iOS, `jvm`): `FileAccess.openWriter` returns a `FileWriter` for writing an existing file in place (`append`, `writeAt`, `sync`, `size`, `close`), with `UnexpectedSizeException` and `ClosedException`.
+- `kmptoolkit-core` (iOS, internal `@ToolkitInternalApi`, no compatibility promise): a coordinator of the process-wide `AVAudioSession` that merges what its holders need and restores the previous configuration, a shared `AVAudioEngine` host, and `AppAudioBus`, through which the iOS audio and video players hand what they play to app-audio capture (a processing tap on the `AVPlayerItem`, set only while something listens; streamed items cannot be tapped). The artifact now exposes `kotlinx-coroutines-core` on iOS.
 
 ### Changed
 
 - `kmptoolkit-audio-recorder`: `kmptoolkit-core` and `kmptoolkit-files` are now `api` dependencies.
 - `kmptoolkit-audio-recorder`: `release()` returns before the files of an active recording are closed (call `stop()` first when the file is needed at once); a `prepare()` of the same explicit path waits for them, as it does while a `stop()` or a system end is still writing them.
 - `kmptoolkit-audio-recorder`: `elapsed` leaves out the pre-roll, `level` also follows the input while waiting for sound, and a file that was deleted or replaced during the recording is reported `complete = false` with `FileError.NotFound`.
+- iOS: the recorder, the audio player and the video player share one audio-session coordinator. A player loading during a recording no longer switches the session to `Playback`, and a recording that ends under a loaded player leaves it in `Playback`.
+- iOS players: a session the system refuses to configure or activate now fails the load (`PlayerState.Error` / `VideoPlayerState.Error`) instead of being ignored.
 
 ## [7.0.0] - <date at release>
 

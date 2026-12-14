@@ -21,8 +21,13 @@ public fun createAudioRecorder(
 public fun createAudioRecorder(
     config: AudioRecorderConfig = AudioRecorderConfig(),
     coroutineContext: CoroutineContext = Dispatchers.Default,
+    managesAudioSession: Boolean = true,
 ): AudioRecorder
 ```
+
+iOS `managesAudioSession`: `true` holds the shared `AVAudioSession` for recording from `prepare` until release
+(one recorder of the process at a time); `false` never touches it and fails `prepare` unless the category is
+`PlayAndRecord` or `Record`. See [`05-platform-notes.md`](05-platform-notes.md#ios).
 
 Returns a recorder backed by `MediaRecorder` / `AVAudioRecorder`. The factory is per-platform rather
 than `expect`/`actual` because only Android needs a `Context`; construct it in your platform layer
@@ -620,3 +625,21 @@ With `TrackLayout.Separate` both tracks are positions on one time line, taken fr
 blocks (again after a pause): frame 0 is the same instant in both files, the track that started later is preceded by
 silence and reported as `LossCause.SourceStalled`. An engine that gives no capture time cannot be lined up: its track
 starts at its first frame.
+
+## `BroadcastAudioForwarder` (iOS only)
+
+```kotlin
+public class BroadcastAudioForwarder(channel: BroadcastAudioChannel, outputs: BroadcastOutputs = BroadcastOutputs()) {
+    public fun forward(sampleBuffer: CMSampleBufferRef, type: RPSampleBufferType)
+    public fun broadcastFinished()
+}
+```
+
+The broadcast upload extension's side of `BroadcastAudioChannel`. Create one in the extension's
+`RPBroadcastSampleHandler`, pass every sample buffer to `forward` (only `audioApp` and `audioMic` are used) and call
+`broadcastFinished` at the end. It writes a ring file per track into the App Group container. Calls come from one
+thread at a time. While it forwards it writes a heartbeat into the ring every 500 ms, so a silent broadcast is not
+taken for a dead one; `broadcastFinished` stops it. It never throws while forwarding: without the App Group, or for a format other than 16-bit or Float32
+linear PCM with one or two channels, the audio is dropped. `outputs` asking for WAV or FLAC files is refused with
+`IllegalArgumentException`: the extension does not write its own files yet. Nothing in the app records from the channel
+yet.

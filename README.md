@@ -81,7 +81,7 @@ bundled DI framework, no hardcoded consumer identifiers, no user-facing text) an
 `kmptoolkit-core` (Android, iOS, `jvm`) is published and on the BOM but is not in the table above:
 it is an internal support artifact holding what several modules share (`@ToolkitInternalApi`, the
 `StateMachineLock` the players and the recorder use, and the iOS `SharedIdleTimer` that the wake lock
-and the video surfaces share). Modules pull it in transitively — do not
+and the video surfaces share, and the shared iOS audio session and engine). Modules pull it in transitively — do not
 depend on it directly, and expect no compatibility promise from it, with one exception: the public
 opt-in marker `@ToolkitInheritanceApi`, which a consumer references only to opt in to implementing
 `AudioPlayer`, `VideoPlayer` or `VideoControlsScope`. See

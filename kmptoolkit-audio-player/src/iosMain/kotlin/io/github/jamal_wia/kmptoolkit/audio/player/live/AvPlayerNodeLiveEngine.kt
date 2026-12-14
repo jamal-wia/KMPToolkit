@@ -1,0 +1,289 @@
+@file:OptIn(ToolkitInternalApi::class)
+
+package io.github.jamal_wia.kmptoolkit.audio.player.live
+
+import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineClient
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineClientKind
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineHost
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineInstance
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineLease
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionCoordinator
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionEvent
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionHold
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionMode
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionNeed
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionRefusedException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** Buffers kept queued on the node, each of [BUFFERS_PER_SECOND]th of a second. */
+private const val QUEUED_BUFFERS: Int = 3
+private const val BUFFERS_PER_SECOND: Int = 50
+
+/** One player node of the shared engine. Created and closed on the engine queue. */
+internal interface LiveNode {
+    /** Queues interleaved Float32 frames; [onPlayed] runs once they were heard or dropped. */
+    fun schedule(samples: FloatArray, frames: Int, onPlayed: () -> Unit)
+    fun play()
+    fun pause()
+
+    /** Drops everything queued. */
+    fun stop()
+
+    /** Idempotent, never throws. */
+    fun close()
+}
+
+/** The platform calls of the live output. */
+internal interface IosLivePlatform {
+    fun createNode(engine: AudioEngineInstance, format: LiveAudioFormat, volume: Float): LiveNode
+    fun outputRoute(): LiveOutputRoute
+}
+
+/**
+ * Live output on a player node of the suite's shared `AVAudioEngine`, which is what lets voice processing cancel its
+ * echo next to a capture.
+ *
+ * With [managesAudioSession] `false` no session hold is taken and the app's own category must allow playback.
+ *
+ * The calls come from one caller at a time. No session or engine call is made while [lock] is held.
+ */
+internal class AvPlayerNodeLiveEngine(
+    private val session: AudioSessionCoordinator,
+    private val host: AudioEngineHost,
+    private val platform: IosLivePlatform,
+    private val managesAudioSession: Boolean,
+    private val eventDispatcher: CoroutineDispatcher = Dispatchers.Default,
+) : LiveOutputEngine {
+
+    private val lock: StateMachineLock = StateMachineLock()
+
+    // Guarded by `lock`.
+    private var source: LiveRenderSource? = null
+    private var output: Output? = null
+
+    /** Buffers pulled from the source and buffers played or dropped, since [open]. */
+    private val pulled: MutableStateFlow<Long> = MutableStateFlow(0L)
+    private val played: MutableStateFlow<Long> = MutableStateFlow(0L)
+
+    override fun open(format: LiveAudioFormat, usage: LivePlaybackUsage, volume: Float): LiveResult<Unit> {
+        close()
+        val opened = Output(format, usage, volume)
+        lock.exclusive { output = opened }
+        opened.observeSession()
+        return try {
+            if (managesAudioSession) {
+                opened.hold = session.acquire(
+                    AudioSessionNeed(input = false, mode = AudioSessionMode.DEFAULT, owner = "audio-player-live"),
+                )
+            }
+            opened.lease = host.attach(opened)
+            LiveResult.Success(Unit)
+        } catch (refused: AudioSessionRefusedException) {
+            close()
+            LiveResult.Failure(LivePlaybackError.SessionRefused(refused.errorDomain, refused.errorCode))
+        } catch (@Suppress("TooGenericExceptionCaught") broken: Throwable) {
+            close()
+            LiveResult.Failure(LivePlaybackError.EngineFailure(broken))
+        }
+    }
+
+    override fun setRenderSource(source: LiveRenderSource) {
+        lock.exclusive { this.source = source }
+    }
+
+    override fun start(): LiveResult<Unit> {
+        val current: Output = lock.exclusive { output }
+            ?: return LiveResult.Failure(LivePlaybackError.EngineFailure(null))
+        return try {
+            val lease: AudioEngineLease = checkNotNull(current.lease)
+            // After an interruption the session may be inactive and the engine stopped behind the lease's back.
+            if (lock.exclusive { current.interrupted }) {
+                current.hold?.reactivate()
+                lease.stop()
+            }
+            lease.start()
+            lock.exclusive {
+                current.interrupted = false
+                current.running = true
+                current.node?.play()
+                current.fill()
+            }
+            LiveResult.Success(Unit)
+        } catch (refused: AudioSessionRefusedException) {
+            LiveResult.Failure(LivePlaybackError.SessionRefused(refused.errorDomain, refused.errorCode))
+        } catch (@Suppress("TooGenericExceptionCaught") broken: Throwable) {
+            LiveResult.Failure(LivePlaybackError.EngineFailure(broken))
+        }
+    }
+
+    override fun pause(): LiveResult<Unit> {
+        lock.exclusive {
+            output?.running = false
+            output?.node?.pause()
+        }
+        return LiveResult.Success(Unit)
+    }
+
+    override fun flush() {
+        val current: Output = lock.exclusive {
+            output?.also {
+                // Completions of what is dropped now must not queue new audio.
+                it.generation++
+                it.queued = 0
+            }
+        } ?: return
+        current.node?.stop()
+        lock.exclusive {
+            played.value = pulled.value
+            if (current.running) {
+                current.node?.play()
+                current.fill()
+            }
+        }
+    }
+
+    override suspend fun drain() {
+        val target: Long = pulled.value
+        played.first { it >= target }
+    }
+
+    override fun close() {
+        val current: Output = lock.exclusive {
+            output?.also {
+                it.running = false
+                it.generation++
+                output = null
+            }
+        } ?: return
+        current.observer?.cancel()
+        runCatching { current.lease?.release() }
+        current.lease = null
+        current.hold?.release()
+        current.hold = null
+        // Nothing is left to wait for.
+        lock.exclusive { played.value = pulled.value }
+    }
+
+    private inner class Output(
+        private val format: LiveAudioFormat,
+        usage: LivePlaybackUsage,
+        private val volume: Float,
+    ) : AudioEngineClient {
+
+        var hold: AudioSessionHold? = null
+        var lease: AudioEngineLease? = null
+        var observer: Job? = null
+
+        // Guarded by `lock`.
+        var node: LiveNode? = null
+        var running: Boolean = false
+        var interrupted: Boolean = false
+        var generation: Int = 0
+        var queued: Int = 0
+
+        private val framesPerBuffer: Int = format.sampleRate / BUFFERS_PER_SECOND
+
+        override val kind: AudioEngineClientKind = AudioEngineClientKind.PLAYER
+
+        // The host applies it only next to an input, so a player alone never opens the microphone.
+        override val voiceProcessing: Boolean = usage == LivePlaybackUsage.VoiceCommunication
+
+        // Called with `lock` held.
+        fun fill() {
+            val target: LiveNode = node ?: return
+            val renderer: LiveRenderSource = source ?: return
+            while (queued < QUEUED_BUFFERS) {
+                val samples = FloatArray(framesPerBuffer * format.channelCount)
+                renderer.render(samples, 0, framesPerBuffer)
+                queued++
+                pulled.update { it + 1 }
+                val scheduled: Int = generation
+                // Never blocks the platform's completion thread.
+                target.schedule(samples, framesPerBuffer) { lock.submit { onPlayed(scheduled) } }
+            }
+        }
+
+        private fun onPlayed(scheduled: Int) {
+            if (output !== this || scheduled != generation) return
+            queued--
+            played.update { it + 1 }
+            if (running) fill()
+        }
+
+        fun observeSession() {
+            observer = CoroutineScope(eventDispatcher).launch(start = CoroutineStart.UNDISPATCHED) {
+                session.events.collect { event: AudioSessionEvent -> onSessionEvent(event) }
+            }
+        }
+
+        private fun onSessionEvent(event: AudioSessionEvent) {
+            lock.exclusive {
+                if (output !== this) return@exclusive
+                val listener: LiveRenderSource = source ?: return@exclusive
+                when (event) {
+                    is AudioSessionEvent.InterruptionBegan -> {
+                        interrupted = true
+                        // Stays paused until start(): the system's end of the interruption resumes nothing.
+                        running = false
+                        node?.pause()
+                        listener.onInterrupted()
+                    }
+                    is AudioSessionEvent.InterruptionEnded -> listener.onInterruptionEnded(event.shouldResume)
+                    is AudioSessionEvent.RouteChanged -> listener.onRouteChanged(platform.outputRoute())
+                    // Reported through the dead engine lease.
+                    AudioSessionEvent.MediaServicesReset -> Unit
+                }
+            }
+        }
+
+        override fun onAttach(engine: AudioEngineInstance) {
+            val created: LiveNode = platform.createNode(engine, format, volume)
+            lock.exclusive { node = created }
+        }
+
+        override fun onDetach(engine: AudioEngineInstance) {
+            drop()
+        }
+
+        override fun onConfigurationChange(engine: AudioEngineInstance) {
+            drop()
+            onAttach(engine)
+            if (!lock.exclusive { running }) return
+            // A node may only play on a running engine, and the host restarts it only after every client was told.
+            lease?.start()
+            lock.exclusive {
+                node?.play()
+                fill()
+            }
+        }
+
+        override fun onEngineFailed(error: Throwable) {
+            drop()
+            lock.exclusive {
+                running = false
+                if (output === this) source?.onFailed(LivePlaybackError.EngineFailure(error))
+            }
+        }
+
+        // What the old node still held is gone with it.
+        private fun drop() {
+            val old: LiveNode? = lock.exclusive {
+                generation++
+                queued = 0
+                played.value = pulled.value
+                node.also { node = null }
+            }
+            old?.close()
+        }
+    }
+}
