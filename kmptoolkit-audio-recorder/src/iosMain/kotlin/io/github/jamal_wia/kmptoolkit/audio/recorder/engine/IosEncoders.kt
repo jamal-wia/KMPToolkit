@@ -85,6 +85,16 @@ private object PlatformFileProtection : IosFileProtection {
 
 internal object IosAacEncoders : IosAacEncoderPort(PlatformFileProtection)
 
+/** The encoders iOS itself has. */
+internal object IosSystemEncoders : EncoderPort {
+    private fun of(codec: Codec): EncoderPort = if (codec is Codec.Opus) IosOpusEncoders else IosAacEncoders
+
+    override fun support(codec: Codec, format: PcmFormat): Support = of(codec).support(codec, format)
+
+    override fun open(codec: Codec, format: PcmFormat, target: EncoderTarget): EncoderResult<AudioEncoder> =
+        of(codec).open(codec, format, target)
+}
+
 private fun <T> failure(status: Int?): EncoderResult<T> =
     EncoderResult.Failure(OutputError.Encoder(AAC, status))
 

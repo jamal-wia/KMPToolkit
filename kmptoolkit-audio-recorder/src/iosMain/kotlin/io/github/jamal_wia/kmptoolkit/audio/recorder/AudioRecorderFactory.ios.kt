@@ -6,7 +6,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.AvEngineCapture
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.AvEngineMonitor
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.BroadcastRingReader
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EncoderPort
-import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.IosAacEncoders
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.IosSystemEncoders
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.IosDeviceAudioEngine
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.MonitorPort
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.PlatformIosCapture
@@ -29,7 +29,7 @@ import platform.Foundation.timeIntervalSince1970
  * Creates an [AudioRecorder] for iOS.
  *
  * It captures the microphone through the shared `AVAudioEngine`, device audio from what the app itself plays or from a
- * broadcast extension ([broadcastExtension]), writes WAV and FLAC itself and AAC through the system, and monitors the
+ * broadcast extension ([broadcastExtension]), writes WAV and FLAC itself and AAC and Opus through the system, and monitors the
  * microphone into the headphones. The application declares `NSMicrophoneUsageDescription` and asks for the permission
  * itself.
  *
@@ -74,7 +74,7 @@ public fun createAudioInputs(managesAudioSession: Boolean = true): AudioInputs {
 /** The platform ports of one recorder. */
 @OptIn(ToolkitInternalApi::class)
 private class IosPorts(managesAudioSession: Boolean) {
-    val encoders: EncoderPort = CommonEncoderPort(IosAacEncoders)
+    val encoders: EncoderPort = CommonEncoderPort(IosSystemEncoders)
     val monitor: MonitorPort =
         AvEngineMonitor(SharedAudioSession, SharedAudioEngine, PlatformIosMonitor, managesAudioSession)
     val microphone: AvEngineCapture =
