@@ -39,6 +39,9 @@ internal class ScriptedEngine : AudioInputEngine {
     var supportAnswer: ((RecordingRequest) -> SupportReport)? = null
     var openRefusal: RecorderError? = null
     var openHold: CompletableDeferred<Unit>? = null
+
+    /** The rate the engine says it delivers, when not the requested one. */
+    var resampledFrom: Int? = null
     var startFailure: RecorderError? = null
     var onStart: ScriptedEngine.() -> Unit = {}
     var pauseFailure: RecorderError? = null
@@ -61,7 +64,7 @@ internal class ScriptedEngine : AudioInputEngine {
         this.sink = sink
         generation = spec.generation
         return EngineOpenResult.Opened(
-            ActualFormat(spec.request.format, null, null, CapturePrecision.FLOAT32, null),
+            ActualFormat(spec.request.format, null, null, CapturePrecision.FLOAT32, resampledFrom),
             ActualInput(null, InputKind.BUILT_IN, null),
             AppliedProcessing(Applied.Off, Applied.Off, Applied.Off, Applied.Off, null),
         )

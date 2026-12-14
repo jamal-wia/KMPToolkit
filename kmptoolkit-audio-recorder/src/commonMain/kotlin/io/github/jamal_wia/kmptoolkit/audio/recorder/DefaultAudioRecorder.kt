@@ -367,6 +367,8 @@ internal class DefaultAudioRecorder(
                 is EngineOpenResult.Opened -> result
             }
         session.format = opened.format
+        // The engine names the rate it delivers when that is not the requested one; the ingest converts.
+        opened.format.resampledFrom?.let { session.ingest.resample(it, request.format.sampleRate) }
 
         val pcm: PcmFormat = pcmOf(request)
         val baseName = "${request.storage.fileNamePrefix}_${epochClock.nowMillis()}_${fileNameToken.next()}"
@@ -437,10 +439,6 @@ internal class DefaultAudioRecorder(
         }
         if (request.pause == PauseBehavior.KeepInput) {
             (report.pauseKeepInput as? Support.No)?.let { return RecorderError.UnsupportedSource(it.reason) }
-        }
-        // Mixing two tracks is not implemented yet.
-        if (request.sources.layout is TrackLayout.Mixed) {
-            return RecorderError.UnsupportedSource(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED))
         }
         val pcm: PcmFormat = pcmOf(request)
         for (output in request.outputs.files.filterIsInstance<EncodedOutput>()) {
@@ -746,6 +744,7 @@ internal class DefaultAudioRecorder(
             val files: List<RecordedFile> = session.sinks.flatMap { it.second.finish() }
             return PipelineResult(0, 0, 0, files)
         }
+        if (keepTail) session.ingest.flushResampler()
         session.messages.trySend(PipelineMessage.Finish(keepTail) {})
         return session.result.await()
     }

@@ -219,3 +219,10 @@ just to share it would put implementation detail into the published ABI. The cos
 could drift, so the fake carries its own suite derived from the same documented table, and any
 change to the table has to be made in both places and shows up as a failure in one suite if it is
 not.
+
+## 8.0.0 test doubles
+
+`FakeAudioRecorder` (`emitChunk`, `emitEvent`, `emitLevel`, `simulateInterruption`, `simulateOutputFailure`,
+`completeWith`, `failNext`, `requests`, `deletedPaths`, `releaseCount`), `FakeAudioInputs`, `ScriptedAudioInput`
+(`@ToolkitInternalApi`; deliveries happen when the test calls `play`) and `sineSamples`.
+

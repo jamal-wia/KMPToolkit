@@ -586,3 +586,19 @@ Public since 8.0.0 and **not yet used by the recorder**: `prepare` still takes a
 | iOS `AudioSources.broadcastExtension`, `BroadcastAudioChannel`, `BroadcastTrack`, `BroadcastOutputs` | broadcast-extension audio | names non-blank |
 
 `engine.AudioInputEngine`, `EngineSink`, `EncoderPort`, `MonitorPort` and their types are `@ToolkitInternalApi`.
+
+## WAV (8.0.0, package `...audio.recorder.wav`)
+
+- `WavCodec`: `maxDataBytes`, `headerBytes` (44, 68 or 80), `header`, `encodePcm16`, `encodePcm24`,
+  `decodePcm16ToFloat`, `quantize`. Integer conversion scales, rounds ties away from zero and clamps; NaN is 0.
+- `openWavWriter(files, path, format, options)` returns `WavResult<WavWriter>`. `WavWriter.write`, `finish`,
+  `abandon`: the header is exact after every write, the first failure sticks and `finish` keeps what was confirmed,
+  `SizeLimitReached` leaves the writer usable, use after `finish`/`abandon` is `Closed`. Not thread-safe.
+
+## Files of a recording
+
+Generated names are `<prefix>_<millis>_<token>_<outputId>[_t1]_p<NN>.<ext>`; with an explicit path, part 1 keeps it
+and later parts get `_p<NN>` before the extension. A duration limit is exact; a byte limit is exact for WAV and
+applied between writes for encoded files. A file output that falls further behind than its backlog ends with
+`OutputError.Backlog` after writing what was queued. On iOS files are created with `CompleteUnlessOpen`.
+

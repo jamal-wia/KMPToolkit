@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder.internal.pipeline
 
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.Resampler
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SampleFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineEvent
@@ -9,6 +10,9 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
+
+/** A recording has at most two tracks. */
+private const val TRACKS: Int = 2
 
 /**
  * The producer side of one recording: copies and quantises what the engine delivers, feeds the monitor and queues
@@ -30,6 +34,33 @@ internal class FrameIngest(
     private val open: MutableStateFlow<Boolean> = MutableStateFlow(true)
     private val queued: MutableStateFlow<Int> = MutableStateFlow(0)
     private val lost: MutableStateFlow<Map<Int, Long>> = MutableStateFlow(emptyMap())
+
+    /** One per track, each used only by the thread that delivers its track; `null` when the rate is as asked. */
+    private var resamplers: List<Resampler>? = null
+
+    private var inputRate: Int = 0
+    private var outputRate: Int = 0
+
+    /**
+     * The engine delivers [inputRate] instead of the requested [outputRate]: convert here, for every platform. Call
+     * after the engine opened and before it is started.
+     */
+    fun resample(inputRate: Int, outputRate: Int) {
+        if (inputRate == outputRate) return
+        this.inputRate = inputRate
+        this.outputRate = outputRate
+        resamplers = List(TRACKS) { Resampler(inputRate, outputRate, channelCount) }
+    }
+
+    /** Queues what the resampler still holds. Call once, after the engine has stopped delivering. */
+    fun flushResampler() {
+        val all: List<Resampler> = resamplers ?: return
+        resamplers = null
+        all.forEachIndexed { track, resampler ->
+            val tail: FloatArray = resampler.flush()
+            if (tail.isNotEmpty()) queue(track, tail, captureTimeNanos = null, platformGapFrames = 0)
+        }
+    }
 
     /** Whether the monitor hears the microphone now. */
     val monitoring: MutableStateFlow<Boolean> = MutableStateFlow(false)
@@ -65,10 +96,26 @@ internal class FrameIngest(
             lost.update { it + (track to (it[track] ?: 0L) + frames + platformGapFrames) }
             return
         }
-        val samples: FloatArray = buffer.copyOfRange(offset, offset + frames * channelCount)
+        val resampler: Resampler? = resamplers?.getOrNull(track)
+        var time: Long? = captureTimeNanos
+        var gap: Long = platformGapFrames
+        val samples: FloatArray = if (resampler == null) {
+            buffer.copyOfRange(offset, offset + frames * channelCount)
+        } else {
+            // The first frame that comes out now can be older than this block: the filter holds some back.
+            time = captureTimeNanos?.minus(resampler.pendingNanos())
+            gap = platformGapFrames * outputRate / inputRate
+            resampler.process(buffer, offset, frames)
+        }
+        if (samples.isEmpty() && gap <= 0) return
         quantizeInPlace(samples, 0, samples.size, format)
         if (track == 0 && monitoring.value) monitor(samples.copyOf())
+        queue(track, samples, time, gap)
+    }
+
+    private fun queue(track: Int, samples: FloatArray, captureTimeNanos: Long?, platformGapFrames: Long) {
         if (queued.value >= capacity) {
+            val frames: Long = (samples.size / channelCount).toLong()
             lost.update { it + (track to (it[track] ?: 0L) + frames + platformGapFrames) }
             return
         }
