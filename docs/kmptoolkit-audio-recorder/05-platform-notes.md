@@ -163,9 +163,11 @@ Behavior to know about:
   11025, 16000 or 22050 Hz only. A stereo request is filled from that mono. Another rate is captured at 16 kHz:
   `UnsupportedFormat` under `RateConversion.PlatformOnly`, converted with `AllowLibraryResampler`. Voice isolation is
   unsupported.
-- A choice of input by kind works. Device audio is converted to the requested rate the same way; one process is documented from build 20348, is tried from Windows 10 2004 (19041; answered `Unknown` in advance)
-  and is captured with its children only (`includeChildren = false` is unsupported). The system scope includes
-  this app's own sound.
+- A choice of input by kind works. A device that is part of the machine counts as built in (or wired, on a jack that
+  says it is a headset), whatever bus its driver uses; a microphone plugged into a combined jack counts as built in.
+- Device audio is converted to the requested rate the same way. One process is documented from build 20348 and is tried
+  from Windows 10 2004 (19041; answered `Unknown` in advance); it is captured with its children only
+  (`includeChildren = false` is unsupported). The system scope includes this app's own sound.
 - While a captured process plays nothing, its track is silence of the same length (nothing is cut out of the time).
 - AAC is written by Media Foundation at 44.1 or 48 kHz, one or two channels. A Windows without the media features
   (N editions without the Media Feature Pack, Server without Desktop Experience) answers `PlatformCannot` in advance.
@@ -177,7 +179,7 @@ Behavior to know about:
   time, or another input.
 - Windows treats any stream on the default communications device (often the only microphone or headset) as a call and,
   by default, turns other applications down by 80 % while it is open: a recording, a level meter or a tuner included.
-  No API lets an application avoid that. The user changes it in Sound settings, "Communications".
+  No documented API lets an application that opens the stream avoid that. The user changes it in Sound settings, "Communications".
 
 On one Windows PC (build 26300, over SSH, no microphone and only a virtual output), device listing, the permission read,
 silent playback, loopback and process loopback, the settings of the Voice Capture DSP and AAC writing were run for real.
