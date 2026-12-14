@@ -538,6 +538,17 @@ class MacAudioHostTest {
     }
 
     @Test
+    fun aProcessWithItsChildrenCannotBeTapped() = runTest {
+        val withChildren = DesktopDeviceAudioTarget.OtherProcess(42L)
+
+        val answer = host().deviceAudioSupport(withChildren)
+        val alone = host().deviceAudioSupport(DesktopDeviceAudioTarget.OtherProcess(42L, includeChildren = false))
+
+        assertEquals(DesktopDeviceAudioSupport.Status.PLATFORM_CANNOT, answer.status)
+        assertEquals(DesktopDeviceAudioSupport.Status.UNKNOWN, alone.status)
+    }
+
+    @Test
     fun deviceAudioIsATapAtItsOwnFormat() = runTest {
         val stream = host().openDeviceAudio(DesktopDeviceAudioTarget.WholeSystem, request(), sink)
 

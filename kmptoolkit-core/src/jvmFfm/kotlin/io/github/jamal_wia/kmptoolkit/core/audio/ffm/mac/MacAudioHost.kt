@@ -114,12 +114,18 @@ internal class MacAudioHost(
     }
 
     override fun deviceAudioSupport(target: DesktopDeviceAudioTarget): DesktopDeviceAudioSupport =
-        if (hasTaps()) {
+        if (withChildren(target)) {
+            DesktopDeviceAudioSupport(DesktopDeviceAudioSupport.Status.PLATFORM_CANNOT)
+        } else if (hasTaps()) {
             // Whether the user allows system audio recording cannot be asked; a refusal delivers zeros.
             DesktopDeviceAudioSupport(DesktopDeviceAudioSupport.Status.UNKNOWN)
         } else {
             DesktopDeviceAudioSupport(DesktopDeviceAudioSupport.Status.OS_VERSION_TOO_OLD, "$TAP_MAJOR.$TAP_MINOR")
         }
+
+    // A process tap takes the one process it names; there is no tap that follows its children.
+    private fun withChildren(target: DesktopDeviceAudioTarget): Boolean =
+        target is DesktopDeviceAudioTarget.OtherProcess && target.includeChildren
 
     private fun hasTaps(): Boolean {
         val parts: List<Int> = osVersion.split('.').map { it.toIntOrNull() ?: 0 }
@@ -144,6 +150,7 @@ internal class MacAudioHost(
         request: DesktopStreamRequest,
         sink: DesktopCaptureSink,
     ): DesktopCaptureStream {
+        if (withChildren(target)) throw DesktopAudioException(DesktopAudioError.PLATFORM_CANNOT)
         if (!hasTaps()) throw DesktopAudioException(DesktopAudioError.UNSUPPORTED_RUNTIME)
         // A tap is not tied to a device that can be pulled out, and is silent while nothing plays: no stall watch.
         val tap = Route(follow = null, initial = 0, open = { _, io -> api.openTap(target, io) })

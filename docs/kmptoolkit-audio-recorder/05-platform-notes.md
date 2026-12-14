@@ -233,7 +233,10 @@ Behavior to know about:
 - Device audio of `ThisApp` or of a `Process` needs that process to be playing when the recording is prepared; macOS
   knows no audio object for a silent one, and the source is `InputUnavailable`.
 - A choice of input by kind works. Device audio needs macOS 14.2 and delivers the system's stereo float format.
-- The permission is reported; the recorder does not ask for it yet, so the system prompts when recording starts.
+- One process is captured without its children only: `DeviceAudioScope.Process` needs `includeChildren = false`, the
+  default `true` is `UnsupportedSource`. Windows is the other way round, so portable code chooses by the answer of
+  `AudioInputs.support`. What the whole-system scope contains differs too: see each platform's notes.
+- The permission is reported, and `prepare()` asks for it while it is undecided.
 
 ### Windows native (JDK 22+)
 
