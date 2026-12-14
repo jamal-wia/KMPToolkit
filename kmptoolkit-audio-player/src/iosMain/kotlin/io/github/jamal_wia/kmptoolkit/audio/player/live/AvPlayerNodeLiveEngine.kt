@@ -4,6 +4,7 @@ package io.github.jamal_wia.kmptoolkit.audio.player.live
 
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineException
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineClient
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineClientKind
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineHost
@@ -220,7 +221,13 @@ internal class AvPlayerNodeLiveEngine(
             lease?.ifRunning {
                 lock.exclusive {
                     if (output !== this || !running) return@exclusive
-                    node?.play()
+                    // The system can stop the engine between the check above and here; it is then treated as
+                    // stopped, and the configuration change or the next start plays.
+                    try {
+                        node?.play()
+                    } catch (@Suppress("SwallowedException") refused: AudioEngineException) {
+                        return@exclusive
+                    }
                     fill()
                 }
             }
@@ -237,7 +244,12 @@ internal class AvPlayerNodeLiveEngine(
                 pulled.update { it + 1 }
                 val scheduled: Int = generation
                 // Never blocks the platform's completion thread.
-                target.schedule(samples, framesPerBuffer) { lock.submit { onPlayed(scheduled) } }
+                try {
+                    target.schedule(samples, framesPerBuffer) { lock.submit { onPlayed(scheduled) } }
+                } catch (@Suppress("SwallowedException") refused: AudioEngineException) {
+                    queued--
+                    return
+                }
             }
         }
 

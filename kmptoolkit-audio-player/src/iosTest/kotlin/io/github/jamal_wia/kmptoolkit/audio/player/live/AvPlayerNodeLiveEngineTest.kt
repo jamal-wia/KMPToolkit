@@ -3,6 +3,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineException
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineInstance
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEnginePort
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionCategory
@@ -74,7 +75,11 @@ private class Node : LiveNode {
         this.frames = frames
         pending += onPlayed
     }
-    override fun play() { playing = true }
+    var refusePlay: Boolean = false
+    override fun play() {
+        if (refusePlay) throw AudioEngineException("refused")
+        playing = true
+    }
     override fun pause() { playing = false }
     override fun stop() {
         playing = false
@@ -192,6 +197,17 @@ class AvPlayerNodeLiveEngineTest {
         assertEquals(3, node.scheduled)
         port.changed()
         assertTrue(node.playing)
+    }
+
+    @Test
+    fun aPlayTheSystemRefuses_doesNotEscapeFlush() {
+        started()
+        node.refusePlay = true
+
+        engine.flush()
+
+        assertFalse(node.playing)
+        assertEquals(3, node.scheduled)
     }
 
     @Test
