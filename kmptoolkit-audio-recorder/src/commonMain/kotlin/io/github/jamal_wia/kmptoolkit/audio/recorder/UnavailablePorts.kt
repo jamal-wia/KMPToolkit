@@ -66,7 +66,7 @@ internal object UnavailableEncoderPort : EncoderPort {
 @OptIn(ToolkitInternalApi::class)
 internal object UnavailableMonitorPort : MonitorPort {
     override fun support(monitoring: Monitoring, format: PcmFormat): Support = NO
-    override fun start(monitoring: Monitoring, format: PcmFormat): Support = NO
+    override fun start(monitoring: Monitoring, format: PcmFormat, onLost: () -> Unit): Support = NO
     override fun write(samples: FloatArray, offset: Int, frames: Int): Unit = Unit
     override fun stop(): Unit = Unit
 }

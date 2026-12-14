@@ -1001,6 +1001,15 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/RecordingEvent$
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class io/github/jamal_wia/kmptoolkit/audio/recorder/RecordingEvent$MonitoringStopped : io/github/jamal_wia/kmptoolkit/audio/recorder/RecordingEvent {
+	public synthetic fun <init> (Ljava/lang/String;JLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getPosition ()J
+	public fun getRecordingId-yBB3z-E ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/RecordingEvent$OutputFailed : io/github/jamal_wia/kmptoolkit/audio/recorder/RecordingEvent {
 	public synthetic fun <init> (Ljava/lang/String;JLjava/lang/String;Lio/github/jamal_wia/kmptoolkit/audio/recorder/OutputError;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
@@ -1527,10 +1536,15 @@ public abstract interface class io/github/jamal_wia/kmptoolkit/audio/recorder/en
 }
 
 public abstract interface class io/github/jamal_wia/kmptoolkit/audio/recorder/engine/MonitorPort {
-	public abstract fun start (Lio/github/jamal_wia/kmptoolkit/audio/recorder/Monitoring;Lio/github/jamal_wia/kmptoolkit/audio/recorder/wav/PcmFormat;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;
+	public abstract fun start (Lio/github/jamal_wia/kmptoolkit/audio/recorder/Monitoring;Lio/github/jamal_wia/kmptoolkit/audio/recorder/wav/PcmFormat;Lkotlin/jvm/functions/Function0;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;
+	public static synthetic fun start$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/MonitorPort;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Monitoring;Lio/github/jamal_wia/kmptoolkit/audio/recorder/wav/PcmFormat;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;
 	public abstract fun stop ()V
 	public abstract fun support (Lio/github/jamal_wia/kmptoolkit/audio/recorder/Monitoring;Lio/github/jamal_wia/kmptoolkit/audio/recorder/wav/PcmFormat;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;
 	public abstract fun write ([FII)V
+}
+
+public final class io/github/jamal_wia/kmptoolkit/audio/recorder/engine/MonitorPort$DefaultImpls {
+	public static synthetic fun start$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/MonitorPort;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Monitoring;Lio/github/jamal_wia/kmptoolkit/audio/recorder/wav/PcmFormat;Lkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/engine/PermissionState : java/lang/Enum {

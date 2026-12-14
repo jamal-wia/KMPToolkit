@@ -252,6 +252,60 @@ class RecorderPipelineTest {
     }
 
     @Test
+    fun monitoringStopsWhilePausedAndReturnsOnResume() = runTest {
+        val harness = Harness(this)
+        harness.recorder.prepare(request(monitoring = Monitoring()))
+        assertEquals(0, harness.monitor.starts)
+        harness.recorder.start()
+        assertEquals(true, harness.monitor.running)
+        harness.recorder.pause()
+        assertEquals(false, harness.monitor.running)
+        harness.recorder.resume()
+        assertEquals(true, harness.monitor.running)
+        assertEquals(2, harness.monitor.starts)
+        harness.recorder.stop()
+        assertEquals(false, harness.monitor.running)
+    }
+
+    @Test
+    fun aLostMonitorIsStoppedAndToldWhileTheRecordingGoesOn() = runTest {
+        val harness = Harness(this)
+        harness.recorder.prepare(request(monitoring = Monitoring()))
+        harness.recorder.start()
+        harness.engine.audio(FloatArray(4) { 0.25f })
+        harness.settle()
+        harness.monitor.lose()
+        harness.monitor.lose()
+        harness.settle()
+        assertEquals(false, harness.monitor.running)
+        assertEquals(listOf(4L), harness.events<RecordingEvent.MonitoringStopped>().map { it.position })
+        harness.engine.audio(FloatArray(2) { 0.25f })
+        assertEquals(4, harness.monitor.heard.size)
+        assertEquals(6L, harness.recorder.stop().getOrNull()?.frames)
+    }
+
+    @Test
+    fun aMonitorThatDoesNotComeBackIsToldAndTheReportOfAnEarlierStartIsIgnored() = runTest {
+        val harness = Harness(this)
+        harness.recorder.prepare(request(monitoring = Monitoring()))
+        harness.recorder.start()
+        val earlier: () -> Unit = harness.monitor.lose
+        harness.recorder.pause()
+        harness.recorder.resume()
+        earlier()
+        harness.settle()
+        assertEquals(true, harness.monitor.running)
+        assertEquals(emptyList(), harness.events<RecordingEvent.MonitoringStopped>())
+        harness.recorder.pause()
+        harness.monitor.answer = Support.No(Unsupported(UnsupportedCode.HARDWARE_ABSENT))
+        harness.recorder.resume()
+        harness.settle()
+        assertEquals(1, harness.events<RecordingEvent.MonitoringStopped>().size)
+        assertTrue(harness.state is RecorderState.Recording)
+        harness.recorder.cancel()
+    }
+
+    @Test
     fun aSecondRecordingStartsAgainFromZero() = runTest {
         val harness = Harness(this)
         harness.record()

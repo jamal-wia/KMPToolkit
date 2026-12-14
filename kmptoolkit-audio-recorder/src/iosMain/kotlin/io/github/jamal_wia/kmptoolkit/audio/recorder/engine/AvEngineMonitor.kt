@@ -76,7 +76,7 @@ internal class AvEngineMonitor(
             Support.Supported
         }
 
-    override fun start(monitoring: Monitoring, format: PcmFormat): Support {
+    override fun start(monitoring: Monitoring, format: PcmFormat, onLost: () -> Unit): Support {
         stop()
         val support: Support = support(monitoring, format)
         if (support != Support.Supported) return support
@@ -86,10 +86,13 @@ internal class AvEngineMonitor(
                     if (event !is AudioSessionEvent.RouteChanged) return@collect
                     // Feeding the speaker would loop back into the microphone.
                     val mute: Boolean = monitoring.requireHeadphones && !platform.headphonesConnected()
-                    lock.exclusive {
+                    val lost: Boolean = lock.exclusive {
+                        val before: Boolean = muted
                         muted = mute
                         node?.setMuted(mute)
+                        mute && !before
                     }
+                    if (lost) onLost()
                 }
             }
             if (managesAudioSession) {
@@ -97,7 +100,7 @@ internal class AvEngineMonitor(
                     AudioSessionNeed(input = false, mode = AudioSessionMode.DEFAULT, owner = "audio-recorder-monitor"),
                 )
             }
-            val attached: AudioEngineLease = host.attach(Client(monitoring))
+            val attached: AudioEngineLease = host.attach(Client(monitoring, onLost))
             lease = attached
             attached.start()
             Support.Supported
@@ -120,7 +123,10 @@ internal class AvEngineMonitor(
         hold = null
     }
 
-    private inner class Client(private val monitoring: Monitoring) : AudioEngineClient {
+    private inner class Client(
+        private val monitoring: Monitoring,
+        private val onLost: () -> Unit,
+    ) : AudioEngineClient {
 
         override val kind: AudioEngineClientKind = AudioEngineClientKind.MONITOR
 
@@ -143,6 +149,7 @@ internal class AvEngineMonitor(
 
         override fun onEngineFailed(error: Throwable) {
             drop()
+            onLost()
         }
 
         private fun drop() {

@@ -57,14 +57,15 @@ internal class AndroidMonitor(
     // Used by the delivery thread alone.
     private var scratch: FloatArray = FloatArray(0)
 
-    override fun support(monitoring: Monitoring, format: PcmFormat): Support =
-        if (monitoring.requireHeadphones && !headphones()) {
+    override fun support(monitoring: Monitoring, format: PcmFormat): Support = when {
+        // The monitoring track is mono or stereo.
+        format.channelCount > 2 -> Support.No(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED))
+        monitoring.requireHeadphones && !headphones() ->
             Support.No(Unsupported(UnsupportedCode.HARDWARE_ABSENT))
-        } else {
-            Support.Supported
-        }
+        else -> Support.Supported
+    }
 
-    override fun start(monitoring: Monitoring, format: PcmFormat): Support {
+    override fun start(monitoring: Monitoring, format: PcmFormat, onLost: () -> Unit): Support {
         stop()
         val answer: Support = support(monitoring, format)
         if (answer != Support.Supported) return answer
@@ -73,7 +74,12 @@ internal class AndroidMonitor(
         val opened = Playing(created, monitoring.gain, format.channelCount)
         playing.value = opened
         if (monitoring.requireHeadphones) {
-            opened.observation.value = devices.observe { if (!headphones()) stop() }
+            opened.observation.value = devices.observe {
+                if (!headphones() && playing.compareAndSet(opened, null)) {
+                    opened.release()
+                    onLost()
+                }
+            }
             // The last headphone may have gone while the observation was being set up.
             if (playing.value !== opened) opened.stopObserving()
         }
@@ -89,9 +95,7 @@ internal class AndroidMonitor(
     }
 
     override fun stop() {
-        val stopped: Playing = playing.getAndUpdate { null } ?: return
-        stopped.track.release()
-        stopped.stopObserving()
+        playing.getAndUpdate { null }?.release()
     }
 
     private fun headphones(): Boolean = devices.outputs().any { it.type in HEADPHONE_TYPES }
@@ -101,6 +105,11 @@ internal class AndroidMonitor(
 
         fun stopObserving() {
             observation.getAndUpdate { null }?.close()
+        }
+
+        fun release() {
+            track.release()
+            stopObserving()
         }
     }
 }

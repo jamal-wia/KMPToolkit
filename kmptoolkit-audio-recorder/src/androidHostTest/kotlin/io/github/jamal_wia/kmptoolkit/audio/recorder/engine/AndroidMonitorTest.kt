@@ -88,15 +88,17 @@ class AndroidMonitorTest {
     }
 
     @Test
-    fun `unplugging the headphones stops the monitor`() {
+    fun `unplugging the headphones stops the monitor and reports it once`() {
+        var lost = 0
         outputs.present.add(AudioDeviceInfo.TYPE_USB_HEADSET)
-        monitor.start(Monitoring(), STEREO)
+        monitor.start(Monitoring(), STEREO) { lost++ }
 
         outputs.present.clear()
         outputs.changed()
 
         assertEquals(1, released)
         assertTrue(outputs.observers.isEmpty())
+        assertEquals(1, lost)
     }
 
     @Test

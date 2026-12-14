@@ -608,6 +608,13 @@ applied between writes for encoded files. A file output that falls further behin
 `OutputError.Backlog` after writing what was queued. On iOS files are created with `CompleteUnlessOpen`; a split
 recording that goes on while the device is locked has not been observed on a device yet.
 
+## Monitoring (8.0.0)
+
+Hearing yourself starts with `start()`, not with `prepare()`, stops while the recording is paused and returns on
+`resume()`. `prepare()` refuses a `monitoring` the platform cannot do now with `RecorderError.UnsupportedSource`. When
+the headphones or the output are lost, or the monitor cannot be started again, the recording goes on and
+`RecordingEvent.MonitoringStopped` is told; the next `resume()` tries again.
+
 ## Mixed microphone and device audio (8.0.0)
 
 With `TrackLayout.Mixed` the two sources are added in the recorder, after conversion to the requested rate, so the

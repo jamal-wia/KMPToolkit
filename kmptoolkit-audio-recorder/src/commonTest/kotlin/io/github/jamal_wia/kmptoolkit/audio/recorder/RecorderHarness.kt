@@ -218,7 +218,13 @@ internal class FakeMonitor : MonitorPort {
 
     override fun support(monitoring: Monitoring, format: PcmFormat): Support = answer
 
-    override fun start(monitoring: Monitoring, format: PcmFormat): Support {
+    /** Reports the loss of the running monitor, as a removed headphone does. */
+    var lose: () -> Unit = {}
+    var starts: Int = 0
+
+    override fun start(monitoring: Monitoring, format: PcmFormat, onLost: () -> Unit): Support {
+        lose = onLost
+        starts++
         running = answer == Support.Supported
         return answer
     }
