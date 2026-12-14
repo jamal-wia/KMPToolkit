@@ -41,6 +41,10 @@ internal class Route(
     val follow: (() -> MacDevice?)?,
     val initial: Int,
     val open: (device: Int, io: MacIo) -> MacUnit,
+    /** Whether a unit no longer fits, though its device is the same: the voice unit's output moved. */
+    val stale: (MacUnit) -> Boolean = { false },
+    /** Whether the old unit has to be gone before a new one is opened. */
+    val exclusive: Boolean = false,
 )
 
 /**
@@ -92,6 +96,7 @@ internal abstract class MacStream(
                 while (!halt.value) {
                     failure.value?.let { error ->
                         finish(this)
+                        died()
                         report(error)
                         return
                     }
@@ -102,6 +107,7 @@ internal abstract class MacStream(
             } catch (error: Exception) {
                 if (!halt.value) {
                     finish(this)
+                    died()
                     report(DesktopAudioException(DesktopAudioError.FAILED, error))
                 }
             } finally {
@@ -145,9 +151,8 @@ internal abstract class MacStream(
 
     protected abstract fun routeChanged(device: DesktopDevice)
 
-    /** Whether [other] can take the place of the unit in use without the caller noticing a change of format. */
-    protected open fun sameFormat(other: MacUnit, current: MacUnit): Boolean =
-        other.sampleRate == current.sampleRate && other.channelCount == current.channelCount
+    /** The run ended on a failure; no lock is held. */
+    protected open fun died() = Unit
 
     /** Before a run: what arrived while stopped is stale. */
     protected open fun beforeStart() = Unit
@@ -166,9 +171,10 @@ internal abstract class MacStream(
 
     fun start() {
         lock.exclusive {
-            val opened: MacUnit = unit ?: return@exclusive
             val last: Worker? = worker
             if (closed || (last != null && !last.halt.value && last.failure.value == null)) return@exclusive
+            // Gone when it could not be opened again.
+            val opened: MacUnit = unit ?: throw DesktopAudioException(DesktopAudioError.FAILED)
             beforeStart()
             val next = Worker(last)
             currentThread = next.thread
@@ -188,33 +194,69 @@ internal abstract class MacStream(
      * default is moved here when the default is another device now.
      */
     fun present(): Boolean {
-        val follow: (() -> MacDevice?) = route.follow ?: return api.isAlive(lock.exclusive { device })
-        val now: MacDevice = follow() ?: return false
+        val follow: (() -> MacDevice?)? = route.follow
+        val now: MacDevice? = if (follow == null) null else follow() ?: return false
         return lock.exclusive {
-            if (now.handle == device) api.isAlive(device) else moveTo(now)
+            if (now != null && now.handle != device) moveTo(now) else api.isAlive(device) && refresh()
         }
     }
 
+    /** Lock held. */
+    private fun refresh(): Boolean {
+        val current: MacUnit = unit ?: return true
+        return !route.stale(current) || swap(device)
+    }
+
+    /** Whether it was started and has neither been stopped nor died. */
+    val running: Boolean get() = lock.exclusive { live() != null }
+
+    /** Lock held. */
+    private fun live(): Worker? = worker?.takeIf { !it.halt.value && it.failure.value == null }
+
     /** Lock held. `false` when the new default cannot take over, which loses the stream. */
     private fun moveTo(target: MacDevice): Boolean {
-        val running: Worker = worker?.takeIf { !it.halt.value } ?: return true
+        val running: Worker = live() ?: return true
+        if (!swap(target.handle)) return false
+        running.moved.value = target.device
+        wake()
+        return true
+    }
+
+    /** Opens the unit again on the same device, for a route that opens differently now. */
+    fun reopen() {
+        lock.exclusive {
+            if (closed || swap(device)) return@exclusive
+            val run: Worker = live() ?: return@exclusive
+            unit?.stop()
+            run.failure.value = DesktopAudioException(DesktopAudioError.DEVICE_LOST)
+            wake()
+        }
+    }
+
+    /** Lock held. Puts a new unit on [target] in place of the current one, started when the stream runs. */
+    private fun swap(target: Int): Boolean {
         val old: MacUnit = unit ?: return true
+        val rate: Int = old.sampleRate
+        val channels: Int = old.channelCount
+        if (route.exclusive) {
+            old.stop()
+            old.dispose()
+            unit = null
+        }
         val fresh: MacUnit = try {
-            route.open(target.handle, io)
+            route.open(target, io)
         } catch (_: Exception) {
             return false
         }
-        old.stop()
-        if (!sameFormat(fresh, old) || fresh.start() != 0) {
+        if (!route.exclusive) old.stop()
+        if (fresh.sampleRate != rate || fresh.channelCount != channels || (live() != null && fresh.start() != 0)) {
             fresh.dispose()
             return false
         }
-        old.dispose()
+        if (!route.exclusive) old.dispose()
         unit = fresh
-        device = target.handle
+        device = target
         afterStart(fresh)
-        running.moved.value = target.device
-        wake()
         return true
     }
 
@@ -276,6 +318,7 @@ internal class MacCaptureStream(
     watches: Watches?,
     private val framesPerBuffer: Int,
     private val sink: DesktopCaptureSink,
+    private val pair: VoicePair? = null,
 ) : DesktopCaptureStream {
 
     private lateinit var ring: SampleRing
@@ -347,6 +390,10 @@ internal class MacCaptureStream(
 
         override fun report(error: DesktopAudioException) = sink.onError(error)
 
+        override fun died() {
+            pair?.captureChanged(this)
+        }
+
         override fun routeChanged(device: DesktopDevice) = sink.onRouteChanged(device)
 
         override fun beforeStart() {
@@ -372,14 +419,26 @@ internal class MacCaptureStream(
         block = FloatArray(framesPerBuffer * unit.channelCount)
         ring = SampleRing(maxOf(unit.sampleRate / RING_SECONDS_PART * unit.channelCount, block.size * 4))
         readBack.value = unit.applied()
+        pair?.captureOpened(stream)
         return this
     }
 
-    override fun start() = stream.start()
+    override fun start() {
+        stream.start()
+        pair?.captureChanged(stream)
+    }
 
-    override fun stop() = stream.stop()
+    override fun stop() {
+        stream.stop()
+        pair?.captureChanged(stream)
+    }
 
-    override fun close() = stream.close()
+    override fun close() {
+        // The playback leaves the voice unit before the unit goes.
+        stop()
+        pair?.captureClosed(stream)
+        stream.close()
+    }
 }
 
 /**
@@ -392,6 +451,7 @@ internal class MacRenderStream(
     watches: Watches?,
     private val framesPerBuffer: Int,
     private val source: DesktopRenderSource,
+    private val pair: VoicePair? = null,
 ) : DesktopRenderStream {
 
     private lateinit var ring: SampleRing
@@ -462,6 +522,7 @@ internal class MacRenderStream(
         ahead = maxOf(block.size * RENDER_BLOCKS, 2 * unit.ioFrames * unit.channelCount)
         ring = SampleRing(ahead + block.size)
         latencyFrames = unit.latencyFrames
+        pair?.renderOpened(stream, unit.sampleRate, unit.channelCount)
         return this
     }
 
@@ -475,5 +536,8 @@ internal class MacRenderStream(
         publish()
     }
 
-    override fun close() = stream.close()
+    override fun close() {
+        stream.close()
+        pair?.renderClosed(stream)
+    }
 }

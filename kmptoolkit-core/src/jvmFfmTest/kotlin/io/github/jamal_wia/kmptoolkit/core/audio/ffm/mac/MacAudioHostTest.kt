@@ -42,6 +42,7 @@ private fun device(handle: Int, id: String, kind: DesktopDeviceKind = DesktopDev
 private class FakeUnit(val spec: MacUnitSpec, val io: MacIo, override val ioFrames: Int = 0) : MacUnit {
     override val sampleRate: Int = spec.sampleRate
     override val channelCount: Int = spec.channelCount
+    override val echoDevice: Int = spec.echoDevice
     override var latencyFrames: Long = 7L
     val calls: LinkedBlockingQueue<String> = LinkedBlockingQueue()
     var startStatus: Int = 0
@@ -301,6 +302,93 @@ class MacAudioHostTest {
         assertEquals(20L, stream.playedFrames.value)
         assertContentEquals(floatArrayOf(0f, 0f), unit.render(2))
         stream.close()
+    }
+
+    /** A playback that gives 1s, then 2s, and so on; [asked] counts the blocks it was asked for. */
+    private class Counting : DesktopRenderSource {
+        val asked = Semaphore(0)
+        private var next = 0f
+
+        override fun read(buffer: FloatArray, frames: Int): Int {
+            next += 1f
+            buffer.fill(next)
+            asked.release()
+            return frames
+        }
+
+        override fun onError(error: DesktopAudioException) = Unit
+
+        /** When it returns, the first block is queued. */
+        fun queued() = assertTrue(asked.tryAcquire(2, HANG_SECONDS, TimeUnit.SECONDS))
+    }
+
+    /** One cycle of the voice unit's output, what its echo canceller hears. */
+    private fun FakeUnit.played(frames: Int): FloatArray = FloatArray(frames) { 9f }
+        .also { spec.echo!!.io.process(MemorySegment.ofArray(it), frames, NO_HOST_TIME) }
+
+    private val voiceRequest get() = request(voice = setOf(DesktopVoiceFeature.ECHO_CANCELLATION))
+
+    @Test
+    fun aVoicePlaybackIsPlayedByTheVoiceUnitWhileTheCaptureRuns() = runTest {
+        val host = host()
+        val source = Counting()
+        val render = host.openRender(voiceRequest, source)
+        val capture = host.openCapture(voiceRequest, sink)
+        val own: FakeUnit = api.units[0]
+        val voice: FakeUnit = api.units[1]
+        render.start()
+        source.queued()
+        assertContentEquals(floatArrayOf(0f, 0f), voice.played(2))
+
+        capture.start()
+
+        assertEquals(listOf("start", "stop", "dispose"), own.calls.toList())
+        assertEquals(2, api.units.size)
+        assertContentEquals(floatArrayOf(1f, 1f, 1f, 1f), voice.played(4))
+
+        capture.close()
+
+        assertEquals(3, api.units.size)
+        assertEquals(listOf("start"), api.units[2].calls.toList())
+        assertContentEquals(floatArrayOf(0f, 0f), voice.played(2))
+        render.close()
+    }
+
+    @Test
+    fun aPlaybackOfAnotherFormatReopensTheVoiceUnitForIt() = runTest {
+        val host = host()
+        val capture = host.openCapture(voiceRequest, sink)
+        capture.start()
+        val source = Counting()
+
+        val render = host.openRender(request(rate = 24_000, voice = setOf(DesktopVoiceFeature.ECHO_CANCELLATION)), source)
+        render.start()
+        source.queued()
+
+        val first: FakeUnit = api.units[0]
+        assertEquals(listOf("start", "stop", "dispose"), first.calls.toList())
+        val voice: FakeUnit = api.units.last()
+        assertEquals(24_000, voice.spec.echo!!.sampleRate)
+        assertEquals(16_000, voice.spec.sampleRate)
+        assertEquals(listOf("start"), voice.calls.toList())
+        assertContentEquals(floatArrayOf(1f, 1f, 1f, 1f), voice.played(4))
+        render.close()
+        capture.close()
+    }
+
+    @Test
+    fun theVoiceUnitIsReopenedWhenTheDefaultOutputMoves() = runTest {
+        api.devices = listOf(device(1, "one"), device(2, "two"))
+        val capture = host().openCapture(voiceRequest, sink)
+        capture.start()
+        runCurrent()
+        api.defaultOutput = 2
+
+        tick()
+
+        assertEquals(listOf("start", "stop", "dispose"), api.units[0].calls.toList())
+        assertEquals(2, api.units[1].spec.echoDevice)
+        capture.close()
     }
 
     @Test

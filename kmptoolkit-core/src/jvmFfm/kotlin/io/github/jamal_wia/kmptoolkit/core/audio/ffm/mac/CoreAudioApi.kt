@@ -24,6 +24,8 @@ internal class MacUnitSpec(
     val voice: Set<DesktopVoiceFeature> = emptySet(),
     /** The output of the voice-processing unit, which is its echo reference; 0 when there is none. */
     val echoDevice: Int = 0,
+    /** What the voice-processing unit plays there, silence when `null`. */
+    val echo: MacEcho? = null,
 )
 
 /** No host time was told with an IO cycle. */
@@ -62,6 +64,13 @@ internal interface MacUnit {
 
     /** Frames of one IO cycle of the device, at [sampleRate]; 0 when the system does not tell. */
     val ioFrames: Int get() = 0
+
+    /** The output of a voice-processing unit, 0 for any other unit. */
+    val echoDevice: Int get() = 0
+
+    /** [latencyFrames] and [ioFrames] of the voice unit's output, in frames of its [MacEcho]. */
+    val echoLatencyFrames: Long get() = 0L
+    val echoIoFrames: Int get() = 0
 
     /** Which processing is on, as read back. */
     fun applied(): Map<DesktopVoiceFeature, Boolean> = emptyMap()

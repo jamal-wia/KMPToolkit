@@ -312,6 +312,16 @@ internal class FfmCoreAudioApi : CoreAudioApi {
 
         private val voice: Boolean = spec.voice.isNotEmpty()
 
+        override val echoDevice: Int = spec.echoDevice
+        private val echoRate: Int = spec.echo?.sampleRate ?: sampleRate
+        override val echoLatencyFrames: Long =
+            if (voice && spec.echoDevice != 0) latency(spec.echoDevice, input = false, echoRate) else 0L
+        override val echoIoFrames: Int =
+            if (voice && spec.echoDevice != 0) ioFrames(spec.echoDevice, input = false, echoRate) else 0
+
+        /** What fills the output element: the playback of a voice unit's [MacEcho], or the stream itself. */
+        private val rendering: MacIo = spec.echo?.io ?: io
+
         // Preallocated: the input procedure renders into them.
         private val samples: MemorySegment = arena.allocate(MAX_FRAMES_PER_SLICE * channelCount * 4L, 16L)
         private val buffers: MemorySegment = arena.allocate(24L, 8L)
@@ -359,9 +369,12 @@ internal class FfmCoreAudioApi : CoreAudioApi {
                 set(PROPERTY_STREAM_FORMAT, SCOPE_OUTPUT, 1, format)
                 set(PROPERTY_INPUT_CALLBACK, SCOPE_GLOBAL, 0, callback("onInput"))
                 if (voice) {
-                    // Nothing is played through this unit: its output element gets silence.
-                    set(PROPERTY_STREAM_FORMAT, SCOPE_INPUT, 0, format)
-                    set(PROPERTY_RENDER_CALLBACK, SCOPE_INPUT, 0, callback("onSilence"))
+                    // The output element plays the echo reference, or silence.
+                    val echo: MacEcho? = spec.echo
+                    val played: MemorySegment =
+                        if (echo == null) format else floatFormat(arena, echo.sampleRate, echo.channelCount)
+                    set(PROPERTY_STREAM_FORMAT, SCOPE_INPUT, 0, played)
+                    set(PROPERTY_RENDER_CALLBACK, SCOPE_INPUT, 0, callback(if (echo == null) "onSilence" else "onRender"))
                     val gain: Int = if (DesktopVoiceFeature.GAIN_CONTROL in spec.voice) 1 else 0
                     // Best effort, like the ducking below: applied() reads back what the unit really does.
                     offer(PROPERTY_VOICE_GAIN, arena.allocate(JAVA_INT).also { it.set(JAVA_INT, 0, gain) })
@@ -399,7 +412,7 @@ internal class FfmCoreAudioApi : CoreAudioApi {
         fun onRender(client: MemorySegment, flags: MemorySegment, time: MemorySegment, bus: Int, frames: Int, data: MemorySegment): Int =
             guarded(onFailure = { silence(data) }) {
                 val list: MemorySegment = data.reinterpret(24L)
-                io.process(list.get(ADDRESS, 16).reinterpret(list.get(JAVA_INT, 12).toLong()), frames, hostNanos(time))
+                rendering.process(list.get(ADDRESS, 16).reinterpret(list.get(JAVA_INT, 12).toLong()), frames, hostNanos(time))
             }
 
         @Suppress("unused", "UNUSED_PARAMETER")
