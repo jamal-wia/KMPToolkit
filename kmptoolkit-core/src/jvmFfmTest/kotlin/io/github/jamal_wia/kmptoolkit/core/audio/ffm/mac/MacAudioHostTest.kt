@@ -460,6 +460,26 @@ class MacAudioHostTest {
     }
 
     @Test
+    fun theExtraChannelsOfANewDeviceAreAveragedIntoThoseOfTheStream() = runTest {
+        api.devices = listOf(device(1, "one", channels = 2))
+        val stream = host().openCapture(request(rate = 48_000), sink)
+        stream.start()
+        runCurrent()
+        api.devices = listOf(device(1, "one", channels = 2), device(2, "two", channels = 4))
+        api.default = 2
+
+        tick()
+        api.units[1].capture(*FloatArray(16) { listOf(0.2f, 0.4f, 0.6f, 0.8f)[it % 4] })
+
+        assertEquals(2, stream.format.channelCount)
+        // Channels 1 and 3 in the first, 2 and 4 in the second.
+        val heard: List<Float> = sink.blocks.next().first
+        assertEquals(0.4f, heard[0], 1e-6f)
+        assertEquals(0.6f, heard[1], 1e-6f)
+        stream.close()
+    }
+
+    @Test
     fun aRateChangeOfTheSameDeviceReopensIt() = runTest {
         val stream = host().openCapture(request(rate = 48_000), sink)
         stream.start()

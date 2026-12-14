@@ -619,17 +619,24 @@ internal class MacCaptureStream(
         passed = 0
     }
 
-    /** [block] in the channels of [format]: many to one by averaging, else by copying, as the recorder converts. */
+    /**
+     * [block] in the channels of [format]. Where there are more, channel `c` averages `c`, `c + to` and so on, so that
+     * none is left unheard; where there are fewer, they are repeated.
+     */
     private fun remixed(from: Int, frames: Int): FloatArray {
         val to: Int = format.channelCount
         if (from == to) return block
         for (frame: Int in 0 until frames) {
-            if (to == 1) {
+            for (channel: Int in 0 until to) {
                 var sum = 0f
-                for (channel: Int in 0 until from) sum += block[frame * from + channel]
-                mixed[frame] = sum / from
-            } else {
-                for (channel: Int in 0 until to) mixed[frame * to + channel] = block[frame * from + channel % from]
+                var count = 0
+                var at: Int = channel % from
+                do {
+                    sum += block[frame * from + at]
+                    count++
+                    at += to
+                } while (at < from)
+                mixed[frame * to + channel] = sum / count
             }
         }
         return mixed
