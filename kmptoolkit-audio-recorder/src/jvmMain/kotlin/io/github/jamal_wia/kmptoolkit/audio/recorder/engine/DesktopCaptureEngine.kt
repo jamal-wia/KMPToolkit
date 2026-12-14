@@ -68,7 +68,7 @@ internal const val SILENCE_HEURISTIC_SECONDS: Int = 2
  * The desktop input over a [DesktopAudioHost].
  *
  * What the engine offers is what the host answers. On the Java Sound host only microphone capture exists: processing,
- * device audio and device kinds are unsupported, and it tells no permission and no silencing, so a denied microphone shows as exact zeros: after
+ * device audio and a choice by kind are unsupported, and it tells no permission and no silencing, so a denied microphone shows as exact zeros: after
  * [SILENCE_HEURISTIC_SECONDS] of them from the start the engine reports [EngineEvent.Silenced], and takes it back when
  * sound arrives. A muted or idle virtual input looks the same, so this never ends a recording.
  *
@@ -170,13 +170,31 @@ internal class DesktopCaptureEngine(
         }
     }
 
-    // Java Sound names devices but not their kind, so a choice by kind cannot be made.
-    private fun inputSupport(selection: InputSelection): Support = when (selection) {
-        InputSelection.SystemDefault -> Support.Supported
+    // Java Sound names devices but not their kind, so a choice by kind cannot be made there. A native host answers the
+    // device list fresh, so a kind that is missing from it is missing.
+    private fun inputSupport(selection: InputSelection): Support = when {
+        selection == InputSelection.SystemDefault -> Support.Supported
         // The list is refreshed only while watched, so a missing id is not yet a "no"; opening tells.
-        is InputSelection.Device ->
+        selection is InputSelection.Device ->
             if (inputDevice(selection.id) != null) Support.Supported else Support.Unknown
-        else -> no(UnsupportedCode.UNSUPPORTED_RUNTIME)
+        javaSoundOnly -> no(UnsupportedCode.UNSUPPORTED_RUNTIME)
+        // Without a wired microphone this is the system's choice.
+        selection == InputSelection.PreferWired -> Support.Supported
+        ofKind(selection.wantedKinds()) != null -> Support.Supported
+        else -> no(UnsupportedCode.HARDWARE_ABSENT)
+    }
+
+    /** The input of one of [kinds], the default one when it is among them. */
+    private fun ofKind(kinds: Set<DesktopDeviceKind>): DesktopDevice? = host.devices.value
+        .filter { it.isInput && it.kind in kinds }
+        .let { found -> found.firstOrNull { it.isDefaultInput } ?: found.firstOrNull() }
+
+    private fun InputSelection.wantedKinds(): Set<DesktopDeviceKind> = when (this) {
+        // A desktop routes output on its own, so the built-in microphone leaves a Bluetooth output as it is.
+        InputSelection.BuiltIn, InputSelection.BuiltInWithBluetoothOutput -> setOf(DesktopDeviceKind.BUILT_IN)
+        InputSelection.PreferWired -> setOf(DesktopDeviceKind.WIRED, DesktopDeviceKind.USB)
+        is InputSelection.BluetoothHeadset -> setOf(DesktopDeviceKind.BLUETOOTH)
+        else -> emptySet()
     }
 
     private fun inputDevice(id: AudioDeviceId): DesktopDevice? =
@@ -390,7 +408,24 @@ internal class DesktopCaptureEngine(
 
             fun applied(): Map<DesktopVoiceFeature, Boolean> = stream.value?.applied?.value.orEmpty()
 
-            fun open(operation: RecorderOperation): RecorderError? = try {
+            /** Turns a choice by kind into a device, once per open of the recording. */
+            private fun choose(): RecorderError? {
+                val chosen: InputSelection = selection ?: return null
+                if (chosen == InputSelection.SystemDefault || chosen is InputSelection.Device) return null
+                val device: DesktopDevice? = ofKind(chosen.wantedKinds())
+                if (device == null && chosen != InputSelection.PreferWired) {
+                    return RecorderError.InputUnavailable(Unsupported(UnsupportedCode.HARDWARE_ABSENT))
+                }
+                deviceId.value = device?.id
+                return null
+            }
+
+            fun open(operation: RecorderOperation): RecorderError? {
+                if (operation == RecorderOperation.PREPARE) choose()?.let { return it }
+                return openChosen(operation)
+            }
+
+            private fun openChosen(operation: RecorderOperation): RecorderError? = try {
                 val reader = Reader()
                 val opened: DesktopCaptureStream = openStream(reader)
                 reader.stream = opened

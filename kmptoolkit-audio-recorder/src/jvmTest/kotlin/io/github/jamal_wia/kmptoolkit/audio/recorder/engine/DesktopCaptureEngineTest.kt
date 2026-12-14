@@ -585,4 +585,47 @@ class DesktopCaptureEngineTest {
 
         assertEquals(-10_863, assertIs<EngineEvent.Died>(sink.kinds().single()).platformCode)
     }
+
+    private fun device(id: String, kind: DesktopDeviceKind, default: Boolean = false) =
+        DesktopDevice(id, id, isInput = true, isOutput = false, kind = kind, isDefaultInput = default)
+
+    private fun chosen(selection: InputSelection) =
+        request(files = emptyList(), sources = AudioSources.microphone(selection))
+
+    @Test
+    fun `a native host resolves a choice by kind to a device`() = runTest {
+        val cases: List<Pair<InputSelection, String?>> = listOf(
+            InputSelection.BuiltIn to "builtin",
+            InputSelection.BuiltInWithBluetoothOutput to "builtin",
+            InputSelection.PreferWired to "usb",
+            InputSelection.BluetoothHeadset() to "bt",
+        )
+        for ((selection, id) in cases) {
+            val native = FakeDesktopAudioHost(DesktopAudioRuntime.NATIVE_MACOS)
+            native.devices.value = listOf(
+                device("bt", DesktopDeviceKind.BLUETOOTH, default = true),
+                device("builtin", DesktopDeviceKind.BUILT_IN),
+                device("usb", DesktopDeviceKind.USB),
+            )
+            val engine = engine(native)
+
+            assertEquals(Support.Supported, engine.support(chosen(selection)).input)
+            engine.opened(chosen(selection))
+            assertEquals(id, native.captures.single().request.deviceId)
+        }
+    }
+
+    @Test
+    fun `a kind no device has is refused, except a wired one that falls back to the default`() = runTest {
+        val native = FakeDesktopAudioHost(DesktopAudioRuntime.NATIVE_MACOS)
+        native.devices.value = listOf(device("builtin", DesktopDeviceKind.BUILT_IN, default = true))
+        val engine = engine(native)
+
+        assertEquals(
+            RecorderError.InputUnavailable(Unsupported(UnsupportedCode.HARDWARE_ABSENT)),
+            engine.refused(chosen(InputSelection.BluetoothHeadset())),
+        )
+        engine.opened(chosen(InputSelection.PreferWired))
+        assertNull(native.captures.single().request.deviceId)
+    }
 }
