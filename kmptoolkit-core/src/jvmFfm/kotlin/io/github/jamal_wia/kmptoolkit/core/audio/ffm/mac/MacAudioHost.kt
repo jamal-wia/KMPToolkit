@@ -263,11 +263,14 @@ internal class MacAudioHost(
             api.describe(handle)?.nominalRate?.takeIf { it > 0 } ?: request.format.sampleRate
         }
 
-    // A device with fewer channels than asked delivers what it has; the unit does not make more.
+    /**
+     * The plain unit takes every channel of the device: asked for fewer, it would hand over the first ones only, and the
+     * recorder, which averages many to one, would never hear the others. The voice unit is mono inside.
+     */
     private fun channelsFor(handle: Int, request: DesktopStreamRequest, input: Boolean): Int {
         if (!input || request.voice.isNotEmpty()) return request.format.channelCount
         val has: Int = api.describe(handle)?.inputChannels ?: 0
-        return if (has in 1 until request.format.channelCount) has else request.format.channelCount
+        return if (has > 0) minOf(has, MAX_CAPTURE_CHANNELS) else request.format.channelCount
     }
 }
 

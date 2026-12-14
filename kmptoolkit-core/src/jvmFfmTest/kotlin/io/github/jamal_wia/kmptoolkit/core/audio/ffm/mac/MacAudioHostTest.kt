@@ -37,8 +37,13 @@ private const val HANG_SECONDS: Long = 60L
 private fun <T : Any> LinkedBlockingQueue<T>.next(): T =
     checkNotNull(poll(HANG_SECONDS, TimeUnit.SECONDS)) { "nothing arrived within $HANG_SECONDS s" }
 
-private fun device(handle: Int, id: String, kind: DesktopDeviceKind = DesktopDeviceKind.BUILT_IN, rate: Int = 48_000) =
-    MacDevice(handle, DesktopDevice(id, id, isInput = true, isOutput = true, kind = kind), rate, inputChannels = 1)
+private fun device(
+    handle: Int,
+    id: String,
+    kind: DesktopDeviceKind = DesktopDeviceKind.BUILT_IN,
+    rate: Int = 48_000,
+    channels: Int = 1,
+) = MacDevice(handle, DesktopDevice(id, id, isInput = true, isOutput = true, kind = kind), rate, channels)
 
 private class FakeUnit(val spec: MacUnitSpec, val io: MacIo, override val ioFrames: Int = 0) : MacUnit {
     override val sampleRate: Int = spec.sampleRate
@@ -377,6 +382,40 @@ class MacAudioHostTest {
         assertTrue(sink.errors.isEmpty())
         stream.close()
         assertTrue(api.converters.single().disposed)
+    }
+
+    @Test
+    fun aMonoRequestTakesEveryChannelOfTheDeviceUpToEight() = runTest {
+        api.devices = listOf(device(1, "one", channels = 2), device(2, "two", channels = 18))
+
+        val two = host().openCapture(request(rate = 48_000), sink)
+        val many = host().openCapture(request(rate = 48_000, id = "two"), sink)
+
+        assertEquals(2, two.format.channelCount)
+        assertEquals(2, api.units[0].spec.channelCount)
+        assertEquals(2, two.deviceChannelCount)
+        assertEquals(8, many.format.channelCount)
+        assertEquals(18, many.deviceChannelCount)
+        two.close()
+        many.close()
+    }
+
+    @Test
+    fun aNewDefaultWithOtherChannelsIsRemixedToThoseOfTheStream() = runTest {
+        val stream = host().openCapture(request(rate = 48_000), sink)
+        stream.start()
+        runCurrent()
+        api.devices = listOf(device(1, "one"), device(2, "two", channels = 2))
+        api.default = 2
+
+        tick()
+        api.units[1].capture(0.2f, 0.4f, 0.6f, 0.8f, 0.2f, 0.4f, 0.6f, 0.8f)
+
+        assertEquals(1, stream.format.channelCount)
+        assertEquals(2, stream.deviceChannelCount)
+        val heard: List<Float> = sink.blocks.next().first
+        listOf(0.3f, 0.7f, 0.3f, 0.7f).forEachIndexed { index, expected -> assertEquals(expected, heard[index], 1e-6f) }
+        stream.close()
     }
 
     @Test
