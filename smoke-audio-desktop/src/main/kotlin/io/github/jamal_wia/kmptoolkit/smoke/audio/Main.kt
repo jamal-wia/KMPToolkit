@@ -17,6 +17,7 @@ import io.github.jamal_wia.kmptoolkit.audio.player.vlcj.createVlcjAudioPlayer
 import io.github.jamal_wia.kmptoolkit.audio.player.vlcj.isVlcAudioPlayerAvailable
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioRecorder
 import io.github.jamal_wia.kmptoolkit.audio.recorder.createAudioRecorder
+import io.github.jamal_wia.kmptoolkit.audio.recorder.opus.OpusEncoding
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -67,8 +68,8 @@ private fun runRecorder(directory: File, native: Boolean): EngineOutcome {
     println("recorder: backend=$backend")
     var recorder: AudioRecorder? = null
     var outcome: EngineOutcome = try {
-        val created: AudioRecorder = createAudioRecorder(backend = backend).also { recorder = it }
-        runBlocking { withTimeout(STEP_BOUND_SECONDS.seconds) { recordToWavAndFlac(created, directory) } }
+        val created: AudioRecorder = createAudioRecorder(backend = backend, encoders = listOf(OpusEncoding)).also { recorder = it }
+        runBlocking { withTimeout(STEP_BOUND_SECONDS.seconds) { recordToFiles(created, directory) } }
     } catch (e: Throwable) {
         EngineOutcome.Failed("${e::class.java.name}: ${e.message}")
     }

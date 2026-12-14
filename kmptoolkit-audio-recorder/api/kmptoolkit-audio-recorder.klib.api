@@ -1564,6 +1564,15 @@ final class io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineOpenSpec 
         final fun <get-request>(): io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingRequest // io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineOpenSpec.request.<get-request>|<get-request>(){}[0]
 }
 
+final class io.github.jamal_wia.kmptoolkit.audio.recorder.internal.encode.ogg/OggOpusStream { // io.github.jamal_wia.kmptoolkit.audio.recorder.internal.encode.ogg/OggOpusStream|null[0]
+    final fun finish(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.recorder.internal.encode.ogg/OggOpusStream.finish|finish(){}[0]
+    final fun write(kotlin/ByteArray, kotlin/Long): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.recorder.internal.encode.ogg/OggOpusStream.write|write(kotlin.ByteArray;kotlin.Long){}[0]
+
+    final object Companion { // io.github.jamal_wia.kmptoolkit.audio.recorder.internal.encode.ogg/OggOpusStream.Companion|null[0]
+        final fun open(io.github.jamal_wia.kmptoolkit.files/FileWriter, kotlin/ByteArray, kotlin/String = ...): io.github.jamal_wia.kmptoolkit.audio.recorder.internal.encode.ogg/OggOpusStream? // io.github.jamal_wia.kmptoolkit.audio.recorder.internal.encode.ogg/OggOpusStream.Companion.open|open(io.github.jamal_wia.kmptoolkit.files.FileWriter;kotlin.ByteArray;kotlin.String){}[0]
+    }
+}
+
 final class io.github.jamal_wia.kmptoolkit.audio.recorder.internal.encode.ogg/OggPageWriter { // io.github.jamal_wia.kmptoolkit.audio.recorder.internal.encode.ogg/OggPageWriter|null[0]
     constructor <init>(io.github.jamal_wia.kmptoolkit.files/FileWriter, kotlin/Int) // io.github.jamal_wia.kmptoolkit.audio.recorder.internal.encode.ogg/OggPageWriter.<init>|<init>(io.github.jamal_wia.kmptoolkit.files.FileWriter;kotlin.Int){}[0]
 

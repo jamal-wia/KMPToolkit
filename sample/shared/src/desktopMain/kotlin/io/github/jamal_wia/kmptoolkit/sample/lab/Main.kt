@@ -17,6 +17,7 @@ import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioBackend
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceAudioScope
 import io.github.jamal_wia.kmptoolkit.audio.recorder.createAudioInputs
 import io.github.jamal_wia.kmptoolkit.audio.recorder.createAudioRecorder
+import io.github.jamal_wia.kmptoolkit.audio.recorder.opus.OpusEncoding
 import io.github.jamal_wia.kmptoolkit.files.FileAccess
 import io.github.jamal_wia.kmptoolkit.files.createFileAccess
 import java.awt.Desktop
@@ -48,9 +49,9 @@ private class DesktopLabPlatform : LabPlatform {
 
     override val deviceOptions: List<String> = listOf("Whole system", "This app", "Process id")
 
-    override fun createRecorder(managesAudioSession: Boolean): AudioRecorder = createAudioRecorder(backend = backend)
+    override fun createRecorder(managesAudioSession: Boolean): AudioRecorder = createAudioRecorder(backend = backend, encoders = listOf(OpusEncoding))
 
-    override fun createInputs(managesAudioSession: Boolean): AudioInputs = createAudioInputs(backend)
+    override fun createInputs(managesAudioSession: Boolean): AudioInputs = createAudioInputs(backend, encoders = listOf(OpusEncoding))
 
     override fun createLivePlayer(config: LivePlaybackConfig, managesAudioSession: Boolean): LiveAudioPlayer =
         createLiveAudioPlayer(config)

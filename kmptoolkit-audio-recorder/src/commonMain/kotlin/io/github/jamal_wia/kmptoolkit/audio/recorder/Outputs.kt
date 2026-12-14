@@ -171,7 +171,8 @@ public abstract class Codec internal constructor() {
     }
 
     /**
-     * Opus in Ogg (.opus).
+     * Opus in Ogg (.opus). Android and iOS encode it with the system codec; on desktop it needs `OpusEncoding` of the
+     * `kmptoolkit-audio-recorder-opus` artifact passed to `createAudioRecorder`.
      *
      * @param bitRate bits per second, 6000..510000.
      * @param complexity 0..10.
