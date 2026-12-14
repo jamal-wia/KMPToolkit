@@ -30,6 +30,7 @@ private fun chunk(startFrame: Long, vararg values: Int, dropped: Long = 0): Audi
     track = 0,
     samples = FloatArray(values.size) { values[it] / 32768f },
     channelCount = 1,
+    sampleRate = 16_000,
     startFrame = startFrame,
     droppedFrames = dropped,
     captureTimeNanos = null,
