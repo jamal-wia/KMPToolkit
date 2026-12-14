@@ -35,6 +35,9 @@ private class FakeCodecs : CodecPort {
     var codecConfig: ByteArray = byteArrayOf(9)
     var requested: CodecRequest? = null
 
+    /** How many waits for output come back empty before the end of the stream shows. */
+    var slowEnd: Int = 0
+
     override fun hasEncoder(request: CodecRequest): Boolean = listed(request)
 
     override fun createEncoder(request: CodecRequest): CodecSession {
@@ -62,7 +65,18 @@ private class FakeCodecs : CodecPort {
                 return taken
             }
 
-            override fun dequeueOutput(): CodecOutput = outputs.removeFirstOrNull() ?: CodecOutput.TryAgain
+            override fun dequeueOutput(timeoutUs: Long): CodecOutput {
+                val next: CodecOutput = outputs.firstOrNull() ?: return CodecOutput.TryAgain
+                if (next is CodecOutput.Packet && next.endOfStream) {
+                    // A slow encoder answers only a caller that waits.
+                    if (timeoutUs == 0L) return CodecOutput.TryAgain
+                    if (slowEnd > 0) {
+                        slowEnd--
+                        return CodecOutput.TryAgain
+                    }
+                }
+                return outputs.removeFirst()
+            }
 
             override fun release() {
                 log.add("codec.release")
@@ -156,6 +170,16 @@ class AndroidEncodersTest {
         assertIs<OutputError.Encoder>(assertIs<EncoderResult.Failure>(first).error)
         assertIs<OutputError.Encoder>(assertIs<EncoderResult.Failure>(second).error)
         assertIs<EncoderResult.Failure>(broken.encode(floatArrayOf(0f), 0, 1))
+    }
+
+    @Test
+    fun `an encoder that is slow to end its stream is waited for`() {
+        codecs.slowEnd = 150
+        val encoder: AudioEncoder = aac()
+
+        assertIs<EncoderResult.Success<Unit>>(encoder.finish())
+
+        assertTrue("muxer.stop" in codecs.log)
     }
 
     @Test

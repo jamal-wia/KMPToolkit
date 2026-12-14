@@ -70,7 +70,8 @@ player joins the audio player, and the iOS audio and video modules share one aud
   come up, `prepare` fails with `InputUnavailable`. Processing is read back `Off` only where the audio source cannot
   carry it and `Unknown` where a vendor may process by itself; echo cancellation and noise suppression are not refused
   when the device lists no effect. A device whose unprocessed source does not open records from the recognition source. The communication mode is held only while recording or playing needs it
-  (the live player: while started).
+  (the live player: while started). The end of an AAC or Opus file is waited for on a slow device, and the
+  encoder used is the one the support answer found.
 - `kmptoolkit-audio-recorder` (iOS): `createAudioRecorder()` and `createAudioInputs()`: capture on the shared engine,
   the app's own playback and a broadcast upload extension. `BroadcastAudioForwarder` puts app and microphone audio into
   the App Group for `AudioSources.broadcastExtension`; with `BroadcastOutputs` the extension also writes its own WAV

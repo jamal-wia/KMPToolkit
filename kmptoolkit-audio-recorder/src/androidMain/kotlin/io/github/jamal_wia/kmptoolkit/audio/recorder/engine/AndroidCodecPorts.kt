@@ -14,11 +14,15 @@ private const val DEQUEUE_TIMEOUT_US: Long = 10_000
 internal object AndroidCodecs : CodecPort {
     override val sdk: Int get() = Build.VERSION.SDK_INT
 
-    override fun hasEncoder(request: CodecRequest): Boolean =
-        MediaCodecList(MediaCodecList.REGULAR_CODECS).findEncoderForFormat(format(request)) != null
+    override fun hasEncoder(request: CodecRequest): Boolean = findEncoder(request) != null
+
+    private fun findEncoder(request: CodecRequest): String? =
+        MediaCodecList(MediaCodecList.REGULAR_CODECS).findEncoderForFormat(format(request))
 
     override fun createEncoder(request: CodecRequest): CodecSession {
-        val codec: MediaCodec = MediaCodec.createEncoderByType(request.mime)
+        // The very encoder the support answer found: the first one of the type may refuse this rate.
+        val name: String = checkNotNull(findEncoder(request)) { "no encoder for the request" }
+        val codec: MediaCodec = MediaCodec.createByCodecName(name)
         var started = false
         try {
             codec.configure(format(request), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
@@ -64,8 +68,8 @@ private class AndroidCodecSession(private val codec: MediaCodec) : CodecSession 
         return taken
     }
 
-    override fun dequeueOutput(): CodecOutput {
-        val index: Int = codec.dequeueOutputBuffer(info, 0)
+    override fun dequeueOutput(timeoutUs: Long): CodecOutput {
+        val index: Int = codec.dequeueOutputBuffer(info, timeoutUs)
         if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
             val format: MediaFormat = codec.outputFormat
             return CodecOutput.FormatChanged(format, format.getByteBuffer("csd-0")?.let { bytesOf(it) })
