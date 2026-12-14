@@ -144,8 +144,8 @@ internal class DefaultAudioRecorder(
                     chunk
                 } else {
                     AudioChunk(
-                        chunk.recordingId, chunk.track, chunk.samples, chunk.channelCount, chunk.startFrame,
-                        chunk.droppedFrames + lost, chunk.captureTimeNanos,
+                        chunk.recordingId, chunk.track, chunk.samples, chunk.channelCount, chunk.sampleRate,
+                        chunk.startFrame, chunk.droppedFrames + lost, chunk.captureTimeNanos,
                     )
                 },
             )
@@ -994,6 +994,7 @@ internal class DefaultAudioRecorder(
             format = checkNotNull(session.format),
             files = finished.files,
             lostFrames = finished.lostFrames,
+            preRollFrames = finished.preRollFrames,
         )
         return gate.exclusive {
             try {

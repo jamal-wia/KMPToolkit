@@ -78,7 +78,11 @@ applied. `AudioInputs.support` answers `No` for an `IfAvailable` feature that wo
 - `PreparedRecording(id, format, input, processing, files: List<PlannedFile>, output: AudioOutputKind?, audio: Flow<AudioChunk>?)`;
   `audio` is this recording's stream, buffered from `prepare` and completed after its last chunk, `null` without `outputs.stream`.
   `PlannedFile(output, path, track)`.
-- `RecordingResult(id, frames, duration, format, files, lostFrames)`: `frames` and `duration` include the pre-roll.
+- `RecordingResult(id, frames, duration, format, files, lostFrames, preRollFrames)`: `frames` and `duration` include the pre-roll;
+  `preRollFrames` (and `preRoll`) tell where `start` was in every file.
+- `AudioChunk(recordingId, track, samples, channelCount, sampleRate, startFrame, droppedFrames, captureTimeNanos)` with
+  `frameCount` and `startTime`; `toPcm16LittleEndian()` and `toShortArray()` give the 16-bit values of the WAV.
+  `captureTimeNanos` is on `System.nanoTime()` on Android and desktop and on the system uptime on iOS.
 - `RecordedFile(output, path, part, track, startFrame, frames, complete, error)`: one file or one part.
 - `RecorderError`: `PermissionDenied`, `IllegalState(state, operation)`, `AlreadyReleased(operation)`,
   `DirectoryNotWritable(path, cause)`, `InsufficientStorage(path, requiredBytes, availableBytes)` (`-1` unknown),

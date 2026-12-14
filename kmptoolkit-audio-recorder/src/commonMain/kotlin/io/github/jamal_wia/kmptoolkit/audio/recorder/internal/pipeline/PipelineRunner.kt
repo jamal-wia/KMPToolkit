@@ -414,7 +414,7 @@ internal class PipelineRunner(
 
     private fun assembler(track: Int): ChunkAssembler = assemblers.getOrPut(track) {
         ChunkAssembler(chunkFrames, channelCount, sampleRate) { samples, start, dropped, time ->
-            val chunk = AudioChunk(request.id, track, samples, channelCount, start, dropped, time)
+            val chunk = AudioChunk(request.id, track, samples, channelCount, sampleRate, start, dropped, time)
             if (request.outputs.stream != null) listener.onChunk(chunk)
             processors.process(chunk)
         }

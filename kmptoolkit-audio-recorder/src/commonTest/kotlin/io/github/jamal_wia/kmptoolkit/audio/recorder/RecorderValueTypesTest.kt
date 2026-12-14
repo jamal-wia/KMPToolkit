@@ -229,20 +229,22 @@ class RecorderValueTypesTest {
     @Test
     fun chunkIsAnIdentityWithoutContentsInItsText() {
         val samples: FloatArray = floatArrayOf(0.125f, -0.125f, 0.5f, -0.5f)
-        fun chunk(): AudioChunk = AudioChunk(id, 0, samples, 2, 10, 0, null)
+        fun chunk(): AudioChunk = AudioChunk(id, 0, samples, 2, 16_000, 10, 0, null)
         assertNotEquals(chunk(), chunk())
         assertEquals(2, chunk().frameCount)
         assertContentEquals(samples, chunk().samples)
         assertEquals(
-            "AudioChunk(recordingId=RecordingId(value=a), track=0, frameCount=2, channelCount=2, startFrame=10, " +
+            "AudioChunk(recordingId=RecordingId(value=a), track=0, frameCount=2, channelCount=2, sampleRate=16000, " +
+                "startFrame=10, " +
                 "droppedFrames=0, captureTimeNanos=null)",
             chunk().toString(),
         )
-        rejected { AudioChunk(id, 0, FloatArray(3), 2, 0, 0, null) }
-        rejected { AudioChunk(id, 0, samples, 0, 0, 0, null) }
-        rejected { AudioChunk(id, -1, samples, 1, 0, 0, null) }
-        rejected { AudioChunk(id, 0, samples, 1, -1, 0, null) }
-        rejected { AudioChunk(id, 0, samples, 1, 0, -1, null) }
+        rejected { AudioChunk(id, 0, FloatArray(3), 2, 16_000, 0, 0, null) }
+        rejected { AudioChunk(id, 0, samples, 0, 16_000, 0, 0, null) }
+        rejected { AudioChunk(id, -1, samples, 1, 16_000, 0, 0, null) }
+        rejected { AudioChunk(id, 0, samples, 1, 16_000, -1, 0, null) }
+        rejected { AudioChunk(id, 0, samples, 1, 16_000, 0, -1, null) }
+        rejected { AudioChunk(id, 0, samples, 1, 0, 0, 0, null) }
     }
 
     @Test

@@ -47,16 +47,23 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/AssembledAudioR
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/AudioChunk {
-	public synthetic fun <init> (Ljava/lang/String;I[FIJJLjava/lang/Long;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;I[FIIJJLjava/lang/Long;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getCaptureTimeNanos ()Ljava/lang/Long;
 	public final fun getChannelCount ()I
 	public final fun getDroppedFrames ()J
 	public final fun getFrameCount ()I
 	public final fun getRecordingId-yBB3z-E ()Ljava/lang/String;
+	public final fun getSampleRate ()I
 	public final fun getSamples ()[F
 	public final fun getStartFrame ()J
+	public final fun getStartTime-UwyO8pc ()J
 	public final fun getTrack ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/audio/recorder/AudioChunkPcmKt {
+	public static final fun toPcm16LittleEndian (Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioChunk;)[B
+	public static final fun toShortArray (Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioChunk;)[S
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/AudioDeviceId {
@@ -1199,7 +1206,8 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/RecordingReques
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/RecordingResult {
-	public synthetic fun <init> (Ljava/lang/String;JJLio/github/jamal_wia/kmptoolkit/audio/recorder/ActualFormat;Ljava/util/List;JLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;JJLio/github/jamal_wia/kmptoolkit/audio/recorder/ActualFormat;Ljava/util/List;JJILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;JJLio/github/jamal_wia/kmptoolkit/audio/recorder/ActualFormat;Ljava/util/List;JJLkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getDuration-UwyO8pc ()J
 	public final fun getFiles ()Ljava/util/List;
@@ -1207,6 +1215,8 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/RecordingResult
 	public final fun getFrames ()J
 	public final fun getId-yBB3z-E ()Ljava/lang/String;
 	public final fun getLostFrames ()J
+	public final fun getPreRoll-UwyO8pc ()J
+	public final fun getPreRollFrames ()J
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }

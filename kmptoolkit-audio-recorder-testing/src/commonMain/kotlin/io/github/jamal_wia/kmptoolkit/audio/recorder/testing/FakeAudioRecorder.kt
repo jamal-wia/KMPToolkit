@@ -266,7 +266,10 @@ public class FakeAudioRecorder(
         frames = start + samples.size / channels
         _elapsed.value = duration(frames, request)
         if (request.outputs.stream != null) {
-            val chunk = AudioChunk(request.id, 0, samples, channels, start, droppedFrames, captureTimeNanos = null)
+            val chunk = AudioChunk(
+                request.id, 0, samples, channels, request.format.sampleRate, start, droppedFrames,
+                captureTimeNanos = null,
+            )
             _audio.tryEmit(chunk)
             recordingAudio?.trySend(chunk)
         }
