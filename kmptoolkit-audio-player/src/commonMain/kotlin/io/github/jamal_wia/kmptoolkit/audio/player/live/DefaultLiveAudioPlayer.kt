@@ -40,19 +40,27 @@ public fun createLiveAudioPlayer(
     coroutineContext: CoroutineContext = Dispatchers.Default,
 ): LiveAudioPlayer = DefaultLiveAudioPlayer(engine, config, coroutineContext)
 
-/** A queued stretch of interleaved samples and how far playback is into it. */
-private class Block(val samples: FloatArray, val epoch: Int, var offset: Int = 0)
+/**
+ * A queued stretch of interleaved samples and how far playback is into it. [remaining] are the frames of it still
+ * counted as buffered: whoever takes frames off it, to play or to drop them, takes them off that count too.
+ */
+private class Block(val samples: FloatArray, val epoch: Int, frames: Int, var offset: Int = 0) {
+    val remaining: MutableStateFlow<Int> = MutableStateFlow(frames)
+}
 
 private const val EVENT_BUFFER: Int = 64
 
 /**
- * Control calls run under one lock. The render callback takes no lock: it owns the block it took from [current] or
- * the queue, and every frame is subtracted from [queued] exactly once, by whoever removes it.
+ * Control calls run under one lock. `write` and the render callback take no lock, so neither can wait for a platform
+ * call a control call is in. Every frame is subtracted from [queued] exactly once, by whoever takes it off
+ * [Block.remaining].
  */
-private class DefaultLiveAudioPlayer(
+internal class DefaultLiveAudioPlayer(
     private val engine: LiveOutputEngine,
     private val config: LivePlaybackConfig,
     private val coroutineContext: CoroutineContext,
+    /** Test seam: called by `write` with frames reserved, before (`false`) and after (`true`) they are queued. */
+    private val onWriteStage: (sent: Boolean) -> Unit = {},
 ) : LiveAudioPlayer, LiveRenderSource {
     private val channels: Int = config.format.channelCount
     private val capacity: Long = framesOf(config.bufferCapacity).coerceAtLeast(1)
@@ -116,26 +124,27 @@ private class DefaultLiveAudioPlayer(
         return enqueue(length) { frames -> FloatArray(frames * channels) { samples[offset + it] / 32_768f } }
     }
 
-    // Under the gate, where flush() and release() run too: no block of before a flush can be queued after it and
-    // stay counted. The render callback takes no part in the gate.
-    private fun enqueue(length: Int, copy: (frames: Int) -> FloatArray): LiveResult<Int> = gate.exclusive {
-        enqueueExclusively(length, copy)
-    }
-
-    private fun enqueueExclusively(length: Int, copy: (frames: Int) -> FloatArray): LiveResult<Int> {
+    // No gate: a writer may be a platform audio thread, and a control call holds the gate across platform calls.
+    private fun enqueue(length: Int, copy: (frames: Int) -> FloatArray): LiveResult<Int> {
         val now: LivePlaybackState = mutableState.value
         if (now is LivePlaybackState.Released || now is LivePlaybackState.Failed || now == LivePlaybackState.Draining) {
             return refused(now)
         }
+        // Read before reserving: a flush from here on either takes the block off the queue or is seen below.
+        val before: Int = epoch.value
         val wanted: Long = (length / channels).toLong()
         var accepted: Long
         while (true) {
-            val before: Long = queued.value
-            accepted = minOf(wanted, capacity - before).coerceAtLeast(0)
+            val buffered: Long = queued.value
+            accepted = minOf(wanted, capacity - buffered).coerceAtLeast(0)
             if (accepted == 0L) return LiveResult.Success(0)
-            if (queued.compareAndSet(before, before + accepted)) break
+            if (queued.compareAndSet(buffered, buffered + accepted)) break
         }
-        queue.trySend(Block(copy(accepted.toInt()), epoch.value))
+        val block = Block(copy(accepted.toInt()), before, accepted.toInt())
+        onWriteStage(false)
+        queue.trySend(block)
+        onWriteStage(true)
+        if (epoch.value != before) discard(block)
         promote()
         return LiveResult.Success(accepted.toInt())
     }
@@ -259,12 +268,14 @@ private class DefaultLiveAudioPlayer(
         if (now == LivePlaybackState.Playing || now == LivePlaybackState.Draining) {
             while (copied < frames) {
                 val block: Block = current.getAndUpdate { null } ?: queue.tryReceive().getOrNull() ?: break
-                val available: Int = (block.samples.size - block.offset) / channels
                 if (block.epoch != epoch.value) {
-                    queued.update { it - available }
+                    discard(block)
                     continue
                 }
+                val available: Int = block.remaining.value
                 val step: Int = minOf(available, frames - copied)
+                // Lost the frames to a flush in the meantime: they are not played and not counted here.
+                if (step == 0 || !block.remaining.compareAndSet(available, available - step)) continue
                 block.samples.copyInto(
                     destination,
                     offset + copied * channels,
@@ -275,7 +286,7 @@ private class DefaultLiveAudioPlayer(
                 copied += step
                 played.update { it + step }
                 queued.update { it - step }
-                if (step < available) keep(block, available - step)
+                if (step < available) keep(block)
             }
         }
         destination.fill(0f, offset + copied * channels, offset + frames * channels)
@@ -319,18 +330,22 @@ private class DefaultLiveAudioPlayer(
     }
 
     /** Puts the rest of a block back, unless a flush came while it was held. */
-    private fun keep(block: Block, frames: Int) {
+    private fun keep(block: Block) {
         current.value = block
-        if (block.epoch != epoch.value && current.compareAndSet(block, null)) queued.update { it - frames }
+        if (block.epoch != epoch.value && current.compareAndSet(block, null)) discard(block)
+    }
+
+    /** Takes what is left of [block] out of the count; harmless when someone else already did. */
+    private fun discard(block: Block) {
+        val left: Int = block.remaining.getAndUpdate { 0 }
+        if (left > 0) queued.update { it - left }
     }
 
     private fun dropQueued() {
         epoch.update { it + 1 }
-        val held: Block? = current.getAndUpdate { null }
-        if (held != null) queued.update { it - (held.samples.size - held.offset) / channels }
+        current.getAndUpdate { null }?.let(::discard)
         while (true) {
-            val block: Block = queue.tryReceive().getOrNull() ?: break
-            queued.update { it - block.samples.size / channels }
+            discard(queue.tryReceive().getOrNull() ?: break)
         }
     }
 

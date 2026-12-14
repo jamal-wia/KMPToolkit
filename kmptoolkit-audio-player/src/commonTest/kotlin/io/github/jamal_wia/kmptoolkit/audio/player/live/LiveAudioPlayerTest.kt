@@ -3,6 +3,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
 import io.github.jamal_wia.kmptoolkit.audio.player.testing.FakeLiveAudioPlayer
+import io.github.jamal_wia.kmptoolkit.audio.player.testing.ScriptedLiveOutput
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -11,6 +12,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -39,6 +41,38 @@ private fun TestScope.events(player: LiveAudioPlayer): List<LivePlaybackEvent> {
 private val OK: LiveResult<Unit> = LiveResult.Success(Unit)
 
 class LiveAudioPlayerTest {
+    @Test
+    fun aFlushBetweenReservingAndQueueingLeavesNothingBuffered() {
+        lateinit var player: DefaultLiveAudioPlayer
+        player = DefaultLiveAudioPlayer(ScriptedLiveOutput(), config(), EmptyCoroutineContext) { sent ->
+            if (!sent) assertEquals(OK, player.flush())
+        }
+        assertEquals(LiveResult.Success(40), player.write(ramp(0, 40)))
+        assertEquals(0L, player.bufferedFrames.value)
+    }
+
+    @Test
+    fun aFlushOfAPartlyPlayedBlockCountsEachFrameOnce() {
+        val output = ScriptedLiveOutput()
+        lateinit var player: DefaultLiveAudioPlayer
+        var armed = false
+        var played = FloatArray(0)
+        player = DefaultLiveAudioPlayer(output, config(), EmptyCoroutineContext) { sent ->
+            if (sent && armed) {
+                // The callback takes the first block and part of the new one, then the app drops the rest.
+                played = output.pull(20)
+                assertEquals(OK, player.flush())
+            }
+        }
+        assertEquals(OK, player.start())
+        player.write(ramp(0, 16))
+        armed = true
+        player.write(ramp(100, 40))
+        assertContentEquals(ramp(0, 16) + ramp(100, 4), played)
+        assertEquals(0L, player.bufferedFrames.value)
+        assertContentEquals(FloatArray(20), output.pull(20))
+    }
+
     @Test
     fun writingNeverExceedsTheCapacity() {
         val player = FakeLiveAudioPlayer(config())
