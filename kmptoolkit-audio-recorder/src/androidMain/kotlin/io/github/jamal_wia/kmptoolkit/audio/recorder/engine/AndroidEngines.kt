@@ -41,13 +41,14 @@ internal fun androidAudioInputEngine(
     context: Context,
     encoders: EncoderPort = CommonEncoderPort(androidEncoderPort(oggOpusContainers)),
     monitor: MonitorPort = androidMonitorPort(context),
+    records: RecordFactory = AndroidRecordFactory(context.applicationContext),
+    loops: ReaderLoops = ThreadReaderLoops,
 ): AudioInputEngine {
     val application: Context = context.applicationContext
-    val records = AndroidRecordFactory(application)
     val catalog = AndroidDeviceCatalog(application)
     return AudioRecordEngine(
         records = records,
-        loops = ThreadReaderLoops,
+        loops = loops,
         processing = AndroidProcessing(AndroidEffects, records::supportsUnprocessedSource),
         routing = AndroidRouting(Build.VERSION.SDK_INT, catalog, AndroidBluetooth(application)),
         deviceAudio = PlaybackCaptureSource(Build.VERSION.SDK_INT, AndroidProjections),

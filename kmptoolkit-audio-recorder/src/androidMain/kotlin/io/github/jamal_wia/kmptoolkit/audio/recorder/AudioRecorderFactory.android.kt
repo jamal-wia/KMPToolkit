@@ -1,9 +1,13 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
 import android.content.Context
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.AndroidRecordFactory
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.AudioInputEngine
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EncoderPort
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.MonitorPort
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.ReaderLoops
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.RecordFactory
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.ThreadReaderLoops
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.androidAudioInputEngine
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.androidEncoderPort
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.androidMonitorPort
@@ -30,9 +34,18 @@ import kotlinx.coroutines.Dispatchers
 public fun createAudioRecorder(
     context: Context,
     coroutineContext: CoroutineContext = Dispatchers.Default,
+): AudioRecorder = assembleAndroidRecorder(context, coroutineContext)
+
+/** The production assembly; [records] and [loops] are the platform seams a test scripts. */
+@OptIn(ToolkitInternalApi::class)
+internal fun assembleAndroidRecorder(
+    context: Context,
+    coroutineContext: CoroutineContext,
+    records: RecordFactory = AndroidRecordFactory(context.applicationContext),
+    loops: ReaderLoops = ThreadReaderLoops,
 ): AudioRecorder {
     val application: Context = context.applicationContext
-    val ports = AndroidPorts(application)
+    val ports = AndroidPorts(application, records, loops)
     val fileSystem = AndroidRecordingFileSystem(application)
     return DefaultAudioRecorder(
         captureClock = System::nanoTime,
@@ -58,8 +71,12 @@ public fun createAudioInputs(context: Context): AudioInputs =
 
 /** The platform ports of one recorder; the engine answers for the very encoders and monitor the recorder uses. */
 @OptIn(ToolkitInternalApi::class)
-private class AndroidPorts(application: Context) {
+private class AndroidPorts(
+    application: Context,
+    records: RecordFactory = AndroidRecordFactory(application),
+    loops: ReaderLoops = ThreadReaderLoops,
+) {
     val encoders: EncoderPort = CommonEncoderPort(androidEncoderPort(oggOpusContainers))
     val monitor: MonitorPort = androidMonitorPort(application)
-    val engine: AudioInputEngine = androidAudioInputEngine(application, encoders, monitor)
+    val engine: AudioInputEngine = androidAudioInputEngine(application, encoders, monitor, records, loops)
 }
