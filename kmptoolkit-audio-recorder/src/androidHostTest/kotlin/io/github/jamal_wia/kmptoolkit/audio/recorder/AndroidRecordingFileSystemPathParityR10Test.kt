@@ -21,7 +21,7 @@ class AndroidRecordingFileSystemPathParityR10Test {
         // The table is written with "/"; the contract says "resolve" joins with the platform separator, and a
         // host test on Windows runs java.io.File with "\\". No input of the table holds a backslash.
         val observed: List<String> = RecordingFileSystemPathParityR10.observe(AndroidRecordingFileSystem(context))
-            .map { line -> line.replace(File.separatorChar, /) }
+            .map { line -> line.replace(File.separatorChar, '/') }
 
         assertEquals(emptyList(), RecordingFileSystemPathParityR10.mismatches(observed), "Android differs from the contract table")
     }
