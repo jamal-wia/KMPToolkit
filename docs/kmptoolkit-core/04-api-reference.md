@@ -193,7 +193,7 @@ public interface NativeAudioHostProvider { fun create(osName: String): DesktopAu
 
 | Behaviour | Contract |
 |---|---|
-| Runtime gate | With `preferNative` on JDK 22+, the class `core.audio.ffm.NativeAudioHosts` is loaded by name; on older JDKs it is never asked for. macOS has a native host; on Windows and Linux the answer is the Java Sound host. A load failure falls back too and is kept in `nativeFailure`. |
+| Runtime gate | With `preferNative` on JDK 22+, the class `core.audio.ffm.NativeAudioHosts` is loaded by name; on older JDKs it is never asked for. macOS and Windows have native hosts; on Linux the answer is the Java Sound host. A load failure falls back too and is kept in `nativeFailure`. |
 | Failures | `DesktopAudioException` with a `DesktopAudioError` and, when the system gave one, its `platformCode`; a Java Sound host answers `openDeviceAudio` with `UNSUPPORTED_RUNTIME`. |
 | Formats | Samples cross the seam as interleaved `Float`. A `FLOAT32` request falls back to 16-bit when the device has no float line; `DesktopStream.format` says which. |
 | Threads | Each running stream has its own daemon thread. After `stop()` returns, no callback runs, unless `stop()` was called from that callback. Callbacks run on normal, never real-time, threads and one at a time per stream. |
@@ -220,4 +220,15 @@ The macOS host (JDK 22+, `ffm`):
 | Device audio | A process tap (macOS 14.2+), interleaved float in the tap's own format. A refused "System Audio Recording" permission delivers zeros. |
 | Permission | Read from `AVCaptureDevice`. `requestPermission()` needs `NSMicrophoneUsageDescription` in the responsible application, or macOS ends the process. |
 | AAC | `createAacWriter` writes `.m4a` through `ExtAudioFile`. |
+
+The Windows host (JDK 22+, `ffm`, WASAPI in shared mode, Windows 10 and newer):
+
+| Behaviour | Contract |
+|---|---|
+| Capture format | A plain capture runs at the device's mix rate (usually 48 kHz) and, when the device has fewer, its channel count; `format` says which. Playback takes the format asked for. Samples are float. |
+| Devices | Ids are MMDevice endpoint ids. `value` is read from the system on every access; collectors get changes, looked for every 2 s. A default stream is moved to a new default within a second, or at once when its device is invalidated (`onRouteChanged`); a capture whose new default has another format ends with `DEVICE_LOST`. |
+| Voice processing | The Voice Capture DSP: echo cancellation, noise suppression and gain control, chosen separately, on a mono capture at 8000, 11025, 16000 or 22050 Hz (another asked rate gives 16000). With echo cancellation a silent playback runs on the default output. A playback stream is not paired with it. No voice isolation. |
+| Device audio | `WholeSystem` is a loopback of an output device (a named one with `deviceId`), kept running by a silent playback. `OwnProcess` and `OtherProcess` capture a process and its children from build 20348 (`OS_VERSION_TOO_OLD` below), at the default output's mix rate. |
+| Permission | Read from the privacy switches in the registry: `DENIED` when one says so, `GRANTED` when the user's says "Allow", else `UNKNOWN`. Windows shows no prompt. |
+| AAC | `createAacWriter` writes `.m4a` through the Media Foundation sink writer: 44100 or 48000 Hz, one or two channels, the offered bit rate (96 to 192 kbit/s) nearest to the asked one. An edition without the media features answers `UNSUPPORTED_RUNTIME`. |
 

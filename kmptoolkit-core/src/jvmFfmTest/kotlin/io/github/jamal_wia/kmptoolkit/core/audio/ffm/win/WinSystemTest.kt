@@ -27,8 +27,8 @@ import org.junit.Assume.assumeTrue
 private const val HANG_SECONDS: Long = 60L
 
 /**
- * The real bindings; they skip on any other operating system. The tests that play or capture the machine's own sound
- * measure real hardware, so they run only with `KMPTOOLKIT_AUDIO_DEVICE_TESTS=true`. No test opens a microphone.
+ * The real bindings; they skip on any other operating system. All but the lookup of the entry points measure the
+ * system and its hardware, so they run only with `KMPTOOLKIT_AUDIO_DEVICE_TESTS=true`. No test opens a microphone.
  */
 class WinSystemTest {
 
@@ -36,14 +36,31 @@ class WinSystemTest {
 
     private fun withDevices() {
         onWindows()
+        // timing-hygiene-ignore: TH5 host opt-in of the tier that measures this machine's audio hardware
         assumeTrue(System.getenv("KMPTOOLKIT_AUDIO_DEVICE_TESTS") == "true")
     }
 
     private fun host(): DesktopAudioHost = checkNotNull(NativeAudioHosts().create("Windows 11"))
 
     @Test
-    fun devicesThePermissionAndTheBuildAreRead() {
+    fun everyEntryPointTheBindingsUseIsThere() {
         onWindows()
+        mapOf(
+            "ole32.dll" to listOf("CoIncrementMTAUsage", "CoCreateInstance", "CoTaskMemFree", "PropVariantClear"),
+            "kernel32.dll" to listOf("CreateEventW", "SetEvent", "WaitForSingleObject", "CloseHandle"),
+            "advapi32.dll" to listOf("RegGetValueW"),
+            "mmdevapi.dll" to listOf("ActivateAudioInterfaceAsync"),
+            "mfplat.dll" to listOf("MFStartup", "MFCreateMediaType", "MFCreateSample", "MFCreateMemoryBuffer"),
+            "mfreadwrite.dll" to listOf("MFCreateSinkWriterFromURL"),
+        ).forEach { (name, symbols) ->
+            val library = WinLibrary(name)
+            symbols.forEach { library.symbol(it) }
+        }
+    }
+
+    @Test
+    fun devicesThePermissionAndTheBuildAreRead() {
+        withDevices()
         val api = FfmWasapiApi()
 
         api.endpoints().forEach {
@@ -60,16 +77,15 @@ class WinSystemTest {
 
     @Test
     fun theVoiceCaptureDspTakesTheSettingsAndTellsThemBack() {
-        onWindows()
-        val api = FfmWasapiApi()
-        val voice = FfmVoiceCapture(api)
-        assumeTrue(voice.present())
-        val input: String? = api.defaultEndpointId(true)
-        assumeTrue(input != null)
+        withDevices()
+        val voice = FfmVoiceCapture(FfmWasapiApi())
+        val present: Boolean = voice.present()
+        println("voice capture DSP present: $present")
+        assumeTrue(present)
 
         val applied = voice.probe(
             WinClientSpec(
-                WinSource.Endpoint(input!!), input = true, sampleRate = 16_000, channelCount = 1, bufferFrames = 8_000,
+                WinSource.Endpoint("default"), input = true, sampleRate = 16_000, channelCount = 1, bufferFrames = 8_000,
                 voice = setOf(DesktopVoiceFeature.ECHO_CANCELLATION, DesktopVoiceFeature.NOISE_SUPPRESSION),
             ),
         )
@@ -80,7 +96,7 @@ class WinSystemTest {
 
     @Test
     fun aacIsWrittenAsAPlayableFile() {
-        onWindows()
+        withDevices()
         val file: File = File.createTempFile("kmptoolkit", ".m4a")
         try {
             val writer = host().createAacWriter(file.path, 48_000, 1, 96_000)
@@ -161,7 +177,6 @@ class WinSystemTest {
             DesktopStreamRequest(DesktopStreamFormat(48_000, 2, DesktopSampleFormat.FLOAT32)),
             object : DesktopCaptureSink {
                 override fun onAudio(buffer: FloatArray, frames: Int, captureTimeNanos: Long?, platformGapFrames: Long) {
-                    if (enough.count == 1L) println("capture time ${captureTimeNanos?.minus(System.nanoTime())} ns")
                     enough.countDown()
                 }
 

@@ -30,6 +30,8 @@ private const val VT_I4: Short = 3
 private const val VT_BOOL: Short = 11
 private const val VARIANT_TRUE: Int = 0xFFFF
 
+private const val DEFAULT_DEVICE: Int = 0xFFFF
+
 /** `DMO_OUTPUT_DATA_BUFFERF_INCOMPLETE`: more output is waiting. */
 private const val INCOMPLETE: Int = 0x01000000
 
@@ -46,24 +48,31 @@ internal class FfmVoiceCapture(private val api: FfmWasapiApi) {
         false
     }
 
-    /** Sets a DSP up as [open] would without starting it, so that no device is opened, and reads it back. */
+    /**
+     * Sets a DSP up for the default devices as [open] would, without starting it, so that no device is opened, and reads
+     * it back.
+     */
     fun probe(spec: WinClientSpec): Map<DesktopVoiceFeature, Boolean> {
-        val client: VoiceCaptureClient = create(spec, stream = false)
+        val client: VoiceCaptureClient = create(spec, microphone = DEFAULT_DEVICE, stream = false)
         return client.applied().also { client.dispose() }
     }
 
-    fun open(spec: WinClientSpec): WinCaptureClient = create(spec, stream = true)
-
-    private fun create(spec: WinClientSpec, stream: Boolean): VoiceCaptureClient {
+    fun open(spec: WinClientSpec): WinCaptureClient {
         val source: WinSource.Endpoint = spec.source as WinSource.Endpoint
-        return Arena.ofConfined().use { arena ->
+        val microphone: Int = api.endpointIds(input = true).indexOf(source.id)
+        if (microphone < 0) throw DesktopAudioException(DesktopAudioError.DEVICE_NOT_FOUND)
+        return create(spec, microphone, stream = true)
+    }
+
+    private fun create(spec: WinClientSpec, microphone: Int, stream: Boolean): VoiceCaptureClient =
+        Arena.ofConfined().use { arena ->
             val dmo: MemorySegment = Win32.create(arena, CLSID_VOICE_CAPTURE, IID_MEDIA_OBJECT)
             var store: MemorySegment = NULL
             try {
                 val out: MemorySegment = arena.out()
                 check(comCall(dmo, 0, arena.guid(IID_PROPERTY_STORE), out))
                 store = out.pointer()
-                configure(arena, store, source.id, spec)
+                configure(arena, store, microphone, spec)
                 check(comCall(dmo, 9, 0, mediaType(arena, spec.sampleRate), 0))
                 if (stream) check(comCall(dmo, 18))
                 VoiceCaptureClient(dmo, spec.sampleRate, readBack(arena, store, spec.voice))
@@ -74,14 +83,11 @@ internal class FfmVoiceCapture(private val api: FfmWasapiApi) {
                 release(store)
             }
         }
-    }
 
-    private fun configure(arena: Arena, store: MemorySegment, input: String, spec: WinClientSpec) {
+    private fun configure(arena: Arena, store: MemorySegment, microphone: Int, spec: WinClientSpec) {
         val echo: Boolean = DesktopVoiceFeature.ECHO_CANCELLATION in spec.voice
         set(arena, store, SOURCE_MODE, VT_BOOL, VARIANT_TRUE)
         set(arena, store, SYSTEM_MODE, VT_I4, if (echo) MODE_ECHO_CANCELLATION else MODE_NOISE_AND_GAIN)
-        val microphone: Int = api.endpointIds(input = true).indexOf(input)
-        if (microphone < 0) throw DesktopAudioException(DesktopAudioError.DEVICE_NOT_FOUND)
         // The speaker in the high half, the microphone in the low one; all ones is the default.
         set(arena, store, DEVICE_INDEXES, VT_I4, (0xFFFF shl 16) or microphone)
         set(arena, store, FEATURE_MODE, VT_BOOL, VARIANT_TRUE)
