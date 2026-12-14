@@ -7,6 +7,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
 
 private const val BLOCK_DIVISOR: Int = 100 // blocks of 10 ms
 
@@ -185,7 +186,7 @@ internal class AudioTrackLiveEngine(
                 from.render(block, 0, blockFrames)
                 pendingOffset = 0
                 pendingSize = block.size
-                rendered.value += blockFrames
+                rendered.update { it + blockFrames }
             }
             val written: Int = track.write(block, pendingOffset, pendingSize)
             if (written < 0) {
