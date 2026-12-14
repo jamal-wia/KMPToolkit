@@ -19,6 +19,9 @@ internal class FakeCaptureLine : CaptureLine {
     val script: LinkedBlockingQueue<ByteArray> = LinkedBlockingQueue()
     val calls: LinkedBlockingQueue<String> = LinkedBlockingQueue()
 
+    /** Gets an entry each time the stream thread enters [read]. */
+    val reads: LinkedBlockingQueue<Unit> = LinkedBlockingQueue()
+
     override fun start() {
         calls.put("start")
     }
@@ -34,6 +37,7 @@ internal class FakeCaptureLine : CaptureLine {
     }
 
     override fun read(buffer: ByteArray, length: Int): Int {
+        reads.put(Unit)
         val chunk: ByteArray = script.next()
         chunk.copyInto(buffer)
         return chunk.size
@@ -49,6 +53,9 @@ internal class FakeRenderLine : RenderLine {
     val permits: LinkedBlockingQueue<Int> = LinkedBlockingQueue()
     val written: LinkedBlockingQueue<ByteArray> = LinkedBlockingQueue()
 
+    /** Gets an entry each time the stream thread enters [write]. */
+    val writes: LinkedBlockingQueue<Unit> = LinkedBlockingQueue()
+
     override fun start() {
         permits.clear()
     }
@@ -62,6 +69,7 @@ internal class FakeRenderLine : RenderLine {
     }
 
     override fun write(buffer: ByteArray, offset: Int, length: Int): Int {
+        writes.put(Unit)
         val accepted: Int = minOf(permits.next(), length)
         if (accepted > 0) written.put(buffer.copyOfRange(offset, offset + accepted))
         return accepted

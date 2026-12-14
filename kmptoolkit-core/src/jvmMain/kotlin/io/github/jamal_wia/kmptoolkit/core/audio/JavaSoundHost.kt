@@ -33,7 +33,7 @@ internal object ProcessHosts {
  */
 internal class JavaSoundHost(
     private val catalog: LineCatalog,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     private val pollInterval: Duration = 2.seconds,
 ) : DesktopAudioHost {
 
@@ -64,18 +64,24 @@ internal class JavaSoundHost(
         previous
     }
 
+    // A named device that left the list is gone; the default one can only be watched by what it moves. A failing look
+    // tells nothing.
+    private fun watch(deviceId: String?): StallWatch = StallWatch(scope) {
+        deviceId == null || runCatching { catalog.devices() }.getOrNull()?.any { it.id == deviceId } != false
+    }
+
     override fun openCapture(request: DesktopStreamRequest, sink: DesktopCaptureSink): DesktopCaptureStream {
         val (line: CaptureLine, format: DesktopStreamFormat) = openFirst(request) { candidate ->
             catalog.openCapture(request.deviceId, candidate, request.framesPerBuffer)
         }
-        return JavaSoundCaptureStream(line, format, request.framesPerBuffer, sink)
+        return JavaSoundCaptureStream(line, format, request.framesPerBuffer, sink, watch(request.deviceId))
     }
 
     override fun openRender(request: DesktopStreamRequest, source: DesktopRenderSource): DesktopRenderStream {
         val (line: RenderLine, format: DesktopStreamFormat) = openFirst(request) { candidate ->
             catalog.openRender(request.deviceId, candidate, request.framesPerBuffer)
         }
-        return JavaSoundRenderStream(line, format, request.framesPerBuffer, source)
+        return JavaSoundRenderStream(line, format, request.framesPerBuffer, source, watch(request.deviceId))
     }
 
     override fun openDeviceAudio(
