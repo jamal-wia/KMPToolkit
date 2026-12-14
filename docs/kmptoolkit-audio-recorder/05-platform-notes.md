@@ -35,7 +35,9 @@ written as the audio arrives.
 
 ## Android
 
-- Capture is `AudioRecord`; float is tried first, then 32-bit, 24-bit and 16-bit as the version allows. The rate is the
+- Capture is `AudioRecord`; float is tried first, then 32-bit, 24-bit and 16-bit as the version allows (with echo
+  cancellation or noise suppression 16-bit is tried first, whatever is asked; `ActualFormat.capturePrecision` says what
+  was opened). The rate is the
   requested one; with `AllowLibraryResampler`, 48 or 44.1 kHz is opened when it is refused and converted.
   `ActualFormat.deviceSampleRate` is reported from API 29 and is `null` below.
 - Processing is off by default: the source is `UNPROCESSED` where supported, otherwise `VOICE_RECOGNITION`. Noise

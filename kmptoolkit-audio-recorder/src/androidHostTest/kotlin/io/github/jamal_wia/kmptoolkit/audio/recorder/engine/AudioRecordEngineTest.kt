@@ -176,6 +176,15 @@ class AudioRecordEngineTest {
     }
 
     @Test
+    fun `the communication source opens in 16 bit first`() = runTest {
+        harness.processing.source = MediaRecorder.AudioSource.VOICE_COMMUNICATION
+
+        assertIs<EngineOpenResult.Opened>(open(harness.engine()))
+
+        assertEquals(PcmEncoding.INT16, harness.records.built.single().spec.encoding)
+    }
+
+    @Test
     fun `below api 29 a record that does not start means the microphone is busy`() = runTest {
         harness.records.sdk = 28
         harness.records.onBuild = { it.stays = true }

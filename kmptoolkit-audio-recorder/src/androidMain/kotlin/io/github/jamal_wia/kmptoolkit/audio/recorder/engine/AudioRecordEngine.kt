@@ -167,12 +167,19 @@ internal class AudioRecordEngine(
     /** The requested channel count, then mono and stereo: the recorder converts what a record delivers. */
     private fun channelCounts(format: CaptureFormat): List<Int> = listOf(format.channelCount, 1, 2).distinct()
 
-    /** Float first; a high-precision request prefers 32 and 24 bit over 16 bit when float is refused. */
-    private fun ladder(requested: SampleFormat): List<PcmEncoding> {
-        val encodings: List<PcmEncoding> = when (requested) {
+    /**
+     * Float first; a high-precision request prefers 32 and 24 bit over 16 bit when float is refused. The
+     * communication source starts with 16 bit whatever is asked: platform pre-processing is built around it, and a
+     * float record may not get the effects at all.
+     */
+    private fun ladder(requested: SampleFormat, source: Int? = null): List<PcmEncoding> {
+        var encodings: List<PcmEncoding> = when (requested) {
             SampleFormat.INT16 -> listOf(PcmEncoding.FLOAT32, PcmEncoding.INT16)
             SampleFormat.INT24, SampleFormat.FLOAT32 ->
                 listOf(PcmEncoding.FLOAT32, PcmEncoding.INT32, PcmEncoding.INT24_PACKED, PcmEncoding.INT16)
+        }
+        if (source == MediaRecorder.AudioSource.VOICE_COMMUNICATION) {
+            encodings = listOf(PcmEncoding.INT16) + (encodings - PcmEncoding.INT16)
         }
         return encodings.filter { records.sdk >= it.minimumSdk }
     }
@@ -389,7 +396,7 @@ internal class AudioRecordEngine(
                 }
                 for (from: Int? in sources) {
                     for ((count: Int, candidate: Int) in layouts) {
-                        for (tried in ladder(request.format.sampleFormat)) {
+                        for (tried in ladder(request.format.sampleFormat, from)) {
                             val spec = RecordSpec(candidate, count, tried, from, playback)
                             val record: AudioRecordPort = when (val creation: RecordCreation = records.create(spec)) {
                                 is RecordCreation.Created -> creation.record
