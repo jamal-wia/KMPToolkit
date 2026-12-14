@@ -341,6 +341,21 @@ class LinuxAudioHostTest {
     }
 
     @Test
+    fun aNamedDeviceThatIsGoneEndsItsStreamEvenWhileTheServerKeepsItRunning() = runTest {
+        val stream = host().openCapture(request(id = "mic"), sink)
+        val pulse: FakeStream = api.streams.single()
+        stream.start()
+        pulse.awaitRun()
+
+        api.nodes.update { nodes -> nodes.filterNot { it.name == "mic" } }
+        // Fewer seconds than a silent stream is given, so only the missing node can end this one.
+        repeat(3) { tick() }
+
+        assertEquals(DesktopAudioError.DEVICE_LOST, sink.errors.next().error)
+        stream.close()
+    }
+
+    @Test
     fun onlyTheWholeSystemCanBeCaptured() = runTest {
         val host = host()
 

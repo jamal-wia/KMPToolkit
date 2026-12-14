@@ -41,12 +41,14 @@ internal typealias Describes = (node: String, capture: Boolean) -> DesktopDevice
 
 /**
  * What a stream connects. [follow] names the node it should be on now, for a stream the server does not move by itself;
- * `null` for the others. A stream on a node [mayBeSilent] says yes to is not lost for sending nothing.
+ * `null` for the others. A stream on a node [mayBeSilent] says yes to is not lost for sending nothing. [gone] says that
+ * the node a stream was pinned to no longer exists: a server may keep such a stream running on something else.
  */
 internal class Route(
     val spec: PulseStreamSpec,
     val follow: (() -> String?)? = null,
     val mayBeSilent: (node: String) -> Boolean = { false },
+    val gone: () -> Boolean = { false },
 )
 
 /**
@@ -212,10 +214,11 @@ internal abstract class LinuxStream(
     }
 
     /**
-     * Called once a second by the stall watch. A node that is gone ends its stream through the server, so this only
-     * looks where a followed stream belongs.
+     * Called once a second by the stall watch: `false` ends a pinned stream whose node is gone, and a followed stream is
+     * told where it belongs.
      */
     private fun present(run: Worker): Boolean {
+        if (route.gone()) return false
         val wanted: String = route.follow?.invoke() ?: return true
         run.target.value = wanted
         return true

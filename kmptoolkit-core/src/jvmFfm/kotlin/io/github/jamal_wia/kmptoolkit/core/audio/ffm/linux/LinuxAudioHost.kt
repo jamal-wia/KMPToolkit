@@ -93,13 +93,13 @@ internal class LinuxAudioHost(
 
     override fun openCapture(request: DesktopStreamRequest, sink: DesktopCaptureSink): DesktopCaptureStream {
         requireNode(request.deviceId, isSink = false)
-        val route = Route(spec(request, capture = true, request.deviceId, pinned = request.deviceId != null))
+        val route = route(request, capture = true)
         return LinuxCaptureStream(api, route, ::watch, ::describe, nanoTime, request.framesPerBuffer, sink).open()
     }
 
     override fun openRender(request: DesktopStreamRequest, source: DesktopRenderSource): DesktopRenderStream {
         requireNode(request.deviceId, isSink = true)
-        val route = Route(spec(request, capture = false, request.deviceId, pinned = request.deviceId != null))
+        val route = route(request, capture = false)
         return LinuxRenderStream(api, route, ::watch, ::describe, request.framesPerBuffer, source).open()
     }
 
@@ -140,9 +140,21 @@ internal class LinuxAudioHost(
         )
     }
 
+    /** A named device pins the stream to it: it ends once that node is no longer listed. */
+    private fun route(request: DesktopStreamRequest, capture: Boolean): Route {
+        val name: String? = request.deviceId
+        return Route(
+            spec(request, capture, name, pinned = name != null),
+            gone = { name != null && known.value.nodes.none { it.name == name } },
+        )
+    }
+
     private fun requireNode(name: String?, isSink: Boolean) {
         if (name == null) return
-        val found: Boolean = api.snapshot().nodes.any { it.name == name && it.isSink == isSink && !it.isMonitor }
+        val now: PulseSnapshot = api.snapshot()
+        // [route] looks for the node in what is known, so that has to know it.
+        learn(now)
+        val found: Boolean = now.nodes.any { it.name == name && it.isSink == isSink && !it.isMonitor }
         if (!found) throw DesktopAudioException(DesktopAudioError.DEVICE_NOT_FOUND)
     }
 
