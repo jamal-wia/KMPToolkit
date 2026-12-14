@@ -9,6 +9,7 @@ import kotlinx.cinterop.get
 import kotlinx.cinterop.pointed
 import kotlinx.cinterop.set
 import kotlinx.cinterop.value
+import platform.AVFAudio.AVAudioChannelLayout
 import platform.AVFAudio.AVAudioConverter
 import platform.AVFAudio.AVAudioConverterInputStatus_HaveData
 import platform.AVFAudio.AVAudioConverterInputStatus_NoDataNow
@@ -16,6 +17,7 @@ import platform.AVFAudio.AVAudioConverterOutputStatus_Error
 import platform.AVFAudio.AVAudioFormat
 import platform.AVFAudio.AVAudioPCMBuffer
 import platform.AVFAudio.AVAudioPCMFormatFloat32
+import platform.CoreAudioTypes.kAudioChannelLayoutTag_DiscreteInOrder
 
 /** Extra output frames for the converter's own buffering. */
 private const val HEADROOM_FRAMES: Int = 64
@@ -44,7 +46,7 @@ internal class PcmConverter(
             commonFormat = AVAudioPCMFormatFloat32,
             sampleRate = sampleRate.toDouble(),
             interleaved = false,
-            channelLayout = checkNotNull(from.channelLayout) { "A multichannel format without a layout." },
+            channelLayout = from.channelLayout ?: discreteLayout(channelCount),
         )
     }
 
@@ -82,6 +84,10 @@ internal class PcmConverter(
         return samples
     }
 }
+
+/** [channels] channels in order with no meaning attached: what an input without a layout of its own has. */
+internal fun discreteLayout(channels: Int): AVAudioChannelLayout =
+    AVAudioChannelLayout(layoutTag = kAudioChannelLayoutTag_DiscreteInOrder or channels.toUInt())
 
 /**
  * A [PcmConverter] over interleaved Float32 frames of one source format with one or two channels, delivering
