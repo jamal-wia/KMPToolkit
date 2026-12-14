@@ -60,6 +60,14 @@ public interface AudioInputEngine {
     public fun close()
 
     public val devices: StateFlow<List<AudioDeviceInfo>>
+
+    /**
+     * Whether [EngineEvent.Silenced] of this engine is the platform's word, which
+     * [io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionPolicy.Stop] ends a recording on. `false` where the
+     * engine only guesses silence from the signal: it is then reported and never ends a recording.
+     */
+    public val silenceEndsRecording: Boolean
+        get() = true
 }
 
 /**

@@ -58,7 +58,7 @@ internal const val SILENCE_HEURISTIC_SECONDS: Int = 2
  * On the Java Sound host only microphone capture exists: processing, device audio and device kinds are answered as
  * unsupported. The host tells no permission and no silencing, so a denied microphone shows as exact zeros: after
  * [SILENCE_HEURISTIC_SECONDS] of them from the start the engine reports [EngineEvent.Silenced], and takes it back when
- * sound arrives.
+ * sound arrives. A muted or idle virtual input looks the same, so this never ends a recording.
  *
  * A lost input is reopened on the system default under [DeviceLossPolicy.FollowSystem], but only when the lost stream
  * had delivered sound, so that a broken device cannot be reopened for ever.
@@ -83,6 +83,8 @@ internal class DesktopCaptureEngine(
     }
 
     override fun permission(): PermissionState = PermissionState.Unknown
+
+    override val silenceEndsRecording: Boolean get() = false
 
     private val javaSoundOnly: Boolean get() = host.runtime == DesktopAudioRuntime.JAVA_SOUND_ONLY
 

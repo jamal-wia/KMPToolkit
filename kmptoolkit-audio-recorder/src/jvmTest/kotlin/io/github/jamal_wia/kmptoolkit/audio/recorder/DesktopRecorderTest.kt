@@ -3,6 +3,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.FakeDesktopAudioHost
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.SILENCE_HEURISTIC_SECONDS
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioRuntime
 import java.io.File
@@ -17,6 +18,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
@@ -41,6 +43,26 @@ class DesktopRecorderTest {
 
         assertContentEquals(listOf(0.5f, -0.5f), chunks.flatMap { it.samples.toList() })
         assertTrue(host.captures.single().closed)
+    }
+
+    @Test
+    fun `an input of exact zeros is reported and does not end the recording`() = runTest {
+        val host = FakeDesktopAudioHost()
+        val recorder = createDesktopRecorder(host, FakeRecordingFileSystem(), StandardTestDispatcher(testScheduler))
+        val events = mutableListOf<RecordingEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recorder.events.collect { events += it } }
+        val request = request(files = emptyList(), interruption = InterruptionPolicy.Stop)
+        assertIs<RecorderResult.Success<*>>(recorder.prepare(request))
+        assertIs<RecorderResult.Success<*>>(recorder.start())
+
+        host.captures.single().zeros(16_000 * SILENCE_HEURISTIC_SECONDS)
+        // Runs every timer the report could have started.
+        advanceUntilIdle()
+
+        assertEquals(listOf(true), events.filterIsInstance<RecordingEvent.InputSilenced>().map { it.silenced })
+        assertTrue(events.none { it is RecordingEvent.Interrupted })
+        assertIs<RecorderState.Recording>(recorder.state.value)
+        assertIs<RecorderResult.Success<*>>(recorder.stop())
     }
 
     @Test

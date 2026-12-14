@@ -200,8 +200,8 @@ Behavior to know about:
 - **Permission is never reported.** On macOS the permission prompt belongs to the launching application, which needs
   `NSMicrophoneUsageDescription` in its bundle; a denied application reads exact zeros. When the first two seconds are
   exact zeros the recorder reports `InputSilenced(true)`, and takes it back when sound arrives. It is a heuristic: a
-  muted or idle virtual input looks the same. Under `InterruptionPolicy.Stop`, the default, it ends the recording;
-  use `Continue` where digital silence is normal.
+  muted or idle virtual input looks the same, so it is only reported and never ends a recording, whatever the
+  `InterruptionPolicy`.
 - Java Sound reports no device changes. A device that stops delivering is noticed after about two seconds; under
   `DeviceLossPolicy.FollowSystem` the system default is opened instead, under `Stop` the recording ends.
 - The device list is read every two seconds while somebody collects it.
