@@ -420,6 +420,46 @@ class MacAudioHostTest {
     }
 
     @Test
+    fun ourPrivateAggregatesAreNotOffered() = runTest {
+        api.devices = listOf(device(1, "one"), MacDevice(9, DesktopDevice("tap", "tap", true, false), 48_000, 2, true))
+        val host = host()
+
+        assertEquals(listOf("one"), host.devices.value.map { it.id })
+        val error = assertFailsWith<DesktopAudioException> { host.openCapture(request(id = "tap"), sink) }
+        assertEquals(DesktopAudioError.DEVICE_NOT_FOUND, error.error)
+    }
+
+    @Test
+    fun aNamedDeviceThatComesBackUnderAnotherHandleIsOpenedAgain() = runTest {
+        val stream = host().openCapture(request(rate = 48_000, id = "one"), sink)
+        stream.start()
+        runCurrent()
+        api.devices = listOf(device(7, "one"), device(2, "two"))
+        api.default = 2
+
+        tick()
+
+        assertEquals(listOf("start", "stop", "dispose"), api.units[0].calls.toList())
+        assertEquals(7, api.units[1].spec.device)
+        assertTrue(sink.errors.isEmpty())
+        stream.close()
+    }
+
+    @Test
+    fun aNamedDeviceThatIsGoneIsLost() = runTest {
+        api.devices = listOf(device(1, "one"), device(2, "two"))
+        val stream = host().openCapture(request(rate = 48_000, id = "two"), sink)
+        stream.start()
+        runCurrent()
+        api.devices = listOf(device(1, "one"))
+
+        tick()
+
+        assertEquals(DesktopAudioError.DEVICE_LOST, sink.errors.next().error)
+        stream.close()
+    }
+
+    @Test
     fun aRateChangeOfTheSameDeviceReopensIt() = runTest {
         val stream = host().openCapture(request(rate = 48_000), sink)
         stream.start()

@@ -43,9 +43,12 @@ private const val NANOS_PER_SECOND: Long = 1_000_000_000L
 /** Makes the stall watch of one stream, which asks [present] whether its device still serves. */
 internal typealias Watches = (present: () -> Boolean) -> DesktopStallWatch
 
-/** Which device a stream follows and how to open it again; [deviceId] `null` is the default, which may move. */
+/** Which device a stream follows and how to open it again. */
 internal class Route(
-    /** The default device now, with its description, when the stream follows it; `null` otherwise. */
+    /**
+     * The device the stream is for, as it is now: the default, which may move, or the named one under its handle of
+     * now. `null` from it means the device is gone.
+     */
     val follow: (() -> MacDevice?)?,
     val initial: Int,
     val open: (device: Int, io: MacIo) -> MacUnit,

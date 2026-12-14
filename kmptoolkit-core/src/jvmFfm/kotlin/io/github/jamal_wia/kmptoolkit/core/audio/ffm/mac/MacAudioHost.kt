@@ -82,7 +82,7 @@ internal class MacAudioHost(
         }
     }
 
-    private fun described(): List<MacDevice> = api.deviceHandles().mapNotNull(api::describe)
+    private fun described(): List<MacDevice> = api.deviceHandles().mapNotNull(api::describe).filterNot { it.hidden }
 
     private fun readDevices(): List<DesktopDevice> = described().map { it.device }
 
@@ -205,14 +205,20 @@ internal class MacAudioHost(
 
     private fun route(request: DesktopStreamRequest, input: Boolean, paired: VoicePair?): Route {
         val named: String? = request.deviceId
-        val first: MacDevice = if (named == null) {
-            defaultDevice(input)
+        // A device that is gone and back has another handle and the same UID, so a named one is looked up again.
+        val current: () -> MacDevice? = if (named == null) {
+            { defaultDevice(input) }
         } else {
-            described().firstOrNull { it.device.id == named && if (input) it.device.isInput else it.device.isOutput }
-        } ?: throw DesktopAudioException(DesktopAudioError.DEVICE_NOT_FOUND)
+            {
+                described().firstOrNull {
+                    it.device.id == named && if (input) it.device.isInput else it.device.isOutput
+                }
+            }
+        }
+        val first: MacDevice = current() ?: throw DesktopAudioException(DesktopAudioError.DEVICE_NOT_FOUND)
         val voice: Boolean = input && request.voice.isNotEmpty()
         return Route(
-            follow = if (named == null) ({ defaultDevice(input) }) else null,
+            follow = current,
             initial = first.handle,
             open = { handle, io -> open(request, input, handle, io, paired) },
             stale = { unit, device ->

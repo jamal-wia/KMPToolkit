@@ -12,7 +12,14 @@ internal const val AUTHORIZATION_DENIED: Int = 2
 internal const val AUTHORIZATION_AUTHORIZED: Int = 3
 
 /** A device as CoreAudio describes it. [handle] is the `AudioObjectID`, valid while the device stays. */
-internal class MacDevice(val handle: Int, val device: DesktopDevice, val nominalRate: Int, val inputChannels: Int)
+internal class MacDevice(
+    val handle: Int,
+    val device: DesktopDevice,
+    val nominalRate: Int,
+    val inputChannels: Int,
+    /** A private aggregate: the tap of this library or the voice unit's own, which is no device to offer. */
+    val hidden: Boolean = false,
+)
 
 /** What to open on a device. [sampleRate] and [channelCount] are the format of the samples handed over. */
 internal class MacUnitSpec(

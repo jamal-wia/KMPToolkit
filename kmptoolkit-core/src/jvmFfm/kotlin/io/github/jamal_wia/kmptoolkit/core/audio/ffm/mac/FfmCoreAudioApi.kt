@@ -26,6 +26,9 @@ private const val SYSTEM_OBJECT: Int = 1
 private const val UTF8: Int = 0x08000100
 private const val NUMBER_SINT32: Int = 3
 
+/** The UID of the aggregate a tap runs on starts with this. */
+private const val TAP_UID_PREFIX: String = "io.github.jamal-wia.kmptoolkit.tap."
+
 /** The unit hands over or takes at most this many frames in one IO cycle. */
 internal const val MAX_FRAMES_PER_SLICE: Int = 8192
 
@@ -113,6 +116,10 @@ internal class FfmCoreAudioApi : CoreAudioApi {
     private val createNumber = cf.call("CFNumberCreate", ADDRESS, ADDRESS, JAVA_LONG, ADDRESS)
     private val createArray = cf.call("CFArrayCreate", ADDRESS, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS)
     private val createDictionary = cf.call("CFDictionaryCreate", ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS)
+    private val dictionaryValue = cf.call("CFDictionaryGetValue", ADDRESS, ADDRESS, ADDRESS)
+    private val typeId = cf.call("CFGetTypeID", JAVA_LONG, ADDRESS)
+    private val numberTypeId = cf.call("CFNumberGetTypeID", JAVA_LONG)
+    private val numberValue = cf.call("CFNumberGetValue", JAVA_BYTE, ADDRESS, JAVA_LONG, ADDRESS)
     private val createUrl = cf.call("CFURLCreateFromFileSystemRepresentation", ADDRESS, ADDRESS, ADDRESS, JAVA_LONG, JAVA_BYTE)
 
     private val mainBundle = cf.call("CFBundleGetMainBundle", ADDRESS)
@@ -207,18 +214,41 @@ internal class FfmCoreAudioApi : CoreAudioApi {
             // AudioValueRange pairs; a range is told by both ends.
             ranges?.toArray(JAVA_DOUBLE)?.map { it.toInt() }?.distinct()?.sorted().orEmpty()
         }
+        val transport: Int = intProperty(handle, "tran") ?: 0
+        val hidden: Boolean =
+            id.startsWith(TAP_UID_PREFIX) || transport == fourCc("grup") && isPrivateAggregate(handle)
         val device = DesktopDevice(
             id = id,
             name = stringProperty(handle, "lnam") ?: id,
             isInput = inputs > 0,
             isOutput = outputs > 0,
-            kind = deviceKind(intProperty(handle, "tran") ?: 0, intProperty(handle, "ssrc", direction) ?: 0),
+            kind = deviceKind(transport, intProperty(handle, "ssrc", direction) ?: 0),
             isDefaultInput = handle == defaultDevice(input = true),
             isDefaultOutput = handle == defaultDevice(input = false),
             sampleRates = rates,
             maxChannelCount = maxOf(inputs, outputs),
         )
-        return MacDevice(handle, device, rate, inputs)
+        return MacDevice(handle, device, rate, inputs, hidden)
+    }
+
+    /** What the composition of an aggregate device says under `private`. */
+    internal fun isPrivateAggregate(handle: Int): Boolean = Arena.ofConfined().use { arena ->
+        val data: MemorySegment = property(arena, handle, "acom") ?: return false
+        val composition: MemorySegment = data.get(ADDRESS, 0)
+        if (composition == MemorySegment.NULL) return false
+        try {
+            val value: MemorySegment = withString("private") {
+                dictionaryValue.invokeWithArguments(composition, it) as MemorySegment
+            }
+            if (value == MemorySegment.NULL) return false
+            if (typeId.invokeWithArguments(value) as Long != numberTypeId.invokeWithArguments() as Long) return false
+            val number: MemorySegment = arena.allocate(JAVA_INT)
+            numberValue.invokeWithArguments(value, NUMBER_SINT32.toLong(), number)
+            number.get(JAVA_INT, 0) != 0
+        } finally {
+            // The caller of a composition releases it.
+            release.invokeWithArguments(composition)
+        }
     }
 
     override fun defaultDevice(input: Boolean): Int = intProperty(SYSTEM_OBJECT, if (input) "dIn " else "dOut") ?: 0
@@ -698,24 +728,28 @@ internal class FfmCoreAudioApi : CoreAudioApi {
 
     private fun numbers(arena: Arena, values: List<Int>): MemorySegment = array(arena, values.map { number(arena, it) })
 
-    /** A private aggregate of the default output and the tap, which has an input the tapped sound arrives on. */
-    private fun createAggregate(arena: Arena, tapUid: String, device: Int): Int {
+    /**
+     * A private aggregate of the output [device] and the tap [tapUid], which has an input the tapped sound arrives on.
+     * Without a tap it is the output alone.
+     */
+    internal fun createAggregate(arena: Arena, tapUid: String?, device: Int): Int {
         val output: String = stringProperty(device, "uid ")
             ?: throw DesktopAudioException(DesktopAudioError.DEVICE_NOT_FOUND)
-        val tapEntry: MemorySegment = dictionary(
-            arena,
-            listOf("uid" to string(tapUid, arena), "drift" to number(arena, 1)),
-        )
+        val taps: List<Pair<String, MemorySegment>> = if (tapUid == null) {
+            emptyList()
+        } else {
+            val entry = dictionary(arena, listOf("uid" to string(tapUid, arena), "drift" to number(arena, 1)))
+            listOf("taps" to array(arena, listOf(entry)))
+        }
         val description: MemorySegment = dictionary(
             arena,
             listOf(
-                "uid" to string("io.github.jamal-wia.kmptoolkit.tap.${UUID.randomUUID()}", arena),
+                "uid" to string("$TAP_UID_PREFIX${UUID.randomUUID()}", arena),
                 "name" to string("kmptoolkit tap", arena),
                 "private" to number(arena, 1),
                 "master" to string(output, arena),
                 "subdevices" to array(arena, listOf(dictionary(arena, listOf("uid" to string(output, arena))))),
-                "taps" to array(arena, listOf(tapEntry)),
-            ),
+            ) + taps,
         )
         val holder: MemorySegment = arena.allocate(JAVA_INT)
         try {
@@ -729,7 +763,7 @@ internal class FfmCoreAudioApi : CoreAudioApi {
         return holder.get(JAVA_INT, 0)
     }
 
-    private fun destroyTap(tap: Int, aggregate: Int) {
+    internal fun destroyTap(tap: Int, aggregate: Int) {
         if (aggregate != 0) {
             coreAudio.call("AudioHardwareDestroyAggregateDevice", JAVA_INT, JAVA_INT).invokeWithArguments(aggregate)
         }

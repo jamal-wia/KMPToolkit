@@ -51,6 +51,21 @@ class MacSystemTest {
     }
 
     @Test
+    fun aPrivateAggregateSaysSoInItsComposition() {
+        onMac()
+        val api = FfmCoreAudioApi()
+        val output: Int = api.defaultDevice(input = false)
+        assumeTrue(output != 0)
+        val aggregate: Int = java.lang.foreign.Arena.ofConfined().use { api.createAggregate(it, null, output) }
+        try {
+            assertTrue(api.isPrivateAggregate(aggregate))
+            assertFalse(api.isPrivateAggregate(output))
+        } finally {
+            api.destroyTap(0, aggregate)
+        }
+    }
+
+    @Test
     fun theProviderGivesTheNativeHostOnMac() {
         onMac()
         assertEquals(DesktopAudioRuntime.NATIVE_MACOS, NativeAudioHosts().create("Mac OS X")?.runtime)
