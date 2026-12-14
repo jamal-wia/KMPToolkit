@@ -23,6 +23,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 /** The Audio Lab of RELEASING.md's audio device checks. */
 open class AudioLabActivity : ComponentActivity(), LabHost {
 
+    /** The foreground service that runs in this activity's process. */
+    protected open val serviceClass: Class<out LabCaptureService> get() = LabCaptureService::class.java
+
     private val permissionResult: MutableStateFlow<((String) -> Unit)?> = MutableStateFlow(null)
 
     private val permissions: ActivityResultLauncher<Array<String>> =
@@ -35,7 +38,7 @@ open class AudioLabActivity : ComponentActivity(), LabHost {
             val data: Intent? = result.data
             val controller: LabController = LabHolder.get(this).second
             if (result.resultCode == RESULT_OK && data != null) {
-                startForegroundServiceCompat(LabCaptureService.projectionIntent(this, result.resultCode, data))
+                startForegroundServiceCompat(LabCaptureService.projectionIntent(this, serviceClass, result.resultCode, data))
             } else {
                 controller.note("screen capture refused")
             }
@@ -80,11 +83,11 @@ open class AudioLabActivity : ComponentActivity(), LabHost {
 
     override fun startMicrophoneService() {
         if (!microphoneGranted()) return
-        startForegroundServiceCompat(LabCaptureService.microphoneIntent(this))
+        startForegroundServiceCompat(LabCaptureService.microphoneIntent(this, serviceClass))
     }
 
     override fun stopService() {
-        stopService(Intent(this, LabCaptureService::class.java))
+        stopService(Intent(this, serviceClass))
     }
 
     override fun openIsolatedProcess() {
@@ -105,4 +108,6 @@ open class AudioLabActivity : ComponentActivity(), LabHost {
 }
 
 /** The same screen in the `:capture` process of the manifest (row A15). */
-class IsolatedAudioLabActivity : AudioLabActivity()
+class IsolatedAudioLabActivity : AudioLabActivity() {
+    override val serviceClass: Class<out LabCaptureService> get() = IsolatedLabCaptureService::class.java
+}
