@@ -271,8 +271,8 @@ public fun createVideoPlayer(
 
 Backed by `AVPlayer`. `assetBundle` / `assetSubdirectories` say where `VideoSource.Asset` is looked
 up (bundle root first, then each subdirectory — Compose Multiplatform apps pass
-`listOf("compose-resources")`); `managesAudioSession` whether to switch the shared `AVAudioSession`
-to the playback category. See [`05-platform-notes.md`](05-platform-notes.md#ios).
+`listOf("compose-resources")`); `managesAudioSession` whether to hold the shared `AVAudioSession`
+for playback while a source is loaded. See [`05-platform-notes.md`](05-platform-notes.md#ios).
 
 ### Desktop
 

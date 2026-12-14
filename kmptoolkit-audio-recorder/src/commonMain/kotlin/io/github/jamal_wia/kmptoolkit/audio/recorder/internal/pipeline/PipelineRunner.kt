@@ -66,6 +66,8 @@ internal sealed interface PipelineMessage {
     /** Free space ran out: the files are closed, everything else goes on. */
     data object StorageLow : PipelineMessage
 
+    data object MonitoringStopped : PipelineMessage
+
     /** The last message: [keepTail] delivers the partial chunk, [done] gets what was recorded. */
     class Finish(val keepTail: Boolean, val done: (PipelineResult) -> Unit) : PipelineMessage
 }
@@ -278,6 +280,7 @@ internal class PipelineRunner(
             is PipelineMessage.InterruptionEnded ->
                 emit { RecordingEvent.InterruptionEnded(request.id, it, message.resumed) }
 
+            PipelineMessage.MonitoringStopped -> emit { RecordingEvent.MonitoringStopped(request.id, it) }
             is PipelineMessage.SinkFailed -> fail(message.output, message.error)
             is PipelineMessage.PartCompleted ->
                 emit { RecordingEvent.PartCompleted(request.id, it, message.output, message.file) }

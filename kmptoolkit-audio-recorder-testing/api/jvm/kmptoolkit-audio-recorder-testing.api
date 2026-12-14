@@ -96,6 +96,7 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/testing/Scripte
 	public final fun getOpenCount ()I
 	public final fun getOpenFailure ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError;
 	public final fun getPermissionState ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/PermissionState;
+	public fun getSilenceEndsRecording ()Z
 	public final fun getStartCount ()I
 	public final fun getStopCount ()I
 	public final fun getSupportAnswer ()Lkotlin/jvm/functions/Function1;

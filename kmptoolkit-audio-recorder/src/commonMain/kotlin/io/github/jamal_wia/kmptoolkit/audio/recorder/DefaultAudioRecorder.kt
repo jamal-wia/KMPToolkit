@@ -7,7 +7,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineEvent
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineOpenResult
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineOpenSpec
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.MonitorPort
-import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.CombinedInputEngine
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.PerTrackRates
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.TrackAligner
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.TrackMixer
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.PermissionState
@@ -75,6 +75,8 @@ import kotlinx.coroutines.withContext
  * @param workerContext where the pipeline and everything slow runs. A [Job] in it is ignored.
  * @param silenceDebounce how long the input must stay silenced before it ends a recording.
  * @param ingestCapacity how many engine blocks may wait for the pipeline before audio is reported lost.
+ * @param requestPermission asks the user for the microphone, where the platform library may do that (desktop); an
+ *   application asks itself on the mobile platforms.
  */
 @OptIn(ToolkitInternalApi::class, ToolkitInheritanceApi::class)
 internal class DefaultAudioRecorder(
@@ -91,6 +93,7 @@ internal class DefaultAudioRecorder(
     private val silenceDebounce: Duration = DEFAULT_SILENCE_DEBOUNCE,
     private val owners: MicrophoneOwners = MicrophoneOwners.process,
     private val ingestCapacity: Int = DEFAULT_INGEST_CAPACITY,
+    private val requestPermission: (suspend () -> Unit)? = null,
 ) : AudioRecorder {
 
     private val workerContext: CoroutineContext = workerContext.minusKey(Job)
@@ -217,7 +220,10 @@ internal class DefaultAudioRecorder(
 
         /** Explicit paths that held a file before this recording: a failed prepare leaves them alone. */
         val existing: MutableSet<String> = mutableSetOf()
-        var monitoring: Boolean = false
+        var monitorOn: Boolean = false
+
+        /** Tells the loss reports of an earlier start of the monitor apart from those of the running one. */
+        var monitorEpoch: Long = 0
         var watchdog: Job? = null
         var silence: Job? = null
         var silenceEpoch: Long = 0
@@ -373,6 +379,7 @@ internal class DefaultAudioRecorder(
         val request: RecordingRequest = session.request
         val usesMicrophone: Boolean = request.sources.microphoneInput != null
         if (usesMicrophone) {
+            if (engine.permission() == PermissionState.NotDetermined) requestPermission?.invoke()
             val permission: PermissionState = engine.permission()
             if (permission == PermissionState.Denied || permission == PermissionState.NotDetermined) {
                 return RecorderError.PermissionDenied
@@ -414,7 +421,7 @@ internal class DefaultAudioRecorder(
         session.format = opened.format
         if (isReleased()) return releasedWhilePreparing
         // The engine names the rate it delivers when that is not the requested one; the ingest converts.
-        val trackRates: List<Int?>? = (engine as? CombinedInputEngine)?.trackRates
+        val trackRates: List<Int?>? = (engine as? PerTrackRates)?.trackRates
         if (trackRates == null) {
             opened.format.resampledFrom?.let { session.ingest.resample(it, request.format.sampleRate) }
         } else {
@@ -444,11 +451,6 @@ internal class DefaultAudioRecorder(
                 is FileSinkOpening.Opened -> session.sinks += output.id to opening.sink
             }
         }
-        request.monitoring?.let { monitoring ->
-            val answer: Support = monitor.start(monitoring, pcm)
-            if (answer != Support.Supported) return RecorderError.UnsupportedSource(reasonOf(answer))
-            session.monitoring = true
-        }
         session.runner = PipelineRunner(
             request = request,
             format = opened.format,
@@ -466,7 +468,6 @@ internal class DefaultAudioRecorder(
                 released -> releasedWhilePreparing
                 !isArmed(request) -> null
                 else -> {
-                    session.ingest.monitoring.value = session.monitoring
                     (engine.start() as? EngineCallResult.Failure)?.error
                 }
             }
@@ -513,8 +514,12 @@ internal class DefaultAudioRecorder(
             if (answer is Support.No) return RecorderError.UnsupportedCodec(output.id, answer.reason)
         }
         request.monitoring?.let { monitoring ->
+            // Without a microphone there is nothing to hear oneself with, and device audio would be fed back.
+            if (request.sources.microphoneInput == null) {
+                return RecorderError.UnsupportedSource(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED))
+            }
             val answer: Support = monitor.support(monitoring, pcm)
-            if (answer is Support.No) return RecorderError.UnsupportedSource(answer.reason)
+            if (answer != Support.Supported) return RecorderError.UnsupportedSource(reasonOf(answer))
         }
         return null
     }
@@ -548,7 +553,6 @@ internal class DefaultAudioRecorder(
         val waiting: Boolean = session.request.trigger is StartTrigger.OnSound
         // Queued before the engine starts, so that nothing it delivers can precede it.
         session.messages.trySend(PipelineMessage.Start(waiting))
-        session.ingest.monitoring.value = session.monitoring
         if (state is RecorderState.Ready) {
             val started: EngineCallResult = engineCall(RecorderOperation.START) { engine.start() }
             if (started is EngineCallResult.Failure) {
@@ -561,6 +565,8 @@ internal class DefaultAudioRecorder(
                 return@exclusive RecorderResult.Failure(started.error)
             }
         }
+        // Heard from start() on, not from prepare().
+        startMonitor(session)
         // Before the state is published: a collector may call pause() from inside the publication.
         session.spaceChecked = timeSource.markNow()
         startWatchdog(session)
@@ -587,7 +593,7 @@ internal class DefaultAudioRecorder(
         // Queued after: what arrived before the pause took effect is audio from before the pause.
         session.messages.trySend(PipelineMessage.Pause(++session.pauseToken))
         session.waitingAtPause = waiting
-        session.ingest.monitoring.value = false
+        stopMonitor(session)
         stopTimers(session)
         _level.value = 0f
         _state.value = RecorderState.Paused(session.request.id, _elapsed.value)
@@ -608,7 +614,7 @@ internal class DefaultAudioRecorder(
             session.messages.trySend(PipelineMessage.Pause(session.pauseToken))
             return@exclusive RecorderResult.Failure(resumed.error)
         }
-        session.ingest.monitoring.value = session.monitoring
+        startMonitor(session)
         startWatchdog(session)
         _state.value = if (waiting) {
             RecorderState.WaitingForSound(session.request.id)
@@ -793,16 +799,51 @@ internal class DefaultAudioRecorder(
         } catch (@Suppress("TooGenericExceptionCaught") thrown: Throwable) {
             failure = thrown
         }
-        session.ingest.monitoring.value = false
         session.ingest.close()
-        if (session.monitoring) {
-            try {
-                monitor.stop()
-            } catch (@Suppress("TooGenericExceptionCaught", "SwallowedException") thrown: Throwable) {
-                // Monitoring is over either way, and the recording is not affected.
-            }
-        }
+        stopMonitor(session)
         return failure
+    }
+
+    // --- Monitoring ---
+
+    /** Lock held. A monitor that does not start is reported; the recording goes on without it. */
+    private fun startMonitor(session: Session) {
+        val monitoring: Monitoring = session.request.monitoring ?: return
+        val epoch: Long = ++session.monitorEpoch
+        val answer: Support = try {
+            monitor.start(monitoring, pcmOf(session.request)) {
+                // Off the reporting thread: stopping the monitor may wait for it.
+                timers.launch { gate.submit { onMonitorLost(session, epoch) } }
+            }
+        } catch (@Suppress("TooGenericExceptionCaught", "SwallowedException") thrown: Throwable) {
+            Support.No(Unsupported(UnsupportedCode.UNSUPPORTED_RUNTIME))
+        }
+        if (answer == Support.Supported) {
+            session.monitorOn = true
+            session.ingest.monitoring.value = true
+        } else {
+            session.messages.trySend(PipelineMessage.MonitoringStopped)
+        }
+    }
+
+    /** Lock held, or the recording is taken over. */
+    private fun stopMonitor(session: Session) {
+        session.monitorEpoch++
+        session.ingest.monitoring.value = false
+        if (!session.monitorOn) return
+        session.monitorOn = false
+        try {
+            monitor.stop()
+        } catch (@Suppress("TooGenericExceptionCaught", "SwallowedException") thrown: Throwable) {
+            // Monitoring is over either way, and the recording is not affected.
+        }
+    }
+
+    /** Lock held. */
+    private fun onMonitorLost(session: Session, epoch: Long) {
+        if (released || finalizing != null || current !== session || epoch != session.monitorEpoch) return
+        stopMonitor(session)
+        session.messages.trySend(PipelineMessage.MonitoringStopped)
     }
 
     private fun closeEngine() {

@@ -316,7 +316,7 @@ Backed by `AVFoundation.AVPlayer`.
 - `assetBundle` / `assetSubdirectories` — where `AudioSource.Asset` is looked up: the bundle root
   first, then each subdirectory in order. Compose Multiplatform apps pass
   `listOf("compose-resources")`.
-- `managesAudioSession` — whether to switch the shared `AVAudioSession` to the playback category.
+- `managesAudioSession` — whether to hold the shared `AVAudioSession` for playback while a source is loaded.
   See [`05-platform-notes.md`](05-platform-notes.md) before turning it off, and before leaving it on
   in an app that also records.
 - `coroutineContext` — hosts the position-polling coroutine. Defaults to `Dispatchers.Main` (it was
@@ -428,7 +428,16 @@ What the player relies on, written down since 7.0.0 so that an engine can be bui
 
 ## Live playback types (`...audio.player.live`)
 
-*Since 8.0.0.* There is no platform factory yet.
+*Since 8.0.0.* Factories:
+
+```kotlin
+// Android
+public fun createLiveAudioPlayer(context: Context, config: LivePlaybackConfig): LiveAudioPlayer
+// iOS
+public fun createLiveAudioPlayer(config: LivePlaybackConfig, managesAudioSession: Boolean = true): LiveAudioPlayer
+// desktop JVM
+public fun createLiveAudioPlayer(config: LivePlaybackConfig, backend: DesktopLiveBackend = DesktopLiveBackend.Auto): LiveAudioPlayer
+```
 
 | Type | Meaning |
 |---|---|

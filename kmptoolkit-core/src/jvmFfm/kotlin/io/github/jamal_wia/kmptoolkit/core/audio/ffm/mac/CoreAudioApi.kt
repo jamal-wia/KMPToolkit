@@ -22,15 +22,28 @@ internal class MacUnitSpec(
     val channelCount: Int,
     /** The processing wanted; anything here means the voice-processing unit. */
     val voice: Set<DesktopVoiceFeature> = emptySet(),
+    /** The output of the voice-processing unit, which is its echo reference; 0 when there is none. */
+    val echoDevice: Int = 0,
+    /** What the voice-processing unit plays there, silence when `null`. */
+    val echo: MacEcho? = null,
 )
+
+/** No host time was told with an IO cycle. */
+internal const val NO_HOST_TIME: Long = Long.MIN_VALUE
 
 /**
  * The IO procedure of a unit, called on the system's real-time thread: it copies and returns. [samples] holds [frames]
  * interleaved `Float` frames, to be read on input and filled on output; it is not valid after the call.
  */
 internal fun interface MacIo {
-    /** [hostTimeNanos] is when the first frame was captured or will be played, `null` when the system does not tell. */
-    fun process(samples: MemorySegment, frames: Int, hostTimeNanos: Long?)
+    /**
+     * [hostTimeNanos] is when the first frame was captured or will be played, [NO_HOST_TIME] when the system does not
+     * tell. Not nullable, so that nothing is boxed on the real-time thread.
+     */
+    fun process(samples: MemorySegment, frames: Int, hostTimeNanos: Long)
+
+    /** An input cycle of [frames] frames could not be handed over. Real-time thread. */
+    fun lost(frames: Int) = Unit
 }
 
 /** An initialised, not yet started, unit or device IO procedure. No call of this throws after it was made. */
@@ -48,6 +61,16 @@ internal interface MacUnit {
     fun stop()
 
     fun dispose()
+
+    /** Frames of one IO cycle of the device, at [sampleRate]; 0 when the system does not tell. */
+    val ioFrames: Int get() = 0
+
+    /** The output of a voice-processing unit, 0 for any other unit. */
+    val echoDevice: Int get() = 0
+
+    /** [latencyFrames] and [ioFrames] of the voice unit's output, in frames of its [MacEcho]. */
+    val echoLatencyFrames: Long get() = 0L
+    val echoIoFrames: Int get() = 0
 
     /** Which processing is on, as read back. */
     fun applied(): Map<DesktopVoiceFeature, Boolean> = emptyMap()

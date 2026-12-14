@@ -4,6 +4,7 @@ import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioHost
 import io.github.jamal_wia.kmptoolkit.core.audio.NativeAudioHostProvider
 import io.github.jamal_wia.kmptoolkit.core.audio.ffm.linux.linuxAudioHost
 import io.github.jamal_wia.kmptoolkit.core.audio.ffm.mac.macAudioHost
+import io.github.jamal_wia.kmptoolkit.core.audio.ffm.win.windowsAudioHost
 import java.util.Locale
 
 /**
@@ -15,7 +16,7 @@ internal class NativeAudioHosts : NativeAudioHostProvider {
         val name: String = osName.lowercase(Locale.ROOT)
         return when {
             name.startsWith("mac") || name.contains("darwin") -> macAudioHost()
-            name.startsWith("windows") -> null
+            name.startsWith("windows") -> windowsAudioHost()
             name.startsWith("linux") -> linuxAudioHost()
             else -> null
         }

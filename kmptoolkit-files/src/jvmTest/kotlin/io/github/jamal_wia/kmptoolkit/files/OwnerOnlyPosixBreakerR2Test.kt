@@ -9,11 +9,9 @@ import io.github.jamal_wia.kmptoolkit.files.spi.WritableFile
 import io.github.jamal_wia.kmptoolkit.files.spi.fileAccessOver
 import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import java.io.File
-import java.nio.channels.FileChannel
 import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.LinkOption
-import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.PosixFilePermissions
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
@@ -250,15 +248,10 @@ class OwnerOnlyPosixBreakerR2Test {
     }
 
     @Test
-    fun `successful, refused and failing ownerOnly operations in a loop hold no descriptor afterwards`() {
-        val before: Long? = TestEnv.openDescriptorCount()
-        Assume.assumeTrue("descriptor count not available on this host", before != null)
-        FileChannel.open(f("control").toPath(), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE).use {
-            assertTrue(TestEnv.openDescriptorCount()!! > before!!, "control: an open channel is counted")
-        }
+    fun `successful, refused and failing ownerOnly operations in a loop leave no file open afterwards`() {
         f("blocker").writeText("file")
-        val files: FileAccess = createFileAccess()
-        val baseline: Long = TestEnv.openDescriptorCount()!!
+        val counting: CountingOps = CountingOps(TestEnv.realOps())
+        val files: FileAccess = fileAccessOver(counting)
         repeat(150) { index: Int ->
             val synced: FileResult<Unit> = files.writeAtomically(
                 p("ok", "d${index % 7}", "f$index"),
@@ -275,8 +268,7 @@ class OwnerOnlyPosixBreakerR2Test {
             val blocked: FileResult<Unit> = files.createDirectories(p("blocker", "d$index"), durable = true, ownerOnly = true)
             assertTrue(blocked is FileResult.Failure && blocked.error is FileError.NotADirectory, "$index: $blocked")
         }
-        val after: Long = TestEnv.openDescriptorCount()!!
-        assertTrue(after - baseline < 50, "450 owner-only operations leaked descriptors: $baseline -> $after")
+        assertEquals(0, counting.openHandles, "450 owner-only operations left files open")
         for (d: File in f("ok").listFiles()!!) {
             assertEquals("rwx------", mode(d), d.path)
             for (file: File in d.listFiles()!!) {

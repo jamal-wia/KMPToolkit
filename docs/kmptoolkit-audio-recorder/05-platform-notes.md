@@ -2,7 +2,7 @@
 
 > **8.0.0 (unreleased).** The recorder API was replaced. What follows still describes 7.0.0 and will be rewritten
 > before the release; until then the KDoc of `AudioRecorder`, `RecordingRequest` and `RecorderState` is the
-> reference, and the changes are listed under `[Unreleased]` in `CHANGELOG.md`. No platform captures audio yet.
+> reference, and the changes are listed under `[Unreleased]` in `CHANGELOG.md`.
 
 What the consuming app must declare, and where the two platforms genuinely differ behind the common
 interface.
@@ -120,21 +120,25 @@ both platforms, record `M4A` and transcode, or use `AudioRecord` directly.
 
 ## iOS
 
-- **`AVAudioSession` is shared process state.** `prepare()` sets the category to
-  `AVAudioSessionCategoryPlayAndRecord` and activates the session; `release()` (and the release
-  inside `stop()` / `cancel()`) deactivates it with
+- **`AVAudioSession` is shared process state.** The recorder, `kmptoolkit-audio-player` and
+  `kmptoolkit-video-player` hold it through one coordinator in the suite. `prepare()` takes an input
+  hold: the category becomes `AVAudioSessionCategoryPlayAndRecord` (default mode) and the session is
+  activated. A player that loads while the hold lives leaves the category alone, so it cannot take
+  the input away from a recording. `release()` (and the release inside `stop()` / `cancel()`) gives
+  the hold back, on every failure path too. When the last hold of the process is given back, the
+  category, mode and options found before the first one are restored; if that last hold is the
+  recorder's, the session is also deactivated with
   `AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation`, so a backgrounded music app resumes
-  promptly rather than whenever it notices. Deactivation happens on every failure path too,
-  including one where the recorder was never constructed — an active `PlayAndRecord` session left
-  behind would duck every other app's audio for the rest of the process. Because the session is one
-  per process, the recorders in it share it: each prepared recorder holds it, and it is deactivated
-  only when the last holder lets go, so releasing one recorder — or a second recorder failing to
-  prepare — never deactivates it under another that is still recording (iOS stops every running
-  audio object of a session it deactivates). Every `prepare()` still activates it, so a session the
-  system deactivated meanwhile is active again for the new recording. If your app manages the
-  session centrally, be aware that this module touches it. The category is not configurable;
-  `PlayAndRecord` rather than `Record` so an app that plays the recording back does not have to
-  fight the module over the session.
+  promptly. If a player is still loaded when the recording ends, the category becomes `Playback` and
+  the session stays active. The category is not configurable; `PlayAndRecord` rather than `Record` so
+  an app that plays the recording back does not have to fight the module over the session.
+- **One recorder at a time holds the input.** While one recorder is prepared (from `prepare()` until
+  its release, `stop()` or `cancel()`), `prepare()` of a second one fails with
+  `EngineFailure(PREPARE, cause)`. The first is not disturbed.
+- **`managesAudioSession = false`** (`createAudioRecorder(managesAudioSession = false)`): the app owns
+  the session. The recorder never configures, activates or deactivates it, and `prepare()` fails with
+  `EngineFailure(PREPARE)` naming the category unless it is `PlayAndRecord` or `Record`. Set the
+  category and activate the session before preparing.
 - **Interruptions are observed.** An `AVAudioRecorderDelegate` (held by a strong field — the
   recorder's own `delegate` property is weak) and observers for
   `AVAudioSessionInterruptionNotification` and `AVAudioSessionMediaServicesWereResetNotification`
@@ -179,23 +183,25 @@ both platforms, record `M4A` and transcode, or use `AudioRecord` directly.
 ## Desktop (JVM)
 
 Since 8.0.0. Capture goes through Java Sound (`javax.sound.sampled`), part of JDK 21, on macOS, Windows and Linux.
-On macOS with JDK 22+, `DesktopAudioBackend.Auto` and `Native` use CoreAudio instead (see "macOS native" below; a run
-on JDK 22+ needs `--enable-native-access=ALL-UNNAMED` to stay free of warnings). Linux with JDK 22+ and a running
-PulseAudio or PipeWire server uses PulseAudio (see "Linux native"). Elsewhere `Auto` and `JavaSound` behave the same and
-`Native` answers everything as unsupported (`UNSUPPORTED_RUNTIME`). The two lists below describe Java Sound.
+On macOS and Windows with JDK 22+, `DesktopAudioBackend.Auto` and `Native` use CoreAudio or WASAPI instead (see
+"macOS native" and "Windows native" below; a run on JDK 22+ needs `--enable-native-access=ALL-UNNAMED` to stay free of
+warnings). Linux with JDK 22+ and a running PulseAudio or PipeWire server uses PulseAudio (see "Linux native").
+Elsewhere `Auto` and `JavaSound` behave the same and `Native` answers everything as unsupported
+(`UNSUPPORTED_RUNTIME`). The two lists below describe Java Sound.
 
 What works: the live stream, levels, custom processors, pause and resume, the device list, the choice of the system
 default or a named device (`InputSelection.Device`), monitoring with `requireHeadphones = false`.
 
 What does not:
 
-- **No file output.** A request with a `FileOutput` fails at `prepare`.
+- AAC files: `UnsupportedCodec`. WAV and FLAC files are written. Opus is not offered on desktop.
 - Noise suppression, echo cancellation, gain control and voice isolation: `UnsupportedProcessing`. What the operating
   system itself does to the signal is not visible to Java, so the read-back says `Applied.Unknown`.
 - Device audio: `UnsupportedSource`.
 - A choice of input by kind (built-in, wired, Bluetooth): `InputUnavailable`. Java Sound tells no device kinds, and
   monitoring that requires headphones is refused for the same reason.
-- A sample rate or channel count the device does not take: `UnsupportedFormat`; the library does not resample.
+- A channel count the device does not take, or a sample rate it does not take under `RateConversion.PlatformOnly`:
+  `UnsupportedFormat`. With `AllowLibraryResampler` the recorder opens 48 or 44.1 kHz and converts.
 
 Behavior to know about:
 
@@ -218,9 +224,37 @@ Behavior to know about:
 
 - **The microphone is captured at its own sample rate** (usually 48 kHz). A request for another rate is
   `UnsupportedFormat`, unless it asks for voice processing, which converts.
-- Noise suppression and echo cancellation come only together; gain control is separate. Voice isolation is unsupported.
+- Noise suppression and echo cancellation come only together, and gain control only with both: a request for one of the
+  three alone, or for gain control with just one of the others, is `UnsupportedProcessing`. Voice isolation is
+  unsupported.
+- Echo cancellation removes only what the voice unit plays itself. While a voice recording runs, the first
+  voice-communication playback of the process on the default output goes through it; other playbacks, and one on a named
+  device that is not the default output, are not cancelled. Switching the playback over leaves a short gap in it.
+- Other applications are turned down as little as the system allows while the voice unit runs.
+- Device audio of `ThisApp` or of a `Process` needs that process to be playing when the recording is prepared; macOS
+  knows no audio object for a silent one, and the source is `InputUnavailable`.
 - A choice of input by kind works. Device audio needs macOS 14.2 and delivers the system's stereo float format.
-- The permission is reported; the recorder does not ask for it yet, so the system prompts when recording starts.
+- One process is captured without its children only: `DeviceAudioScope.Process` needs `includeChildren = false`, the
+  default `true` is `UnsupportedSource`. Windows is the other way round, so portable code chooses by the answer of
+  `AudioInputs.support`. What the whole-system scope contains differs too: see each platform's notes.
+- The permission is reported, and `prepare()` asks for it while it is undecided.
+
+### Windows native (JDK 22+)
+
+- **The microphone is captured at the device's mix rate** (usually 48 kHz). A request for another rate is
+  `UnsupportedFormat`.
+- A recording on the default device follows it to another one, keeping the rate and channels it started with.
+- A processed (voice) capture holds the microphone only while it records, and its audio carries no capture time.
+- Noise suppression, echo cancellation and gain control come from the Voice Capture DSP, which gives mono at 8000,
+  11025, 16000 or 22050 Hz only; a processed request at another rate or in stereo is `UnsupportedFormat`. Voice
+  isolation is unsupported.
+- A choice of input by kind works. Device audio delivers the mix rate of the output device; one process needs build
+  20348 and is captured with its children only (`includeChildren = false` is unsupported). The system scope includes
+  this app's own sound.
+- The permission is read from the privacy switches; Windows shows no prompt.
+
+On one Windows PC (build 26300, over SSH, no microphone and only a virtual output), device listing, the permission read,
+silent playback, loopback and process loopback, the settings of the Voice Capture DSP and AAC writing were run for real.
 
 ### Linux native (JDK 22+, PulseAudio or PipeWire)
 
@@ -325,12 +359,12 @@ wins, a running `stop()`/`cancel()` wins over an event, `elapsed` frozen, `level
   recording rather than per resume, and ends the recording as `Interrupted(StorageLow)` below the
   reserve, exactly as on Android; there is no platform size limit to set, so the poll is the only
   protection.
-- **Audio session while interrupted.** `stop()`, `cancel()` and `release()` deactivate the shared
-  session with `NotifyOthersOnDeactivation` (once no other recorder in the process holds it), so
-  other apps' audio resumes between your segments. `release()` that lands while a `stop()` or an event is still being finalized hands the native
-  recorder to that finalization, which gives back the recorder's hold on the process-wide session
-  when it completes. A recorder in the same process that has prepared meanwhile holds the session
-  too, so it stays active for that recorder.
+- **Audio session while interrupted.** `stop()`, `cancel()` and `release()` give back the recorder's
+  hold on the shared session; if no player holds it, the session is deactivated with
+  `NotifyOthersOnDeactivation`, so other apps' audio resumes between your segments. `release()` that
+  lands while a `stop()` or an event is still being finalized hands the native recorder to that
+  finalization, which gives the hold back when it completes. Until then another recorder's `prepare()`
+  is refused.
 - **M4A vs AAC durability** is the same as on Android: prefer `AudioFormat.AAC` for long recordings
   when a file that survives being cut matters more than the container.
 
@@ -348,7 +382,7 @@ wins, a running `stop()`/`cancel()` wins over an event, `elapsed` frozen, `level
   first, or wait for the user to come back.
 - **Do other apps get their audio back between segments?** On iOS yes: `stop()` and `release()`
   deactivate the session with `NotifyOthersOnDeactivation`, which is what lets a paused music app
-  resume — unless another recorder in your process still holds the session. On Android
+  resume — unless a player of the suite is still loaded, or you pass `managesAudioSession = false`. On Android
   `MediaRecorder` does not touch audio focus either way.
 
 ## Input level

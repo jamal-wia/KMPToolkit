@@ -121,6 +121,12 @@ public interface EngineSink {
      * Audio of [track]. [buffer] holds [frames] interleaved frames from [offset] (an index into the array) and is
      * copied before this returns, so the engine may reuse it.
      *
+     * A source the platform delivers nothing for while it is silent (device audio with nothing playing) delivers
+     * zeros for that time or names it in [platformGapFrames]: positions would otherwise drift against the other track.
+     *
+     * @param captureTimeNanos when the first frame was captured, or null when unknown. Every engine of a platform uses
+     *   the same monotonic clock: `CLOCK_MONOTONIC` on Android, host time on Apple platforms, the clock of
+     *   `System.nanoTime` on desktop. Two sources are lined up by these times.
      * @param platformGapFrames frames the platform lost right before this block.
      */
     public fun onAudio(

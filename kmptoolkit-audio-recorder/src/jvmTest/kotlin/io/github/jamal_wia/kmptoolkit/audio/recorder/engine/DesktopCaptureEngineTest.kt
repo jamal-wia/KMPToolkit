@@ -2,6 +2,12 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
+import io.github.jamal_wia.kmptoolkit.audio.recorder.StreamOutput
+import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingOutputs
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.PerTrackRates
+import io.github.jamal_wia.kmptoolkit.audio.recorder.RateConversion
+import io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureFormat
+import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Applied
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceId
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources
@@ -41,6 +47,7 @@ import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -84,6 +91,12 @@ class DesktopCaptureEngineTest {
 
     private fun engine(of: FakeDesktopAudioHost = host) =
         DesktopCaptureEngine(of, UnavailableEncoderPort, DesktopMonitor(of), EmptyCoroutineContext)
+
+    private fun raw(format: CaptureFormat, sources: AudioSources = AudioSources.microphone()) = RecordingRequest(
+        outputs = RecordingOutputs(stream = StreamOutput()),
+        sources = sources,
+        format = format,
+    )
 
     private suspend fun AudioInputEngine.opened(request: RecordingRequest = request(files = emptyList())) =
         assertIs<EngineOpenResult.Opened>(open(EngineOpenSpec(request, 1), sink))
@@ -136,6 +149,42 @@ class DesktopCaptureEngineTest {
     }
 
     @Test
+    fun `a device that only runs at another rate is converted when the request allows it`() = runTest {
+        host.rates = setOf(48_000)
+        val format = CaptureFormat(sampleRate = 16_000, rateConversion = RateConversion.AllowLibraryResampler)
+
+        val opened = engine().opened(raw(format))
+
+        assertEquals(48_000, opened.format.resampledFrom)
+        assertEquals(48_000, host.captures.single().format.sampleRate)
+    }
+
+    @Test
+    fun `a host that answers with its own rate is converted when the request allows it`() = runTest {
+        host.granted = { DesktopStreamFormat(44_100, it.channelCount, it.sampleFormat) }
+        val format = CaptureFormat(sampleRate = 16_000, rateConversion = RateConversion.AllowLibraryResampler)
+
+        assertEquals(44_100, engine().opened(raw(format)).format.resampledFrom)
+    }
+
+    @Test
+    fun `two sources name the rate of each track`() = runTest {
+        val native = FakeDesktopAudioHost(DesktopAudioRuntime.NATIVE_MACOS)
+        native.granted = { DesktopStreamFormat(48_000, it.channelCount, it.sampleFormat) }
+        val engine = engine(native)
+        val format = CaptureFormat(sampleRate = 16_000, rateConversion = RateConversion.AllowLibraryResampler)
+        val sources = AudioSources.combined(
+            AudioSources.microphone(),
+            AudioSources.deviceAudio(DeviceAudioScope.System),
+            TrackLayout.Separate,
+        )
+
+        engine.opened(raw(format, sources))
+
+        assertEquals(listOf<Int?>(48_000, 48_000), (engine as PerTrackRates).trackRates)
+    }
+
+    @Test
     fun `every host failure of open has its recorder error`() = runTest {
         val runtimeMissing = Unsupported(UnsupportedCode.UNSUPPORTED_RUNTIME)
         val expected: Map<DesktopAudioError, (RecorderError) -> Boolean> = mapOf(
@@ -149,6 +198,9 @@ class DesktopCaptureEngineTest {
             DesktopAudioError.DEVICE_LOST to { it == RecorderError.InputUnavailable(null) },
             DesktopAudioError.FAILED to {
                 it is RecorderError.EngineFailure && it.operation == RecorderOperation.PREPARE
+            },
+            DesktopAudioError.PLATFORM_CANNOT to {
+                it == RecorderError.UnsupportedSource(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
             },
         )
         assertEquals(DesktopAudioError.entries.toSet(), expected.keys)
@@ -215,7 +267,7 @@ class DesktopCaptureEngineTest {
             files = emptyList(),
             sources = AudioSources.combined(
                 AudioSources.microphone(),
-                AudioSources.deviceAudio(DeviceAudioScope.Process(42)),
+                AudioSources.deviceAudio(DeviceAudioScope.Process(42, includeChildren = false)),
                 TrackLayout.Separate,
             ),
         )
@@ -224,7 +276,9 @@ class DesktopCaptureEngineTest {
         engine.start()
         native.captures[1].deliver(0.5f)
 
-        assertEquals(42L, assertIs<DesktopDeviceAudioTarget.OtherProcess>(native.targets.single()).pid)
+        val target = assertIs<DesktopDeviceAudioTarget.OtherProcess>(native.targets.single())
+        assertEquals(42L, target.pid)
+        assertFalse(target.includeChildren)
         assertEquals(1, sink.audio.single().track)
     }
 
@@ -402,6 +456,30 @@ class DesktopCaptureEngineTest {
         val report = engine(native).support(asked)
         assertEquals(Support.Supported, report.processing[ProcessingFeature.ECHO_CANCELLATION])
         assertIs<Support.No>(report.processing[ProcessingFeature.VOICE_ISOLATION])
+    }
+
+    @Test
+    fun `processing that would switch on more than was asked is refused`() = runTest {
+        val native = FakeDesktopAudioHost(DesktopAudioRuntime.NATIVE_MACOS)
+        native.voice = setOf(
+            DesktopVoiceFeature.NOISE_SUPPRESSION,
+            DesktopVoiceFeature.ECHO_CANCELLATION,
+            DesktopVoiceFeature.GAIN_CONTROL,
+        )
+        native.tied = setOf(DesktopVoiceFeature.NOISE_SUPPRESSION, DesktopVoiceFeature.ECHO_CANCELLATION)
+        val asked = RecordingRequest(
+            outputs = request(files = emptyList()).outputs,
+            processing = ProcessingRequest(noiseSuppression = Toggle.On),
+        )
+        val notOffered = Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED)
+
+        val report = engine(native).support(asked)
+        val error = engine(native).refused(asked)
+
+        assertEquals(Support.No(notOffered), report.processing[ProcessingFeature.NOISE_SUPPRESSION])
+        assertEquals(Support.Supported, report.processing[ProcessingFeature.ECHO_CANCELLATION])
+        assertEquals(RecorderError.UnsupportedProcessing(ProcessingFeature.NOISE_SUPPRESSION, notOffered), error)
+        assertTrue(native.captures.isEmpty())
     }
 
     @Test

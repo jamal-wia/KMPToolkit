@@ -2,7 +2,7 @@
 
 > **8.0.0 (unreleased).** The recorder API was replaced. What follows still describes 7.0.0 and will be rewritten
 > before the release; until then the KDoc of `AudioRecorder`, `RecordingRequest` and `RecorderState` is the
-> reference, and the changes are listed under `[Unreleased]` in `CHANGELOG.md`. No platform captures audio yet.
+> reference, and the changes are listed under `[Unreleased]` in `CHANGELOG.md`.
 
 Every public symbol in `io.github.jamal_wia.kmptoolkit.audio.recorder`, its contract, and its
 thread-safety.
@@ -21,8 +21,13 @@ public fun createAudioRecorder(
 public fun createAudioRecorder(
     config: AudioRecorderConfig = AudioRecorderConfig(),
     coroutineContext: CoroutineContext = Dispatchers.Default,
+    managesAudioSession: Boolean = true,
 ): AudioRecorder
 ```
+
+iOS `managesAudioSession`: `true` holds the shared `AVAudioSession` for recording from `prepare` until release
+(one recorder of the process at a time); `false` never touches it and fails `prepare` unless the category is
+`PlayAndRecord` or `Record`. See [`05-platform-notes.md`](05-platform-notes.md#ios).
 
 Returns a recorder backed by `MediaRecorder` / `AVAudioRecorder`. The factory is per-platform rather
 than `expect`/`actual` because only Android needs a `Context`; construct it in your platform layer
@@ -442,7 +447,7 @@ public sealed interface RecorderError {
     public data class UnsupportedFormat(val format: AudioFormat) : RecorderError
     public data class EngineFailure(val operation: RecorderOperation, val cause: Throwable? = null) : RecorderError
     public data class RecordingLost(val reason: InterruptionReason, val cause: Throwable? = null) : RecorderError
-    // Since 8.0.0, not yet returned by the recorder:
+    // Since 8.0.0:
     public data class MicrophoneBusy(val owner: RecordingId?) : RecorderError
     public data class UnsupportedProcessing(val feature: ProcessingFeature, val reason: Unsupported) : RecorderError
     public data class UnsupportedSource(val reason: Unsupported) : RecorderError
@@ -481,8 +486,8 @@ public sealed interface InterruptionReason {
     public data object AudioSessionInterrupted : InterruptionReason
     public data object MicrophoneSilenced : InterruptionReason
     public data object StorageLow : InterruptionReason
-    public data object InputDeviceLost : InterruptionReason      // since 8.0.0, not yet reported
-    public data object ProjectionStopped : InterruptionReason    // since 8.0.0, not yet reported
+    public data object InputDeviceLost : InterruptionReason      // since 8.0.0
+    public data object ProjectionStopped : InterruptionReason    // since 8.0.0
     public data class EngineDied(public val platformCode: Int? = null) : InterruptionReason
 }
 ```
@@ -567,7 +572,7 @@ MP3 — see [`03-guide.md`](03-guide.md#choosing-a-format).
 
 ## Types of the 8.0.0 contract
 
-Public since 8.0.0 and **not yet used by the recorder**: `prepare` still takes a path. Invalid literal arguments throw
+Public since 8.0.0: `prepare` takes a `RecordingRequest`. Invalid literal arguments throw
 `IllegalArgumentException`.
 
 | Type | Holds | Bounds |
@@ -603,6 +608,13 @@ applied between writes for encoded files. A file output that falls further behin
 `OutputError.Backlog` after writing what was queued. On iOS files are created with `CompleteUnlessOpen`; a split
 recording that goes on while the device is locked has not been observed on a device yet.
 
+## Monitoring (8.0.0)
+
+Hearing yourself starts with `start()`, not with `prepare()`, stops while the recording is paused and returns on
+`resume()`. `prepare()` refuses a `monitoring` the platform cannot do now with `RecorderError.UnsupportedSource`. When
+the headphones or the output are lost, or the monitor cannot be started again, the recording goes on and
+`RecordingEvent.MonitoringStopped` is told; the next `resume()` tries again.
+
 ## Mixed microphone and device audio (8.0.0)
 
 With `TrackLayout.Mixed` the two sources are added in the recorder, after conversion to the requested rate, so the
@@ -614,9 +626,29 @@ late: it is told once per stall, when the source is back or at stop, with the po
 that comes back is aligned again by its capture time, so none of the audio it delivers afterwards is dropped. The
 monitor hears the microphone only.
 
+Capture times of the two sources more than 2 s apart at their first blocks are taken to come from different clocks:
+the mix is then lined up by arrival time, and separate tracks are not lined up.
+
 ## Separate tracks of combined sources (8.0.0)
 
 With `TrackLayout.Separate` both tracks are positions on one time line, taken from the capture time of their first
 blocks (again after a pause): frame 0 is the same instant in both files, the track that started later is preceded by
 silence and reported as `LossCause.SourceStalled`. An engine that gives no capture time cannot be lined up: its track
 starts at its first frame.
+
+## `BroadcastAudioForwarder` (iOS only)
+
+```kotlin
+public class BroadcastAudioForwarder(channel: BroadcastAudioChannel, outputs: BroadcastOutputs = BroadcastOutputs()) {
+    public fun forward(sampleBuffer: CMSampleBufferRef, type: RPSampleBufferType)
+    public fun broadcastFinished()
+}
+```
+
+The broadcast upload extension's side of `BroadcastAudioChannel`. Create one in the extension's
+`RPBroadcastSampleHandler`, pass every sample buffer to `forward` (only `audioApp` and `audioMic` are used) and call
+`broadcastFinished` at the end. It writes a ring file per track into the App Group container. Calls come from one
+thread at a time. While it forwards it writes a heartbeat into the ring every 500 ms, so a silent broadcast is not
+taken for a dead one; `broadcastFinished` stops it. It never throws while forwarding: without the App Group, or for a format other than 16-bit or Float32
+linear PCM with one or two channels, the audio is dropped. `outputs` asking for WAV or FLAC files is refused with
+`IllegalArgumentException`: the extension does not write its own files yet. The app records from the channel with `AudioSources.broadcastExtension`.

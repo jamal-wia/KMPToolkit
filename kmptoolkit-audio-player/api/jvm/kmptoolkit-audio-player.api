@@ -267,6 +267,11 @@ public final class io/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPla
 	public static synthetic fun writeAll$default (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer;[FIILkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }
 
+public final class io/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayerFactory_jvmKt {
+	public static final fun createLiveAudioPlayer (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackConfig;Lio/github/jamal_wia/kmptoolkit/audio/player/live/DesktopLiveBackend;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer;
+	public static synthetic fun createLiveAudioPlayer$default (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackConfig;Lio/github/jamal_wia/kmptoolkit/audio/player/live/DesktopLiveBackend;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer;
+}
+
 public abstract interface class io/github/jamal_wia/kmptoolkit/audio/player/live/LiveOutputEngine {
 	public abstract fun close ()V
 	public abstract fun drain (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;

@@ -38,6 +38,8 @@ internal class TrackAligner(private val sampleRate: Int) {
     private fun firstStart(block: FrameBlock): Long {
         val capture: Long = block.captureTimeNanos ?: return base
         val first: Long = anchorNanos ?: capture.also { anchorNanos = it }
+        // Capture times of different clocks line nothing up.
+        if (!captureTimesComparable(capture, first)) return base
         return base + alignmentOffset(sampleRate, capture, 0, first, 0)
     }
 

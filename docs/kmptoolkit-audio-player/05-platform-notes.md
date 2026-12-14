@@ -168,21 +168,24 @@ The default is the main bundle and no subdirectories. The donor implementation h
 `compose-resources` fallback; this library will not guess at a resource layout on your behalf.
 
 **The audio session** is the one piece of process-wide state involved. With
-`managesAudioSession = true` (the default), loading a source sets the shared `AVAudioSession` to
-`AVAudioSessionCategoryPlayback` and activates it. That is what makes audio play with the ringer
-switch silenced, and without it most callers would report the player as "silently broken". It does
-not by itself keep audio going once the app is in the background or the screen locks — that needs
-the `audio` background mode, below.
+`managesAudioSession = true` (the default), a player holds the shared `AVAudioSession` for playback
+from a load until the source is released (`unload()`, `release()`, or a load that fails or is
+cancelled), through the coordinator the suite's recorder and video player share. Alone, that sets
+`AVAudioSessionCategoryPlayback` and activates the session, which is what makes audio play with the
+ringer switch silenced. It does not by itself keep audio going once the app is in the background or
+the screen locks — that needs the `audio` background mode, below.
 
-`release()` and `unload()` never deactivate the session: it is process-wide and the app's other
-audio may be using it, and activating it again does not stack, so nothing accumulates. An app that
-wants other apps' audio, which the activation interrupted, to resume deactivates the session
-itself with `setActive(false, withOptions: .notifyOthersOnDeactivation)`, or passes
-`managesAudioSession = false` and owns the session entirely.
+While a recorder of the suite holds the input, a load leaves the category at `PlayAndRecord`, so it
+cannot take the input away from the recording. When the last hold of the process is given back, the
+category, mode and options found before the first one are restored. A player never deactivates the
+session: an app that wants other apps' audio, which the activation interrupted, to resume
+deactivates it itself with `setActive(false, withOptions: .notifyOthersOnDeactivation)`, or passes
+`managesAudioSession = false` and owns the session entirely. A session the system refuses (during a
+phone call, for example) fails the load: the state is `PlayerState.Error`.
 
-Pass `managesAudioSession = false` when the app owns its session — in particular when it also
-records, where the category has to be `PlayAndRecord` and switching it under the recorder's feet
-breaks it:
+The coordinator sees only the suite's own modules. An app that runs its own `AVAudioEngine`,
+recorder or other audio next to a player passes `managesAudioSession = false` and owns the session,
+otherwise a load still switches the category under it:
 
 ```kotlin
 val player: AudioPlayer = createAudioPlayer(managesAudioSession = false)

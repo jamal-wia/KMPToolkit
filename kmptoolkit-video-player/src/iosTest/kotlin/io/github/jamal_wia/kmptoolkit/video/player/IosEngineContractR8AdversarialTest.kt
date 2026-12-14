@@ -71,8 +71,8 @@ class IosEngineContractR8AdversarialTest {
                 assertEquals(AVAudioSessionCategoryPlayback, session.category)
                 assertEquals(AVAudioSessionModeMoviePlayback, session.mode)
             }
-            // Documented: the session is left as it is after release().
-            assertEquals(AVAudioSessionCategoryPlayback, session.category, "release() must not undo the category")
+            // Documented: the last release puts the category found before the load back.
+            assertEquals(AVAudioSessionCategoryAmbient, session.category, "release() must restore the category")
         } finally {
             session.resetToAmbient()
             session.setActive(false, error = null)

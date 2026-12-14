@@ -12,6 +12,7 @@ import io.github.jamal_wia.kmptoolkit.core.audio.DesktopSampleFormat
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStallWatch
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamFormat
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopVoiceFeature
+import io.github.jamal_wia.kmptoolkit.core.audio.ffm.GapLog
 import io.github.jamal_wia.kmptoolkit.core.audio.ffm.SampleRing
 import java.lang.foreign.MemorySegment
 import java.lang.foreign.ValueLayout
@@ -40,6 +41,10 @@ internal class Route(
     val follow: (() -> MacDevice?)?,
     val initial: Int,
     val open: (device: Int, io: MacIo) -> MacUnit,
+    /** Whether a unit no longer fits, though its device is the same: the voice unit's output moved. */
+    val stale: (MacUnit) -> Boolean = { false },
+    /** Whether the old unit has to be gone before a new one is opened. */
+    val exclusive: Boolean = false,
 )
 
 /**
@@ -58,10 +63,18 @@ internal abstract class MacStream(
     // low-level-sync: native-callback - written by the real-time IO thread
     private val cycles: AtomicLong = AtomicLong()
 
-    private val io = MacIo { samples, frames, hostTimeNanos ->
-        cycles.incrementAndGet()
-        onIo(samples, frames, hostTimeNanos)
-        wake()
+    private val io = object : MacIo {
+        override fun process(samples: MemorySegment, frames: Int, hostTimeNanos: Long) {
+            cycles.incrementAndGet()
+            onIo(samples, frames, hostTimeNanos)
+            wake()
+        }
+
+        override fun lost(frames: Int) {
+            cycles.incrementAndGet()
+            onLost(frames)
+            wake()
+        }
     }
 
     // Guarded by [lock].
@@ -83,6 +96,7 @@ internal abstract class MacStream(
                 while (!halt.value) {
                     failure.value?.let { error ->
                         finish(this)
+                        died()
                         report(error)
                         return
                     }
@@ -93,6 +107,7 @@ internal abstract class MacStream(
             } catch (error: Exception) {
                 if (!halt.value) {
                     finish(this)
+                    died()
                     report(DesktopAudioException(DesktopAudioError.FAILED, error))
                 }
             } finally {
@@ -124,7 +139,10 @@ internal abstract class MacStream(
     fun prepare(): MacUnit = route.open(device, io).also { opened -> lock.submit { unit = opened } }
 
     /** Copies between [samples] and the ring. Real-time thread. */
-    protected abstract fun onIo(samples: MemorySegment, frames: Int, hostTimeNanos: Long?)
+    protected abstract fun onIo(samples: MemorySegment, frames: Int, hostTimeNanos: Long)
+
+    /** A cycle of [frames] frames that never reached the unit's buffer. Real-time thread. */
+    protected open fun onLost(frames: Int) = Unit
 
     /** Delivers or produces one block; `false` when there is nothing to do until the next IO cycle. */
     protected abstract fun step(): Boolean
@@ -133,9 +151,8 @@ internal abstract class MacStream(
 
     protected abstract fun routeChanged(device: DesktopDevice)
 
-    /** Whether [other] can take the place of the unit in use without the caller noticing a change of format. */
-    protected open fun sameFormat(other: MacUnit, current: MacUnit): Boolean =
-        other.sampleRate == current.sampleRate && other.channelCount == current.channelCount
+    /** The run ended on a failure; no lock is held. */
+    protected open fun died() = Unit
 
     /** Before a run: what arrived while stopped is stale. */
     protected open fun beforeStart() = Unit
@@ -154,9 +171,10 @@ internal abstract class MacStream(
 
     fun start() {
         lock.exclusive {
-            val opened: MacUnit = unit ?: return@exclusive
             val last: Worker? = worker
             if (closed || (last != null && !last.halt.value && last.failure.value == null)) return@exclusive
+            // Gone when it could not be opened again.
+            val opened: MacUnit = unit ?: throw DesktopAudioException(DesktopAudioError.FAILED)
             beforeStart()
             val next = Worker(last)
             currentThread = next.thread
@@ -176,33 +194,69 @@ internal abstract class MacStream(
      * default is moved here when the default is another device now.
      */
     fun present(): Boolean {
-        val follow: (() -> MacDevice?) = route.follow ?: return api.isAlive(lock.exclusive { device })
-        val now: MacDevice = follow() ?: return false
+        val follow: (() -> MacDevice?)? = route.follow
+        val now: MacDevice? = if (follow == null) null else follow() ?: return false
         return lock.exclusive {
-            if (now.handle == device) api.isAlive(device) else moveTo(now)
+            if (now != null && now.handle != device) moveTo(now) else api.isAlive(device) && refresh()
         }
     }
 
+    /** Lock held. */
+    private fun refresh(): Boolean {
+        val current: MacUnit = unit ?: return true
+        return !route.stale(current) || swap(device)
+    }
+
+    /** Whether it was started and has neither been stopped nor died. */
+    val running: Boolean get() = lock.exclusive { live() != null }
+
+    /** Lock held. */
+    private fun live(): Worker? = worker?.takeIf { !it.halt.value && it.failure.value == null }
+
     /** Lock held. `false` when the new default cannot take over, which loses the stream. */
     private fun moveTo(target: MacDevice): Boolean {
-        val running: Worker = worker?.takeIf { !it.halt.value } ?: return true
+        val running: Worker = live() ?: return true
+        if (!swap(target.handle)) return false
+        running.moved.value = target.device
+        wake()
+        return true
+    }
+
+    /** Opens the unit again on the same device, for a route that opens differently now. */
+    fun reopen() {
+        lock.exclusive {
+            if (closed || swap(device)) return@exclusive
+            val run: Worker = live() ?: return@exclusive
+            unit?.stop()
+            run.failure.value = DesktopAudioException(DesktopAudioError.DEVICE_LOST)
+            wake()
+        }
+    }
+
+    /** Lock held. Puts a new unit on [target] in place of the current one, started when the stream runs. */
+    private fun swap(target: Int): Boolean {
         val old: MacUnit = unit ?: return true
+        val rate: Int = old.sampleRate
+        val channels: Int = old.channelCount
+        if (route.exclusive) {
+            old.stop()
+            old.dispose()
+            unit = null
+        }
         val fresh: MacUnit = try {
-            route.open(target.handle, io)
-        } catch (_: DesktopAudioException) {
+            route.open(target, io)
+        } catch (_: Exception) {
             return false
         }
-        old.stop()
-        if (!sameFormat(fresh, old) || fresh.start() != 0) {
+        if (!route.exclusive) old.stop()
+        if (fresh.sampleRate != rate || fresh.channelCount != channels || (live() != null && fresh.start() != 0)) {
             fresh.dispose()
             return false
         }
-        old.dispose()
+        if (!route.exclusive) old.dispose()
         unit = fresh
-        device = target.handle
+        device = target
         afterStart(fresh)
-        running.moved.value = target.device
-        wake()
         return true
     }
 
@@ -264,6 +318,7 @@ internal class MacCaptureStream(
     watches: Watches?,
     private val framesPerBuffer: Int,
     private val sink: DesktopCaptureSink,
+    private val pair: VoicePair? = null,
 ) : DesktopCaptureStream {
 
     private lateinit var ring: SampleRing
@@ -275,34 +330,70 @@ internal class MacCaptureStream(
     private val readBack: MutableStateFlow<Map<DesktopVoiceFeature, Boolean>> = MutableStateFlow(emptyMap())
     override val applied: StateFlow<Map<DesktopVoiceFeature, Boolean>> = readBack.asStateFlow()
 
-    /** Frames that found the ring full. */
+    /** Frames of this run that never reached the ring. */
     // low-level-sync: native-callback - counted by the real-time thread
     private val dropped: AtomicLong = AtomicLong()
+
+    /** Of [dropped], those not yet noted in [gaps]: a gap is noted when sound follows it. */
+    // low-level-sync: native-callback - as for dropped
+    private val unnoted: AtomicLong = AtomicLong()
+
+    private val gaps: GapLog = GapLog()
 
     /** Host time of frame 0, from the latest IO cycle; [Long.MIN_VALUE] until one told. */
     // low-level-sync: native-callback - written by the real-time thread
     private val anchorNanos: AtomicLong = AtomicLong(Long.MIN_VALUE)
 
-    // Stream thread only.
-    private var reported: Long = 0
+    /** Host time where the latest IO cycle ended, on this unit or the one before; [NO_HOST_TIME] until one told. */
+    // low-level-sync: native-callback - as for anchorNanos
+    private val endNanos: AtomicLong = AtomicLong(NO_HOST_TIME)
+
+    /** Dropped frames that lie before the ring position being read. Stream thread only. */
+    private var passed: Long = 0
 
     private val stream: MacStream = object : MacStream("kmptoolkit-mac-capture", api, route, watches) {
-        override fun onIo(samples: MemorySegment, frames: Int, hostTimeNanos: Long?) {
+        override fun onLost(frames: Int) {
+            count(frames.toLong())
+            advance(frames)
+        }
+
+        override fun onIo(samples: MemorySegment, frames: Int, hostTimeNanos: Long) {
             val channels: Int = format.channelCount
-            if (hostTimeNanos != null) {
+            if (hostTimeNanos == NO_HOST_TIME) {
+                advance(frames)
+            } else {
+                // A hole in the host time is sound that never came: an overload, or a unit opened again.
+                val end: Long = endNanos.get()
+                val hole: Long = hostTimeNanos - end
+                if (end != NO_HOST_TIME && hole > nanosOf(frames.toLong())) count(framesIn(hole))
+                endNanos.set(hostTimeNanos + nanosOf(frames.toLong()))
                 anchorNanos.set(hostTimeNanos - nanosOf(ring.written / channels + dropped.get()))
             }
-            if (!ring.write(samples, frames * channels)) dropped.addAndGet(frames.toLong())
+            val length: Int = frames * channels
+            if (length > ring.space) {
+                count(frames.toLong())
+                return
+            }
+            // Noted before the write, so the reader knows of the gap no later than it sees what follows it.
+            val missing: Long = unnoted.get()
+            if (missing > 0 && gaps.add(ring.written, missing)) unnoted.set(0)
+            ring.write(samples, length)
         }
 
         override fun step(): Boolean {
             if (ring.available < block.size) return false
-            val first: Long = ring.consumed / format.channelCount + dropped.get()
+            val start: Long = ring.consumed
             ring.read(block, block.size)
-            val lost: Long = dropped.get()
-            val gap: Long = lost - reported
-            reported = lost
+            var gap = 0L
+            // A gap inside the block is told with it, but moves the time of the next one only.
+            var within = 0L
+            gaps.take(start + block.size) { position, frames ->
+                gap += frames
+                if (position <= start) passed += frames else within += frames
+            }
             val anchor: Long = anchorNanos.get()
+            val first: Long = start / format.channelCount + passed
+            passed += within
             val time: Long? = if (anchor == Long.MIN_VALUE) null else anchor + nanosOf(first)
             sink.onAudio(block, framesPerBuffer, time, gap)
             return true
@@ -310,12 +401,20 @@ internal class MacCaptureStream(
 
         override fun report(error: DesktopAudioException) = sink.onError(error)
 
+        override fun died() {
+            pair?.captureChanged(this)
+        }
+
         override fun routeChanged(device: DesktopDevice) = sink.onRouteChanged(device)
 
         override fun beforeStart() {
             ring.discard()
             anchorNanos.set(Long.MIN_VALUE)
-            reported = dropped.get()
+            endNanos.set(NO_HOST_TIME)
+            gaps.clear()
+            dropped.set(0)
+            unnoted.set(0)
+            passed = 0
         }
 
         override fun afterStart(unit: MacUnit) {
@@ -325,6 +424,19 @@ internal class MacCaptureStream(
 
     private fun nanosOf(frames: Long): Long = frames * NANOS_PER_SECOND / format.sampleRate
 
+    /** The nearest whole number of frames. */
+    private fun framesIn(nanos: Long): Long = (nanos * format.sampleRate + NANOS_PER_SECOND / 2) / NANOS_PER_SECOND
+
+    private fun count(lost: Long) {
+        dropped.addAndGet(lost)
+        unnoted.addAndGet(lost)
+    }
+
+    private fun advance(frames: Int) {
+        val end: Long = endNanos.get()
+        if (end != NO_HOST_TIME) endNanos.set(end + nanosOf(frames.toLong()))
+    }
+
     /** @throws DesktopAudioException when the device cannot be opened. */
     fun open(): MacCaptureStream {
         val unit: MacUnit = stream.prepare()
@@ -332,14 +444,26 @@ internal class MacCaptureStream(
         block = FloatArray(framesPerBuffer * unit.channelCount)
         ring = SampleRing(maxOf(unit.sampleRate / RING_SECONDS_PART * unit.channelCount, block.size * 4))
         readBack.value = unit.applied()
+        pair?.captureOpened(stream)
         return this
     }
 
-    override fun start() = stream.start()
+    override fun start() {
+        stream.start()
+        pair?.captureChanged(stream)
+    }
 
-    override fun stop() = stream.stop()
+    override fun stop() {
+        stream.stop()
+        pair?.captureChanged(stream)
+    }
 
-    override fun close() = stream.close()
+    override fun close() {
+        // The playback leaves the voice unit before the unit goes.
+        stop()
+        pair?.captureClosed(stream)
+        stream.close()
+    }
 }
 
 /**
@@ -352,11 +476,15 @@ internal class MacRenderStream(
     watches: Watches?,
     private val framesPerBuffer: Int,
     private val source: DesktopRenderSource,
+    private val pair: VoicePair? = null,
 ) : DesktopRenderStream {
 
     private lateinit var ring: SampleRing
     private lateinit var block: FloatArray
     private lateinit var silence: FloatArray
+
+    /** How many samples the thread keeps ahead of the device. */
+    private var ahead: Int = 0
 
     override lateinit var format: DesktopStreamFormat
         private set
@@ -371,7 +499,7 @@ internal class MacRenderStream(
     private val flushes: MutableStateFlow<Int> = MutableStateFlow(0)
 
     private val stream: MacStream = object : MacStream("kmptoolkit-mac-render", api, route, watches) {
-        override fun onIo(samples: MemorySegment, frames: Int, hostTimeNanos: Long?) {
+        override fun onIo(samples: MemorySegment, frames: Int, hostTimeNanos: Long) {
             val wanted: Int = frames * format.channelCount
             var done: Int = ring.read(samples, wanted)
             while (done < wanted) {
@@ -385,7 +513,7 @@ internal class MacRenderStream(
 
         override fun step(): Boolean {
             publish()
-            if (ring.available >= block.size * RENDER_BLOCKS || ring.space < block.size) return false
+            if (ring.available >= ahead || ring.space < block.size) return false
             val flush: Int = flushes.value
             val given: Int = source.read(block, framesPerBuffer).coerceIn(0, framesPerBuffer)
             block.fill(0f, given * format.channelCount, block.size)
@@ -415,8 +543,11 @@ internal class MacRenderStream(
         format = DesktopStreamFormat(unit.sampleRate, unit.channelCount, DesktopSampleFormat.FLOAT32)
         block = FloatArray(framesPerBuffer * unit.channelCount)
         silence = FloatArray(block.size)
-        ring = SampleRing(block.size * (RENDER_BLOCKS + 1))
+        // At least two IO cycles of the device, or a small block leaves part of every cycle silent.
+        ahead = maxOf(block.size * RENDER_BLOCKS, 2 * unit.ioFrames * unit.channelCount)
+        ring = SampleRing(ahead + block.size)
         latencyFrames = unit.latencyFrames
+        pair?.renderOpened(stream, unit.sampleRate, unit.channelCount)
         return this
     }
 
@@ -430,5 +561,8 @@ internal class MacRenderStream(
         publish()
     }
 
-    override fun close() = stream.close()
+    override fun close() {
+        stream.close()
+        pair?.renderClosed(stream)
+    }
 }

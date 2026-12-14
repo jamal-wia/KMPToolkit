@@ -25,9 +25,6 @@ internal expect object TestEnv {
     /** Makes [directory] refuse new entries; null when that is impossible here (running as root). */
     fun makeUnwritable(directory: String): AutoCloseable?
 
-    /** The number of open descriptors of this process, or null when the host cannot say. */
-    fun openDescriptorCount(): Long?
-
     /** Whether the host is Linux, whose common file systems (ext4, XFS, Btrfs, tmpfs, F2FS) limit a name to 255 UTF-8 bytes. */
     val isLinuxHost: Boolean
 

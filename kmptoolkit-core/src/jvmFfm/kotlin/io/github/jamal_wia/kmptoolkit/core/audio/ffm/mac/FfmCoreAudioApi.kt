@@ -18,6 +18,8 @@ import java.lang.foreign.ValueLayout.JAVA_LONG
 import java.lang.invoke.MethodHandle
 import java.lang.invoke.MethodHandles
 import java.lang.invoke.MethodType
+import java.nio.file.Files
+import java.nio.file.Path
 import java.util.UUID
 
 private const val SYSTEM_OBJECT: Int = 1
@@ -44,6 +46,20 @@ internal fun deviceKind(transport: Int, dataSource: Int): DesktopDeviceKind = wh
     else -> DesktopDeviceKind.UNKNOWN
 }
 
+/** Latency in frames of a device that runs at [deviceRate], counted at the [rate] of a stream. */
+internal fun atRate(frames: Long, rate: Int, deviceRate: Int): Long =
+    if (deviceRate > 0) frames * rate / deviceRate else frames
+
+/**
+ * The devices to set on a unit, as element to device. The voice-processing unit runs both of its elements: the input
+ * device belongs on element 1 and the output, which is what it cancels, on element 0.
+ */
+internal fun currentDevices(spec: MacUnitSpec): List<Pair<Int, Int>> = when {
+    spec.voice.isEmpty() -> listOf(0 to spec.device)
+    spec.echoDevice == 0 -> listOf(1 to spec.device)
+    else -> listOf(1 to spec.device, 0 to spec.echoDevice)
+}
+
 /** [CoreAudioApi] over `java.lang.foreign`: CoreAudio, AudioToolbox, CoreFoundation and the Objective-C runtime. */
 internal class FfmCoreAudioApi : CoreAudioApi {
 
@@ -54,6 +70,7 @@ internal class FfmCoreAudioApi : CoreAudioApi {
     // HAL
     private val propertySize = coreAudio.call("AudioObjectGetPropertyDataSize", JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS)
     private val propertyData = coreAudio.call("AudioObjectGetPropertyData", JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS)
+    private val setData = coreAudio.call("AudioObjectSetPropertyData", JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT, ADDRESS)
     private val createIoProc = coreAudio.call("AudioDeviceCreateIOProcID", JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, ADDRESS)
     private val destroyIoProc = coreAudio.call("AudioDeviceDestroyIOProcID", JAVA_INT, JAVA_INT, ADDRESS)
     private val startDevice = coreAudio.call("AudioDeviceStart", JAVA_INT, JAVA_INT, ADDRESS)
@@ -148,6 +165,11 @@ internal class FfmCoreAudioApi : CoreAudioApi {
         return if (read.toInt() == 0) null else buffer.getString(0)
     }
 
+    /** Input streams of a device, one buffer each in its IO cycles; `null` when it does not tell. */
+    private fun inputStreams(handle: Int): Int? = Arena.ofConfined().use { arena ->
+        property(arena, handle, "slay", "inpt")?.get(JAVA_INT, 0)
+    }
+
     /** Channels of all streams of one direction: the `AudioBufferList` of the stream configuration. */
     private fun channels(handle: Int, scope: String): Int = Arena.ofConfined().use { arena ->
         val list: MemorySegment = property(arena, handle, "slay", scope) ?: return 0
@@ -164,7 +186,7 @@ internal class FfmCoreAudioApi : CoreAudioApi {
         val outputs: Int = channels(handle, "outp")
         if (inputs == 0 && outputs == 0) return null
         val direction: String = if (inputs > 0) "inpt" else "outp"
-        val rate: Int = Arena.ofConfined().use { property(it, handle, "nsrt")?.get(JAVA_DOUBLE, 0)?.toInt() ?: 0 }
+        val rate: Int = nominalRate(handle)
         val rates: List<Int> = Arena.ofConfined().use { arena ->
             val ranges: MemorySegment? = property(arena, handle, "nsr#")
             // AudioValueRange pairs; a range is told by both ends.
@@ -188,9 +210,26 @@ internal class FfmCoreAudioApi : CoreAudioApi {
 
     override fun isAlive(handle: Int): Boolean = intProperty(handle, "livn") == 1
 
-    private fun latency(device: Int, input: Boolean): Long {
+    /** Device latency, safety offset, IO buffer and stream latency, in frames at [rate]. */
+    private fun latency(device: Int, input: Boolean, rate: Int): Long {
         val scope: String = if (input) "inpt" else "outp"
-        return listOf("ltnc", "saft", "fsiz").sumOf { (intProperty(device, it, scope) ?: 0).toLong() }
+        val ofDevice: Long = listOf("ltnc", "saft", "fsiz").sumOf { (intProperty(device, it, scope) ?: 0).toLong() }
+        val stream: Int? = streams(device, scope).firstOrNull()
+        val ofStream: Long = (stream?.let { intProperty(it, "ltnc") } ?: 0).toLong()
+        return atRate(ofDevice + ofStream, rate, nominalRate(device))
+    }
+
+    private fun ioFrames(device: Int, input: Boolean, rate: Int): Int {
+        val frames: Long = (intProperty(device, "fsiz", if (input) "inpt" else "outp") ?: 0).toLong()
+        return atRate(frames, rate, nominalRate(device)).toInt().coerceAtMost(MAX_FRAMES_PER_SLICE)
+    }
+
+    private fun streams(device: Int, scope: String): List<Int> = Arena.ofConfined().use { arena ->
+        property(arena, device, "stm#", scope)?.toArray(JAVA_INT)?.toList().orEmpty()
+    }
+
+    private fun nominalRate(device: Int): Int = Arena.ofConfined().use {
+        property(it, device, "nsrt")?.get(JAVA_DOUBLE, 0)?.toInt() ?: 0
     }
 
     // endregion
@@ -206,6 +245,14 @@ internal class FfmCoreAudioApi : CoreAudioApi {
         }
         throw DesktopAudioException(error, platformCode = status.toLong())
     }
+
+    // Callers only handle DesktopAudioException; a failed lookup or a bad handle must not slip past them.
+    private fun asDesktopFailure(error: Throwable): Throwable =
+        if (error is Exception && error !is DesktopAudioException) {
+            DesktopAudioException(DesktopAudioError.FAILED, error)
+        } else {
+            error
+        }
 
     private fun checked(status: Any?) {
         if (status as Int != 0) failed(status)
@@ -224,11 +271,11 @@ internal class FfmCoreAudioApi : CoreAudioApi {
             it.set(JAVA_INT, 32, 32)
         }
 
-    private fun hostNanos(timestamp: MemorySegment): Long? {
-        if (timestamp == MemorySegment.NULL) return null
+    private fun hostNanos(timestamp: MemorySegment): Long {
+        if (timestamp == MemorySegment.NULL) return NO_HOST_TIME
         val stamp: MemorySegment = timestamp.reinterpret(64L)
         // kAudioTimeStampHostTimeValid
-        if (stamp.get(JAVA_INT, 56) and 2 == 0) return null
+        if (stamp.get(JAVA_INT, 56) and 2 == 0) return NO_HOST_TIME
         return stamp.get(JAVA_LONG, 8) * timebase.first / timebase.second
     }
 
@@ -252,7 +299,7 @@ internal class FfmCoreAudioApi : CoreAudioApi {
         } catch (error: Throwable) {
             if (instance != MemorySegment.NULL) disposeInstance.invokeWithArguments(instance)
             arena.close()
-            throw error
+            throw asDesktopFailure(error)
         }
     }
 
@@ -265,9 +312,20 @@ internal class FfmCoreAudioApi : CoreAudioApi {
     ) : MacUnit {
         override val sampleRate: Int = spec.sampleRate
         override val channelCount: Int = spec.channelCount
-        override val latencyFrames: Long = latency(spec.device, spec.input)
+        override val latencyFrames: Long = latency(spec.device, spec.input, spec.sampleRate)
+        override val ioFrames: Int = ioFrames(spec.device, spec.input, spec.sampleRate)
 
         private val voice: Boolean = spec.voice.isNotEmpty()
+
+        override val echoDevice: Int = spec.echoDevice
+        private val echoRate: Int = spec.echo?.sampleRate ?: sampleRate
+        override val echoLatencyFrames: Long =
+            if (voice && spec.echoDevice != 0) latency(spec.echoDevice, input = false, echoRate) else 0L
+        override val echoIoFrames: Int =
+            if (voice && spec.echoDevice != 0) ioFrames(spec.echoDevice, input = false, echoRate) else 0
+
+        /** What fills the output element: the playback of a voice unit's [MacEcho], or the stream itself. */
+        private val rendering: MacIo = spec.echo?.io ?: io
 
         // Preallocated: the input procedure renders into them.
         private val samples: MemorySegment = arena.allocate(MAX_FRAMES_PER_SLICE * channelCount * 4L, 16L)
@@ -279,6 +337,11 @@ internal class FfmCoreAudioApi : CoreAudioApi {
 
         private fun set(property: Int, scope: Int, element: Int, value: Int) {
             set(property, scope, element, arena.allocate(JAVA_INT).also { it.set(JAVA_INT, 0, value) })
+        }
+
+        /** Sets a global property the unit may refuse, on an older system for one. */
+        private fun offer(property: Int, data: MemorySegment) {
+            setUnit.invokeWithArguments(instance, property, SCOPE_GLOBAL, 0, data, data.byteSize().toInt())
         }
 
         private fun get(property: Int): Int? {
@@ -303,17 +366,29 @@ internal class FfmCoreAudioApi : CoreAudioApi {
                 set(PROPERTY_ENABLE_IO, SCOPE_INPUT, 1, if (spec.input) 1 else 0)
                 set(PROPERTY_ENABLE_IO, SCOPE_OUTPUT, 0, if (spec.input) 0 else 1)
             }
-            set(PROPERTY_CURRENT_DEVICE, SCOPE_GLOBAL, 0, spec.device)
+            for ((element: Int, device: Int) in currentDevices(spec)) {
+                set(PROPERTY_CURRENT_DEVICE, SCOPE_GLOBAL, element, device)
+            }
             set(PROPERTY_MAXIMUM_FRAMES, SCOPE_GLOBAL, 0, MAX_FRAMES_PER_SLICE)
             if (spec.input) {
                 set(PROPERTY_STREAM_FORMAT, SCOPE_OUTPUT, 1, format)
                 set(PROPERTY_INPUT_CALLBACK, SCOPE_GLOBAL, 0, callback("onInput"))
                 if (voice) {
-                    // Nothing is played through this unit: its output element gets silence.
-                    set(PROPERTY_STREAM_FORMAT, SCOPE_INPUT, 0, format)
-                    set(PROPERTY_RENDER_CALLBACK, SCOPE_INPUT, 0, callback("onSilence"))
+                    // The output element plays the echo reference, or silence.
+                    val echo: MacEcho? = spec.echo
+                    val played: MemorySegment =
+                        if (echo == null) format else floatFormat(arena, echo.sampleRate, echo.channelCount)
+                    set(PROPERTY_STREAM_FORMAT, SCOPE_INPUT, 0, played)
+                    set(PROPERTY_RENDER_CALLBACK, SCOPE_INPUT, 0, callback(if (echo == null) "onSilence" else "onRender"))
                     val gain: Int = if (DesktopVoiceFeature.GAIN_CONTROL in spec.voice) 1 else 0
-                    set(PROPERTY_VOICE_GAIN, SCOPE_GLOBAL, 1, gain)
+                    // Best effort, like the ducking below: applied() reads back what the unit really does.
+                    offer(PROPERTY_VOICE_GAIN, arena.allocate(JAVA_INT).also { it.set(JAVA_INT, 0, gain) })
+                    // From macOS 14 the unit lowers other applications' sound unless told the minimum:
+                    // { mEnableAdvancedDucking = false, mDuckingLevel = kAUVoiceIOOtherAudioDuckingLevelMin }.
+                    offer(
+                        PROPERTY_VOICE_DUCKING,
+                        arena.allocate(8L, 4L).also { it.set(JAVA_INT, 4, DUCKING_LEVEL_MIN) },
+                    )
                 }
             } else {
                 set(PROPERTY_STREAM_FORMAT, SCOPE_INPUT, 0, format)
@@ -326,7 +401,10 @@ internal class FfmCoreAudioApi : CoreAudioApi {
         @Suppress("unused", "UNUSED_PARAMETER")
         fun onInput(client: MemorySegment, flags: MemorySegment, time: MemorySegment, bus: Int, frames: Int, data: MemorySegment): Int =
             guarded {
-                if (frames > MAX_FRAMES_PER_SLICE) return@guarded
+                if (frames > MAX_FRAMES_PER_SLICE) {
+                    io.lost(frames)
+                    return@guarded
+                }
                 buffers.set(JAVA_INT, 0, 1)
                 buffers.set(JAVA_INT, 8, channelCount)
                 buffers.set(JAVA_INT, 12, frames * channelCount * 4)
@@ -337,17 +415,20 @@ internal class FfmCoreAudioApi : CoreAudioApi {
 
         @Suppress("unused", "UNUSED_PARAMETER")
         fun onRender(client: MemorySegment, flags: MemorySegment, time: MemorySegment, bus: Int, frames: Int, data: MemorySegment): Int =
-            guarded {
+            guarded(onFailure = { silence(data) }) {
                 val list: MemorySegment = data.reinterpret(24L)
-                io.process(list.get(ADDRESS, 16).reinterpret(list.get(JAVA_INT, 12).toLong()), frames, hostNanos(time))
+                rendering.process(list.get(ADDRESS, 16).reinterpret(list.get(JAVA_INT, 12).toLong()), frames, hostNanos(time))
             }
 
         @Suppress("unused", "UNUSED_PARAMETER")
         fun onSilence(client: MemorySegment, flags: MemorySegment, time: MemorySegment, bus: Int, frames: Int, data: MemorySegment): Int =
-            guarded {
-                val list: MemorySegment = data.reinterpret(24L)
-                list.get(ADDRESS, 16).reinterpret(list.get(JAVA_INT, 12).toLong()).fill(0)
-            }
+            guarded { silence(data) }
+
+        /** Fills the one buffer of an output `AudioBufferList` with silence. */
+        private fun silence(data: MemorySegment) {
+            val list: MemorySegment = data.reinterpret(24L)
+            list.get(ADDRESS, 16).reinterpret(list.get(JAVA_INT, 12).toLong()).fill(0)
+        }
 
         override fun start(): Int = startUnit.invokeWithArguments(instance) as Int
 
@@ -386,32 +467,42 @@ internal class FfmCoreAudioApi : CoreAudioApi {
                 DesktopDeviceAudioTarget.OwnProcess -> listOf(requiredProcess(ProcessHandle.current().pid()))
                 is DesktopDeviceAudioTarget.OtherProcess -> listOf(requiredProcess(target.pid))
             }
-            val description: MemorySegment = objc.tapDescription(
-                numbers(arena, processes),
-                excluding = target == DesktopDeviceAudioTarget.WholeSystem,
-            )
             val holder: MemorySegment = arena.allocate(JAVA_INT)
-            val tapUid: String
-            try {
-                tapUid = text(arena, objc.uuidString(description)) ?: throw DesktopAudioException(DesktopAudioError.FAILED)
-                // Looked up here: these two exist from macOS 14.2 only.
-                checked(
-                    coreAudio.call("AudioHardwareCreateProcessTap", JAVA_INT, ADDRESS, ADDRESS)
-                        .invokeWithArguments(description, holder),
+            val tapUid: String = objc.pooled {
+                val description: MemorySegment = objc.tapDescription(
+                    numbers(arena, processes),
+                    excluding = target == DesktopDeviceAudioTarget.WholeSystem,
                 )
-            } finally {
-                objc.release(description)
+                try {
+                    val uid: String = text(arena, objc.uuidString(description))
+                        ?: throw DesktopAudioException(DesktopAudioError.FAILED)
+                    // Looked up here: these two exist from macOS 14.2 only.
+                    checked(
+                        coreAudio.call("AudioHardwareCreateProcessTap", JAVA_INT, ADDRESS, ADDRESS)
+                            .invokeWithArguments(description, holder),
+                    )
+                    uid
+                } finally {
+                    objc.release(description)
+                }
             }
             tap = holder.get(JAVA_INT, 0)
-            aggregate = createAggregate(arena, tapUid)
-            val format: MemorySegment = property(arena, tap, "tfmt") ?: throw DesktopAudioException(DesktopAudioError.FAILED)
-            val unit = Tap(arena, tap, aggregate, format.get(JAVA_DOUBLE, 0).toInt(), format.get(JAVA_INT, 28), io)
+            val output: Int = defaultDevice(input = false)
+            aggregate = createAggregate(arena, tapUid, output)
+            val description: MemorySegment = property(arena, tap, "tfmt")
+                ?: throw DesktopAudioException(DesktopAudioError.FAILED)
+            val format: TapFormat = tapFormat(description)
+                ?: throw DesktopAudioException(DesktopAudioError.UNSUPPORTED_FORMAT)
+            val total: Int = inputStreams(aggregate) ?: throw DesktopAudioException(DesktopAudioError.FAILED)
+            val buffers: Int = tapStreamCount(total, inputStreams(output) ?: 0)
+                ?: throw DesktopAudioException(DesktopAudioError.FAILED)
+            val unit = Tap(arena, tap, aggregate, format, total, buffers, io)
             unit.create()
             return unit
         } catch (error: Throwable) {
             destroyTap(tap, aggregate)
             arena.close()
-            throw error
+            throw asDesktopFailure(error)
         }
     }
 
@@ -464,8 +555,8 @@ internal class FfmCoreAudioApi : CoreAudioApi {
     private fun numbers(arena: Arena, values: List<Int>): MemorySegment = array(arena, values.map { number(arena, it) })
 
     /** A private aggregate of the default output and the tap, which has an input the tapped sound arrives on. */
-    private fun createAggregate(arena: Arena, tapUid: String): Int {
-        val output: String = stringProperty(defaultDevice(input = false), "uid ")
+    private fun createAggregate(arena: Arena, tapUid: String, device: Int): Int {
+        val output: String = stringProperty(device, "uid ")
             ?: throw DesktopAudioException(DesktopAudioError.DEVICE_NOT_FOUND)
         val tapEntry: MemorySegment = dictionary(
             arena,
@@ -477,7 +568,6 @@ internal class FfmCoreAudioApi : CoreAudioApi {
                 "uid" to string("io.github.jamal-wia.kmptoolkit.tap.${UUID.randomUUID()}", arena),
                 "name" to string("kmptoolkit tap", arena),
                 "private" to number(arena, 1),
-                "tapautostart" to number(arena, 1),
                 "master" to string(output, arena),
                 "subdevices" to array(arena, listOf(dictionary(arena, listOf("uid" to string(output, arena))))),
                 "taps" to array(arena, listOf(tapEntry)),
@@ -507,11 +597,16 @@ internal class FfmCoreAudioApi : CoreAudioApi {
         private val arena: Arena,
         private val tap: Int,
         private val aggregate: Int,
-        override val sampleRate: Int,
-        override val channelCount: Int,
+        private val format: TapFormat,
+        /** Input streams of the aggregate, of which the last [tapStreams] are the tap's. */
+        private val inputStreams: Int,
+        private val tapStreams: Int,
         private val io: MacIo,
     ) : MacUnit {
+        override val sampleRate: Int = format.sampleRate
+        override val channelCount: Int = format.channelCount
         override val latencyFrames: Long = 0L
+        private val input: TapInput = TapInput(format, tapStreams, arena)
         private var procedure: MemorySegment = MemorySegment.NULL
 
         fun create() {
@@ -522,26 +617,34 @@ internal class FfmCoreAudioApi : CoreAudioApi {
             val holder: MemorySegment = arena.allocate(ADDRESS)
             checked(createIoProc.invokeWithArguments(aggregate, stub, MemorySegment.NULL, holder))
             procedure = holder.get(ADDRESS, 0)
+            useTapStreamsOnly()
         }
 
-        /** `AudioDeviceIOProc`. The tap's stream is the last one, after whatever inputs the output device has. */
+        // The default output may have inputs of its own (a headset), which the aggregate would otherwise record.
+        private fun useTapStreamsOnly() {
+            if (inputStreams <= tapStreams) return
+            val usage: MemorySegment = streamUsage(arena, procedure, inputStreams, tapStreams)
+            checked(
+                setData.invokeWithArguments(
+                    aggregate, address(arena, "suse", "inpt"), 0, MemorySegment.NULL, usage.byteSize().toInt(), usage,
+                ),
+            )
+        }
+
+        /** `AudioDeviceIOProc`. */
         @Suppress("unused", "UNUSED_PARAMETER")
         fun onDevice(
             device: Int,
             now: MemorySegment,
-            input: MemorySegment,
+            data: MemorySegment,
             inputTime: MemorySegment,
             output: MemorySegment,
             outputTime: MemorySegment,
             client: MemorySegment,
         ): Int = guarded {
-            if (input == MemorySegment.NULL) return@guarded
-            val count: Int = input.reinterpret(8L).get(JAVA_INT, 0)
-            if (count < 1) return@guarded
-            val buffer: MemorySegment = input.reinterpret(8L + count * 16L).asSlice(8L + (count - 1) * 16L, 16L)
-            val bytes: Int = buffer.get(JAVA_INT, 4)
-            val frames: Int = bytes / (channelCount * 4)
-            if (frames > 0) io.process(buffer.get(ADDRESS, 8).reinterpret(bytes.toLong()), frames, hostNanos(inputTime))
+            if (data == MemorySegment.NULL) return@guarded
+            val frames: Int = input.read(data)
+            if (frames > 0) io.process(input.samples, frames, hostNanos(inputTime))
         }
 
         override fun start(): Int = startDevice.invokeWithArguments(aggregate, procedure) as Int
@@ -581,6 +684,8 @@ internal class FfmCoreAudioApi : CoreAudioApi {
         Arena.ofConfined().use { arena ->
             val bytes: MemorySegment = arena.allocateFrom(path)
             val url = createUrl.invokeWithArguments(MemorySegment.NULL, bytes, bytes.byteSize() - 1, 0.toByte()) as MemorySegment
+            // CFRelease(NULL) ends the process.
+            if (url == MemorySegment.NULL) throw DesktopAudioException(DesktopAudioError.FAILED)
             val output: MemorySegment = arena.allocate(40L, 8L)
             output.set(JAVA_DOUBLE, 0, sampleRate.toDouble())
             output.set(JAVA_INT, 8, fourCc("aac "))
@@ -599,7 +704,9 @@ internal class FfmCoreAudioApi : CoreAudioApi {
                 if (bitRate != null) setBitRate(arena, file, bitRate)
             } catch (error: Throwable) {
                 disposeFile.invokeWithArguments(file)
-                throw error
+                // The call erased or made the file; without its format it is not an .m4a.
+                Files.deleteIfExists(Path.of(path))
+                throw asDesktopFailure(error)
             }
             return AacFile(file, channelCount)
         }
@@ -646,12 +753,19 @@ internal class FfmCoreAudioApi : CoreAudioApi {
         private const val PROPERTY_INPUT_CALLBACK = 2005
         private const val PROPERTY_VOICE_BYPASS = 2100
         private const val PROPERTY_VOICE_GAIN = 2101
+        private const val PROPERTY_VOICE_DUCKING = 2108
+        private const val DUCKING_LEVEL_MIN = 10
 
         /** Runs an upcall body: a `Throwable` that escapes one ends the process. */
-        private inline fun guarded(body: () -> kotlin.Unit): Int = try {
+        private inline fun guarded(onFailure: () -> kotlin.Unit = {}, body: () -> kotlin.Unit): Int = try {
             body()
             0
         } catch (_: Throwable) {
+            try {
+                onFailure()
+            } catch (_: Throwable) {
+                // Nothing more can be done on the real-time thread.
+            }
             -1
         }
 

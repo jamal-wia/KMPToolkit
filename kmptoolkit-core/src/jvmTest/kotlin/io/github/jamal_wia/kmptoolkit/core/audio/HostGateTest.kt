@@ -70,7 +70,7 @@ class HostGateTest {
             .apply { isAccessible = true }
             .newInstance() as NativeAudioHostProvider
 
-        for (os: String in listOf("Windows 11", "Plan9")) assertNull(provider.create(os), os)
+        for (os: String in listOf("Plan9")) assertNull(provider.create(os), os)
     }
 
     @Test

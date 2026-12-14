@@ -2,12 +2,18 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder
 
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.AudioInputEngine
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.DesktopCaptureEngine
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.DesktopEncoderPort
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EncoderPort
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.DesktopMonitor
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.MonitorPort
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.encode.CommonEncoderPort
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.outputs.DefaultFileSinkFactory
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioHost
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioRuntime
 import io.github.jamal_wia.kmptoolkit.core.audio.desktopAudioHost
+import io.github.jamal_wia.kmptoolkit.files.FileAccess
+import io.github.jamal_wia.kmptoolkit.files.createFileAccess
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
 
@@ -15,7 +21,8 @@ import kotlinx.coroutines.Dispatchers
  * Creates an [AudioRecorder] for a desktop JVM, capturing the microphone through the operating system.
  *
  * On JDK 21 (Java Sound) only the microphone exists: processing, device audio and a choice of input by kind are
- * answered as unsupported. **No file is written yet:** a request with a file output fails with a typed error.
+ * answered as unsupported; the native hosts of JDK 22+ (macOS, Windows) add them. WAV and FLAC files are written on
+ * every runtime, AAC through the operating system's encoder behind a native host.
  *
  * @param coroutineContext where the recorder does its work. A `Job` in it is ignored.
  * @param backend [DesktopAudioBackend.Native] answers everything as unsupported when the native host cannot be used.
@@ -38,7 +45,7 @@ public fun createAudioRecorder(
  */
 @OptIn(ToolkitInternalApi::class)
 public fun createAudioInputs(backend: DesktopAudioBackend = DesktopAudioBackend.Auto): AudioInputs =
-    DefaultAudioInputs(desktopPorts(desktopHost(backend)).first)
+    DefaultAudioInputs(DesktopPorts(desktopHost(backend)).engine)
 
 /** The host behind [backend], or `null` when the one asked for cannot be had. */
 @OptIn(ToolkitInternalApi::class)
@@ -51,11 +58,13 @@ internal fun desktopHost(
     DesktopAudioBackend.Native -> host(true).takeIf { it.runtime != DesktopAudioRuntime.JAVA_SOUND_ONLY }
 }
 
+/** The platform ports of one recorder. */
 @OptIn(ToolkitInternalApi::class)
-internal fun desktopPorts(host: DesktopAudioHost?): Pair<AudioInputEngine, MonitorPort> {
-    if (host == null) return UnavailableAudioInputEngine() to UnavailableMonitorPort
-    val monitor = DesktopMonitor(host)
-    return DesktopCaptureEngine(host, UnavailableEncoderPort, monitor) to monitor
+internal class DesktopPorts(host: DesktopAudioHost?) {
+    val encoders: EncoderPort = CommonEncoderPort(DesktopEncoderPort(host))
+    val monitor: MonitorPort = if (host == null) UnavailableMonitorPort else DesktopMonitor(host)
+    val engine: AudioInputEngine =
+        if (host == null) UnavailableAudioInputEngine() else DesktopCaptureEngine(host, encoders, monitor)
 }
 
 @OptIn(ToolkitInternalApi::class)
@@ -63,15 +72,17 @@ internal fun createDesktopRecorder(
     host: DesktopAudioHost?,
     fileSystem: RecordingFileSystem,
     coroutineContext: CoroutineContext,
+    files: FileAccess = createFileAccess(),
 ): DefaultAudioRecorder {
-    val (engine: AudioInputEngine, monitor: MonitorPort) = desktopPorts(host)
+    val ports = DesktopPorts(host)
     return DefaultAudioRecorder(
-        engine = engine,
-        encoders = UnavailableEncoderPort,
-        monitor = monitor,
-        fileSinks = UnavailableFileSinks,
+        engine = ports.engine,
+        encoders = ports.encoders,
+        monitor = ports.monitor,
+        fileSinks = DefaultFileSinkFactory(files, ports.encoders, fileSystem, coroutineContext),
         fileSystem = fileSystem,
         workerContext = coroutineContext,
         epochClock = EpochClock { System.currentTimeMillis() },
+        requestPermission = host?.let { asked -> { asked.requestPermission() } },
     )
 }

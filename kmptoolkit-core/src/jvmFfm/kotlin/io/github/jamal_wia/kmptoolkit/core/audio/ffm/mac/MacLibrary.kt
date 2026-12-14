@@ -114,7 +114,20 @@ internal class MacObjectiveC {
         return description
     }
 
-    /** `description.UUID.UUIDString`, owned by the description's pool. */
+    private val poolPush = runtime.call("objc_autoreleasePoolPush", ADDRESS)
+    private val poolPop = runtime.run("objc_autoreleasePoolPop", ADDRESS)
+
+    /** Runs [block] in an autorelease pool: a thread of this process has none of its own. */
+    fun <T> pooled(block: () -> T): T {
+        val pool = poolPush.invokeWithArguments() as MemorySegment
+        try {
+            return block()
+        } finally {
+            poolPop.invokeWithArguments(pool)
+        }
+    }
+
+    /** `description.UUID.UUIDString`, autoreleased: only inside [pooled]. */
     fun uuidString(description: MemorySegment): MemorySegment {
         val uuid = plain.invokeWithArguments(description, sel("UUID")) as MemorySegment
         return plain.invokeWithArguments(uuid, sel("UUIDString")) as MemorySegment

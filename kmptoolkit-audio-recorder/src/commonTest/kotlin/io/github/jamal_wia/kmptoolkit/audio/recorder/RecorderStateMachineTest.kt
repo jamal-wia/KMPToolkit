@@ -93,6 +93,38 @@ class RecorderStateMachineTest {
     }
 
     @Test
+    fun anUndecidedPermissionIsAskedForWhereTheRecorderCanAsk() = runTest {
+        var asked = 0
+        val harness = Harness(this, requestPermission = { engine ->
+            asked++
+            engine.permissionState = PermissionState.Granted
+        })
+        harness.engine.permissionState = PermissionState.NotDetermined
+        assertTrue(harness.recorder.prepare(request()).isSuccess)
+        assertEquals(1, asked)
+        harness.recorder.cancel()
+        harness.engine.permissionState = PermissionState.Denied
+        assertEquals(RecorderError.PermissionDenied, harness.recorder.prepare(request()).errorOrNull())
+        assertEquals(1, asked)
+    }
+
+    @Test
+    fun monitoringWithoutAMicrophoneIsRefused() = runTest {
+        val harness = Harness(this)
+        val request = RecordingRequest(
+            outputs = RecordingOutputs(stream = StreamOutput()),
+            sources = AudioSources.deviceAudio(DeviceAudioScope.System),
+            monitoring = Monitoring(),
+        )
+
+        assertEquals(
+            RecorderError.UnsupportedSource(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED)),
+            harness.recorder.prepare(request).errorOrNull(),
+        )
+        assertTrue(harness.engine.calls.none { it == "open" })
+    }
+
+    @Test
     fun preChecksRefuseBeforeAnythingIsOpened() = runTest {
         val harness = Harness(this)
         harness.engine.permissionState = PermissionState.NotDetermined

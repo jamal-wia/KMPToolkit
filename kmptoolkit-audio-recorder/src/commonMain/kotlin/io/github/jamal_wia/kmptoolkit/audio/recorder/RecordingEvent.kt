@@ -157,6 +157,24 @@ public sealed interface RecordingEvent {
         override fun toString(): String = "SilenceChanged(recordingId=$recordingId, position=$position, silent=$silent)"
     }
 
+    /**
+     * Hearing yourself stopped, or could not start again, although the recording goes on: the headphones or the output
+     * were lost. It is tried again by the next resume.
+     */
+    public class MonitoringStopped(
+        override val recordingId: RecordingId,
+        override val position: Long,
+    ) : RecordingEvent {
+        override fun equals(other: Any?): Boolean =
+            this === other || other is MonitoringStopped &&
+                recordingId == other.recordingId &&
+                position == other.position
+
+        override fun hashCode(): Int = listOf(recordingId, position).hashCode()
+
+        override fun toString(): String = "MonitoringStopped(recordingId=$recordingId, position=$position)"
+    }
+
     /** The start trigger fired. */
     public class TriggerFired(
         override val recordingId: RecordingId,

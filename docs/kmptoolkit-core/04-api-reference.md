@@ -134,6 +134,99 @@ Details that tests pin down:
   count as it is when the write runs. A change queued from a background thread therefore never
   overrides a later one made on the main thread.
 
+## `AppAudioBus` (iOS only, package `...core.audio`)
+
+```kotlin
+public object AppAudioBus {
+    public fun subscribe(listener: AppAudioListener): () -> Unit
+    public fun follow(item: AVPlayerItem): () -> Unit
+}
+public fun interface AppAudioListener { public fun onAudio(source: Any, audio: AppAudioFrames) }
+public class AppAudioFrames(samples: FloatArray, frames: Int, sampleRate: Int, channelCount: Int)
+```
+
+The players call `follow` for every item, on the main thread. While somebody is subscribed, the item carries an
+`MTAudioProcessingTap` that passes the audio on unchanged and hands a copy to the listeners, on the system's audio
+threads. A streamed (HLS) item has no track to tap.
+
+## `SharedAudioSession` (iOS only, package `...core.audio`)
+
+```kotlin
+public val SharedAudioSession: AudioSessionCoordinator
+public fun newAudioSessionCoordinator(control: AudioSessionControl, notificationCenter: NSNotificationCenter = ...): AudioSessionCoordinator
+
+public interface AudioSessionCoordinator {
+    public fun acquire(need: AudioSessionNeed): AudioSessionHold
+    public val events: Flow<AudioSessionEvent>
+}
+public interface AudioSessionHold {
+    public fun release()
+    public fun reactivate()
+    public fun setPreferredInput(port: String?)
+}
+public class AudioSessionNeed(input: Boolean, mode: AudioSessionMode, options: AudioSessionOptions = ..., owner: String)
+```
+
+Reference-counted holds on the process-wide `AVAudioSession`. All `@ToolkitInternalApi`, as are the types they use
+(`AudioSessionMode`, `AudioSessionCategory`, `AudioSessionOptions`, `AudioSessionRefusedException`,
+`AudioSessionEvent`, `SessionSnapshot`, `AudioSessionControl`).
+
+| Rule | Contract |
+|---|---|
+| Category | `PlayAndRecord` while any input hold lives, otherwise `Playback`. |
+| Mode | The most recent input hold's; with no input hold, the most recent playback hold's. |
+| Options | Bluetooth HFP and high-quality recording (iOS 26) from the input hold; A2DP, default-to-speaker and mix-with-others are the OR over the live holds. In `Playback` only mix-with-others applies. |
+| Applying | `setCategory` only when the configuration changes or is unknown (first use, after the last release, after a media-services reset). The session is activated on every `acquire`. |
+| Single input | A second input hold is refused (`SET_CATEGORY`, domain `kmptoolkit`, code 1) and not counted. |
+| Restore | The category, mode and options found before the first hold are put back at the last release. |
+| Deactivation | Only when the hold released last is an input hold. |
+| Refusal | `acquire` throws `AudioSessionRefusedException` and counts nothing; `release` never throws. |
+| Preferred input | Set by port UID on a hold; cleared when that hold is released. |
+| Reactivation | `reactivate` applies the merged configuration if changed or unknown, activates, and sets the hold's preferred input again; no new epoch. A refusal throws and keeps the hold; a `PREFERRED_INPUT` refusal means the session is active and the preference was dropped. |
+| Events | Interruption began and ended, route change (with the port UIDs of the previous inputs), media-services reset, observed for any sender. No replay: subscribe before `acquire` (`launch(start = CoroutineStart.UNDISPATCHED)` or `onSubscription`). |
+
+```kotlin
+public class AudioSessionHoldSlot(coordinator: AudioSessionCoordinator) {
+    public fun adopt(owner: Any)
+    public fun acquire(need: AudioSessionNeed, owner: Any)
+    public fun release(owner: Any)
+    public fun releaseAll()
+}
+```
+
+The one hold of an object that loads one source after another (the players). A load takes over the hold of the
+one before with `adopt`, replaces it with `acquire` (new hold first, then the old one is released) and gives back
+what it still owns with `release` if it fails. Owners are compared by identity.
+
+## `SharedAudioEngine` (iOS only, package `...core.audio`)
+
+```kotlin
+public val SharedAudioEngine: AudioEngineHost
+public fun newAudioEngineHost(port: AudioEnginePort): AudioEngineHost
+
+public interface AudioEngineHost { public fun attach(client: AudioEngineClient): AudioEngineLease }
+public interface AudioEngineLease {
+    public fun start()
+    public fun stop()
+    public fun release()
+}
+```
+
+One `AVAudioEngine` for the process, used only on one private serial queue. All `@ToolkitInternalApi`, as are
+`AudioEngineClient`, `AudioEngineClientKind`, `AudioEngineInstance`, `AudioEnginePort`, `AudioEngineException` and
+`AudioEngineResetException`.
+
+| Behaviour | Contract |
+|---|---|
+| Lifetime | Created by the first `attach`, stopped and dropped by the last `release`. |
+| Running | While at least one lease has `start`ed and not `stop`ped. |
+| Clients | `INPUT` (one at a time), `PLAYER`, `MONITOR`. `onAttach`, `onDetach`, `onConfigurationChange` and `onEngineFailed` run on the engine queue and may call their lease. |
+| Voice processing | On while an input client is attached and it or a player client asks for it (a player alone never opens the microphone); switched only with the engine stopped. Every other client then gets `onConfigurationChange` before the restart. |
+| Attach failure | `onDetach` is not called; the client removes what it added before throwing. |
+| Session holds | Every client holds its own `AudioSessionHold` while its lease may run, and stops or releases the lease before the hold. |
+| Media-services reset | The engine is dropped, every client gets `onEngineFailed(AudioEngineResetException)` once, its lease is dead, and the next `attach` creates a new engine. |
+| Configuration change | Every client is told once, then the engine is restarted if needed; a failure goes to `onEngineFailed`. |
+
 ## `AudioModeOwner`, `CommunicationDeviceOwner` (Android only)
 
 Package `io.github.jamal_wia.kmptoolkit.core.audio`. `AudioManager.mode` and the communication device are one setting per
@@ -193,7 +286,7 @@ public interface NativeAudioHostProvider { fun create(osName: String): DesktopAu
 
 | Behaviour | Contract |
 |---|---|
-| Runtime gate | With `preferNative` on JDK 22+, the class `core.audio.ffm.NativeAudioHosts` is loaded by name; on older JDKs it is never asked for. macOS and Linux have a native host; on Windows the answer is the Java Sound host. A load failure (on Linux also: no `libpulse.so.0` or no sound server) falls back too and is kept in `nativeFailure`. |
+| Runtime gate | With `preferNative` on JDK 22+, the class `core.audio.ffm.NativeAudioHosts` is loaded by name; on older JDKs it is never asked for. macOS, Windows and Linux have native hosts. A load failure (on Linux also: no `libpulse.so.0` or no sound server) falls back too and is kept in `nativeFailure`. |
 | Failures | `DesktopAudioException` with a `DesktopAudioError` and, when the system gave one, its `platformCode`; a Java Sound host answers `openDeviceAudio` with `UNSUPPORTED_RUNTIME`. |
 | Formats | Samples cross the seam as interleaved `Float`. A `FLOAT32` request falls back to 16-bit when the device has no float line; `DesktopStream.format` says which. |
 | Threads | Each running stream has its own daemon thread. After `stop()` returns, no callback runs, unless `stop()` was called from that callback. Callbacks run on normal, never real-time, threads and one at a time per stream. |
@@ -216,10 +309,21 @@ The macOS host (JDK 22+, `ffm`):
 |---|---|
 | Capture rate | A plain capture runs at the device's own sample rate and, when the device has fewer, its channel count; `format` says which. Playback and voice processing take the format asked for. |
 | Devices | Ids are CoreAudio device UIDs. `value` is read from the system on every access; collectors get changes, looked for every 2 s. A default stream is moved to a new default within a second (`onRouteChanged`); a capture whose new default has another format ends with `DEVICE_LOST`. |
-| Voice processing | The voice-processing unit: echo cancellation and noise suppression come only together, gain control is separate. A playback stream is not paired with it. |
+| Voice processing | The voice-processing unit: echo cancellation and noise suppression come only together, and gain control only with them (`offersVoiceCombination`). While a voice capture runs, the voice-communication playback (the first of each) is played by the same unit, which is what it cancels; otherwise the playback has a unit of its own. Other applications are ducked as little as the system allows. |
 | Device audio | A process tap (macOS 14.2+), interleaved float in the tap's own format. A refused "System Audio Recording" permission delivers zeros. |
 | Permission | Read from `AVCaptureDevice`. `requestPermission()` needs `NSMicrophoneUsageDescription` in the responsible application, or macOS ends the process. |
 | AAC | `createAacWriter` writes `.m4a` through `ExtAudioFile`. |
+
+The Windows host (JDK 22+, `ffm`, WASAPI in shared mode, Windows 10 and newer):
+
+| Behaviour | Contract |
+|---|---|
+| Capture format | A plain capture runs at the device's mix rate (usually 48 kHz) and, when the device has fewer, its channel count; `format` says which. Playback takes the format asked for. Samples are float. |
+| Devices | Ids are MMDevice endpoint ids. `value` is read from the system on every access; collectors get changes, looked for every 2 s. A default stream is moved to a new default within a second, or at once when its device is invalidated (`onRouteChanged`). The stream keeps its format on the new device (the system converts), for a capture and a system loopback alike; it ends with `DEVICE_LOST` only when the new device cannot be opened or the system cannot say which it is. |
+| Voice processing | The Voice Capture DSP: echo cancellation, noise suppression and gain control, chosen separately, on a mono capture at 8000, 11025, 16000 or 22050 Hz (another asked rate gives 16000). With echo cancellation a silent playback runs on the default output and follows it, restarting the DSP; rounds in which the DSP has no output to listen to give no sound, and after 4 s without sound the capture ends with `DEVICE_LOST`. The microphone is held from `start` to `stop` only. Blocks of a processed capture carry no capture time and no count of lost frames. A playback stream is not paired with it. No voice isolation. |
+| Device audio | `WholeSystem` is a loopback of an output device (a named one with `deviceId`), kept running by a silent playback. `OwnProcess` and `OtherProcess` capture a process and its children from build 20348 (`OS_VERSION_TOO_OLD` below), at the default output's mix rate. One process without its children (`includeChildren = false`) is `PLATFORM_CANNOT`. `WholeSystem` includes this app's own output. |
+| Permission | Read from the privacy switches in the registry: `DENIED` when one says so, `GRANTED` when the user's says "Allow", else `UNKNOWN`. Windows shows no prompt. |
+| AAC | `createAacWriter` writes `.m4a` through the Media Foundation sink writer: 44100 or 48000 Hz, one or two channels, the offered bit rate (96 to 192 kbit/s) nearest to the asked one. An edition without the media features answers `UNSUPPORTED_RUNTIME`. |
 
 The Linux host (JDK 22+, `ffm`, over `libpulse`; PipeWire serves the same protocol):
 

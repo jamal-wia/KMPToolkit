@@ -9,7 +9,7 @@ silently folded into `Changed`, since minor version bumps are not yet a compatib
 
 ## [Unreleased]
 
-The shared contracts of 8.0.0 and the recorder core over them. No platform captures, plays or writes anything yet: the recorder's `prepare` fails with `InputUnavailable(UNSUPPORTED_RUNTIME)` on every platform until the engines land.
+The audio recorder is rebuilt around a PCM pipeline, captures on Android, iOS and desktop, and a live audio player joins the audio player.
 
 ### Breaking
 
@@ -21,31 +21,47 @@ The shared contracts of 8.0.0 and the recorder core over them. No platform captu
 - `kmptoolkit-audio-recorder`: new `RecorderError` cases (`MicrophoneBusy`, `UnsupportedProcessing`, `UnsupportedSource`, `UnsupportedCodec`, `InputUnavailable`, `OutputOpenFailed`, `StartRefused`) and `InterruptionReason` cases (`InputDeviceLost`, `ProjectionStopped`).
 - `kmptoolkit-files`: `FileAccess` gains the abstract `openWriter(path, expectedSize)` and `createWriter(path, options)`. A custom implementation must add it; a decorator written with `by delegate` forwards it. The `@ToolkitInternalApi` SPI gains `FileSystemOps.openForWrite` and `WritableFile.writeAt` and `size`.
 - `kmptoolkit-files-testing`: `FakeOperation` gains `OpenForWrite` (an exhaustive `when` over it needs a branch), and `FileAccessContract` checks `openWriter`, so a custom implementation that runs the contract must keep it.
+- `kmptoolkit-audio-recorder` (iOS): `createAudioRecorder` gains `managesAudioSession: Boolean = true` as its last parameter. Kotlin call sites compile unchanged; precompiled callers and Swift call sites pass the new argument.
+- `kmptoolkit-audio-recorder` (iOS): only one recorder of the process can hold the microphone. `prepare()` of a second one, while the first is prepared, fails with `MicrophoneBusy`.
+- `kmptoolkit-audio-recorder`, `kmptoolkit-audio-player`, `kmptoolkit-video-player` (iOS): releasing the last holder of the audio session restores the category, mode and options found before. A player used to leave the session in `Playback`.
 
 - `kmptoolkit-audio-recorder-testing`: `FakeAudioRecorder` is rewritten for the 8.0.0 `AudioRecorder`: `failNextOperationWith` is `failNext(operation, error)`, `emitLevel` takes a `LevelReading`, `advanceElapsed` is replaced by `emitChunk`, and `simulateRecordingLost`, `preparedPaths` and `completedRecordings` are removed (`requests` lists what was prepared).
 ### Added
 
 - `kmptoolkit-audio-recorder`: the value types of a recording request (`RecordingRequest`, `AudioSources`, `CaptureFormat`, `ProcessingRequest`, `InputSelection`, `RecordingOutputs`, the policies), of its read-back and results (`PreparedRecording`, `RecordingEvent`, `RecordingResult`, `AudioChunk`, `LevelReading`, `SupportReport`), `AudioInputs`, `wav.PcmFormat`, the Android `AudioSources.deviceAudio(projection)` and iOS `AudioSources.broadcastExtension` sources, and the internal engine, encoder and monitor ports.
+- `kmptoolkit-audio-recorder` (iOS): `BroadcastAudioForwarder`, which a broadcast upload extension uses to put app and microphone audio into the App Group. The app records from it with `AudioSources.broadcastExtension`.
 - `kmptoolkit-audio-recorder` and `-testing`: the `jvm` target.
-- `kmptoolkit-audio-recorder` (`jvm`): microphone capture over Java Sound (JDK 21): the live stream, levels, processors, pause, the device list, loss of the input device, a zero-signal silence heuristic that only reports and never ends a recording, and monitoring in the headphones. No file output yet, and processing, device audio and a choice of input by kind are answered as unsupported. On macOS with JDK 22+ the CoreAudio host adds processing, device audio and the choice by kind, and captures at the device sample rate. On Linux with JDK 22+ and PulseAudio or PipeWire the native host adds the choice of input by kind and whole-system device audio.
-- `kmptoolkit-audio-player`: the live player types (`live.LiveAudioPlayer`, `LivePlaybackConfig`, states, events, errors and the internal `LiveOutputEngine`). There is no platform factory yet.
+- `kmptoolkit-audio-recorder` (`jvm`): microphone capture over Java Sound (JDK 21): the live stream, levels, processors, pause, the device list, loss of the input device, a zero-signal silence heuristic that only reports and never ends a recording, and monitoring in the headphones. WAV and FLAC files; processing, device audio and a choice of input by kind are answered as unsupported. On macOS and Windows with JDK 22+ the CoreAudio and WASAPI hosts add processing, device audio and the choice by kind, and capture at the device sample rate, which the library resampler converts when the request allows it; AAC files are written by the system encoder. On Linux with JDK 22+ and PulseAudio or PipeWire the native host adds the choice of input by kind and whole-system device audio. On macOS noise suppression and echo cancellation are one switch that gain control needs too: other combinations are answered `COMBINATION_NOT_OFFERED`.
+- `kmptoolkit-audio-player`: the live player types (`live.LiveAudioPlayer`, `LivePlaybackConfig`, states, events, errors and the internal `LiveOutputEngine`).
 - `kmptoolkit-audio-recorder`: `wav.WavCodec`, `wav.WavWriter`, `openWavWriter`, `WavResult` and `WavError`: PCM16, PCM24 and float WAV files whose header is exact after every write.
-- `kmptoolkit-audio-recorder` (internal): the file outputs (WAV and encoded, split by duration or size, one file per separate track), the FLAC encoder, the Ogg page writer and Opus headers (`@ToolkitInternalApi`), the library resampler and the mixing of combined microphone and device sources. The platform factories do not use the file outputs yet. `TrackLayout.Mixed` is no longer refused.
+- `kmptoolkit-audio-recorder` (internal): the file outputs (WAV and encoded, split by duration or size, one file per separate track), the FLAC encoder, the Ogg page writer and Opus headers (`@ToolkitInternalApi`), the library resampler and the mixing of combined microphone and device sources.
 - `kmptoolkit-audio-recorder-testing`: `createTestAudioRecorder`, the real recorder over a `ScriptedAudioInput` (and in the recorder, the `@ToolkitInternalApi` `createAudioRecorder(engine, files, ...)` behind it).
 - `kmptoolkit-audio-recorder-testing`: a `FakeAudioRecorder` for the 8.0.0 interface, `ScriptedAudioInput`, `FakeAudioInputs` and `sineSamples`.
 - `kmptoolkit-audio-player` (internal): `createLiveAudioPlayer(engine, config, coroutineContext)`, the live player shared by the platforms: bounded queue, start threshold, underrun policy, drain and flush. An interruption pauses it and it never resumes by itself.
 - `kmptoolkit-audio-player-testing`: `FakeLiveAudioPlayer` and `ScriptedLiveOutput`.
 - `kmptoolkit-core` (internal, `@ToolkitInternalApi`): on Android, `AudioModeOwner` and `CommunicationDeviceOwner` (package `core.audio`), the reference-counted owners of the process-wide audio mode and communication device.
-- `kmptoolkit-core` (internal, `@ToolkitInternalApi`): on desktop, `DesktopAudioHost` over Java Sound with a runtime gate for native hosts on JDK 22+ and a CoreAudio host for macOS (devices, capture, playback, voice processing, process taps, permission, AAC writing) and a PulseAudio host for Linux (devices, capture, playback, the whole system's sound; needs `libpulse.so.0` and a running server, otherwise Java Sound serves); the `jvm` variant now exposes `kotlinx-coroutines-core`.
+- `kmptoolkit-core` (internal, `@ToolkitInternalApi`): on desktop, `DesktopAudioHost` over Java Sound with a runtime gate for native hosts on JDK 22+, a CoreAudio host for macOS (devices, capture, playback, voice processing, process taps, permission, AAC writing) and a WASAPI host for Windows (devices, capture, playback, voice capture DSP, loopback and process loopback, permission, AAC writing) and a PulseAudio host for Linux (devices, capture, playback, the whole system's sound; needs `libpulse.so.0` and a running server, otherwise Java Sound serves); the `jvm` variant now exposes `kotlinx-coroutines-core`.
 - `kmptoolkit-files`: `FileAccess.createWriter` creates a new file and keeps it open; recordings are written through it, so a split recording goes on while an iOS device is locked.
+- `kmptoolkit-audio-recorder`: monitoring starts with `start()`, stops while paused and returns on resume; `RecordingEvent.MonitoringStopped` is told when it is lost while the recording goes on.
+- `kmptoolkit-audio-recorder` (Android): `createAudioRecorder(context)` records: `AudioRecord` capture of the microphone and other apps' playback, WAV, FLAC, AAC and Opus files, monitoring, the library resampler when allowed, and `createAudioInputs(context)`.
+- `kmptoolkit-audio-recorder` (iOS): `createAudioRecorder()` records: the shared-engine microphone capture, the app's own playback and a broadcast extension, WAV, FLAC and AAC files, monitoring, and `createAudioInputs()`. Monitoring needs a microphone on every platform.
+- `kmptoolkit-audio-player`: `live.createLiveAudioPlayer` on Android, iOS and desktop.
 - `kmptoolkit-audio-recorder`: `LossCause.SourceStalled`, told once per stall; mixed sources are aligned by their capture times (again after a stall) and may arrive at different rates, separate tracks share one time line.
 - `kmptoolkit-files` (Android, iOS, `jvm`): `FileAccess.openWriter` returns a `FileWriter` for writing an existing file in place (`append`, `writeAt`, `sync`, `size`, `close`), with `UnexpectedSizeException` and `ClosedException`.
+- `kmptoolkit-core` (iOS, internal `@ToolkitInternalApi`, no compatibility promise): a coordinator of the process-wide `AVAudioSession` that merges what its holders need and restores the previous configuration, a shared `AVAudioEngine` host, and `AppAudioBus`, through which the iOS audio and video players hand what they play to app-audio capture (a processing tap on the `AVPlayerItem`, set only while something listens; streamed items cannot be tapped). The artifact now exposes `kotlinx-coroutines-core` on iOS.
 
 ### Changed
 
 - `kmptoolkit-audio-recorder`: `kmptoolkit-core` and `kmptoolkit-files` are now `api` dependencies.
 - `kmptoolkit-audio-recorder`: `release()` returns before the files of an active recording are closed (call `stop()` first when the file is needed at once); a `prepare()` of the same explicit path waits for them, as it does while a `stop()` or a system end is still writing them.
 - `kmptoolkit-audio-recorder`: `elapsed` leaves out the pre-roll, `level` also follows the input while waiting for sound, and a file that was deleted or replaced during the recording is reported `complete = false` with `FileError.NotFound`.
+- iOS: the recorder, the audio player and the video player share one audio-session coordinator. A player loading during a recording no longer switches the session to `Playback`, and a recording that ends under a loaded player leaves it in `Playback`.
+- iOS players: a session the system refuses to configure or activate now fails the load (`PlayerState.Error` / `VideoPlayerState.Error`) instead of being ignored.
+
+### Fixed
+
+- `kmptoolkit-files` on a Windows JVM: a rename onto a directory or an open of a directory is `IsADirectory` or `DirectoryNotEmpty` (was `AccessDenied`); a path below a regular file is `NotADirectory` (was `NotFound`, `Io` or an empty listing); `move` of a directory onto a file is `NotADirectory` (it used to replace the file); replacing a symbolic link to a directory is `Unsupported` (was `AccessDenied`).
+- `kmptoolkit-files` on a Windows JVM: within one process, `delete`, no-replace `move`, stats and listings no longer fail or lose a name because of a concurrent read, replace or removal of the same path.
 
 ## [7.0.0] - <date at release>
 

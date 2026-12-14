@@ -48,8 +48,17 @@ differently:
   `PathKey.of(path, CaseFolding.Always)` equates (case, separators, `.`/`..`). Other names of the same file —
   an 8.3 short name, an administrative share such as `\\localhost\C$\...`, a junction, symbolic link or `subst`
   drive — are coordinated like another process: the bounded retry, then `AccessDenied`. The gate is fair — a waiting
-  replace blocks later readers, so readers that never pause cannot starve it — and the wait is
-  interruptible: an interrupted thread gets `AccessDenied` with its interrupt flag set again.
+  replace blocks later readers, so readers that never pause cannot starve it. The waits of a read and of a
+  rename are interruptible: an interrupted thread gets `AccessDenied` with its interrupt flag set again. The waits
+  of a delete, a link, a stat, a listing and the open of a writer are uninterruptible.
+- **Deletes, links and stats are coordinated too.** While a name is being removed or replaced, Windows
+  refuses a new open or a stat of it (`AccessDenied`), or reports it absent for a moment. A `delete`
+  and a no-replace `move` (a hard link) therefore take the exclusive permit of their paths, so they
+  wait for the readers of those paths, and every stat takes a shared one.
+- **Listings are coordinated with renames.** NTFS can leave a name that is replaced while its directory
+  is listed out of that listing. A `list` and the renames into or out of the same directory wait for
+  each other (renames do not wait for one another). A change made by another process, or through
+  another spelling of the directory (a junction, a short name), is not coordinated.
 - **Holders outside the process (or outside `FileAccess`) get a bounded retry.** An indexer, an
   antivirus scanner, another program, or your own code reading with `FileInputStream` can hold the
   target without `FILE_SHARE_DELETE`. `Files.move` then throws `AccessDeniedException`, and the
@@ -60,8 +69,24 @@ differently:
 
 `AtomicMoveNotSupportedException` is `CrossDevice`; there is no non-atomic fallback anywhere.
 
-Before the POSIX delete semantics of Windows 10 version 1809 a `delete` while an in-process reader is
-open leaves the file delete-pending and a further reader then gets `AccessDenied`; current Windows
+### What Windows refuses differently
+
+Windows answers several cases with a plain access-denied, "path not found" or "invalid parameter".
+The module looks at the file system after such a failure and reports the same type as elsewhere:
+
+| Case | Result on Windows |
+|---|---|
+| a rename onto a directory (one that appeared after the check), or a read or open of a directory | `IsADirectory`; `DirectoryNotEmpty` for a directory onto a non-empty one |
+| a path below a regular file (`list`, `writeAtomically`, `move`, `createDirectories`, ...) | `NotADirectory` |
+| `move` of a directory onto a file (Windows itself would replace the file) | `NotADirectory`, both entries stay |
+| `writeAtomically` or `move` onto a symbolic link **to a directory** | `Unsupported`: Windows cannot replace such a link with a rename, and the module never removes and then moves. Elsewhere the link is replaced |
+| `writeAtomically` or `move` onto a **junction** | `IsADirectory`, the junction and its target stay: the JDK reports a junction as a directory, and so does this module |
+
+Win32 also resolves `.`, `..` and repeated separators lexically before the file system sees a path: a
+path such as `file\.` names the file on Windows, while POSIX answers that nothing is there.
+
+Before the POSIX delete semantics of Windows 10 version 1809 a `delete` while a reader outside `FileAccess`
+(your own stream, another process) is open leaves the file delete-pending and a further reader then gets `AccessDenied`; current Windows
 removes the name at once.
 
 ## An open writer

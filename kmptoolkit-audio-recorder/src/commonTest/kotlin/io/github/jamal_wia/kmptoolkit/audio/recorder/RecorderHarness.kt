@@ -218,7 +218,13 @@ internal class FakeMonitor : MonitorPort {
 
     override fun support(monitoring: Monitoring, format: PcmFormat): Support = answer
 
-    override fun start(monitoring: Monitoring, format: PcmFormat): Support {
+    /** Reports the loss of the running monitor, as a removed headphone does. */
+    var lose: () -> Unit = {}
+    var starts: Int = 0
+
+    override fun start(monitoring: Monitoring, format: PcmFormat, onLost: () -> Unit): Support {
+        lose = onLost
+        starts++
         running = answer == Support.Supported
         return answer
     }
@@ -251,6 +257,7 @@ internal class Harness(
     fileNameToken: FileNameToken = FileNameToken { "token" },
     /** Instead of [engine], for tests of an engine made of engines. */
     input: AudioInputEngine? = null,
+    requestPermission: (suspend (ScriptedEngine) -> Unit)? = null,
 ) {
     val engine: ScriptedEngine = ScriptedEngine()
     val sinks: FakeSinks = FakeSinks(fileSystem)
@@ -267,6 +274,7 @@ internal class Harness(
         timeSource = scope.testTimeSource,
         owners = owners,
         ingestCapacity = ingestCapacity,
+        requestPermission = requestPermission?.let { ask -> { ask(engine) } },
     )
     val chunks: MutableList<AudioChunk> = mutableListOf()
     val events: MutableList<RecordingEvent> = mutableListOf()

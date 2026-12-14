@@ -35,11 +35,11 @@ internal class DesktopMonitor(private val host: DesktopAudioHost) : MonitorPort 
     override fun support(monitoring: Monitoring, format: PcmFormat): Support =
         if (monitoring.requireHeadphones) no(UnsupportedCode.UNSUPPORTED_RUNTIME) else Support.Supported
 
-    override fun start(monitoring: Monitoring, format: PcmFormat): Support {
+    override fun start(monitoring: Monitoring, format: PcmFormat, onLost: () -> Unit): Support {
         stop()
         val answer: Support = support(monitoring, format)
         if (answer != Support.Supported) return answer
-        val queue = Playing(monitoring.gain, format.channelCount)
+        val queue = Playing(monitoring.gain, format.channelCount, onLost)
         try {
             val stream: DesktopRenderStream = host.openRender(
                 DesktopStreamRequest(
@@ -75,7 +75,7 @@ internal class DesktopMonitor(private val host: DesktopAudioHost) : MonitorPort 
 
     private fun no(code: UnsupportedCode): Support = Support.No(Unsupported(code))
 
-    private class Playing(val gain: Float, val channels: Int) : DesktopRenderSource {
+    private class Playing(val gain: Float, val channels: Int, private val onLost: () -> Unit) : DesktopRenderSource {
         val blocks: Channel<FloatArray> = Channel(MONITOR_QUEUE_BLOCKS, BufferOverflow.DROP_OLDEST)
         val stream: MutableStateFlow<DesktopRenderStream?> = MutableStateFlow(null)
 
@@ -102,7 +102,7 @@ internal class DesktopMonitor(private val host: DesktopAudioHost) : MonitorPort 
             return filled / channels
         }
 
-        override fun onError(error: DesktopAudioException) = Unit
+        override fun onError(error: DesktopAudioException) = onLost()
 
         fun close() {
             stream.getAndUpdate { null }?.close()
