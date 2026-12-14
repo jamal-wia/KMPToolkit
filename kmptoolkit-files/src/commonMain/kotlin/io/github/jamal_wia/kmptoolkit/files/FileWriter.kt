@@ -12,8 +12,9 @@ package io.github.jamal_wia.kmptoolkit.files
  * have reached the file past it; the next [append] writes over them.
  *
  * The writer holds the file, not the name. Outside Windows, when the path is replaced, renamed or deleted while the
- * writer is open, later writes still go to the file that was opened. On Windows a `writeAtomically`, `move` or `delete`
- * of the path fails with an error while the writer is open. On the JVM and Android an interrupt of the calling thread
+ * writer is open, later writes still go to the file that was opened. On Windows, when the runtime
+ * offers `NOSHARE_DELETE`, a `writeAtomically` of the path fails with [FileError.AccessDenied] and a `move` or `delete`
+ * of it with [FileError.Io] while the writer is open. On the JVM and Android an interrupt of the calling thread
  * during a call may close the file; later calls then fail.
  *
  * On iOS a descriptor opened while the device was unlocked keeps working after the lock for a file of protection class

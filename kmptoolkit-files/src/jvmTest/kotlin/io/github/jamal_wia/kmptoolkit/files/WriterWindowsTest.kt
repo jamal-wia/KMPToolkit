@@ -30,8 +30,10 @@ class WriterWindowsTest {
                     files.move(path, TestPaths.join(root.path, "g")).errorOrNull(),
                     files.delete(path).errorOrNull(),
                 )
+                // The replace reports the refused rename; move and delete get a sharing violation, which the JDK has no
+                // exception type for and whose text is localised, so they are Io.
                 assertEquals(
-                    listOf("AccessDenied", "AccessDenied", "AccessDenied"),
+                    listOf("AccessDenied", "Io", "Io"),
                     refused.map { it?.javaClass?.simpleName },
                     "replace, move, delete of an open file: $refused",
                 )

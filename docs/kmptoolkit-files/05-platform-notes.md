@@ -43,7 +43,8 @@ differently:
   in-process gate: a read holds a shared permit on its path until the file is closed, and a replace
   holds an exclusive permit on both of its paths (taken in a fixed order, so two renames in opposite
   directions cannot deadlock) for the whole retry loop. Writers and readers that go through
-  `FileAccess` in one process therefore never make each other fail. "One path" means the spellings that
+  `FileAccess` in one process therefore never make each other fail, except while a `FileWriter` of that path is
+  open (the replace fails with `AccessDenied`; see [An open writer](#an-open-writer)). "One path" means the spellings that
   `PathKey.of(path, CaseFolding.Always)` equates (case, separators, `.`/`..`). Other names of the same file —
   an 8.3 short name, an administrative share such as `\\localhost\C$\...`, a junction, symbolic link or `subst`
   drive — are coordinated like another process: the bounded retry, then `AccessDenied`. The gate is fair — a waiting
@@ -70,8 +71,9 @@ A `FileWriter` holds the file that was opened, not its name.
 - **Android, iOS, Linux, macOS:** the path can be replaced, renamed or deleted while the writer is open
   (`writeAtomically`, `move`, `delete` succeed); later writes still go to the file the writer opened.
 - **Windows:** the handle is opened without `FILE_SHARE_DELETE`
-  (`ExtendedOpenOption.NOSHARE_DELETE`), so `writeAtomically`, `move` and `delete` of the path fail with
-  an error until it is closed. A runtime image without the `jdk.unsupported` module cannot ask for that,
+  (`ExtendedOpenOption.NOSHARE_DELETE`), so until it is closed `writeAtomically` of the path fails with
+  `AccessDenied` (after the rename retry budget) and `move` and `delete` of it fail with `Io`, whose cause is the
+  `FileSystemException` of the sharing violation. A runtime image without the `jdk.unsupported` module cannot ask for that,
   and then the outcome is whatever Windows does for a handle that shares delete. A writer takes no permit
   of the in-process gate below.
 - **iOS:** a descriptor opened while the device was unlocked keeps writing after the lock for a file of

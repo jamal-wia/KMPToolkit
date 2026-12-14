@@ -79,7 +79,8 @@ public interface FileAccess {
      * With [expectedSize], the size of the opened file must equal it, otherwise the result is [FileError.Io] with an
      * [UnexpectedSizeException] cause and the file is closed untouched.
      *
-     * On Windows a `writeAtomically`, `move` or `delete` of the same path fails while the handle is open.
+     * On Windows, while the handle is open, a `writeAtomically` of the same path fails with [FileError.AccessDenied] and a
+     * `move` or `delete` of it with [FileError.Io] (when the runtime offers `NOSHARE_DELETE`; see the platform notes).
      *
      * @throws IllegalArgumentException when [expectedSize] is negative.
      * @since 8.0.0
@@ -92,7 +93,8 @@ public interface FileAccess {
      * The bytes go to a new uniquely named temporary file first (see [FileNames.isTempName]) - in [path]'s directory or
      * in [WriteOptions.tempDirectory] - which is synced per [WriteOptions.durability] and then renamed over [path].
      * Concurrent calls for one path never share a temporary file; the last rename wins. Writers and readers of one
-     * path that go through FileAccess in this process never make each other fail, on every platform. On Windows,
+     * path that go through FileAccess in this process never make each other fail, on every platform, except while a
+     * [FileWriter] of that path is open (Windows: the replace fails with [FileError.AccessDenied]). On Windows,
      * another process or code outside FileAccess holding [path] open can make the replace fail with
      * [FileError.AccessDenied] once the rename retry budget (about 210 ms, see 05-platform-notes) is used up; [path]
      * is then untouched and no temporary file is left.

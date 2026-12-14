@@ -112,7 +112,8 @@ exception: when one of the final directory syncs of `SyncedWithDirectory` fails 
 `FileError.Io`, but the target already holds the new bytes.
 
 Writers and readers that go through `FileAccess` in one process never make each other fail, on every
-platform. Concurrent writers of one path each succeed and the last rename wins.
+platform, except while a [`FileWriter`](#writing-a-file-in-pieces) of that path is open (Windows: the
+replace fails with `AccessDenied`, a `move` or `delete` with `Io`). Concurrent writers of one path each succeed and the last rename wins.
 
 ### Reading
 
