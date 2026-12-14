@@ -52,6 +52,7 @@ private class FakeUnit(val spec: MacUnitSpec, val io: MacIo, override val ioFram
     override var latencyFrames: Long = 7L
     val calls: LinkedBlockingQueue<String> = LinkedBlockingQueue()
     var startStatus: Int = 0
+    override var serves: Boolean = true
 
     override fun start(): Int {
         calls.put("start")
@@ -824,6 +825,55 @@ class MacAudioHostTest {
 
         assertEquals(listOf<DesktopDeviceAudioTarget>(DesktopDeviceAudioTarget.WholeSystem), api.taps)
         assertEquals(DesktopStreamFormat(48_000, 2, DesktopSampleFormat.FLOAT32), stream.format)
+        stream.close()
+    }
+
+    @Test
+    fun aTapWhoseProcedureStopsBeingCalledIsALostDeviceAndSilenceIsNot() = runTest {
+        val stream = host().openDeviceAudio(DesktopDeviceAudioTarget.WholeSystem, request(rate = 48_000), sink)
+        val unit: FakeUnit = api.units.single()
+        stream.start()
+        runCurrent()
+
+        repeat(10) {
+            unit.capture(0f, 0f)
+            tick()
+        }
+        assertTrue("stop" !in unit.calls)
+        repeat(4) { tick() }
+
+        assertEquals(DesktopAudioError.DEVICE_LOST, sink.errors.next().error)
+        stream.close()
+    }
+
+    @Test
+    fun aTapFollowsTheDefaultOutputWithoutReportingAnInputChange() = runTest {
+        api.devices = listOf(device(1, "one"), device(2, "two"))
+        val stream = host().openDeviceAudio(DesktopDeviceAudioTarget.WholeSystem, request(rate = 48_000), sink)
+        stream.start()
+        runCurrent()
+        api.defaultOutput = 2
+
+        tick()
+
+        assertEquals(2, api.taps.size)
+        assertEquals(listOf("start", "stop", "dispose"), api.units[0].calls.toList())
+        assertEquals(listOf("start"), api.units[1].calls.toList())
+        assertTrue(sink.routes.isEmpty())
+        stream.close()
+    }
+
+    @Test
+    fun aTapThatNoLongerServesIsOpenedAgain() = runTest {
+        val stream = host().openDeviceAudio(DesktopDeviceAudioTarget.WholeSystem, request(rate = 48_000), sink)
+        stream.start()
+        runCurrent()
+        api.units[0].serves = false
+
+        tick()
+
+        assertEquals(listOf("start", "stop", "dispose"), api.units[0].calls.toList())
+        assertEquals(listOf("start"), api.units[1].calls.toList())
         stream.close()
     }
 

@@ -65,6 +65,9 @@ internal interface MacUnit {
 
     fun dispose()
 
+    /** Whether what was opened still stands as opened: a tap ends with its aggregate or with its format. */
+    val serves: Boolean get() = true
+
     /** Frames of one IO cycle of the device, at [sampleRate]; 0 when the system does not tell. */
     val ioFrames: Int get() = 0
 

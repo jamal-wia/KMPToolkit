@@ -382,6 +382,8 @@ internal class MacCaptureStream(
     private val outputRate: Int? = null,
     /** The hardware under a device the stream moves to; `null` when the host does not tell it. */
     private val hardware: ((device: Int) -> MacDevice?)? = null,
+    /** Whether a move of the device is an input change to tell; a tap follows an output, which is not one. */
+    private val reportsRoute: Boolean = true,
 ) : DesktopCaptureStream {
 
     override var deviceSampleRate: Int? = deviceSampleRate
@@ -551,7 +553,9 @@ internal class MacCaptureStream(
             pair?.captureChanged(this)
         }
 
-        override fun routeChanged(device: DesktopDevice) = sink.onRouteChanged(device)
+        override fun routeChanged(device: DesktopDevice) {
+            if (reportsRoute) sink.onRouteChanged(device)
+        }
 
         override fun beforeStart() {
             ring.discard()
@@ -571,6 +575,10 @@ internal class MacCaptureStream(
                 converterFor(fresh.sampleRate)
             } catch (_: DesktopAudioException) {
                 return false
+            }
+            // Without a hardware to ask, the rate of the unit is the one the sound has.
+            if (hardware == null && this@MacCaptureStream.deviceSampleRate != null) {
+                this@MacCaptureStream.deviceSampleRate = fresh.sampleRate
             }
             hardware?.invoke(target)?.let { device ->
                 if (device.nominalRate > 0) this@MacCaptureStream.deviceSampleRate = device.nominalRate

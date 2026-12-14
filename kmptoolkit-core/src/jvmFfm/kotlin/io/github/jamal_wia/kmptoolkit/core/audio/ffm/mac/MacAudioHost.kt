@@ -173,11 +173,18 @@ internal class MacAudioHost(
         if (api.lacksUsageDescription(AUDIO_CAPTURE_USAGE)) {
             throw DesktopAudioException(DesktopAudioError.PERMISSION_DENIED)
         }
-        // A tap is not tied to a device that can be pulled out, and is silent while nothing plays: no stall watch.
-        val tap = Route(follow = null, initial = 0, open = { _, io -> api.openTap(target, io) })
+        // The tap runs on an aggregate over the default output, which can be pulled out and takes the tap with it, so
+        // the stream follows the output and is watched like a microphone. It delivers zeros while nothing plays.
+        val tap = Route(
+            follow = { defaultDevice(input = false) },
+            initial = api.defaultDevice(input = false),
+            open = { _, io -> api.openTap(target, io) },
+            stale = { unit, _ -> !unit.serves },
+        )
         return MacCaptureStream(
-            api, tap, watches = null, request.framesPerBuffer, sink,
+            api, tap, ::watch, request.framesPerBuffer, sink,
             outputRate = request.format.sampleRate,
+            reportsRoute = false,
         ).open()
     }
 

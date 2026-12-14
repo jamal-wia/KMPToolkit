@@ -646,6 +646,10 @@ internal class FfmCoreAudioApi : CoreAudioApi {
         }
     }
 
+    private fun currentTapFormat(tap: Int): TapFormat? = Arena.ofConfined().use { arena ->
+        property(arena, tap, "tfmt")?.let(::tapFormat)
+    }
+
     private fun processObject(pid: Long): Int? = Arena.ofConfined().use { arena ->
         val qualifier: MemorySegment = arena.allocate(JAVA_INT).also { it.set(JAVA_INT, 0, pid.toInt()) }
         property(arena, SYSTEM_OBJECT, "id2p", qualifier = qualifier)?.get(JAVA_INT, 0)?.takeIf { it != 0 }
@@ -786,6 +790,11 @@ internal class FfmCoreAudioApi : CoreAudioApi {
             val frames: Int = input.read(data)
             if (frames > 0) io.process(input.samples, frames, hostNanos(inputTime))
         }
+
+        override val serves: Boolean
+            get() = isAlive(aggregate) && currentTapFormat(tap)?.let {
+                it.sampleRate == format.sampleRate && it.channelCount == format.channelCount
+            } == true
 
         override fun start(): Int = startDevice.invokeWithArguments(aggregate, procedure) as Int
 
