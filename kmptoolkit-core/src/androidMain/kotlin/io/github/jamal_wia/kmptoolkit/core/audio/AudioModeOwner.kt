@@ -34,6 +34,12 @@ public interface AudioModeHold {
      * overwrite a mode somebody else set.
      */
     public fun release()
+
+    /**
+     * Writes the mode in force again while this claim is live. Android 12 and newer set aside the mode of an app that
+     * had no playback or capture for a while; an app that starts again says so once more.
+     */
+    public fun reassert()
 }
 
 /** The process-wide [AudioModeOwner]; only the application context of [context] is kept. */
@@ -106,11 +112,19 @@ internal class DefaultAudioModeOwner(private val control: ModeControl) : AudioMo
         }
     }
 
+    private fun reassert(hold: Hold): Unit = lock.exclusive {
+        if (hold in holds) control.mode = applied
+    }
+
     private class Restore(val replaced: Int, val written: Int)
 
     private inner class Hold(val mode: Int) : AudioModeHold {
         override fun release() {
             release(this)
+        }
+
+        override fun reassert() {
+            reassert(this)
         }
     }
 }

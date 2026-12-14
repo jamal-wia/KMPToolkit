@@ -33,7 +33,10 @@ internal fun androidLiveEngine(context: Context): AudioTrackLiveEngine {
     )
 }
 
-/** The audio focus of the system. A loss that only asks to duck is left to the system to duck. */
+/**
+ * The audio focus of the system. From API 26 the system ducks media by itself and says nothing; it asks the app to
+ * where it does not, as for speech or below API 26.
+ */
 internal class AndroidLiveFocus(context: Context) : LiveFocus {
     private val audioManager: AudioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
@@ -42,6 +45,7 @@ internal class AndroidLiveFocus(context: Context) : LiveFocus {
             when (change) {
                 AudioManager.AUDIOFOCUS_LOSS -> listener(FocusChange.LOST_FOR_GOOD)
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> listener(FocusChange.LOST)
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> listener(FocusChange.DUCK)
                 AudioManager.AUDIOFOCUS_GAIN -> listener(FocusChange.REGAINED)
             }
         }
@@ -57,7 +61,7 @@ internal class AndroidLiveFocus(context: Context) : LiveFocus {
         usage: LivePlaybackUsage,
         listener: AudioManager.OnAudioFocusChangeListener,
     ): AutoCloseable? {
-        val request: AudioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+        val request: AudioFocusRequest = AudioFocusRequest.Builder(focusGain(usage))
             .setAudioAttributes(liveAttributes(usage))
             .setOnAudioFocusChangeListener(listener, Handler(Looper.getMainLooper()))
             .build()
@@ -74,10 +78,19 @@ internal class AndroidLiveFocus(context: Context) : LiveFocus {
             LivePlaybackUsage.Media -> AudioManager.STREAM_MUSIC
             LivePlaybackUsage.VoiceCommunication -> AudioManager.STREAM_VOICE_CALL
         }
-        val answer: Int = audioManager.requestAudioFocus(listener, stream, AudioManager.AUDIOFOCUS_GAIN)
+        val answer: Int = audioManager.requestAudioFocus(listener, stream, focusGain(usage))
         if (answer != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return null
         return AutoCloseable { audioManager.abandonAudioFocus(listener) }
     }
+}
+
+/**
+ * A conversation is passing: the music under it pauses and comes back. A permanent gain would stop a music app for
+ * good.
+ */
+private fun focusGain(usage: LivePlaybackUsage): Int = when (usage) {
+    LivePlaybackUsage.Media -> AudioManager.AUDIOFOCUS_GAIN
+    LivePlaybackUsage.VoiceCommunication -> AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
 }
 
 private object AndroidLiveTracks : LiveTrackFactory {
@@ -139,6 +152,10 @@ private class AndroidLiveTrack(private val track: AudioTrack) : LiveTrack {
     override fun pause() = track.pause()
 
     override fun flush() = track.flush()
+
+    override fun setVolume(volume: Float) {
+        track.setVolume(volume)
+    }
 
     override fun write(samples: FloatArray, offset: Int, size: Int): Int =
         track.write(samples, offset, size, AudioTrack.WRITE_BLOCKING)

@@ -61,6 +61,7 @@ internal class FakeRecord(
     override val routedDeviceId: Int? get() = routed
     override var deviceSampleRate: Int? = null
     override val isSilenced: Boolean? get() = silenced
+    override var activeEffects: Set<ProcessingFeature> = emptySet()
 
     override fun setRoutingListener(listener: (() -> Unit)?) {
         routing = listener
@@ -117,6 +118,10 @@ internal class FakeRecordFactory(private val log: CallLog) : RecordFactory {
     var onBuild: (FakeRecord) -> Unit = {}
 
     override fun hasRecordPermission(): Boolean = permitted
+
+    var inCall: Boolean = false
+
+    override fun isInCall(): Boolean = inCall
 
     override fun supportsUnprocessedSource(): Boolean = unprocessed
 
@@ -210,7 +215,11 @@ internal class FakeProcessing(private val log: CallLog) : CaptureProcessing {
 
     override fun source(request: ProcessingRequest): Int = source
 
-    override fun attach(sessionId: Int, request: ProcessingRequest): AttachedProcessing = object : AttachedProcessing {
+    override fun attach(
+        sessionId: Int,
+        request: ProcessingRequest,
+        source: Int,
+    ): AttachedProcessing = object : AttachedProcessing {
         override val applied: AppliedProcessing = OFF
 
         override fun release() = log.add("effects($sessionId).release")
@@ -257,6 +266,7 @@ internal class CaptureHarness(
     val routing = FakeRouting(log)
     val sink = RecordingSink()
     var devicesClosed: Int = 0
+    var modeHeld: Int = 0
     var listed: List<io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo> = emptyList()
     var deviceChange: (() -> Unit)? = null
 
@@ -281,6 +291,10 @@ internal class CaptureHarness(
         },
         encoderSupport = encoders,
         monitoringSupport = monitoring,
+        communicationMode = {
+            modeHeld++
+            AutoCloseable { modeHeld-- }
+        },
     )
 }
 

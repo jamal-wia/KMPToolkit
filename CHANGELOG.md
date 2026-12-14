@@ -66,7 +66,15 @@ player joins the audio player, and the iOS audio and video modules share one aud
 - `kmptoolkit-audio-recorder` (Android): `createAudioRecorder(context)` and `createAudioInputs(context)`: `AudioRecord`
   capture of the microphone and of other apps' playback (`AudioSources.deviceAudio(projection)`), processing,
   WAV, FLAC, AAC and Opus files, monitoring, and the library resampler when allowed. An overrun is reported
-  as lost audio.
+  as lost audio. A Bluetooth headset is waited for, for up to 4 seconds, before the recording opens; if it does not
+  come up, `prepare` fails with `InputUnavailable`. Processing is read back `Off` only where the audio source cannot
+  carry it and `Unknown` where a vendor may process by itself; echo cancellation and noise suppression are not refused
+  when the device lists no effect. A device whose unprocessed source does not open records from the recognition source. The communication mode is held only while recording or playing needs it
+  (the live player: while started). The end of an AAC or Opus file is waited for on a slow device, and the
+  encoder used is the one the support answer found. The device list has microphones only and names
+  where a built-in one sits. On API 24 to 28 a phone call interrupts a recording and nothing
+  of it is recorded. A recording with echo cancellation or noise suppression holds the communication mode while it is
+  started.
 - `kmptoolkit-audio-recorder` (iOS): `createAudioRecorder()` and `createAudioInputs()`: capture on the shared engine,
   the app's own playback and a broadcast upload extension. `BroadcastAudioForwarder` puts app and microphone audio into
   the App Group for `AudioSources.broadcastExtension`; with `BroadcastOutputs` the extension also writes its own WAV
@@ -88,7 +96,9 @@ player joins the audio player, and the iOS audio and video modules share one aud
   `ScriptedAudioInput`), `FakeAudioInputs` and `sineSamples`.
 - `kmptoolkit-audio-player` (Android, iOS, `jvm`): `live.createLiveAudioPlayer` and `LiveAudioPlayer`, which plays PCM
   the app pushes: bounded queue, start threshold, underrun policy, drain and flush. An interruption pauses it and it
-  never resumes by itself.
+  never resumes by itself. On Android a
+  `VoiceCommunication` player takes the audio focus only for a while, ducks when asked to and renders on an
+  audio-priority thread.
 - `kmptoolkit-audio-player-testing`: `FakeLiveAudioPlayer` and `ScriptedLiveOutput`.
 - `kmptoolkit-files` (Android, iOS, `jvm`): `FileAccess.openWriter` returns a `FileWriter` for writing an existing file
   in place (`append`, `writeAt`, `sync`, `size`, `close`), with `UnexpectedSizeException` and `ClosedException`;

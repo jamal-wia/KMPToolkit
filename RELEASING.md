@@ -370,17 +370,17 @@ Run on an API 24-25 device or image for A3a, on API 29-30 and on a current devic
 | A3 | Record a few seconds at 8000, 11025, 22050, 44100 and 48000. | Each records, or is refused with a typed error; with "Library resampler" on, a refused rate records. |
 | A3a | API 24-25 only: record a WAV for a minute, with "Split every, s" 10. | Parts appear, each with a correct header and playable. |
 | A4 | Start a recording in another app first, then one here; repeat with the other app starting second. | `MicrophoneBusy` or `InputSilenced`, never a silent file reported as good. |
-| A5 | Call the phone from another one during a recording, once with "Continue after interruption" off and once on. | Off: `Interrupted` with a finished file. On: it goes on after the call and `AudioLost` names the gap. |
+| A5 | (Also on an Android 9 or older phone, if there is one.) Call the phone from another one during a recording, once with "Continue after interruption" off and once on. | Off: `Interrupted` with a finished file. On: it goes on after the call and `AudioLost` names the gap. |
 | A5a | Start "Tone into live player", then take a call. | The player pauses, `Interrupted` is logged, nothing resumes by itself. |
 | A6 | "Foreground service (mic)", "Pause keeps input", record with the screen off for 30 minutes. | No gap. |
 | A7 | "Start in 5 s" and send the app to the background without the service. | `StartRefused` or `InputSilenced`. |
 | A8 | Plug and unplug a wired and a USB headset during a recording, then again with "Stop on device loss". | Off: the input changes and recording goes on. On: `Interrupted(InputDeviceLost)`. |
 | A9 | Toggle noise suppression, echo cancel, gain control, voice isolation, one by one. | "Support report" and the applied read-back match what you hear; unsupported ones are refused. |
-| A10 | Live player usage `VoiceCommunication`, "Loop the stream", recording with echo cancel. | The echo is audibly removed from the file. |
-| A11 | A classic Bluetooth headset (API 30 or older) and a headset on API 31+, with "Bluetooth headset", then "Built-in mic, BT output" while music plays. | The headset microphone records; with the built-in mic the music stays in stereo quality. |
+| A10 | Live player usage `VoiceCommunication`, "Loop the stream", recording with echo cancel. | The echo is audibly removed from the file. Five replies in a row while recording: no gap or pop in the WAV between replies. |
+| A11 | A classic Bluetooth headset (API 30 or older) and a headset on API 31+, with "Bluetooth headset", then "Built-in mic, BT output" while music plays. | The headset microphone records; with the built-in mic the music stays in stereo quality. Say a word right after Start with the headset: it is in the WAV. With the headset, pause for 20 seconds without "Pause keeps input", resume: the input is still the headset. |
 | A11a | Stop, release the players and leave the app after A10 or A11; then take a call and play music. | No communication mode or device is left behind: normal volume keys and routing. |
-| A12 | Load the device (screen recording plus a heavy app) during a long recording. | Every loss is an `AudioLost` with a position; chunk capture times advance with the audio. Record whether overruns are ever told. |
-| A13 | "Monitoring" with wired headphones: clap at the microphone, record the headphone output with another device; then try without headphones. | Note the offset as the latency; without headphones it is refused or reported as stopped. |
+| A12 | Load the device (screen recording plus a heavy app) during a long recording. | Every loss is an `AudioLost` with a position; chunk capture times advance with the audio. Record whether overruns are ever told. Then 10 minutes with no added load: no `AudioLost` at all. |
+| A13 | "Monitoring" with wired headphones: clap at the microphone, record the headphone output with another device; then try without headphones. | Note the offset as the latency; wired headphones on Android: at most 200 ms. Without headphones it is refused or reported as stopped. |
 | A14 | "Loop the stream" for 5 minutes. | Note the number of underruns in the log. |
 | A15 | "Open in a separate process (A15)", record there and rotate the device. | Recording goes on. Mark this row after the others, or in one process only. |
 | A16 | "Allow screen capture", sources "Device audio", then "Both, separate" and "Both, mixed", with a media app and a voice-call app. | Media is captured, the call app stays silent, separate tracks stay aligned over a silent stretch. |

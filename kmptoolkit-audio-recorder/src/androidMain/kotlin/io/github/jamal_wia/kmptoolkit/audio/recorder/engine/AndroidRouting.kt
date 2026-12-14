@@ -27,8 +27,18 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** How long the platform is given to name the routed device before the input is reported as [InputKind.OTHER]. */
 private val ROUTE_WAIT: Duration = 500.milliseconds
 
-/** How long the Bluetooth call link is given to come up below API 31. */
+/** How long the Bluetooth call link is given to come up. */
 private val SCO_WAIT: Duration = 4.seconds
+
+/** Input types that are no microphone. 28 is the echo reference, which has no public constant on older versions. */
+private val NOT_MICROPHONES: Set<Int> = setOf(
+    PlatformDeviceType.TYPE_FM,
+    PlatformDeviceType.TYPE_FM_TUNER,
+    PlatformDeviceType.TYPE_TV_TUNER,
+    PlatformDeviceType.TYPE_TELEPHONY,
+    PlatformDeviceType.TYPE_REMOTE_SUBMIX,
+    28,
+)
 
 /** One device as the platform describes it; [type] is an `android.media.AudioDeviceInfo` type value. */
 internal class PlatformDevice(
@@ -39,7 +49,12 @@ internal class PlatformDevice(
     val isSink: Boolean,
     val sampleRates: List<Int> = emptyList(),
     val maxChannelCount: Int? = null,
+    /** Where a built-in microphone sits, as "bottom" or "back"; empty when the platform does not tell (API 28). */
+    val address: String = "",
 ) {
+    /** Whether an input of this type picks up sound; the platform also lists radio, telephony and loopback inputs. */
+    val isMicrophone: Boolean
+        get() = type !in NOT_MICROPHONES
     val kind: InputKind
         get() = when (type) {
             PlatformDeviceType.TYPE_BUILTIN_MIC -> InputKind.BUILT_IN
@@ -57,7 +72,9 @@ internal class PlatformDevice(
     fun toPublic(): AudioDeviceInfo = AudioDeviceInfo(
         id = deviceIdOf(id),
         kind = kind,
-        name = name,
+        // Several built-in microphones carry one product name: the position tells them apart.
+        name = if (kind == InputKind.BUILT_IN && address.isNotBlank()) listOfNotNull(name, "($address)")
+            .joinToString(" ") else name,
         isInput = isSource,
         isOutput = isSink,
         sampleRates = sampleRates,
@@ -75,9 +92,28 @@ internal interface DeviceCatalog {
     fun observe(onChange: () -> Unit): AutoCloseable
 }
 
+/** A Bluetooth route held on the platform until closed. */
+internal interface BluetoothHold : AutoCloseable {
+    /** Asks for the communication mode again, after the input was released for a while. */
+    fun reassert()
+}
+
 /** The classic Bluetooth call link, below API 31. */
-internal interface ScoLink : AutoCloseable {
+internal interface ScoLink : BluetoothHold {
     val connected: StateFlow<Boolean>
+}
+
+/** How far the platform has brought a requested communication device up. */
+internal data class LinkState(
+    /** The platform names the requested device as the communication device. */
+    val routed: Boolean,
+    /** The classic call link is up; only a classic Bluetooth headset tells. */
+    val scoConnected: Boolean,
+)
+
+/** A requested communication device (API 31). The link behind it comes up after the request, not with it. */
+internal interface CommunicationLink : BluetoothHold {
+    val state: StateFlow<LinkState>
 }
 
 /** Everything Bluetooth microphones need from the platform. */
@@ -89,7 +125,7 @@ internal interface BluetoothPort {
      * API 31: communication mode and that communication device, both withdrawn on close. Throws
      * [CommunicationDeviceRefusedException].
      */
-    fun request(deviceId: Int): AutoCloseable
+    fun request(deviceId: Int): CommunicationLink
 
     /** Below API 31: communication mode and the SCO link, both withdrawn on close. */
     fun startSco(): ScoLink
@@ -112,7 +148,7 @@ internal class AndroidRouting(
     }
 
     override suspend fun open(selection: InputSelection, deviceLoss: DeviceLossPolicy): MicrophoneRoute {
-        var held: AutoCloseable? = null
+        var held: BluetoothHold? = null
         val pinned: PlatformDevice? = when (selection) {
             InputSelection.SystemDefault -> null
             InputSelection.PreferWired -> wired()
@@ -123,11 +159,7 @@ internal class AndroidRouting(
                 if (sdk >= 31) {
                     val headset: PlatformDevice = communicationHeadset() ?: absent()
                     type = headset.type
-                    held = try {
-                        bluetooth.request(headset.id)
-                    } catch (@Suppress("SwallowedException") refused: CommunicationDeviceRefusedException) {
-                        unavailable(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
-                    }
+                    held = connectHeadset(headset)
                 } else {
                     type = PlatformDeviceType.TYPE_BLUETOOTH_SCO
                     held = connectSco()
@@ -138,6 +170,29 @@ internal class AndroidRouting(
             else -> unavailable(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
         }
         return Route(selection, deviceLoss, pinned, held)
+    }
+
+    /**
+     * Requests [headset] and waits for its link: until then the pinned input delivers silence, or the platform records
+     * from the built-in microphone. Either signal alone is enough after the wait, so that a platform that never sends
+     * one of them does not lose Bluetooth altogether.
+     */
+    private suspend fun connectHeadset(headset: PlatformDevice): CommunicationLink {
+        val link: CommunicationLink = try {
+            bluetooth.request(headset.id)
+        } catch (@Suppress("SwallowedException") refused: CommunicationDeviceRefusedException) {
+            unavailable(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
+        }
+        val classic: Boolean = headset.type == PlatformDeviceType.TYPE_BLUETOOTH_SCO
+        var up = false
+        try {
+            withTimeoutOrNull(SCO_WAIT) { link.state.first { it.routed && (!classic || it.scoConnected) } }
+            up = link.state.value.let { it.routed || classic && it.scoConnected }
+        } finally {
+            if (!up) link.close()
+        }
+        if (!up) unavailable(Unsupported(UnsupportedCode.HARDWARE_ABSENT))
+        return link
     }
 
     private suspend fun connectSco(): ScoLink {
@@ -152,8 +207,12 @@ internal class AndroidRouting(
         return link
     }
 
-    private fun builtIn(): PlatformDevice? =
-        devices.inputs().firstOrNull { it.type == PlatformDeviceType.TYPE_BUILTIN_MIC }
+    /** The bottom microphone where the platform says which it is: the first listed may be the camcorder one. */
+    private fun builtIn(): PlatformDevice? {
+        val microphones: List<PlatformDevice> =
+            devices.inputs().filter { it.type == PlatformDeviceType.TYPE_BUILTIN_MIC }
+        return microphones.firstOrNull { it.address == "bottom" } ?: microphones.firstOrNull()
+    }
 
     private fun deviceWithId(selection: InputSelection.Device): PlatformDevice? =
         devices.inputs().firstOrNull { deviceIdOf(it.id) == selection.id }
@@ -186,7 +245,7 @@ internal class AndroidRouting(
         private val selection: InputSelection,
         private val deviceLoss: DeviceLossPolicy,
         pinned: PlatformDevice?,
-        held: AutoCloseable?,
+        held: BluetoothHold?,
     ) : MicrophoneRoute {
         // Device and routing callbacks arrive on a platform thread; the cells are what they share with the engine.
         private val pinned: MutableStateFlow<PlatformDevice?> = MutableStateFlow(pinned)
@@ -196,7 +255,7 @@ internal class AndroidRouting(
         private val lost: MutableStateFlow<Boolean> = MutableStateFlow(false)
         private val routed: MutableStateFlow<Int?> = MutableStateFlow(null)
         private val reported: MutableStateFlow<ActualInput?> = MutableStateFlow(null)
-        private val held: MutableStateFlow<AutoCloseable?> = MutableStateFlow(held)
+        private val held: MutableStateFlow<BluetoothHold?> = MutableStateFlow(held)
         private val observing: MutableStateFlow<AutoCloseable?> = MutableStateFlow(devices.observe(::onDevices))
 
         override fun bind(record: AudioRecordPort, emit: (EngineEvent) -> Unit) {
@@ -244,6 +303,10 @@ internal class AndroidRouting(
             val device: PlatformDevice? = known
                 ?: withTimeoutOrNull(ROUTE_WAIT) { find(routed.filterNotNull().first()) }
             return describe(device, record).also { reported.value = it }
+        }
+
+        override fun resumed() {
+            held.value?.reassert()
         }
 
         override fun unbind() {

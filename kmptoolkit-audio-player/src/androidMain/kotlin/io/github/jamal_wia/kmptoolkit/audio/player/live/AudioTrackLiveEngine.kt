@@ -2,6 +2,7 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
+import android.os.Process
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlin.time.Duration.Companion.milliseconds
@@ -12,6 +13,9 @@ import kotlinx.coroutines.flow.update
 
 private const val BLOCK_DIVISOR: Int = 100 // blocks of 10 ms
 
+/** How much of its volume the output keeps while another sound asks it to duck. */
+private const val DUCKED_VOLUME: Float = 0.2f
+
 /** One streaming output track in float. */
 internal interface LiveTrack {
     fun play()
@@ -21,6 +25,9 @@ internal interface LiveTrack {
 
     /** Drops what is queued; only while paused. */
     fun flush()
+
+    /** 0..1. */
+    fun setVolume(volume: Float)
 
     /** Blocks until the samples are taken and returns how many, fewer when paused, negative on an error. */
     fun write(samples: FloatArray, offset: Int, size: Int): Int
@@ -55,6 +62,8 @@ internal object ThreadRenderLoops : RenderLoops {
     override fun start(step: () -> Boolean): RenderLoop {
         val thread = Thread(
             {
+                // Scheduled late, the small track buffer underruns.
+                Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
                 while (step()) {
                     // The step does the work.
                 }
@@ -78,6 +87,9 @@ internal enum class FocusChange {
     /** Taken for good; nothing follows. */
     LOST_FOR_GOOD,
 
+    /** Another sound plays over this one for a moment and asks it to be quieter; [REGAINED] follows. */
+    DUCK,
+
     REGAINED,
 }
 
@@ -88,7 +100,9 @@ internal fun interface LiveFocus {
 
 /**
  * Live playback over `AudioTrack`. Calls come from one caller at a time; a render loop pulls while started. With
- * [LivePlaybackUsage.VoiceCommunication] it holds the communication mode while the output is open.
+ * [LivePlaybackUsage.VoiceCommunication] it holds the communication mode while started, and only then: an idle hold
+ * would keep the volume keys on the call volume and the routing of other apps changed, and Android 12 takes back the
+ * mode of an app that plays nothing.
  *
  * It holds the audio focus while started. A loss pauses the output and is reported as an interruption; nothing starts
  * again by itself, the end of a passing loss is only reported. A [pause] during an interruption keeps the focus
@@ -118,17 +132,7 @@ internal class AudioTrackLiveEngine(
         close()
         val track: LiveTrack = tracks.create(format, usage, volume)
             ?: return LiveResult.Failure(LivePlaybackError.UnsupportedFormat(format, reason = null))
-        var mode: AutoCloseable? = null
-        if (usage == LivePlaybackUsage.VoiceCommunication) {
-            var held = false
-            try {
-                mode = communicationMode()
-                held = true
-            } finally {
-                if (!held) track.release()
-            }
-        }
-        val opened = Output(track, mode, format, usage)
+        val opened = Output(track, format, usage, volume)
         output.value = opened
         track.setRoutingListener {
             // A report already posted to the platform thread may run after close.
@@ -163,6 +167,7 @@ internal class AudioTrackLiveEngine(
             val current: Output = output.value ?: return@exclusive
             opened = current
             retired = current.halt()
+            current.releaseMode()
             // While interrupted the request stays, or the end of the interruption would never be heard of.
             if (!interrupted) abandonFocus()
         }
@@ -207,6 +212,7 @@ internal class AudioTrackLiveEngine(
             abandonFocus()
             closing = output.getAndUpdate { null }
             retired = closing?.halt()
+            closing?.releaseMode()
         }
         val closed: Output = closing ?: return
         closed.await(retired)
@@ -223,6 +229,7 @@ internal class AudioTrackLiveEngine(
     }
 
     private fun abandonFocus() {
+        output.value?.restoreVolume()
         listening = null
         interrupted = false
         focus?.close()
@@ -242,13 +249,22 @@ internal class AudioTrackLiveEngine(
                     interrupted = true
                     halted = opened
                     retired = opened.halt()
+                    opened.releaseMode()
                 }
                 FocusChange.LOST_FOR_GOOD -> {
                     halted = opened
                     retired = opened.halt()
+                    opened.releaseMode()
                     abandonFocus()
                 }
-                FocusChange.REGAINED -> interrupted = false
+                FocusChange.DUCK -> {
+                    opened.duck()
+                    return@exclusive null
+                }
+                FocusChange.REGAINED -> {
+                    opened.restoreVolume()
+                    interrupted = false
+                }
             }
             when {
                 change != FocusChange.REGAINED && !wasInterrupted -> Report.INTERRUPTED
@@ -271,9 +287,9 @@ internal class AudioTrackLiveEngine(
 
     private inner class Output(
         val track: LiveTrack,
-        private val mode: AutoCloseable?,
         format: LiveAudioFormat,
         val usage: LivePlaybackUsage,
+        private val volume: Float,
     ) {
         val failed: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
@@ -289,6 +305,8 @@ internal class AudioTrackLiveEngine(
         /** Frames pulled from the source since the last flush, as the 32 bit position the track counts in. */
         val rendered: MutableStateFlow<Int> = MutableStateFlow(0)
 
+        private var mode: AutoCloseable? = null // under the lock
+        private var ducked: Boolean = false // under the lock
         private var loop: RenderLoop? = null
         private var ending: RenderLoop? = null // told to stop and not yet known to have ended
         private var halting: MutableStateFlow<Boolean> = MutableStateFlow(false) // replaced by every run
@@ -297,6 +315,7 @@ internal class AudioTrackLiveEngine(
 
         fun run() {
             if (loop != null) return
+            if (mode == null && usage == LivePlaybackUsage.VoiceCommunication) mode = communicationMode()
             val stopping = MutableStateFlow(false)
             var predecessor: RenderLoop? = ending
             halting = stopping
@@ -334,10 +353,28 @@ internal class AudioTrackLiveEngine(
             rendered.value = 0
         }
 
+        /** Under the lock. */
+        fun duck() {
+            ducked = true
+            track.setVolume(volume * DUCKED_VOLUME)
+        }
+
+        /** Under the lock. */
+        fun restoreVolume() {
+            if (!ducked) return
+            ducked = false
+            track.setVolume(volume)
+        }
+
+        /** Under the lock: gives the communication mode back until the next [run]. */
+        fun releaseMode() {
+            mode?.close()
+            mode = null
+        }
+
         fun release() {
             track.setRoutingListener(null)
             track.release()
-            mode?.close()
         }
 
         private fun step(stopping: MutableStateFlow<Boolean>): Boolean {

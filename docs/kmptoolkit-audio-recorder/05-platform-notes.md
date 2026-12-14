@@ -35,14 +35,36 @@ written as the audio arrives.
 
 ## Android
 
-- Capture is `AudioRecord`; float is tried first, then 32-bit, 24-bit and 16-bit as the version allows. The rate is the
+- Capture is `AudioRecord`; float is tried first, then 32-bit, 24-bit and 16-bit as the version allows (with echo
+  cancellation or noise suppression 16-bit is tried first, whatever is asked; `ActualFormat.capturePrecision` says what
+  was opened). The rate is the
   requested one; with `AllowLibraryResampler`, 48 or 44.1 kHz is opened when it is refused and converted.
   `ActualFormat.deviceSampleRate` is reported from API 29 and is `null` below.
 - Processing is off by default: the source is `UNPROCESSED` where supported, otherwise `VOICE_RECOGNITION`. Noise
-  suppression or echo cancellation use `VOICE_COMMUNICATION`. A feature the device lacks is `HARDWARE_ABSENT`; voice
-  isolation is `PLATFORM_CANNOT`. `OpusApplication` is ignored.
+  suppression or echo cancellation use `VOICE_COMMUNICATION`. Voice isolation is `PLATFORM_CANNOT`. `OpusApplication`
+  is ignored. A device that declares `UNPROCESSED` and cannot open it records from `VOICE_RECOGNITION`; `UNPROCESSED`
+  records at a markedly lower level than the other sources.
+- **What the read-back can tell.** Vendors may process in the audio HAL or DSP, which Android neither lists nor lets an
+  app switch off. A feature is `Off` only where the source cannot carry it (all three on `UNPROCESSED`, noise
+  suppression and gain control on `VOICE_RECOGNITION`), `On` when the effect or, from API 29, the running recording
+  says so, and `Unknown` otherwise. For the same reason echo cancellation and noise suppression are not refused when
+  the device lists no effect: `support` answers `Unknown` for a feature without one. Gain control alone records from
+  `VOICE_RECOGNITION`, so without the effect it is refused as `HARDWARE_ABSENT`.
+- **Echo cancellation needs the far end as a call.** Many devices remove only what is played with
+  `USAGE_VOICE_COMMUNICATION` while the audio mode is `MODE_IN_COMMUNICATION`. The live player with
+  `LivePlaybackUsage.VoiceCommunication` does both; another player must do the same, or the recording reports echo
+  cancellation and still holds the echo. A recording from `VOICE_COMMUNICATION` holds that mode itself while it is
+  started (not while paused), so a player that pauses between replies does not switch it under the recording.
+- The device list has microphones only (radio, telephony and loopback inputs are left out). Built-in microphones carry
+  their position in the name where Android tells it (API 28+), and `BuiltIn` takes the bottom one.
+- `captureTimestamps` is `Unknown`: some devices have no capture position, and their chunks carry no capture time.
 - Input selection includes Bluetooth; `preferHighQuality` has no effect. A Bluetooth headset whose input is not listed
   when recording opens is not pinned, so its removal is not reported as a lost device.
+- **Bluetooth headset:** `prepare` waits up to 4 seconds for the link (the communication device from API 31, plus the
+  call link for a classic headset; the SCO link below 31) and otherwise fails with
+  `InputUnavailable(HARDWARE_ABSENT)`. If the platform tells only one of the two signals of a classic headset, that
+  one is accepted after the wait. The route stays held over a pause that releases the input, and the mode is asked for
+  again on resume, as Android 12 and newer set aside the mode of an app that plays and records nothing.
 - **Communication device:** when the last holder releases, the library clears its own communication-device request and
   restores the mode. It does not re-request an earlier device: **a choice your app made before recording is withdrawn**,
   also if another party changed the device meanwhile. Set it again afterwards if you need it.
@@ -50,6 +72,10 @@ written as the audio arrives.
   apps that opt out are silent; voice calls are never captured. The common `DeviceAudioScope` sources are refused.
 - One microphone owner per **process**: a recording in another process of your app (a `android:process` service) counts
   as another app (`MicrophoneBusy(null)` below API 29, silencing from API 29).
+- On API 24 to 28 a phone call is seen from the audio mode, looked at twice a second while audio is read: it is
+  `AudioSessionInterrupted`, handled by the `InterruptionPolicy`. With `Continue`, nothing of the call is recorded:
+  its time is reported as lost audio. The first half second of a ringing call may still be in the recording. Not seen
+  during a pause that released the input.
 - Silencing is detected from API 29; on 24 to 28 a silenced recording is simply silent. A start refused by the system
   is `StartRefused(UNKNOWN)`, never `BACKGROUND_RESTRICTED`; a silenced start shows as `InputSilenced`. Below API 29 a
   microphone that does not record after start is `MicrophoneBusy(null)`.
@@ -58,6 +84,9 @@ written as the audio arrives.
   only to the platform buffer (half a second or more). Where the platform gives no timestamp nothing is detected.
 - The silencing monitor is best effort: a device that refuses to register it records as below API 29.
 - Monitoring takes mono or stereo. No foreground service or wake lock is created.
+- **Monitoring is not low latency.** It goes through `AudioRecord` and `AudioTrack` at the recording rate (the fast
+  output path needs the device rate): expect roughly 80 to 200 ms with a wired or USB headset and 200 to 300 ms or
+  more over Bluetooth A2DP or LE, which counts as headphones. Fit for checking what is recorded, not for singing to.
 
 ## iOS
 

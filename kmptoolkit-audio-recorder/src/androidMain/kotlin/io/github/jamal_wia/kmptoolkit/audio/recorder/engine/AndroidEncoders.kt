@@ -20,6 +20,13 @@ private const val OPUS_SDK: Int = 29
 /** Attempts without any progress after which the codec is taken to be stuck; each real attempt waits a moment. */
 private const val STALL_LIMIT: Int = 500
 
+/**
+ * How long one attempt waits for output once the input has ended, and after how many empty ones the stream is given
+ * up: two seconds together, for a slow or throttled device to finish its last frames.
+ */
+private const val END_WAIT_US: Long = 10_000
+private const val END_STALL_LIMIT: Int = 200
+
 /** What one encoder is asked to produce. */
 internal class CodecRequest(
     val mime: String,
@@ -49,7 +56,8 @@ internal interface CodecSession {
      */
     fun queueInput(pcm: ByteArray, offset: Int, length: Int, presentationTimeUs: Long, endOfStream: Boolean): Int
 
-    fun dequeueOutput(): CodecOutput
+    /** Waits at most [timeoutUs] for output. */
+    fun dequeueOutput(timeoutUs: Long): CodecOutput
 
     fun release()
 }
@@ -241,8 +249,8 @@ private class MediaCodecEncoder(
             feed(ByteArray(0), endOfStream = true)
             var stalls = 0
             while (!ended) {
-                stalls = if (drainOne()) 0 else stalls + 1
-                check(stalls < STALL_LIMIT) { "the encoder does not end its stream" }
+                stalls = if (drainOne(END_WAIT_US)) 0 else stalls + 1
+                check(stalls < END_STALL_LIMIT) { "the encoder does not end its stream" }
             }
             sink.finish()
         }
@@ -272,9 +280,9 @@ private class MediaCodecEncoder(
         } while (offset < pcm.size || (endOfStream && taken < 0))
     }
 
-    private fun drainOne(): Boolean {
+    private fun drainOne(timeoutUs: Long = 0): Boolean {
         if (ended) return false
-        return when (val output: CodecOutput = codec.dequeueOutput()) {
+        return when (val output: CodecOutput = codec.dequeueOutput(timeoutUs)) {
             CodecOutput.TryAgain -> false
             is CodecOutput.FormatChanged -> {
                 sink.format(output.format, output.codecConfig)

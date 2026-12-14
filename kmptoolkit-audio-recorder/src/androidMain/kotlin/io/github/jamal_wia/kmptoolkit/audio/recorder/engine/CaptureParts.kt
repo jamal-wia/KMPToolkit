@@ -25,8 +25,11 @@ internal interface CaptureProcessing {
     /** The `MediaRecorder.AudioSource` the microphone record is built with. */
     fun source(request: ProcessingRequest): Int
 
-    /** Creates and configures the effects of the record session [sessionId] and reads back what is applied. */
-    fun attach(sessionId: Int, request: ProcessingRequest): AttachedProcessing
+    /**
+     * Creates and configures the effects of the record session [sessionId] and reads back what is applied to audio of
+     * [source], the `MediaRecorder.AudioSource` the record was built with.
+     */
+    fun attach(sessionId: Int, request: ProcessingRequest, source: Int): AttachedProcessing
 }
 
 internal interface AttachedProcessing {
@@ -58,6 +61,9 @@ internal interface MicrophoneRoute {
 
     /** The input [record] delivers now; waits a moment while the platform has not said. */
     suspend fun actualInput(record: AudioRecordPort): ActualInput
+
+    /** The input is about to be taken again after a pause that released it. */
+    fun resumed() {}
 
     fun unbind()
 
