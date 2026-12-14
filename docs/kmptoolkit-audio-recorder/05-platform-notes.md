@@ -149,6 +149,9 @@ Behavior to know about:
 
 - The system converts the microphone to the requested rate; `ActualFormat.deviceSampleRate` is the device's mix
   rate (usually 48 kHz). A processed capture is the exception, see below.
+- A recording without processing asks for the raw signal, past the driver's and Windows' effects (beam forming, noise
+  suppression, "voice focus"), and reports them off. A device without raw support keeps them and the report says
+  `Unknown`; only the user can turn them off then. A raw signal can be much quieter than the processed one.
 - A recording on the default device follows it to another one, keeping the rate and channels it started with.
 - When Windows invalidates a device that is still there (its "Default Format" or enhancements were changed, its driver
   or the audio service restarted, the PC woke up), the same device is opened again for about 5 s, a named one too: the
