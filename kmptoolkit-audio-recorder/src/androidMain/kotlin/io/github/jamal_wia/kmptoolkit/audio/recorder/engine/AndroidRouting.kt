@@ -27,7 +27,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** How long the platform is given to name the routed device before the input is reported as [InputKind.OTHER]. */
 private val ROUTE_WAIT: Duration = 500.milliseconds
 
-/** How long the Bluetooth call link is given to come up below API 31. */
+/** How long the Bluetooth call link is given to come up. */
 private val SCO_WAIT: Duration = 4.seconds
 
 /** One device as the platform describes it; [type] is an `android.media.AudioDeviceInfo` type value. */
@@ -80,6 +80,19 @@ internal interface ScoLink : AutoCloseable {
     val connected: StateFlow<Boolean>
 }
 
+/** How far the platform has brought a requested communication device up. */
+internal data class LinkState(
+    /** The platform names the requested device as the communication device. */
+    val routed: Boolean,
+    /** The classic call link is up; only a classic Bluetooth headset tells. */
+    val scoConnected: Boolean,
+)
+
+/** A requested communication device (API 31). The link behind it comes up after the request, not with it. */
+internal interface CommunicationLink : AutoCloseable {
+    val state: StateFlow<LinkState>
+}
+
 /** Everything Bluetooth microphones need from the platform. */
 internal interface BluetoothPort {
     /** API 31: the devices a communication request may name. */
@@ -89,7 +102,7 @@ internal interface BluetoothPort {
      * API 31: communication mode and that communication device, both withdrawn on close. Throws
      * [CommunicationDeviceRefusedException].
      */
-    fun request(deviceId: Int): AutoCloseable
+    fun request(deviceId: Int): CommunicationLink
 
     /** Below API 31: communication mode and the SCO link, both withdrawn on close. */
     fun startSco(): ScoLink
@@ -123,11 +136,7 @@ internal class AndroidRouting(
                 if (sdk >= 31) {
                     val headset: PlatformDevice = communicationHeadset() ?: absent()
                     type = headset.type
-                    held = try {
-                        bluetooth.request(headset.id)
-                    } catch (@Suppress("SwallowedException") refused: CommunicationDeviceRefusedException) {
-                        unavailable(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
-                    }
+                    held = connectHeadset(headset)
                 } else {
                     type = PlatformDeviceType.TYPE_BLUETOOTH_SCO
                     held = connectSco()
@@ -138,6 +147,29 @@ internal class AndroidRouting(
             else -> unavailable(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
         }
         return Route(selection, deviceLoss, pinned, held)
+    }
+
+    /**
+     * Requests [headset] and waits for its link: until then the pinned input delivers silence, or the platform records
+     * from the built-in microphone. Either signal alone is enough after the wait, so that a platform that never sends
+     * one of them does not lose Bluetooth altogether.
+     */
+    private suspend fun connectHeadset(headset: PlatformDevice): CommunicationLink {
+        val link: CommunicationLink = try {
+            bluetooth.request(headset.id)
+        } catch (@Suppress("SwallowedException") refused: CommunicationDeviceRefusedException) {
+            unavailable(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
+        }
+        val classic: Boolean = headset.type == PlatformDeviceType.TYPE_BLUETOOTH_SCO
+        var up = false
+        try {
+            withTimeoutOrNull(SCO_WAIT) { link.state.first { it.routed && (!classic || it.scoConnected) } }
+            up = link.state.value.let { it.routed || classic && it.scoConnected }
+        } finally {
+            if (!up) link.close()
+        }
+        if (!up) unavailable(Unsupported(UnsupportedCode.HARDWARE_ABSENT))
+        return link
     }
 
     private suspend fun connectSco(): ScoLink {
