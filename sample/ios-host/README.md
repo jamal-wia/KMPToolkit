@@ -5,6 +5,7 @@ The iOS host of the Audio Lab screen (`:sample:shared`), for the audio device ch
 - `AudioLab`, the app: framework `SampleShared`, built by `:sample:shared`.
 - `AudioLabBroadcast`, the broadcast upload extension (device audio of other apps): framework `SampleBroadcast`, built by
   `:sample:broadcast`. It is separate from the screen so that the extension stays under its memory cap.
+  It also writes its own WAV and FLAC files into the `broadcast` directory of the App Group (`SampleHandler.swift`).
 
 Each target runs Gradle from a build phase, so Gradle, a JDK and the Android SDK must be available to Xcode.
 

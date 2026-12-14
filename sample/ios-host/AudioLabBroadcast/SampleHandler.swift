@@ -6,7 +6,8 @@ class SampleHandler: RPBroadcastSampleHandler {
     private var lab: LabBroadcast?
 
     override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
-        lab = LabBroadcast(appGroupIdentifier: "group.io.github.jamal-wia.kmptoolkit.sample")
+        // The extension also writes its own files; set either to false to forward without them.
+        lab = LabBroadcast(appGroupIdentifier: "group.io.github.jamal-wia.kmptoolkit.sample", writeWav: true, writeFlac: true)
     }
 
     override func processSampleBuffer(_ sampleBuffer: CMSampleBuffer, with sampleBufferType: RPSampleBufferType) {
