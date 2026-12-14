@@ -16,6 +16,9 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.PcmFormat
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
+import io.github.jamal_wia.kmptoolkit.files.FileError
+import io.github.jamal_wia.kmptoolkit.files.FileResult
+import io.github.jamal_wia.kmptoolkit.files.FileWriter
 import org.concentus.OpusEncoder
 import org.concentus.OpusException
 import org.concentus.OpusApplication as ConcentusApplication
@@ -32,7 +35,7 @@ private const val PACKETS_PER_SECOND: Int = 50
 /** 20 ms at 48 kHz. */
 private const val PACKET_UNITS: Long = (OPUS_RATE / PACKETS_PER_SECOND).toLong()
 
-/** Packets encoded at complexity 0 after the encoder failed at the requested one: one second. */
+/** Packets encoded at complexity 0 after the first failure of the encoder in a file: one second. */
 private const val FALLBACK_PACKETS: Int = PACKETS_PER_SECOND
 
 /** Room for any packet, as libopus recommends. */
@@ -41,6 +44,17 @@ private const val MAX_PACKET_BYTES: Int = 4000
 private val OPUS_SAMPLE_RATES: Set<Int> = setOf(8000, 12000, 16000, 24000, 48000)
 
 private fun <T> failure(): EncoderResult<T> = EncoderResult.Failure(OutputError.Encoder(OPUS, platformCode = null))
+
+/** One call of Concentus: the size of the packet written to [packet]. Replaced in tests. */
+internal fun interface PacketEncoder {
+    fun encode(encoder: OpusEncoder, pcm: ShortArray, frames: Int, packet: ByteArray): Int
+
+    companion object {
+        val Concentus: PacketEncoder = PacketEncoder { encoder, pcm, frames, packet ->
+            encoder.encode(pcm, 0, frames, packet, 0, packet.size)
+        }
+    }
+}
 
 /** The Concentus encoder over the recorder's Ogg writer. */
 internal object ConcentusEncoderPort : EncoderPort {
@@ -56,16 +70,31 @@ internal object ConcentusEncoderPort : EncoderPort {
         if (codec !is Codec.Opus || target !is EncoderTarget.Writer || support(codec, format) != Support.Supported) {
             return failure()
         }
+        return open(codec, format, target.writer, PacketEncoder.Concentus)
+    }
+
+    /** [open] for a format that is supported, encoding through [packetEncoder]. */
+    fun open(
+        codec: Codec.Opus,
+        format: PcmFormat,
+        writer: FileWriter,
+        packetEncoder: PacketEncoder,
+    ): EncoderResult<ConcentusEncoder> {
         return try {
             val encoder: OpusEncoder = configured(codec, format)
             // Samples at 48 kHz that the encoder's delay puts before the first input sample.
             val preSkip: Int = encoder.lookahead * (OPUS_RATE / format.sampleRate)
-            val stream: OggOpusStream = OggOpusStream.open(
-                target.writer,
+            val opened: FileResult<OggOpusStream> = OggOpusStream.open(
+                writer,
                 opusHead(format.channelCount, preSkip, format.sampleRate),
                 VENDOR,
-            ) ?: return failure()
-            EncoderResult.Success(ConcentusEncoder(codec, encoder, stream, format, preSkip))
+            )
+            when (opened) {
+                is FileResult.Success -> EncoderResult.Success(
+                    ConcentusEncoder(codec, encoder, opened.value, format, preSkip, packetEncoder),
+                )
+                is FileResult.Failure -> EncoderResult.Failure(OutputError.File(opened.error))
+            }
         } catch (@Suppress("SwallowedException") refused: OpusException) {
             failure()
         }
@@ -92,6 +121,7 @@ internal class ConcentusEncoder(
     private val stream: OggOpusStream,
     private val format: PcmFormat,
     private val preSkip: Int,
+    private val packetEncoder: PacketEncoder,
 ) : AudioEncoder {
     /** Input frames per packet, and per channel. */
     private val packetFrames: Int = format.sampleRate / PACKETS_PER_SECOND
@@ -101,69 +131,91 @@ internal class ConcentusEncoder(
     private var inputFrames: Long = 0
     private var packets: Long = 0
 
-    /** Packets left at complexity 0; 0 when [encoder] has the requested settings. */
+    /** Packets left until the requested complexity returns; 0 when no return is pending. */
     private var fallbackLeft: Int = 0
     private var closed: Boolean = false
-    private var failed: Boolean = false
+
+    /** Concentus gave no packet: nothing more is encoded, the file is still ended properly. */
+    private var encoderFailed: Boolean = false
+
+    /** Why the file could not be written; nothing more can be. */
+    private var writeError: FileError? = null
+
+    private var encoderFailures: Int = 0
+
+    /** The complexity of the encoder in use; lower than asked for after a failure. */
+    val complexity: Int get() = encoder.complexity
 
     override fun encode(samples: FloatArray, offset: Int, frames: Int): EncoderResult<Unit> {
-        if (closed || failed) return failure()
+        if (closed || broken()) return refusal()
         if (frames <= 0) return EncoderResult.Success(Unit)
         inputFrames += frames
         val end: Int = offset + frames * format.channelCount
         for (index in offset until end) {
             pending[pendingSamples++] = toPcm(samples[index])
-            if (pendingSamples == pending.size && !emit(Long.MAX_VALUE)) return failure()
+            if (pendingSamples == pending.size && !emit(Long.MAX_VALUE)) return refusal()
         }
         return EncoderResult.Success(Unit)
     }
 
     override fun finish(): EncoderResult<Unit> {
-        if (failed) return failure()
-        if (closed) return EncoderResult.Success(Unit)
+        if (closed) return if (broken()) refusal() else EncoderResult.Success(Unit)
         closed = true
         // The delay holds the end of the audio back: silence pushes it out, and the last granule position says where
         // the audio stops, so that a player drops the rest (RFC 7845 § 4).
         val end: Long = preSkip + inputFrames * (OPUS_RATE / format.sampleRate)
-        while (packets * PACKET_UNITS < end) {
+        while (!broken() && packets * PACKET_UNITS < end) {
             pending.fill(0, pendingSamples)
             pendingSamples = pending.size
-            if (!emit(end)) return failure()
+            emit(end)
         }
-        if (!stream.finish()) {
-            failed = true
-            return failure()
-        }
-        return EncoderResult.Success(Unit)
+        // After a failure of the encoder alone, the packets it did give still get their end of stream.
+        if (writeError == null) remember(stream.finish())
+        return if (broken()) refusal() else EncoderResult.Success(Unit)
     }
 
     override fun abandon() {
         closed = true
     }
 
+    private fun broken(): Boolean = encoderFailed || writeError != null
+
+    /** The answer of a call that cannot be served: the encoder's own failure counts before that of the file. */
+    private fun refusal(): EncoderResult<Unit> {
+        val unwritten: FileError? = writeError
+        return if (encoderFailed || unwritten == null) failure() else EncoderResult.Failure(OutputError.File(unwritten))
+    }
+
+    private fun remember(result: FileResult<Unit>) {
+        if (result is FileResult.Failure) writeError = result.error
+    }
+
     /** Encodes the full [pending] packet; false when it cannot be encoded or written. [end] caps its position. */
     private fun emit(end: Long): Boolean {
         pendingSamples = 0
         val size: Int = encodePending()
-        if (size >= 0) {
-            packets++
-            if (stream.write(packet.copyOf(size), minOf(packets * PACKET_UNITS, end))) return true
+        if (size < 0) {
+            encoderFailed = true
+            return false
         }
-        failed = true
-        return false
+        packets++
+        remember(stream.write(packet.copyOf(size), minOf(packets * PACKET_UNITS, end)))
+        return writeError == null
     }
 
     /**
      * The size of the packet made of [pending], or -1. Concentus 1.0.0 fails on some loud, clipped input above
      * complexity 0 (an arithmetic assertion that libopus compiles out), leaving the encoder in an unknown state: a new
-     * one at complexity 0, which does not take that path, encodes this packet and the following second.
+     * one at complexity 0, which does not take that path, encodes this packet. The first time the requested complexity
+     * returns after a second; input that fails again would keep failing, so then complexity 0 stays for the file.
+     * Every new encoder starts without the few milliseconds its predecessor still held, so switches are kept rare.
      */
     private fun encodePending(): Int {
         if (fallbackLeft > 0 && --fallbackLeft == 0) replaceEncoder(codec.complexity)
         val size: Int = tryEncode()
         if (size >= 0) return size
         replaceEncoder(0)
-        fallbackLeft = FALLBACK_PACKETS
+        fallbackLeft = if (++encoderFailures == 1) FALLBACK_PACKETS else 0
         return tryEncode()
     }
 
@@ -173,7 +225,7 @@ internal class ConcentusEncoder(
     }
 
     private fun tryEncode(): Int = try {
-        encoder.encode(pending, 0, packetFrames, packet, 0, packet.size)
+        packetEncoder.encode(encoder, pending, packetFrames, packet)
     } catch (@Suppress("SwallowedException") error: OpusException) {
         -1
     } catch (@Suppress("SwallowedException") error: AssertionError) {

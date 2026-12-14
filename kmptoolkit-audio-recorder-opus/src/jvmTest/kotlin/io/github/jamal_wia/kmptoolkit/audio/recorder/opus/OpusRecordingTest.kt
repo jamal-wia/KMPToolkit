@@ -141,7 +141,7 @@ class OpusRecordingTest {
 
         val failed: RecordingEvent.OutputFailed = events.filterIsInstance<RecordingEvent.OutputFailed>().single()
         assertEquals(opus, failed.output)
-        assertEquals(OutputError.Encoder("opus", platformCode = null), failed.error)
+        assertIs<FileError.NoSpace>(assertIs<OutputError.File>(failed.error).error)
         assertEquals(5L * BLOCK, chunks.sumOf { it.frameCount.toLong() })
         assertEquals(5L * BLOCK, result.files.single { it.output != opus }.frames)
         assertTrue(!result.files.single { it.output == opus }.complete)

@@ -25,10 +25,14 @@ ends that file with `OutputError.Backlog`; lower `complexity` for that.
 ## Files and failures
 
 Packets are 20 ms, one Ogg page a second, so a file cut off by a crash keeps all but its last second. A write that
-fails ends the file output with `OutputError.Encoder("opus", null)`; the other outputs and the live stream go on.
+fails ends the file output with `OutputError.File` (a full disk is `FileError.NoSpace`), as for WAV and FLAC;
+`OutputError.Encoder("opus", null)` means the encoder itself gave up, and the file then ends properly with what it had
+encoded. Either way the other outputs and the live stream go on.
 
 Concentus 1.0.0 fails inside on some loud, clipped input when `complexity` is above 0. The encoder then continues with
-complexity 0 for the following second and nothing is lost; only the quality of that second is lower.
+a fresh one at complexity 0: for a second the first time in a file, for the rest of the file when it happens again. The
+length of the recording is kept, but a few milliseconds (about 7) at each switch are replaced by the start-up of the
+new encoder, which may be heard as a click.
 
 ## Common mistakes
 
