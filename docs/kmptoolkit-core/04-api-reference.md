@@ -155,10 +155,11 @@ process, so each has one reference-counted owner.
 
 | Behaviour | Contract |
 |---|---|
-| Snapshot and restore (mode) | The first live hold remembers the mode it found; the last release sets it back. |
+| Restore (mode) | The last live hold's release writes the mode the first hold found, if it was `MODE_NORMAL` or `MODE_IN_COMMUNICATION`, and `MODE_NORMAL` otherwise. A read that still shows the previous round's mode (the platform applies writes late) counts as what that round restored. |
 | Nested holds | The newest live hold's mode or device is in force; releasing it returns to the previous one. |
-| Foreign change | A mode or device that somebody else set meanwhile is left alone on release. For the device, a different device only counts once ours was seen in force and is still available; a disconnected device is not a foreign change. |
-| Device restore | The last release calls `clearCommunicationDevice()`, which removes only this process's request. |
+| Foreign change | The last release withdraws this process's requests anyway (clears the device, restores the mode): a request left behind would come back into force later. An earlier release does not overwrite a mode or device somebody else set. |
+| Device restore | The last release calls `clearCommunicationDevice()`, which removes only this process's request. No earlier device is requested again, so a choice the same app made before the first hold is withdrawn. |
+| Same process | The request slot is per process. A component of the app that sets the mode or device itself while a suite hold lives must go through the owner, or set it again after the release. |
 | Below API 31 | `request` throws `UNSUPPORTED`; Bluetooth SCO there is the caller's job. |
 | Refusal | A refused or failing request throws and counts nothing. |
 | `release()` | Idempotent. Safe from any thread. |

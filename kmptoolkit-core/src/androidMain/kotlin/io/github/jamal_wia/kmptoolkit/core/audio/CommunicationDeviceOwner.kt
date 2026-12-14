@@ -33,8 +33,9 @@ public interface CommunicationDeviceOwner {
 @ToolkitInternalApi
 public interface CommunicationDeviceHold {
     /**
-     * Gives the claim back; idempotent. The last release clears the process's device request, unless another component
-     * of the app routed communication audio elsewhere meanwhile, in which case it is left as it is.
+     * Gives the claim back; idempotent. The last release always clears the process's device request, also after somebody
+     * else routed communication audio elsewhere, and does not request an earlier device again. An earlier release does
+     * not overwrite a route somebody else chose.
      */
     public fun release()
 }
@@ -114,15 +115,14 @@ internal class DefaultCommunicationDeviceOwner(private val audioManager: AudioMa
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return@exclusive
         if (!holds.remove(hold)) return@exclusive
         val ours: AudioDeviceInfo = requested ?: return@exclusive
-        val overridden: Boolean = foreign || isForeign(audioManager.communicationDevice, ours)
         val next: AudioDeviceInfo? = holds.lastOrNull()?.device
         if (next == null) {
             unlisten()
             requested = null
-            // Clearing removes only this process's request; the device snapshot cannot tell an earlier request of the
-            // app from the system's default, so it is never requested again.
-            if (!overridden) audioManager.clearCommunicationDevice()
-        } else if (!overridden && !next.isSameAs(ours)) {
+            // Clearing removes only this process's request, which would otherwise come back into force later. No earlier
+            // device is requested again: the platform cannot tell an app's request from the system's default.
+            audioManager.clearCommunicationDevice()
+        } else if (!next.isSameAs(ours) && !foreign && !isForeign(audioManager.communicationDevice, ours)) {
             // Best effort: the previous device may be gone; the current route then stays until the last release.
             try {
                 apply(next)

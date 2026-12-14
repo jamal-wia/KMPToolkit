@@ -22,7 +22,7 @@ It holds:
   reference-counted holder of `UIApplication.idleTimerDisabled`. The system-bars wake lock and the
   video surface both keep the screen on through it.
 - **The Android audio owners** (`AudioModeOwner` and `CommunicationDeviceOwner`, package `core.audio`): the only places the
-  suite changes the process-wide audio mode and communication device, reference counted and undoing only their own change.
+  suite changes the process-wide audio mode and communication device, reference counted; the last release withdraws the process's requests.
 - **The desktop audio host** (`DesktopAudioHost`, `jvm`, package `core.audio`): the one seam capture and playback open
   their desktop streams through. It runs on Java Sound; on JDK 22+ it looks for a native host of the `ffm` compilation,
   and no operating system has one yet.

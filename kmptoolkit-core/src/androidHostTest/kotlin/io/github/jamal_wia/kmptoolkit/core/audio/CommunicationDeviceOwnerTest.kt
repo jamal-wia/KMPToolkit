@@ -81,7 +81,7 @@ class CommunicationDeviceOwnerTest {
     }
 
     @Test
-    fun aDeviceAnotherComponentRoutedToIsNotClearedByTheRelease() {
+    fun theLastReleaseWithdrawsTheRequestAfterAForeignChangeToo() {
         available(headset, speaker)
         val hold: CommunicationDeviceHold = owner.request(headset)
 
@@ -89,42 +89,59 @@ class CommunicationDeviceOwnerTest {
         shadow.callOnCommunicationDeviceChangedListeners(speaker)
         hold.release()
 
-        assertEquals(speaker.type, audioManager.communicationDevice?.type)
+        assertNull(audioManager.communicationDevice)
     }
 
     @Test
-    fun aForeignChangeSeenOnlyByTheListenerKeepsTheRequest() {
-        available(headset, speaker)
-        val hold: CommunicationDeviceHold = owner.request(headset)
+    fun anEarlierReleaseDoesNotOverwriteARouteSomebodyElseChose() {
+        available(headset, leHeadset, speaker)
+        val first: CommunicationDeviceHold = owner.request(headset)
+        val second: CommunicationDeviceHold = owner.request(leHeadset)
+
+        audioManager.setCommunicationDevice(speaker)
+        second.release()
+
+        assertEquals(speaker.type, audioManager.communicationDevice?.type)
+        first.release()
+        assertNull(audioManager.communicationDevice)
+    }
+
+    @Test
+    fun aForeignChangeSeenOnlyByTheListenerStopsAnEarlierReleaseFromRerouting() {
+        available(headset, leHeadset, speaker)
+        owner.request(headset)
+        val second: CommunicationDeviceHold = owner.request(leHeadset)
 
         shadow.callOnCommunicationDeviceChangedListeners(speaker)
-        hold.release()
+        second.release()
+
+        assertEquals(leHeadset.type, audioManager.communicationDevice?.type)
+    }
+
+    @Test
+    fun aRouteBackToOurDeviceMakesItOursAgain() {
+        available(headset, leHeadset, speaker)
+        owner.request(headset)
+        val second: CommunicationDeviceHold = owner.request(leHeadset)
+
+        shadow.callOnCommunicationDeviceChangedListeners(speaker)
+        shadow.callOnCommunicationDeviceChangedListeners(leHeadset)
+        second.release()
 
         assertEquals(headset.type, audioManager.communicationDevice?.type)
     }
 
     @Test
-    fun aRouteBackToOurDeviceMakesItOursAgain() {
-        available(headset, speaker)
-        val hold: CommunicationDeviceHold = owner.request(headset)
-
-        shadow.callOnCommunicationDeviceChangedListeners(speaker)
-        shadow.callOnCommunicationDeviceChangedListeners(headset)
-        hold.release()
-
-        assertNull(audioManager.communicationDevice)
-    }
-
-    @Test
     fun aDisconnectedDeviceIsNotAForeignChange() {
+        available(headset, leHeadset, speaker)
+        owner.request(headset)
+        val second: CommunicationDeviceHold = owner.request(leHeadset)
+
         available(headset, speaker)
-        val hold: CommunicationDeviceHold = owner.request(headset)
-
-        available(speaker)
         shadow.callOnCommunicationDeviceChangedListeners(speaker)
-        hold.release()
+        second.release()
 
-        assertNull(audioManager.communicationDevice)
+        assertEquals(headset.type, audioManager.communicationDevice?.type)
     }
 
     @Test

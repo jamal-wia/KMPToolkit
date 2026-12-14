@@ -20,11 +20,24 @@ internal val DesktopSampleFormat.bytes: Int
         DesktopSampleFormat.FLOAT32 -> 4
     }
 
-/** The thread of one run of a stream, from start to stop. */
-private class Pump(name: String, body: (Pump) -> Unit) {
+/**
+ * The thread of one run of a stream, from start to stop. It waits for the run before it ([previous]) to end first: a
+ * stream restarted from its own callback would otherwise have two threads on the same buffers.
+ */
+private class Pump(name: String, previous: Pump?, body: (Pump) -> Unit) {
 
     private val halt: MutableStateFlow<Boolean> = MutableStateFlow(false)
-    private val thread: Thread = Thread({ body(this) }, name).apply { isDaemon = true }
+
+    /** Dropped once it has ended, so restarts do not build up a chain. */
+    private val earlier: MutableStateFlow<Pump?> = MutableStateFlow(previous)
+    private val thread: Thread = Thread(
+        {
+            earlier.value?.join()
+            earlier.value = null
+            body(this)
+        },
+        name,
+    ).apply { isDaemon = true }
 
     val halted: Boolean get() = halt.value
 
@@ -36,9 +49,19 @@ private class Pump(name: String, body: (Pump) -> Unit) {
         halt.value = true
     }
 
-    /** Waits for the thread to end, unless this is it. An interrupt is kept for the caller, not obeyed. */
+    /**
+     * Waits for the thread to end, unless the caller is it or the thread it is itself waiting for. An interrupt is kept
+     * for the caller, not obeyed.
+     */
     fun await() {
-        if (Thread.currentThread() === thread) return
+        if (runsOrFollows(Thread.currentThread())) return
+        join()
+    }
+
+    private fun runsOrFollows(caller: Thread): Boolean =
+        generateSequence(this) { it.earlier.value }.any { it.thread === caller }
+
+    private fun join() {
         var interrupted = false
         while (true) {
             try {
@@ -84,7 +107,7 @@ private abstract class PumpedStream(private val name: String) : DesktopStream {
                 throw DesktopAudioException(DesktopAudioError.FAILED, error)
             }
             running = true
-            pump = Pump(name, ::run).also { it.start() }
+            pump = Pump(name, pump, ::run).also { it.start() }
         }
     }
 
@@ -95,6 +118,13 @@ private abstract class PumpedStream(private val name: String) : DesktopStream {
             if (!current.halted) {
                 val failure: DesktopAudioException =
                     error as? DesktopAudioException ?: DesktopAudioException(DesktopAudioError.FAILED, error)
+                // A dead run is no longer running, so start() tries again; before report(), which may call it.
+                lock.submit {
+                    if (pump === current && running) {
+                        running = false
+                        quietly { stopLine() }
+                    }
+                }
                 report(failure)
             }
         }
@@ -244,9 +274,16 @@ internal class JavaSoundRenderStream(
                     fill(view, framesPerBuffer)
                     offset = 0
                     if (pump.halted) return
+                    // Flushed while it was read: not to be played.
+                    if (blockFlush != flushes.value) continue
                 }
                 val written: Int = line.write(raw, offset, raw.size - offset)
                 offset += written
+                // A flush that landed during the write ran before these bytes reached the line.
+                if (blockFlush != flushes.value) {
+                    flushLine()
+                    offset = raw.size
+                }
                 if (pump.halted) return
                 empty.note(written)
             }
@@ -270,6 +307,10 @@ internal class JavaSoundRenderStream(
 
     override fun flush() {
         flushes.update { it + 1 }
+        flushLine()
+    }
+
+    private fun flushLine() {
         try {
             line.flush()
         } catch (_: Exception) {

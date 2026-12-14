@@ -135,6 +135,135 @@ class JavaSoundStreamsTest {
     }
 
     @Test
+    fun aRestartFromTheSinkDecodesNothingUntilThatCallbackReturns() {
+        val entered: LinkedBlockingQueue<Unit> = LinkedBlockingQueue()
+        val gate: LinkedBlockingQueue<Unit> = LinkedBlockingQueue()
+        val kept: LinkedBlockingQueue<Float> = LinkedBlockingQueue()
+        lateinit var stream: JavaSoundCaptureStream
+        var calls = 0
+        val restarting = object : DesktopCaptureSink {
+            override fun onAudio(buffer: FloatArray, frames: Int, captureTimeNanos: Long?, platformGapFrames: Long) {
+                if (calls++ == 0) {
+                    stream.stop()
+                    stream.start()
+                    entered.put(Unit)
+                    gate.next()
+                }
+                kept.put(buffer[0])
+            }
+
+            override fun onError(error: DesktopAudioException) = Unit
+        }
+        stream = JavaSoundCaptureStream(line, mono16, 4, restarting)
+        stream.start()
+        line.script.put(int16Bytes(16_384))
+        entered.next()
+        line.script.put(int16Bytes(-16_384))
+        gate.put(Unit)
+
+        assertEquals(0.5f, kept.next())
+        assertEquals(-0.5f, kept.next())
+        stream.close()
+    }
+
+    @Test
+    fun restartingAndStoppingFromTheSameCallbackDoesNotDeadlock() {
+        val stream: JavaSoundCaptureStream = capture()
+        val done: LinkedBlockingQueue<Unit> = LinkedBlockingQueue()
+        sink.onBlock = {
+            sink.onBlock = {}
+            stream.stop()
+            stream.start()
+            stream.stop()
+            done.put(Unit)
+        }
+        stream.start()
+        line.script.put(int16Bytes(1))
+        done.next()
+        sink.blocks.next()
+
+        stream.start()
+        line.script.put(int16Bytes(16_384))
+        assertEquals(listOf(0.5f), sink.blocks.next())
+        stream.close()
+    }
+
+    @Test
+    fun aStreamThatFailedStartsAgain() {
+        val stream: JavaSoundCaptureStream = capture()
+        sink.onBlock = {
+            sink.onBlock = {}
+            error("sink failed")
+        }
+        stream.start()
+        line.script.put(int16Bytes(1))
+        sink.errors.next()
+
+        stream.start()
+        line.script.put(int16Bytes(16_384))
+
+        assertEquals(listOf(0.5f), sink.blocks.next())
+        stream.close()
+    }
+
+    @Test
+    fun aBlockFlushedWhileItWasReadIsNotWritten() {
+        val output = FakeRenderLine()
+        lateinit var stream: JavaSoundRenderStream
+        var reads = 0
+        val source = object : DesktopRenderSource {
+            override fun read(buffer: FloatArray, frames: Int): Int {
+                val value: Float = if (reads++ == 0) 0.5f else 0.125f
+                if (reads == 1) stream.flush()
+                buffer.fill(value)
+                return frames
+            }
+
+            override fun onError(error: DesktopAudioException) = Unit
+        }
+        stream = JavaSoundRenderStream(output, mono16, 4, source)
+        stream.start()
+        output.permits.put(8)
+
+        assertContentEquals(int16Bytes(4_096, 4_096, 4_096, 4_096), output.written.next())
+        stream.close()
+    }
+
+    @Test
+    fun bytesHandedToTheLineWhileItWasFlushedAreDiscardedToo() {
+        val output = FakeRenderLine()
+        val events: LinkedBlockingQueue<String> = LinkedBlockingQueue()
+        lateinit var stream: JavaSoundRenderStream
+        var writes = 0
+        val flushedDuringWrite = object : RenderLine by output {
+            override fun write(buffer: ByteArray, offset: Int, length: Int): Int {
+                val accepted: Int = output.write(buffer, offset, length)
+                events.put("write " + accepted)
+                if (writes++ == 0) stream.flush()
+                return accepted
+            }
+
+            override fun flush() {
+                events.put("flush")
+            }
+        }
+        stream = JavaSoundRenderStream(
+            flushedDuringWrite,
+            mono16,
+            4,
+            QueueSource(floatArrayOf(0.5f, 0.25f, -0.5f, -0.25f), floatArrayOf(0.125f, 0.125f, 0.125f, 0.125f)),
+        )
+        stream.start()
+        output.permits.put(4)
+        output.written.next()
+        output.permits.put(8)
+
+        assertContentEquals(int16Bytes(4_096, 4_096, 4_096, 4_096), output.written.next())
+        assertEquals(listOf("write 4", "flush", "flush", "write 8"), List(4) { events.next() })
+        stream.close()
+    }
+
+    @Test
     fun closeReleasesTheLineOnceAndAClosedStreamDoesNotStart() {
         val stream: JavaSoundCaptureStream = capture()
         stream.start()

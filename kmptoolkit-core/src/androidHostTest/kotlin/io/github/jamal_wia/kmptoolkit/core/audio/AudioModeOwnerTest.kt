@@ -28,14 +28,14 @@ class AudioModeOwnerTest {
     }
 
     @Test
-    fun firstHoldSetsTheModeAndTheLastReleaseRestoresTheOneItFound() {
+    fun aFoundModeTheAppCannotOwnIsRestoredAsNormal() {
         audioManager.mode = AudioManager.MODE_RINGTONE
 
         val hold: AudioModeHold = owner.acquire(AudioManager.MODE_IN_COMMUNICATION)
         assertEquals(AudioManager.MODE_IN_COMMUNICATION, audioManager.mode)
 
         hold.release()
-        assertEquals(AudioManager.MODE_RINGTONE, audioManager.mode)
+        assertEquals(AudioManager.MODE_NORMAL, audioManager.mode)
     }
 
     @Test
@@ -64,13 +64,67 @@ class AudioModeOwnerTest {
     }
 
     @Test
-    fun aForeignChangeIsNotUndoneByTheRelease() {
+    fun theLastReleaseWithdrawsTheRequestAfterAForeignChangeToo() {
         val hold: AudioModeHold = owner.acquire(AudioManager.MODE_IN_COMMUNICATION)
         audioManager.mode = AudioManager.MODE_IN_CALL
 
         hold.release()
 
-        assertEquals(AudioManager.MODE_IN_CALL, audioManager.mode)
+        assertEquals(AudioManager.MODE_NORMAL, audioManager.mode)
+    }
+
+    @Test
+    fun anEarlierReleaseDoesNotOverwriteAForeignMode() {
+        val communication: AudioModeHold = owner.acquire(AudioManager.MODE_IN_COMMUNICATION)
+        val call: AudioModeHold = owner.acquire(AudioManager.MODE_IN_CALL)
+        audioManager.mode = AudioManager.MODE_RINGTONE
+
+        call.release()
+        assertEquals(AudioManager.MODE_RINGTONE, audioManager.mode)
+
+        communication.release()
+        assertEquals(AudioManager.MODE_NORMAL, audioManager.mode)
+    }
+
+    @Test
+    fun aCommunicationModeFoundIsRestored() {
+        audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+
+        owner.acquire(AudioManager.MODE_IN_COMMUNICATION).release()
+
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audioManager.mode)
+    }
+
+    @Test
+    fun aWriteThatIsNotYetAppliedIsNotTakenForTheModeToRestore() {
+        val platform = LateModeControl()
+        val late: AudioModeOwner = DefaultAudioModeOwner(platform)
+
+        val first: AudioModeHold = late.acquire(AudioManager.MODE_IN_COMMUNICATION)
+        platform.apply()
+        first.release()
+        val second: AudioModeHold = late.acquire(AudioManager.MODE_IN_COMMUNICATION)
+        platform.apply()
+        second.release()
+        platform.apply()
+
+        assertEquals(AudioManager.MODE_NORMAL, platform.mode)
+    }
+
+    /** Reads what is in force; a write takes effect only on [apply]. */
+    private class LateModeControl : ModeControl {
+        private var inForce: Int = AudioManager.MODE_NORMAL
+        private var written: Int = AudioManager.MODE_NORMAL
+
+        override var mode: Int
+            get() = inForce
+            set(value) {
+                written = value
+            }
+
+        fun apply() {
+            inForce = written
+        }
     }
 
     @Test
@@ -88,12 +142,12 @@ class AudioModeOwnerTest {
 
     @Test
     fun aNewEpochSnapshotsTheModeAgain() {
-        owner.acquire(AudioManager.MODE_IN_COMMUNICATION).release()
-        audioManager.mode = AudioManager.MODE_RINGTONE
+        owner.acquire(AudioManager.MODE_IN_CALL).release()
+        audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
 
-        owner.acquire(AudioManager.MODE_IN_COMMUNICATION).release()
+        owner.acquire(AudioManager.MODE_IN_CALL).release()
 
-        assertEquals(AudioManager.MODE_RINGTONE, audioManager.mode)
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, audioManager.mode)
     }
 
     @Test

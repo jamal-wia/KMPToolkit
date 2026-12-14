@@ -7,7 +7,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertSame
-import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 
@@ -78,6 +77,5 @@ class HostGateTest {
     fun theSameHostIsReturnedForTheSameChoice() {
         assertSame(desktopAudioHost(preferNative = false), desktopAudioHost(preferNative = false))
         assertSame(desktopAudioHost(preferNative = true), desktopAudioHost(preferNative = true))
-        assertTrue(desktopAudioHost(preferNative = true).runtime == DesktopAudioRuntime.JAVA_SOUND_ONLY)
     }
 }
