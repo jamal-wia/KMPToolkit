@@ -261,16 +261,12 @@ private fun Log(controller: LabController) {
     val lines: List<String> by controller.log.collectAsState()
     Buttons {
         Action("Clear") { controller.clearLog() }
-        Action("Export log") { controller.open(lines) }
+        Action("Export log") { controller.exportLog() }
     }
     lines.asReversed().take(SHOWN_LINES).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
 }
 
 private const val SHOWN_LINES: Int = 80
-
-private fun LabController.open(lines: List<String>) {
-    note(platform.exportText(lines.joinToString("\n")))
-}
 
 @Composable
 private fun ChecklistPanel(controller: LabController) {

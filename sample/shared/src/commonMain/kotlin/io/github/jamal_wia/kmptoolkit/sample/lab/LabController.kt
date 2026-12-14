@@ -24,6 +24,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.WavCodec
 import io.github.jamal_wia.kmptoolkit.files.FileResult
 import io.github.jamal_wia.kmptoolkit.files.Paths
 import io.github.jamal_wia.kmptoolkit.files.withIo
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.time.Duration.Companion.milliseconds
@@ -122,6 +123,7 @@ public class LabController(
     private val secondRecorder: MutableStateFlow<AudioRecorder?> = MutableStateFlow(null)
     private val collectors: MutableStateFlow<List<Job>> = MutableStateFlow(emptyList())
     private val slowJob: MutableStateFlow<Job?> = MutableStateFlow(null)
+    private val livePlayerJobs: MutableStateFlow<List<Job>> = MutableStateFlow(emptyList())
 
     init {
         observe(_recorder.value)
@@ -141,21 +143,23 @@ public class LabController(
         val before: LabSettings = _settings.value
         val after: LabSettings = transform(before)
         _settings.value = after
-        if (before.managesAudioSession != after.managesAudioSession) recreate(after.managesAudioSession)
+        if (before.managesAudioSession != after.managesAudioSession) {
+            releasePlayers()
+            recreate(after.managesAudioSession)
+        }
     }
 
-    /** A new recorder, inputs and players: the iOS `managesAudioSession` switch is a factory argument. */
+    /** A new recorder and inputs; the players are left alone, so that row I14b can release one side only. */
     private fun recreate(managesAudioSession: Boolean) {
         collectors.value.forEach { it.cancel() }
         slowJob.value?.cancel()
         _recorder.value.release()
         _inputs.value.release()
-        releasePlayers()
         _recorder.value = platform.createRecorder(managesAudioSession)
         _inputs.value = platform.createInputs(managesAudioSession)
         observe(_recorder.value)
         if (_slowCollector.value) startSlowCollector()
-        note("new recorder, inputs and players, managesAudioSession=$managesAudioSession")
+        note("new recorder and inputs, managesAudioSession=$managesAudioSession")
     }
 
     private fun observe(recorder: AudioRecorder) {
@@ -362,13 +366,16 @@ public class LabController(
             return null
         }
         livePlayer.value = player
-        scope.launch { player.events.collect { note("live: $it") } }
-        scope.launch { player.state.collect { note("live state: $it") } }
+        livePlayerJobs.value = listOf(
+            scope.launch { player.events.collect { note("live: $it") } },
+            scope.launch { player.state.collect { note("live state: $it") } },
+        )
         note("live player started, usage=${_liveUsage.value}")
         return player
     }
 
     private fun releaseLivePlayer() {
+        livePlayerJobs.value.forEach { it.cancel() }
         livePlayer.value?.release()
         livePlayer.value = null
         _feed.value = LiveFeed.OFF
@@ -388,9 +395,16 @@ public class LabController(
             val player: AudioPlayer? = filePlayer.value
                 ?: platform.createFilePlayer(_settings.value.managesAudioSession)?.also { filePlayer.value = it }
             if (player != null) {
-                player.prepare(AudioSource.File(path))
-                player.play()
-                note("playing $path: ${player.stateFlow.value}")
+                try {
+                    player.prepare(AudioSource.File(path))
+                    player.play()
+                    note("playing $path: ${player.stateFlow.value}")
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    // The player reports a refused load by throwing; the lab shows it instead of dying.
+                    note("cannot play $path: $failure")
+                }
             } else {
                 playIntoLive(path)
             }
@@ -448,6 +462,10 @@ public class LabController(
 
     public fun open(path: String) {
         note(platform.openFile(path))
+    }
+
+    public fun exportLog() {
+        note(platform.exportText(_log.value.joinToString("\n")))
     }
 
     /** Rows A4/I14a: a second recorder while the first one runs. */

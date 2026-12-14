@@ -1,6 +1,8 @@
 package io.github.jamal_wia.kmptoolkit.sample.lab
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
@@ -67,6 +69,7 @@ open class AudioLabActivity : ComponentActivity(), LabHost {
     }
 
     override fun requestScreenCapture() {
+        if (!microphoneGranted()) return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             LabHolder.get(this).second.note("playback capture needs Android 10 (API 29)")
             return
@@ -76,6 +79,7 @@ open class AudioLabActivity : ComponentActivity(), LabHost {
     }
 
     override fun startMicrophoneService() {
+        if (!microphoneGranted()) return
         startForegroundServiceCompat(LabCaptureService.microphoneIntent(this))
     }
 
@@ -85,6 +89,14 @@ open class AudioLabActivity : ComponentActivity(), LabHost {
 
     override fun openIsolatedProcess() {
         startActivity(Intent(this, IsolatedAudioLabActivity::class.java))
+    }
+
+    /** Android 14 refuses a microphone foreground service without the permission, by throwing. */
+    private fun microphoneGranted(): Boolean {
+        val granted: Boolean =
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (!granted) LabHolder.get(this).second.note("tap Permission first")
+        return granted
     }
 
     private fun startForegroundServiceCompat(intent: Intent) {

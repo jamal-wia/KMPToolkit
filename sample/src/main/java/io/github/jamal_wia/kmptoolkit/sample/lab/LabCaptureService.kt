@@ -32,7 +32,8 @@ class LabCaptureService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val data: Intent? = intent?.let { projectionData(it) }
-        goForeground(projection = data != null)
+        // A later start without a consent must not drop the projection type of a running capture.
+        goForeground(projection = data != null || LabProjection.current.value != null)
         if (data != null) {
             val manager = getSystemService(MediaProjectionManager::class.java)
             val projection: MediaProjection? =
