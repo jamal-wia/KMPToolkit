@@ -10,7 +10,8 @@ silently folded into `Changed`, since minor version bumps are not yet a compatib
 ## [Unreleased]
 
 8.0.0. The audio recorder is rebuilt around a PCM pipeline and captures on Android, iOS and desktop, a live audio
-player joins the audio player, and the iOS audio and video modules share one audio session.
+player joins the audio player, and the iOS audio and video modules share one audio session. Migration recipe:
+[`docs/kmptoolkit-audio-recorder/07-migrating-to-8.md`](docs/kmptoolkit-audio-recorder/07-migrating-to-8.md).
 
 ### Breaking
 
@@ -20,7 +21,9 @@ player joins the audio player, and the iOS audio and video modules share one aud
 - `kmptoolkit-audio-recorder`: `RecorderState` carries a `RecordingId` instead of an output path and gains `Armed` and
   `WaitingForSound`; `Completed` and `Interrupted` carry a `RecordingResult`, `Failed` a partial result; `outputPath`
   is removed and `isActive` includes `WaitingForSound`.
-- `kmptoolkit-audio-recorder`: `RecordedFile` is now one file (or part) of one output. `AudioRecorderConfig`,
+- `kmptoolkit-audio-recorder`: `RecordedFile` is now one file (or part) of one output: `duration` is replaced by
+  `frames` (divide by the recording's sample rate), and it is no longer a data class (`copy` and `componentN` are
+  removed). `AudioRecorderConfig`,
   `AudioFormat`, `RecorderError.RecordingLost` and `InterruptionReason.StorageLow` are removed; low space now ends the
   file outputs with `OutputError.StorageLow` and the recording goes on. The raw ADTS `.aac` output is gone (use M4A,
   Opus or FLAC), and Android M4A is now encoded from PCM by `MediaCodec`.
@@ -33,8 +36,9 @@ player joins the audio player, and the iOS audio and video modules share one aud
   it also gains `managesAudioSession: Boolean = true` as its last parameter: Kotlin call sites compile unchanged,
   precompiled callers and Swift call sites pass the new argument. The `MediaRecorder` and `AVAudioRecorder` engines are
   removed.
-- `kmptoolkit-audio-recorder` (iOS): only one recorder of the process can hold the microphone. `prepare()` of a second
-  one, while the first is prepared, fails with `MicrophoneBusy`.
+- `kmptoolkit-audio-recorder`: on every platform only one recorder of the process can hold the microphone (a recording
+  that uses no microphone, such as device audio only, is not counted). While the first is prepared, `prepare()` of a
+  second one fails with `MicrophoneBusy`.
 - `kmptoolkit-audio-recorder-testing`: `FakeAudioRecorder` is rewritten for the new interface:
   `failNextOperationWith` is `failNext(operation, error)`, `emitLevel` takes a `LevelReading`, `advanceElapsed` is
   replaced by `emitChunk`, and `simulateRecordingLost`, `preparedPaths` and `completedRecordings` are removed

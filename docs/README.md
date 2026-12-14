@@ -53,7 +53,7 @@ check the "What this is not" section for a pointer to the right one instead.
 | `kmptoolkit-video-player-compose` | Video surface and replaceable controls | [`kmptoolkit-video-player-compose/`](kmptoolkit-video-player-compose/01-overview.md) |
 | `kmptoolkit-video-player-vlcj` | Desktop video engine (VLCJ) | [`kmptoolkit-video-player-vlcj/`](kmptoolkit-video-player-vlcj/01-overview.md) |
 | `kmptoolkit-video-player-javafx` | Desktop video engine (JavaFX) | [`kmptoolkit-video-player-javafx/`](kmptoolkit-video-player-javafx/01-overview.md) |
-| `kmptoolkit-audio-recorder` | Live audio capture and recording on Android, iOS and desktop | [`kmptoolkit-audio-recorder/`](kmptoolkit-audio-recorder/01-overview.md) |
+| `kmptoolkit-audio-recorder` | Live audio capture and recording on Android, iOS and desktop; [migrating to 8.0](kmptoolkit-audio-recorder/07-migrating-to-8.md) | [`kmptoolkit-audio-recorder/`](kmptoolkit-audio-recorder/01-overview.md) |
 | `kmptoolkit-scheduler` | Exact-time one-shot local alarms | [`kmptoolkit-scheduler/`](kmptoolkit-scheduler/01-overview.md) |
 | `kmptoolkit-storage` | Key-value storage, plain and encrypted, on Android, iOS and desktop (OS key store or app-supplied key); [migrating to 6.0](kmptoolkit-storage/07-migrating-to-6.md) | [`kmptoolkit-storage/`](kmptoolkit-storage/01-overview.md) |
 | `kmptoolkit-files` | File-system primitives for shared code | [`kmptoolkit-files/`](kmptoolkit-files/01-overview.md) |
