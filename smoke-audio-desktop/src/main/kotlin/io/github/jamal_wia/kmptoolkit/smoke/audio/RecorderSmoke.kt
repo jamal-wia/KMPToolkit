@@ -22,7 +22,6 @@ private val RECORD_FOR = 2.seconds
 
 private const val RIFF_HEADER_BYTES: Int = 12
 private const val CHUNK_HEADER_BYTES: Int = 8
-private const val FLAC_STREAMINFO_END: Int = 42
 
 /** Sample frames of a WAV image as its `fmt ` and `data` chunks say, or `null` when it is not a whole WAV. */
 internal fun wavFrames(image: ByteArray): Long? {
@@ -43,14 +42,95 @@ internal fun wavFrames(image: ByteArray): Long? {
     return null
 }
 
-/** The total sample frames the STREAMINFO block of a FLAC image declares, or `null` when there is none. */
+/** CRC of [bytes] from [from] to [to], most significant bit first, start value 0: the checksums of a FLAC frame. */
+internal fun crc(bytes: ByteArray, from: Int, to: Int, polynomial: Int, bits: Int, start: Int = 0): Int {
+    var value: Int = start
+    for (i: Int in from until to) {
+        value = value xor ((bytes[i].toInt() and 0xFF) shl (bits - 8))
+        repeat(8) {
+            value = if (value and (1 shl (bits - 1)) != 0) (value shl 1) xor polynomial else value shl 1
+        }
+        value = value and ((1 shl bits) - 1)
+    }
+    return value
+}
+
+/** A frame header: how many sample frames follow, its frame or sample number, and where its payload starts. */
+private class FlacHeader(val blockSize: Int, val number: Long, val variable: Boolean, val end: Int)
+
+/** The header of a FLAC frame at [at], `null` when the bytes there are not one (its CRC-8 included). */
+private fun flacHeader(image: ByteArray, at: Int): FlacHeader? {
+    fun byte(i: Int): Int = if (i < image.size) image[i].toInt() and 0xFF else -1
+    if (byte(at) != 0xFF || byte(at + 1) and 0xFE != 0xF8 || byte(at + 3) < 0) return null
+    val blockCode: Int = byte(at + 2) shr 4
+    val rateCode: Int = byte(at + 2) and 0x0F
+    var i: Int = at + 4
+    // The number is coded like UTF-8, up to 36 bits.
+    val lead: Int = byte(i++)
+    if (lead < 0) return null
+    val length: Int = Integer.numberOfLeadingZeros(lead.inv() shl 24)
+    if (length == 1 || length > 7) return null
+    var number: Long = (lead and (0xFF shr (length + 1))).toLong()
+    repeat((length - 1).coerceAtLeast(0)) { number = number shl 6 or (byte(i++) and 0x3F).toLong() }
+    val blockSize: Int = when (blockCode) {
+        0 -> return null
+        1 -> 192
+        in 2..5 -> 576 shl (blockCode - 2)
+        6 -> byte(i++) + 1
+        7 -> (byte(i) shl 8 or byte(i + 1)).also { i += 2 } + 1
+        else -> 256 shl (blockCode - 8)
+    }
+    i += when (rateCode) {
+        12 -> 1
+        13, 14 -> 2
+        15 -> return null
+        else -> 0
+    }
+    if (i >= image.size || crc(image, at, i, 0x07, 8) != byte(i)) return null
+    return FlacHeader(blockSize, number, byte(at + 1) and 1 == 1, i + 1)
+}
+
+/**
+ * The sample frames the audio frames of a FLAC image really hold, or `null` when the image is not whole: every frame
+ * must have a sound header, follow the one before and match its CRC-16 up to where the next one starts. The total
+ * STREAMINFO declares is not believed.
+ */
 internal fun flacFrames(image: ByteArray): Long? {
-    if (image.size < FLAC_STREAMINFO_END || String(image, 0, 4) != "fLaC" || image[4].toInt() and 0x7F != 0) return null
-    // STREAMINFO starts at byte 8; the 36-bit total is the low 4 bits of its byte 13 and the 4 bytes after.
-    var total: Long = (image[21].toInt() and 0x0F).toLong()
-    for (i: Int in 22..25) total = total shl 8 or (image[i].toLong() and 0xFF)
-    // 0 means the encoder never wrote the total.
-    return total.takeIf { it > 0 }
+    if (image.size < 4 || String(image, 0, 4) != "fLaC") return null
+    var at = 4
+    do {
+        if (at + 4 > image.size) return null
+        val last: Boolean = image[at].toInt() and 0x80 != 0
+        var length = 0
+        for (i: Int in 1..3) length = length shl 8 or (image[at + i].toInt() and 0xFF)
+        at += 4 + length
+    } while (!last)
+
+    var total = 0L
+    var header: FlacHeader? = flacHeader(image, at) ?: return null
+    while (header != null) {
+        val expected: Long = header.number + if (header.variable) header.blockSize.toLong() else 1L
+        var next: FlacHeader? = null
+        var sum = 0
+        var summed: Int = at
+        var end: Int = header.end + 2
+        while (true) {
+            if (end > image.size) return null
+            sum = crc(image, summed, end - 2, 0x8005, 16, sum)
+            summed = end - 2
+            val stored: Int = (image[end - 2].toInt() and 0xFF) shl 8 or (image[end - 1].toInt() and 0xFF)
+            if (sum == stored) {
+                if (end == image.size) break
+                next = flacHeader(image, end)?.takeIf { it.number == expected }
+                if (next != null) break
+            }
+            end++
+        }
+        total += header.blockSize
+        at = end
+        header = next
+    }
+    return total
 }
 
 /** Whether the recording's WAV and FLAC hold the same, non-zero number of frames as the result says. */

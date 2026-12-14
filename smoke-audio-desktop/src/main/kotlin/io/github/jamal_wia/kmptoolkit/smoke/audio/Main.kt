@@ -8,6 +8,7 @@ import io.github.jamal_wia.kmptoolkit.audio.player.javafx.isJavaFxAudioPlayerAva
 import io.github.jamal_wia.kmptoolkit.audio.player.vlcj.createVlcjAudioPlayer
 import io.github.jamal_wia.kmptoolkit.audio.player.vlcj.isVlcAudioPlayerAvailable
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioRecorder
+import io.github.jamal_wia.kmptoolkit.audio.recorder.DesktopAudioBackend
 import io.github.jamal_wia.kmptoolkit.audio.recorder.createAudioRecorder
 import java.io.File
 import java.nio.ByteBuffer
@@ -43,10 +44,21 @@ private const val SAMPLE_RATE: Int = 8_000
 private const val STEP_BOUND_SECONDS: Int = 30
 private const val BLOCKING_BOUND_SECONDS: Int = 30
 
-private fun runRecorder(directory: File): EngineOutcome {
+/**
+ * With the smoke required, macOS and Linux must record through their native host: `Auto` could fall back to Java Sound
+ * and pass without having run it.
+ */
+private fun recorderBackend(required: Boolean): DesktopAudioBackend {
+    val os: String = System.getProperty("os.name").lowercase()
+    val native: Boolean = os.startsWith("mac") || os.startsWith("linux")
+    return if (required && native) DesktopAudioBackend.Native else DesktopAudioBackend.Auto
+}
+
+private fun runRecorder(directory: File, backend: DesktopAudioBackend): EngineOutcome {
+    println("recorder: backend=$backend")
     var recorder: AudioRecorder? = null
     var outcome: EngineOutcome = try {
-        val created: AudioRecorder = createAudioRecorder().also { recorder = it }
+        val created: AudioRecorder = createAudioRecorder(backend = backend).also { recorder = it }
         runBlocking { withTimeout(STEP_BOUND_SECONDS.seconds) { recordToWavAndFlac(created, directory) } }
     } catch (e: Throwable) {
         EngineOutcome.Failed("${e::class.java.name}: ${e.message}")
@@ -141,7 +153,7 @@ fun main() {
         val outcomes: Map<String, EngineOutcome> = linkedMapOf(
             "javafx" to runEngine("javafx", ::isJavaFxAudioPlayerAvailable, javafx, directory),
             "vlcj" to runEngine("vlcj", ::isVlcAudioPlayerAvailable, vlcj, directory),
-            "recorder" to runRecorder(directory),
+            "recorder" to runRecorder(directory, recorderBackend(required)),
         )
         judge(outcomes, required)
     } catch (e: Throwable) {

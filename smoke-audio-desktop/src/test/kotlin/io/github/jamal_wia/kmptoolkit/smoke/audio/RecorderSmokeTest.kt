@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.smoke.audio
 
+import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.test.Test
@@ -19,13 +20,34 @@ class RecorderSmokeTest {
         return buffer.array()
     }
 
-    /** `fLaC`, a last STREAMINFO block and its total-samples field (36 bits from the low half of byte 21). */
-    private fun flac(frames: Long): ByteArray = ByteArray(42).also { image ->
-        "fLaC".toByteArray().copyInto(image)
-        image[4] = 0x80.toByte()
-        image[7] = 34
-        image[21] = (0xF0 or (frames ushr 32).toInt()).toByte()
-        for (i: Int in 0 until 4) image[22 + i] = (frames ushr (8 * (3 - i))).toByte()
+    /**
+     * `fLaC`, a STREAMINFO block of zeros (its total is not read) and one mono 16-bit verbatim frame per block size,
+     * each with its two checksums. The last samples of a frame look like the start of another.
+     */
+    private fun flac(vararg blocks: Int): ByteArray {
+        val image = ByteArrayOutputStream()
+        image.write("fLaC".toByteArray())
+        image.write(byteArrayOf(0x80.toByte(), 0, 0, 34))
+        image.write(ByteArray(34))
+        blocks.forEachIndexed { index: Int, size: Int ->
+            val head = byteArrayOf(
+                0xFF.toByte(), 0xF8.toByte(), 0x70, 0x08, index.toByte(), ((size - 1) shr 8).toByte(), (size - 1).toByte(),
+            )
+            val frame = ByteArrayOutputStream()
+            frame.write(head)
+            frame.write(crc(head, 0, head.size, 0x07, 8))
+            frame.write(0x02)
+            val samples = ByteArray(size * 2) { (it % 7).toByte() }
+            samples[samples.size - 2] = 0xFF.toByte()
+            samples[samples.size - 1] = 0xF8.toByte()
+            frame.write(samples)
+            val bytes: ByteArray = frame.toByteArray()
+            val footer: Int = crc(bytes, 0, bytes.size, 0x8005, 16)
+            image.write(bytes)
+            image.write(footer shr 8)
+            image.write(footer)
+        }
+        return image.toByteArray()
     }
 
     @Test
@@ -40,13 +62,23 @@ class RecorderSmokeTest {
     }
 
     @Test
-    fun flacFramesUseAllThirtySixBits() {
-        assertEquals(0x3_0000_0141L, flacFrames(flac(0x3_0000_0141L)))
+    fun theChecksumsAreTheOnesFlacNames() {
+        val check: ByteArray = "123456789".toByteArray()
+        assertEquals(0xF4, crc(check, 0, check.size, 0x07, 8))
+        assertEquals(0xFEE8, crc(check, 0, check.size, 0x8005, 16))
     }
 
     @Test
-    fun anUnfinishedFlacHasNoFrames() {
-        assertNull(flacFrames(flac(0)))
+    fun flacFramesAreCountedFromTheAudioFrames() {
+        assertEquals(321L, flacFrames(flac(200, 100, 21)))
+    }
+
+    @Test
+    fun aDamagedOrCutFlacHasNoFrames() {
+        val whole: ByteArray = flac(200, 100)
+        assertNull(flacFrames(whole.copyOf(whole.size - 1)))
+        assertNull(flacFrames(whole.copyOf().also { it[80] = (it[80] + 1).toByte() }))
+        assertNull(flacFrames(whole.copyOf(42)))
         assertNull(flacFrames(ByteArray(42)))
     }
 
@@ -59,6 +91,6 @@ class RecorderSmokeTest {
     fun aFileShorterThanTheRecordingFails() {
         assertTrue(judgeRecording(321, wav(320), flac(321)) is EngineOutcome.Failed)
         assertTrue(judgeRecording(321, wav(321), flac(320)) is EngineOutcome.Failed)
-        assertTrue(judgeRecording(0, wav(0), flac(0)) is EngineOutcome.Failed)
+        assertTrue(judgeRecording(0, wav(0), flac()) is EngineOutcome.Failed)
     }
 }
