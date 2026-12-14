@@ -193,7 +193,7 @@ public interface NativeAudioHostProvider { fun create(osName: String): DesktopAu
 
 | Behaviour | Contract |
 |---|---|
-| Runtime gate | With `preferNative` on JDK 22+, the class `core.audio.ffm.NativeAudioHosts` is loaded by name; on older JDKs it is never asked for. macOS has a native host; on Windows and Linux the answer is the Java Sound host. A load failure falls back too and is kept in `nativeFailure`. |
+| Runtime gate | With `preferNative` on JDK 22+, the class `core.audio.ffm.NativeAudioHosts` is loaded by name; on older JDKs it is never asked for. macOS and Linux have a native host; on Windows the answer is the Java Sound host. A load failure (on Linux also: no `libpulse.so.0` or no sound server) falls back too and is kept in `nativeFailure`. |
 | Failures | `DesktopAudioException` with a `DesktopAudioError` and, when the system gave one, its `platformCode`; a Java Sound host answers `openDeviceAudio` with `UNSUPPORTED_RUNTIME`. |
 | Formats | Samples cross the seam as interleaved `Float`. A `FLOAT32` request falls back to 16-bit when the device has no float line; `DesktopStream.format` says which. |
 | Threads | Each running stream has its own daemon thread. After `stop()` returns, no callback runs, unless `stop()` was called from that callback. Callbacks run on normal, never real-time, threads and one at a time per stream. |
@@ -220,4 +220,17 @@ The macOS host (JDK 22+, `ffm`):
 | Device audio | A process tap (macOS 14.2+), interleaved float in the tap's own format. A refused "System Audio Recording" permission delivers zeros. |
 | Permission | Read from `AVCaptureDevice`. `requestPermission()` needs `NSMicrophoneUsageDescription` in the responsible application, or macOS ends the process. |
 | AAC | `createAacWriter` writes `.m4a` through `ExtAudioFile`. |
+
+The Linux host (JDK 22+, `ffm`, over `libpulse`; PipeWire serves the same protocol):
+
+| Behaviour | Contract |
+|---|---|
+| Server | The host is created only when a PulseAudio server answers; it is never started by the library. |
+| Formats | 32-bit float at the rate and channel count asked for: the server converts. |
+| Devices | Sources are inputs and sinks outputs, ids are their PulseAudio names. Monitor sources are not listed. `value` is asked from the server on every access; collectors get changes, looked for every 2 s. |
+| Following defaults | A stream on the default device is moved by the server, which `onRouteChanged` reports. A stream opened on a named device never moves and ends with `DEVICE_LOST` when the device goes. |
+| Device audio | `WholeSystem` records the monitor of the default sink and follows it within a second. Own or other process: `PLATFORM_CANNOT`. |
+| Processing, permission, AAC | None: no voice processing, `UNKNOWN` permission, no AAC encoder. |
+| Capture time | The clock at the read minus the latency the server tells; `null` until it tells one. Holes the server reports are `platformGapFrames`. |
+| Playback position | `playedFrames` is what was written minus the server's latency; `latencyFrames` is 0. |
 
