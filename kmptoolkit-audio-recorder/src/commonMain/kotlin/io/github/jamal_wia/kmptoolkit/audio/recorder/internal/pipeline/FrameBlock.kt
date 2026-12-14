@@ -1,5 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder.internal.pipeline
 
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.MixGap
+
 /**
  * One block as the engine delivered it, already copied and quantised.
  *
@@ -13,6 +15,9 @@ internal class FrameBlock(
     val captureTimeNanos: Long?,
     val platformGapFrames: Long,
     val ingestLostFrames: Long,
+    val arrivalNanos: Long = 0,
+    /** What the tracks of a mix lack in this block, offsets from its first frame. */
+    val mixGaps: List<MixGap> = emptyList(),
 ) {
     val frameCount: Int get() = samples.size / channelCount
 

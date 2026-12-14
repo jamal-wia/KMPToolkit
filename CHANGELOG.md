@@ -19,7 +19,7 @@ The shared contracts of 8.0.0 and the recorder core over them. No platform captu
 - `kmptoolkit-audio-recorder`: `createAudioRecorder` no longer takes a configuration: `createAudioRecorder(context, coroutineContext)` on Android, `createAudioRecorder(coroutineContext)` on iOS. The `MediaRecorder` and `AVAudioRecorder` engines are removed.
 - `RecorderError.UnsupportedFormat` now carries `requested: CaptureFormat` and `reason: Unsupported`, and `InterruptionReason.AudioSessionInterrupted` is a class carrying `wasSuspended`.
 - `kmptoolkit-audio-recorder`: new `RecorderError` cases (`MicrophoneBusy`, `UnsupportedProcessing`, `UnsupportedSource`, `UnsupportedCodec`, `InputUnavailable`, `OutputOpenFailed`, `StartRefused`) and `InterruptionReason` cases (`InputDeviceLost`, `ProjectionStopped`).
-- `kmptoolkit-files`: `FileAccess` gains the abstract `openWriter(path, expectedSize)`. A custom implementation must add it; a decorator written with `by delegate` forwards it. The `@ToolkitInternalApi` SPI gains `FileSystemOps.openForWrite` and `WritableFile.writeAt` and `size`.
+- `kmptoolkit-files`: `FileAccess` gains the abstract `openWriter(path, expectedSize)` and `createWriter(path, options)`. A custom implementation must add it; a decorator written with `by delegate` forwards it. The `@ToolkitInternalApi` SPI gains `FileSystemOps.openForWrite` and `WritableFile.writeAt` and `size`.
 - `kmptoolkit-files-testing`: `FakeOperation` gains `OpenForWrite` (an exhaustive `when` over it needs a branch), and `FileAccessContract` checks `openWriter`, so a custom implementation that runs the contract must keep it.
 
 - `kmptoolkit-audio-recorder-testing`: `FakeAudioRecorder` is rewritten for the 8.0.0 `AudioRecorder`: `failNextOperationWith` is `failNext(operation, error)`, `emitLevel` takes a `LevelReading`, `advanceElapsed` is replaced by `emitChunk`, and `simulateRecordingLost`, `preparedPaths` and `completedRecordings` are removed (`requests` lists what was prepared).
@@ -35,6 +35,8 @@ The shared contracts of 8.0.0 and the recorder core over them. No platform captu
 - `kmptoolkit-audio-player-testing`: `FakeLiveAudioPlayer` and `ScriptedLiveOutput`.
 - `kmptoolkit-core` (internal, `@ToolkitInternalApi`): on Android, `AudioModeOwner` and `CommunicationDeviceOwner` (package `core.audio`), the reference-counted owners of the process-wide audio mode and communication device.
 - `kmptoolkit-core` (internal, `@ToolkitInternalApi`): on desktop, `DesktopAudioHost` over Java Sound with a runtime gate for native hosts on JDK 22+ (none is implemented yet); the `jvm` variant now exposes `kotlinx-coroutines-core`.
+- `kmptoolkit-files`: `FileAccess.createWriter` creates a new file and keeps it open; recordings are written through it, so a split recording goes on while an iOS device is locked.
+- `kmptoolkit-audio-recorder`: `LossCause.SourceStalled`; mixed sources are aligned by their first capture times and may arrive at different rates.
 - `kmptoolkit-files` (Android, iOS, `jvm`): `FileAccess.openWriter` returns a `FileWriter` for writing an existing file in place (`append`, `writeAt`, `sync`, `size`, `close`), with `UnexpectedSizeException` and `ClosedException`.
 
 ### Changed

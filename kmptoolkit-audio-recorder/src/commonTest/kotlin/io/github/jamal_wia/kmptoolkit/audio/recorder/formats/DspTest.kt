@@ -4,6 +4,7 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder.formats
 
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Harness
+import io.github.jamal_wia.kmptoolkit.audio.recorder.LossCause
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderResult
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingResult
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.Mixed
@@ -93,6 +94,20 @@ class ResamplerTest {
     }
 
     @Test
+    fun smallGapsOfAResampledTrackAreNotLostToRounding() = runTest {
+        val messages: Channel<PipelineMessage> = Channel(Channel.UNLIMITED)
+        val ingest = FrameIngest(1, SampleFormat.FLOAT32, 1, messages, 64, monitor = {}, onEvent = { _, _ -> })
+        ingest.resample(48_000, 16_000)
+        repeat(30) { ingest.onAudio(1, 0, tone(480, 48_000, 440.0), 0, 480, 1, CapturePrecision.FLOAT32, null, 1) }
+        var gap = 0L
+        while (true) {
+            val message = messages.tryReceive().getOrNull() ?: break
+            gap += assertIs<PipelineMessage.Audio>(message).block.platformGapFrames
+        }
+        assertEquals(10, gap)
+    }
+
+    @Test
     fun aRecordingFromAnotherRateComesOutAtTheRequestedOne() = runTest {
         val harness = Harness(this)
         harness.engine.resampledFrom = 48_000
@@ -112,33 +127,82 @@ class ResamplerTest {
 class TrackMixerTest {
     @Test
     fun tracksAreAddedByPositionAndClipped() {
-        val mixer = TrackMixer(1, maxSkewFrames = 100)
-        assertNull(mixer.add(0, floatArrayOf(0.25f, 0.75f, 0.5f)))
-        val first: Mixed = checkNotNull(mixer.add(1, floatArrayOf(0.25f, 0.75f)))
+        val mixer = TrackMixer(1, sampleRate = 1_000, maxSkewFrames = 100)
+        assertNone(mixer.add(0, floatArrayOf(0.25f, 0.75f, 0.5f), captureNanos = 0))
+        val first: Mixed = mixer.add(1, floatArrayOf(0.25f, 0.75f), captureNanos = 0).single()
         assertEquals(0, first.position)
         assertContentEquals(floatArrayOf(0.5f, 1f), first.samples)
-        val last: Mixed = checkNotNull(mixer.drain())
+        val last: Mixed = mixer.drain().single()
         assertEquals(2, last.position)
         assertContentEquals(floatArrayOf(0.5f), last.samples)
-        assertEquals(listOf(Triple(1, 2L, 1L)), last.gaps.map { Triple(it.track, it.position, it.frames) })
+        assertEquals(listOf(Triple(1, 2L, 1L)), last.gaps.map { Triple(it.track, last.position + it.offset, it.frames) })
     }
 
     @Test
     fun aStalledTrackDoesNotHoldBackTheOtherAndItsLateAudioIsDropped() {
-        val mixer = TrackMixer(1, maxSkewFrames = 2)
-        val mixed: Mixed = checkNotNull(mixer.add(0, FloatArray(5) { 0.1f }))
+        val mixer = TrackMixer(1, sampleRate = 1_000, maxSkewFrames = 2)
+        val mixed: Mixed = mixer.add(0, FloatArray(5) { 0.1f }, captureNanos = 0).single()
         assertEquals(3, mixed.samples.size)
         assertEquals(listOf(1 to 3L), mixed.gaps.map { it.track to it.frames })
-        assertNull(mixer.add(1, FloatArray(3) { 0.2f }))
-        val next: Mixed = checkNotNull(mixer.add(1, floatArrayOf(0.2f)))
+        assertNone(mixer.add(1, FloatArray(3) { 0.2f }, captureNanos = 0))
+        val next: Mixed = mixer.add(1, floatArrayOf(0.2f), captureNanos = 0).single()
         assertContentEquals(floatArrayOf(0.3f), next.samples)
     }
 
     @Test
     fun platformGapsKeepTheAlignment() {
-        val mixer = TrackMixer(1, maxSkewFrames = 100)
-        mixer.add(0, floatArrayOf(0.5f, 0.5f, 0.5f))
-        val mixed: Mixed = checkNotNull(mixer.add(1, floatArrayOf(0.25f), gapFrames = 2))
+        val mixer = TrackMixer(1, sampleRate = 1_000, maxSkewFrames = 100)
+        mixer.add(0, floatArrayOf(0.5f, 0.5f, 0.5f), captureNanos = 0)
+        val mixed: Mixed = mixer.add(1, floatArrayOf(0.25f), captureNanos = 0, gapFrames = 2).single()
         assertContentEquals(floatArrayOf(0.5f, 0.5f, 0.75f), mixed.samples)
     }
+
+    @Test
+    fun aTrackThatStartedLaterIsPrecededBySilence() {
+        val mixer = TrackMixer(1, sampleRate = 1_000, maxSkewFrames = 500, startWaitFrames = 2_000)
+        assertNone(mixer.add(0, FloatArray(400) { 0.25f }, captureNanos = 0))
+        val mixed: Mixed = mixer.add(1, FloatArray(100) { 0.5f }, captureNanos = 300_000_000).single()
+        assertEquals(400, mixed.samples.size)
+        assertEquals(0.25f, mixed.samples[299])
+        assertEquals(0.75f, mixed.samples[300])
+        assertEquals(listOf(Triple(1, 0L, 300L)), mixed.gaps.map { Triple(it.track, it.offset, it.frames) })
+    }
+
+    @Test
+    fun theHeadOfATrackThatStartedEarlierIsDropped() {
+        val mixer = TrackMixer(1, sampleRate = 1_000, maxSkewFrames = 500)
+        assertNone(mixer.add(0, FloatArray(100) { 0.25f }, captureNanos = 300_000_000))
+        val device = FloatArray(400) { if (it < 300) 0.125f else 0.5f }
+        val mixed: Mixed = mixer.add(1, device, captureNanos = 0).single()
+        assertContentEquals(FloatArray(100) { 0.75f }, mixed.samples)
+        assertEquals(emptyList(), mixed.gaps)
+    }
+
+    @Test
+    fun withoutCaptureTimesTheArrivalsAlignTheTracks() {
+        val mixer = TrackMixer(1, sampleRate = 1_000, maxSkewFrames = 500, startWaitFrames = 2_000)
+        // 100 frames that arrived at 100 ms began at 0; 100 frames that arrived at 130 ms began at 30 ms.
+        assertNone(mixer.add(0, FloatArray(100) { 0.25f }, arrivalNanos = 100_000_000))
+        val mixed: Mixed = mixer.add(1, FloatArray(100) { 0.5f }, arrivalNanos = 130_000_000).single()
+        assertEquals(0.25f, mixed.samples[29])
+        assertEquals(0.75f, mixed.samples[30])
+    }
+
+    @Test
+    fun aLongInterruptionIsMixedInBoundedPieces() {
+        val mixer = TrackMixer(1, sampleRate = 1_000, maxSkewFrames = 500)
+        mixer.add(0, FloatArray(1) { 0f }, captureNanos = 0)
+        mixer.add(1, FloatArray(1) { 0f }, captureNanos = 0)
+        mixer.add(0, FloatArray(1) { 0f }, gapFrames = 10_000, cause = LossCause.Interruption)
+        val mixed: List<Mixed> =
+            mixer.add(1, FloatArray(1) { 0f }, gapFrames = 10_000, cause = LossCause.Interruption)
+        assertEquals(10_001L, mixed.sumOf { it.samples.size.toLong() })
+        assertTrue(mixed.all { it.samples.size <= 1_000 })
+        assertEquals(
+            listOf(LossCause.Interruption, LossCause.Interruption),
+            mixed.flatMap { it.gaps }.map { it.cause },
+        )
+    }
+
+    private fun assertNone(mixed: List<Mixed>) = assertEquals(0, mixed.size)
 }

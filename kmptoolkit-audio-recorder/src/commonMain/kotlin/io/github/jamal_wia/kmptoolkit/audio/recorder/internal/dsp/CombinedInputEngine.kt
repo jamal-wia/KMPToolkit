@@ -22,7 +22,6 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineOpenResult
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineOpenSpec
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineSink
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.PermissionState
-import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlinx.coroutines.flow.StateFlow
 
@@ -32,8 +31,8 @@ private const val DEVICE: Int = 1
 
 /**
  * The one engine a platform factory hands to the recorder: it opens the microphone engine, the device-audio engine
- * or, for combined sources, both, and turns the two into tracks 0 and 1 or into one mix. Each engine only ever sees a
- * request naming its own source.
+ * or, for combined sources, both, and delivers the two as tracks 0 and 1; the pipeline mixes them where the request
+ * asks for one track. Each engine only ever sees a request naming its own source.
  *
  * A platform without device audio passes its refusing engine as [device].
  */
@@ -43,7 +42,10 @@ internal class CombinedInputEngine(
 ) : AudioInputEngine {
     /** The engines of the open input, the microphone first when there is one. */
     private var open: List<AudioInputEngine> = emptyList()
-    private var mixing: MixingSink? = null
+
+    /** For two sources the rate each track arrives at where it is not the requested one; else `null`. */
+    var trackRates: List<Int?>? = null
+        private set
 
     override val devices: StateFlow<List<AudioDeviceInfo>> get() = microphone.devices
 
@@ -69,46 +71,29 @@ internal class CombinedInputEngine(
 
     override suspend fun open(spec: EngineOpenSpec, sink: EngineSink): EngineOpenResult {
         val sources: AudioSources = spec.request.sources
-        mixing = null
+        trackRates = null
         if (sources !is CombinedSources) {
             val engine: AudioInputEngine = single(sources)
             open = listOf(engine)
             return engine.open(spec, sink)
         }
-        val layout: TrackLayout = sources.combinedLayout
-        val mixer: MixingSink? =
-            if (layout is TrackLayout.Mixed) MixingSink(sink, spec.request, layout, spec.generation) else null
-        mixing = mixer
-        val target: EngineSink = mixer ?: sink
+        val mixed: Boolean = sources.combinedLayout is TrackLayout.Mixed
         val first: EngineOpenResult = microphone.open(
             EngineOpenSpec(spec.request.withSources(sources.microphone), spec.generation),
-            TrackSink(target, MICROPHONE, mixed = mixer != null),
+            TrackSink(sink, MICROPHONE, mixed),
         )
         if (first !is EngineOpenResult.Opened) return first
         val second: EngineOpenResult = device.open(
             EngineOpenSpec(spec.request.withSources(sources.deviceAudio), spec.generation),
-            TrackSink(target, DEVICE, mixed = mixer != null),
+            TrackSink(sink, DEVICE, mixed),
         )
         if (second !is EngineOpenResult.Opened) {
             microphone.close()
             return second
         }
-        val rate: Int? = first.format.resampledFrom
-        if (rate != second.format.resampledFrom) {
-            // One converter serves both tracks, so they have to arrive at one rate.
-            microphone.close()
-            device.close()
-            return EngineOpenResult.Refused(
-                RecorderError.UnsupportedFormat(
-                    spec.request.format,
-                    Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED),
-                ),
-            )
-        }
-        mixer?.sampleRate = rate ?: spec.request.format.sampleRate
+        trackRates = listOf(first.format.resampledFrom, second.format.resampledFrom)
         open = listOf(microphone, device)
-        val format: ActualFormat = first.format
-        return EngineOpenResult.Opened(format, first.input, first.processing)
+        return EngineOpenResult.Opened(first.format, first.input, first.processing)
     }
 
     override fun start(): EngineCallResult = all({ it.start() }, undo = { it.stop() })
@@ -119,13 +104,11 @@ internal class CombinedInputEngine(
 
     override fun stop() {
         open.forEach { it.stop() }
-        mixing?.drain()
     }
 
     override fun close() {
         open.forEach { it.close() }
         open = emptyList()
-        mixing = null
     }
 
     private fun single(sources: AudioSources): AudioInputEngine =
@@ -190,68 +173,5 @@ private class TrackSink(
         // One mix starts once, with the microphone.
         if (this.track == DEVICE && (aboutInput || mixed && event == EngineEvent.FirstAudio)) return
         target.onEvent(generation, if (mixed) MICROPHONE else this.track, event)
-    }
-}
-
-/**
- * Mixes the two tracks into track 0. The capture threads only hand work over: the mixer is run by one of them at a
- * time, in the order of arrival.
- */
-private class MixingSink(
-    private val sink: EngineSink,
-    request: RecordingRequest,
-    private val layout: TrackLayout.Mixed,
-    private val generation: Long,
-) : EngineSink {
-    private val channelCount: Int = request.format.channelCount
-
-    /** The rate the tracks arrive at; set before the engines are started. */
-    var sampleRate: Int = request.format.sampleRate
-
-    // Half a second is how far one track may run ahead before the other counts as missing.
-    private val mixer: TrackMixer = TrackMixer(channelCount, maxSkewFrames = request.format.sampleRate / 2)
-    private val serial: StateMachineLock = StateMachineLock()
-    private var startNanos: Long? = null
-    private var precision: CapturePrecision = CapturePrecision.FLOAT32
-
-    override fun onAudio(
-        generation: Long,
-        track: Int,
-        buffer: FloatArray,
-        offset: Int,
-        frames: Int,
-        channelCount: Int,
-        precision: CapturePrecision,
-        captureTimeNanos: Long?,
-        platformGapFrames: Long,
-    ) {
-        if (generation != this.generation || channelCount != this.channelCount) return
-        val gain: Float = if (track == MICROPHONE) layout.microphoneGain else layout.deviceGain
-        val samples = FloatArray(frames * channelCount) { buffer[offset + it] * gain }
-        serial.submit {
-            if (track == MICROPHONE) {
-                this.precision = precision
-                if (startNanos == null) startNanos = captureTimeNanos
-            }
-            forward(mixer.add(track, samples, platformGapFrames))
-        }
-    }
-
-    override fun onEvent(generation: Long, track: Int, event: EngineEvent) {
-        serial.submit { sink.onEvent(generation, track, event) }
-    }
-
-    /** What one track has beyond the other, once the engines have stopped. */
-    fun drain() {
-        serial.submit { forward(mixer.drain()) }
-    }
-
-    private fun forward(mixed: Mixed?) {
-        if (mixed == null) return
-        val time: Long? = startNanos?.plus(mixed.position * 1_000_000_000L / sampleRate)
-        sink.onAudio(
-            generation, MICROPHONE, mixed.samples, 0, mixed.samples.size / channelCount, channelCount, precision,
-            time, platformGapFrames = 0,
-        )
     }
 }

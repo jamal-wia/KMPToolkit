@@ -15,6 +15,8 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingEvent
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest
 import io.github.jamal_wia.kmptoolkit.audio.recorder.StartTrigger
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineEvent
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.Mixed
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.TrackMixer
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.outputs.FileSink
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.outputs.LevelMeter
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.outputs.ProcessorRunner
@@ -116,7 +118,12 @@ internal class PipelineRunner(
     private val ingest: FrameIngest,
     sinks: List<Pair<OutputId, FileSink>>,
     private val listener: PipelineListener,
+    /** Set for two sources recorded into one track. */
+    private val mixer: TrackMixer? = null,
 ) {
+    /** Tracks whose next platform gap is the interruption, while mixing. */
+    private val interruptedTracks: MutableSet<Int> = mutableSetOf()
+
     private enum class Phase { Idle, Buffering, Running, Paused }
 
     private val sampleRate: Int = request.format.sampleRate
@@ -223,7 +230,7 @@ internal class PipelineRunner(
         when (message) {
             is PipelineMessage.Audio -> {
                 ingest.taken()
-                onBlock(message.block)
+                if (mixer == null) onBlock(message.block) else mix(mixer, message.block)
             }
 
             is PipelineMessage.Engine -> onEngineEvent(message.track, message.event)
@@ -234,6 +241,10 @@ internal class PipelineRunner(
             }
 
             is PipelineMessage.Pause -> {
+                if (mixer != null) {
+                    mixer.drain().forEach(::onMixed)
+                    mixer.reset()
+                }
                 phase = Phase.Paused
                 trigger?.reset()
                 waitingMeter.reset()
@@ -242,7 +253,10 @@ internal class PipelineRunner(
             }
 
             is PipelineMessage.Resume -> phase = if (message.waitForSound) Phase.Buffering else Phase.Running
-            PipelineMessage.ExpectInterruptionGap -> interruptionGap = true
+            PipelineMessage.ExpectInterruptionGap -> {
+                interruptionGap = mixer == null
+                if (mixer != null) interruptedTracks += listOf(0, 1)
+            }
             is PipelineMessage.Interrupted ->
                 emit { RecordingEvent.Interrupted(request.id, it, message.reason) }
 
@@ -256,7 +270,7 @@ internal class PipelineRunner(
             PipelineMessage.StorageLow -> withContext(NonCancellable + Dispatchers.Unconfined) {
                 for ((id, sink) in openSinks.toList()) {
                     openSinks.removeAll { it.first == id }
-                    closedFiles += finishSink(id, sink).map { it.failedWith(OutputError.StorageLow) }
+                    closedFiles += lastPartsFailed(finishSink(id, sink), OutputError.StorageLow)
                     emit { RecordingEvent.OutputFailed(request.id, it, id, OutputError.StorageLow) }
                 }
             }
@@ -306,6 +320,37 @@ internal class PipelineRunner(
             Phase.Running -> process(block)
             Phase.Paused -> Unit
         }
+    }
+
+    private fun mix(mixer: TrackMixer, block: FrameBlock) {
+        if (phase == Phase.Paused) return
+        val cause: LossCause =
+            if (block.track in interruptedTracks) LossCause.Interruption else LossCause.PlatformOverrun
+        if (block.frameCount > 0) interruptedTracks -= block.track
+        mixer.add(
+            track = block.track,
+            samples = block.samples,
+            captureNanos = block.captureTimeNanos,
+            arrivalNanos = block.arrivalNanos,
+            gapFrames = block.platformGapFrames,
+            cause = cause,
+            droppedFrames = block.ingestLostFrames,
+        ).forEach(::onMixed)
+    }
+
+    private fun onMixed(mixed: Mixed) {
+        quantizeInPlace(mixed.samples, 0, mixed.samples.size, request.format.sampleFormat)
+        onBlock(
+            FrameBlock(
+                track = 0,
+                samples = mixed.samples,
+                channelCount = channelCount,
+                captureTimeNanos = mixed.captureTimeNanos,
+                platformGapFrames = 0,
+                ingestLostFrames = 0,
+                mixGaps = mixed.gaps,
+            ),
+        )
     }
 
     /** Waiting for sound: keeps the pre-roll and the sound that may fire the trigger. */
@@ -362,6 +407,14 @@ internal class PipelineRunner(
             lose(assembler, block.track, restartGap, LossCause.EngineRestart)
             restartGap = 0
         }
+        // Silence already stands in the mix for what one source lacked: only reported.
+        for (gap in block.mixGaps) {
+            if (gap.tail) continue
+            lostFrames += gap.frames
+            listener.onRecordingEvent(
+                RecordingEvent.AudioLost(request.id, assembler.position + gap.offset, gap.track, gap.frames, gap.cause),
+            )
+        }
         toSinks { it.write(block.track, block.samples) }
         val at: Long = assembler.position
         assembler.append(block.samples, block.captureTimeNanos)
@@ -408,8 +461,10 @@ internal class PipelineRunner(
 
     /** What can be said about the files of a sink that could not close them. */
     private fun unfinished(id: OutputId, sink: FileSink, error: OutputError): List<RecordedFile> =
-        sink.files.mapIndexed { index, file ->
-            RecordedFile(id, file.path, index + 1, file.track, 0, 0, complete = false, error = error)
+        sink.files.groupBy { it.track }.values.flatMap { track ->
+            track.mapIndexed { index, file ->
+                RecordedFile(id, file.path, index + 1, file.track, 0, 0, complete = false, error = error)
+            }
         }
 
     private fun elapsedFrames(): Long = (position - recordedPreRoll).coerceAtLeast(0)
@@ -432,15 +487,17 @@ internal class PipelineRunner(
         // Loss that no later block could report still happened.
         if (started) {
             for ((track, frames) in ingest.takeLost()) {
-                lose(assembler(track), track, frames, LossCause.IngestOverflow)
+                if (mixer == null) {
+                    lose(assembler(track), track, frames, LossCause.IngestOverflow)
+                } else {
+                    mixer.add(track, FloatArray(0), droppedFrames = frames).forEach(::onMixed)
+                }
             }
+            mixer?.drain()?.forEach(::onMixed)
         }
         if (keepTail) assemblers.values.forEach { it.flush() }
-        for ((id, sink) in openSinks) {
-            val files: List<RecordedFile> = finishSink(id, sink)
-            val error: OutputError? = failures[id]
-            closedFiles += files.map { if (error == null) it else it.failedWith(error) }
-        }
+        // Each sink says which of its files its failure reached: parts completed before it stay complete.
+        for ((id, sink) in openSinks) closedFiles += finishSink(id, sink)
         openSinks.clear()
         // Closed for their handles only: what they held is already reported as incomplete.
         for ((id, sink) in brokenSinks) finishSink(id, sink)
@@ -449,6 +506,18 @@ internal class PipelineRunner(
         return snapshot()
     }
 
-    private fun RecordedFile.failedWith(error: OutputError): RecordedFile =
-        RecordedFile(output, path, part, track, startFrame, frames, complete = false, error = this.error ?: error)
+    /** For what the sinks cannot know of: the part each track had open is the one that was cut. */
+    private fun lastPartsFailed(files: List<RecordedFile>, error: OutputError): List<RecordedFile> {
+        val last: Map<Int, Int> = files.groupBy { it.track }.mapValues { entry -> entry.value.maxOf { it.part } }
+        return files.map { file ->
+            if (file.part != last[file.track]) {
+                file
+            } else {
+                RecordedFile(
+                    file.output, file.path, file.part, file.track, file.startFrame, file.frames,
+                    complete = false, error = file.error ?: error,
+                )
+            }
+        }
+    }
 }

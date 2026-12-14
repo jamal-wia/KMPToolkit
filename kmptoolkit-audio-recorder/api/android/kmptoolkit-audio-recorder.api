@@ -399,6 +399,7 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/LossCause : jav
 	public static final field IngestOverflow Lio/github/jamal_wia/kmptoolkit/audio/recorder/LossCause;
 	public static final field Interruption Lio/github/jamal_wia/kmptoolkit/audio/recorder/LossCause;
 	public static final field PlatformOverrun Lio/github/jamal_wia/kmptoolkit/audio/recorder/LossCause;
+	public static final field SourceStalled Lio/github/jamal_wia/kmptoolkit/audio/recorder/LossCause;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/LossCause;
 	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/audio/recorder/LossCause;

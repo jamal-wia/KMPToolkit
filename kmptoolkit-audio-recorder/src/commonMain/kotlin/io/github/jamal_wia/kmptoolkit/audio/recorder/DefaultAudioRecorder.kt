@@ -7,6 +7,8 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineEvent
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineOpenResult
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineOpenSpec
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.MonitorPort
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.CombinedInputEngine
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.TrackMixer
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.PermissionState
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.MicrophoneOwners
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.outputs.FileSink
@@ -164,6 +166,26 @@ internal class DefaultAudioRecorder(
     /** Claims on the explicit paths of the last recording, kept while the recorder may still delete them. */
     private var keptClaims: Map<String, OutputPathClaim> = emptyMap()
 
+    private fun sinceCreated(): () -> Long {
+        val origin: TimeMark = timeSource.markNow()
+        return { origin.elapsedNow().inWholeNanoseconds }
+    }
+
+    private fun mixerFor(request: RecordingRequest): TrackMixer? {
+        val layout: TrackLayout.Mixed = (request.sources as? CombinedSources)?.combinedLayout as? TrackLayout.Mixed
+            ?: return null
+        val rate: Int = request.format.sampleRate
+        return TrackMixer(
+            channelCount = request.format.channelCount,
+            sampleRate = rate,
+            // Half a second is how far one track may run ahead before the other counts as missing; an engine may
+            // take longer than that to start.
+            maxSkewFrames = rate / 2,
+            startWaitFrames = rate * 2,
+            gains = floatArrayOf(layout.microphoneGain, layout.deviceGain),
+        )
+    }
+
     private inner class Session(val request: RecordingRequest, val token: Long) : PipelineListener {
         val inbox: PipelineInbox = PipelineInbox()
         val messages: Channel<PipelineMessage> get() = inbox.messages
@@ -175,6 +197,7 @@ internal class DefaultAudioRecorder(
             capacity = ingestCapacity,
             monitor = { samples -> monitor.write(samples, 0, samples.size / request.format.channelCount) },
             onEvent = { _, event -> gate.submit { onEngineEvent(this@Session, event) } },
+            arrivalNanos = sinceCreated(),
         )
         val result: CompletableDeferred<PipelineResult> = CompletableDeferred()
         var runner: Job? = null
@@ -383,7 +406,14 @@ internal class DefaultAudioRecorder(
         session.format = opened.format
         if (isReleased()) return releasedWhilePreparing
         // The engine names the rate it delivers when that is not the requested one; the ingest converts.
-        opened.format.resampledFrom?.let { session.ingest.resample(it, request.format.sampleRate) }
+        val trackRates: List<Int?>? = (engine as? CombinedInputEngine)?.trackRates
+        if (trackRates == null) {
+            opened.format.resampledFrom?.let { session.ingest.resample(it, request.format.sampleRate) }
+        } else {
+            trackRates.forEachIndexed { track, rate ->
+                rate?.let { session.ingest.resample(it, request.format.sampleRate, track) }
+            }
+        }
 
         val pcm: PcmFormat = pcmOf(request)
         val baseName = "${request.storage.fileNamePrefix}_${epochClock.nowMillis()}_${fileNameToken.next()}"
@@ -419,6 +449,7 @@ internal class DefaultAudioRecorder(
             ingest = session.ingest,
             sinks = session.sinks.toList(),
             listener = session,
+            mixer = mixerFor(request),
         ).start(finishers, session.result)
         // Under the gate: a release() lands either before this, and nothing is started, or after it.
         val refused: RecorderError? = gate.exclusive {

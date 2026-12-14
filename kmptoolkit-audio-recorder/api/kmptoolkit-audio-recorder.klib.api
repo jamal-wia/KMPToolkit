@@ -103,6 +103,7 @@ final enum class io.github.jamal_wia.kmptoolkit.audio.recorder/LossCause : kotli
     enum entry IngestOverflow // io.github.jamal_wia.kmptoolkit.audio.recorder/LossCause.IngestOverflow|null[0]
     enum entry Interruption // io.github.jamal_wia.kmptoolkit.audio.recorder/LossCause.Interruption|null[0]
     enum entry PlatformOverrun // io.github.jamal_wia.kmptoolkit.audio.recorder/LossCause.PlatformOverrun|null[0]
+    enum entry SourceStalled // io.github.jamal_wia.kmptoolkit.audio.recorder/LossCause.SourceStalled|null[0]
 
     final val entries // io.github.jamal_wia.kmptoolkit.audio.recorder/LossCause.entries|#static{}entries[0]
         final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.jamal_wia.kmptoolkit.audio.recorder/LossCause> // io.github.jamal_wia.kmptoolkit.audio.recorder/LossCause.entries.<get-entries>|<get-entries>#static(){}[0]

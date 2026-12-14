@@ -1,74 +1,210 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp
 
-/** A stretch in which one track had no audio and silence was mixed in instead. */
-internal class MixGap(val track: Int, val position: Long, val frames: Long)
+import io.github.jamal_wia.kmptoolkit.audio.recorder.LossCause
 
-/** One mixed stretch starting at [position], with the gaps of the tracks inside it. */
-internal class Mixed(val position: Long, val samples: FloatArray, val gaps: List<MixGap>)
+/** Audio a track lacks: [frames] frames from [offset], counted in frames from the start of the mixed block. */
+internal class MixGap(
+    val track: Int,
+    val offset: Long,
+    val frames: Long,
+    val cause: LossCause,
+    /** Padding of the uneven tail of a stopping input: not a loss worth telling. */
+    val tail: Boolean = false,
+)
+
+/** One mixed stretch starting at [position], with what the tracks lack in it. */
+internal class Mixed(
+    val position: Long,
+    val samples: FloatArray,
+    val gaps: List<MixGap>,
+    val captureTimeNanos: Long?,
+)
 
 /**
- * Adds two tracks frame by frame by their position, each counted from its own first frame. A position is mixed when
- * both tracks have passed it, or, so that a silent track cannot stall the other, when one is more than
- * [maxSkewFrames] ahead; what the late track then lacks is zeros and is reported as a gap. Audio that arrives for a
- * position already mixed is dropped, it was reported as missing. The sum is limited to [-1, 1]. One owner.
+ * Adds two tracks frame by frame.
+ *
+ * The tracks are aligned once, by the time of the first block of each: capture timestamps when both engines give
+ * them, otherwise the arrival times. The later one is preceded by silence, the earlier one loses its head.
+ *
+ * A position is mixed when both tracks have passed it, or, so that a silent track cannot stall the other, when one is
+ * more than [maxSkewFrames] of audio ahead ([startWaitFrames] while the other has delivered nothing yet); what the late
+ * track then lacks is zeros and is reported as a gap. Audio that arrives for a position already mixed is dropped, it
+ * was reported as missing. The sum is limited to [-1, 1]. One owner.
  */
 internal class TrackMixer(
     private val channelCount: Int,
+    private val sampleRate: Int,
     private val maxSkewFrames: Int,
+    private val startWaitFrames: Int = maxSkewFrames,
+    private val gains: FloatArray = floatArrayOf(1f, 1f),
 ) {
-    private class Pending {
-        /** Audio from the mix position on. */
-        var samples: FloatArray = FloatArray(0)
+    /** Audio, or with [samples] `null` that many frames of silence; [cause] is set until the silence is reported. */
+    private class Segment(var frames: Long, val samples: FloatArray?, var cause: LossCause?) {
+        var used: Int = 0
+    }
+
+    private class Track {
+        val segments: ArrayDeque<Segment> = ArrayDeque()
+        var total: Long = 0
+        var audio: Long = 0
 
         /** Frames still to be dropped because their positions were mixed without them. */
         var late: Long = 0
+        var delivered: Boolean = false
     }
 
-    private val tracks: List<Pending> = listOf(Pending(), Pending())
+    private class Anchor(val captureNanos: Long?, val arrivalNanos: Long, val position: Long)
+
+    private val tracks: List<Track> = listOf(Track(), Track())
     private var position: Long = 0
+    private var anchor: Anchor? = null
 
-    /** [gapFrames] are frames the platform lost before these: zeros that keep the positions. */
-    fun add(track: Int, samples: FloatArray, gapFrames: Long = 0): Mixed? {
-        val pending: Pending = tracks[track]
-        var audio: FloatArray = samples
-        if (gapFrames > 0) {
-            val gap: Int = gapFrames.coerceAtMost(Int.MAX_VALUE / 4L / channelCount).toInt()
-            audio = FloatArray(gap * channelCount + samples.size)
-            samples.copyInto(audio, gap * channelCount)
+    /**
+     * Audio of [track], which the caller gives up: it may be changed.
+     *
+     * @param captureNanos the platform time of the first frame, `null` when the engine does not tell.
+     * @param arrivalNanos when the block arrived, on any monotonic clock.
+     * @param gapFrames frames lost before these: silence that keeps the positions, reported with [cause].
+     * @param droppedFrames frames the pipeline itself dropped before those, silence too.
+     */
+    fun add(
+        track: Int,
+        samples: FloatArray,
+        captureNanos: Long? = null,
+        arrivalNanos: Long = 0,
+        gapFrames: Long = 0,
+        cause: LossCause = LossCause.PlatformOverrun,
+        droppedFrames: Long = 0,
+    ): List<Mixed> {
+        val state: Track = tracks[track]
+        val frames: Int = samples.size / channelCount
+        if (!state.delivered) {
+            state.delivered = true
+            align(track, frames, captureNanos, arrivalNanos)
         }
-        val skipped: Int = minOf(pending.late, (audio.size / channelCount).toLong()).toInt()
-        pending.late -= skipped
-        pending.samples = join(pending.samples, audio, skipped * channelCount)
-        val lengths: List<Int> = tracks.map { it.samples.size / channelCount }
-        return mix(maxOf(lengths.min(), lengths.max() - maxSkewFrames))
+        for (i in samples.indices) samples[i] *= gains[track]
+        if (droppedFrames > 0) push(state, Segment(droppedFrames, null, LossCause.IngestOverflow))
+        if (gapFrames > 0) push(state, Segment(gapFrames, null, cause))
+        if (frames > 0) push(state, Segment(frames.toLong(), samples, null))
+        return mix(ready(), drained = false)
     }
 
-    /** What is left when the recording ends; the shorter track is padded. */
-    fun drain(): Mixed? = mix(tracks.maxOf { it.samples.size / channelCount })
+    /** What is left when the input stops; the shorter track is padded. */
+    fun drain(): List<Mixed> = mix(tracks.maxOf { it.total }, drained = true)
 
-    private fun join(old: FloatArray, added: FloatArray, from: Int): FloatArray {
-        val joined = FloatArray(old.size + added.size - from)
-        old.copyInto(joined)
-        added.copyInto(joined, old.size, from)
-        return joined
+    /** After [drain]: the next blocks are aligned anew, continuing at the position reached. */
+    fun reset() {
+        anchor = null
+        for (track in tracks) {
+            track.segments.clear()
+            track.total = 0
+            track.audio = 0
+            track.late = 0
+            track.delivered = false
+        }
     }
 
-    private fun mix(frames: Int): Mixed? {
-        if (frames <= 0) return null
+    private fun align(track: Int, frames: Int, captureNanos: Long?, arrivalNanos: Long) {
+        val first: Anchor? = anchor
+        // The arrival is after the last frame of the block.
+        val started: Long = arrivalNanos - nanosOf(frames.toLong())
+        if (first == null) {
+            anchor = Anchor(captureNanos, started, position)
+            return
+        }
+        val difference: Long = if (captureNanos != null && first.captureNanos != null) {
+            captureNanos - first.captureNanos
+        } else {
+            started - first.arrivalNanos
+        }
+        val offset: Long = (difference * sampleRate + if (difference >= 0) HALF_SECOND else -HALF_SECOND) / SECOND
+        val state: Track = tracks[track]
+        // Where this track starts, seen from the position mixed so far.
+        val start: Long = first.position + offset - position
+        if (start > 0) {
+            push(state, Segment(start, null, LossCause.SourceStalled))
+        } else {
+            // Either it started before the other one, or the mix has already gone past its start.
+            state.late = -start
+        }
+    }
+
+    private fun push(track: Track, segment: Segment) {
+        val skipped: Long = minOf(track.late, segment.frames)
+        track.late -= skipped
+        if (skipped == segment.frames) return
+        segment.frames -= skipped
+        segment.used = skipped.toInt()
+        track.segments.addLast(segment)
+        track.total += segment.frames
+        if (segment.samples != null) track.audio += segment.frames
+    }
+
+    private fun ready(): Long {
+        val skew: Int = if (tracks.all { it.delivered }) maxSkewFrames else startWaitFrames
+        var ready: Long = tracks.minOf { it.total }
+        for (track in tracks) {
+            if (track.audio > skew) ready = maxOf(ready, track.total - skew)
+        }
+        return ready
+    }
+
+    private fun mix(frames: Long, drained: Boolean): List<Mixed> {
+        val result: MutableList<Mixed> = mutableListOf()
+        // Bounded pieces: an interruption of an hour is a gap, not one array.
+        val piece: Long = maxOf(sampleRate, 1).toLong()
+        var left: Long = frames
+        while (left > 0) {
+            val step: Int = minOf(left, piece).toInt()
+            result += mixPiece(step, drained)
+            left -= step
+        }
+        return result
+    }
+
+    private fun mixPiece(frames: Int, drained: Boolean): Mixed {
         val output = FloatArray(frames * channelCount)
-        val gaps = mutableListOf<MixGap>()
-        tracks.forEachIndexed { number, pending ->
-            val present: Int = minOf(frames, pending.samples.size / channelCount)
-            for (i in 0 until present * channelCount) output[i] += pending.samples[i]
-            if (present < frames) {
-                gaps += MixGap(number, position + present, (frames - present).toLong())
-                pending.late += frames - present
+        val gaps: MutableList<MixGap> = mutableListOf()
+        tracks.forEachIndexed { number, track ->
+            var done = 0
+            while (done < frames && track.segments.isNotEmpty()) {
+                val segment: Segment = track.segments.first()
+                val step: Int = minOf(segment.frames, (frames - done).toLong()).toInt()
+                val samples: FloatArray? = segment.samples
+                if (samples == null) {
+                    segment.cause?.let { gaps += MixGap(number, done.toLong(), segment.frames, it) }
+                    segment.cause = null
+                    segment.used = 0
+                } else {
+                    val from: Int = segment.used * channelCount
+                    for (i in 0 until step * channelCount) output[done * channelCount + i] += samples[from + i]
+                    segment.used += step
+                    track.audio -= step
+                }
+                segment.frames -= step
+                track.total -= step
+                done += step
+                if (segment.frames == 0L) track.segments.removeFirst()
             }
-            pending.samples = pending.samples.copyOfRange(present * channelCount, pending.samples.size)
+            if (done < frames) {
+                // The uneven tail of a stopping input is no loss, a track that never delivered is.
+                val tail: Boolean = drained && track.delivered
+                gaps += MixGap(number, done.toLong(), (frames - done).toLong(), LossCause.SourceStalled, tail)
+                if (track.delivered) track.late += frames - done
+            }
         }
         for (i in output.indices) output[i] = output[i].coerceIn(-1f, 1f)
-        val mixed = Mixed(position, output, gaps)
+        val first: Anchor? = anchor
+        val time: Long? = first?.captureNanos?.plus(nanosOf(position - first.position))
+        val mixed = Mixed(position, output, gaps, time)
         position += frames
         return mixed
+    }
+
+    private fun nanosOf(frames: Long): Long = frames * SECOND / sampleRate
+
+    private companion object {
+        const val SECOND: Long = 1_000_000_000L
+        const val HALF_SECOND: Long = SECOND / 2
     }
 }

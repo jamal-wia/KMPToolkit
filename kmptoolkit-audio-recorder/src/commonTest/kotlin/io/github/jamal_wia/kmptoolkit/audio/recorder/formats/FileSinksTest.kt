@@ -16,6 +16,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.OutputId
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordedFile
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderResult
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingFileSystem
+import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingResult
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SampleFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ScriptedEngine
@@ -279,5 +280,46 @@ class FileSinksTest {
         assertEquals(2, files.entries().keys.count { it.startsWith("/recordings/") })
         recorder.cancel()
         assertEquals(emptyList(), files.entries().keys.filter { it.startsWith("/recordings/") })
+    }
+
+    @Test
+    fun aPartCompletedBeforeAFailureStaysCompleteInTheResult() = runTest {
+        val engine = ScriptedEngine()
+        val recorder: DefaultAudioRecorder = recorder(engine)
+        val base: RecordingRequest = request(listOf(WavOutput()))
+        val splitting = RecordingRequest(
+            outputs = base.outputs,
+            format = base.format,
+            level = base.level,
+            storage = base.storage,
+            split = SplitPolicy(maxDuration = 1.seconds),
+        )
+        assertIs<RecorderResult.Success<*>>(recorder.prepare(splitting))
+        recorder.start()
+        engine.audio(17_000)
+        testScheduler.runCurrent()
+        val second: String = files.entries().keys.single { it.endsWith("_p02.wav") }
+        files.failNext(FakeOperation.Write, FileError.NoSpace(second))
+        engine.audio(100)
+        testScheduler.runCurrent()
+        val result: RecordingResult =
+            assertIs<RecorderResult.Success<RecordingResult>>(recorder.stop()).value
+        assertEquals(listOf(true, false), result.files.map { it.complete })
+        assertNull(result.files[0].error)
+        assertIs<OutputError.File>(result.files[1].error)
+    }
+
+    @Test
+    fun aPartIsNeverOpenedASecondTime() = runTest {
+        // An iOS file of class CompleteUnlessOpen cannot be opened again while the device is locked.
+        val operations: MutableList<FakeOperation> = mutableListOf()
+        files.beforeOperation = { operation, _ -> operations += operation }
+        val sink: FileSink = open(WavOutput(), SplitPolicy(maxDuration = 1.seconds))
+        sink.write(0, ramp(0, 16_500))
+        sink.finish()
+        val encoded: FileSink = open(EncodedOutput(OutputId("flac"), Codec.Flac()))
+        encoded.write(0, ramp(0, 100))
+        encoded.finish()
+        assertTrue(FakeOperation.OpenForWrite !in operations, "$operations")
     }
 }

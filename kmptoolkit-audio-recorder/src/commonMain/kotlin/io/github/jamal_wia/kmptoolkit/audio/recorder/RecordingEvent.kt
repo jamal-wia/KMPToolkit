@@ -233,7 +233,15 @@ public sealed interface RecordingEvent {
  *
  * @since 8.0.0
  */
-public enum class LossCause { PlatformOverrun, EngineRestart, Interruption, IngestOverflow }
+public enum class LossCause {
+    PlatformOverrun,
+    EngineRestart,
+    Interruption,
+    IngestOverflow,
+
+    /** One source of a mixed recording delivered nothing, or started late; the mix holds the other one only. */
+    SourceStalled,
+}
 
 /**
  * Why an output failed.

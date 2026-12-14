@@ -602,3 +602,11 @@ and later parts get `_p<NN>` before the extension. A duration limit is exact; a 
 applied between writes for encoded files. A file output that falls further behind than its backlog ends with
 `OutputError.Backlog` after writing what was queued. On iOS files are created with `CompleteUnlessOpen`.
 
+## Mixed microphone and device audio (8.0.0)
+
+With `TrackLayout.Mixed` the two sources are added in the recorder, after conversion to the requested rate, so the
+engines may deliver different rates. The sources are aligned once, by the capture time of their first blocks (by the
+arrival time where an engine gives none): the later one is preceded by silence, the earlier one loses its head. What one
+source lacks while the mix goes on is silence in the file and a `RecordingEvent.AudioLost` naming its `track`
+(0 microphone, 1 device audio); `LossCause.SourceStalled` covers a source that delivers nothing or started late. The
+monitor hears the microphone only.
