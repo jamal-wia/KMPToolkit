@@ -264,7 +264,8 @@ public final class io/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPla
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayerFactory_androidKt {
-	public static final fun createLiveAudioPlayer (Landroid/content/Context;Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackConfig;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer;
+	public static final fun createLiveAudioPlayer (Landroid/content/Context;Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackConfig;Lkotlin/coroutines/CoroutineContext;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer;
+	public static synthetic fun createLiveAudioPlayer$default (Landroid/content/Context;Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackConfig;Lkotlin/coroutines/CoroutineContext;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioPlayer;
 }
 
 public abstract interface class io/github/jamal_wia/kmptoolkit/audio/player/live/LiveOutputEngine {

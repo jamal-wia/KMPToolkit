@@ -432,11 +432,11 @@ What the player relies on, written down since 7.0.0 so that an engine can be bui
 
 ```kotlin
 // Android
-public fun createLiveAudioPlayer(context: Context, config: LivePlaybackConfig): LiveAudioPlayer
+public fun createLiveAudioPlayer(context: Context, config: LivePlaybackConfig, coroutineContext: CoroutineContext = Dispatchers.Default): LiveAudioPlayer
 // iOS
-public fun createLiveAudioPlayer(config: LivePlaybackConfig, managesAudioSession: Boolean = true): LiveAudioPlayer
+public fun createLiveAudioPlayer(config: LivePlaybackConfig, managesAudioSession: Boolean = true, coroutineContext: CoroutineContext = Dispatchers.Default): LiveAudioPlayer
 // desktop JVM
-public fun createLiveAudioPlayer(config: LivePlaybackConfig, backend: DesktopLiveBackend = DesktopLiveBackend.Auto): LiveAudioPlayer
+public fun createLiveAudioPlayer(config: LivePlaybackConfig, backend: DesktopLiveBackend = DesktopLiveBackend.Auto, coroutineContext: CoroutineContext = Dispatchers.Default): LiveAudioPlayer
 ```
 
 | Type | Meaning |
