@@ -212,7 +212,10 @@ internal object IosOpusEncoders : EncoderPort {
                 val packet: ByteArray = kotlinx.cinterop.interpretCPointer<ByteVar>(
                     data.rawValue + description.mStartOffset,
                 )!!.readBytes(description.mDataByteSize.toInt())
+                val start: Long = granule
                 granule += FRAMES_PER_PACKET
+                // A packet of padding only is not written: just the last page may stop inside its packets.
+                if (start >= end) continue
                 if (!stream.write(packet, minOf(granule, end))) return false
             }
             return true
