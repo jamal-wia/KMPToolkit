@@ -28,6 +28,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 
 private class Delivered : EngineSink {
@@ -134,6 +135,8 @@ class CombinedInputEngineTest {
         // Five seconds in blocks of 100 ms; the device delivers nothing from the second to the fourth second.
         for (step in 0 until 50) {
             val nanos: Long = step * 100_000_000L
+            // A block arrives when its audio has been captured: the two clocks are one.
+            if (step > 0) advanceTimeBy(100)
             microphone.audio(FloatArray(1_600) { 0.25f }, nanos = nanos)
             if (step < 10 || step >= 40) device.audio(FloatArray(1_600) { 0.5f }, nanos = nanos)
             harness.settle()

@@ -49,6 +49,7 @@ public fun createAudioRecorder(
     val ports = IosPorts(managesAudioSession)
     val fileSystem = IosRecordingFileSystem()
     return DefaultAudioRecorder(
+        captureClock = ::uptimeNanos,
         engine = ports.engine,
         encoders = ports.encoders,
         monitor = ports.monitor,

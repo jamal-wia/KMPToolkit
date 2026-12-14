@@ -320,4 +320,38 @@ class RecorderPipelineTest {
         assertEquals(100L, result.frames)
         assertEquals(0L, harness.chunks.single().startFrame)
     }
+
+    @Test
+    fun aSecondSourceThatStartsSecondsLaterIsStillLinedUp() = runTest {
+        val harness = Harness(this)
+        harness.record(separate())
+        harness.engine.audio(FloatArray(100), nanos = 0)
+        advanceTimeBy(5_000)
+        harness.engine.audio(FloatArray(100), nanos = 5_000_000_000, track = 1)
+        val result = harness.recorder.stop().getOrNull()!!
+        harness.settle()
+
+        assertEquals(
+            listOf(RecordingEvent.AudioLost(result.id, 0, 1, 80_000, LossCause.SourceStalled)),
+            harness.events<RecordingEvent.AudioLost>(),
+        )
+    }
+
+    @Test
+    fun aSourceStampedByAnotherClockIsNotLinedUp() = runTest {
+        val harness = Harness(this)
+        harness.record(separate())
+        harness.engine.audio(FloatArray(100), nanos = 0)
+        harness.engine.audio(FloatArray(100), nanos = 3_600_000_000_000, track = 1)
+        harness.recorder.stop()
+        harness.settle()
+
+        assertEquals(emptyList(), harness.events<RecordingEvent.AudioLost>())
+    }
+
+    private fun separate(): RecordingRequest = request(
+        sources = AudioSources.combined(
+            AudioSources.microphone(), AudioSources.deviceAudio(DeviceAudioScope.ThisApp), TrackLayout.Separate,
+        ),
+    )
 }

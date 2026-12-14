@@ -6,7 +6,8 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.pipeline.FrameBloc
  * Gives the blocks of two separate tracks positions on one time line, so that their files can be lined up.
  *
  * The first block of each track is placed by its capture time against that of the first block seen at all; the
- * following ones are contiguous with it, losses included. An engine without capture timestamps cannot be lined up:
+ * following ones are contiguous with it, losses included. An engine without capture timestamps on the
+ * platform clock cannot be lined up:
  * its track starts at the line's start, because silence in a lossless file is not to be guessed from delivery times.
  * Nothing is padded or cut here: the pipeline does that where the block is recorded. One owner.
  */
@@ -36,10 +37,9 @@ internal class TrackAligner(private val sampleRate: Int) {
     }
 
     private fun firstStart(block: FrameBlock): Long {
-        val capture: Long = block.captureTimeNanos ?: return base
+        // A capture time of another clock lines nothing up.
+        val capture: Long = block.captureTimeNanos?.takeIf { captureTimeOnClock(it, block.arrivalNanos) } ?: return base
         val first: Long = anchorNanos ?: capture.also { anchorNanos = it }
-        // Capture times of different clocks line nothing up.
-        if (!captureTimesComparable(capture, first)) return base
         return base + alignmentOffset(sampleRate, capture, 0, first, 0)
     }
 

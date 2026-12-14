@@ -76,6 +76,7 @@ internal fun createDesktopRecorder(
 ): DefaultAudioRecorder {
     val ports = DesktopPorts(host)
     return DefaultAudioRecorder(
+        captureClock = System::nanoTime,
         engine = ports.engine,
         encoders = ports.encoders,
         monitor = ports.monitor,

@@ -35,6 +35,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
+import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineSink
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -89,6 +90,11 @@ internal class DefaultAudioRecorder(
     private val epochClock: EpochClock,
     private val fileNameToken: FileNameToken = FileNameToken.Random,
     private val timeSource: TimeSource = TimeSource.Monotonic,
+    /**
+     * Reads the clock the engine's capture times are on, see [EngineSink.onAudio]; blocks are stamped with it when
+     * they arrive. `null`, for test doubles, counts from the creation of the recording on [timeSource].
+     */
+    private val captureClock: (() -> Long)? = null,
     private val freeSpacePollInterval: Duration = DEFAULT_FREE_SPACE_POLL_INTERVAL,
     private val silenceDebounce: Duration = DEFAULT_SILENCE_DEBOUNCE,
     private val owners: MicrophoneOwners = MicrophoneOwners.process,
@@ -208,7 +214,7 @@ internal class DefaultAudioRecorder(
             capacity = ingestCapacity,
             monitor = { samples -> monitor.write(samples, 0, samples.size / request.format.channelCount) },
             onEvent = { _, event -> gate.submit { onEngineEvent(this@Session, event) } },
-            arrivalNanos = sinceCreated(),
+            arrivalNanos = captureClock ?: sinceCreated(),
         )
         val result: CompletableDeferred<PipelineResult> = CompletableDeferred()
         var runner: Job? = null

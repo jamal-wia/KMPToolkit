@@ -35,6 +35,7 @@ public fun createAudioRecorder(
     val ports = AndroidPorts(application)
     val fileSystem = AndroidRecordingFileSystem(application)
     return DefaultAudioRecorder(
+        captureClock = System::nanoTime,
         engine = ports.engine,
         encoders = ports.encoders,
         monitor = ports.monitor,

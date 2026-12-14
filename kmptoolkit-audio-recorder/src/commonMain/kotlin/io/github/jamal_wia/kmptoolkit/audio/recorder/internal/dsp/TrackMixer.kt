@@ -36,11 +36,12 @@ internal fun alignmentOffset(
 private const val NANOS_PER_SECOND: Long = 1_000_000_000L
 
 /**
- * Whether the capture times of the first blocks of two tracks can be used to line them up. Times further apart than
- * two seconds are taken to come from different clocks: believing them would write that much silence.
+ * Whether a capture time is on the platform clock the arrival times are read from, so that it can be used to line two
+ * tracks up. A time more than two seconds from the arrival of its block comes from another clock: believing it would
+ * write that much silence. A source that starts late is on the clock, however late it starts.
  */
-internal fun captureTimesComparable(captureNanos: Long, anchorCaptureNanos: Long): Boolean =
-    abs(captureNanos - anchorCaptureNanos) <= 2 * NANOS_PER_SECOND
+internal fun captureTimeOnClock(captureNanos: Long, arrivalNanos: Long): Boolean =
+    abs(captureNanos - arrivalNanos) <= 2 * NANOS_PER_SECOND
 
 /**
  * One mixed stretch starting at [position], with what the tracks lack in it. A stall of a source is told once, with
@@ -95,14 +96,12 @@ internal class TrackMixer(
         var stallFrames: Long = 0
     }
 
-    private class Anchor(val track: Int, val captureNanos: Long?, val arrivalNanos: Long, val position: Long)
+    /** @param onClock [captureNanos] where it can be compared with that of the other track, else `null`. */
+    private class Anchor(val captureNanos: Long?, val onClock: Long?, val arrivalNanos: Long, val position: Long)
 
     private val tracks: List<Track> = listOf(Track(), Track())
     private var position: Long = 0
     private var anchor: Anchor? = null
-
-    /** Set to false by the other track's first block when its capture time cannot belong to the same clock. */
-    private var comparable: Boolean? = null
 
     /**
      * Audio of [track], which the caller gives up: it may be changed.
@@ -154,7 +153,6 @@ internal class TrackMixer(
     /** After [drain]: the next blocks are aligned anew, continuing at the position reached. */
     fun reset() {
         anchor = null
-        comparable = null
         for (track in tracks) {
             track.segments.clear()
             track.total = 0
@@ -170,20 +168,12 @@ internal class TrackMixer(
         val first: Anchor? = anchor
         // The arrival is after the last frame of the block.
         val started: Long = arrivalNanos - nanosOf(frames.toLong())
+        val onClock: Long? = captureNanos?.takeIf { captureTimeOnClock(it, arrivalNanos) }
         if (first == null) {
-            anchor = Anchor(track, captureNanos, started, position)
+            anchor = Anchor(captureNanos, onClock, started, position)
             return
         }
-        if (comparable == null && track != first.track && captureNanos != null && first.captureNanos != null) {
-            comparable = captureTimesComparable(captureNanos, first.captureNanos)
-        }
-        val offset: Long = alignmentOffset(
-            sampleRate,
-            captureNanos.takeIf { comparable != false },
-            started,
-            first.captureNanos,
-            first.arrivalNanos,
-        )
+        val offset: Long = alignmentOffset(sampleRate, onClock, started, first.onClock, first.arrivalNanos)
         val state: Track = tracks[track]
         // Where this track starts, seen from the position mixed so far.
         val start: Long = first.position + offset - position

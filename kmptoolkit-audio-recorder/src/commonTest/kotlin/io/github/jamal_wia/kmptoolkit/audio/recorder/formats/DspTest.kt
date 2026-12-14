@@ -3,7 +3,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder.formats
 
 import kotlin.test.assertFalse
-import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.captureTimesComparable
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.captureTimeOnClock
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Harness
 import io.github.jamal_wia.kmptoolkit.audio.recorder.LossCause
@@ -220,7 +220,7 @@ class TrackMixerTest {
         take(mixer.add(1, FloatArray(100) { 0.5f }, captureNanos = hour, arrivalNanos = 100_000_000L))
         take(mixer.drain())
         assertEquals(List(100) { 0.75f }, mixed)
-        assertTrue(captureTimesComparable(2_000_000_000L, 0L))
-        assertFalse(captureTimesComparable(0L, 2_000_000_001L))
+        assertTrue(captureTimeOnClock(captureNanos = 2_000_000_000L, arrivalNanos = 0L))
+        assertFalse(captureTimeOnClock(captureNanos = 0L, arrivalNanos = 2_000_000_001L))
     }
 }
