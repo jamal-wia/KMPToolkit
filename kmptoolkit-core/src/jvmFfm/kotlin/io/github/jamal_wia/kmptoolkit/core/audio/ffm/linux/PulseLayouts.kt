@@ -52,7 +52,7 @@ internal object PulseLayouts {
     )
 
     /**
-     * `pa_sink_info` and `pa_source_info` up to the property list, where they agree: the related members are the
+     * `pa_sink_info` and `pa_source_info` up to the active port, where they agree: the related members are the
      * monitor source of a sink and the monitored sink of a source.
      */
     val NODE_INFO: StructLayout = structLayout(
@@ -72,7 +72,19 @@ internal object PulseLayouts {
         JAVA_INT.withName("flags"),
         paddingLayout(4),
         ADDRESS.withName("proplist"),
+        JAVA_LONG.withName("configured_latency"),
+        JAVA_INT.withName("base_volume"),
+        JAVA_INT.withName("state"),
+        JAVA_INT.withName("n_volume_steps"),
+        JAVA_INT.withName("card"),
+        JAVA_INT.withName("n_ports"),
+        paddingLayout(4),
+        ADDRESS.withName("ports"),
+        ADDRESS.withName("active_port"),
     )
+
+    /** `pa_sink_port_info` and `pa_source_port_info` up to their name, the first member. */
+    val PORT_INFO: StructLayout = structLayout(ADDRESS.withName("name"))
 
     /** `pa_server_info` up to the default source. */
     val SERVER_INFO: StructLayout = structLayout(

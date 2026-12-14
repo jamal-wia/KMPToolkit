@@ -6,6 +6,7 @@ import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioException
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopCaptureSink
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopCaptureStream
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDevice
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDeviceKind
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopRenderSource
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopRenderStream
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopSampleFormat
@@ -65,6 +66,8 @@ internal class Route(
     val gone: () -> Boolean = { false },
     /** The node the caller believes the first run is on; a server that chose another one is reported. */
     val expected: String? = null,
+    /** What is plugged into a node now, `null` when it is not known; a change on the node in use is reported. */
+    val kindOf: (node: String) -> DesktopDeviceKind? = { null },
 )
 
 /**
@@ -110,6 +113,9 @@ internal abstract class LinuxStream(
 
         /** A followed stream the server ended, waiting for a node to move to; the stall watch bounds the wait. */
         val orphaned: MutableStateFlow<Boolean> = MutableStateFlow(false)
+        /** The kind of the node in use as last reported, and whether it has changed since. */
+        val kind: MutableStateFlow<DesktopDeviceKind?> = MutableStateFlow(null)
+        val replugged: MutableStateFlow<Boolean> = MutableStateFlow(false)
         val thread: Thread = Thread(this, name).apply { isDaemon = true }
         var watching: Job? = null
         val node: MutableStateFlow<String?> = MutableStateFlow(route.spec.device)
@@ -136,6 +142,7 @@ internal abstract class LinuxStream(
             connectedTo.value = pulse.deviceName
             // Only the first run is compared: a later one starts where the earlier one reported it was.
             if (previous == null) reportUnexpected(pulse.deviceName)
+            node.value?.let { current -> kind.compareAndSet(null, route.kindOf(current)) }
             while (!halt.value) {
                 failure.value?.let { return die(it) }
                 // Looked at before anything is taken: nothing of another device is delivered.
@@ -148,6 +155,7 @@ internal abstract class LinuxStream(
                         pulse = moveTo(pulse, wanted) ?: return
                     }
                 }
+                if (replugged.getAndUpdate { false }) node.value?.let(::movedTo)
                 val worked: Boolean = !orphaned.value && step(pulse)
                 val error: Int = pulse.iterate(if (worked) 0 else IDLE_MILLIS)
                 if (orphaned.value) continue
@@ -211,7 +219,10 @@ internal abstract class LinuxStream(
             return fresh
         }
 
-        private fun movedTo(node: String) = routeChanged(describes(node, route.spec.capture))
+        private fun movedTo(node: String) {
+            kind.value = route.kindOf(node)
+            routeChanged(describes(node, route.spec.capture))
+        }
 
         /** The run is over before anybody stops it, so that start() tries again. */
         private fun die(error: DesktopAudioException) {
@@ -293,9 +304,19 @@ internal abstract class LinuxStream(
      */
     private fun present(run: Worker): Boolean {
         if (route.gone()) return false
+        if (!run.orphaned.value) lookAtPort(run)
         val wanted: String = route.follow?.invoke() ?: return true
         run.target.value = wanted
         return true
+    }
+
+    /** A jack pulled out or plugged in changes what a node is without changing the node. */
+    private fun lookAtPort(run: Worker) {
+        val now: DesktopDeviceKind = run.node.value?.let(route.kindOf) ?: return
+        val before: DesktopDeviceKind? = run.kind.getAndUpdate { now }
+        if (before == null || before == now) return
+        run.replugged.value = true
+        wake()
     }
 
     private fun onStall(run: Worker) {

@@ -13,6 +13,8 @@ internal class PulseNode(
     val bus: String?,
     val formFactor: String?,
     val deviceClass: String?,
+    /** The connector in use, such as `analog-output-headphones`; `null` for a node without ports. */
+    val activePort: String? = null,
 )
 
 /** The nodes of the server and its defaults at one moment. */

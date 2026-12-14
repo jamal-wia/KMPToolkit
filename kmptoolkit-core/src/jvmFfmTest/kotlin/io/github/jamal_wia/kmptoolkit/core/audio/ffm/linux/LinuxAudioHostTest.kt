@@ -42,6 +42,10 @@ private fun <T : Any> LinkedBlockingQueue<T>.next(): T =
 private fun sink(name: String, monitor: String = "$name.monitor", bus: String? = "pci", deviceClass: String? = "sound") =
     PulseNode(name, "Sink $name", isSink = true, isMonitor = false, monitor, 48_000, 2, bus, null, deviceClass)
 
+private fun PulseNode.withPort(port: String) = PulseNode(
+    name, description, isSink, isMonitor, monitorName, sampleRate, channelCount, bus, formFactor, deviceClass, port,
+)
+
 private fun source(name: String, bus: String? = "usb", formFactor: String? = null, monitor: Boolean = false) =
     PulseNode(name, "Source $name", isSink = false, isMonitor = monitor, null, 44_100, 1, bus, formFactor, null)
 
@@ -417,6 +421,56 @@ class LinuxAudioHostTest {
         assertEquals("studio-1.2", programName("/opt/apps/studio-1.2.jar --port 1"))
         assertEquals("com.example.MainKt", programName("com.example.MainKt a/b"))
         assertEquals("java", programName(""))
+    }
+
+    @Test
+    fun theActivePortTellsWiredHeadphonesAndLineInputs() = runTest {
+        api.nodes.value = listOf(
+            sink("laptop").withPort("analog-output-headphones"),
+            sink("speakers").withPort("analog-output-speaker"),
+            source("jack", bus = "pci").withPort("[In] Headset"),
+            source("line", bus = "pci").withPort("analog-input-linein"),
+            sink("usb-dac", bus = "usb").withPort("analog-output-headphones"),
+        )
+
+        assertEquals(
+            listOf(
+                DesktopDeviceKind.WIRED,
+                DesktopDeviceKind.BUILT_IN,
+                DesktopDeviceKind.WIRED,
+                DesktopDeviceKind.LINE_IN,
+                DesktopDeviceKind.USB,
+            ),
+            host().devices.value.map { it.kind },
+        )
+    }
+
+    @Test
+    fun pullingTheHeadphoneJackIsReportedToARunningPlayback() = runTest {
+        api.nodes.update { nodes ->
+            nodes.map { if (it.name == "speaker") it.withPort("analog-output-headphones") else it }
+        }
+        val routes: LinkedBlockingQueue<DesktopDeviceKind> = LinkedBlockingQueue()
+        val silent = object : DesktopRenderSource {
+            override fun read(buffer: FloatArray, frames: Int): Int = 0
+
+            override fun onError(error: DesktopAudioException) = Unit
+
+            override fun onRouteChanged(device: DesktopDevice) = routes.put(device.kind)
+        }
+        val stream = host().openRender(request(), silent)
+        val pulse: FakeStream = api.streams.single()
+        stream.start()
+        assertEquals("uncork", pulse.events.next())
+        runCurrent()
+
+        api.nodes.update { nodes ->
+            nodes.map { if (it.name == "speaker") it.withPort("analog-output-speaker") else it }
+        }
+        follow()
+
+        assertEquals(DesktopDeviceKind.BUILT_IN, routes.next())
+        stream.close()
     }
 
     @Test

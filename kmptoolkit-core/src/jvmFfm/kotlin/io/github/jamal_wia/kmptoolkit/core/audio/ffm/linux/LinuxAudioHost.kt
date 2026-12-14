@@ -140,6 +140,9 @@ internal class LinuxAudioHost(
         ).open()
     }
 
+    private fun kindOf(node: String): DesktopDeviceKind? =
+        known.value.devices().firstOrNull { it.id == node }?.kind
+
     private fun watch(present: () -> Boolean): DesktopStallWatch = DesktopStallWatch(scope, present = present)
 
     /** From what is already known: this runs on a stream thread. */
@@ -159,6 +162,7 @@ internal class LinuxAudioHost(
         return Route(
             spec(request, capture, name, pinned = name != null),
             expected = expected,
+            kindOf = ::kindOf,
             gone = { name != null && known.value.nodes.none { it.name == name } },
         )
     }
@@ -204,11 +208,20 @@ internal fun PulseSnapshot.devices(): List<DesktopDevice> = nodes.filterNot { it
     )
 }
 
+/**
+ * A headphone jack of a laptop or desktop is a port of the built-in card, not a node of its own, so the port in use
+ * tells what is plugged in.
+ */
 private fun PulseNode.kind(): DesktopDeviceKind = when {
     bus == "bluetooth" -> DesktopDeviceKind.BLUETOOTH
     bus == "usb" -> DesktopDeviceKind.USB
+    hasPort("headphone", "headset") -> DesktopDeviceKind.WIRED
+    hasPort("linein", "line-in", "[in] line") -> DesktopDeviceKind.LINE_IN
     deviceClass == "abstract" -> DesktopDeviceKind.VIRTUAL
     formFactor == "headset" || formFactor == "headphone" -> DesktopDeviceKind.WIRED
     bus == "pci" || bus == "isa" || formFactor == "internal" -> DesktopDeviceKind.BUILT_IN
     else -> DesktopDeviceKind.UNKNOWN
 }
+
+private fun PulseNode.hasPort(vararg words: String): Boolean =
+    activePort != null && words.any { activePort.contains(it, ignoreCase = true) }

@@ -373,7 +373,14 @@ internal class FfmPulseApi(
             bus = property(properties, "device.bus"),
             formFactor = property(properties, "device.form_factor"),
             deviceClass = property(properties, "device.class"),
+            activePort = portName(info.get(ADDRESS, nodeOffset("active_port"))),
         )
+    }
+
+    private fun portName(port: MemorySegment): String? = if (port == MemorySegment.NULL) {
+        null
+    } else {
+        string(port.reinterpret(PulseLayouts.PORT_INFO.byteSize()).get(ADDRESS, 0))
     }
 
     private fun property(properties: MemorySegment, key: String): String? = Arena.ofConfined().use { arena ->

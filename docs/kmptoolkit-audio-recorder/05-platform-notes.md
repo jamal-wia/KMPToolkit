@@ -229,7 +229,10 @@ silent playback, loopback and process loopback, the settings of the Voice Captur
 - Needs `libpulse.so.0` and a running sound server (PipeWire serves through `pipewire-pulse`); without them the recorder
   uses Java Sound.
 - Any sample rate and channel count the server takes: it converts.
-- A choice of input by kind works where the server tells the bus of a device (USB, Bluetooth, built-in).
+- A choice of input by kind works where the server tells the bus of a device (USB, Bluetooth, built-in). Wired
+  headphones and headsets on a built-in card are told by the connector in use (`analog-output-headphones`,
+  `[In] Headset`); plugging or pulling one is reported on a running stream within about three seconds, which ends a
+  monitoring that requires headphones.
 - Device audio is the whole system only (the monitor of the default output); one application cannot be captured.
   It follows a new default output within about three seconds, and what was not captured meanwhile is reported as lost.
 - The server shows the app, and remembers its volume and device, by the `applicationName` of the factory (the program
