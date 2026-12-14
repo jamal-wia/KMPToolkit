@@ -378,8 +378,12 @@ public abstract interface class io/github/jamal_wia/kmptoolkit/audio/recorder/In
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/InterruptionReason$AudioSessionInterrupted : io/github/jamal_wia/kmptoolkit/audio/recorder/InterruptionReason {
-	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/audio/recorder/InterruptionReason$AudioSessionInterrupted;
+	public fun <init> (Z)V
+	public final fun component1 ()Z
+	public final fun copy (Z)Lio/github/jamal_wia/kmptoolkit/audio/recorder/InterruptionReason$AudioSessionInterrupted;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/InterruptionReason$AudioSessionInterrupted;ZILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/InterruptionReason$AudioSessionInterrupted;
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getWasSuspended ()Z
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -789,12 +793,14 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$U
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedFormat : io/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError {
-	public fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioFormat;)V
-	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioFormat;
-	public final fun copy (Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioFormat;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedFormat;
-	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedFormat;Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioFormat;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedFormat;
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/recorder/CaptureFormat;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;)V
+	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/CaptureFormat;
+	public final fun component2 ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;
+	public final fun copy (Lio/github/jamal_wia/kmptoolkit/audio/recorder/CaptureFormat;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedFormat;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedFormat;Lio/github/jamal_wia/kmptoolkit/audio/recorder/CaptureFormat;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError$UnsupportedFormat;
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun getFormat ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioFormat;
+	public final fun getReason ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/Unsupported;
+	public final fun getRequested ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/CaptureFormat;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }

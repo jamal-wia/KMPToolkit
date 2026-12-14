@@ -219,7 +219,7 @@ internal class DefaultAudioRecorder(
         try {
             if (!engine.hasRecordAudioPermission()) return failPrepare(RecorderError.PermissionDenied)
             if (!engine.supportsFormat(config.format)) {
-                return failPrepare(RecorderError.UnsupportedFormat(config.format))
+                return failPrepare(RecorderError.UnsupportedFormat(CaptureFormat(), Unsupported(UnsupportedCode.PLATFORM_CANNOT)))
             }
 
             path = outputPath ?: generateOutputPath()

@@ -14,6 +14,8 @@ The shared contracts of 8.0.0. The types below are public and complete, but noth
 ### Breaking
 
 - `kmptoolkit-audio-recorder`: new `RecorderError` cases (`MicrophoneBusy`, `UnsupportedProcessing`, `UnsupportedSource`, `UnsupportedCodec`, `InputUnavailable`, `OutputOpenFailed`, `StartRefused`) and `InterruptionReason` cases (`InputDeviceLost`, `ProjectionStopped`); nothing reports them yet. An exhaustive `when` over either type no longer compiles without them.
+- `RecorderError.UnsupportedFormat` now carries `requested: CaptureFormat` and `reason: Unsupported` instead of
+  `format: AudioFormat`, and `InterruptionReason.AudioSessionInterrupted` is a class carrying `wasSuspended`.
 - `kmptoolkit-audio-recorder` (iOS): `createAudioRecorder` gains `managesAudioSession: Boolean = true` as its last parameter. Kotlin call sites compile unchanged; precompiled callers and Swift call sites pass the new argument.
 - `kmptoolkit-audio-recorder` (iOS): only one recorder of the process can hold the microphone. `prepare()` of a second one, while the first is prepared, fails with `EngineFailure(PREPARE)`.
 - `kmptoolkit-audio-recorder`, `kmptoolkit-audio-player`, `kmptoolkit-video-player` (iOS): releasing the last holder of the audio session restores the category, mode and options found before. A player used to leave the session in `Playback`.

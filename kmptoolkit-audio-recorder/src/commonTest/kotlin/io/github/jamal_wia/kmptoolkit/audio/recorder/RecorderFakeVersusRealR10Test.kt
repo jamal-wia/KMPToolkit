@@ -231,7 +231,7 @@ class RecorderFakeVersusRealR10Test {
     }
 
     private fun reasonOf(step: String): InterruptionReason = when (step.substringAfter(':')) {
-        "session" -> InterruptionReason.AudioSessionInterrupted
+        "session" -> InterruptionReason.AudioSessionInterrupted(wasSuspended = false)
         "storage" -> InterruptionReason.StorageLow
         "died" -> InterruptionReason.EngineDied()
         else -> error("unknown reason in $step")

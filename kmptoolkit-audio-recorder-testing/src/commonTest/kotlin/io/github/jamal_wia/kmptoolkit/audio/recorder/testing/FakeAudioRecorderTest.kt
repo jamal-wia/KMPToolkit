@@ -287,7 +287,7 @@ class FakeAudioRecorderTest {
             "Interrupted" to { recorder ->
                 recorder.prepare()
                 recorder.start()
-                recorder.simulateInterruption(InterruptionReason.AudioSessionInterrupted)
+                recorder.simulateInterruption(InterruptionReason.AudioSessionInterrupted(wasSuspended = false))
             },
             "Failed" to { recorder ->
                 recorder.permissionGranted = false
@@ -789,11 +789,11 @@ class FakeAudioRecorderTest {
         recorder.advanceElapsed(3.seconds)
         recorder.emitLevel(0.5f)
 
-        val applied: Boolean = recorder.simulateInterruption(InterruptionReason.AudioSessionInterrupted)
+        val applied: Boolean = recorder.simulateInterruption(InterruptionReason.AudioSessionInterrupted(wasSuspended = false))
 
         assertTrue(applied)
         assertEquals(
-            RecorderState.Interrupted(RecordedFile(path, 3.seconds), InterruptionReason.AudioSessionInterrupted),
+            RecorderState.Interrupted(RecordedFile(path, 3.seconds), InterruptionReason.AudioSessionInterrupted(wasSuspended = false)),
             recorder.state.value,
         )
         assertEquals(0f, recorder.level.value)
@@ -876,11 +876,11 @@ class FakeAudioRecorderTest {
         val recorder = FakeAudioRecorder()
         val path: String = requireNotNull(recorder.prepare().getOrNull())
 
-        assertTrue(recorder.simulateRecordingLost(InterruptionReason.AudioSessionInterrupted))
+        assertTrue(recorder.simulateRecordingLost(InterruptionReason.AudioSessionInterrupted(wasSuspended = false)))
 
         assertEquals(
             RecorderState.Failed(
-                RecorderError.RecordingLost(InterruptionReason.AudioSessionInterrupted),
+                RecorderError.RecordingLost(InterruptionReason.AudioSessionInterrupted(wasSuspended = false)),
                 outputPath = null,
             ),
             recorder.state.value,
@@ -926,7 +926,7 @@ class FakeAudioRecorderTest {
         val path: String = requireNotNull(recorder.prepare().getOrNull())
         recorder.start()
         recorder.advanceElapsed(6.seconds)
-        recorder.simulateInterruption(InterruptionReason.AudioSessionInterrupted)
+        recorder.simulateInterruption(InterruptionReason.AudioSessionInterrupted(wasSuspended = false))
         val interrupted: RecorderState = recorder.state.value
         val emissions: MutableList<RecorderState> = mutableListOf()
         val collector = launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -948,7 +948,7 @@ class FakeAudioRecorderTest {
         val path: String = requireNotNull(recorder.prepare().getOrNull())
         recorder.start()
         recorder.advanceElapsed(6.seconds)
-        recorder.simulateInterruption(InterruptionReason.AudioSessionInterrupted)
+        recorder.simulateInterruption(InterruptionReason.AudioSessionInterrupted(wasSuspended = false))
 
         assertEquals(RecorderResult.Success(Unit), recorder.cancel())
 
@@ -989,7 +989,7 @@ class FakeAudioRecorderTest {
         recorder.prepare()
         recorder.start()
         recorder.advanceElapsed(2.seconds)
-        recorder.simulateInterruption(InterruptionReason.AudioSessionInterrupted)
+        recorder.simulateInterruption(InterruptionReason.AudioSessionInterrupted(wasSuspended = false))
 
         val next: String = requireNotNull(recorder.prepare().getOrNull())
 
@@ -1003,7 +1003,7 @@ class FakeAudioRecorderTest {
         val recorder = FakeAudioRecorder()
         recorder.prepare()
         recorder.start()
-        recorder.simulateInterruption(InterruptionReason.AudioSessionInterrupted)
+        recorder.simulateInterruption(InterruptionReason.AudioSessionInterrupted(wasSuspended = false))
 
         recorder.release()
 

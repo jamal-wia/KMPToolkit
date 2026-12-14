@@ -159,7 +159,7 @@ class RecorderDocsAsTestR7Test {
 
         fixture.engine.permissionGranted = true
         fixture.engine.unsupportedFormats = setOf(AudioFormat.M4A)
-        assertEquals(RecorderError.UnsupportedFormat(AudioFormat.M4A), fixture.recorder.prepare().errorOrNull())
+        assertEquals(RecorderError.UnsupportedFormat(CaptureFormat(), Unsupported(UnsupportedCode.PLATFORM_CANNOT)), fixture.recorder.prepare().errorOrNull())
 
         fixture.engine.unsupportedFormats = emptySet()
         fixture.fileSystem.freeSpace = 1L

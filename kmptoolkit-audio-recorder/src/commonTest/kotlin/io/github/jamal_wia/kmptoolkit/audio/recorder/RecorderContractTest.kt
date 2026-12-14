@@ -47,7 +47,7 @@ class RecorderContractTest {
             fixture.fileSystem.freeSpace = 0L
 
             assertEquals(
-                RecorderResult.Failure(RecorderError.UnsupportedFormat(AudioFormat.WAV)),
+                RecorderResult.Failure(RecorderError.UnsupportedFormat(CaptureFormat(), Unsupported(UnsupportedCode.PLATFORM_CANNOT))),
                 fixture.recorder.prepare(),
             )
             assertContentEquals(emptyList(), fixture.fileSystem.freeSpaceQueries)
