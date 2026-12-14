@@ -214,6 +214,11 @@ internal class FfmCoreAudioApi : CoreAudioApi {
         return atRate(ofDevice + ofStream, rate, nominalRate(device))
     }
 
+    private fun ioFrames(device: Int, input: Boolean, rate: Int): Int {
+        val frames: Long = (intProperty(device, "fsiz", if (input) "inpt" else "outp") ?: 0).toLong()
+        return atRate(frames, rate, nominalRate(device)).toInt().coerceAtMost(MAX_FRAMES_PER_SLICE)
+    }
+
     private fun streams(device: Int, scope: String): List<Int> = Arena.ofConfined().use { arena ->
         property(arena, device, "stm#", scope)?.toArray(JAVA_INT)?.toList().orEmpty()
     }
@@ -303,6 +308,7 @@ internal class FfmCoreAudioApi : CoreAudioApi {
         override val sampleRate: Int = spec.sampleRate
         override val channelCount: Int = spec.channelCount
         override val latencyFrames: Long = latency(spec.device, spec.input, spec.sampleRate)
+        override val ioFrames: Int = ioFrames(spec.device, spec.input, spec.sampleRate)
 
         private val voice: Boolean = spec.voice.isNotEmpty()
 

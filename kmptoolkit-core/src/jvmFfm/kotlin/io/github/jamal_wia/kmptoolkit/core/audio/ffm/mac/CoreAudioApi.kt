@@ -60,6 +60,9 @@ internal interface MacUnit {
 
     fun dispose()
 
+    /** Frames of one IO cycle of the device, at [sampleRate]; 0 when the system does not tell. */
+    val ioFrames: Int get() = 0
+
     /** Which processing is on, as read back. */
     fun applied(): Map<DesktopVoiceFeature, Boolean> = emptyMap()
 }

@@ -12,6 +12,7 @@ import io.github.jamal_wia.kmptoolkit.core.audio.DesktopSampleFormat
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStallWatch
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamFormat
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopVoiceFeature
+import io.github.jamal_wia.kmptoolkit.core.audio.ffm.GapLog
 import io.github.jamal_wia.kmptoolkit.core.audio.ffm.SampleRing
 import java.lang.foreign.MemorySegment
 import java.lang.foreign.ValueLayout
@@ -286,20 +287,27 @@ internal class MacCaptureStream(
     private val readBack: MutableStateFlow<Map<DesktopVoiceFeature, Boolean>> = MutableStateFlow(emptyMap())
     override val applied: StateFlow<Map<DesktopVoiceFeature, Boolean>> = readBack.asStateFlow()
 
-    /** Frames that found the ring full. */
+    /** Frames of this run that never reached the ring. */
     // low-level-sync: native-callback - counted by the real-time thread
     private val dropped: AtomicLong = AtomicLong()
+
+    /** Of [dropped], those not yet noted in [gaps]: a gap is noted when sound follows it. */
+    // low-level-sync: native-callback - as for dropped
+    private val unnoted: AtomicLong = AtomicLong()
+
+    private val gaps: GapLog = GapLog()
 
     /** Host time of frame 0, from the latest IO cycle; [Long.MIN_VALUE] until one told. */
     // low-level-sync: native-callback - written by the real-time thread
     private val anchorNanos: AtomicLong = AtomicLong(Long.MIN_VALUE)
 
-    // Stream thread only.
-    private var reported: Long = 0
+    /** Dropped frames that lie before the ring position being read. Stream thread only. */
+    private var passed: Long = 0
 
     private val stream: MacStream = object : MacStream("kmptoolkit-mac-capture", api, route, watches) {
         override fun onLost(frames: Int) {
             dropped.addAndGet(frames.toLong())
+            unnoted.addAndGet(frames.toLong())
         }
 
         override fun onIo(samples: MemorySegment, frames: Int, hostTimeNanos: Long) {
@@ -307,17 +315,31 @@ internal class MacCaptureStream(
             if (hostTimeNanos != NO_HOST_TIME) {
                 anchorNanos.set(hostTimeNanos - nanosOf(ring.written / channels + dropped.get()))
             }
-            if (!ring.write(samples, frames * channels)) dropped.addAndGet(frames.toLong())
+            val count: Int = frames * channels
+            if (count > ring.space) {
+                onLost(frames)
+                return
+            }
+            // Noted before the write, so the reader knows of the gap no later than it sees what follows it.
+            val missing: Long = unnoted.get()
+            if (missing > 0 && gaps.add(ring.written, missing)) unnoted.set(0)
+            ring.write(samples, count)
         }
 
         override fun step(): Boolean {
             if (ring.available < block.size) return false
-            val first: Long = ring.consumed / format.channelCount + dropped.get()
+            val start: Long = ring.consumed
             ring.read(block, block.size)
-            val lost: Long = dropped.get()
-            val gap: Long = lost - reported
-            reported = lost
+            var gap = 0L
+            // A gap inside the block is told with it, but moves the time of the next one only.
+            var within = 0L
+            gaps.take(start + block.size) { position, frames ->
+                gap += frames
+                if (position <= start) passed += frames else within += frames
+            }
             val anchor: Long = anchorNanos.get()
+            val first: Long = start / format.channelCount + passed
+            passed += within
             val time: Long? = if (anchor == Long.MIN_VALUE) null else anchor + nanosOf(first)
             sink.onAudio(block, framesPerBuffer, time, gap)
             return true
@@ -330,7 +352,10 @@ internal class MacCaptureStream(
         override fun beforeStart() {
             ring.discard()
             anchorNanos.set(Long.MIN_VALUE)
-            reported = dropped.get()
+            gaps.clear()
+            dropped.set(0)
+            unnoted.set(0)
+            passed = 0
         }
 
         override fun afterStart(unit: MacUnit) {
@@ -373,6 +398,9 @@ internal class MacRenderStream(
     private lateinit var block: FloatArray
     private lateinit var silence: FloatArray
 
+    /** How many samples the thread keeps ahead of the device. */
+    private var ahead: Int = 0
+
     override lateinit var format: DesktopStreamFormat
         private set
 
@@ -400,7 +428,7 @@ internal class MacRenderStream(
 
         override fun step(): Boolean {
             publish()
-            if (ring.available >= block.size * RENDER_BLOCKS || ring.space < block.size) return false
+            if (ring.available >= ahead || ring.space < block.size) return false
             val flush: Int = flushes.value
             val given: Int = source.read(block, framesPerBuffer).coerceIn(0, framesPerBuffer)
             block.fill(0f, given * format.channelCount, block.size)
@@ -430,7 +458,9 @@ internal class MacRenderStream(
         format = DesktopStreamFormat(unit.sampleRate, unit.channelCount, DesktopSampleFormat.FLOAT32)
         block = FloatArray(framesPerBuffer * unit.channelCount)
         silence = FloatArray(block.size)
-        ring = SampleRing(block.size * (RENDER_BLOCKS + 1))
+        // At least two IO cycles of the device, or a small block leaves part of every cycle silent.
+        ahead = maxOf(block.size * RENDER_BLOCKS, 2 * unit.ioFrames * unit.channelCount)
+        ring = SampleRing(ahead + block.size)
         latencyFrames = unit.latencyFrames
         return this
     }

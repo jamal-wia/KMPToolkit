@@ -15,6 +15,7 @@ import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamRequest
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopVoiceFeature
 import java.lang.foreign.MemorySegment
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -38,7 +39,7 @@ private fun <T : Any> LinkedBlockingQueue<T>.next(): T =
 private fun device(handle: Int, id: String, kind: DesktopDeviceKind = DesktopDeviceKind.BUILT_IN, rate: Int = 48_000) =
     MacDevice(handle, DesktopDevice(id, id, isInput = true, isOutput = true, kind = kind), rate, inputChannels = 1)
 
-private class FakeUnit(val spec: MacUnitSpec, val io: MacIo) : MacUnit {
+private class FakeUnit(val spec: MacUnitSpec, val io: MacIo, override val ioFrames: Int = 0) : MacUnit {
     override val sampleRate: Int = spec.sampleRate
     override val channelCount: Int = spec.channelCount
     override var latencyFrames: Long = 7L
@@ -86,7 +87,9 @@ private class FakeCoreAudio : CoreAudioApi {
 
     override fun isAlive(handle: Int): Boolean = devices.any { it.handle == handle }
 
-    override fun openUnit(spec: MacUnitSpec, io: MacIo): MacUnit = FakeUnit(spec, io).also { units += it }
+    var ioFrames: Int = 0
+
+    override fun openUnit(spec: MacUnitSpec, io: MacIo): MacUnit = FakeUnit(spec, io, ioFrames).also { units += it }
 
     override fun openTap(target: DesktopDeviceAudioTarget, io: MacIo): MacUnit {
         taps += target
@@ -285,6 +288,64 @@ class MacAudioHostTest {
         stream.flush()
         assertEquals(20L, stream.playedFrames.value)
         assertContentEquals(floatArrayOf(0f, 0f), unit.render(2))
+        stream.close()
+    }
+
+    @Test
+    fun framesLostInAnOverflowAreToldWithTheSoundThatFollowsThem() = runTest {
+        // The ring holds half a second, 24000 samples at 48 kHz; blocks are 4.
+        val gate = Semaphore(0)
+        val entered = Semaphore(0)
+        val heard: LinkedBlockingQueue<Pair<Long, Long?>> = LinkedBlockingQueue()
+        val holding = object : DesktopCaptureSink {
+            private var first = true
+
+            override fun onAudio(buffer: FloatArray, frames: Int, captureTimeNanos: Long?, platformGapFrames: Long) {
+                if (first) {
+                    first = false
+                    entered.release()
+                    check(gate.tryAcquire(HANG_SECONDS, TimeUnit.SECONDS))
+                }
+                heard.put(platformGapFrames to captureTimeNanos)
+            }
+
+            override fun onError(error: DesktopAudioException) = Unit
+        }
+        val stream = host().openCapture(request(), holding)
+        val unit: FakeUnit = api.units.single()
+        stream.start()
+        unit.capture(0f, 0f, 0f, 0f)
+        assertTrue(entered.tryAcquire(HANG_SECONDS, TimeUnit.SECONDS))
+
+        unit.capture(*FloatArray(24_000))
+        unit.capture(0f, 0f, 0f, 0f)
+        gate.release()
+        repeat(6_001) { assertEquals(0L, heard.next().first) }
+        unit.capture(0f, 0f, 0f, 0f, hostTimeNanos = 7_000_000_000L)
+
+        assertEquals(4L to 7_000_000_000L, heard.next())
+        stream.close()
+    }
+
+    @Test
+    fun playbackKeepsTwoDeviceCyclesAheadOfASmallBlock() = runTest {
+        api.ioFrames = 512
+        val asked = Semaphore(0)
+        val source = object : DesktopRenderSource {
+            override fun read(buffer: FloatArray, frames: Int): Int {
+                buffer.fill(1f)
+                asked.release()
+                return frames
+            }
+
+            override fun onError(error: DesktopAudioException) = Unit
+        }
+        val stream = host().openRender(request(), source)
+        stream.start()
+        assertTrue(asked.tryAcquire(256, HANG_SECONDS, TimeUnit.SECONDS))
+        stream.stop()
+
+        assertContentEquals(FloatArray(512) { 1f }, api.units.single().render(512))
         stream.close()
     }
 
