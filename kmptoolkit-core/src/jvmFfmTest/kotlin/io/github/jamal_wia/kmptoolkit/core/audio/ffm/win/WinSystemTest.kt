@@ -19,6 +19,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Assume.assumeTrue
@@ -46,7 +47,7 @@ class WinSystemTest {
     fun everyEntryPointTheBindingsUseIsThere() {
         onWindows()
         mapOf(
-            "ole32.dll" to listOf("CoIncrementMTAUsage", "CoCreateInstance", "CoTaskMemFree", "PropVariantClear"),
+            "ole32.dll" to listOf("CoGetApartmentType", "CoIncrementMTAUsage", "CoCreateInstance", "CoTaskMemFree", "PropVariantClear"),
             "kernel32.dll" to listOf("CreateEventW", "SetEvent", "WaitForSingleObject", "CloseHandle"),
             "advapi32.dll" to listOf("RegGetValueW"),
             "mmdevapi.dll" to listOf("ActivateAudioInterfaceAsync"),
@@ -78,7 +79,7 @@ class WinSystemTest {
     @Test
     fun theVoiceCaptureDspTakesTheSettingsAndTellsThemBack() {
         withDevices()
-        val voice = FfmVoiceCapture(FfmWasapiApi())
+        val voice = FfmVoiceCapture(FfmWasapiApi(), ComThread(Win32::singleThreaded))
         val present: Boolean = voice.present()
         println("voice capture DSP present: $present")
         assumeTrue(present)
@@ -117,6 +118,29 @@ class WinSystemTest {
         } finally {
             file.delete()
         }
+    }
+
+    @Test
+    fun anAacFileThatCannotBeSetUpFailsAndLeavesNothing() {
+        withDevices()
+        val directory: File = java.nio.file.Files.createTempDirectory("kmptoolkit").toFile()
+        try {
+            val missing = File(directory, "none/sound.m4a")
+
+            assertFailsWith<DesktopAudioException> { host().createAacWriter(missing.path, 48_000, 1) }
+            assertFailsWith<DesktopAudioException> { host().createAacWriter(directory.path, 48_000, 1) }
+
+            assertTrue(directory.isDirectory)
+            assertTrue(directory.list().orEmpty().isEmpty())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aThreadWithoutAnApartmentIsNotTakenForSingleThreaded() {
+        onWindows()
+        assertEquals(false, Win32.singleThreaded())
     }
 
     @Test

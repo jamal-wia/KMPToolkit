@@ -42,7 +42,7 @@ private const val INCOMPLETE: Int = 0x01000000
  * The Voice Capture DSP, a DMO in source mode: it opens the devices itself and gives 16-bit mono. [api] tells the
  * positions of the devices it counts in.
  */
-internal class FfmVoiceCapture(private val api: FfmWasapiApi) {
+internal class FfmVoiceCapture(private val api: FfmWasapiApi, private val com: ComThread) {
 
     fun present(): Boolean = try {
         Arena.ofConfined().use { release(Win32.create(it, CLSID_VOICE_CAPTURE, IID_MEDIA_OBJECT)) }
@@ -73,7 +73,7 @@ internal class FfmVoiceCapture(private val api: FfmWasapiApi) {
                 configure(arena, store, microphone, spec)
                 check(comCall(dmo, 9, 0, mediaType(arena, spec.sampleRate), 0))
                 val applied: Map<DesktopVoiceFeature, Boolean> = readBack(arena, store, spec.voice)
-                VoiceCaptureClient(FfmVoiceDmo(dmo, spec.sampleRate), spec.sampleRate, applied)
+                VoiceCaptureClient(FfmVoiceDmo(dmo, spec.sampleRate, com), spec.sampleRate, applied)
             } catch (error: DesktopAudioException) {
                 release(dmo)
                 throw error
@@ -248,16 +248,21 @@ internal interface VoiceDmo {
     fun dispose()
 }
 
-private class FfmVoiceDmo(private val dmo: MemorySegment, sampleRate: Int) : VoiceDmo {
+private class FfmVoiceDmo(
+    private val dmo: MemorySegment,
+    sampleRate: Int,
+    private val com: ComThread,
+) : VoiceDmo {
     private val arena: Arena = Arena.ofShared()
     private val buffer = MediaBuffer(arena, sampleRate * 2) // one second
     private val output: MemorySegment = arena.allocate(32, 8)
     private val status: MemorySegment = arena.allocate(INT)
 
-    override fun allocate(): Int = comCall(dmo, 18)
+    // The DSP opens its devices here, so this must not run in a single-threaded apartment either.
+    override fun allocate(): Int = com.run { comCall(dmo, 18) }
 
     override fun free() {
-        comCall(dmo, 19)
+        com.run { comCall(dmo, 19) }
     }
 
     override fun process(floats: MemorySegment): VoiceOutput {

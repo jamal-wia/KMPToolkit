@@ -1,6 +1,5 @@
 package io.github.jamal_wia.kmptoolkit.core.audio.ffm.win
 
-import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioError
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioException
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDevice
@@ -13,6 +12,7 @@ import java.lang.invoke.MethodHandle
 import java.lang.invoke.MethodHandles
 import java.lang.invoke.MethodType
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 private const val CLSCTX_ALL: Int = 0x17
 private const val STGM_READ: Int = 0
@@ -63,6 +63,7 @@ internal object Win32 {
     private val mmdevapi = WinLibrary("mmdevapi.dll")
 
     private val incrementMta: MethodHandle by lazy { ole32.handle("CoIncrementMTAUsage", INT, PTR) }
+    private val apartmentType: MethodHandle by lazy { ole32.handle("CoGetApartmentType", INT, PTR, PTR) }
     private val createInstance: MethodHandle by lazy {
         ole32.handle("CoCreateInstance", INT, PTR, PTR, INT, PTR, PTR)
     }
@@ -86,6 +87,15 @@ internal object Win32 {
     }
 
     fun initialize(): Unit = apartment
+
+    /** Whether the calling thread is in a single-threaded apartment. */
+    fun singleThreaded(): Boolean = Arena.ofConfined().use { arena ->
+        val type: MemorySegment = arena.allocate(INT)
+        val qualifier: MemorySegment = arena.allocate(INT)
+        val result: Int = apartmentType.invokeWithArguments(type, qualifier) as Int
+        // APTTYPE_STA and APTTYPE_MAINSTA; a thread with no apartment at all gets an error and is not in one.
+        result >= 0 && type.get(INT, 0).let { it == 0 || it == 3 }
+    }
 
     fun create(arena: Arena, classId: String, interfaceId: String): MemorySegment {
         initialize()
@@ -150,9 +160,12 @@ private class EventSignal : WinSignal {
     override fun close(): Unit = Win32.close(handle)
 }
 
+/** One completion handler of `ActivateAudioInterfaceAsync`: a COM object of this process with its own event. */
+private class ActivationHandler(val pointer: MemorySegment, val event: MemorySegment)
+
 /**
- * The completion handler of `ActivateAudioInterfaceAsync`: a COM object of this process that sets an event. It is made
- * once and lives as long as the process, so that a completion that comes late finds it.
+ * The completion handlers. They live as long as the process, so that a completion that comes late finds its own one.
+ * Activations that wait at the same time have different ones.
  */
 private object Activation {
     private val iids: List<String> = listOf(
@@ -161,15 +174,19 @@ private object Activation {
         "94ea2b94-e9cc-49e0-c0ff-ee64ca8f5b90", // IAgileObject
     )
 
-    val lock: StateMachineLock = StateMachineLock()
-    val done: MemorySegment by lazy { Win32.event() }
+    private val handlers: MutableMap<Long, ActivationHandler> = ConcurrentHashMap()
+
+    val slots: ActivationSlots<ActivationHandler> = ActivationSlots {
+        val pointer: MemorySegment = Arena.global().allocate(PTR)
+        pointer.set(PTR, 0, table)
+        ActivationHandler(pointer, Win32.event()).also { handlers[pointer.address()] = it }
+    }
 
     private val accepted: List<ByteArray> by lazy {
         Arena.ofConfined().use { arena -> iids.map { arena.guid(it).toArray(ValueLayout.JAVA_BYTE) } }
     }
 
-    val handler: MemorySegment by lazy {
-        val arena: Arena = Arena.global()
+    private val table: MemorySegment by lazy {
         val pointer: Class<MemorySegment> = MemorySegment::class.java
         val int: Class<*> = Int::class.javaPrimitiveType!!
         val query: MemorySegment = stub(
@@ -187,9 +204,11 @@ private object Activation {
             MethodType.methodType(int, pointer, pointer),
             java.lang.foreign.FunctionDescriptor.of(INT, PTR, PTR),
         )
-        val table: MemorySegment = arena.allocate(PTR, 4)
-        listOf(query, count, count, completed).forEachIndexed { i, function -> table.setAtIndex(PTR, i.toLong(), function) }
-        arena.allocate(PTR).also { it.set(PTR, 0, table) }
+        val functions: MemorySegment = Arena.global().allocate(PTR, 4)
+        listOf(query, count, count, completed).forEachIndexed { i, function ->
+            functions.setAtIndex(PTR, i.toLong(), function)
+        }
+        functions
     }
 
     private fun stub(
@@ -216,12 +235,26 @@ private object Activation {
     @Suppress("unused", "UNUSED_PARAMETER")
     fun count(self: MemorySegment): Int = 1
 
-    @Suppress("unused", "UNUSED_PARAMETER")
+    @Suppress("unused")
     fun completed(self: MemorySegment, operation: MemorySegment): Int = try {
-        Win32.set(done)
+        handlers[self.address()]?.let { handler ->
+            if (!slots.completed(handler) { Win32.set(handler.event) }) {
+                discard(operation.reinterpret(PTR.byteSize()))
+                slots.recycle(handler)
+            }
+        }
         0
     } catch (_: Throwable) {
         0
+    }
+
+    /** Releases the client of an activation nobody waits for any more. */
+    private fun discard(operation: MemorySegment) {
+        Arena.ofConfined().use { arena ->
+            val result: MemorySegment = arena.allocate(INT)
+            val activated: MemorySegment = arena.out()
+            if (comCall(operation, 3, result, activated) >= 0 && result.get(INT, 0) >= 0) release(activated.pointer())
+        }
     }
 }
 
@@ -234,19 +267,23 @@ internal class FfmWasapiApi : WasapiApi {
         }
     }
 
-    private val voice = FfmVoiceCapture(this)
+    private val com = ComThread(Win32::singleThreaded)
+
+    private val voice = FfmVoiceCapture(this, com)
 
     override fun signal(): WinSignal = EventSignal()
 
-    override fun endpoints(): List<WinEndpoint> {
+    override fun endpoints(): List<WinEndpoint> = com.run {
         val defaultInput: String? = defaultEndpointId(true)
         val defaultOutput: String? = defaultEndpointId(false)
-        return listOf(true to CAPTURE, false to RENDER).flatMap { (input, flow) ->
+        listOf(true to CAPTURE, false to RENDER).flatMap { (input, flow) ->
             eachDevice(flow) { arena, device -> describe(arena, device, input, defaultInput, defaultOutput) }
         }
     }
 
-    override fun endpoint(id: String, input: Boolean): WinEndpoint? {
+    override fun endpoint(id: String, input: Boolean): WinEndpoint? = com.run { describeOne(id, input) }
+
+    private fun describeOne(id: String, input: Boolean): WinEndpoint? {
         if (id !in endpointIds(input)) return null
         val defaultInput: String? = if (input) defaultEndpointId(true) else null
         val defaultOutput: String? = if (input) null else defaultEndpointId(false)
@@ -340,7 +377,7 @@ internal class FfmWasapiApi : WasapiApi {
                 name = name ?: id,
                 isInput = input,
                 isOutput = !input,
-                kind = windowsDeviceKind(enumeratorName, formFactor),
+                kind = windowsDeviceKind(enumeratorName, formFactor, input),
                 isDefaultInput = input && id == defaultInput,
                 isDefaultOutput = !input && id == defaultOutput,
                 sampleRates = listOf(rate),
@@ -377,9 +414,9 @@ internal class FfmWasapiApi : WasapiApi {
         return out.pointer()
     }
 
-    override fun defaultEndpointId(input: Boolean): String? {
+    override fun defaultEndpointId(input: Boolean): String? = com.run {
         Win32.initialize()
-        return Arena.ofConfined().use { arena ->
+        Arena.ofConfined().use { arena ->
             val out: MemorySegment = arena.out()
             if (comCall(enumerator, 4, if (input) CAPTURE else RENDER, CONSOLE, out) < 0) return@use null
             val device: MemorySegment = out.pointer()
@@ -397,7 +434,9 @@ internal class FfmWasapiApi : WasapiApi {
         return out.pointer()
     }
 
-    override fun isActive(id: String): Boolean = Arena.ofConfined().use { arena ->
+    override fun isActive(id: String): Boolean = com.run { active(id) }
+
+    private fun active(id: String): Boolean = Arena.ofConfined().use { arena ->
         val out: MemorySegment = arena.out()
         if (comCall(enumerator, 5, arena.wide(id), out) < 0) return@use false
         val device: MemorySegment = out.pointer()
@@ -409,7 +448,11 @@ internal class FfmWasapiApi : WasapiApi {
         }
     }
 
-    override fun openCapture(spec: WinClientSpec, signal: WinSignal): WinCaptureClient {
+    override fun openCapture(spec: WinClientSpec, signal: WinSignal): WinCaptureClient = com.run {
+        capture(spec, signal)
+    }
+
+    private fun capture(spec: WinClientSpec, signal: WinSignal): WinCaptureClient {
         if (spec.voice.isNotEmpty()) return voice.open(spec)
         val client: MemorySegment = initialized(spec, signal as EventSignal)
         return try {
@@ -420,7 +463,11 @@ internal class FfmWasapiApi : WasapiApi {
         }
     }
 
-    override fun openRender(spec: WinClientSpec, signal: WinSignal?): WinRenderClient {
+    override fun openRender(spec: WinClientSpec, signal: WinSignal?): WinRenderClient = com.run {
+        render(spec, signal)
+    }
+
+    private fun render(spec: WinClientSpec, signal: WinSignal?): WinRenderClient {
         val client: MemorySegment = initialized(spec, signal as EventSignal?)
         return try {
             WasapiRenderClient(client, service(client, "F294ACFC-3146-4483-A7BF-ADDCA7C260E2"), spec)
@@ -476,7 +523,7 @@ internal class FfmWasapiApi : WasapiApi {
         format.set(ValueLayout.JAVA_SHORT_UNALIGNED, 16, if (extensible) 22 else 0)
         if (extensible) {
             format.set(ValueLayout.JAVA_SHORT_UNALIGNED, 18, 32)
-            format.set(ValueLayout.JAVA_INT_UNALIGNED, 20, 0) // no speaker positions
+            format.set(ValueLayout.JAVA_INT_UNALIGNED, 20, speakerMask(spec.channelCount))
             MemorySegment.copy(arena.guid("00000003-0000-0010-8000-00aa00389b71"), 0, format, 24, 16)
         }
         return format
@@ -491,31 +538,32 @@ internal class FfmWasapiApi : WasapiApi {
         variant.set(SHORT, 0, VT_BLOB)
         variant.set(INT, 8, activation.byteSize().toInt())
         variant.set(PTR, 16, activation)
-        return Activation.lock.exclusive {
-            Win32.await(Activation.done, 0)
-            val operation: MemorySegment = arena.out()
-            check(
-                Win32.activate(
-                    arena.wide("VAD\\Process_Loopback"),
-                    arena.guid(IID_AUDIO_CLIENT),
-                    variant,
-                    Activation.handler,
-                    operation,
-                ),
-            )
-            val pending: MemorySegment = operation.pointer()
-            try {
-                if (Win32.await(Activation.done, ACTIVATION_LIMIT_MILLIS) != 0) {
-                    throw DesktopAudioException(DesktopAudioError.FAILED)
-                }
-                val result: MemorySegment = arena.allocate(INT)
-                val activated: MemorySegment = arena.out()
-                check(comCall(pending, 3, result, activated))
-                check(result.get(INT, 0))
-                activated.pointer()
-            } finally {
-                release(pending)
+        val handler: ActivationHandler = Activation.slots.take()
+        val operation: MemorySegment = arena.out()
+        val started: Int = Win32.activate(
+            arena.wide("VAD\\Process_Loopback"),
+            arena.guid(IID_AUDIO_CLIENT),
+            variant,
+            handler.pointer,
+            operation,
+        )
+        if (started < 0) Activation.slots.recycle(handler) // no completion will come
+        check(started)
+        val pending: MemorySegment = operation.pointer()
+        try {
+            if (Win32.await(handler.event, ACTIVATION_LIMIT_MILLIS) != 0) {
+                // The completion takes care of a result that comes now.
+                if (Activation.slots.abandon(handler)) throw DesktopAudioException(DesktopAudioError.FAILED)
+                Win32.await(handler.event, 0) // it arrived at the last moment: leave the event unset
             }
+            Activation.slots.recycle(handler)
+            val result: MemorySegment = arena.allocate(INT)
+            val activated: MemorySegment = arena.out()
+            check(comCall(pending, 3, result, activated))
+            check(result.get(INT, 0))
+            return activated.pointer()
+        } finally {
+            release(pending)
         }
     }
 
@@ -525,7 +573,7 @@ internal class FfmWasapiApi : WasapiApi {
         out.pointer()
     }
 
-    override fun hasVoiceCapture(): Boolean = voice.present()
+    override fun hasVoiceCapture(): Boolean = com.run { voice.present() }
 
     override fun microphonePermission(): DesktopPermission {
         val user: String? = Win32.registryText(HKEY_CURRENT_USER, CONSENT, "Value")
@@ -543,7 +591,7 @@ internal class FfmWasapiApi : WasapiApi {
     )?.toIntOrNull() ?: 0
 
     override fun createAacFile(path: String, sampleRate: Int, channelCount: Int, bytesPerSecond: Int): WinAacFile =
-        openAacFile(path, sampleRate, channelCount, bytesPerSecond)
+        com.run { openAacFile(path, sampleRate, channelCount, bytesPerSecond) }
 
     private companion object {
         private const val IID_AUDIO_CLIENT: String = "1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"
@@ -560,14 +608,25 @@ internal fun consent(machine: String?, user: String?, desktopApps: String?): Des
     }
 }
 
+/** The `KSAUDIO_SPEAKER_*` positions for more than two channels, 0 (none) for a count without a usual layout. */
+internal fun speakerMask(channels: Int): Int = when (channels) {
+    3 -> 0x7
+    4 -> 0x33
+    5 -> 0x37
+    6 -> 0x3F
+    7 -> 0x13F
+    8 -> 0x63F
+    else -> 0
+}
+
 /** From the bus that found the device and the form factor of the endpoint (`EndpointFormFactor`). */
-internal fun windowsDeviceKind(enumeratorName: String?, formFactor: Int?): DesktopDeviceKind {
+internal fun windowsDeviceKind(enumeratorName: String?, formFactor: Int?, input: Boolean): DesktopDeviceKind {
     val bus: String = enumeratorName.orEmpty().uppercase(Locale.ROOT)
     return when {
         bus.startsWith("BTH") -> DesktopDeviceKind.BLUETOOTH
         bus == "USB" -> DesktopDeviceKind.USB
         bus == "ROOT" || bus == "SW" || bus == "SWD" -> DesktopDeviceKind.VIRTUAL
-        formFactor == 2 -> DesktopDeviceKind.LINE_IN
+        formFactor == 2 && input -> DesktopDeviceKind.LINE_IN
         bus != "HDAUDIO" && bus != "INTELAUDIO" -> DesktopDeviceKind.UNKNOWN
         formFactor == 3 || formFactor == 5 -> DesktopDeviceKind.WIRED
         formFactor == 1 || formFactor == 4 -> DesktopDeviceKind.BUILT_IN

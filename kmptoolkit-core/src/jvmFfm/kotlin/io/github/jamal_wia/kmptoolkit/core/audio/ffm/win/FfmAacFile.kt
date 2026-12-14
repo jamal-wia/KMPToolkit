@@ -4,6 +4,7 @@ import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioError
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioException
 import java.lang.foreign.Arena
 import java.lang.foreign.MemorySegment
+import java.io.IOException
 import java.lang.foreign.ValueLayout
 import java.lang.invoke.MethodHandle
 import java.nio.file.Files
@@ -48,6 +49,11 @@ private object MediaFoundation {
     fun initialize() {
         Win32.initialize()
         try {
+            // Every entry point is looked up here, so that a missing library is one answer wherever it is missing.
+            mediaType
+            sample
+            memoryBuffer
+            sinkWriter
             started
         } catch (error: IllegalArgumentException) {
             throw DesktopAudioException(DesktopAudioError.UNSUPPORTED_RUNTIME, error)
@@ -57,13 +63,49 @@ private object MediaFoundation {
     }
 }
 
-/** An AAC-LC `.m4a` file written by the Media Foundation sink writer, from 16-bit PCM. */
+/** `MF_E_TOPO_CODEC_NOT_FOUND`: there is no AAC encoder on this system. */
+private const val MF_E_TOPO_CODEC_NOT_FOUND: Int = 0xC00D5212.toInt()
+
+/** What a failed call of the sink writer means. */
+internal fun aacError(result: Int): DesktopAudioError = if (result == MF_E_TOPO_CODEC_NOT_FOUND) {
+    DesktopAudioError.UNSUPPORTED_RUNTIME
+} else {
+    audioError(result, opening = true)
+}
+
+private fun checkAac(result: Int) {
+    if (result < 0) throw DesktopAudioException(aacError(result), platformCode = result.toLong() and 0xFFFFFFFFL)
+}
+
+/**
+ * An AAC-LC `.m4a` file written by the Media Foundation sink writer, from 16-bit PCM. A file that could not be set up
+ * is not left behind.
+ */
 internal fun openAacFile(path: String, sampleRate: Int, channelCount: Int, bytesPerSecond: Int): WinAacFile {
     MediaFoundation.initialize()
-    Files.deleteIfExists(Path.of(path))
-    return Arena.ofConfined().use { arena ->
+    val file: Path = Path.of(path)
+    if (Files.isDirectory(file)) throw DesktopAudioException(DesktopAudioError.FAILED)
+    try {
+        Files.deleteIfExists(file)
+    } catch (error: IOException) {
+        throw DesktopAudioException(DesktopAudioError.FAILED, error)
+    }
+    return try {
+        sinkWriter(path, sampleRate, channelCount, bytesPerSecond)
+    } catch (error: DesktopAudioException) {
+        try {
+            Files.deleteIfExists(file)
+        } catch (suppressed: IOException) {
+            error.addSuppressed(suppressed)
+        }
+        throw error
+    }
+}
+
+private fun sinkWriter(path: String, sampleRate: Int, channelCount: Int, bytesPerSecond: Int): WinAacFile =
+    Arena.ofConfined().use { arena ->
         val out: MemorySegment = arena.out()
-        check(MediaFoundation.sinkWriter.invokeWithArguments(arena.wide(path), NULL, NULL, out) as Int)
+        checkAac(MediaFoundation.sinkWriter.invokeWithArguments(arena.wide(path), NULL, NULL, out) as Int)
         val writer: MemorySegment = out.pointer()
         var target: MemorySegment = NULL
         var source: MemorySegment = NULL
@@ -71,12 +113,12 @@ internal fun openAacFile(path: String, sampleRate: Int, channelCount: Int, bytes
             target = audioType(arena, AAC, sampleRate, channelCount)
             number(arena, target, BYTES_PER_SECOND, bytesPerSecond)
             val stream: MemorySegment = arena.allocate(INT)
-            check(comCall(writer, 3, target, stream))
+            checkAac(comCall(writer, 3, target, stream))
             source = audioType(arena, PCM, sampleRate, channelCount)
             number(arena, source, BLOCK_ALIGNMENT, channelCount * 2)
             number(arena, source, BYTES_PER_SECOND, sampleRate * channelCount * 2)
-            check(comCall(writer, 4, stream.get(INT, 0), source, NULL))
-            check(comCall(writer, 5))
+            checkAac(comCall(writer, 4, stream.get(INT, 0), source, NULL))
+            checkAac(comCall(writer, 5))
             SinkWriterFile(writer, stream.get(INT, 0), sampleRate, channelCount)
         } catch (error: DesktopAudioException) {
             release(writer)
@@ -86,7 +128,6 @@ internal fun openAacFile(path: String, sampleRate: Int, channelCount: Int, bytes
             release(source)
         }
     }
-}
 
 private fun audioType(arena: Arena, subtype: String, sampleRate: Int, channelCount: Int): MemorySegment {
     val out: MemorySegment = arena.out()
