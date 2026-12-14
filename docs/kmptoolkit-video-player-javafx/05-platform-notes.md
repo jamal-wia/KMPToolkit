@@ -281,6 +281,14 @@ asks the application's class loader before this, in a lookup it can abandon, so 
   to cover the whole duration).
 - **Picture size** is the size JavaFX reports for the media (`Media.width` / `height`).
 
+## Windows: a player paused at its end stops responding
+
+On Windows, OpenJFX leaves the status of a `MediaPlayer` at `PLAYING` when the media ends, and a `pause()` made at
+that point is not applied: a video source then ignores every later `seek()` and `play()` until it is disposed
+(measured with a bare `MediaPlayer`, OpenJFX 27, H.264 with AAC). The engine therefore leaves the ended player
+unpaused on Windows and, at the first seek from the end, seeks, pauses and seeks again. Nothing changes for the
+caller: the state is `Completed`, then `Paused` at the sought position.
+
 ## Known issue: a seek or stop made as the clip reaches its end can be lost
 
 Every call reaches JavaFX through the FX application thread. If a seek or `stop()` is made while the end of the clip is

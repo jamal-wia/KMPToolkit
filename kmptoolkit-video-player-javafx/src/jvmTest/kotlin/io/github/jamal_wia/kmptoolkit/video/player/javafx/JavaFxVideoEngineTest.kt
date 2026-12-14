@@ -188,8 +188,11 @@ class JavaFxVideoEngineTest {
         awaitTrue(message = { "events ${listener.events}" }) { EngineEvent.Completed in listener.events }
 
         // JavaFX itself leaves its status at PLAYING here; on a backend that honours it, the seek
-        // below would resume playback. The engine must have paused it.
-        awaitTrue(message = { "status ${inspect().status}" }) { inspect().status == "PAUSED" }
+        // below would resume playback. The engine must have paused it - except on Windows, where a pause here breaks
+        // the player (FxHost.pauseAtEndWedges) and the engine pauses at the seek instead.
+        if (!JavaFxHost.pauseAtEndWedges) {
+            awaitTrue(message = { "status ${inspect().status}" }) { inspect().status == "PAUSED" }
+        }
 
         // The player reports Paused after this seek; the engine must not quietly play on from here.
         engine.seekTo(1_000L)

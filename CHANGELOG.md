@@ -170,6 +170,8 @@ player joins the audio player, and the iOS audio and video modules share one aud
 
 ### Fixed
 
+- `kmptoolkit-video-player-javafx`: on Windows a video that had played to its end ignored every later `play()` and
+  `seekTo()`. OpenJFX breaks the player when it is paused there, so the engine now pauses it at the first seek instead.
 - `kmptoolkit-files` on a Windows JVM: a rename onto a directory or an open of a directory is `IsADirectory` or
   `DirectoryNotEmpty` (was `AccessDenied`); a path below a regular file is `NotADirectory` (was `NotFound`, `Io` or an
   empty listing); `move` of a directory onto a file is `NotADirectory` (it used to replace the file); replacing a

@@ -82,6 +82,10 @@ internal class FxPlayback private constructor(
     private var loopingAtDecision: Boolean? = null
     private var atEnd: Boolean = false
 
+    // The source ended and the native player could not be paused (see [FxHost.pauseAtEndWedges]): it still reads
+    // PLAYING, must not be told to pause, and is paused by the next seek.
+    private var endedUnpaused: Boolean = false
+
     /**
      * Whether the last [start] has not been followed by [pause] or the end of the source. JavaFX's own status
      * lags a pause() (it changes when the native side answers), so a start right after a pause would still
@@ -267,12 +271,15 @@ internal class FxPlayback private constructor(
                 // loop restart; the clip ends here instead, and the replay from an end makes its own seek (see [start]).
                 atLoopRestart = false
                 atEnd = true
+                endedUnpaused = host.pauseAtEndWedges
                 // JavaFX leaves its status at PLAYING after the last cycle ends. The player reports
                 // Completed, and a seek from there reports Paused — so JavaFX must be paused too, or a
                 // seek would resume playback on a backend that honours the status, and the pulse
                 // would keep copying frames of a picture that does not move. The end cancels a play that still waits and
                 // flushes the held speeds exactly as pause() does (see [stopNativePlay]).
                 stopNativePlay()
+                // Without a pause no status change stops the pulse, and the picture does not move any more.
+                if (endedUnpaused) stopPulse()
                 reportTimes()
                 sink.onCompleted()
             }
@@ -314,6 +321,7 @@ internal class FxPlayback private constructor(
         if (playIssued && delayedPlayPending) return@post
         if (atEnd) {
             atEnd = false
+            endedUnpaused = false
             native.seek(native.startTimeMs)
             lastNativeSeekNanos = host.nanoTime()
             atLoopRestart = false
@@ -488,7 +496,7 @@ internal class FxPlayback private constructor(
         // or the movement counted before the pause would complete the wait on that reading and the speed would be written
         // right after the play (W-PLAY).
         deferredGauge.reset()
-        native.pause()
+        if (!endedUnpaused) native.pause()
         // A1: the held speed is written after the pause, never before it. OpenJFX forwards a rate change and a pause()
         // synchronously and in order, so a write ahead of the pause() lands on a decoder that is still running (the
         // play of W-PLAY or the seek of W-SEEK-RUN may be only milliseconds old), the shape no probe has measured.
@@ -519,6 +527,13 @@ internal class FxPlayback private constructor(
             if (!disposed && ticket == latestSeek.value) {
                 atEnd = false
                 native.seek(positionMs.toDouble())
+                if (endedUnpaused) {
+                    // Only now can the ended player be paused; a pause right after the first seek would leave the
+                    // end of the source pending, so the position is given once more (see [FxHost.pauseAtEndWedges]).
+                    endedUnpaused = false
+                    native.pause()
+                    native.seek(positionMs.toDouble())
+                }
                 lastNativeSeekNanos = host.nanoTime()
                 atLoopRestart = false
                 seekedSincePlay = true
