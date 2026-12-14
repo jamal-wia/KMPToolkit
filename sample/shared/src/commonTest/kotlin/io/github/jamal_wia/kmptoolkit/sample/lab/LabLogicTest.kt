@@ -149,7 +149,17 @@ class ChecklistTest {
         val report: String = Checklist.report("iOS", "iPhone", mapOf("I17" to ChecklistEntry(Verdict.PASS)))
 
         assertEquals(Checklist.rows.size, Checklist.rows.map { it.id }.distinct().size)
-        assertEquals(19 + 23 + 13 + 6 + 5, Checklist.rows.size)
+        // Each platform numbers its rows from 1 without holes, so a lost row shows without a total to keep by hand.
+        val numbers: Map<Char, List<Int>> = Checklist.rows.groupBy(
+            keySelector = { it.id.first() },
+            valueTransform = { it.id.drop(1).takeWhile(Char::isDigit).toInt() },
+        )
+        assertEquals(setOf('A', 'I', 'M', 'W', 'L'), numbers.keys)
+        for ((platform, found) in numbers) {
+            assertEquals((1..found.max()).toList(), found.distinct().sorted(), "rows of ")
+        }
+        val reported: List<String> = report.lines().filter { '|' in it }.map { it.substringBefore(' ') }
+        assertEquals(Checklist.rows.map { it.id }, reported)
         assertTrue(report.lines().any { it.startsWith("I17 | PASS |") })
         assertTrue(report.lines().any { it.startsWith("A1 | - |") })
     }

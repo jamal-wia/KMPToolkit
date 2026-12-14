@@ -94,6 +94,22 @@ written as the audio arrives.
   only to the platform buffer (half a second or more). Where the platform gives no timestamp nothing is detected.
 - The silencing monitor is best effort: a device that refuses to register it records as below API 29.
 - Monitoring takes mono or stereo. No foreground service or wake lock is created.
+- **Playback (`RecordingRequest.playback`).** Without a policy nothing is asked: a recording with echo cancellation or
+  noise suppression holds the call mode, in which call playback comes out of the **earpiece**. With a policy:
+  - `builtInOutput` applies while the recording holds the call mode and no wired, USB, LE Audio headset or hearing aid
+    is connected, and not with `InputSelection.BluetoothHeadset`. `LOUDSPEAKER` needs nothing otherwise; `EARPIECE`
+    needs the call mode (`COMBINATION_NOT_OFFERED` without it) and an earpiece (`HARDWARE_ABSENT`). It does not move
+    media-usage players. A player that holds the call mode while the recording is paused plays to the system's choice.
+  - `STOP` and `DUCK` hold the audio focus from `prepare` until the recording ends, released by a pause with
+    `RELEASE_INPUT`. The suite's players share that request and go on; a player of your own that handles audio focus
+    sees another application's request. They are not offered for a recording of device audio, which they would
+    silence. `MIX` asks for no focus.
+  - A refusal by the system is `StartRefused(SESSION_REFUSED)`.
+- `privacySensitive = true` sets `AudioRecord.Builder.setPrivacySensitive` on the microphone record (API 30; not for
+  device audio alone). `attributionTag` builds the records in an attribution context of that tag (API 31); declare it
+  with `<attribution android:tag="..." android:label="..."/>` in your manifest. iOS and desktop refuse both.
+- `PreparedRecording.output` and `OutputChanged`: from API 31 the communication device while the call mode is held;
+  otherwise from API 33 where media goes; `null` elsewhere.
 - **Monitoring is not low latency.** It goes through `AudioRecord` and `AudioTrack` at the recording rate (the fast
   output path needs the device rate): expect roughly 80 to 200 ms with a wired or USB headset and 200 to 300 ms or
   more over Bluetooth A2DP or LE, which counts as headphones. Fit for checking what is recorded, not for singing to.
@@ -151,6 +167,26 @@ Elsewhere `AUTO` and `JAVA_SOUND` behave the same and `NATIVE` answers everythin
 
 What works: the live stream, levels, custom processors, pause and resume, the device list, the choice of the system
 default or a named device (`InputSelection.Device`), monitoring with `requireHeadphones = false`.
+
+**Playback (`RecordingRequest.playback`).** A desktop recording leaves playback alone: it goes to the default output,
+mixed with what other applications play. So `PlaybackPolicy(BuiltInOutput.LOUDSPEAKER, OtherAppsAudio.MIX)` is
+supported and every other policy is refused (`UnsupportedPlayback(PLATFORM_CANNOT)`); without a policy nothing is
+asked. `PreparedRecording.output` and `OutputChanged` follow the default output on the native hosts; Java Sound does
+not tell what kind of device it is (`null`).
+
+**System suspend (every desktop host).** A computer that sleeps or hibernates while the input is open is noticed when
+the input delivers again, and reported as `InterruptionReason.AudioSessionInterrupted(wasSuspended = true)`, subject
+to `RecordingRequest.interruption` like any interruption:
+
+- `STOP`, the default: the recording ends; the files hold the audio up to the sleep.
+- `CONTINUE`: it goes on, and the time asleep is silence in the files and the stream, reported as
+  `AudioLost(cause = INTERRUPTION)`. A long sleep is a long stretch of silence in the files.
+
+The measure is the wall clock: a microphone that delivered nothing for more than 5 seconds of it counts as suspended,
+so a process frozen that long (a debugger) or a clock set more than 5 seconds forward during a recording reads the
+same way. A recording of device audio alone is told only on macOS and Linux (on Windows its silence fills the time).
+Nothing is told while the recording is paused, and a stream the system ends on waking is `EngineDied` or a changed
+input instead.
 
 What does not:
 
@@ -280,8 +316,7 @@ Behavior to know about:
 - The library takes no wake lock. An idle PC may sleep in the middle of a long recording: whether an open stream keeps
   it awake depends on the driver. To keep recording, the application holds
   `PowerSetRequest(PowerRequestSystemRequired)` itself (on macOS an `IOPMAssertion`); with Modern Standby a closed lid
-  throttles desktop applications whatever they hold. After a resume the recording reports a restart with the missing
-  time, or another input.
+  throttles desktop applications whatever they hold.
 - Windows treats any stream on the default communications device (often the only microphone or headset) as a call and,
   by default, turns other applications down by 80 % while it is open: a recording, a level meter or a tuner included.
   The library asks Windows, on every stream that is not a conversation, to leave ducking out
@@ -312,8 +347,6 @@ silent playback, loopback and process loopback, the settings of the Voice Captur
 - A Bluetooth headset has a microphone only in its headset profile (HSP/HFP). In the music profile (A2DP)
   `InputSelection.BluetoothHeadset` is `InputUnavailable` unless the system switches profiles by itself; the library
   does not switch them.
-- A system suspend is not noticed on any desktop: the capture clock stands still, so the recording goes on as if no
-  time had passed and no `AudioLost` is raised.
 - The server shows the app, and remembers its volume and device, by the `applicationName` of the factory (the program
   name by default). When it connects the default choice to another device it remembered, `ActualInput` names that one.
 - No voice processing: noise suppression, echo cancellation and gain control are unsupported. A system echo-cancel

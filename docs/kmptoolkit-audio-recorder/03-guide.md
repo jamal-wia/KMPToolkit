@@ -57,6 +57,9 @@ val recorderRequest = RecordingRequest(
     outputs = RecordingOutputs(stream = StreamOutput()),
     format = CaptureFormat(16_000),
     processing = ProcessingRequest.VoiceCommunication,
+    // The reply comes out of the loudspeaker unless a headset is connected, on every platform. Without it Android
+    // sends a call's playback to the earpiece.
+    playback = PlaybackPolicy(BuiltInOutput.LOUDSPEAKER, OtherAppsAudio.MIX),
 )
 val player: LiveAudioPlayer = createLiveAudioPlayer(
     context,                                        // Android only
@@ -67,8 +70,9 @@ incoming.collect { samples -> player.writeAll(samples) }
 ```
 
 `RecordingRequest.playback` is null by default: playback does what the platform does (on iOS the reply comes out of a
-connected headset, Bluetooth keeping its music quality, or else the loudspeaker, and other apps' audio stops).
-`PlaybackPolicy(BuiltInOutput.EARPIECE, OtherAppsAudio.MIX)` asks for something else; ask `support(request).playback`
+connected headset, Bluetooth keeping its music quality, or else the loudspeaker, and other apps' audio stops; on
+Android it comes out of the earpiece while the recording holds the call mode).
+`PlaybackPolicy(BuiltInOutput.EARPIECE, OtherAppsAudio.STOP)` asks for something else; ask `support(request).playback`
 first, since a platform that cannot do it refuses the request. `PreparedRecording.output` and the `OutputChanged`
 event tell where the sound really goes.
 

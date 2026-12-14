@@ -442,11 +442,18 @@ public fun createLiveAudioPlayer(config: LivePlaybackConfig, backend: DesktopAud
 | Type | Meaning |
 |---|---|
 | `LiveAudioPlayer` | plays PCM the app pushes: `start`, `write`, `writePcm16`, `writeAll`, `writeAllPcm16`, `pause`, `resume`, `flush`, `drain`, `release` (also as `close`); `state`, `bufferedFrames`, `events`; implementing it needs `@OptIn(ToolkitInheritanceApi::class)` |
-| `LiveAudioFormat`, `LivePlaybackConfig` | 8000..192000 Hz, 1..8 channels; `startThreshold` in 0..`bufferCapacity`; `volume` 0..1 |
+| `LiveAudioFormat`, `LivePlaybackConfig` | 8000..192000 Hz, 1..8 channels; `startThreshold` in 0..`bufferCapacity`; `volume` 0..1; `audioFocus` below |
 | `LivePlaybackUsage`, `UnderrunPolicy` | what the playback is for, and what an empty queue does |
 | `LivePlaybackState`, `LivePlaybackEvent`, `LiveOutputRoute` | lifecycle and events with frame positions |
 | `LiveResult`, `LivePlaybackError` | typed outcomes (`UnsupportedFormat` carries the `Unsupported` reason of kmptoolkit-core); `getOrNull()`, `errorOrNull()`, `isSuccess` |
 | `DesktopAudioBackend` (`jvm`) | which desktop implementation to use |
+
+`LivePlaybackConfig.audioFocus` (`LiveAudioFocus`) is what starting asks of other apps' audio: `BY_USAGE` (default:
+media stops it, a conversation pauses it), `STOP_OTHERS`, `PAUSE_OTHERS`, `DUCK_OTHERS`, `MIX` (nothing is asked, and
+no interruption is told, a phone call included). Android follows all of them; desktop takes `BY_USAGE` and `MIX` (it
+asks nothing either way); iOS takes `BY_USAGE`. Anything else fails `start` with
+`LivePlaybackError.UnsupportedAudioFocus(focus, reason)`. The suite's Android recorder and live players share one
+focus request, so none of them takes it from another.
 
 `LiveOutputEngine` and `LiveRenderSource` are `@ToolkitInternalApi`.
 

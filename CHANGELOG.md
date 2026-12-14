@@ -62,6 +62,8 @@ player joins the audio player, and the iOS audio and video modules share one aud
 - `kmptoolkit-audio-recorder` (JVM): `createAudioRecorder` and `createAudioInputs` take `encoders: List<DesktopEncoder>`; a desktop recorder
   without the Opus artifact now answers `Codec.Opus` with `OPTIONAL_MODULE_MISSING`. `OggOpusStream` is
   `@ToolkitInternalApi` public for that artifact.
+- `kmptoolkit-audio-recorder` (desktop): a computer that slept during a recording is reported as
+  `InterruptionReason.AudioSessionInterrupted(wasSuspended = true)` and follows `InterruptionPolicy`, on every host.
 
 - `kmptoolkit-audio-recorder` (desktop, Java Sound): captures 32- or 24-bit integer audio where the line has no float,
   holds a second of audio in the line so that pauses of the JVM lose nothing, and reports only a busy line as
@@ -70,11 +72,17 @@ player joins the audio player, and the iOS audio and video modules share one aud
   take `applicationName`, the name a Linux sound server shows the app as and remembers its volume and device under.
   The default is the program name; a `VoiceCommunication` player is marked as a phone call (`media.role`).
 - `kmptoolkit-audio-recorder`: the `jvm` target, also for `-testing`.
+- `kmptoolkit-audio-player`: `LivePlaybackConfig.audioFocus` (`LiveAudioFocus`), with
+  `LivePlaybackError.UnsupportedAudioFocus` where a platform cannot follow it (an exhaustive `when` over
+  `LivePlaybackError` needs a branch).
+- `kmptoolkit-audio-recorder`: `RecordingRequest.privacySensitive` and `attributionTag` (Android 11 and 12),
+  answered by `SupportReport.privacySensitive` and `attribution` and refused elsewhere with the new
+  `RecorderError.UnsupportedCaptureOption` (an exhaustive `when` over `RecorderError` needs a branch).
 - `kmptoolkit-audio-recorder`: `RecordingRequest.playback` (`PlaybackPolicy?`): the loudspeaker or the earpiece when
   no headset is connected, and whether other apps' audio stops, ducks or goes on. A policy is honoured or refused
-  (`SupportReport.playback`, `RecorderError.UnsupportedPlayback`); iOS applies it, Android and desktop refuse one for
-  now. `AudioOutputKind` in `PreparedRecording.output` and `RecordingEvent.OutputChanged` tells where playback goes
-  (iOS).
+  (`SupportReport.playback`, `RecorderError.UnsupportedPlayback`); iOS applies it, Android routes a call's playback
+  and holds the audio focus, desktop honours only loudspeaker with mixing, which it does anyway. `AudioOutputKind` in `PreparedRecording.output` and `RecordingEvent.OutputChanged` tells where playback goes
+  (iOS, Android, desktop native hosts).
 - `kmptoolkit-audio-recorder`: `InterruptionReason.BuiltInMicrophoneMuted`; on iOS, stereo from the built-in
   microphones for a 2-channel request where the hardware has it.
 - `kmptoolkit-audio-recorder`: the recording request (`RecordingRequest`, `AudioSources`, `CaptureFormat`,
@@ -146,7 +154,7 @@ player joins the audio player, and the iOS audio and video modules share one aud
   `FileAccess.createWriter` creates a new file and keeps it open.
 - `kmptoolkit-core` (internal, `@ToolkitInternalApi`, no compatibility promise): on iOS a coordinator of the
   process-wide `AVAudioSession`, a shared `AVAudioEngine` host and `AppAudioBus` (app-audio capture of what the
-  `AVPlayer`s play); on Android the owners of the audio mode and communication device; on desktop `DesktopAudioHost`
+  `AVPlayer`s play); on Android the owners of the audio mode, communication device and audio focus; on desktop `DesktopAudioHost`
   over Java Sound with native CoreAudio, WASAPI and PulseAudio hosts on JDK 22+. The artifact now exposes
   `kotlinx-coroutines-core` on iOS and `jvm`.
 

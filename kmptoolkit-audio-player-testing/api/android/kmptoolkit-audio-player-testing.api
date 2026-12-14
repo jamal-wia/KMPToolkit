@@ -74,6 +74,7 @@ public final class io/github/jamal_wia/kmptoolkit/audio/player/testing/ScriptedL
 	public fun open (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFormat;Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackUsage;F)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
 	public fun pause ()Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
 	public final fun pull (I)[F
+	public fun setAudioFocus (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFocus;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
 	public final fun setDrainGate (Lkotlinx/coroutines/CompletableDeferred;)V
 	public final fun setOpenFailure (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackError;)V
 	public fun setRenderSource (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveRenderSource;)V

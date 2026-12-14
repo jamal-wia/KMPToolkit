@@ -68,6 +68,14 @@ internal class AndroidRecordFactory(private val context: Context) : RecordFactor
             } else {
                 return RecordCreation.InitFailed
             }
+            // The recorder refused both earlier where the version has no such setting.
+            if (spec.privacySensitive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                builder.setPrivacySensitive(true)
+            }
+            val tag: String? = spec.attributionTag
+            if (tag != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                builder.setContext(context.createAttributionContext(tag))
+            }
             val record: AudioRecord = builder.build()
             if (record.state != AudioRecord.STATE_INITIALIZED) {
                 record.release()
