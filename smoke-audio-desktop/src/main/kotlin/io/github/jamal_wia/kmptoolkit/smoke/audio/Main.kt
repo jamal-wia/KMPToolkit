@@ -7,6 +7,8 @@ import io.github.jamal_wia.kmptoolkit.audio.player.javafx.createJavaFxAudioPlaye
 import io.github.jamal_wia.kmptoolkit.audio.player.javafx.isJavaFxAudioPlayerAvailable
 import io.github.jamal_wia.kmptoolkit.audio.player.vlcj.createVlcjAudioPlayer
 import io.github.jamal_wia.kmptoolkit.audio.player.vlcj.isVlcAudioPlayerAvailable
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioRecorder
+import io.github.jamal_wia.kmptoolkit.audio.recorder.createAudioRecorder
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -29,7 +31,8 @@ import kotlinx.coroutines.withTimeout
  * JVM publication smoke of the desktop audio player (plan 5.9). Not a test and not published: a plain JVM program that proves the
  * desktop engine artifacts resolve (project dependencies by default, the released coordinates with -PusePublishedArtifacts) and
  * run. It creates both players (creation touches no native code), prints both probes, and for every engine whose probe says it can
- * run, plays a generated one-second WAV through prepare, play, Completed and release.
+ * run, plays a generated one-second WAV through prepare, play, Completed and release. Then the recorder takes two seconds of the
+ * default input into a WAV and a FLAC file of equal length; a machine with no usable microphone skips that step.
  *
  *   SMOKE-RESULT: PASS                  every engine passed
  *   SMOKE-RESULT: PASS-WITH-SKIP (...)  the named engines were unavailable here, at least one other passed
@@ -39,6 +42,22 @@ import kotlinx.coroutines.withTimeout
 private const val SAMPLE_RATE: Int = 8_000
 private const val STEP_BOUND_SECONDS: Int = 30
 private const val BLOCKING_BOUND_SECONDS: Int = 30
+
+private fun runRecorder(directory: File): EngineOutcome {
+    var recorder: AudioRecorder? = null
+    var outcome: EngineOutcome = try {
+        val created: AudioRecorder = createAudioRecorder().also { recorder = it }
+        runBlocking { withTimeout(STEP_BOUND_SECONDS.seconds) { recordToWavAndFlac(created, directory) } }
+    } catch (e: Throwable) {
+        EngineOutcome.Failed("${e::class.java.name}: ${e.message}")
+    }
+    try {
+        bounded("recorder release") { recorder?.release() }
+    } catch (e: Throwable) {
+        outcome = EngineOutcome.Failed("release: ${e::class.java.name}: ${e.message}")
+    }
+    return outcome
+}
 
 /** A one-second 16-bit mono 440 Hz tone as a WAV file image. */
 private fun oneSecondWav(): ByteArray {
@@ -122,6 +141,7 @@ fun main() {
         val outcomes: Map<String, EngineOutcome> = linkedMapOf(
             "javafx" to runEngine("javafx", ::isJavaFxAudioPlayerAvailable, javafx, directory),
             "vlcj" to runEngine("vlcj", ::isVlcAudioPlayerAvailable, vlcj, directory),
+            "recorder" to runRecorder(directory),
         )
         judge(outcomes, required)
     } catch (e: Throwable) {
