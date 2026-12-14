@@ -9,6 +9,13 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineOpenResult
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineOpenSpec
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineSink
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.files.Durability
+import io.github.jamal_wia.kmptoolkit.files.FileAccess
+import io.github.jamal_wia.kmptoolkit.files.FileError
+import io.github.jamal_wia.kmptoolkit.files.FileResult
+import io.github.jamal_wia.kmptoolkit.files.FileWriter
+import io.github.jamal_wia.kmptoolkit.files.WriteOptions
+import io.github.jamal_wia.kmptoolkit.files.testing.FakeFileAccess
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -158,6 +165,51 @@ class BroadcastAudioTest {
             listOf(EngineEvent.FirstAudio, EngineEvent.Interrupted(InterruptionReason.ProjectionStopped)),
             events,
         )
+    }
+
+    @Test
+    fun aFileTheExtensionCouldNotWrite_isReportedOnceAlsoWhenItFailsAtTheEnd() = runTest {
+        for (whenItFails in listOf("running", "at the end")) {
+            events.clear()
+            val files = FakeFileAccess()
+            val access: FileAccess = object : FileAccess by files {
+                override fun createWriter(path: String, options: WriteOptions): FileResult<FileWriter> {
+                    if (whenItFails == "running") return FileResult.Failure(FileError.Io(path))
+                    val created = files.createWriter(path, options) as FileResult.Success
+                    val writer: FileWriter = created.value
+                    return FileResult.Success(
+                        object : FileWriter by writer {
+                            override fun sync(durability: Durability): FileResult<Unit> =
+                                FileResult.Failure(FileError.Io(path))
+                        },
+                    )
+                }
+            }
+            val reader = reader()
+            val forwarder = BroadcastAudioForwarder(
+                channel,
+                BroadcastOutputs(flac = true),
+                { directory },
+                StandardTestDispatcher(testScheduler),
+                { testScheduler.currentTime * 1_000_000 },
+                access,
+            )
+            reader.open(EngineOpenSpec(request(BroadcastTrack.APP_AUDIO), 1), sink)
+            reader.start()
+            runCurrent()
+            forwarder.write(BroadcastTrack.APP_AUDIO, block(0.25f))
+            advanceTimeBy(20)
+            runCurrent()
+            forwarder.write(BroadcastTrack.APP_AUDIO, block(0.25f))
+            advanceTimeBy(20)
+            runCurrent()
+            forwarder.broadcastFinished()
+            advanceTimeBy(100)
+            runCurrent()
+            reader.close()
+
+            assertEquals(1, events.count { it == EngineEvent.ExtensionFileFailed }, whenItFails)
+        }
     }
 
     @Test

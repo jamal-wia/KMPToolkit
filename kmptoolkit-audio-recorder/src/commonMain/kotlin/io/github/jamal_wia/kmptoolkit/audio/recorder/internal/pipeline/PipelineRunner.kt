@@ -321,6 +321,7 @@ internal class PipelineRunner(
             }
 
             is EngineEvent.Restarted -> if (phase == Phase.Running) restartGap += event.gapFrames
+            EngineEvent.ExtensionFileFailed -> emit { RecordingEvent.ExtensionFileFailed(request.id, it) }
             // The recorder decides whether the recording resumed and says so itself.
             is EngineEvent.InterruptionEnded -> Unit
         }

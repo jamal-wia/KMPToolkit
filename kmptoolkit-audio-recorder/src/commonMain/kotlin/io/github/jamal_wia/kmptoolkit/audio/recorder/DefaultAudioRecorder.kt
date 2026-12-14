@@ -1062,7 +1062,7 @@ internal class DefaultAudioRecorder(
             is EngineEvent.Died -> endBySystem(session, InterruptionReason.EngineDied(event.platformCode))
             is EngineEvent.InputChanged -> _input.value = event.input
             is EngineEvent.ProcessingChanged -> _processing.value = event.applied
-            EngineEvent.FirstAudio, is EngineEvent.Restarted -> Unit
+            EngineEvent.FirstAudio, EngineEvent.ExtensionFileFailed, is EngineEvent.Restarted -> Unit
         }
     }
 

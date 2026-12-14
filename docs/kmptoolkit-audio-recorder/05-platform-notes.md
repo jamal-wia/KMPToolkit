@@ -120,6 +120,9 @@ both platforms, record `M4A` and transcode, or use `AudioRecord` directly.
 
 ## iOS
 
+- **Opus** is encoded by the system (`AVAudioConverter`) into Ogg, at 8, 12, 16, 24 or 48 kHz, mono or stereo; other
+  formats are answered as unsupported. `bitRate` becomes the nearest rate the encoder offers. The system encoder has
+  no setting for `application` or `complexity`, so both are not used. Tested on the simulator only.
 - **`AVAudioSession` is shared process state.** The recorder, `kmptoolkit-audio-player` and
   `kmptoolkit-video-player` hold it through one coordinator in the suite. `prepare()` takes an input
   hold: the category becomes `AVAudioSessionCategoryPlayAndRecord` (default mode) and the session is

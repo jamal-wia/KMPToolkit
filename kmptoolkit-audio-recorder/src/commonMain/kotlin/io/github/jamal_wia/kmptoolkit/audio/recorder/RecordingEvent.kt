@@ -190,6 +190,25 @@ public sealed interface RecordingEvent {
         override fun toString(): String = "TriggerFired(recordingId=$recordingId, position=$position)"
     }
 
+    /**
+     * A broadcast upload extension could not write one of its own WAV or FLAC files (iOS `BroadcastOutputs`), for
+     * instance because the disk is full; the recording goes on. Told once per recording, and only while it records
+     * from that broadcast.
+     */
+    public class ExtensionFileFailed(
+        override val recordingId: RecordingId,
+        override val position: Long,
+    ) : RecordingEvent {
+        override fun equals(other: Any?): Boolean =
+            this === other || other is ExtensionFileFailed &&
+                recordingId == other.recordingId &&
+                position == other.position
+
+        override fun hashCode(): Int = listOf(recordingId, position).hashCode()
+
+        override fun toString(): String = "ExtensionFileFailed(recordingId=$recordingId, position=$position)"
+    }
+
     /** An output failed; the stream and the other outputs continue. */
     public class OutputFailed(
         override val recordingId: RecordingId,
