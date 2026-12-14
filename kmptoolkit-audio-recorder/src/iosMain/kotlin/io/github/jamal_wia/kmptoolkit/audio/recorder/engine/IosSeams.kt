@@ -79,6 +79,14 @@ internal interface IosCapturePlatform : MicrophoneModePort {
     /** Asks the built-in microphone for stereo; false when the hardware has none. */
     fun requestStereo(port: AudioDeviceId): Boolean = false
 
+    /** Asks the session for [count] input channels, as many as the route has at most. */
+    fun preferInputChannels(count: Int) {
+    }
+
+    /** Takes back what [preferInputChannels] asked for. */
+    fun resetInputChannels() {
+    }
+
     /** Takes back what [requestStereo] asked for. */
     fun resetStereo() {
     }

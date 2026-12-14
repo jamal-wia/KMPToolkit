@@ -9,7 +9,6 @@ private class Preferences : StereoPreferences {
     override var polarPattern: String? = "omni"
     override var dataSource: Any? = null
     override var orientation: Long = 0
-    override var channels: Long = 0
     var refusePattern: Boolean = false
 
     override fun setPolarPattern(pattern: String?): Boolean {
@@ -26,11 +25,16 @@ private class Preferences : StereoPreferences {
         this.orientation = orientation
     }
 
-    override fun setChannels(channels: Long) {
-        this.channels = channels
-    }
+    fun values(): List<Any?> = listOf(polarPattern, dataSource, orientation)
+}
 
-    fun values(): List<Any?> = listOf(polarPattern, dataSource, orientation, channels)
+private class Channels : ChannelPreferences {
+    override var preferredChannels: Long = 0
+    override var maximumChannels: Long = 2
+
+    override fun setChannels(channels: Long) {
+        preferredChannels = channels
+    }
 }
 
 class IosStereoTest {
@@ -41,25 +45,51 @@ class IosStereoTest {
     fun undo_putsBackEveryPreferenceTheStereoRequestChanged() {
         preferences.dataSource = "bottom"
         preferences.orientation = 3
-        preferences.channels = 1
         val before: List<Any?> = preferences.values()
         val change = StereoChange(preferences)
 
         assertTrue(change.apply(stereoPattern = "stereo", source = "front", portrait = 1))
-        assertEquals(listOf<Any?>("stereo", "front", 1L, 2L), preferences.values())
+        assertEquals(listOf<Any?>("stereo", "front", 1L), preferences.values())
 
         change.undo()
         assertEquals(before, preferences.values())
     }
 
     @Test
-    fun aChannelCountNeverAsked_isPutBackToOne() {
-        val change = StereoChange(preferences)
-        change.apply(stereoPattern = "stereo", source = "front", portrait = 1)
+    fun aChannelCountNeverAsked_isNotPutBackAsMono() {
+        val channels = Channels()
+        val change = ChannelChange(channels)
+        change.prefer(1, beyondMaximum = false)
 
         change.undo()
 
-        assertEquals(1L, preferences.channels)
+        assertEquals(2L, channels.preferredChannels)
+    }
+
+    @Test
+    fun theAppsChannelCount_isPutBack() {
+        val channels = Channels()
+        channels.preferredChannels = 1
+        val change = ChannelChange(channels)
+        change.prefer(2, beyondMaximum = false)
+        assertEquals(2L, channels.preferredChannels)
+
+        change.undo()
+
+        assertEquals(1L, channels.preferredChannels)
+    }
+
+    @Test
+    fun theRequest_isHeldToTheRoutesMaximum_exceptRightAfterAskingForStereo() {
+        val channels = Channels()
+        channels.maximumChannels = 1
+        val change = ChannelChange(channels)
+
+        change.prefer(2, beyondMaximum = false)
+        assertEquals(1L, channels.preferredChannels)
+
+        change.prefer(2, beyondMaximum = true)
+        assertEquals(2L, channels.preferredChannels)
     }
 
     @Test

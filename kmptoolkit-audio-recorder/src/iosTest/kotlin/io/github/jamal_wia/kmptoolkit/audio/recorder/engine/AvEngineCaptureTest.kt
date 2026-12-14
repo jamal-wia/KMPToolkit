@@ -136,6 +136,15 @@ internal class CaptureFake : IosCapturePlatform {
     var removed: Int = 0
     var block: (CaptureBlock) -> Unit = {}
     var gain: Boolean? = null
+    val channelRequests: MutableList<String> = mutableListOf()
+
+    override fun preferInputChannels(count: Int) {
+        channelRequests += "prefer $count"
+    }
+
+    override fun resetInputChannels() {
+        channelRequests += "reset"
+    }
     var output: AudioOutputKind? = AudioOutputKind.SPEAKER
 
     override fun currentOutput(): AudioOutputKind? = output
@@ -312,6 +321,26 @@ class AvEngineCaptureTest {
             Support.No(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED)),
             engine(manages = false).support(request()).playback,
         )
+    }
+
+    @Test
+    fun everyMicrophoneRecording_asksForItsChannelsAndTakesTheWishBack() = runTest {
+        val engine: AvEngineCapture = engine()
+        engine.opened()
+        platform.current = device("usb", InputKind.USB)
+        center.postNotificationName(AVAudioSessionRouteChangeNotification, null, null)
+        engine.close()
+
+        assertEquals(listOf("prefer 1", "prefer 1", "reset"), platform.channelRequests)
+    }
+
+    @Test
+    fun aSessionTheAppManages_isAskedForNoChannels() = runTest {
+        val engine: AvEngineCapture = engine(manages = false)
+        engine.opened()
+        engine.close()
+
+        assertEquals(emptyList(), platform.channelRequests)
     }
 
     @Test

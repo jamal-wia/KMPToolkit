@@ -73,6 +73,9 @@ written as the audio arrives.
   narrow the routes to those fit for a call; read `PreparedRecording.output` and `OutputChanged` (A2DP output with the
   built-in microphone under `voiceChat` is not observed on a device). In `measurement` mode the loudspeaker is noticeably quieter than in `voiceChat`. Other apps
   are stopped, ducked or mixed as asked. With `managesAudioSession = false` the session, and so all of this, is yours.
+- Channels: every recording asks the session for its channel count. Afterwards the app's earlier preference is put
+  back; where it had none, which the system does not take back, the preference stays at the maximum the route had then,
+  and the app's own capture code sees it.
 - Voice processing routes and sounds like a call: the system switches the session to voice chat and allows Bluetooth
   hands-free itself. So that a headset's microphone is not taken unasked, `SystemDefault` then records from a wired or
   USB microphone present at the start, else from the built-in one. From iOS 17 other audio, the app's own file and

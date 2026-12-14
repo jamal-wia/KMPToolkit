@@ -131,6 +131,17 @@ internal object PlatformIosCapture : IosCapturePlatform, IosMixerTapPlatform {
     }
 
     private var stereo: StereoChange? = null
+    private var channels: ChannelChange? = null
+
+    override fun preferInputChannels(count: Int) {
+        val change: ChannelChange = channels ?: ChannelChange(SessionChannelPreferences(session)).also { channels = it }
+        change.prefer(count, beyondMaximum = stereo != null)
+    }
+
+    override fun resetInputChannels() {
+        channels?.undo()
+        channels = null
+    }
 
     override fun requestStereo(port: AudioDeviceId): Boolean {
         val input: AVAudioSessionPortDescription = session.availableInputs.orEmpty()

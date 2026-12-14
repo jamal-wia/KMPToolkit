@@ -454,6 +454,7 @@ internal class AvEngineCapture(
                     lock.exclusive { preferredId = port }
                     if (port == null && plan.voiceProcessing) keepOffBluetoothMicrophone(taken)
                     takeStereo(route.port)
+                    platform.preferInputChannels(request.format.channelCount)
                     null
                 }
             }
@@ -518,19 +519,23 @@ internal class AvEngineCapture(
         }
 
         fun releaseInput() {
-            attachments.exclusive {
+            // All under attachments: a route change must not ask for channels again once they were taken back.
+            val released: AudioSessionHold? = attachments.exclusive {
                 val running: AudioEngineLease? = lock.exclusive {
                     started = false
                     lease.also { lease = null }
                 }
                 runCatching { running?.stop() }
                 runCatching { running?.release() }
+                // Before the stereo pattern goes: the route's maximum still counts two channels then.
+                if (managesAudioSession) platform.resetInputChannels()
+                if (stereo) {
+                    stereo = false
+                    platform.resetStereo()
+                }
+                lock.exclusive { hold.also { hold = null } }
             }
-            if (stereo) {
-                stereo = false
-                platform.resetStereo()
-            }
-            lock.exclusive { hold.also { hold = null } }?.release()
+            released?.release()
         }
 
         override fun onAttach(engine: AudioEngineInstance) {
@@ -751,7 +756,16 @@ internal class AvEngineCapture(
                 found
             }
             changes.forEach { report(it) }
+            if (changes.any { it is EngineEvent.InputChanged }) preferChannelsAgain()
             microphoneModeChanged()
+        }
+
+        // The count was held to what the former route had.
+        private fun preferChannelsAgain() {
+            if (!managesAudioSession) return
+            attachments.exclusive {
+                if (lock.exclusive { hold != null }) platform.preferInputChannels(request.format.channelCount)
+            }
         }
 
         private fun microphoneModeChanged() {

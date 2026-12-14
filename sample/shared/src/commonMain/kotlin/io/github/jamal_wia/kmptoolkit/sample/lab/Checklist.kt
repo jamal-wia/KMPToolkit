@@ -47,6 +47,7 @@ public object Checklist {
         ChecklistRow("I11", "Log notification objects (iOS button) and call during a recording"),
         ChecklistRow("I12", "Record then play, play during recording: loudspeaker without a headset, AirPods stay in use"),
         ChecklistRow("I12a", "Echo cancellation on with AirPods and the built-in mic: the reported output matches what is heard"),
+        ChecklistRow("I12b", "Built-in stereo, then a USB stereo interface: the second recording has two distinct channels"),
         ChecklistRow("I13", "Recording, then Play last WAV: recording continues, both audible"),
         ChecklistRow("I14", "Two recorders / recorder + player / app engine: releasing one keeps the others"),
         ChecklistRow("I15", "On a fresh install, deny the permission prompt: PermissionDenied, no session change"),
