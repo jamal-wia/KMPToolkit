@@ -4,7 +4,13 @@ import android.Manifest
 import android.app.Activity
 import android.app.Application
 import java.lang.reflect.Field
+import kotlin.test.assertEquals
+import java.util.concurrent.atomic.AtomicReferenceArray
+import java.util.concurrent.locks.ReentrantLock
+import java.util.concurrent.atomic.AtomicReference
+import java.lang.ref.WeakReference
 import java.lang.reflect.Modifier
+import java.nio.channels.FileChannel
 import java.util.IdentityHashMap
 import kotlin.test.Test
 import kotlin.test.assertIs
@@ -56,16 +62,30 @@ class ActivityContextLeakTest {
     /** The field path from [root] to [target], or null when there is none. */
     private fun pathTo(target: Any, root: Any, name: String): String? {
         val seen = IdentityHashMap<Any, Unit>()
+        // Objects that may hold something and could not be read: with any of them "no path" proves nothing.
+        val closed: MutableList<String> = mutableListOf()
         val queue = ArrayDeque<Pair<Any, String>>()
         fun visit(value: Any?, path: String) {
             if (value == null || value is Application || value is Class<*> || value is ClassLoader) return
+            // Holds characters or a number, nothing that could lead to a screen; a weak reference holds nothing.
+            if (value is String || value is Number || value is Boolean || value is WeakReference<*>) return
+            // A lock keeps only the thread that holds it, and the main looper and thread are the app's whatever the
+            // library does.
+            // An open file is the platform's object, it is handed nothing of the app's.
+            if (value is ReentrantLock || value is FileChannel) return
+            if (value === application.mainLooper || value === application.mainLooper.thread) return
             if (seen.put(value, Unit) == null) queue.add(value to path)
         }
         visit(root, name)
         while (queue.isNotEmpty()) {
             val (value, path) = queue.removeFirst()
             if (value === target) return path
+            // A thread and a thread local keep what they hold out of reach of the walk.
+            // The coroutine library sets its thread local only while the coroutine runs on that thread.
+            if (value is Thread || value is ThreadLocal<*> && !path.endsWith(".threadStateToRecover")) closed += "$path: ${value.javaClass.name}"
             when (value) {
+                is AtomicReference<*> -> visit(value.get(), "$path.get()")
+                is AtomicReferenceArray<*> -> repeat(value.length()) { visit(value.get(it), "$path[$it]") }
                 is Array<*> -> value.forEach { visit(it, "$path[]") }
                 is Collection<*> -> value.forEach { visit(it, "$path[]") }
                 is Map<*, *> -> value.forEach { (key, held) ->
@@ -74,15 +94,23 @@ class ActivityContextLeakTest {
                 }
             }
             var type: Class<*>? = value.javaClass
-            while (type != null) {
+            val walked: Boolean = value is Collection<*> || value is Map<*, *> || value is AtomicReference<*> ||
+                value is AtomicReferenceArray<*>
+            // An enum constant's own name and number are all its base class has.
+            while (type != null && type != Enum::class.java) {
                 for (field: Field in type.declaredFields) {
                     if (Modifier.isStatic(field.modifiers) || field.type.isPrimitive) continue
-                    // A field of the JDK\x27s own closed modules cannot be read; its collections are walked above.
-                    if (runCatching { field.isAccessible = true }.isSuccess) visit(field.get(value), "$path.${field.name}")
+                    if (runCatching { field.isAccessible = true }.isSuccess) {
+                        visit(field.get(value), "$path.${field.name}")
+                    } else if (!walked) {
+                        // What a collection or an atomic reference holds is read above; anything else is not.
+                        closed += "$path.${field.name}: ${value.javaClass.name}"
+                    }
                 }
                 type = type.superclass
             }
         }
+        assertEquals(emptyList(), closed, "not walked from $name")
         return null
     }
 }
