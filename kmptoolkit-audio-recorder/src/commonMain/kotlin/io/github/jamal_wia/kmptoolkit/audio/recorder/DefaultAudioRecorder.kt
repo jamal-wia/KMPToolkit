@@ -16,6 +16,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.outputs.FileSinkOp
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.outputs.FileSinkSpec
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.outputs.LossyFanOut
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.pipeline.FrameIngest
+import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.pipeline.PipelineInbox
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.pipeline.PipelineListener
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.pipeline.PipelineMessage
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.pipeline.PipelineResult
@@ -24,6 +25,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.PcmFormat
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInheritanceApi
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.files.FileError
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -33,6 +35,8 @@ import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
@@ -119,6 +123,7 @@ internal class DefaultAudioRecorder(
 
     private val stream: LossyFanOut<AudioChunk> = LossyFanOut(
         keyOf = { it.recordingId to it.track },
+        groupOf = { it.recordingId },
         weightOf = { it.frameCount + it.droppedFrames },
         report = { chunk, lost ->
             listOf(
@@ -137,6 +142,7 @@ internal class DefaultAudioRecorder(
 
     private val eventStream: LossyFanOut<RecordingEvent> = LossyFanOut(
         keyOf = { it.recordingId },
+        groupOf = { it.recordingId },
         weightOf = { 1L },
         report = { event, lost ->
             if (lost == 0L) {
@@ -159,7 +165,8 @@ internal class DefaultAudioRecorder(
     private var keptClaims: Map<String, OutputPathClaim> = emptyMap()
 
     private inner class Session(val request: RecordingRequest, val token: Long) : PipelineListener {
-        val messages: Channel<PipelineMessage> = Channel(Channel.UNLIMITED)
+        val inbox: PipelineInbox = PipelineInbox()
+        val messages: Channel<PipelineMessage> get() = inbox.messages
         val ingest: FrameIngest = FrameIngest(
             generation = token,
             format = request.format.sampleFormat,
@@ -185,6 +192,7 @@ internal class DefaultAudioRecorder(
         var silenceEpoch: Long = 0
         var spaceChecked: TimeMark = timeSource.markNow()
         var storageLow: Boolean = false
+        var watchdogEpoch: Long = 0
         var interruptedBy: InterruptionReason? = null
         var waitingAtPause: Boolean = false
         var pauseToken: Long = 0
@@ -204,6 +212,12 @@ internal class DefaultAudioRecorder(
             _levelReadings.tryEmit(reading)
             gate.submit {
                 if (current === this && _state.value is RecorderState.Recording) _level.value = reading.normalized
+            }
+        }
+
+        override fun onWaitingLevel(normalized: Float) {
+            gate.submit {
+                if (current === this && _state.value is RecorderState.WaitingForSound) _level.value = normalized
             }
         }
 
@@ -359,7 +373,7 @@ internal class DefaultAudioRecorder(
             if (fileSystem.exists(path)) session.existing += path
         }
         // A release() that already landed must not be followed by the microphone opening.
-        if (gate.exclusive { released }) return RecorderError.AlreadyReleased(RecorderOperation.PREPARE)
+        if (isReleased()) return releasedWhilePreparing
 
         val opened: EngineOpenResult.Opened =
             when (val result: EngineOpenResult = engine.open(EngineOpenSpec(request, session.token), session.ingest)) {
@@ -367,6 +381,7 @@ internal class DefaultAudioRecorder(
                 is EngineOpenResult.Opened -> result
             }
         session.format = opened.format
+        if (isReleased()) return releasedWhilePreparing
 
         val pcm: PcmFormat = pcmOf(request)
         val baseName = "${request.storage.fileNamePrefix}_${epochClock.nowMillis()}_${fileNameToken.next()}"
@@ -398,16 +413,23 @@ internal class DefaultAudioRecorder(
             request = request,
             format = opened.format,
             input = opened.input,
-            messages = session.messages,
+            inbox = session.inbox,
             ingest = session.ingest,
             sinks = session.sinks.toList(),
             listener = session,
         ).start(finishers, session.result)
-        if (isArmed(request)) {
-            session.ingest.monitoring.value = session.monitoring
-            val started: EngineCallResult = engine.start()
-            if (started is EngineCallResult.Failure) return started.error
+        // Under the gate: a release() lands either before this, and nothing is started, or after it.
+        val refused: RecorderError? = gate.exclusive {
+            when {
+                released -> releasedWhilePreparing
+                !isArmed(request) -> null
+                else -> {
+                    session.ingest.monitoring.value = session.monitoring
+                    (engine.start() as? EngineCallResult.Failure)?.error
+                }
+            }
         }
+        if (refused != null) return refused
         done(
             PreparedRecording(
                 id = request.id,
@@ -419,6 +441,11 @@ internal class DefaultAudioRecorder(
         )
         return null
     }
+
+    private fun isReleased(): Boolean = gate.exclusive { released }
+
+    private val releasedWhilePreparing: RecorderError
+        get() = RecorderError.AlreadyReleased(RecorderOperation.PREPARE)
 
     private suspend fun checkSupport(request: RecordingRequest): RecorderError? {
         val report: SupportReport = engine.support(request)
@@ -489,20 +516,21 @@ internal class DefaultAudioRecorder(
             if (started is EngineCallResult.Failure) {
                 val done: CompletableDeferred<Unit> = takeOver(session)
                 _state.value = RecorderState.Failed(started.error)
-                finishers.launch {
-                    withContext(NonCancellable) { discardSession(session) }
+                launchUnrefusable {
+                    discardSession(session)
                     gate.exclusive { endFinalize(done) }
                 }
                 return@exclusive RecorderResult.Failure(started.error)
             }
         }
+        // Before the state is published: a collector may call pause() from inside the publication.
+        session.spaceChecked = timeSource.markNow()
+        startWatchdog(session)
         _state.value = if (waiting) {
             RecorderState.WaitingForSound(session.request.id)
         } else {
             RecorderState.Recording(session.request.id)
         }
-        session.spaceChecked = timeSource.markNow()
-        startWatchdog(session)
         SUCCESS
     }
 
@@ -516,13 +544,10 @@ internal class DefaultAudioRecorder(
             return@exclusive illegal(state, RecorderOperation.PAUSE)
         }
         val waiting: Boolean = state is RecorderState.WaitingForSound
-        // Queued first: what the engine still delivers while pausing is not recorded.
-        session.messages.trySend(PipelineMessage.Pause(++session.pauseToken))
         val paused: EngineCallResult = engineCall(RecorderOperation.PAUSE) { engine.pause() }
-        if (paused is EngineCallResult.Failure) {
-            session.messages.trySend(PipelineMessage.Resume(waiting))
-            return@exclusive RecorderResult.Failure(paused.error)
-        }
+        if (paused is EngineCallResult.Failure) return@exclusive RecorderResult.Failure(paused.error)
+        // Queued after: what arrived before the pause took effect is audio from before the pause.
+        session.messages.trySend(PipelineMessage.Pause(++session.pauseToken))
         session.waitingAtPause = waiting
         session.ingest.monitoring.value = false
         stopTimers(session)
@@ -546,12 +571,12 @@ internal class DefaultAudioRecorder(
             return@exclusive RecorderResult.Failure(resumed.error)
         }
         session.ingest.monitoring.value = session.monitoring
+        startWatchdog(session)
         _state.value = if (waiting) {
             RecorderState.WaitingForSound(session.request.id)
         } else {
             RecorderState.Recording(session.request.id)
         }
-        startWatchdog(session)
         SUCCESS
     }
 
@@ -665,6 +690,8 @@ internal class DefaultAudioRecorder(
             released = true
             val session: Session? = current
             val state: RecorderState = _state.value
+            // Until the files of this recording are closed, the next claim of one of its paths waits.
+            session?.claims?.values?.forEach(OutputPathOwners::finalizing)
             // A finalization in flight owns the engine; so does a prepare.
             if (finalizing == null && session != null) {
                 current = null
@@ -675,15 +702,14 @@ internal class DefaultAudioRecorder(
                 session.microphone?.let(owners::release)
                 session.messages.trySend(PipelineMessage.Finish(keepTail = !discard) {})
                 if (discard) {
-                    finishers.launch {
-                        withContext(NonCancellable) {
-                            val result: PipelineResult = session.result.await()
-                            deleteFiles(session, result, keepExisting = false)
-                            releaseClaims(session.claims)
-                        }
+                    launchUnrefusable {
+                        val result: PipelineResult = session.result.await()
+                        deleteFiles(session, result, keepExisting = false)
+                        releaseClaims(session.claims)
                     }
                 } else {
-                    releaseClaims(session.claims)
+                    val claims: Map<String, OutputPathClaim> = session.claims.toMap()
+                    session.result.invokeOnCompletion { releaseClaims(claims) }
                 }
             }
             dropKeptClaims()
@@ -697,6 +723,12 @@ internal class DefaultAudioRecorder(
     }
 
     // --- Ending a recording ---
+
+    /** Runs [block] on the worker, or on the fallback dispatcher when the worker no longer accepts work. */
+    @OptIn(DelicateCoroutinesApi::class)
+    private fun launchUnrefusable(block: suspend () -> Unit) {
+        finishers.launch(start = CoroutineStart.ATOMIC) { withContext(NonCancellable) { block() } }
+    }
 
     /** Takes the recording over for whoever is going to finish it. Lock held. */
     private fun takeOver(session: Session): CompletableDeferred<Unit> {
@@ -748,6 +780,21 @@ internal class DefaultAudioRecorder(
         }
         session.messages.trySend(PipelineMessage.Finish(keepTail) {})
         return session.result.await()
+    }
+
+    /** A file that was deleted or replaced during the recording is not there to be called complete. */
+    private fun verified(result: PipelineResult): PipelineResult {
+        val files: List<RecordedFile> = result.files.map { file ->
+            if (fileSystem.exists(file.path) && fileSystem.isRegularFile(file.path)) {
+                file
+            } else {
+                RecordedFile(
+                    file.output, file.path, file.part, file.track, file.startFrame, file.frames,
+                    complete = false, error = file.error ?: OutputError.File(FileError.NotFound(file.path)),
+                )
+            }
+        }
+        return PipelineResult(result.frames, result.preRollFrames, result.lostFrames, files, result.failure)
     }
 
     /** Closes everything of [session] and deletes what it created. */
@@ -809,7 +856,7 @@ internal class DefaultAudioRecorder(
         try {
             withContext(workerContext) {
                 failure = closeInput(session)
-                result = finishPipeline(session, keepTail = true)
+                result = verified(finishPipeline(session, keepTail = true))
                 closeEngine()
             }
         } catch (cancellation: CancellationException) {
@@ -817,10 +864,11 @@ internal class DefaultAudioRecorder(
         }
         val finished: PipelineResult = result ?: run {
             failure = closeInput(session) ?: failure
-            val late: PipelineResult = finishPipeline(session, keepTail = true)
+            val late: PipelineResult = verified(finishPipeline(session, keepTail = true))
             closeEngine()
             late
         }
+        if (failure == null) failure = finished.failure
         val recording = RecordingResult(
             id = session.request.id,
             frames = finished.frames,
@@ -868,21 +916,19 @@ internal class DefaultAudioRecorder(
     private fun endBySystem(session: Session, reason: InterruptionReason) {
         val state: RecorderState = _state.value
         val done: CompletableDeferred<Unit> = takeOver(session)
-        finishers.launch {
-            withContext(NonCancellable) {
-                if (state is RecorderState.Ready || state is RecorderState.Armed) {
-                    // Nothing was recorded, so there is nothing to keep.
-                    discardSession(session, keepExisting = false)
-                    gate.exclusive {
-                        val empty = RecordingResult(
-                            session.request.id, 0, Duration.ZERO, checkNotNull(session.format), emptyList(), 0,
-                        )
-                        if (!released) _state.value = RecorderState.Interrupted(empty, reason)
-                        endFinalize(done)
-                    }
-                } else {
-                    finishRecording(session, done, reason)
+        launchUnrefusable {
+            if (state is RecorderState.Ready || state is RecorderState.Armed) {
+                // Nothing was recorded, so there is nothing to keep.
+                discardSession(session, keepExisting = false)
+                gate.exclusive {
+                    val empty = RecordingResult(
+                        session.request.id, 0, Duration.ZERO, checkNotNull(session.format), emptyList(), 0,
+                    )
+                    if (!released) _state.value = RecorderState.Interrupted(empty, reason)
+                    endFinalize(done)
                 }
+            } else {
+                finishRecording(session, done, reason)
             }
         }
     }
@@ -985,15 +1031,26 @@ internal class DefaultAudioRecorder(
         val reserve: Long = freeSpaceReserveBytes(session.request.minimumFreeSpaceBytes) ?: return
         if (session.directories.isEmpty() || session.storageLow) return
         val directories: List<String> = session.directories.toList()
+        val since: TimeMark = session.spaceChecked
+        val epoch: Long = session.watchdogEpoch
         session.watchdog = timers.launch {
-            while (true) {
+            var last: TimeMark = since
+            var low = false
+            while (!low) {
                 // Counted from the last look, so pausing often does not put the check off for ever.
-                delay(freeSpacePollInterval - session.spaceChecked.elapsedNow())
-                session.spaceChecked = timeSource.markNow()
-                if (directories.any { fileSystem.freeSpaceBytes(it) in 0 until reserve }) {
-                    session.storageLow = true
-                    session.messages.trySend(PipelineMessage.StorageLow)
-                    break
+                delay(freeSpacePollInterval - last.elapsedNow())
+                val mark: TimeMark = timeSource.markNow()
+                last = mark
+                low = directories.any { fileSystem.freeSpaceBytes(it) in 0 until reserve }
+                val isLow: Boolean = low
+                gate.submit {
+                    session.spaceChecked = mark
+                    if (isLow && !released && current === session && finalizing == null &&
+                        epoch == session.watchdogEpoch && !session.storageLow
+                    ) {
+                        session.storageLow = true
+                        session.messages.trySend(PipelineMessage.StorageLow)
+                    }
                 }
             }
         }
@@ -1001,6 +1058,7 @@ internal class DefaultAudioRecorder(
 
     /** Lock held. */
     private fun stopTimers(session: Session) {
+        session.watchdogEpoch++
         session.watchdog?.cancel()
         session.watchdog = null
         stopSilence(session)
@@ -1018,7 +1076,7 @@ internal class DefaultAudioRecorder(
         (frames.toDouble() / request.format.sampleRate).seconds
 
     private fun reasonOf(answer: Support): Unsupported =
-        (answer as? Support.No)?.reason ?: Unsupported(UnsupportedCode.PLATFORM_CANNOT)
+        (answer as? Support.No)?.reason ?: Unsupported(UnsupportedCode.UNSUPPORTED_RUNTIME)
 
     private fun releasedFailure(operation: RecorderOperation): RecorderResult.Failure =
         RecorderResult.Failure(RecorderError.AlreadyReleased(operation))

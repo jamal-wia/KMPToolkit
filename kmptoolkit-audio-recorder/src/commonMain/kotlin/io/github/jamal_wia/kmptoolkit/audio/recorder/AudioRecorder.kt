@@ -16,13 +16,14 @@ import kotlinx.coroutines.flow.StateFlow
  * | Preparing | no | no | no | no | no | no |
  * | Ready, Armed | yes | yes | no | no | no | yes |
  * | Recording, WaitingForSound | no | no | yes | no | yes | yes |
- * | Paused | no | no | no | yes | yes | yes |
+ * | Paused | no | no | no | yes, to Recording, or to WaitingForSound when paused there | yes | yes |
  * | Interrupted | yes | no | no | no | returns the result | yes |
  * | Failed | yes | no | no | no | no | with a partial result |
  * | Released | no | no | no | no | no | no |
  *
  * An illegal call returns [RecorderError.IllegalState] and changes nothing. The system can end a recording on its
- * own: [state] then moves to [RecorderState.Interrupted]. Nothing is thrown except
+ * own: [state] then moves to [RecorderState.Interrupted]; when that happens before `start`, the result is empty.
+ * [state] can publish [RecorderState.Paused] twice, the second time with the exact elapsed. Nothing is thrown except
  * [IllegalArgumentException] from request constructors and `CancellationException`.
  *
  * Call the operations from one thread; the flows can be collected from anywhere. The caller owns the recorder and
@@ -37,11 +38,15 @@ public interface AudioRecorder {
 
     /**
      * Audio recorded into the current recording, counted in frames: it excludes pauses and pre-roll, includes lost
-     * audio, and keeps the final value after the recording ends.
+     * audio, and keeps the final value after the recording ends. [RecordingResult.duration] includes the pre-roll.
+     * The sound that fired a [StartTrigger.OnSound] is not pre-roll.
      */
     public val elapsed: StateFlow<Duration>
 
-    /** Peak level `0f..1f` of the last level window while recording, `0f` otherwise. */
+    /**
+     * Peak level `0f..1f` of the last level window while recording or while waiting for sound, `0f` otherwise.
+     * [levelReadings] carries recorded audio only.
+     */
     public val level: StateFlow<Float>
 
     /** Every level window as a reading with its position. Hot; a collector 64 readings behind loses the oldest. */
@@ -85,7 +90,10 @@ public interface AudioRecorder {
     /** Continues after [pause]. A refusal is a typed failure and the state stays [RecorderState.Paused]. */
     public fun resume(): RecorderResult<Unit>
 
-    /** Finishes every output and closes the input. Nothing of this recording is produced after it returns. */
+    /**
+     * Finishes every output and closes the input. Nothing new is produced after it returns; chunks a collector has
+     * not taken yet are still delivered to it, the last one ending at [RecordingResult.frames].
+     */
     public suspend fun stop(): RecorderResult<RecordingResult>
 
     /** Abandons the recording: closes the input and deletes every file it created. */
@@ -93,7 +101,8 @@ public interface AudioRecorder {
 
     /**
      * Permanently disposes. An active recording is stopped and its files kept; their last writes may complete just
-     * after this returns. Idempotent, never throws.
+     * after this returns, so call [stop] first when the file is needed at once. A [prepare] of the same explicit
+     * path by another recorder waits until they are complete. Idempotent, never throws.
      */
     public fun release()
 }

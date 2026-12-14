@@ -20,17 +20,37 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.outputs.FileSinkOp
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.outputs.FileSinkSpec
 import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.PcmFormat
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.microseconds
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.testTimeSource
+
+/**
+ * A worker that can be shut down the way `ExecutorService.asCoroutineDispatcher()` behaves then: the job being
+ * resumed is cancelled and its task runs on a fallback dispatcher, here [delegate] as well.
+ */
+internal class ClosableDispatcher(private val delegate: CoroutineDispatcher) : CoroutineDispatcher() {
+    var closed: Boolean = false
+
+    override fun dispatch(context: CoroutineContext, block: Runnable) {
+        if (closed) context[Job]?.cancel(CancellationException("the worker is shut down"))
+        delegate.dispatch(context, block)
+    }
+}
 
 /** An engine the test drives by hand: nothing arrives unless the test pushes it. */
 @OptIn(ToolkitInternalApi::class)
@@ -39,6 +59,10 @@ internal class ScriptedEngine : AudioInputEngine {
     var supportAnswer: ((RecordingRequest) -> SupportReport)? = null
     var openRefusal: RecorderError? = null
     var openHold: CompletableDeferred<Unit>? = null
+    var supportHold: CompletableDeferred<Unit>? = null
+    var onPause: ScriptedEngine.() -> Unit = {}
+    var onStop: ScriptedEngine.() -> Unit = {}
+    var onClose: () -> Unit = {}
     var startFailure: RecorderError? = null
     var onStart: ScriptedEngine.() -> Unit = {}
     var pauseFailure: RecorderError? = null
@@ -51,8 +75,10 @@ internal class ScriptedEngine : AudioInputEngine {
 
     override fun permission(): PermissionState = permissionState
 
-    override suspend fun support(request: RecordingRequest): SupportReport =
-        supportAnswer?.invoke(request) ?: report()
+    override suspend fun support(request: RecordingRequest): SupportReport {
+        supportHold?.await()
+        return supportAnswer?.invoke(request) ?: report()
+    }
 
     override suspend fun open(spec: EngineOpenSpec, sink: EngineSink): EngineOpenResult {
         calls += "open"
@@ -76,20 +102,25 @@ internal class ScriptedEngine : AudioInputEngine {
         onStart()
         return call("start", startFailure)
     }
-    override fun pause(): EngineCallResult = call("pause", pauseFailure)
+    override fun pause(): EngineCallResult {
+        onPause()
+        return call("pause", pauseFailure)
+    }
     override fun resume(): EngineCallResult = call("resume", resumeFailure)
 
     override fun stop() {
         calls += "stop"
+        onStop()
     }
 
     override fun close() {
         calls += "close"
+        onClose()
     }
 
-    fun audio(samples: FloatArray, gap: Long = 0, nanos: Long? = null, channels: Int = 1) {
+    fun audio(samples: FloatArray, gap: Long = 0, nanos: Long? = null, channels: Int = 1, track: Int = 0) {
         sink!!.onAudio(
-            generation, 0, samples, 0, samples.size / channels, channels, CapturePrecision.FLOAT32, nanos, gap,
+            generation, track, samples, 0, samples.size / channels, channels, CapturePrecision.FLOAT32, nanos, gap,
         )
     }
 
@@ -117,10 +148,14 @@ internal class FakeSink(val spec: FileSinkSpec, val listener: FileSinkListener, 
     val written: MutableList<Float> = mutableListOf()
     var silence: Long = 0
     var finished: Boolean = false
+    var finishHold: CompletableDeferred<Unit>? = null
+    var writeFailure: Throwable? = null
+    var finishFailure: Throwable? = null
     override val files: List<PlannedFile> = listOf(PlannedFile(spec.output.id, path, 0))
 
     override fun write(track: Int, samples: FloatArray) {
         check(!finished)
+        writeFailure?.let { throw it }
         written += samples.toList()
     }
 
@@ -130,6 +165,8 @@ internal class FakeSink(val spec: FileSinkSpec, val listener: FileSinkListener, 
 
     override suspend fun finish(): List<RecordedFile> {
         check(!finished) { "finished twice" }
+        finishHold?.await()
+        finishFailure?.let { throw it }
         finished = true
         return listOf(RecordedFile(spec.output.id, path, 1, 0, 0, written.size + silence, true, null))
     }
@@ -139,13 +176,19 @@ internal class FakeSink(val spec: FileSinkSpec, val listener: FileSinkListener, 
 internal class FakeSinks(private val files: FakeRecordingFileSystem) : FileSinkFactory {
     val opened: MutableList<FakeSink> = mutableListOf()
     var refusal: RecorderError? = null
+    var openHold: CompletableDeferred<Unit>? = null
+    var finishHold: CompletableDeferred<Unit>? = null
 
     override suspend fun open(spec: FileSinkSpec, listener: FileSinkListener): FileSinkOpening {
+        openHold?.await()
         refusal?.let { return FileSinkOpening.Refused(it) }
         // path-hygiene-ignore: PH4 logical names of the in-memory file system, never a host path
         val path: String = spec.output.path ?: "${spec.directory}/${spec.baseName}_${spec.output.id.value}"
         files.existingPaths.add(path)
-        return FileSinkOpening.Opened(FakeSink(spec, listener, path).also { opened += it })
+        val sink = FakeSink(spec, listener, path)
+        sink.finishHold = finishHold
+        opened += sink
+        return FileSinkOpening.Opened(sink)
     }
 }
 
@@ -185,9 +228,11 @@ internal class Harness(
     private val scope: TestScope,
     val owners: MicrophoneOwners = MicrophoneOwners(),
     ingestCapacity: Int = DEFAULT_INGEST_CAPACITY,
+    val fileSystem: FakeRecordingFileSystem = FakeRecordingFileSystem(),
+    workerContext: CoroutineContext = StandardTestDispatcher(scope.testScheduler),
+    fileNameToken: FileNameToken = FileNameToken { "token" },
 ) {
     val engine: ScriptedEngine = ScriptedEngine()
-    val fileSystem: FakeRecordingFileSystem = FakeRecordingFileSystem()
     val sinks: FakeSinks = FakeSinks(fileSystem)
     val monitor: FakeMonitor = FakeMonitor()
     val recorder: DefaultAudioRecorder = DefaultAudioRecorder(
@@ -196,9 +241,9 @@ internal class Harness(
         monitor = monitor,
         fileSinks = sinks,
         fileSystem = fileSystem,
-        workerContext = StandardTestDispatcher(scope.testScheduler),
+        workerContext = workerContext,
         epochClock = EpochClock { 1_000 },
-        fileNameToken = FileNameToken { "token" },
+        fileNameToken = fileNameToken,
         timeSource = scope.testTimeSource,
         owners = owners,
         ingestCapacity = ingestCapacity,
@@ -221,6 +266,11 @@ internal class Harness(
     val stream: List<Float> get() = chunks.flatMap { it.samples.toList() }
 }
 
+/** Launches a coroutine that runs inside whatever resumes it, so a collector sees a value as it is published. */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun CoroutineScope.launchEager(scheduler: TestCoroutineScheduler, block: suspend CoroutineScope.() -> Unit): Job =
+    launch(UnconfinedTestDispatcher(scheduler), block = block)
+
 /** 16 kHz mono float with 100-sample chunks unless said otherwise. */
 internal fun request(
     files: List<FileOutput> = listOf(WavOutput()),
@@ -232,7 +282,11 @@ internal fun request(
     deviceLoss: DeviceLossPolicy = DeviceLossPolicy.FollowSystem,
     pause: PauseBehavior = PauseBehavior.ReleaseInput,
     monitoring: Monitoring? = null,
+    sources: AudioSources = AudioSources.microphone(),
+    minimumFreeSpaceBytes: Long = 8L * 1024 * 1024,
 ): RecordingRequest = RecordingRequest(
+    sources = sources,
+    minimumFreeSpaceBytes = minimumFreeSpaceBytes,
     outputs = RecordingOutputs(stream = StreamOutput(1_000), files = files, processors = processors),
     format = CaptureFormat(sampleRate = 16_000, sampleFormat = format, chunkDuration = 100.milliseconds / 16),
     preRoll = (preRollFrames * 1_000_000L / 16_000).microseconds,

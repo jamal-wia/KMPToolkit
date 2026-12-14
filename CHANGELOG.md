@@ -30,6 +30,8 @@ The shared contracts of 8.0.0 and the recorder core over them. No platform captu
 ### Changed
 
 - `kmptoolkit-audio-recorder`: `kmptoolkit-core` and `kmptoolkit-files` are now `api` dependencies.
+- `kmptoolkit-audio-recorder`: `release()` returns before the files of an active recording are closed (call `stop()` first when the file is needed at once); a `prepare()` of the same explicit path waits for them.
+- `kmptoolkit-audio-recorder`: `elapsed` leaves out the pre-roll, `level` also follows the input while waiting for sound, and a file that was deleted or replaced during the recording is reported `complete = false` with `FileError.NotFound`.
 
 ## [7.0.0] - <date at release>
 

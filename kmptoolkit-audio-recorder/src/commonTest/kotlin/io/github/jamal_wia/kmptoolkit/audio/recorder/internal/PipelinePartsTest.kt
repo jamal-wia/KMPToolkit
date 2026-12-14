@@ -133,7 +133,7 @@ class PipelinePartsTest {
 
     @Test
     fun slowCollectorIsToldWhatItLostAndTheOthersLoseNothing() = runTest(UnconfinedTestDispatcher()) {
-        val fanOut = LossyFanOut<Int>(keyOf = { it % 2 }, weightOf = { it.toLong() }) { item, lost ->
+        val fanOut = LossyFanOut<Int>(keyOf = { it % 2 }, groupOf = { 0 }, weightOf = { it.toLong() }) { item, lost ->
             listOf(item * 1000 + lost.toInt())
         }
         val fast = mutableListOf<Int>()
@@ -152,6 +152,33 @@ class PipelinePartsTest {
         assertEquals(listOf(1000, 5000 + 3, 6000 + 2 + 4), slow)
         assertEquals((1..6).map { it * 1000 }, fast)
     }
+
+    @Test
+    fun whatWasLostFromTheEndOfARecordingIsForgottenOnceTheNextOneDelivers() =
+        runTest(UnconfinedTestDispatcher()) {
+            // Items are (recording, number); a collector buffers one.
+            val fanOut = LossyFanOut<Pair<String, Int>>(
+                keyOf = { it.first },
+                groupOf = { it.first },
+                weightOf = { 1L },
+            ) { item, lost -> listOf(item.first to (item.second * 10 + lost.toInt())) }
+            val heard = mutableListOf<Pair<String, Int>>()
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            backgroundScope.launch {
+                fanOut.items.collect {
+                    heard += it
+                    gate.await()
+                }
+            }
+            fanOut.offer("a" to 1, capacity = 1)
+            fanOut.offer("a" to 2, capacity = 1)
+            fanOut.offer("b" to 1, capacity = 1)
+            // Offered again only to show that nothing about "a" is remembered.
+            fanOut.offer("a" to 3, capacity = 1)
+            gate.complete(Unit)
+
+            assertEquals(listOf("a" to 10, "a" to 30), heard)
+        }
 
     @Test
     fun aThrowingProcessorIsRemovedAndTheOthersGoOn() {
