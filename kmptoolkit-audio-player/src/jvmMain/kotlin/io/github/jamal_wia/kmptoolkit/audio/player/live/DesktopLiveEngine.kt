@@ -7,11 +7,14 @@ import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioError
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioException
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioHost
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioRuntime
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDevice
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDeviceKind
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopRenderSource
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopRenderStream
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopSampleFormat
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamFormat
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamRequest
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopVoiceFeature
 import io.github.jamal_wia.kmptoolkit.core.audio.desktopAudioHost
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -19,8 +22,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.getAndUpdate
 
 /**
- * Live playback over a [DesktopAudioHost]. A desktop output takes no part in echo cancellation here, so the usage
- * changes nothing, and Java Sound reports neither route changes nor interruptions.
+ * Live playback over a [DesktopAudioHost]. A voice-communication usage is told to the host, which may pair the output
+ * with an echo-cancelling capture (Java Sound does not). Java Sound reports neither route changes nor interruptions.
  *
  * [drain] waits until the stream's played position, plus the latency the host tells, has passed the last frame of
  * sound. Java Sound tells no latency of the system mixer and the device, so there a drain can end that much early.
@@ -38,6 +41,11 @@ internal class DesktopLiveEngine(private val host: DesktopAudioHost) : LiveOutpu
                 DesktopStreamRequest(
                     DesktopStreamFormat(format.sampleRate, format.channelCount, DesktopSampleFormat.FLOAT32),
                     framesPerBuffer = opened.blockFrames,
+                    voice = if (usage == LivePlaybackUsage.VoiceCommunication) {
+                        setOf(DesktopVoiceFeature.ECHO_CANCELLATION)
+                    } else {
+                        emptySet()
+                    },
                 ),
                 opened,
             )
@@ -129,6 +137,10 @@ internal class DesktopLiveEngine(private val host: DesktopAudioHost) : LiveOutpu
             return frames
         }
 
+        override fun onRouteChanged(device: DesktopDevice) {
+            if (output.value === this) source.value?.onRouteChanged(device.kind.toRoute())
+        }
+
         override fun onError(error: DesktopAudioException) {
             running.value = false
             // A report already on its way may arrive after close.
@@ -137,6 +149,15 @@ internal class DesktopLiveEngine(private val host: DesktopAudioHost) : LiveOutpu
             }
         }
     }
+}
+
+private fun DesktopDeviceKind.toRoute(): LiveOutputRoute = when (this) {
+    DesktopDeviceKind.BUILT_IN -> LiveOutputRoute.SPEAKER
+    DesktopDeviceKind.WIRED -> LiveOutputRoute.WIRED
+    DesktopDeviceKind.USB -> LiveOutputRoute.USB
+    DesktopDeviceKind.BLUETOOTH -> LiveOutputRoute.BLUETOOTH
+    DesktopDeviceKind.LINE_IN, DesktopDeviceKind.VIRTUAL -> LiveOutputRoute.OTHER
+    DesktopDeviceKind.UNKNOWN -> LiveOutputRoute.UNKNOWN
 }
 
 /** The engine of a backend that cannot be had: nothing opens. */

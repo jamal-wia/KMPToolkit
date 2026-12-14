@@ -178,6 +178,10 @@ public interface DesktopAudioHost {
     val runtime: DesktopAudioRuntime          // JAVA_SOUND_ONLY, NATIVE_MACOS, NATIVE_WINDOWS, NATIVE_LINUX
     val nativeFailure: Throwable?             // why a preferred native host could not load
     val devices: StateFlow<List<DesktopDevice>>
+    fun voiceFeatures(deviceId: String?): Set<DesktopVoiceFeature>
+    fun permission(): DesktopPermission
+    suspend fun requestPermission(): DesktopPermission
+    fun deviceAudioSupport(target: DesktopDeviceAudioTarget): DesktopDeviceAudioSupport
     fun openCapture(request: DesktopStreamRequest, sink: DesktopCaptureSink): DesktopCaptureStream
     fun openRender(request: DesktopStreamRequest, source: DesktopRenderSource): DesktopRenderStream
     fun openDeviceAudio(target: DesktopDeviceAudioTarget, request: DesktopStreamRequest,
@@ -191,7 +195,14 @@ public interface NativeAudioHostProvider { fun create(osName: String): DesktopAu
 | Runtime gate | With `preferNative` on JDK 22+, the class `core.audio.ffm.NativeAudioHosts` is loaded by name; on older JDKs it is never asked for. No binding exists yet, so the answer is the Java Sound host. A load failure falls back too and is kept in `nativeFailure`. |
 | Failures | `DesktopAudioException` with a `DesktopAudioError`; a Java Sound host answers `openDeviceAudio` with `UNSUPPORTED_RUNTIME`. |
 | Formats | Samples cross the seam as interleaved `Float`. A `FLOAT32` request falls back to 16-bit when the device has no float line; `DesktopStream.format` says which. |
-| Threads | Each running stream has its own daemon thread. After `stop()` returns, no callback runs, unless `stop()` was called from that callback. |
+| Threads | Each running stream has its own daemon thread. After `stop()` returns, no callback runs, unless `stop()` was called from that callback. Callbacks run on normal, never real-time, threads and one at a time per stream. |
+| Devices | `DesktopDevice` has `id`, `name`, directions, `kind`, the default flags, `sampleRates` and `maxChannelCount`. A native host gives ids that survive replugging; a Java Sound id is the mixer name, numbered when shared, and it tells no kind, default, rates or channels. |
+| Loss | A stream whose line moves nothing for about two seconds, or whose named device left the list, ends with `DEVICE_LOST`. |
+| Playback position | `DesktopRenderStream.playedFrames` counts, of the frames the source was asked for since open, those that left the device queue (played or flushed); `latencyFrames` is what lies between that and the ear, 0 where untold. |
+| Capture time | `captureTimeNanos` is in the `System.nanoTime` domain; `null` on Java Sound. |
+| Host-side changes | A host that follows the default device itself reports `onRouteChanged` and `onRestarted` on the sink or source. |
+| Voice processing | `DesktopStreamRequest.voice` asks for features `voiceFeatures` names; `DesktopCaptureStream.applied` reads them back. A playback request with a non-empty set marks a two-way conversation. Java Sound offers none. |
+| Permission, device audio | Answered without opening. Java Sound: `UNKNOWN` and `UNSUPPORTED_RUNTIME`. |
 | Stop and resume | A playback `stop()` keeps the queued sound, `flush()` discards it. A capture restart drops what arrived while stopped. |
 | Lost device | A line that keeps transferring nothing for about two seconds, or that throws, ends the stream with `onError`. |
 | Devices | Java Sound has no device events: the list is read every 2 s, only while `devices` is collected. `value` is the last read. An id is the mixer name, numbered when two devices share it. |

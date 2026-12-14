@@ -11,10 +11,12 @@ import io.github.jamal_wia.kmptoolkit.core.audio.DesktopCaptureSink
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopCaptureStream
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDevice
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDeviceAudioTarget
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDeviceKind
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopRenderSource
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopRenderStream
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamFormat
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamRequest
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopVoiceFeature
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -99,7 +101,11 @@ private class Source(var queued: Int = 0) : LiveRenderSource {
         return given
     }
 
-    override fun onRouteChanged(output: LiveOutputRoute) = Unit
+    val routes: MutableList<LiveOutputRoute> = mutableListOf()
+
+    override fun onRouteChanged(output: LiveOutputRoute) {
+        routes += output
+    }
 
     override fun onInterrupted() = Unit
 
@@ -208,6 +214,22 @@ class DesktopLiveEngineTest {
         val busy = assertIs<LiveResult.Failure>(engine.open(format, LivePlaybackUsage.Media, 1f))
         assertEquals(LivePlaybackError.OutputUnavailable(null), busy.error)
         assertIs<LiveResult.Failure>(engine.start())
+        engine.close()
+    }
+
+    @Test
+    fun `a voice usage is told to the host and a moved output reaches the source`() {
+        val engine = DesktopLiveEngine(host)
+        engine.open(format, LivePlaybackUsage.VoiceCommunication, 1f)
+        engine.setRenderSource(source)
+        val stream = host.streams.single()
+
+        stream.source.onRouteChanged(
+            DesktopDevice("bt", "Headset", isInput = false, isOutput = true, kind = DesktopDeviceKind.BLUETOOTH),
+        )
+
+        assertEquals(setOf(DesktopVoiceFeature.ECHO_CANCELLATION), stream.request.voice)
+        assertEquals(listOf(LiveOutputRoute.BLUETOOTH), source.routes)
         engine.close()
     }
 

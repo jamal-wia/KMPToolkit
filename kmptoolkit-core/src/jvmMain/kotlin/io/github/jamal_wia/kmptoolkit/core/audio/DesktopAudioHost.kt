@@ -3,6 +3,7 @@
 package io.github.jamal_wia.kmptoolkit.core.audio
 
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /** Which implementation of [DesktopAudioHost] serves. */
@@ -15,20 +16,65 @@ public enum class DesktopAudioRuntime {
     NATIVE_LINUX,
 }
 
-/** An audio device of the machine. [name] is the operating system's own name for it. */
+/** What an audio device is, as far as the platform tells. */
+@ToolkitInternalApi
+public enum class DesktopDeviceKind { BUILT_IN, WIRED, USB, BLUETOOTH, LINE_IN, VIRTUAL, UNKNOWN }
+
+/**
+ * An audio device of the machine. [name] is the operating system's own name for it.
+ *
+ * [id] is what a native host takes from the system and keeps across restarts and replugging (CoreAudio device UID,
+ * WASAPI endpoint id, PulseAudio name). Java Sound has no id: there it is the mixer name, numbered when two devices
+ * share it, so removing one of two identical devices renumbers the other.
+ *
+ * [sampleRates] is empty and [maxChannelCount] `null` when the platform does not tell.
+ */
 @ToolkitInternalApi
 public class DesktopDevice(
     public val id: String,
     public val name: String,
     public val isInput: Boolean,
     public val isOutput: Boolean,
+    public val kind: DesktopDeviceKind = DesktopDeviceKind.UNKNOWN,
+    public val isDefaultInput: Boolean = false,
+    public val isDefaultOutput: Boolean = false,
+    public val sampleRates: List<Int> = emptyList(),
+    public val maxChannelCount: Int? = null,
 ) {
-    override fun equals(other: Any?): Boolean = other is DesktopDevice &&
-        id == other.id && name == other.name && isInput == other.isInput && isOutput == other.isOutput
+    private fun values(): List<Any?> =
+        listOf(id, name, isInput, isOutput, kind, isDefaultInput, isDefaultOutput, sampleRates, maxChannelCount)
 
-    override fun hashCode(): Int = listOf(id, name, isInput, isOutput).hashCode()
+    override fun equals(other: Any?): Boolean = other is DesktopDevice && values() == other.values()
 
-    override fun toString(): String = "DesktopDevice(id=$id, name=$name, isInput=$isInput, isOutput=$isOutput)"
+    override fun hashCode(): Int = values().hashCode()
+
+    override fun toString(): String = "DesktopDevice(id=$id, name=$name, isInput=$isInput, isOutput=$isOutput, " +
+        "kind=$kind, isDefaultInput=$isDefaultInput, isDefaultOutput=$isDefaultOutput)"
+}
+
+/** Voice processing a platform can do on a microphone. */
+@ToolkitInternalApi
+public enum class DesktopVoiceFeature { NOISE_SUPPRESSION, ECHO_CANCELLATION, GAIN_CONTROL, VOICE_ISOLATION }
+
+/** Whether the user lets this process use the microphone. */
+@ToolkitInternalApi
+public enum class DesktopPermission { GRANTED, DENIED, NOT_DETERMINED, UNKNOWN }
+
+/** Whether device audio can be captured, answered without opening anything. */
+@ToolkitInternalApi
+public class DesktopDeviceAudioSupport(
+    public val status: Status,
+    /** The operating-system version that would do, with [Status.OS_VERSION_TOO_OLD]. */
+    public val minimumOsVersion: String? = null,
+) {
+    public enum class Status { SUPPORTED, UNKNOWN, UNSUPPORTED_RUNTIME, OS_VERSION_TOO_OLD, PLATFORM_CANNOT }
+
+    override fun equals(other: Any?): Boolean = other is DesktopDeviceAudioSupport &&
+        status == other.status && minimumOsVersion == other.minimumOsVersion
+
+    override fun hashCode(): Int = listOf(status, minimumOsVersion).hashCode()
+
+    override fun toString(): String = "DesktopDeviceAudioSupport($status, minimumOsVersion=$minimumOsVersion)"
 }
 
 /** How the platform stores one sample; streams always hand the library interleaved `Float` values. */
@@ -58,12 +104,17 @@ public class DesktopStreamFormat(
 /**
  * What to open: [format] is what is wanted ([DesktopSampleFormat.FLOAT32] falls back to 16-bit when the device has no float
  * line), [deviceId] a [DesktopDevice.id] or `null` for the system default, [framesPerBuffer] the size of one block.
+ *
+ * [voice] is the processing wanted: on a capture, the features to apply to the microphone (only ones
+ * [DesktopAudioHost.voiceFeatures] names); on a playback, a non-empty set says this is the output of a two-way
+ * conversation, which a host whose echo canceller is one unit for both directions pairs with the processing capture.
  */
 @ToolkitInternalApi
 public class DesktopStreamRequest(
     public val format: DesktopStreamFormat,
     public val deviceId: String? = null,
     public val framesPerBuffer: Int = format.sampleRate / 50,
+    public val voice: Set<DesktopVoiceFeature> = emptySet(),
 ) {
     init {
         require(framesPerBuffer > 0) { "framesPerBuffer must be positive, was $framesPerBuffer" }
@@ -104,21 +155,35 @@ public class DesktopAudioException(
     cause: Throwable? = null,
 ) : RuntimeException("desktop audio: $error", cause)
 
-/** Receives captured sound on the stream's own thread; must not block for long. */
+/**
+ * Receives captured sound on the stream's own thread; must not block for long.
+ *
+ * Every callback of a stream runs on a normal, not a real-time, thread and never concurrently with another one of the
+ * same stream: a native host copies in its IO procedure into a preallocated ring and calls from a thread of its own,
+ * and catches every `Throwable` in an upcall, since one that escapes ends the process.
+ */
 @ToolkitInternalApi
 public interface DesktopCaptureSink {
     /**
      * [frames] frames of interleaved samples in `[-1, 1)` at the start of [buffer], which is reused after the call returns.
-     * [captureTimeNanos] is the capture time of the first frame when the platform tells it, [platformGapFrames] the frames
+     * [captureTimeNanos] is the capture time of the first frame when the platform tells it, in the domain of
+     * `System.nanoTime` (CoreAudio `mHostTime` through the mach timebase, the WASAPI performance-counter position,
+     * PulseAudio's `pa_rtclock_now` minus the source latency; not its stream time). [platformGapFrames] is the frames
      * the platform says it lost before this block.
      */
     public fun onAudio(buffer: FloatArray, frames: Int, captureTimeNanos: Long?, platformGapFrames: Long)
 
     /** The stream died; no further [onAudio] follows. */
     public fun onError(error: DesktopAudioException)
+
+    /** The host moved the running stream to [device] on its own, as it follows the system default. */
+    public fun onRouteChanged(device: DesktopDevice) {}
+
+    /** The host restarted the stream on its own; about [gapFrames] frames are missing, 0 when it cannot tell. */
+    public fun onRestarted(gapFrames: Long) {}
 }
 
-/** Supplies the sound to play, on the stream's own thread; must not block for long. */
+/** Supplies the sound to play, on the stream's own thread; must not block for long. Threading as for captures. */
 @ToolkitInternalApi
 public interface DesktopRenderSource {
     /**
@@ -129,6 +194,12 @@ public interface DesktopRenderSource {
 
     /** The stream died; no further [read] follows. */
     public fun onError(error: DesktopAudioException)
+
+    /** The host moved the running stream to [device] on its own. */
+    public fun onRouteChanged(device: DesktopDevice) {}
+
+    /** The host restarted the stream on its own; about [gapFrames] frames are missing, 0 when it cannot tell. */
+    public fun onRestarted(gapFrames: Long) {}
 }
 
 /** An open stream. Safe to call from any thread, the sink's and source's included. */
@@ -152,7 +223,13 @@ public interface DesktopStream {
 
 /** A microphone or device-audio stream. */
 @ToolkitInternalApi
-public interface DesktopCaptureStream : DesktopStream
+public interface DesktopCaptureStream : DesktopStream {
+    /** Which processing is on (`true`) or off (`false`), as the platform reads it back; a missing feature is unknown. */
+    public val applied: StateFlow<Map<DesktopVoiceFeature, Boolean>>
+        get() = NOTHING_TOLD
+}
+
+private val NOTHING_TOLD: StateFlow<Map<DesktopVoiceFeature, Boolean>> = MutableStateFlow(emptyMap())
 
 /** A playback stream. [stop] keeps the queued sound for the next [start]. */
 @ToolkitInternalApi
@@ -183,6 +260,19 @@ public interface DesktopAudioHost {
 
     /** The devices as of the last look; the value is refreshed only while the flow is collected. */
     public val devices: StateFlow<List<DesktopDevice>>
+
+    /** The processing a microphone ([deviceId], `null` for the default) can be opened with; none on Java Sound. */
+    public fun voiceFeatures(deviceId: String?): Set<DesktopVoiceFeature> = emptySet()
+
+    /** The microphone permission now; [DesktopPermission.UNKNOWN] where the platform does not tell. */
+    public fun permission(): DesktopPermission = DesktopPermission.UNKNOWN
+
+    /** Asks the user where the platform can, and answers what [permission] is afterwards. */
+    public suspend fun requestPermission(): DesktopPermission = permission()
+
+    /** Whether [openDeviceAudio] can serve [target]. */
+    public fun deviceAudioSupport(target: DesktopDeviceAudioTarget): DesktopDeviceAudioSupport =
+        DesktopDeviceAudioSupport(DesktopDeviceAudioSupport.Status.UNSUPPORTED_RUNTIME)
 
     /** Opens a microphone. @throws DesktopAudioException when it cannot. */
     public fun openCapture(request: DesktopStreamRequest, sink: DesktopCaptureSink): DesktopCaptureStream

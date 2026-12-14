@@ -36,10 +36,14 @@ import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioRuntime
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopCaptureSink
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopCaptureStream
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDevice
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDeviceAudioSupport
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDeviceAudioTarget
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDeviceKind
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopPermission
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopSampleFormat
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamFormat
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamRequest
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopVoiceFeature
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
@@ -58,8 +62,8 @@ internal const val SILENCE_HEURISTIC_SECONDS: Int = 2
 /**
  * The desktop input over a [DesktopAudioHost].
  *
- * On the Java Sound host only microphone capture exists: processing, device audio and device kinds are answered as
- * unsupported. The host tells no permission and no silencing, so a denied microphone shows as exact zeros: after
+ * What the engine offers is what the host answers. On the Java Sound host only microphone capture exists: processing,
+ * device audio and device kinds are unsupported, and it tells no permission and no silencing, so a denied microphone shows as exact zeros: after
  * [SILENCE_HEURISTIC_SECONDS] of them from the start the engine reports [EngineEvent.Silenced], and takes it back when
  * sound arrives. A muted or idle virtual input looks the same, so this never ends a recording.
  *
@@ -89,7 +93,12 @@ internal class DesktopCaptureEngine(
         }
     }
 
-    override fun permission(): PermissionState = PermissionState.Unknown
+    override fun permission(): PermissionState = when (host.permission()) {
+        DesktopPermission.GRANTED -> PermissionState.Granted
+        DesktopPermission.DENIED -> PermissionState.Denied
+        DesktopPermission.NOT_DETERMINED -> PermissionState.NotDetermined
+        DesktopPermission.UNKNOWN -> PermissionState.Unknown
+    }
 
     override val silenceEndsRecording: Boolean get() = false
 
@@ -103,7 +112,7 @@ internal class DesktopCaptureEngine(
             // Java Sound answers only by opening a line.
             format = Support.Unknown,
             sources = sourcesSupport(request),
-            processing = ProcessingFeature.entries.associateWith { no(UnsupportedCode.UNSUPPORTED_RUNTIME) },
+            processing = processingSupport(microphone),
             codecs = request.outputs.files.filterIsInstance<EncodedOutput>()
                 .associate { it.id to encoders.support(it.codec, pcm) },
             input = if (microphone == null) Support.Supported else inputSupport(microphone),
@@ -118,11 +127,40 @@ internal class DesktopCaptureEngine(
         )
     }
 
-    private fun sourcesSupport(request: RecordingRequest): Support = when {
-        request.sources.microphoneInput != null && request.sources.layout == null -> Support.Supported
-        javaSoundOnly -> no(UnsupportedCode.UNSUPPORTED_RUNTIME)
-        request.sources.deviceAudioScope == null -> no(UnsupportedCode.PLATFORM_CANNOT)
-        else -> Support.Unknown
+    private fun sourcesSupport(request: RecordingRequest): Support {
+        if (request.sources.microphoneInput != null && request.sources.layout == null) return Support.Supported
+        // Platform sources (a projection, a broadcast) carry no scope and do not exist on a desktop.
+        val scope: DeviceAudioScope = request.sources.deviceAudioScope
+            ?: return no(if (javaSoundOnly) UnsupportedCode.UNSUPPORTED_RUNTIME else UnsupportedCode.PLATFORM_CANNOT)
+        val answer: DesktopDeviceAudioSupport = host.deviceAudioSupport(target(scope))
+        return when (answer.status) {
+            DesktopDeviceAudioSupport.Status.SUPPORTED -> Support.Supported
+            DesktopDeviceAudioSupport.Status.UNKNOWN -> Support.Unknown
+            DesktopDeviceAudioSupport.Status.UNSUPPORTED_RUNTIME -> no(UnsupportedCode.UNSUPPORTED_RUNTIME)
+            DesktopDeviceAudioSupport.Status.PLATFORM_CANNOT -> no(UnsupportedCode.PLATFORM_CANNOT)
+            DesktopDeviceAudioSupport.Status.OS_VERSION_TOO_OLD ->
+                Support.No(Unsupported(UnsupportedCode.OS_VERSION_TOO_OLD, answer.minimumOsVersion))
+        }
+    }
+
+    private fun target(scope: DeviceAudioScope): DesktopDeviceAudioTarget = when (scope) {
+        DeviceAudioScope.System -> DesktopDeviceAudioTarget.WholeSystem
+        DeviceAudioScope.ThisApp -> DesktopDeviceAudioTarget.OwnProcess
+        is DeviceAudioScope.Process -> DesktopDeviceAudioTarget.OtherProcess(scope.processId)
+        else -> error("unknown device audio scope $scope")
+    }
+
+    private fun processingSupport(microphone: InputSelection?): Map<ProcessingFeature, Support> {
+        val offered: Set<DesktopVoiceFeature> = if (microphone == null) {
+            emptySet()
+        } else {
+            host.voiceFeatures((microphone as? InputSelection.Device)?.id?.value)
+        }
+        val missing: UnsupportedCode =
+            if (javaSoundOnly) UnsupportedCode.UNSUPPORTED_RUNTIME else UnsupportedCode.PLATFORM_CANNOT
+        return ProcessingFeature.entries.associateWith {
+            if (it.voice() in offered) Support.Supported else no(missing)
+        }
     }
 
     // Java Sound names devices but not their kind, so a choice by kind cannot be made.
@@ -147,23 +185,18 @@ internal class DesktopCaptureEngine(
             withContext(openContext) { opening.build() }?.let { return EngineOpenResult.Refused(it) }
             session.value = opening
             opened = true
-            return EngineOpenResult.Opened(opening.format(), opening.input(), NOT_TOLD)
+            return EngineOpenResult.Opened(opening.format(), opening.input(), opening.processing())
         } finally {
             if (!opened) opening.dispose()
         }
     }
 
     private fun refusal(request: RecordingRequest): RecorderError? {
-        val processing: ProcessingFeature? = with(request.processing) {
-            listOf(
-                ProcessingFeature.NOISE_SUPPRESSION to noiseSuppression,
-                ProcessingFeature.ECHO_CANCELLATION to echoCancellation,
-                ProcessingFeature.GAIN_CONTROL to gainControl,
-                ProcessingFeature.VOICE_ISOLATION to voiceIsolation,
-            ).firstOrNull { it.second == Toggle.On }?.first
-        }
-        if (processing != null) {
-            return RecorderError.UnsupportedProcessing(processing, Unsupported(UnsupportedCode.UNSUPPORTED_RUNTIME))
+        val support: Map<ProcessingFeature, Support> = processingSupport(request.sources.microphoneInput)
+        for (feature: ProcessingFeature in request.asked()) {
+            (support.getValue(feature) as? Support.No)?.let {
+                return RecorderError.UnsupportedProcessing(feature, it.reason)
+            }
         }
         (sourcesSupport(request) as? Support.No)?.let { return RecorderError.UnsupportedSource(it.reason) }
         val microphone: InputSelection = request.sources.microphoneInput ?: return null
@@ -218,6 +251,23 @@ internal class DesktopCaptureEngine(
         )
 
         fun input(): ActualInput = tracks.first().input()
+
+        /** What the microphone's stream reads back; a device-audio track is not processed. */
+        fun processing(): AppliedProcessing {
+            val told: Map<DesktopVoiceFeature, Boolean> = tracks.first().applied()
+            fun of(feature: DesktopVoiceFeature): Applied = when (told[feature]) {
+                true -> Applied.On
+                false -> Applied.Off
+                null -> Applied.Unknown
+            }
+            return AppliedProcessing(
+                noiseSuppression = of(DesktopVoiceFeature.NOISE_SUPPRESSION),
+                echoCancellation = of(DesktopVoiceFeature.ECHO_CANCELLATION),
+                gainControl = of(DesktopVoiceFeature.GAIN_CONTROL),
+                voiceIsolation = of(DesktopVoiceFeature.VOICE_ISOLATION),
+                systemMicrophoneMode = null,
+            )
+        }
 
         fun start(): EngineCallResult {
             paused.value = false
@@ -301,9 +351,16 @@ internal class DesktopCaptureEngine(
             fun input(): ActualInput = if (selection == null) {
                 ActualInput(null, InputKind.DEVICE_AUDIO, null)
             } else {
-                val chosen: DesktopDevice? = deviceId.value?.let { inputDevice(AudioDeviceId(it)) }
-                ActualInput(chosen?.toInfo(), InputKind.OTHER, null)
+                val id: String? = deviceId.value
+                val chosen: DesktopDevice? = if (id == null) {
+                    host.devices.value.firstOrNull { it.isDefaultInput }
+                } else {
+                    inputDevice(AudioDeviceId(id))
+                }
+                ActualInput(chosen?.toInfo(), chosen?.kind?.toInputKind() ?: InputKind.OTHER, null)
             }
+
+            fun applied(): Map<DesktopVoiceFeature, Boolean> = stream.value?.applied?.value.orEmpty()
 
             fun open(operation: RecorderOperation): RecorderError? = try {
                 val reader = Reader()
@@ -330,19 +387,13 @@ internal class DesktopCaptureEngine(
                 val wanted = DesktopStreamRequest(
                     DesktopStreamFormat(format.sampleRate, format.channelCount, DesktopSampleFormat.FLOAT32),
                     deviceId = if (scope == null) deviceId.value else null,
+                    voice = if (scope == null) request.asked().map { it.voice() }.toSet() else emptySet(),
                 )
                 return if (scope == null) {
                     host.openCapture(wanted, sink)
                 } else {
                     host.openDeviceAudio(target(scope), wanted, sink)
                 }
-            }
-
-            private fun target(scope: DeviceAudioScope): DesktopDeviceAudioTarget = when (scope) {
-                DeviceAudioScope.System -> DesktopDeviceAudioTarget.WholeSystem
-                DeviceAudioScope.ThisApp -> DesktopDeviceAudioTarget.OwnProcess
-                is DeviceAudioScope.Process -> DesktopDeviceAudioTarget.OtherProcess(scope.processId)
-                else -> error("unknown device audio scope $scope")
             }
 
             fun start(operation: RecorderOperation): RecorderError? = try {
@@ -481,31 +532,59 @@ internal class DesktopCaptureEngine(
                 }
 
                 override fun onError(error: DesktopAudioException) = lost(this, error)
+
+                override fun onRouteChanged(device: DesktopDevice) {
+                    if (current()) {
+                        emit(index, EngineEvent.InputChanged(ActualInput(device.toInfo(), device.kind.toInputKind(), null)))
+                    }
+                }
+
+                override fun onRestarted(gapFrames: Long) {
+                    if (current()) emit(index, EngineEvent.Restarted(gapFrames))
+                }
+
+                private fun current(): Boolean = this@Track.stream.value === stream
             }
         }
     }
 
     private companion object {
-        /** The host applies nothing itself and does not tell what the system does to the signal. */
-        val NOT_TOLD: AppliedProcessing = AppliedProcessing(
-            noiseSuppression = Applied.Unknown,
-            echoCancellation = Applied.Unknown,
-            gainControl = Applied.Unknown,
-            voiceIsolation = Applied.Unknown,
-            systemMicrophoneMode = null,
-        )
-
         fun no(code: UnsupportedCode): Support = Support.No(Unsupported(code))
     }
 }
 
-/** Java Sound tells neither the kind nor the formats of a device. */
 internal fun DesktopDevice.toInfo(): AudioDeviceInfo = AudioDeviceInfo(
     id = AudioDeviceId(id),
-    kind = InputKind.OTHER,
+    kind = kind.toInputKind(),
     name = name,
     isInput = isInput,
     isOutput = isOutput,
-    sampleRates = emptyList(),
-    maxChannelCount = null,
+    sampleRates = sampleRates,
+    maxChannelCount = maxChannelCount,
 )
+
+private fun DesktopDeviceKind.toInputKind(): InputKind = when (this) {
+    DesktopDeviceKind.BUILT_IN -> InputKind.BUILT_IN
+    DesktopDeviceKind.WIRED -> InputKind.WIRED_HEADSET
+    DesktopDeviceKind.USB -> InputKind.USB
+    DesktopDeviceKind.BLUETOOTH -> InputKind.BLUETOOTH_SCO
+    DesktopDeviceKind.LINE_IN -> InputKind.LINE_IN
+    DesktopDeviceKind.VIRTUAL, DesktopDeviceKind.UNKNOWN -> InputKind.OTHER
+}
+
+/** The features the request switches on. */
+private fun RecordingRequest.asked(): List<ProcessingFeature> = with(processing) {
+    listOf(
+        ProcessingFeature.NOISE_SUPPRESSION to noiseSuppression,
+        ProcessingFeature.ECHO_CANCELLATION to echoCancellation,
+        ProcessingFeature.GAIN_CONTROL to gainControl,
+        ProcessingFeature.VOICE_ISOLATION to voiceIsolation,
+    ).filter { it.second == Toggle.On }.map { it.first }
+}
+
+private fun ProcessingFeature.voice(): DesktopVoiceFeature = when (this) {
+    ProcessingFeature.NOISE_SUPPRESSION -> DesktopVoiceFeature.NOISE_SUPPRESSION
+    ProcessingFeature.ECHO_CANCELLATION -> DesktopVoiceFeature.ECHO_CANCELLATION
+    ProcessingFeature.GAIN_CONTROL -> DesktopVoiceFeature.GAIN_CONTROL
+    ProcessingFeature.VOICE_ISOLATION -> DesktopVoiceFeature.VOICE_ISOLATION
+}

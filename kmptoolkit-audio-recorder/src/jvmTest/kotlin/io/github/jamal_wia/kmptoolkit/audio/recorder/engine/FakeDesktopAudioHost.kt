@@ -10,11 +10,14 @@ import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioRuntime
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopCaptureSink
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopCaptureStream
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDevice
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDeviceAudioSupport
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDeviceAudioTarget
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopPermission
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopRenderSource
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopRenderStream
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamFormat
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamRequest
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopVoiceFeature
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** A host with no sound card: the test plays the platform, calling the sinks on its own thread. */
@@ -27,6 +30,21 @@ internal class FakeDesktopAudioHost(
     val captures: MutableList<Capture> = mutableListOf()
     val renders: MutableList<Render> = mutableListOf()
     val targets: MutableList<DesktopDeviceAudioTarget> = mutableListOf()
+
+    var voice: Set<DesktopVoiceFeature> = emptySet()
+    var permissionNow: DesktopPermission = DesktopPermission.UNKNOWN
+    var deviceAudio: DesktopDeviceAudioSupport =
+        DesktopDeviceAudioSupport(DesktopDeviceAudioSupport.Status.UNKNOWN)
+
+    /** What a capture stream reads back. */
+    var readBack: Map<DesktopVoiceFeature, Boolean> = emptyMap()
+
+    override fun voiceFeatures(deviceId: String?): Set<DesktopVoiceFeature> = voice
+
+    override fun permission(): DesktopPermission = permissionNow
+
+    override fun deviceAudioSupport(target: DesktopDeviceAudioTarget): DesktopDeviceAudioSupport =
+        if (runtime == DesktopAudioRuntime.JAVA_SOUND_ONLY) super.deviceAudioSupport(target) else deviceAudio
 
     /** Thrown by the next opens. */
     var openFailure: DesktopAudioError? = null
@@ -62,6 +80,8 @@ internal class FakeDesktopAudioHost(
 
     class Capture(val request: DesktopStreamRequest, val sink: DesktopCaptureSink, format: DesktopStreamFormat) :
         Stream(format) {
+        override val applied: MutableStateFlow<Map<DesktopVoiceFeature, Boolean>> = MutableStateFlow(emptyMap())
+
         fun deliver(vararg samples: Float) = sink.onAudio(samples, samples.size / format.channelCount, null, 0)
 
         fun zeros(frames: Int) = sink.onAudio(FloatArray(frames), frames, null, 0)
@@ -101,7 +121,10 @@ internal class FakeDesktopAudioHost(
     override fun openCapture(request: DesktopStreamRequest, sink: DesktopCaptureSink): DesktopCaptureStream {
         onOpenCapture()
         refuse()
-        return Capture(request, sink, granted(request.format)).also { captures += it }
+        return Capture(request, sink, granted(request.format)).also {
+            it.applied.value = readBack
+            captures += it
+        }
     }
 
     override fun openRender(request: DesktopStreamRequest, source: DesktopRenderSource): DesktopRenderStream {

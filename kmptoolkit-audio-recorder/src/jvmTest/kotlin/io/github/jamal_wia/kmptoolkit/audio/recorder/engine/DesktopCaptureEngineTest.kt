@@ -2,11 +2,13 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
+import io.github.jamal_wia.kmptoolkit.audio.recorder.Applied
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceId
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceAudioScope
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingFeature
@@ -25,9 +27,13 @@ import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioError
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioRuntime
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDevice
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDeviceAudioSupport
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDeviceAudioTarget
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDeviceKind
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopPermission
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopSampleFormat
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamFormat
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopVoiceFeature
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.CoroutineContext
@@ -368,6 +374,70 @@ class DesktopCaptureEngineTest {
         assertIs<RecorderError.StartRefused>(engine(native).refused(combined))
 
         assertTrue(native.captures.single().closed)
+    }
+
+    @Test
+    fun `a host that offers processing is asked for it and read back`() = runTest {
+        val native = FakeDesktopAudioHost(DesktopAudioRuntime.NATIVE_MACOS)
+        native.voice = setOf(
+            DesktopVoiceFeature.NOISE_SUPPRESSION,
+            DesktopVoiceFeature.ECHO_CANCELLATION,
+            DesktopVoiceFeature.GAIN_CONTROL,
+        )
+        native.readBack = mapOf(
+            DesktopVoiceFeature.NOISE_SUPPRESSION to true,
+            DesktopVoiceFeature.VOICE_ISOLATION to false,
+        )
+        val asked = RecordingRequest(
+            outputs = request(files = emptyList()).outputs,
+            processing = ProcessingRequest.VoiceCommunication,
+        )
+
+        val opened = engine(native).opened(asked)
+
+        assertEquals(native.voice, native.captures.single().request.voice)
+        assertEquals(Applied.On, opened.processing.noiseSuppression)
+        assertEquals(Applied.Unknown, opened.processing.echoCancellation)
+        assertEquals(Applied.Off, opened.processing.voiceIsolation)
+        val report = engine(native).support(asked)
+        assertEquals(Support.Supported, report.processing[ProcessingFeature.ECHO_CANCELLATION])
+        assertIs<Support.No>(report.processing[ProcessingFeature.VOICE_ISOLATION])
+    }
+
+    @Test
+    fun `permission and device audio are what the host says`() = runTest {
+        val native = FakeDesktopAudioHost(DesktopAudioRuntime.NATIVE_WINDOWS)
+        native.permissionNow = DesktopPermission.DENIED
+        native.deviceAudio =
+            DesktopDeviceAudioSupport(DesktopDeviceAudioSupport.Status.OS_VERSION_TOO_OLD, "10.0.20348")
+        val scoped = request(files = emptyList(), sources = AudioSources.deviceAudio(DeviceAudioScope.ThisApp))
+
+        val engine = engine(native)
+
+        assertEquals(PermissionState.Denied, engine.permission())
+        val refused = assertIs<RecorderError.UnsupportedSource>(engine.refused(scoped))
+        assertEquals(Unsupported(UnsupportedCode.OS_VERSION_TOO_OLD, "10.0.20348"), refused.reason)
+        assertTrue(native.captures.isEmpty())
+    }
+
+    @Test
+    fun `a stream the host moved or restarted itself is reported without reopening`() = runTest {
+        val engine = engine()
+        engine.opened()
+        engine.start()
+        val stream = host.captures.single()
+        val headset = DesktopDevice(
+            "bt", "Headset", isInput = true, isOutput = true, kind = DesktopDeviceKind.BLUETOOTH,
+        )
+
+        stream.sink.onRouteChanged(headset)
+        stream.sink.onRestarted(320)
+
+        val changed = assertIs<EngineEvent.InputChanged>(sink.kinds()[0])
+        assertEquals(InputKind.BLUETOOTH_SCO, changed.input.kind)
+        assertEquals("Headset", changed.input.device?.name)
+        assertEquals(EngineEvent.Restarted(320), sink.kinds()[1])
+        assertEquals(1, host.captures.size)
     }
 
     @Test
