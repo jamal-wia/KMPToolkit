@@ -5,6 +5,7 @@ import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioException
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDevice
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopDeviceKind
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopPermission
+import io.github.jamal_wia.kmptoolkit.core.audio.DesktopVoiceFeature
 import java.lang.foreign.Arena
 import java.lang.foreign.MemorySegment
 import java.lang.foreign.ValueLayout
@@ -16,6 +17,9 @@ import java.util.concurrent.ConcurrentHashMap
 
 private const val CLSCTX_ALL: Int = 0x17
 private const val STGM_READ: Int = 0
+private const val VT_BOOL_PROPERTY: Short = 11
+private const val STREAM_RAW: Int = 1
+private const val CATEGORY_OTHER: Int = 0
 private const val DEVICE_STATE_ACTIVE: Int = 1
 private const val RENDER: Int = 0
 private const val CAPTURE: Int = 1
@@ -453,9 +457,21 @@ internal class FfmWasapiApi : WasapiApi {
 
     private fun capture(spec: WinClientSpec, signal: WinSignal): WinCaptureClient {
         if (spec.voice.isNotEmpty()) return voice.open(spec)
-        val client: MemorySegment = initialized(spec, signal as EventSignal)
+        var raw: Boolean = spec.raw
+        val client: MemorySegment = if (raw) {
+            try {
+                initialized(spec, signal as EventSignal) { raw = it }
+            } catch (_: DesktopAudioException) {
+                // A device that will not take a raw stream is opened as any other, and says nothing of its processing.
+                raw = false
+                initialized(spec, signal as EventSignal)
+            }
+        } else {
+            initialized(spec, signal as EventSignal)
+        }
         return try {
-            WasapiCaptureClient(client, service(client, "C8ADBD64-E71E-48a0-A4DE-185C395CD317"), spec)
+            val applied: Map<DesktopVoiceFeature, Boolean> = if (raw) RAW_PROCESSING else emptyMap()
+            WasapiCaptureClient(client, service(client, "C8ADBD64-E71E-48a0-A4DE-185C395CD317"), spec, applied)
         } catch (error: DesktopAudioException) {
             release(client)
             throw error
@@ -476,7 +492,12 @@ internal class FfmWasapiApi : WasapiApi {
         }
     }
 
-    private fun initialized(spec: WinClientSpec, signal: EventSignal?): MemorySegment {
+    /** A client ready to start; [onRaw], when given, asks for a raw stream and says whether the device took that. */
+    private fun initialized(
+        spec: WinClientSpec,
+        signal: EventSignal?,
+        onRaw: ((Boolean) -> Unit)? = null,
+    ): MemorySegment {
         Win32.initialize()
         return Arena.ofConfined().use { arena ->
             val source: WinSource = spec.source
@@ -484,7 +505,9 @@ internal class FfmWasapiApi : WasapiApi {
                 is WinSource.Endpoint -> {
                     val device: MemorySegment = device(arena, source.id)
                     try {
-                        activate(arena, device)
+                        activate(arena, device).also { client ->
+                            onRaw?.invoke(rawSupported(arena, device) && requestRaw(arena, client))
+                        }
                     } finally {
                         release(device)
                     }
@@ -504,6 +527,55 @@ internal class FfmWasapiApi : WasapiApi {
             } catch (error: DesktopAudioException) {
                 release(client)
                 throw error
+            }
+        }
+    }
+
+    // PKEY_Devices_AudioDevice_RawProcessingSupported.
+    private fun rawSupported(arena: Arena, device: MemorySegment): Boolean {
+        val store: MemorySegment = arena.out()
+        if (comCall(device, 4, STGM_READ, store) < 0) return false
+        val properties: MemorySegment = store.pointer()
+        try {
+            val value: MemorySegment = property(arena, properties, "8943b373-388c-4395-b557-bc6dbaffafdb", 2)
+                ?: return false
+            return value.get(SHORT, 0) == VT_BOOL_PROPERTY && value.get(SHORT, 8).toInt() != 0
+        } finally {
+            release(properties)
+        }
+    }
+
+    // IAudioClient2::SetClientProperties, before Initialize.
+    private fun requestRaw(arena: Arena, client: MemorySegment): Boolean {
+        val out: MemorySegment = arena.out()
+        if (comCall(client, 0, arena.guid("726778CD-F60A-4eda-82DE-E47610CD78AA"), out) < 0) return false
+        val second: MemorySegment = out.pointer()
+        try {
+            val properties: MemorySegment = arena.allocate(16, 4) // AudioClientProperties
+            properties.set(INT, 0, 16)
+            properties.set(INT, 4, 0) // not offloaded
+            properties.set(INT, 8, CATEGORY_OTHER)
+            properties.set(INT, 12, STREAM_RAW)
+            return comCall(second, 16, properties) >= 0
+        } finally {
+            release(second)
+        }
+    }
+
+    /** Whether the client of the device [id] takes the raw option, whatever the device says it supports. */
+    internal fun rawRequestAccepted(id: String): Boolean = com.run {
+        Win32.initialize()
+        Arena.ofConfined().use { arena ->
+            val device: MemorySegment = device(arena, id)
+            val client: MemorySegment = try {
+                activate(arena, device)
+            } finally {
+                release(device)
+            }
+            try {
+                requestRaw(arena, client)
+            } finally {
+                release(client)
             }
         }
     }
@@ -593,6 +665,12 @@ internal class FfmWasapiApi : WasapiApi {
         com.run { openAacFile(path, sampleRate, channelCount, bytesPerSecond) }
 
     private companion object {
+        /** What a raw stream has no processing of. */
+        private val RAW_PROCESSING: Map<DesktopVoiceFeature, Boolean> = mapOf(
+            DesktopVoiceFeature.NOISE_SUPPRESSION to false,
+            DesktopVoiceFeature.ECHO_CANCELLATION to false,
+            DesktopVoiceFeature.GAIN_CONTROL to false,
+        )
         private const val IID_AUDIO_CLIENT: String = "1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"
     }
 }
@@ -637,6 +715,7 @@ private class WasapiCaptureClient(
     private val client: MemorySegment,
     private val capture: MemorySegment,
     spec: WinClientSpec,
+    private val applied: Map<DesktopVoiceFeature, Boolean>,
 ) : WinCaptureClient {
     override val sampleRate: Int = spec.sampleRate
     override val channelCount: Int = spec.channelCount
@@ -649,6 +728,8 @@ private class WasapiCaptureClient(
     private val position: MemorySegment = arena.allocate(LONG)
     private val time: MemorySegment = arena.allocate(LONG)
     private var silence: MemorySegment = arena.allocate(4)
+
+    override fun applied(): Map<DesktopVoiceFeature, Boolean> = applied
 
     override fun start() {
         check(comCall(client, 10), opening = false)

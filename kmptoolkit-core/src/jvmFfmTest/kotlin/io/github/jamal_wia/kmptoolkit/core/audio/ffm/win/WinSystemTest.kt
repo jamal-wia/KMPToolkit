@@ -76,6 +76,16 @@ class WinSystemTest {
         assertEquals(DesktopAudioRuntime.NATIVE_WINDOWS, host().runtime)
     }
 
+    // No test opens a microphone; an output client has the same method, so the binding runs on it.
+    @Test
+    fun theRawStreamOptionReachesTheClient() {
+        withDevices()
+        val api = FfmWasapiApi()
+        val output: String = checkNotNull(api.defaultEndpointId(false))
+
+        println("raw option accepted by the default output: ${api.rawRequestAccepted(output)}")
+    }
+
     @Test
     fun theVoiceCaptureDspTakesTheSettingsAndTellsThemBack() {
         withDevices()

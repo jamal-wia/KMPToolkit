@@ -29,6 +29,8 @@ internal class WinClientSpec(
     val channelCount: Int,
     val bufferFrames: Int,
     val voice: Set<DesktopVoiceFeature> = emptySet(),
+    /** A microphone without the driver's and the system's processing, where the device can give that. */
+    val raw: Boolean = false,
 )
 
 /** The rates the voice capture DSP can give. */

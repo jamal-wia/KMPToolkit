@@ -462,6 +462,22 @@ class WinAudioHostTest {
     }
 
     @Test
+    fun onlyAPlainMicrophoneIsAskedForRaw() = runTest {
+        val host = host()
+
+        val plain = host.openCapture(request(), sink)
+        assertTrue(api.captures.next().spec.raw)
+        val voice = host.openCapture(request(voice = setOf(DesktopVoiceFeature.NOISE_SUPPRESSION)), sink)
+        assertEquals(false, api.captures.next().spec.raw)
+        val system = host.openDeviceAudio(DesktopDeviceAudioTarget.WholeSystem, request(), sink)
+        assertEquals(false, api.captures.next().spec.raw)
+
+        plain.close()
+        voice.close()
+        system.close()
+    }
+
+    @Test
     fun aConversationTakesTheDevicesForCallsAndSaysSo() = runTest {
         api.plug(anEndpoint("headset", input = true))
         api.plug(anEndpoint("earpiece", input = false))

@@ -238,6 +238,7 @@ internal class WinAudioHost(
             channelCount = channels,
             bufferFrames = rate / 2,
             voice = voice,
+            raw = voice.isEmpty(),
         )
         val client: WinCaptureClient = api.openCapture(spec, signal)
         if (DesktopVoiceFeature.ECHO_CANCELLATION !in voice) return WinOpened(client)
