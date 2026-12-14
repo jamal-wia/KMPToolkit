@@ -53,7 +53,8 @@ written as the audio arrives.
 - **Echo cancellation needs the far end as a call.** Many devices remove only what is played with
   `USAGE_VOICE_COMMUNICATION` while the audio mode is `MODE_IN_COMMUNICATION`. The live player with
   `LivePlaybackUsage.VoiceCommunication` does both; another player must do the same, or the recording reports echo
-  cancellation and still holds the echo.
+  cancellation and still holds the echo. A recording from `VOICE_COMMUNICATION` holds that mode itself while it is
+  started (not while paused), so a player that pauses between replies does not switch it under the recording.
 - The device list has microphones only (radio, telephony and loopback inputs are left out). Built-in microphones carry
   their position in the name where Android tells it (API 28+), and `BuiltIn` takes the bottom one.
 - `captureTimestamps` is `Unknown`: some devices have no capture position, and their chunks carry no capture time.
@@ -72,7 +73,9 @@ written as the audio arrives.
 - One microphone owner per **process**: a recording in another process of your app (a `android:process` service) counts
   as another app (`MicrophoneBusy(null)` below API 29, silencing from API 29).
 - On API 24 to 28 a phone call is seen from the audio mode, looked at twice a second while audio is read: it is
-  `AudioSessionInterrupted`, handled by the `InterruptionPolicy`. Not seen during a pause that released the input.
+  `AudioSessionInterrupted`, handled by the `InterruptionPolicy`. With `Continue`, nothing of the call is recorded:
+  its time is reported as lost audio. The first half second of a ringing call may still be in the recording. Not seen
+  during a pause that released the input.
 - Silencing is detected from API 29; on 24 to 28 a silenced recording is simply silent. A start refused by the system
   is `StartRefused(UNKNOWN)`, never `BACKGROUND_RESTRICTED`; a silenced start shows as `InputSilenced`. Below API 29 a
   microphone that does not record after start is `MicrophoneBusy(null)`.

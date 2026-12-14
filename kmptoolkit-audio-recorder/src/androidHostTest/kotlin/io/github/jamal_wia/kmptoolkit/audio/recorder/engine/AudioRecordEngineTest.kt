@@ -216,6 +216,55 @@ class AudioRecordEngineTest {
     }
 
     @Test
+    fun `below api 29 the audio of a phone call is not delivered and is the gap after it`() = runTest {
+        harness.records.sdk = 28
+        val engine = harness.engine()
+        open(engine)
+        engine.start()
+        harness.records.built.single().blocks(120)
+        harness.loops.run(steps = 10)
+        harness.records.inCall = true
+        // The mode is looked at on reads 1, 51 and 101: the call is seen on read 51 and its end on read 101.
+        harness.loops.run(steps = 60)
+        assertEquals(50, harness.sink.blocks.size)
+        harness.records.inCall = false
+        harness.loops.run(steps = 40)
+
+        assertEquals(60, harness.sink.blocks.size)
+        val gaps: List<Long> = harness.sink.blocks.map { it.gapFrames }
+        assertEquals(List(50) { 0L } + 50L * FLOAT_FRAMES + List(9) { 0L }, gaps)
+    }
+
+    @Test
+    fun `the communication mode is held while a communication record is started`() = runTest {
+        harness.processing.source = MediaRecorder.AudioSource.VOICE_COMMUNICATION
+        val engine = harness.engine()
+        open(engine)
+        assertEquals(0, harness.modeHeld)
+
+        engine.start()
+        assertEquals(1, harness.modeHeld)
+        engine.pause()
+        assertEquals(0, harness.modeHeld)
+        engine.resume()
+        assertEquals(1, harness.modeHeld)
+        engine.stop()
+        assertEquals(0, harness.modeHeld)
+        engine.close()
+        assertEquals(0, harness.modeHeld)
+    }
+
+    @Test
+    fun `another source never takes the communication mode`() = runTest {
+        val engine = harness.engine()
+        open(engine)
+
+        engine.start()
+
+        assertEquals(0, harness.modeHeld)
+    }
+
+    @Test
     fun `from api 29 the audio mode is not watched`() = runTest {
         val engine = harness.engine()
         open(engine)

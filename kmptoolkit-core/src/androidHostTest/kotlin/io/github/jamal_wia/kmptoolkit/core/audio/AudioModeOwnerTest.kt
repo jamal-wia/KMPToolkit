@@ -164,6 +164,27 @@ class AudioModeOwnerTest {
     }
 
     @Test
+    fun aPlayerThatPausesBesideARunningRecordingWritesNoMode() {
+        var writes = 0
+        val counted: AudioModeOwner = DefaultAudioModeOwner(
+            object : ModeControl {
+                override var mode: Int = AudioManager.MODE_NORMAL
+                    set(value) {
+                        writes++
+                        field = value
+                    }
+            },
+        )
+        counted.acquire(AudioManager.MODE_IN_COMMUNICATION) // the recording
+        val player: AudioModeHold = counted.acquire(AudioManager.MODE_IN_COMMUNICATION)
+
+        player.release()
+        counted.acquire(AudioManager.MODE_IN_COMMUNICATION).release()
+
+        assertEquals(1, writes)
+    }
+
+    @Test
     fun theSharedOwnerIsOnePerProcess() {
         assertSame(sharedAudioModeOwner(context), sharedAudioModeOwner(context))
     }

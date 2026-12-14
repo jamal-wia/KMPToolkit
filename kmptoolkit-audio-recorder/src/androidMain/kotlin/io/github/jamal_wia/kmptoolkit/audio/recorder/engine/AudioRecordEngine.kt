@@ -63,6 +63,7 @@ internal class AudioRecordEngine(
     private val encoderSupport: (RecordingRequest) -> Map<OutputId, Support> =
         { emptyMap() },
     private val monitoringSupport: (RecordingRequest) -> Support = { Support.Unknown },
+    private val communicationMode: () -> AutoCloseable = { AutoCloseable {} },
 ) : AudioInputEngine, PerTrackRates {
 
     private val session: MutableStateFlow<Session?> = MutableStateFlow(null)
@@ -207,6 +208,7 @@ internal class AudioRecordEngine(
         private val request: RecordingRequest = spec.request
         private val tracks: MutableList<Track> = mutableListOf()
         private var route: MicrophoneRoute? = null
+        private var mode: AutoCloseable? = null // the communication mode, while a communication record runs
         private var deviceTrack: DeviceTrack? = null
         private var deviceInput: ActualInput? = null // the input of a recording without a microphone
         private val paused: MutableStateFlow<Boolean> = MutableStateFlow(false)
@@ -280,11 +282,31 @@ internal class AudioRecordEngine(
             if (processed.getAndUpdate { applied } != applied) emit(0, EngineEvent.ProcessingChanged(applied))
         }
 
+        /**
+         * A record of the communication source holds the communication mode itself: without it the mode would follow
+         * whoever else holds it, as a player that pauses between replies, and each switch reopens the input under the
+         * running recording. Echo cancellation needs that mode too.
+         */
+        private fun holdMode() {
+            if (mode != null || request.sources.microphoneInput == null) return
+            if (processing.source(request.processing) != MediaRecorder.AudioSource.VOICE_COMMUNICATION) return
+            // Below API 29 asking for it during a phone call would take the mode away from the call.
+            if (records.sdk < 29 && records.isInCall()) return
+            mode = communicationMode()
+        }
+
+        private fun releaseMode() {
+            mode?.close()
+            mode = null
+        }
+
         fun start(): EngineCallResult {
             paused.value = false
+            holdMode()
             val failure: RecorderError? = tracks.firstNotNullOfOrNull { it.start(RecorderOperation.START) }
             if (failure != null) {
                 tracks.forEach { it.halt() }
+                releaseMode()
                 return EngineCallResult.Failure(failure)
             }
             refreshInput()
@@ -297,20 +319,24 @@ internal class AudioRecordEngine(
                 tracks.forEach { it.halt() }
                 tracks.forEach { it.release() }
             }
+            releaseMode()
             return EngineCallResult.Success
         }
 
         fun resume(): EngineCallResult {
             // Also after an interruption that paused nothing: the records that run are kept.
             if (request.pause == PauseBehavior.KeepInput || !paused.value) {
+                if (paused.value) holdMode()
                 paused.value = false
                 return EngineCallResult.Success
             }
             route?.resumed()
+            holdMode()
             try {
                 tracks.forEach { it.create() }
             } catch (refused: CaptureRefusedException) {
                 tracks.forEach { it.release() }
+                releaseMode()
                 return EngineCallResult.Failure(refused.error)
             }
             paused.value = false
@@ -318,6 +344,7 @@ internal class AudioRecordEngine(
             if (failure != null) {
                 tracks.forEach { it.halt() }
                 tracks.forEach { it.release() }
+                releaseMode()
                 paused.value = true
                 return EngineCallResult.Failure(failure)
             }
@@ -344,6 +371,7 @@ internal class AudioRecordEngine(
         fun stop() {
             stopped.value = true
             tracks.forEach { it.halt() }
+            releaseMode()
         }
 
         fun dispose() {
@@ -528,6 +556,9 @@ internal class AudioRecordEngine(
                 private var awaitingFirst: Boolean = true
                 private var readsUntilCallCheck: Int = 0
 
+                /** Frames read during a phone call and not delivered: the gap of the interruption. */
+                private var heldBack: Long = 0
+
                 fun step(): Boolean {
                     if (stopping.value) return false
                     val values: Int = readValues()
@@ -545,6 +576,13 @@ internal class AudioRecordEngine(
                     watchCall()
                     // A kept input is read on so that its buffer does not overflow; the audio is dropped.
                     if (paused.value) return true
+                    // Audio of a phone call is never recorded: it is read on and counted as the gap.
+                    if (isMicrophone && inCall.value) {
+                        heldBack += lost + frames
+                        return true
+                    }
+                    val gap: Long = lost + heldBack
+                    heldBack = 0
                     if (awaitingFirst && record.isRecording) {
                         awaitingFirst = false
                         emit(index, EngineEvent.FirstAudio)
@@ -558,7 +596,7 @@ internal class AudioRecordEngine(
                         channelCount = channels,
                         precision = encoding.precision,
                         captureTimeNanos = captureTime(timestamp, firstFrame),
-                        platformGapFrames = lost,
+                        platformGapFrames = gap,
                     )
                     return true
                 }

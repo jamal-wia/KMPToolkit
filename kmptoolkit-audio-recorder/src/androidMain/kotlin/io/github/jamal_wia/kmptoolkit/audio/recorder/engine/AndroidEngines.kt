@@ -2,6 +2,9 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
+import android.media.AudioManager
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioModeHold
+import io.github.jamal_wia.kmptoolkit.core.audio.sharedAudioModeOwner
 import android.content.Context
 import android.os.Build
 import io.github.jamal_wia.kmptoolkit.audio.recorder.EncodedOutput
@@ -56,6 +59,11 @@ internal fun androidAudioInputEngine(
         observeDevices = catalog::observe,
         encoderSupport = { request -> encoderSupport(encoders, request) },
         monitoringSupport = { request -> monitor.support(request.monitoring ?: Monitoring(), request.pcmFormat()) },
+        communicationMode = {
+            val hold: AudioModeHold =
+                sharedAudioModeOwner(application).acquire(AudioManager.MODE_IN_COMMUNICATION)
+            AutoCloseable { hold.release() }
+        },
     )
 }
 

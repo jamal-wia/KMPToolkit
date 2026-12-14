@@ -266,6 +266,7 @@ internal class CaptureHarness(
     val routing = FakeRouting(log)
     val sink = RecordingSink()
     var devicesClosed: Int = 0
+    var modeHeld: Int = 0
     var listed: List<io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo> = emptyList()
     var deviceChange: (() -> Unit)? = null
 
@@ -290,6 +291,10 @@ internal class CaptureHarness(
         },
         encoderSupport = encoders,
         monitoringSupport = monitoring,
+        communicationMode = {
+            modeHeld++
+            AutoCloseable { modeHeld-- }
+        },
     )
 }
 
