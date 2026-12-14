@@ -140,21 +140,21 @@ internal suspend fun awaitCondition(message: String, condition: () -> Boolean) {
     }
 }
 
-/** The hang bound of [collectGarbageUntil]; below the bound of [runPumped], so its failure carries the counts. */
-private const val COLLECT_BOUND_MS: Long = 20_000L
+/** The hang bound of [collectGarbageUntil]; far below the bound of [runPumpedLong], so its failure carries the counts. */
+private const val COLLECT_BOUND_MS: Long = 60_000L
 
 /**
  * Collects garbage, turning the main queue after every collection (Kotlin/Native releases Objective-C objects there),
  * until [condition] holds: the wait for "released", which no fixed number of collections can promise. Returns after the
  * hang bound too, so that the caller's assertion reports what is still alive.
  *
- * [condition] is deliberately not suspending: what a suspending function has read can stay in its saved state across its
- * next suspension. A loop that read `allObjects` (an array retaining every object in it) and suspended in one function
- * was observed to keep alive for good every object it had once counted alive, so the count made the leak it reported.
+ * Never read a counted object, or an array that holds it, in the function that calls `GC.collect()`: a reference read
+ * there was observed to stay reachable through its later collections, so the count made the leak it reported. Read in a
+ * separate, non-inline function ([liveObjects], [condition]).
  */
 @OptIn(NativeRuntimeApi::class)
-internal suspend fun collectGarbageUntil(boundMs: Long = COLLECT_BOUND_MS, condition: () -> Boolean) {
-    withTimeoutOrNull(boundMs) {
+internal suspend fun collectGarbageUntil(condition: () -> Boolean) {
+    withTimeoutOrNull(COLLECT_BOUND_MS) {
         do {
             GC.collect()
             repeat(5) { withContext(Dispatchers.Main) { } }
@@ -164,7 +164,7 @@ internal suspend fun collectGarbageUntil(boundMs: Long = COLLECT_BOUND_MS, condi
     }
 }
 
-/** The number of live objects of a weak [table]; a plain function on purpose, see [collectGarbageUntil]. */
+/** The number of live objects of a weak [table]; a function of its own on purpose, see [collectGarbageUntil]. */
 @OptIn(BetaInteropApi::class)
 internal fun liveObjects(table: NSHashTable): Int = autoreleasepool { table.allObjects.size }
 

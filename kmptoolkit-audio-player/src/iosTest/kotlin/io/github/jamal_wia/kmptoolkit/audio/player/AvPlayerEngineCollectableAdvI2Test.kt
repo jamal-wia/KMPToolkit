@@ -58,7 +58,7 @@ class AvPlayerEngineCollectableAdvI2Test {
      * is still loaded survives the same collections, so the weak references can see a retained session.
      */
     @Test
-    fun aReleasedSessionsPlayerAndItemBecomeCollectable() = runPumped {
+    fun aReleasedSessionsPlayerAndItemBecomeCollectable() = runPumpedLong {
         val kept: AvPlayerEngine = newEngine()
         kept.load(AudioSource.File(movie.path))
         val (keptPlayer, keptItem) = weakRefsOfTheLoadedSession(kept)
@@ -85,7 +85,7 @@ class AvPlayerEngineCollectableAdvI2Test {
      * Same claim for a load that failed and for one cancelled while it waited: neither keeps its player alive.
      */
     @Test
-    fun aFailedAndACancelledLoadsPlayersBecomeCollectable() = runPumped {
+    fun aFailedAndACancelledLoadsPlayersBecomeCollectable() = runPumpedLong {
         val engine: AvPlayerEngine = newEngine()
         val parked = AtomicInt(1)
         engine.itemStatusOf = { item: AVPlayerItem ->

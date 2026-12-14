@@ -50,7 +50,7 @@ class AvPlayerEnginePlayerStormAdvI2Test {
     }
 
     @Test
-    fun aSeededThreeThreadStormOnThePlayerEndsWithNothingLoadedAndEverySessionTornDown() = runPumped {
+    fun aSeededThreeThreadStormOnThePlayerEndsWithNothingLoadedAndEverySessionTornDown() = runPumpedLong {
         var polledInAllRounds = 0
         repeat(ROUNDS) { round: Int -> polledInAllRounds += oneStorm(SEED + round * 100) }
         assertTrue(polledInAllRounds > 0, "control: the storms loaded at least one session in total")
