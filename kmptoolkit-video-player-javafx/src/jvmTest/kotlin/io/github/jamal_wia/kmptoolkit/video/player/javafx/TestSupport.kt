@@ -129,13 +129,19 @@ internal object RealMediaRetries {
     /** Retries seen in this JVM, all classes. */
     val total: Int get() = perClass.values.sumOf { it.get() }
 
-    fun record(attempt: Int, error: Throwable) {
+    /**
+     * A retry callback that names the test class that built the engine: the caller is found now, on the test thread, because
+     * the callback itself runs on a coroutine thread whose stack names no test.
+     */
+    fun recorder(): (Int, Throwable) -> Unit {
         val owner: String = StackWalker.getInstance().walk { frames ->
             frames.map { it.className }.filter { it.startsWith(PACKAGE) && !it.contains("RealMediaRetries") && !it.contains("TestSupportKt") }
                 .findFirst().orElse("unknown")
-        }.substringAfterLast('.').substringBefore('$')
-        val seen: Int = perClass.computeIfAbsent(owner) { AtomicInteger() }.incrementAndGet()
-        System.err.println("[javafx-retry] $owner: load attempt $attempt failed (${error.message.orEmpty().take(60)}); retries of this class so far: $seen, all classes: $total")
+        }.substringAfterLast(".").substringBefore("$")
+        return { attempt: Int, error: Throwable ->
+            val seen: Int = perClass.computeIfAbsent(owner) { AtomicInteger() }.incrementAndGet()
+            System.err.println("[javafx-retry] $owner: load attempt $attempt failed (${error.message.orEmpty().take(60)}); retries of this class so far: $seen, all classes: $total")
+        }
     }
 
     private const val PACKAGE: String = "io.github.jamal_wia.kmptoolkit.video.player.javafx"
@@ -158,7 +164,7 @@ internal fun realMediaEngine(
     maxFrameRate = maxFrameRate,
     readyTimeoutMs = if (readyTimeoutMs >= HANG_BOUND_MS) maxOf(readyTimeoutMs, REAL_MEDIA_RETRY_BUDGET_MS + HANG_BOUND_MS) else readyTimeoutMs,
     transientRetryBudgetMs = REAL_MEDIA_RETRY_BUDGET_MS,
-    onTransientRetry = RealMediaRetries::record,
+    onTransientRetry = RealMediaRetries.recorder(),
 )
 
 /** [createJavaFxVideoPlayer] over [realMediaEngine]. */
