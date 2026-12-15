@@ -143,6 +143,7 @@ internal object VlcMediaResolver {
         if (resourcePath.isBlank()) throw FileNotFoundException("VideoSource.Asset path is blank")
         // Class-path names are separated by '/' only. A Windows class loader reading a directory would take a
         // backslash as a separator too and resolve a name that no other host finds.
+        // path-hygiene-ignore: PH1 a host fact about class loaders: only a Windows one reads a backslash as a separator
         if (File.separatorChar == '\\' && File.separatorChar in resourcePath) {
             throw FileNotFoundException("No classpath resource: $resourcePath")
         }

@@ -80,6 +80,7 @@ class UploaderLifecycleChaosRound2AdversarialTest {
     @AfterTest
     fun cleanUp() {
         gate.complete(Unit)
+        // path-hygiene-ignore: PH2 hands the permissions back before the cleanup deletes; harmless where the host has none to hand back
         journalRoot.walkTopDown().forEach { it.setWritable(true) }
         uploads.cancel()
         synchronized(held) { held.forEach { runCatching { it.close() } } }

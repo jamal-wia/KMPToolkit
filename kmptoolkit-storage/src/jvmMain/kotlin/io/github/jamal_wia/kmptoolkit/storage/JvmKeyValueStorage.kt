@@ -245,6 +245,7 @@ internal class JvmKeyValueStorage(
                 refuseUnlessRegularOrAbsent(file.toPath(), "The storage file")
                 return Files.newInputStream(file.toPath())
             } catch (denied: AccessDeniedException) {
+                // path-hygiene-ignore: PH1 a host fact, not a path: only Windows refuses an open while the file is being replaced
                 if (File.separatorChar != '\\' || attempt >= OPEN_BACKOFF_MILLIS.size) throw denied
                 // low-level-sync: blocking-thread - the open runs in a non-suspending block under the store locks; the
                 // wait is bounded (about 255 ms in all) and only Windows takes this path

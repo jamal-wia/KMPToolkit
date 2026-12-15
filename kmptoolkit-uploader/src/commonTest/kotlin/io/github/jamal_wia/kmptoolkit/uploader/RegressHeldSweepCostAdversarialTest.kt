@@ -10,6 +10,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * N1, the per-call store read cost of remembered deliveries (the held-row sweep of the drain): measured at 10 000
@@ -57,7 +58,7 @@ class RegressHeldSweepCostAdversarialTest {
     }
 
     @Test
-    fun `a drain call with ten thousand remembered deliveries reads each of them once and nothing more`() = runTest {
+    fun `a drain call with ten thousand remembered deliveries reads each of them once and nothing more`() = runTest(timeout = HANG_BOUND) {
         val parent = Job()
         try {
             remember(10_000)
@@ -83,7 +84,7 @@ class RegressHeldSweepCostAdversarialTest {
     }
 
     @Test
-    fun `the sweep of remembered deliveries happens once per call and not once per queued item`() = runTest {
+    fun `the sweep of remembered deliveries happens once per call and not once per queued item`() = runTest(timeout = HANG_BOUND) {
         val parent = Job()
         try {
             remember(1_000)
@@ -103,3 +104,6 @@ class RegressHeldSweepCostAdversarialTest {
         }
     }
 }
+
+/** A hang bound, never a timing assertion: the work of these tests grows with the load of the machine. */
+private val HANG_BOUND: kotlin.time.Duration = 300.seconds

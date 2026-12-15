@@ -1,6 +1,8 @@
 package io.github.jamal_wia.kmptoolkit.video.player.vlcj
 
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
+import io.github.jamal_wia.kmptoolkit.video.player.RepeatMode
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlayer
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlayerConfig
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlayerState
@@ -44,6 +46,7 @@ class VlcjSeekDuringEndR5AdversarialTest {
     private val inSetTime = CountDownLatch(1)
     private val gate = CountDownLatch(1)
     private var callbacks: VlcPlayerCallbacks? = null
+    private var looping: Boolean by stateCell(false)
     private val calls: MutableList<String> = CopyOnWriteArrayList()
 
     @AfterTest
@@ -73,8 +76,8 @@ class VlcjSeekDuringEndR5AdversarialTest {
         override fun setVolume(percent: Int) = Unit
         override fun rate(): Float = 1f
         override fun volume(): Int = 100
-        override fun setRepeat(repeat: Boolean) = Unit
-        override fun repeat(): Boolean = false
+        override fun setRepeat(repeat: Boolean) { looping = repeat }
+        override fun repeat(): Boolean = looping
         override fun submit(task: () -> Unit) { taskThread.execute(task) }
         override fun stopParsing() = Unit
         override fun stop() = Unit
@@ -140,6 +143,35 @@ class VlcjSeekDuringEndR5AdversarialTest {
     @Test
     fun `a seek in flight while the end is reported is honoured at its own target`() {
         seekWhileTheEndIsReported(1_000L)
+    }
+
+    @Test
+    fun `a looping seek to the end whose end is reported while it is in flight is not applied again`() {
+        val player: VideoPlayer = createVlcjVideoPlayer(
+            VlcjVideoEngine(vlcArgs = emptyList(), discover = { true }, createRuntime = { runtime }),
+            VideoPlayerConfig(positionUpdateIntervalMs = 20L),
+            Dispatchers.Default,
+        )
+        try {
+            runBlocking { withTimeout(HANG_BOUND_MS) { player.prepare(VideoSource.File(TestClip.file.path)) } }
+            player.setRepeatMode(RepeatMode.One)
+            player.play()
+            fire { playing() }
+            drainTasks()
+            val seeker = thread(name = "seeker", isDaemon = true) { player.seekTo(2_000L) }
+            assertTrue(inSetTime.await(HANG_BOUND_MS, TimeUnit.MILLISECONDS), "the seek never reached libvlc")
+            // The end the seek itself causes, reported before set_time has returned; VLCJ replays the media.
+            fire { finished() }
+            gate.countDown()
+            seeker.join(HANG_BOUND_MS)
+            assertTrue(!seeker.isAlive, "the seeking thread did not return")
+            drainTasks()
+            fire { playing() }
+            drainTasks()
+            assertEquals(listOf("play", "setTime(2000)"), calls.toList(), "the seek to the end ran again in the replay")
+        } finally {
+            player.release()
+        }
     }
 
     private companion object {

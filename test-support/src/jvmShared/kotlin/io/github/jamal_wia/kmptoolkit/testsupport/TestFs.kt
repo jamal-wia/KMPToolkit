@@ -113,6 +113,7 @@ public object TestFs {
         // path-hygiene-ignore: PH2 TestFs is the one place that wraps the POSIX file API for tests, and it falls back to the Windows ACL where that differs
         val posix: PosixFileAttributeView? = Files.getFileAttributeView(path, PosixFileAttributeView::class.java)
         if (posix != null) {
+            // path-hygiene-ignore: PH2 TestFs is the one place that wraps the POSIX file API for tests
             val expected: MutableSet<PosixFilePermission> = mutableSetOf(
                 // path-hygiene-ignore: PH2 TestFs is the one place that wraps the POSIX file API for tests
                 PosixFilePermission.OWNER_READ,

@@ -94,7 +94,7 @@ class AndroidNotifierChurnAdversarialTest {
                     barrier.await(WAIT_SECONDS, TimeUnit.SECONDS)
                     repeat(40) { index: Int ->
                         val result: NotificationResult = post(notifier, "w$worker-${index % 5}", frame("w$worker-$index", (index * 7) % 101))
-                        if (result is NotificationResult.Failed) failures += "worker=$worker index=$index: $result"
+                        if (result is NotificationResult.Failed) failures += "worker=$worker index=$index: ${result.cause?.stackTraceToString()}"
                     }
                 }.onFailure { failures += "poster $worker: $it" }
             }

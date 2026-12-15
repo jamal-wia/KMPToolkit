@@ -72,10 +72,15 @@ class AndroidDownloaderTempStateRound3Test {
             }
             done.set(true)
         }
-        writer.join(60_000)
-        reader.join(10_000)
+        // Hang bounds only: 4000 rounds of file work take as long as the machine makes them, and no verdict follows from the time.
+        writer.join(HANG_BOUND_MS)
+        reader.join(HANG_BOUND_MS)
         assertTrue(!writer.isAlive && !reader.isAlive, "a thread is blocked")
         assertTrue(samples.get() > 100, "only ${samples.get()} samples were taken while the file existed")
         assertEquals(0, none.get(), "tempFileState said None ${none.get()} times of ${samples.get()} while the file existed")
+    }
+
+    private companion object {
+        const val HANG_BOUND_MS: Long = 300_000L
     }
 }

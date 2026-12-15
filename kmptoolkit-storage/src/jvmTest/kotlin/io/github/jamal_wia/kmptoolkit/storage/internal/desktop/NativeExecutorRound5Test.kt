@@ -50,13 +50,16 @@ class NativeExecutorRound5Test {
     /** The first thread it makes ends at once without running the loop, as a thread killed by an Error would; the rest are normal. */
     private class DyingFirstFactory : ThreadFactory {
         val first: CompletableFuture<Thread> = CompletableFuture()
+
+        /** Completed by the body of the first thread: only then is it known to have been started. */
+        val firstRan: CompletableFuture<Unit> = CompletableFuture()
         val created: CopyOnWriteArrayList<Thread> = CopyOnWriteArrayList()
 
         override fun newThread(runnable: Runnable): Thread {
             val thread: Thread = if (first.isDone) {
                 Thread(runnable, "round5-native").apply { isDaemon = true }
             } else {
-                Thread({ }, "round5-dying").apply { isDaemon = true }.also { first.complete(it) }
+                Thread({ firstRan.complete(Unit) }, "round5-dying").apply { isDaemon = true }.also { first.complete(it) }
             }
             created += thread
             return thread
@@ -99,7 +102,10 @@ class NativeExecutorRound5Test {
 
         withTimeout(HANG_BOUND_SECONDS.seconds) {
             val stuck = async(Dispatchers.Default) { executor.call(null) { 1 } }
-            factory.first.get(HANG_BOUND_MS, TimeUnit.MILLISECONDS).join(HANG_BOUND_MS)
+            // The factory hands the thread out before the executor starts it, and joining a thread that has not been
+            // started returns at once: the call below would then find a live thread that goes on to die with both calls queued.
+            factory.firstRan.get(HANG_BOUND_MS, TimeUnit.MILLISECONDS)
+            factory.first.get().join(HANG_BOUND_MS)
             assertFalse(factory.first.get().isAlive, "control: the first native thread is gone")
 
             val next: NativeOutcome<Int> = executor.call(null) { 2 }

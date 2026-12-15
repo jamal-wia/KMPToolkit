@@ -97,8 +97,13 @@ class MediaPlayerEngineForeignCallbackStormAdvA10Test {
                     override fun onBufferingChanged(isBuffering: Boolean) = hear()
                 })
                 // Undispatched: load has taken the engine before the pump loop below can release or cancel it.
+                // A cancellation that lands after load's last check is met by a load that has already returned: the
+                // caller sees the cancellation, and the source is the caller's to release. Only a load that threw
+                // promises to leave nothing.
+                val loadReturned = AtomicBoolean(false)
                 val loading = CoroutineScope(Dispatchers.Default).async(start = CoroutineStart.UNDISPATCHED) {
                     engine.load(AudioSource.Remote(URL))
+                    loadReturned.set(true)
                 }
                 val stop = AtomicBoolean(false)
                 val failure: AtomicReference<Throwable?> = AtomicReference(null)
@@ -123,7 +128,7 @@ class MediaPlayerEngineForeignCallbackStormAdvA10Test {
                     }
                     val outcome: Throwable? = runCatching { loading.await() }.exceptionOrNull()
                     if (outcome == null) succeeded++ else failed++
-                    if (outcome != null) assertNull(engine.livePlayer, "seed $seed round $round: $outcome left a source")
+                    if (!loadReturned.get()) assertNull(engine.livePlayer, "seed $seed round $round: $outcome left a source")
                     engine.release()
                     released.set(true)
                 } finally {

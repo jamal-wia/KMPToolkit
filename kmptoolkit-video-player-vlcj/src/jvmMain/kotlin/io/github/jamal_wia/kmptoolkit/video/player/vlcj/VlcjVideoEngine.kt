@@ -971,9 +971,11 @@ internal class VlcjVideoEngine(
                 // a time the position is the start (set at once, under the lock), unless a seek made
                 // meanwhile holds its target.
                 // A seek not applied yet may reach the ended input, where libvlc ignores it: it is also
-                // parked, and applied once the replay reports Playing.
+                // parked, and applied once the replay reports Playing. A seek to the end is not: this end
+                // may be its own result, and applied again it would end the replay a second time.
                 inOrder(s, atCall = {
-                    if (s.seeksInFlight > 0) s.pendingSeekMs = s.seekTargetMs
+                    val targetBeforeEnd: Boolean = s.lengthMs <= 0L || s.seekTargetMs < s.lengthMs
+                    if (s.seeksInFlight > 0 && targetBeforeEnd) s.pendingSeekMs = s.seekTargetMs
                     if (!s.holdsSeekTarget()) s.timeMs = 0L
                 }) {
                     s.outputBegun = false
