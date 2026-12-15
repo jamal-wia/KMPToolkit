@@ -5,7 +5,6 @@ import io.github.jamal_wia.kmptoolkit.video.player.VideoPlayerState
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSource
 import io.github.jamal_wia.kmptoolkit.video.player.javafx.JavaFxVideoEngine
 import io.github.jamal_wia.kmptoolkit.video.player.javafx.TestClip
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -89,7 +88,6 @@ class JavaFxEndBeforeSeekAdvVBoss1ModelTest {
     }
 
     /** The end is raised first (its handler is queued on the FX thread) and the app's seek is posted right behind it. */
-    @Ignore("pre-existing in the JavaFX engine, not yet fixed: an end of media already queued on the FX thread wins over a seek or stop made around it")
     @Test
     fun aSeekPostedRightBehindTheEndOfMediaLeavesThePlayerPlayingAtTheTarget() = fxModel {
         playerRig {
@@ -117,7 +115,6 @@ class JavaFxEndBeforeSeekAdvVBoss1ModelTest {
      * The other order: the app's seek runs on the FX thread first, and the end the native player had raised before it is
      * delivered right after it (the FX thread was busy, [busyMs] of virtual time).
      */
-    @Ignore("pre-existing in the JavaFX engine, not yet fixed: an end of media already queued on the FX thread wins over a seek or stop made around it")
     @Test
     fun aSeekThatRunsBeforeAnEarlierEndOfMediaLeavesThePlayerPlayingAtTheTarget() {
         val failures: MutableList<String> = mutableListOf()
@@ -147,7 +144,6 @@ class JavaFxEndBeforeSeekAdvVBoss1ModelTest {
      * seek away from the end (or a `stop()` ...) is dropped as stale"): the end is raised first, the app's `stop()` is posted
      * right behind it. The player must end `Ready` at 0, as `stop()` promises, not `Completed`.
      */
-    @Ignore("pre-existing in the JavaFX engine, not yet fixed: an end of media already queued on the FX thread wins over a seek or stop made around it")
     @Test
     fun aStopPostedRightBehindTheEndOfMediaLeavesThePlayerStopped() = fxModel {
         playerRig {

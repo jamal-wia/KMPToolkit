@@ -158,6 +158,10 @@ internal class JavaFxVideoEngine(
             current.playback?.also { current.seeksInFlight++ }
         }
         playback?.seekTo(positionMs)
+        // An end being reported right now was decided without this seek: it finishes first, so the player above
+        // takes it as made before the seek. See Session.endGate.
+        // low-level-sync: non-suspending-spi - seekTo is a non-suspending SPI method; a barrier on the session lock
+        synchronized(lock) {}
     }
 
     override fun setSpeed(speed: Float) {
@@ -309,6 +313,11 @@ internal class JavaFxVideoEngine(
         override fun onBuffering(isBuffering: Boolean) = deliver { it.onBufferingChanged(isBuffering) }
 
         override fun onCompleted() = deliver { it.onCompleted() }
+
+        override fun endGate(block: () -> Unit) {
+            // low-level-sync: native-callback - FX-thread callback; the end is decided and reported under the session lock
+            synchronized(lock) { block() }
+        }
 
         override fun onFailed(cause: Throwable) = deliver { it.onFailed(cause) }
 

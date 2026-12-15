@@ -52,6 +52,12 @@ internal class FxPlayback private constructor(
         fun onVideoSize(size: VideoSize?)
         fun onBuffering(isBuffering: Boolean)
         fun onCompleted()
+
+        /**
+         * Runs [block], which decides whether the end of a source stands and reports it, so that no seek can be called
+         * between the decision and the report (see `JavaFxVideoEngine.seekTo`).
+         */
+        fun endGate(block: () -> Unit): Unit = block()
         fun onFailed(cause: Throwable)
         fun onFrame(frame: VideoFrame)
     }
@@ -81,6 +87,17 @@ internal class FxPlayback private constructor(
      */
     private var loopingAtDecision: Boolean? = null
     private var atEnd: Boolean = false
+
+    /** The target of the latest [seekTo], written on the caller's thread before its ticket. */
+    private val latestSeekTarget: MutableStateFlow<Long> = MutableStateFlow(0L)
+
+    /** The ticket, target and time of the latest [seekTo] that ran; FX thread. */
+    private var appliedSeek: Long = 0L
+    private var appliedSeekTargetMs: Long = 0L
+    private var appliedSeekNanos: Long? = null
+
+    /** A seek of the caller ran between JavaFX's loop decision and its end handler. */
+    private var soughtSinceDecision: Boolean = false
 
     // The source ended and the native player could not be paused (see [FxHost.pauseAtEndWedges]): it still reads
     // PLAYING, must not be told to pause, and is paused by the next seek.
@@ -238,7 +255,10 @@ internal class FxPlayback private constructor(
             override fun onMediaError() = fail(native.mediaError ?: native.playerError)
 
             override fun onCycleDecision() {
-                if (!disposed) loopingAtDecision = looping
+                if (!disposed) {
+                    loopingAtDecision = looping
+                    soughtSinceDecision = false
+                }
                 // JavaFX restarts a looping source with a native seek of its own in this same task and posts the end handler as a
                 // later one: record the restart here, so a call that reaches the FX thread between the two finds it as the
                 // handler leaves it: a speed is held back like one given after any other native seek (see [setSpeed]), and a
@@ -265,15 +285,29 @@ internal class FxPlayback private constructor(
                     // onCycleDecision), for a call that lands between that task and this handler; stamping again here,
                     // slightly after JavaFX's seek, errs on the safe side.
                     lastNativeSeekNanos = host.nanoTime()
-                    atLoopRestart = true
+                    // A seek that ran since the decision moved the playhead off the restart: a speed held for the wrap
+                    // is then held for that seek only, or it would wait for the next wrap.
+                    val sought: Boolean = soughtSinceDecision
+                    soughtSinceDecision = false
+                    atLoopRestart = !sought
                     // The native player starts the next cycle at normal speed (macOS), so a speed other than 1 is lost
                     // here unless it is given again.
-                    deferRate(afterWrap = true)
+                    deferRate(afterWrap = !sought)
+                    if (sought && deferredRate != null) {
+                        deferredNotBeforeNanos = host.nanoTime() + SEEK_RATE_SETTLE_NANOS
+                    }
                     return
                 }
                 // A loop decision whose looping was switched off before this handler ran (see [loopingAtDecision]) recorded a
                 // loop restart; the clip ends here instead, and the replay from an end makes its own seek (see [start]).
                 atLoopRestart = false
+                sink.endGate { endOfSource(javaFxLooped) }
+            }
+
+            private fun endOfSource(javaFxLooped: Boolean) {
+                // A seek called around this end supersedes it: JavaFX is left playing and goes on from the target.
+                // Not for the end of a cycle JavaFX restarted: its playhead has already left the end.
+                if (!javaFxLooped && endSuperseded()) return
                 atEnd = true
                 endedUnpaused = host.pauseAtEndWedges
                 // JavaFX leaves its status at PLAYING after the last cycle ends. The player reports
@@ -314,6 +348,20 @@ internal class FxPlayback private constructor(
         })
         // Anything already failed before the handlers were installed.
         (native.playerError ?: native.mediaError)?.let { fail(it) }
+    }
+
+    /**
+     * Whether an end of media that is being handled was overtaken by a seek away from it: one called and not run yet, or
+     * one that ran too recently for playback to have gone from its target to the end, so the end was raised before it.
+     */
+    private fun endSuperseded(): Boolean {
+        val duration: Double = native.durationMs
+        if (!(duration > 0.0) || duration.isInfinite()) return false
+        if (latestSeek.value != appliedSeek) return latestSeekTarget.value < duration
+        val soughtAt: Long = appliedSeekNanos ?: return false
+        val distance: Double = duration - appliedSeekTargetMs - END_SLACK_MS
+        val elapsedMs: Double = (host.nanoTime() - soughtAt) / NANOS_PER_MILLI
+        return distance > 0.0 && elapsedMs * MAX_PLAYBACK_RATE < distance
     }
 
     fun start(): Unit = host.post {
@@ -529,6 +577,7 @@ internal class FxPlayback private constructor(
     }
 
     fun seekTo(positionMs: Long) {
+        latestSeekTarget.value = positionMs
         val ticket: Long = latestSeek.updateAndGet { it + 1 }
         host.post {
             // A newer seek is queued behind this one and overrides its position: skip the native work.
@@ -537,6 +586,10 @@ internal class FxPlayback private constructor(
             // block still behind it. onSeekApplied still answers every seek, a skipped one included.
             if (!disposed && ticket == latestSeek.value) {
                 atEnd = false
+                appliedSeek = ticket
+                appliedSeekTargetMs = positionMs
+                appliedSeekNanos = host.nanoTime()
+                if (loopingAtDecision != null) soughtSinceDecision = true
                 native.seek(positionMs.toDouble())
                 // A seek made on the paused player is the one [resumeSeekMs] stood for.
                 resumeSeekMs = null
@@ -955,6 +1008,13 @@ internal class FxPlayback private constructor(
     }
 
     companion object {
+
+        /** JavaFX plays no faster than this; the bound of how soon an end can follow a seek. */
+        private const val MAX_PLAYBACK_RATE: Double = 8.0
+
+        /** A seek may land this far past its target and still be that seek. */
+        private const val END_SLACK_MS: Double = 100.0
+        private const val NANOS_PER_MILLI: Double = 1_000_000.0
 
         /** How far the playhead must move, at normal speed, before a rate deferred at a loop wrap is given (see [deferRate]). */
         private const val LOOP_RATE_SETTLE_MS: Double = 200.0

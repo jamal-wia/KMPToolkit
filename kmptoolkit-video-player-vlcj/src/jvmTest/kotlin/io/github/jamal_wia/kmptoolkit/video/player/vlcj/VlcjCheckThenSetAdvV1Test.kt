@@ -12,7 +12,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -163,7 +162,6 @@ class VlcjCheckThenSetAdvV1Test {
         assertTrue(listOf(holder, a, b).none { it.isAlive }, "a callback thread did not finish")
     }
 
-    @Ignore("Pre-existing in the vlcj engine and not yet fixed: the change decision is made outside the listener lock, so two overlapping native callbacks could report a duplicate or reversed buffering or size change.")
     @Test
     fun `VL-16 two concurrent buffering callbacks tell the listener one stall not two`() {
         val callbacks: VlcPlayerCallbacks = loadClip()
@@ -194,7 +192,6 @@ class VlcjCheckThenSetAdvV1Test {
         assertEquals(0, duplicates, "$duplicates of $ROUNDS rounds reported one stall more than once (onBufferingChanged(true) twice for one change)")
     }
 
-    @Ignore("Pre-existing in the vlcj engine and not yet fixed: the change decision is made outside the listener lock, so two overlapping native callbacks could report a duplicate or reversed buffering or size change.")
     @Test
     fun `VL-17 two concurrent size callbacks for one new size tell the listener once`() {
         val callbacks: VlcPlayerCallbacks = loadClip()
@@ -224,7 +221,6 @@ class VlcjCheckThenSetAdvV1Test {
         assertEquals(0, duplicates, "$duplicates of $ROUNDS rounds reported one size change more than once")
     }
 
-    @Ignore("Pre-existing in the vlcj engine and not yet fixed: the change decision is made outside the listener lock, so two overlapping native callbacks could report a duplicate or reversed buffering or size change.")
     @Test
     fun `VL-16 a stall decided later is never delivered earlier`() {
         val rounds: MutableList<String> = mutableListOf()
@@ -255,7 +251,6 @@ class VlcjCheckThenSetAdvV1Test {
         assertEquals(emptyList(), rounds, "the listener's last word must equal the engine's last decision")
     }
 
-    @Ignore("Pre-existing in the vlcj engine and not yet fixed: the change decision is made outside the listener lock, so two overlapping native callbacks could report a duplicate or reversed buffering or size change.")
     @Test
     fun `VL-17 a size decided later is never delivered earlier`() {
         gatedRound(
@@ -272,7 +267,6 @@ class VlcjCheckThenSetAdvV1Test {
         )
     }
 
-    @Ignore("Pre-existing in the vlcj engine and not yet fixed: the change decision is made outside the listener lock, so two overlapping native callbacks could report a duplicate or reversed buffering or size change.")
     @Test
     fun `VL-17 the decoder buffer size never replaces a parsed size that became known meanwhile`() {
         val parsed = VideoSize(64, 48) // what parsing finds: the displayed size

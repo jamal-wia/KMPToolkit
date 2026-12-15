@@ -4,7 +4,6 @@ import io.github.jamal_wia.kmptoolkit.video.player.VideoSource
 import io.github.jamal_wia.kmptoolkit.video.player.javafx.JavaFxVideoEngine
 import io.github.jamal_wia.kmptoolkit.video.player.javafx.NativeEvents
 import io.github.jamal_wia.kmptoolkit.video.player.javafx.TestClip
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -169,10 +168,6 @@ class JavaFxGapBeforeLoopEndAdvVBoss3ModelTest {
         assertEquals(null, speedCase(inGap = true))
     }
 
-    @Ignore(
-        "pre-existing in the JavaFX engine, not yet fixed: a seek past the middle of the clip made between JavaFX's loop decision " +
-            "and its end handler holds a speed other than 1 back until the next wrap",
-    )
     @Test
     fun `a seek made as a looping clip wraps does not hold the speed back for the rest of the cycle`() {
         val control: String? = seekCase(inGap = false)

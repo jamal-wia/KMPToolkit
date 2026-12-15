@@ -65,9 +65,8 @@ The asset lookup is asked once and can be abandoned. The steps JavaFX needs afte
 toolkit, the engine's check of a `File` source (a hung file system), and the probe that opens the media. A cancelled
 `prepare` or `loadTimeout` does not end them early: `prepare` returns when they do (the toolkit start is bounded by its
 own start timeout, about 10 s; a hung file system has no bound). They run on `Dispatchers.IO`, so an application that
-keeps that dispatcher full also delays them. The same holds for the availability probe, which blocks its caller. This is one of the
-two desktop exceptions to "`loadTimeout` bounds `prepare`"; the other is the creation of the libvlc instance in the
-[VLCJ engine](../kmptoolkit-audio-player-vlcj/05-platform-notes.md#known-limits).
+keeps that dispatcher full also delays them. The same holds for the availability probe, which blocks its caller. This is the
+desktop exception to "`loadTimeout` bounds `prepare`".
 
 ## Threading
 
@@ -87,9 +86,8 @@ two desktop exceptions to "`loadTimeout` bounds `prepare`"; the other is the cre
 - On macOS, a first access to Desktop or Documents files can raise the system's privacy (TCC) prompt.
 - The rules of the shared native-player code (resume at speed, the freeze windows) are those of the video engine; see
   [`kmptoolkit-video-player-javafx/05-platform-notes.md`](../kmptoolkit-video-player-javafx/05-platform-notes.md).
-- A seek or `stop()` made while the end of the clip is already waiting on the FX application thread can be lost: the player
-  reads `PlayerState.Completed`. On a looping clip a seek made as it wraps can be undone by the restart, or leave the clip at
-  normal speed until the next wrap (see "Known issue: a seek or stop made as the clip reaches its end can be lost" in
+- A seek or `stop()` made as the clip reaches its end wins over that end. On a looping clip a seek made as it wraps can be
+  undone by the restart (see "Known issue: a seek made as a looping clip wraps can be undone" in
   [`kmptoolkit-video-player-javafx/05-platform-notes.md`](../kmptoolkit-video-player-javafx/05-platform-notes.md)).
 - On macOS, replaying a finished track at a speed other than 1 (`play()` or `replay()` from `Completed`, or `stop()` then
   `play()`) can leave the player `Playing` with the playhead at 0, mostly on MP3 (about one replay in five at 1.5x and 2x in

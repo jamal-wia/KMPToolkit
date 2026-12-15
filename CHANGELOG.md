@@ -194,6 +194,13 @@ player joins the audio player, and the iOS audio and video modules share one aud
   end wins over that end.
 - `kmptoolkit-files`: `createAppDirectories` on the desktop JVM judges and joins paths by the syntax its `FileAccess`
   reads, so it works with the POSIX `FakeFileAccess` of `kmptoolkit-files-testing` on a Windows host.
+- Desktop video engines (and the audio players over them): a seek or `stop()` made as the source reached its end wins
+  over that end (`kmptoolkit-video-player-vlcj`, `-javafx`).
+- `kmptoolkit-video-player-vlcj`: a seek made as a looping source wraps is applied after the restart; overlapping libvlc
+  callbacks report one buffering or size change once and in order; a cancelled load no longer waits for the creation of
+  the libvlc instance, and `release`/dispose never wait for it.
+- `kmptoolkit-video-player-javafx`: a seek made as a looping clip wraps no longer holds the speed back until the next
+  wrap; a JavaFX toolkit that fails with an `AssertionError` or `InternalError` is reported as not available.
 - `kmptoolkit-storage` (desktop): on Windows a store whose name cannot be a file name (`a:b`, `CON`) answers with a
   typed failure instead of throwing, and a read that meets a concurrent write or clear is retried instead of
   failing with "access denied".
