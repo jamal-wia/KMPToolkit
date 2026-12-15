@@ -3,6 +3,8 @@
 package io.github.jamal_wia.kmptoolkit.files
 
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.testsupport.PathSyntax
+import io.github.jamal_wia.kmptoolkit.testsupport.TestFs
 import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import java.io.File
 import java.nio.file.Files
@@ -36,39 +38,49 @@ class BossOneJvmR1Test {
 
     @AfterTest
     fun tearDown() {
-        root.walkBottomUp().forEach { file: File ->
-            // path-hygiene-ignore: PH2 teardown restores the permission bits a POSIX-only test dropped
-            file.setReadable(true, false)
-            // path-hygiene-ignore: PH2 teardown restores the permission bits a POSIX-only test dropped
-            file.setWritable(true, false)
-            // path-hygiene-ignore: PH2 teardown restores the permission bits a POSIX-only test dropped
-            file.setExecutable(true, false)
-        }
         root.deleteRecursively()
     }
 
-    /** Makes [directory] enterable and writable but not readable; skips when that does not hold (a super-user). */
-    private fun makeUnreadable(directory: File) {
+    /**
+     * Makes [directory] enterable and writable but not readable (POSIX mode bits; on Windows a deny entry for listing
+     * it); returns the restorer. Skips only where the host ignores permissions (a POSIX super-user).
+     */
+    private fun makeUnreadable(directory: File): AutoCloseable {
         assertTrue(directory.isDirectory)
-        TestHost.assumePosixFileSemantics("a directory that can be entered but not opened for reading")
-        // path-hygiene-ignore: PH2 guarded by assumePosixFileSemantics and by the enforcement check below
-        assumeTrue("cannot drop read permission here", directory.setReadable(false, false))
-        assumeTrue("read permission is not enforced for this user", directory.list() == null)
+        val restore: AutoCloseable = TestFs.makeUnreadable(directory)
+        val enforced: Boolean = directory.list() == null
+        if (!enforced) restore.close()
+        if (TestHost.pathSyntax == PathSyntax.WINDOWS) {
+            assertTrue(enforced, "a deny entry binds administrators too: listing $directory must fail")
+        } else {
+            assumeTrue("read permission is not enforced for this user", enforced)
+        }
+        return restore
+    }
+
+    /**
+     * What a write that has to sync [directory] answers when that directory cannot be opened for reading. Windows
+     * cannot open a directory for a sync at all (NTFS journals the rename), so there is nothing to fail there.
+     */
+    private fun assertDirectorySyncAnswer(result: FileResult<Unit>) {
+        if (TestHost.pathSyntax == PathSyntax.WINDOWS) {
+            assertEquals(FileResult.Success(Unit), result)
+        } else {
+            assertTrue(result.errorOrNull() is FileError.Io, "expected Io from the failed directory sync, was $result")
+        }
     }
 
     @Test
-    fun `a SyncedWithDirectory write into a directory that cannot be opened for its sync is Io with the new bytes in place`() {
+    fun `a SyncedWithDirectory write into a directory that cannot be opened for its sync keeps the new bytes and reports the failed sync`() {
         val dir: File = File(root, "d").apply { assertTrue(mkdirs()) }
         val target: String = File(dir, "f").path
         assertTrue(files.writeAtomically(target, "old".encodeToByteArray()).isSuccess)
-        makeUnreadable(dir)
-        val result: FileResult<Unit> =
-            files.writeAtomically(target, "new".encodeToByteArray(), WriteOptions(durability = Durability.SyncedWithDirectory))
-        val error: FileError? = result.errorOrNull()
-        assertTrue(error is FileError.Io, "expected Io from the failed directory sync, was $result")
-        assertEquals("new", files.readBytes(target, 100).getOrNull()?.decodeToString())
-        // path-hygiene-ignore: PH2 restores the read bit dropped above on a POSIX host
-        dir.setReadable(true, false)
+        makeUnreadable(dir).use {
+            val result: FileResult<Unit> =
+                files.writeAtomically(target, "new".encodeToByteArray(), WriteOptions(durability = Durability.SyncedWithDirectory))
+            assertDirectorySyncAnswer(result)
+            assertEquals("new", files.readBytes(target, 100).getOrNull()?.decodeToString())
+        }
         assertEquals(listOf("f"), dir.list()?.sorted(), "no temporary file may be left")
     }
 
@@ -76,20 +88,21 @@ class BossOneJvmR1Test {
     fun `a Synced write into the same directory never syncs it and succeeds`() {
         val dir: File = File(root, "d").apply { assertTrue(mkdirs()) }
         val target: String = File(dir, "f").path
-        makeUnreadable(dir)
-        assertEquals(FileResult.Success(Unit), files.writeAtomically(target, "new".encodeToByteArray()))
-        assertEquals("new", files.readBytes(target, 100).getOrNull()?.decodeToString())
+        makeUnreadable(dir).use {
+            assertEquals(FileResult.Success(Unit), files.writeAtomically(target, "new".encodeToByteArray()))
+            assertEquals("new", files.readBytes(target, 100).getOrNull()?.decodeToString())
+        }
     }
 
     @Test
-    fun `durable createDirectories under a parent that cannot be opened for its sync is Io and the directory exists`() {
+    fun `durable createDirectories under a parent that cannot be opened for its sync reports the failed sync and the directory exists`() {
         val parent: File = File(root, "p").apply { assertTrue(mkdirs()) }
-        makeUnreadable(parent)
-        val made: String = File(parent, "new").path
-        val result: FileResult<Unit> = files.createDirectories(made, durable = true)
-        assertTrue(result.errorOrNull() is FileError.Io, "expected Io from the failed sync, was $result")
-        assertEquals(FileKind.Directory, files.metadata(made)?.kind)
-        assertEquals(FileResult.Success(Unit), files.createDirectories(File(parent, "other").path, durable = false))
+        makeUnreadable(parent).use {
+            val made: String = File(parent, "new").path
+            assertDirectorySyncAnswer(files.createDirectories(made, durable = true))
+            assertEquals(FileKind.Directory, files.metadata(made)?.kind)
+            assertEquals(FileResult.Success(Unit), files.createDirectories(File(parent, "other").path, durable = false))
+        }
     }
 
     @Test
