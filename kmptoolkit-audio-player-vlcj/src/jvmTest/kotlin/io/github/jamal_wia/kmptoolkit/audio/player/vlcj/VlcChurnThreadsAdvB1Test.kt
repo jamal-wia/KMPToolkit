@@ -17,29 +17,31 @@ import kotlinx.coroutines.withTimeout
  */
 class VlcChurnThreadsAdvB1Test {
 
-    private fun engineThreads(): Int = Thread.getAllStackTraces().keys.count {
+    private fun engineThreads(): Set<Thread> = Thread.getAllStackTraces().keys.filterTo(mutableSetOf()) {
         it.isAlive && it.name.startsWith("kmptoolkit-vlcj")
     }
 
+    // Judged by thread identity, not by a count: engine threads of an earlier test class die while this churn starts
+    // its own, so a count can show no rise (or no fall) whatever this churn did.
     @Test
     fun `churned players leave no engine threads behind once idle`() {
-        val before: Int = engineThreads()
-        var peak: Int = before
+        val before: Set<Thread> = engineThreads()
+        val started: MutableSet<Thread> = mutableSetOf()
         repeat(CYCLES) {
             val player: AudioPlayer = createVlcjAudioPlayer()
             runBlocking { withTimeout(HANG_MS) { player.prepare(AudioSource.Remote("https://example.invalid/b1-churn.mp3")) } }
             player.release()
-            peak = maxOf(peak, engineThreads())
+            started += engineThreads() - before
         }
-        assertTrue(peak > before, "control: the churn did start engine threads (peak=$peak before=$before)")
+        assertTrue(started.isNotEmpty(), "control: the churn did start engine threads (before=${before.size})")
         val step = CountDownLatch(1)
-        var after: Int = engineThreads()
+        var left: Set<Thread> = engineThreads() - before
         repeat((SETTLE_BOUND_MS / STEP_MS).toInt()) {
-            if (after <= before) return@repeat
+            if (left.isEmpty()) return@repeat
             step.await(STEP_MS, TimeUnit.MILLISECONDS)
-            after = engineThreads()
+            left = engineThreads() - before
         }
-        assertTrue(after <= before, "engine threads before=$before peak=$peak after=$after")
+        assertTrue(left.isEmpty(), "engine threads the churn started are still alive: ${left.map { it.name }} (started ${started.size})")
     }
 
     private companion object {
