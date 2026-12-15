@@ -62,7 +62,9 @@ internal fun resolveSourceUri(source: VideoSource, classLoader: ClassLoader): St
 internal fun fileUri(file: File): String {
     val absolute: String = file.absolutePath
     if (Normalizer.isNormalized(absolute, Normalizer.Form.NFC)) return file.toURI().toString()
+    // path-hygiene-ignore: PH1 the separator is turned into the URI '/' here, and only on the host that has another one
     val path: String = absolute.replace(File.separatorChar, '/')
+    // path-hygiene-ignore: PH5 path is already a URI path with '/' only: a drive path (C:/..) has no leading slash and needs "file:/"
     val encoded: StringBuilder = StringBuilder(if (path.startsWith("/")) "file:" else "file:/")
     for (byte: Byte in path.toByteArray(Charsets.UTF_8)) {
         val code: Int = byte.toInt() and 0xFF
