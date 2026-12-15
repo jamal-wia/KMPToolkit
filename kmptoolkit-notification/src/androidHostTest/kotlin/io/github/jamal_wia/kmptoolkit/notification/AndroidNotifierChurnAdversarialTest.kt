@@ -6,6 +6,8 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.jamal_wia.kmptoolkit.permission.CommonPermission
+import io.github.jamal_wia.kmptoolkit.permission.Permission
+import io.github.jamal_wia.kmptoolkit.permission.PermissionController
 import io.github.jamal_wia.kmptoolkit.permission.PermissionStatus
 import io.github.jamal_wia.kmptoolkit.permission.testing.FakePermissionController
 import java.util.concurrent.CyclicBarrier
@@ -15,7 +17,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Duration
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
@@ -30,7 +35,22 @@ class AndroidNotifierChurnAdversarialTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val manager: NotificationManager get() = context.getSystemService(NotificationManager::class.java)
     private val shown: List<Notification> get() = shadowOf(manager).allNotifications
-    private val permissions = FakePermissionController(defaultStatus = PermissionStatus.Granted)
+    private val fakePermissions = FakePermissionController(defaultStatus = PermissionStatus.Granted)
+
+    /**
+     * The fake is documented as not thread-safe (its call log is a plain list), and the flood test asks from eight threads:
+     * an unsynchronised append lost a race there (`ArrayIndexOutOfBoundsException` in `ArrayList.add`, found at round 3022 of
+     * 4000). Every call goes through one mutex, so the notifier is what is under test, not the fake.
+     */
+    private val permissions: PermissionController = object : PermissionController {
+        private val mutex = Mutex()
+        override suspend fun check(permission: Permission): PermissionStatus = mutex.withLock { fakePermissions.check(permission) }
+        override suspend fun request(permission: Permission): PermissionStatus = mutex.withLock { fakePermissions.request(permission) }
+        override suspend fun request(permissions: Collection<Permission>): Map<Permission, PermissionStatus> =
+            mutex.withLock { fakePermissions.request(permissions) }
+        override fun observe(permission: Permission): Flow<PermissionStatus> = fakePermissions.observe(permission)
+        override fun openSettings(permission: Permission): Boolean = fakePermissions.openSettings(permission)
+    }
     private val channel = NotificationChannelSpec(id = "churn", name = "Churn")
 
     private fun frame(title: String, percent: Int? = null): LocalNotification = LocalNotification(
@@ -126,7 +146,7 @@ class AndroidNotifierChurnAdversarialTest {
     fun `posts a gate rejects leave no coalescing state and the first frame afterwards still posts`() {
         val coalescer = ProgressCoalescer(minInterval = Duration.ZERO)
         val notifier: Notifier = notifier(coalescer)
-        permissions.setStatus(CommonPermission.Notifications, PermissionStatus.Denied())
+        fakePermissions.setStatus(CommonPermission.Notifications, PermissionStatus.Denied())
 
         repeat(200) { index: Int ->
             assertEquals(NotificationResult.PermissionDenied, post(notifier, "id-$index", frame("t", 10 + index % 80)))
@@ -134,7 +154,7 @@ class AndroidNotifierChurnAdversarialTest {
 
         assertEquals(0, coalescer.postedCountForTest())
         assertEquals(0, coalescer.latestCountForTest())
-        permissions.setStatus(CommonPermission.Notifications, PermissionStatus.Granted)
+        fakePermissions.setStatus(CommonPermission.Notifications, PermissionStatus.Granted)
         assertEquals(NotificationResult.Posted, post(notifier, "id-0", frame("t", 10)))
     }
 
