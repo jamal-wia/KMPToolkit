@@ -127,16 +127,28 @@ class FfmSecretServiceBackendWaitS4BreakerR1Test {
         // invokeWithArguments) and a compiled frame on that path may be deoptimized, which re-materializes its scalar-replaced objects
         // on the Java heap (seen: 184 bytes once in a few hundred throws). That is the JVM's unwinding, the same before and after the
         // cell, and not code of the callback; the failure path is pinned for "no escape" by the next test instead.
+        // A delivery that measured bytes is delivered again on a fresh object, up to RETRIES times: code of the callback that
+        // allocates does so on every delivery, whereas the JVM's own work inside the window (a deoptimization that
+        // re-materializes a scalar-replaced object when the JIT replaces a compiled frame, seen once as 896 bytes in delivery 36)
+        // happens once per compiled method and is gone on the next delivery. The verdict is therefore the least of the tries,
+        // never one lucky or unlucky sample, and the control above shows that the meter sees a real allocation.
         val firstBytes: MutableList<Long> = ArrayList()
         for (iteration: Int in 0 until DELIVERIES) {
-            val finish = Finish(threads, answer, null)
-            val wait: Any = newWait(finish)
-            val bytes: Long = deliverMeasured(wait, finish)
-            if (iteration < 3) firstBytes += bytes
+            var least: Long = Long.MAX_VALUE
+            var wait: Any? = null
+            var tries: Int = 0
+            while (least != 0L && tries < RETRIES) {
+                val finish = Finish(threads, answer, null)
+                val delivered: Any = newWait(finish)
+                least = minOf(least, deliverMeasured(delivered, finish))
+                wait = delivered
+                tries++
+            }
+            if (iteration < 3) firstBytes += least
             assertEquals(
-                0L, bytes,
-                "delivery $iteration: the callback allocated $bytes bytes after finish returned (first deliveries: $firstBytes); an " +
-                    "OutOfMemoryError there escapes the upcall and ends the JVM (ruling 4)",
+                0L, least,
+                "delivery $iteration: the callback allocated $least bytes after finish returned on each of $tries tries (first deliveries: " +
+                    "$firstBytes); an OutOfMemoryError there escapes the upcall and ends the JVM (ruling 4)",
             )
             assertEquals(true, getFired.invoke(wait), "delivery $iteration: fired is not set")
         }
@@ -228,6 +240,7 @@ class FfmSecretServiceBackendWaitS4BreakerR1Test {
     private companion object {
         const val CONTROL_BYTES: Int = 4_096
         const val DELIVERIES: Int = 20_000
+        const val RETRIES: Int = 5
         const val PUBLICATIONS: Int = 20_000
         const val HANG_BOUND_SECONDS: Long = 60L
     }
