@@ -1,17 +1,24 @@
 package io.github.jamal_wia.kmptoolkit.video.player.vlcj
 
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.testsupport.PathSyntax
+import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSource
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
+import java.net.StandardProtocolFamily
 import java.net.URL
 import java.net.URLConnection
 import java.net.URLStreamHandler
+import java.net.UnixDomainSocketAddress
+import java.nio.channels.ServerSocketChannel
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -69,13 +76,31 @@ class VlcjHostileSourcesR7AdversarialTest {
     @Test
     fun `a named pipe and a device file are refused at once instead of being opened`() {
         val pipe = File(dir.toFile(), "pipe.mp4")
-        val made: Boolean = runCatching { ProcessBuilder("mkfifo", pipe.path).start().waitFor() == 0 }.getOrDefault(false)
-        Assume.assumeTrue("mkfifo is not available here", made && pipe.exists())
-        val began: Long = System.nanoTime()
-        assertFailsWith<FileNotFoundException> { VlcMediaResolver.resolve(VideoSource.File(pipe.path), loader) }
-        val device = File("/dev/zero")
-        if (device.exists()) assertFailsWith<FileNotFoundException> { VlcMediaResolver.resolve(VideoSource.File(device.path), loader) }
-        assertTrue((System.nanoTime() - began) / 1_000_000L < 2_000L, "checking a pipe or a device blocked")
+        createSpecialFile(pipe)
+        assertTrue(pipe.exists() && !pipe.isFile, "control: a special file is there")
+        val devices: List<String> = if (TestHost.pathSyntax == PathSyntax.WINDOWS) listOf("NUL") else listOf("/dev/zero")
+        // A hang bound, not a verdict: an implementation that opens the pipe blocks until a peer appears.
+        CompletableFuture.runAsync {
+            for (path: String in listOf(pipe.path) + devices) {
+                assertFailsWith<FileNotFoundException>(path) { VlcMediaResolver.resolve(VideoSource.File(path), loader) }
+            }
+        }.get(60, TimeUnit.SECONDS)
+    }
+
+    /**
+     * A file that is neither a regular file nor a directory: a named pipe on POSIX. Windows has no pipe inside a
+     * directory, so there it is a Unix domain socket file, bound at a short path and moved into place.
+     */
+    private fun createSpecialFile(file: File) {
+        if (TestHost.pathSyntax == PathSyntax.WINDOWS) {
+            val short: File = Files.createTempDirectory("k").toFile()
+            val socket = File(short, "s")
+            ServerSocketChannel.open(StandardProtocolFamily.UNIX).use { it.bind(UnixDomainSocketAddress.of(socket.toPath())) }
+            Files.move(socket.toPath(), file.toPath())
+            short.delete()
+        } else {
+            assertEquals(0, ProcessBuilder("mkfifo", file.path).start().waitFor(), "mkfifo")
+        }
     }
 
     @Test
