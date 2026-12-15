@@ -2,6 +2,7 @@ package io.github.jamal_wia.kmptoolkit.video.player
 
 import android.content.Context
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.test.utils.robolectric.TestPlayerRunHelper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.jamal_wia.kmptoolkit.video.player.Media3TestSupport.SOURCE_DURATION_MS
@@ -40,7 +41,15 @@ class Media3NumericExtremesD1R14AdversarialTest {
         ShadowLooper.idleMainLooper()
     }
 
-    private fun settle() = repeat(10) { ShadowLooper.idleMainLooper() }
+    /**
+     * Drains the main looper and waits for ExoPlayer's own playback thread to take every command: that thread reports
+     * changed playback parameters back, and a report of the previous speed must not arrive after the next one was set.
+     */
+    private fun settle() {
+        repeat(10) { ShadowLooper.idleMainLooper() }
+        exo?.let { TestPlayerRunHelper.runUntilPendingCommandsAreFullyHandled(it) }
+        repeat(10) { ShadowLooper.idleMainLooper() }
+    }
 
     private val floats: List<Float> = listOf(
         Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, 0f, -0f, Float.MIN_VALUE, 1e-30f, -1e-30f,
