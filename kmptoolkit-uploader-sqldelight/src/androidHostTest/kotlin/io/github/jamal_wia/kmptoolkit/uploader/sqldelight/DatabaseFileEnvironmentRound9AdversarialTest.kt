@@ -115,7 +115,8 @@ class DatabaseFileEnvironmentRound9AdversarialTest {
         real { storage.store.insertKeep(anItem("before")) }
         val file: File = dbFile("r9-unlinked")
         // Windows refuses to delete a file that is open, so there the running store keeps its file and its rows.
-        assertEquals(TestHost.pathSyntax == PathSyntax.POSIX, file.delete(), "unlinking the open database file")
+        val unlinked: Boolean = TestHost.pathSyntax == PathSyntax.POSIX
+        assertEquals(unlinked, file.delete(), "unlinking the open database file")
         File(file.path + "-wal").delete()
         File(file.path + "-shm").delete()
         File(file.path + "-journal").delete()
@@ -123,7 +124,12 @@ class DatabaseFileEnvironmentRound9AdversarialTest {
         storage.close()
         val fresh: UploaderStorage = open("r9-unlinked")
         val seen: List<String> = real { fresh.store.getAllActive().map { it.id } }
-        assertTrue(seen.none { it == "before" } || file.exists(), "a row came back from a file that was unlinked: $seen")
+        if (unlinked) {
+            assertFalse("before" in seen, "a row came back from a file that was unlinked: $seen")
+        } else {
+            assertTrue(file.exists(), "the file the store still holds is gone")
+            assertTrue("before" in seen, "the refused unlink lost the row of the running store: $seen")
+        }
         real { fresh.store.insertKeep(anItem("after")) }
         assertNotNull(real { fresh.store.getById("after") })
     }
