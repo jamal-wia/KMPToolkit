@@ -44,7 +44,7 @@ class JavaFxVideoEngineTest {
     @BeforeTest
     fun setUp() {
         assumeJavaFxMedia()
-        engine = JavaFxVideoEngine()
+        engine = realMediaEngine()
         listener = RecordingListener()
         engine.setListener(listener)
     }

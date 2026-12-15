@@ -42,7 +42,7 @@ class JavaFxPictureAndBufferingR5AdversarialTest {
         }
     }
 
-    private fun newEngine(): JavaFxVideoEngine = JavaFxVideoEngine(readyTimeoutMs = 15_000L).also { engine = it }
+    private fun newEngine(): JavaFxVideoEngine = realMediaEngine(readyTimeoutMs = 15_000L).also { engine = it }
 
     private fun load(engine: JavaFxVideoEngine) {
         runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) } }

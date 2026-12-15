@@ -139,7 +139,7 @@ class JavaFxReferenceModelDifferentialR10AdversarialTest {
     private fun pausedAt(state: VideoPlayerState): Long = (state as VideoPlayerState.Paused).currentPosition
 
     private fun runScript(seed: Int, steps: Int) {
-        val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+        val engine = realMediaEngine(readyTimeoutMs = 15_000L)
         val player: VideoPlayer = createVideoPlayer(engine, VideoPlayerConfig(positionUpdateIntervalMs = 40L))
         val model = Model(duration)
         val emitted: MutableList<VideoPlayerState> = CopyOnWriteArrayList()

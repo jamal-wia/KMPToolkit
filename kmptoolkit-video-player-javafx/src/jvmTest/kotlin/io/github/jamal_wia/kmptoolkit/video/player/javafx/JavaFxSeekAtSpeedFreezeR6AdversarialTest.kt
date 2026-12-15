@@ -46,7 +46,7 @@ class JavaFxSeekAtSpeedFreezeR6AdversarialTest {
     fun `a seek made just after a loop wrap at a speed of two never leaves the playhead standing for good`() {
         val frozen: MutableList<String> = mutableListOf()
         repeat(trials) { trial: Int ->
-            val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+            val engine = realMediaEngine(readyTimeoutMs = 15_000L)
             try {
                 runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) } }
                 engine.setLooping(true)
@@ -78,7 +78,7 @@ class JavaFxSeekAtSpeedFreezeR6AdversarialTest {
     fun `a seek in the middle of playback at a speed of two never leaves the playhead standing for good`() {
         val frozen: MutableList<String> = mutableListOf()
         repeat(trials) { trial: Int ->
-            val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+            val engine = realMediaEngine(readyTimeoutMs = 15_000L)
             try {
                 runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) } }
                 engine.setSpeed(2f)

@@ -80,7 +80,7 @@ class JavaFxFxThreadSequenceFuzzR9AdversarialTest {
     private fun runSequence(seed: Int, steps: Int, stuckBoundMs: Long, label: String): String? {
         val rnd = Random(seed)
         val log: MutableList<String> = mutableListOf()
-        val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+        val engine = realMediaEngine(readyTimeoutMs = 15_000L)
         val player: VideoPlayer = createVideoPlayer(engine)
         try {
             runBlocking { withTimeout(20_000L) { player.prepare(VideoSource.Asset(TestClip.ASSET)) } }

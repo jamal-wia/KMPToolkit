@@ -61,7 +61,7 @@ class JavaFxReentrantListenerR4AdversarialTest {
 
     @Test
     fun `releasing the engine from inside the completion callback leaves nothing behind and throws nothing`() {
-        val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+        val engine = realMediaEngine(readyTimeoutMs = 15_000L)
         val completed = CountDownLatch(1)
         engine.setListener(object : Quiet() {
             override fun onCompleted() {
@@ -82,7 +82,7 @@ class JavaFxReentrantListenerR4AdversarialTest {
 
     @Test
     fun `restarting from inside the completion callback completes again every cycle`() {
-        val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+        val engine = realMediaEngine(readyTimeoutMs = 15_000L)
         val completions = AtomicInteger(0)
         val third = CountDownLatch(1)
         engine.setListener(object : Quiet() {

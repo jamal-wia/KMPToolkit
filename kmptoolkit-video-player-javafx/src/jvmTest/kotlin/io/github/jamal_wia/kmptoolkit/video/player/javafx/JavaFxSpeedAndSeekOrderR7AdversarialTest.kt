@@ -27,7 +27,7 @@ class JavaFxSpeedAndSeekOrderR7AdversarialTest {
 
     private fun newPlayer(): Pair<JavaFxVideoEngine, VideoPlayer> {
         assumeJavaFxMedia()
-        val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+        val engine = realMediaEngine(readyTimeoutMs = 15_000L)
         return engine to createVideoPlayer(engine)
     }
 

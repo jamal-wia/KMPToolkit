@@ -71,7 +71,7 @@ class JavaFxResumeAtWrapD2Boss1B6RealMediaTest {
     private fun runWrapTrials(gapMs: Long) {
         val trials: Int = knob("b6Trials", DEFAULT_TRIALS)
         val maxHeld: Int = knob("b6MaxHeld", DEFAULT_MAX_HELD)
-        val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L).also { this.engine = it }
+        val engine = realMediaEngine(readyTimeoutMs = 15_000L).also { this.engine = it }
         runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) } }
         engine.setLooping(true)
         engine.setSpeed(2f)

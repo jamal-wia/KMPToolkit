@@ -37,7 +37,7 @@ class JavaFxOddPathAdversarialTest {
         val failures: MutableList<String> = mutableListOf()
         try {
             for (name: String in names) {
-                val engine = JavaFxVideoEngine(readyTimeoutMs = 10_000L)
+                val engine = realMediaEngine(readyTimeoutMs = 10_000L)
                 try {
                     val clip: File = copyClipTo(File(base, name))
                     runBlocking { withTimeout(15_000L) { engine.load(VideoSource.File(clip.path)) } }
@@ -64,7 +64,7 @@ class JavaFxOddPathAdversarialTest {
                 val root = File(base, name)
                 copyClipTo(File(root, "video"))
                 val loader = URLClassLoader(arrayOf(root.toURI().toURL()), null)
-                val engine = JavaFxVideoEngine(classLoader = loader, readyTimeoutMs = 10_000L)
+                val engine = realMediaEngine(classLoader = loader, readyTimeoutMs = 10_000L)
                 try {
                     runBlocking { withTimeout(15_000L) { engine.load(VideoSource.Asset("video/clip.mp4")) } }
                     awaitTrue(timeoutMs = 3_000L, message = { "no duration" }) { engine.durationMs() > 0L }

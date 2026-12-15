@@ -38,7 +38,7 @@ class JavaFxResourceChaosAdversarialTest {
         if (engines.isNotEmpty()) drainFxThread()
     }
 
-    private fun newEngine(): JavaFxVideoEngine = JavaFxVideoEngine(readyTimeoutMs = 15_000L).also { engines += it }
+    private fun newEngine(): JavaFxVideoEngine = realMediaEngine(readyTimeoutMs = 15_000L).also { engines += it }
 
     private fun load(engine: JavaFxVideoEngine) = runBlocking {
         withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) }

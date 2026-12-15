@@ -70,7 +70,7 @@ class JavaFxOddNamesPlaybackR9AdversarialTest {
             val file = File(root, name)
             if (runCatching { file.writeBytes(bytes) }.isSuccess && file.isFile) {
                 attacked++
-                plays(JavaFxVideoEngine(readyTimeoutMs = 15_000L), VideoSource.File(file.path))?.let { failures += "File '$name': $it" }
+                plays(realMediaEngine(readyTimeoutMs = 15_000L), VideoSource.File(file.path))?.let { failures += "File '$name': $it" }
             }
             // Out of a jar, through a loader that encodes and one that does not.
             val jar = File(root, "jar-${name.hashCode()}.jar")
@@ -91,7 +91,7 @@ class JavaFxOddNamesPlaybackR9AdversarialTest {
                 cleanup += { dirLoader.close() }
                 if (dirLoader.getResource("media/$name") != null) {
                     attacked++
-                    plays(JavaFxVideoEngine(classLoader = dirLoader, readyTimeoutMs = 15_000L), VideoSource.Asset("media/$name"))
+                    plays(realMediaEngine(classLoader = dirLoader, readyTimeoutMs = 15_000L), VideoSource.Asset("media/$name"))
                         ?.let { failures += "Asset '$name' (directory loader): $it" }
                 }
             }
@@ -103,7 +103,7 @@ class JavaFxOddNamesPlaybackR9AdversarialTest {
             for ((label: String, loader: ClassLoader) in listOf("encoding loader" to encoding, "plain loader" to plain)) {
                 if (loader.getResource("media/$name") == null) continue
                 attacked++
-                plays(JavaFxVideoEngine(classLoader = loader, readyTimeoutMs = 15_000L), VideoSource.Asset("media/$name"))
+                plays(realMediaEngine(classLoader = loader, readyTimeoutMs = 15_000L), VideoSource.Asset("media/$name"))
                     ?.let { failures += "Asset '$name' ($label): $it" }
             }
         }

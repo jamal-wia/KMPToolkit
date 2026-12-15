@@ -39,7 +39,7 @@ class JavaFxPositionEdgesR10AdversarialTest {
     @BeforeTest
     fun setUp() {
         assumeJavaFxMedia()
-        player = createVideoPlayer(JavaFxVideoEngine(readyTimeoutMs = 15_000L), VideoPlayerConfig(positionUpdateIntervalMs = 25L))
+        player = createVideoPlayer(realMediaEngine(readyTimeoutMs = 15_000L), VideoPlayerConfig(positionUpdateIntervalMs = 25L))
         scope.launch(start = CoroutineStart.UNDISPATCHED) { player.playbackPositionFlow.collect { positions += it } }
         scope.launch(start = CoroutineStart.UNDISPATCHED) { player.stateFlow.collect { states += it } }
         runBlocking { withTimeout(20_000L) { player.prepare(VideoSource.Asset(TestClip.ASSET)) } }
@@ -132,7 +132,7 @@ class JavaFxPositionEdgesR10AdversarialTest {
     fun `a stop near the end leaves the player Ready and no earlier completion arrives after it`() {
         val failures: MutableList<String> = mutableListOf()
         repeat(6) { trial: Int ->
-            val p: VideoPlayer = createVideoPlayer(JavaFxVideoEngine(readyTimeoutMs = 15_000L), VideoPlayerConfig(positionUpdateIntervalMs = 25L))
+            val p: VideoPlayer = createVideoPlayer(realMediaEngine(readyTimeoutMs = 15_000L), VideoPlayerConfig(positionUpdateIntervalMs = 25L))
             val seen: MutableList<VideoPlayerState> = CopyOnWriteArrayList()
             val local = CoroutineScope(Dispatchers.Unconfined)
             try {

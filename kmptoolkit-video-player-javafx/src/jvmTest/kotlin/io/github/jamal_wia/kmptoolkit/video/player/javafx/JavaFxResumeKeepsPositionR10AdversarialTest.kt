@@ -20,7 +20,7 @@ import kotlinx.coroutines.withTimeout
 class JavaFxResumeKeepsPositionR10AdversarialTest {
 
     private fun trial(label: String, speedWhilePlaying: Float?, speedWhilePaused: Float?, pausedForMs: Long): String? {
-        val player: VideoPlayer = createVideoPlayer(JavaFxVideoEngine(readyTimeoutMs = 15_000L), VideoPlayerConfig(positionUpdateIntervalMs = 25L))
+        val player: VideoPlayer = createVideoPlayer(realMediaEngine(readyTimeoutMs = 15_000L), VideoPlayerConfig(positionUpdateIntervalMs = 25L))
         try {
             runBlocking { withTimeout(20_000L) { player.prepare(VideoSource.Asset(TestClip.ASSET)) } }
             player.play()

@@ -40,6 +40,15 @@ unexplained failure rate when run alone.
 
 The real-media classes (tiers C, K and R) run the real engine against real JavaFX Media:
 
+- **A retry budget of 60 s on Windows.** On Windows OpenJFX fails a load of good H.264 at random with
+  `ERROR_MEDIA_INVALID`, in bursts (see `05-platform-notes.md`, "Windows: H.264 loads that fail at random"); the engine
+  builds the player again for 3 s by default. Tests that load the clip build their engine with `realMediaEngine(...)`
+  (or `realMediaPlayer(...)`) from `TestSupport.kt`, which raises that budget to 60 s, far above any burst measured
+  (about 14 s). Each retry is printed as `[javafx-retry] <class>: ...`, so the rate stays visible. A test of a failure path
+  on purpose (hostile media, a stalled server, a bad URL) builds `JavaFxVideoEngine(...)` itself and keeps the default.
+  A load that still fails after 60 s is a burst longer than ever measured: re-measure the OS defect, never rerun until green.
+  The retry itself is asserted exactly, on the virtual clock, by `TransientLoadRetryModelTest` (tier F).
+
 - **A checked-in clip** — `src/jvmTest/resources/red-64x48-3s.mp4`, 64×48 solid red, 3 s,
   H.264 baseline + silent AAC, about 4 KB. Solid red lets a test assert that frames carry the
   picture, not a black or transparent placeholder. It was generated with:

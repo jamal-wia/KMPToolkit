@@ -44,7 +44,7 @@ class JavaFxRateGivingR8AdversarialTest {
     private class RateEvent(val atNanos: Long, val rate: Double, val positionMs: Double)
 
     private fun loaded(listener: RecordingListener? = null): JavaFxVideoEngine {
-        val e = JavaFxVideoEngine(readyTimeoutMs = 15_000L).also { engine = it }
+        val e = realMediaEngine(readyTimeoutMs = 15_000L).also { engine = it }
         listener?.let { e.setListener(it) }
         runBlocking { withTimeout(20_000L) { e.load(VideoSource.Asset(TestClip.ASSET)) } }
         return e

@@ -66,7 +66,7 @@ class JavaFxSpeedAfterSeekFreezeAdversarialTest {
         val failures: MutableList<String> = mutableListOf()
         for (round: Int in 0 until count) {
             val rnd = Random(seedBase + round)
-            val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+            val engine = realMediaEngine(readyTimeoutMs = 15_000L)
             val player: VideoPlayer = createVideoPlayer(engine)
             try {
                 runBlocking { withTimeout(20_000L) { player.prepare(VideoSource.Asset(TestClip.ASSET)) } }
@@ -143,7 +143,7 @@ class JavaFxSpeedAfterSeekFreezeAdversarialTest {
     private fun recorded(variant: String, reps: Int, ops: List<Op>): List<String> {
         val failures: MutableList<String> = mutableListOf()
         for (round: Int in 0 until reps) {
-            val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+            val engine = realMediaEngine(readyTimeoutMs = 15_000L)
             val player: VideoPlayer = createVideoPlayer(engine)
             try {
                 runBlocking { withTimeout(20_000L) { player.prepare(VideoSource.Asset(TestClip.ASSET)) } }

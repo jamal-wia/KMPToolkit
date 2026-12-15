@@ -54,7 +54,7 @@ class JavaFxTempFilesR6AdversarialTest {
     }
 
     private fun runOnce(loader: ClassLoader) {
-        val engine = JavaFxVideoEngine(classLoader = loader, readyTimeoutMs = 15_000L)
+        val engine = realMediaEngine(classLoader = loader, readyTimeoutMs = 15_000L)
         try {
             runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset("videos/clip.mp4")) } }
             engine.start()

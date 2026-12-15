@@ -26,7 +26,7 @@ class JavaFxResumeAtSpeedR5AdversarialTest {
     private fun stalledResumes(speed: Float, trials: Int): List<String> {
         val stalled: MutableList<String> = mutableListOf()
         repeat(trials) { trial: Int ->
-            val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+            val engine = realMediaEngine(readyTimeoutMs = 15_000L)
             try {
                 runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) } }
                 engine.setSpeed(speed)
@@ -69,7 +69,7 @@ class JavaFxResumeAtSpeedR5AdversarialTest {
      */
     @Test
     fun `a pause and resume at a speed of two keeps the speed`() {
-        val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+        val engine = realMediaEngine(readyTimeoutMs = 15_000L)
         try {
             runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) } }
             engine.setSpeed(2f)

@@ -73,7 +73,7 @@ class JavaFxResumeAfterSeekWhilePlayingAdvVBoss5RealMediaTest {
     fun `a resume at twice the speed after a seek made while playing holds no more often than the same resume without it`() {
         val trials: Int = knob("trials", DEFAULT_TRIALS)
         val maxHeld: Int = knob("maxHeld", DEFAULT_MAX_HELD)
-        val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L).also { this.engine = it }
+        val engine = realMediaEngine(readyTimeoutMs = 15_000L).also { this.engine = it }
         runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) } }
         engine.setSpeed(SPEED)
         val heldSuspect: MutableList<Int> = mutableListOf()
