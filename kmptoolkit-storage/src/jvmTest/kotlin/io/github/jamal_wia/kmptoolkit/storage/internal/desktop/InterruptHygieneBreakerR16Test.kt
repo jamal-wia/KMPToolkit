@@ -151,8 +151,9 @@ class InterruptHygieneBreakerR16Test {
                 var callerSaw: Boolean? = null
                 var callerRead: Result<Int>? = null
                 bounded {
+                    val held: CoroutineDispatcher = workers.dispatcher.afterCallerSuspends(this)
                     withContext(Dispatchers.Unconfined) {
-                        withStoreContext(workers.dispatcher) { controlRestored = provoke() }
+                        withStoreContext(held) { controlRestored = provoke() }
                         // The store call has returned. 05: "a caller resumed on another thread does not" see the status.
                         callerThread = Thread.currentThread()
                         callerSaw = Thread.currentThread().isInterrupted
@@ -196,8 +197,9 @@ class InterruptHygieneBreakerR16Test {
                         victimSaw = Thread.currentThread().isInterrupted
                         victimRead = runCatching { readThroughChannel(probe) }
                     }
+                    val held: CoroutineDispatcher = workers.dispatcher.afterCallerSuspends(this)
                     withContext(Dispatchers.Unconfined) {
-                        withStoreContext(workers.dispatcher) { controlRestored = provoke() }
+                        withStoreContext(held) { controlRestored = provoke() }
                         signal.complete(Unit)
                     }
                     victim.join()
@@ -224,11 +226,17 @@ class InterruptHygieneBreakerR16Test {
             val probe = File(directory, "probe.txt").apply { writeText("probe") }
             check(Security.insertProviderAt(B9ScriptGcmProvider(), 1) == 1) { "control: the stand-in provider is first" }
             try {
-                val store = JvmAppKeyEncryptedKeyValueStorage("breaker-r16", directory, AppEncryptionKey.Raw { ByteArray(32) { 7 } }, Dispatchers.IO, CrossProcessLock())
                 var answer: StorageResult<String?>? = null
                 var callerSaw: Boolean? = null
                 var callerRead: Result<Int>? = null
                 bounded {
+                    val store = JvmAppKeyEncryptedKeyValueStorage(
+                        "breaker-r16",
+                        directory,
+                        AppEncryptionKey.Raw { ByteArray(32) { 7 } },
+                        Dispatchers.IO.afterCallerSuspends(this),
+                        CrossProcessLock(),
+                    )
                     assertEquals(StorageResult.Success(Unit), store.put("a", "1"), "control: an entry to read")
                     withContext(Dispatchers.Unconfined) {
                         B9ScriptGcmSpi.arm(interruptAt = setOf(1))

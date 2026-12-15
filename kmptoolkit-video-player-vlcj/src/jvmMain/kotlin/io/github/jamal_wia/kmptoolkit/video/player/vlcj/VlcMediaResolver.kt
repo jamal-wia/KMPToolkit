@@ -140,6 +140,11 @@ internal object VlcMediaResolver {
     private fun resolveAsset(path: String, classLoader: ClassLoader): ResolvedMedia {
         val resourcePath: String = path.trimStart('/')
         if (resourcePath.isBlank()) throw FileNotFoundException("VideoSource.Asset path is blank")
+        // Class-path names are separated by '/' only. A Windows class loader reading a directory would take a
+        // backslash as a separator too and resolve a name that no other host finds.
+        if (File.separatorChar == '\\' && File.separatorChar in resourcePath) {
+            throw FileNotFoundException("No classpath resource: $resourcePath")
+        }
         val url: URL = classLoader.getResource(resourcePath)
             ?: throw FileNotFoundException("No classpath resource: $resourcePath")
         if (url.protocol == "file") {

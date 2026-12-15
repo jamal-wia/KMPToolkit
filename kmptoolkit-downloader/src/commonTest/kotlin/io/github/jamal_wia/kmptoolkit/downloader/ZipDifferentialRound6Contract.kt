@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.downloader
 
+import io.github.jamal_wia.kmptoolkit.testsupport.PathSyntax
 import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import io.github.jamal_wia.kmptoolkit.testsupport.TestPaths
 import kotlin.test.AfterTest
@@ -206,8 +207,17 @@ abstract class ZipDifferentialRound6Contract {
     @Test
     fun `names with a backslash or a trailing dot are ordinary file names and stay inside the extraction tree`() = runTest {
         // Only a POSIX file system (a device, macOS, Linux) keeps a backslash as a name character and
-        // can create "..." or "y..": on Windows a backslash is a separator and a trailing dot is dropped.
-        TestHost.assumePosixFileSemantics("a backslash or a trailing dot is part of a file name")
+        // can create "..." or "y..": on Windows a backslash is a separator and a trailing dot is dropped,
+        // so such a host refuses the archive instead of writing somewhere else.
+        if (TestHost.pathSyntax == PathSyntax.WINDOWS) {
+            val storage: DownloaderStorage = newStorage()
+            for ((number: Int, name: String) in listOf("back\\slash.txt", "..\\up.txt", "...", "y..", "f/.../g.txt").withIndex()) {
+                val unit = ArchiveUnit("rewritten$number")
+                stage(storage, unit, ZipBytesRound6.build(listOf(marker(), ZipEntryRound6(name, "x"))).bytes)
+                assertRejected(storage, unit, name)
+            }
+            return@runTest
+        }
         val entries: List<ZipEntryRound6> = listOf(
             marker(),
             ZipEntryRound6("back\\slash.txt", "bs\n"),

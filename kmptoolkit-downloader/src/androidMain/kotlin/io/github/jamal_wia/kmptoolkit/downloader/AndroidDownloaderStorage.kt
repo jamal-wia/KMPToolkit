@@ -816,6 +816,11 @@ internal class AndroidDownloaderStorage(
                 }
                 // So `a/../x` is written as `x`. dirPath is canonical and the staging tree holds no links (the extractor
                 // writes only regular files and directories), so this is the path canonicalFile gave before.
+                if (resolved.any(::isRewrittenByHost)) {
+                    throw ResourceIntegrityException(
+                        "Archive of $unit cannot be extracted: '${shortEntryName(entryName)}' cannot be created under that name on this file system",
+                    )
+                }
                 val output: File = resolved.fold(File(dirPath)) { parent: File, segment: String -> File(parent, segment) }
                 if (entry.isDirectory) {
                     // An empty directory is part of the tree. A `./` or `/` entry is the target itself.
@@ -861,11 +866,20 @@ internal class AndroidDownloaderStorage(
         FileOutputStream(output)
     } catch (e: FileNotFoundException) {
         val reason: String = e.message.orEmpty().lowercase()
-        if (UNLAYABLE_REASONS.any { it in reason }) {
+        // The length of the names is a second test: a Windows host words such a failure in the language of the machine.
+        if (UNLAYABLE_REASONS.any { it in reason } || generateSequence(output) { it.parentFile }.any { it.name.length > MAX_NAME_UNITS }) {
             throw ResourceIntegrityException("Archive of $unit cannot be extracted: '${shortEntryName(entryName)}' cannot be created on this file system (${e.message})", e)
         }
         throw e
     }
+
+    /**
+     * Whether the host file system would read [segment] as something else than one name: a Windows host (the unit
+     * tests of a desktop JVM; no device) takes a backslash as a separator, so a name could climb out of the extraction
+     * directory, and drops a trailing dot or space. Never true on a device, whose separator is `/`.
+     */
+    private fun isRewrittenByHost(segment: String): Boolean =
+        File.separatorChar == '\\' && (File.separatorChar in segment || segment.endsWith('.') || segment.endsWith(' '))
 
     private fun requireInside(unit: DownloadUnit, output: File, dirPath: String, entryName: String) {
         // path-hygiene-ignore: PH1 a prefix check on canonical host paths built with the same separator; java.nio.file.Path is missing below API 26
@@ -914,8 +928,15 @@ internal class AndroidDownloaderStorage(
         /** The sibling name the single root directory is moved to while its children go up; a free variant is chosen. */
         const val TEMPORARY_ROOT_NAME: String = ".kmptoolkit-up"
 
-        /** What a [FileNotFoundException] says when the name or the path cannot exist, as opposed to a full or read-only disk. */
+        /** The longest name, in UTF-16 units, any file system holds. */
+        const val MAX_NAME_UNITS: Int = 255
+
+        /**
+         * What a [FileNotFoundException] says when the name or the path cannot exist, as opposed to a full or read-only
+         * disk. "invalid file path" is `java.io.File`'s own refusal (a drive letter or a reserved character on a
+         * Windows host).
+         */
         val UNLAYABLE_REASONS: List<String> =
-            listOf("file name too long", "no such file or directory", "not a directory", "is a directory")
+            listOf("file name too long", "no such file or directory", "not a directory", "is a directory", "invalid file path")
     }
 }

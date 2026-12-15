@@ -546,8 +546,8 @@ class UploadHandlerWorkerChaosAdversarialTest {
                 started.drain()
             }
         }
-        // Open descriptors of this process; skips on a host that cannot count them (Windows), fails on one that should.
-        fun descriptors(): Long = TestFs.requireOpenDescriptorCount()
+        // Open descriptors of this process; on Windows, which cannot count them, the files still held open in the app directories.
+        fun descriptors(): Long = TestFs.openHandles(context.cacheDir, context.noBackupFilesDir)
         runWorker("item-1") // warm up pools and class loading
         val fdBefore: Long = descriptors()
         val threadsBefore: Int = Thread.getAllStackTraces().size

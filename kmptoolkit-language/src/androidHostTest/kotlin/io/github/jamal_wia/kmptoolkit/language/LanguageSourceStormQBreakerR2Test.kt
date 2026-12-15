@@ -3,6 +3,7 @@ package io.github.jamal_wia.kmptoolkit.language
 import android.content.Context
 import java.util.Locale
 import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
@@ -71,18 +72,25 @@ class LanguageSourceStormQBreakerR2Test {
                 language
             }
             resources.readLanguageFrom(source(languages[0]))
+            // The replacements start only once every reader is calling: on a busy machine a short loop of replacements
+            // could end before a reader thread had even started.
+            val calling = CountDownLatch(4)
             val readers: List<Future<String?>> = List(4) {
                 pool.submit(Callable<String?> {
                     var problem: String? = null
+                    var first = true
                     while (!stop.get() && problem == null) {
                         val locale: String = resources.resourcesOf(base).configuration.locales[0].language
                         val asked: String = answeredHere.get()
                         if (locale != asked) problem = "the source answered '$asked' in this call, the resources served are '$locale'"
                         checked.incrementAndGet()
+                        if (first) calling.countDown()
+                        first = false
                     }
                     problem
                 })
             }
+            assertTrue(calling.await(60, TimeUnit.SECONDS), "control: every reader made a call")
             repeat(300) { round: Int ->
                 resources.readLanguageFrom(source(languages[round % languages.size]))
             }

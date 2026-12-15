@@ -99,8 +99,8 @@ class UploaderWorkerScaleAdversarialTest {
             tempFiles += it
         }
 
-    // Open descriptors of this process; skips on a host that cannot count them (Windows), fails on one that should.
-    private fun descriptors(): Long = TestFs.requireOpenDescriptorCount()
+    // Open descriptors of this process; on Windows, which cannot count them, the files still held open in the app directories.
+    private fun descriptors(): Long = TestFs.openHandles(context.cacheDir, context.noBackupFilesDir)
 
     @Test
     fun `sixteen uploads with half of them cancelled at random moments free every thread and socket and finish the rest`() {

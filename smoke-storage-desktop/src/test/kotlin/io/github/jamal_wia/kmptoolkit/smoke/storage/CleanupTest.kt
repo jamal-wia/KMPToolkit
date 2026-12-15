@@ -122,7 +122,14 @@ class CleanupTest {
     }
 
     @Test
-    fun `two runs never share an identity and a link resolves to its target`() {
+    fun `two runs never share an identity`() {
+        val real: File = File("build/cleanup-test-identity-names").absoluteFile
+        assertTrue(MacKeyItem.of("a", real).toString() != MacKeyItem.of("b", real).toString(), "another run name is another service")
+    }
+
+    @Test
+    fun `a link to the run directory resolves to its target`() {
+        // The identity is that of a macOS keychain item; creating a symbolic link also needs a privilege on Windows.
         assumeFalse("symbolic links need a privilege on Windows", System.getProperty("os.name").orEmpty().startsWith("Windows"))
         // Only under a directory this test makes in the module's build directory and deletes (never the system temp directory).
         val root: File = File("build/cleanup-test-identity").absoluteFile
@@ -132,7 +139,6 @@ class CleanupTest {
         try {
             Files.createSymbolicLink(link.toPath(), real.toPath())
             assertEquals(MacKeyItem.of("a", real).toString(), MacKeyItem.of("a", link).toString(), "same identity through a link")
-            assertTrue(MacKeyItem.of("a", real).toString() != MacKeyItem.of("b", real).toString(), "another run name is another service")
         } finally {
             root.deleteRecursively()
         }
