@@ -309,6 +309,8 @@ internal class DefaultAudioRecorder(
         }
     }
 
+    override suspend fun support(request: RecordingRequest): SupportReport = engine.supportReport(request)
+
     // --- prepare ---
 
     override suspend fun prepare(request: RecordingRequest): RecorderResult<PreparedRecording> {
@@ -412,7 +414,8 @@ internal class DefaultAudioRecorder(
                 return RecorderError.PermissionDenied
             }
         }
-        val resolved: ResolvedProcessing = resolveProcessing(request, engine::support)
+        val resolved: ResolvedProcessing =
+            resolvePlayback(resolveProcessing(request, engine::support), engine::support)
         var asked: RecordingRequest = resolved.request
         checkSupport(asked, resolved.report)?.let { return it }
         if (usesMicrophone) {
@@ -520,6 +523,9 @@ internal class DefaultAudioRecorder(
                 files = session.sinks.flatMap { it.second.files },
                 output = opened.output,
                 audio = session.audio?.items,
+                // No report of support for it: the app's own session, of which nothing is known.
+                otherApps = opened.otherApps
+                    ?: asked.playbackOrDefault.otherApps.takeIf { resolved.report.playback !is Support.No },
             ),
         )
         return null
@@ -547,11 +553,6 @@ internal class DefaultAudioRecorder(
         if (request.privacySensitive) {
             (report.privacySensitive as? Support.No)?.let {
                 return RecorderError.UnsupportedCaptureOption(CaptureOption.PRIVACY_SENSITIVE, it.reason)
-            }
-        }
-        if (request.attributionTag != null) {
-            (report.attribution as? Support.No)?.let {
-                return RecorderError.UnsupportedCaptureOption(CaptureOption.ATTRIBUTION, it.reason)
             }
         }
         val pcm: PcmFormat = pcmOf(request)

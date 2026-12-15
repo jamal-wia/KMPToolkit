@@ -94,12 +94,15 @@ written as the audio arrives.
   only to the platform buffer (half a second or more). Where the platform gives no timestamp nothing is detected.
 - The silencing monitor is best effort: a device that refuses to register it records as below API 29.
 - Monitoring takes mono or stereo. No foreground service or wake lock is created.
-- **Playback (`RecordingRequest.playback`).** Without a policy nothing is asked: a recording with echo cancellation or
-  noise suppression holds the call mode, in which call playback comes out of the **earpiece**. With a policy:
+- **Playback (`RecordingRequest.playback`).** Without a policy the recording behaves as `PlaybackPolicy()`: a recording
+  with echo cancellation or noise suppression holds the call mode, in which the system would play the reply from the
+  earpiece, so the loudspeaker is requested when no headset is connected; and a transient audio focus pauses other
+  apps' audio (not for a recording of device audio, which it would silence). A refusal of either default is ignored; a
+  refusal of a required wish is `StartRefused(SESSION_REFUSED)`.
   - `builtInOutput` applies while anything of the suite holds the call mode, the recording itself or a
     `VoiceCommunication` live player, from `prepare` until the recording ends. So a reply played while the recording is
-    paused (half duplex) comes out of it too. Once the recording has ended, a player alone plays to the system's choice
-    (the earpiece). It does not move media-usage players, and is not applied with `InputSelection.BluetoothHeadset`.
+    paused (half duplex) comes out of it too. Once the recording has ended, a player alone follows its own
+    `LivePlaybackConfig.builtInOutput` (the loudspeaker by default). It does not move media-usage players, and is not applied with `InputSelection.BluetoothHeadset`.
   - With a wired, USB or LE Audio headset or a hearing aid connected, the system uses that headset. With classic
     Bluetooth earbuds connected, their call link is requested: the reply plays in them in **call quality** (narrowband
     or wideband mono), and the system may take their microphone for the recording. For music quality, do not use echo
@@ -111,15 +114,18 @@ written as the audio arrives.
   - Below API 31 the speakerphone and the SCO switch are global. They are put back once, at the end, each only if
     nobody else has changed it meanwhile. If the process is killed while recording, **the phone
     stays as switched** (a later call may start on the loudspeaker) until something else sets it.
-  - `STOP` and `DUCK` hold the audio focus from `prepare` until the recording ends, released by a pause with
+  - `STOP` (a permanent focus gain, so others do not come back), `PAUSE` (a transient one) and `DUCK` hold the audio
+    focus from `prepare` until the recording ends, released by a pause with
     `RELEASE_INPUT`. The suite's players share that request and go on; a player of your own that handles audio focus
     sees another application's request. They are not offered for a recording of device audio, which they would
     silence. `MIX` asks for no focus.
   - A refusal by the system is `StartRefused(SESSION_REFUSED)`.
 - `privacySensitive = true` sets `AudioRecord.Builder.setPrivacySensitive` on the microphone record (API 30; not for
-  device audio alone). `attributionTag` builds the records in an attribution context of that tag (API 31); declare it
-  with `<attribution android:tag="..." android:label="..."/>` in your manifest: an undeclared one is refused
-  (`UnsupportedCaptureOption(ATTRIBUTION, COMBINATION_NOT_OFFERED)`). iOS and desktop refuse both.
+  device audio alone). On iOS it is answered as supported, since no other app records beside yours there; desktop refuses
+  it.
+- `createAudioRecorder(context, attributionTag = ...)` builds the records in an attribution context of that tag
+  (API 31; ignored before). Declare it with `<attribution android:tag="..." android:label="..."/>` in your manifest: an
+  undeclared tag throws `IllegalArgumentException` from the factory.
 - `PreparedRecording.output` and `OutputChanged`: from API 31 the communication device while the call mode is held;
   otherwise from API 33 where media goes; `null` elsewhere.
 - **Monitoring is not low latency.** It goes through `AudioRecord` and `AudioTrack` at the recording rate (the fast
@@ -135,11 +141,14 @@ written as the audio arrives.
   (`showSystemMicrophoneModePicker`), and `AppliedProcessing.systemMicrophoneMode` reads it back.
 - Bluetooth: `BluetoothHeadset` enables the hands-free profile (full-band recording where iOS 26 and the headset support
   it and `preferHighQuality`), also for an LE Audio headset; every other selection keeps a headset's A2DP output.
-- Playback (`RecordingRequest.playback`, or without one the same as `PlaybackPolicy()`): a connected headset carries
+- Playback (`RecordingRequest.playback`, or without one the same as `PlaybackPolicy()`: loudspeaker, other apps
+  paused, except where a broadcast is captured): a connected headset carries
   it; with none it comes out of the loudspeaker, or the earpiece on request. With voice processing the system may
   narrow the routes to those fit for a call; read `PreparedRecording.output` and `OutputChanged` (A2DP output with the
   built-in microphone under `voiceChat` is not observed on a device). In `measurement` mode the loudspeaker is noticeably quieter than in `voiceChat`. Other apps
-  are stopped, ducked or mixed as asked. With `managesAudioSession = false` the session, and so all of this, is yours.
+  are stopped, paused, ducked or mixed as asked. With `otherAppsRequired = false` a session the system refuses to set up without mixing (as from the
+  background) is taken mixing instead. `STOP` deactivates the session at the end without
+  telling them that they may go on; `PAUSE` and `DUCK` tell them. With `managesAudioSession = false` the session, and so all of this, is yours.
 - Channels: every recording asks the session for its channel count. Afterwards the app's earlier preference is put
   back; where it had none, which the system does not take back, the preference stays at the maximum the route had then,
   and the app's own capture code sees it.
@@ -182,7 +191,8 @@ default or a named device (`InputSelection.Device`), monitoring with `requireHea
 
 **Playback (`RecordingRequest.playback`).** A desktop recording leaves playback alone: it goes to the default output,
 mixed with what other applications play. So `PlaybackPolicy(BuiltInOutput.LOUDSPEAKER, OtherAppsAudio.MIX)` is
-supported and every other policy is refused (`UnsupportedPlayback(PLATFORM_CANNOT)`); without a policy nothing is
+supported and every other policy is refused (`UnsupportedPlayback(PLATFORM_CANNOT)`), except that a best-effort
+wish about other apps (`otherAppsRequired = false`) is left out instead; without a policy nothing is
 asked. `PreparedRecording.output` and `OutputChanged` follow the default output on the native hosts; Java Sound does
 not tell what kind of device it is (`null`).
 

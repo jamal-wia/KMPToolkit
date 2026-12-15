@@ -93,6 +93,10 @@ internal object PlatformAudioSessionControl : AudioSessionControl {
         }
     }
 
+    override fun deactivateQuietly() {
+        session.setActive(active = false, error = null)
+    }
+
     override fun deactivate() {
         // NotifyOthersOnDeactivation: without it another app's music stays paused until it notices.
         session.setActive(

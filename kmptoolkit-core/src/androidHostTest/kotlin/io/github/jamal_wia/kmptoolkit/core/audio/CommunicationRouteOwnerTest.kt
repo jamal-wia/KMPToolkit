@@ -52,7 +52,7 @@ class CommunicationRouteOwnerTest {
     @Test
     fun theWishIsRoutedWhileAnybodyHoldsTheCallMode() {
         val recording: AudioModeHold = call()
-        val wish: CommunicationRouteWish = owner.wish(CommunicationOutput.SPEAKER)
+        val wish: CommunicationRouteWish = owner.wish(BuiltInOutput.LOUDSPEAKER)
         assertEquals(listOf(RouteTarget.SPEAKER), platform.routed)
 
         // The recording pauses and gives its hold back; then a player of the suite takes the mode for a reply.
@@ -70,7 +70,7 @@ class CommunicationRouteOwnerTest {
 
     @Test
     fun aConnectedHeadsetIsNotTakenOver() {
-        owner.wish(CommunicationOutput.SPEAKER)
+        owner.wish(BuiltInOutput.LOUDSPEAKER)
         call()
 
         platform.connected = CallHeadset.SYSTEM_ROUTED
@@ -87,17 +87,32 @@ class CommunicationRouteOwnerTest {
     }
 
     @Test
+    fun aFallbackWishYieldsToAnyOtherWhicheverCameFirst() {
+        call()
+        val recorder: CommunicationRouteWish = owner.wish(BuiltInOutput.EARPIECE)
+        owner.wish(BuiltInOutput.LOUDSPEAKER, fallback = true)
+        assertEquals(listOf(RouteTarget.EARPIECE), platform.routed)
+
+        recorder.release()
+
+        assertEquals(listOf(RouteTarget.SPEAKER), platform.routed)
+
+        owner.wish(BuiltInOutput.EARPIECE)
+        assertEquals(listOf(RouteTarget.EARPIECE), platform.routed)
+    }
+
+    @Test
     fun theNewestWishWinsAndARefusalShows() {
         call()
-        owner.wish(CommunicationOutput.SPEAKER)
-        val newer: CommunicationRouteWish = owner.wish(CommunicationOutput.EARPIECE)
+        owner.wish(BuiltInOutput.LOUDSPEAKER)
+        val newer: CommunicationRouteWish = owner.wish(BuiltInOutput.EARPIECE)
         assertEquals(listOf(RouteTarget.EARPIECE), platform.routed)
 
         platform.refuse = true
         newer.release()
 
         assertEquals(emptyList(), platform.routed)
-        assertEquals(true, owner.wish(CommunicationOutput.SPEAKER).refused)
+        assertEquals(true, owner.wish(BuiltInOutput.LOUDSPEAKER).refused)
     }
 
     @Test
@@ -106,7 +121,7 @@ class CommunicationRouteOwnerTest {
         platform.refusedTargets = setOf(RouteTarget.CLASSIC_BLUETOOTH)
         call()
 
-        val wish: CommunicationRouteWish = owner.wish(CommunicationOutput.SPEAKER)
+        val wish: CommunicationRouteWish = owner.wish(BuiltInOutput.LOUDSPEAKER)
 
         assertEquals(listOf(RouteTarget.SPEAKER), platform.routed)
         assertEquals(false, wish.refused)
@@ -124,7 +139,7 @@ class CommunicationRouteOwnerTest {
         platform.refuse = true
         call()
 
-        assertEquals(true, owner.wish(CommunicationOutput.SPEAKER).refused)
+        assertEquals(true, owner.wish(BuiltInOutput.LOUDSPEAKER).refused)
     }
 
     @Test

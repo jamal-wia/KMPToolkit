@@ -2,7 +2,7 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
-import io.github.jamal_wia.kmptoolkit.audio.recorder.BuiltInOutput
+import io.github.jamal_wia.kmptoolkit.audio.recorder.PlaybackPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.StartRefusal
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionRefusedException
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.pipeline.convertChannels
@@ -14,15 +14,17 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceAudioScope
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
-import io.github.jamal_wia.kmptoolkit.audio.recorder.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingFeature
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingRequest
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderOperation
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest
+import io.github.jamal_wia.kmptoolkit.audio.recorder.playbackOrDefault
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
+import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
@@ -94,6 +96,7 @@ internal class AppAudioCapture(
             pauseKeepInput = Support.Supported,
             silenceReporting = none,
             captureTimestamps = Support.Supported,
+            privacySensitive = none,
             // Without a microphone nothing routes to the earpiece, and the app's own session is left alone.
             playback = if (managesAudioSession && request.playback?.builtInOutput != BuiltInOutput.EARPIECE) {
                 Support.Supported
@@ -102,6 +105,18 @@ internal class AppAudioCapture(
             },
         )
     }
+
+    private fun sessionNeed(others: OtherAppsAudio): AudioSessionNeed = AudioSessionNeed(
+        input = false,
+        mode = AudioSessionMode.DEFAULT,
+        options = AudioSessionOptions(
+            mixWithOthers = others == OtherAppsAudio.MIX,
+            duckOthers = others == OtherAppsAudio.DUCK,
+        ),
+        owner = "audio-recorder-app",
+        resumesOthers = others == OtherAppsAudio.PAUSE || others == OtherAppsAudio.DUCK,
+        leavesOthersStopped = others == OtherAppsAudio.STOP,
+    )
 
     override suspend fun open(spec: EngineOpenSpec, sink: EngineSink): EngineOpenResult {
         close()
@@ -115,19 +130,18 @@ internal class AppAudioCapture(
         val capture = Capture(spec, sink)
         lock.exclusive { current = capture }
         capture.observeSession()
+        var othersMixed = false
         return try {
             if (managesAudioSession) {
-                capture.hold = session.acquire(
-                    AudioSessionNeed(
-                        input = false,
-                        mode = AudioSessionMode.DEFAULT,
-                        options = AudioSessionOptions(
-                            mixWithOthers = request.playback?.otherApps == OtherAppsAudio.MIX,
-                            duckOthers = request.playback?.otherApps == OtherAppsAudio.DUCK,
-                        ),
-                        owner = "audio-recorder-app",
-                    ),
-                )
+                capture.hold = try {
+                    session.acquire(sessionNeed(request.playbackOrDefault.otherApps))
+                } catch (refused: AudioSessionRefusedException) {
+                    val policy: PlaybackPolicy = request.playbackOrDefault
+                    // A best-effort wish gives way to mixing, which is refused less often.
+                    if (policy.otherAppsRequired || policy.otherApps == OtherAppsAudio.MIX) throw refused
+                    othersMixed = true
+                    session.acquire(sessionNeed(OtherAppsAudio.MIX))
+                }
             }
             capture.lease = host.attach(capture)
             val subscription: AppAudioSubscription = players.subscribe()
@@ -142,6 +156,7 @@ internal class AppAudioCapture(
                 ),
                 input = ActualInput(null, InputKind.DEVICE_AUDIO, capture.tap?.deviceSampleRate),
                 processing = iosAppliedProcessing(voiceProcessing = false, gainControl = false, microphoneMode = null),
+                otherApps = OtherAppsAudio.MIX.takeIf { othersMixed },
             )
         } catch (@Suppress("TooGenericExceptionCaught") broken: Throwable) {
             close()

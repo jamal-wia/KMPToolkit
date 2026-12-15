@@ -54,6 +54,27 @@ public final class io/github/jamal_wia/kmptoolkit/core/audio/AudioModeOwnerKt {
 	public static final fun sharedAudioModeOwner (Landroid/content/Context;)Lio/github/jamal_wia/kmptoolkit/core/audio/AudioModeOwner;
 }
 
+public final class io/github/jamal_wia/kmptoolkit/core/audio/AudioOutputKind : java/lang/Enum {
+	public static final field BLUETOOTH Lio/github/jamal_wia/kmptoolkit/core/audio/AudioOutputKind;
+	public static final field EARPIECE Lio/github/jamal_wia/kmptoolkit/core/audio/AudioOutputKind;
+	public static final field LOUDSPEAKER Lio/github/jamal_wia/kmptoolkit/core/audio/AudioOutputKind;
+	public static final field OTHER Lio/github/jamal_wia/kmptoolkit/core/audio/AudioOutputKind;
+	public static final field UNKNOWN Lio/github/jamal_wia/kmptoolkit/core/audio/AudioOutputKind;
+	public static final field USB Lio/github/jamal_wia/kmptoolkit/core/audio/AudioOutputKind;
+	public static final field WIRED Lio/github/jamal_wia/kmptoolkit/core/audio/AudioOutputKind;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/core/audio/AudioOutputKind;
+	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/core/audio/AudioOutputKind;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/BuiltInOutput : java/lang/Enum {
+	public static final field EARPIECE Lio/github/jamal_wia/kmptoolkit/core/audio/BuiltInOutput;
+	public static final field LOUDSPEAKER Lio/github/jamal_wia/kmptoolkit/core/audio/BuiltInOutput;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/core/audio/BuiltInOutput;
+	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/core/audio/BuiltInOutput;
+}
+
 public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/CommunicationDeviceHold {
 	public abstract fun release ()V
 }
@@ -81,16 +102,13 @@ public final class io/github/jamal_wia/kmptoolkit/core/audio/CommunicationDevice
 	public final fun getReason ()Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationDeviceRefusal;
 }
 
-public final class io/github/jamal_wia/kmptoolkit/core/audio/CommunicationOutput : java/lang/Enum {
-	public static final field EARPIECE Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationOutput;
-	public static final field SPEAKER Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationOutput;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationOutput;
-	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationOutput;
+public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteOwner {
+	public abstract fun wish (Lio/github/jamal_wia/kmptoolkit/core/audio/BuiltInOutput;Z)Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteWish;
+	public static synthetic fun wish$default (Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteOwner;Lio/github/jamal_wia/kmptoolkit/core/audio/BuiltInOutput;ZILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteWish;
 }
 
-public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteOwner {
-	public abstract fun wish (Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationOutput;)Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteWish;
+public final class io/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteOwner$DefaultImpls {
+	public static synthetic fun wish$default (Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteOwner;Lio/github/jamal_wia/kmptoolkit/core/audio/BuiltInOutput;ZILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteWish;
 }
 
 public final class io/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteOwnerKt {
@@ -100,6 +118,16 @@ public final class io/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteO
 public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteWish {
 	public abstract fun getRefused ()Z
 	public abstract fun release ()V
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/OtherAppsAudio : java/lang/Enum {
+	public static final field DUCK Lio/github/jamal_wia/kmptoolkit/core/audio/OtherAppsAudio;
+	public static final field MIX Lio/github/jamal_wia/kmptoolkit/core/audio/OtherAppsAudio;
+	public static final field PAUSE Lio/github/jamal_wia/kmptoolkit/core/audio/OtherAppsAudio;
+	public static final field STOP Lio/github/jamal_wia/kmptoolkit/core/audio/OtherAppsAudio;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/core/audio/OtherAppsAudio;
+	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/core/audio/OtherAppsAudio;
 }
 
 public final class io/github/jamal_wia/kmptoolkit/core/audio/Unsupported {

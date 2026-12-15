@@ -47,17 +47,13 @@ public value class RecordingId(public val value: String) {
  * @param level level metering settings.
  * @param storage directory and name prefix of generated files.
  * @param minimumFreeSpaceBytes free space checked at prepare and kept as a reserve while recording; 0 turns it off.
- * @param playback what playback and other apps' audio do while the microphone is held; null leaves it to the
- *   platform (see [PlaybackPolicy]).
+ * @param playback what playback and other apps' audio do while the microphone is held; null is `PlaybackPolicy()`,
+ *   which pauses other apps' audio where the platform can (see [PlaybackPolicy]).
  * @param privacySensitive asks the system not to hand the microphone to another app that would record beside this one
  *   (Android 11, API 30, `AudioRecord.Builder.setPrivacySensitive`). `false` leaves it to the platform, which may treat
  *   a recording with voice processing as sensitive on its own. Refused with [RecorderError.UnsupportedCaptureOption]
  *   where it cannot be asked; [SupportReport.privacySensitive] answers in advance.
- * @param attributionTag which part of the app uses the microphone, as the system's privacy records name it (Android 12,
- *   API 31: a tag declared with `<attribution>` in the app's manifest), or null. Refused like [privacySensitive];
- *   [SupportReport.attribution] answers in advance.
- * @throws IllegalArgumentException when [preRoll] or [minimumFreeSpaceBytes] is out of range, or [attributionTag] is
- *   blank.
+ * @throws IllegalArgumentException when [preRoll] or [minimumFreeSpaceBytes] is out of range.
  * @since 8.0.0
  */
 public class RecordingRequest(
@@ -78,14 +74,12 @@ public class RecordingRequest(
     public val minimumFreeSpaceBytes: Long = 8L * 1024 * 1024,
     public val playback: PlaybackPolicy? = null,
     public val privacySensitive: Boolean = false,
-    public val attributionTag: String? = null,
 ) {
     init {
         require(preRoll >= Duration.ZERO && preRoll <= 60.seconds) { "preRoll must be in 0..60s, was $preRoll" }
         require(minimumFreeSpaceBytes >= 0) {
             "minimumFreeSpaceBytes must not be negative, was $minimumFreeSpaceBytes"
         }
-        require(attributionTag == null || attributionTag.isNotBlank()) { "attributionTag must not be blank" }
     }
 
     /** A copy with [processing]; every constructor parameter has to be passed on here. */
@@ -107,12 +101,32 @@ public class RecordingRequest(
         minimumFreeSpaceBytes = minimumFreeSpaceBytes,
         playback = playback,
         privacySensitive = privacySensitive,
-        attributionTag = attributionTag,
+    )
+
+    /** A copy with another [playback]. */
+    internal fun withPlayback(playback: PlaybackPolicy?): RecordingRequest = RecordingRequest(
+        outputs = outputs,
+        sources = sources,
+        format = format,
+        processing = processing,
+        id = id,
+        interruption = interruption,
+        deviceLoss = deviceLoss,
+        pause = pause,
+        preRoll = preRoll,
+        trigger = trigger,
+        split = split,
+        monitoring = monitoring,
+        level = level,
+        storage = storage,
+        minimumFreeSpaceBytes = minimumFreeSpaceBytes,
+        playback = playback,
+        privacySensitive = privacySensitive,
     )
 
     private fun fields(): List<Any?> = listOf(
         outputs, sources, format, processing, id, interruption, deviceLoss, pause, preRoll, trigger, split,
-        monitoring, level, storage, minimumFreeSpaceBytes, playback, privacySensitive, attributionTag,
+        monitoring, level, storage, minimumFreeSpaceBytes, playback, privacySensitive,
     )
 
     override fun equals(other: Any?): Boolean =
@@ -124,6 +138,8 @@ public class RecordingRequest(
         "RecordingRequest(outputs=$outputs, sources=$sources, format=$format, processing=$processing, id=$id, " +
             "interruption=$interruption, deviceLoss=$deviceLoss, pause=$pause, preRoll=$preRoll, " +
             "trigger=$trigger, split=$split, monitoring=$monitoring, level=$level, storage=$storage, " +
-            "minimumFreeSpaceBytes=$minimumFreeSpaceBytes, playback=$playback, privacySensitive=$privacySensitive, " +
-            "attributionTag=$attributionTag)"
+            "minimumFreeSpaceBytes=$minimumFreeSpaceBytes, playback=$playback, privacySensitive=$privacySensitive)"
 }
+
+/** What the platform engines follow: the app's wish, or the default where it expressed none. */
+internal val RecordingRequest.playbackOrDefault: PlaybackPolicy get() = playback ?: PlaybackPolicy()

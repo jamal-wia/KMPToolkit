@@ -21,17 +21,7 @@ public class FakeAudioInputs(initialDevices: List<AudioDeviceInfo> = emptyList()
     override val devices: StateFlow<List<AudioDeviceInfo>> = mutableDevices
 
     /** The answer of [support]; by default everything is supported. */
-    public var supportReport: SupportReport = SupportReport(
-        format = Support.Supported,
-        sources = Support.Supported,
-        processing = emptyMap(),
-        codecs = emptyMap(),
-        input = Support.Supported,
-        monitoring = Support.Supported,
-        pauseKeepInput = Support.Supported,
-        silenceReporting = Support.Supported,
-        captureTimestamps = Support.Supported,
-    )
+    public var supportReport: SupportReport = everythingSupported()
 
     /** The answer of [showSystemMicrophoneModePicker]. */
     public var microphoneModePicker: Support = Support.Supported
@@ -57,3 +47,16 @@ public class FakeAudioInputs(initialDevices: List<AudioDeviceInfo> = emptyList()
         releaseCount++
     }
 }
+
+/** A report of a platform that can do everything that was asked. */
+internal fun everythingSupported(): SupportReport = SupportReport(
+    format = Support.Supported,
+    sources = Support.Supported,
+    processing = emptyMap(),
+    codecs = emptyMap(),
+    input = Support.Supported,
+    monitoring = Support.Supported,
+    pauseKeepInput = Support.Supported,
+    silenceReporting = Support.Supported,
+    captureTimestamps = Support.Supported,
+)

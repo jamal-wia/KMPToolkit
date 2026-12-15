@@ -43,16 +43,19 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/testing/FakeAud
 	public final fun getReleaseCount ()I
 	public final fun getRequests ()Ljava/util/List;
 	public fun getState ()Lkotlinx/coroutines/flow/StateFlow;
+	public final fun getSupportReport ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/SupportReport;
 	public fun pause ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderResult;
 	public fun prepare (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecordingRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun release ()V
 	public fun resume ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderResult;
 	public final fun setActualInput (Lio/github/jamal_wia/kmptoolkit/audio/recorder/ActualInput;)V
 	public final fun setPermissionGranted (Z)V
+	public final fun setSupportReport (Lio/github/jamal_wia/kmptoolkit/audio/recorder/SupportReport;)V
 	public final fun simulateInterruption (Lio/github/jamal_wia/kmptoolkit/audio/recorder/InterruptionReason;)Z
 	public final fun simulateOutputFailure-X-SV1YU (Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/audio/recorder/OutputError;)Z
 	public fun start ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderResult;
 	public fun stop (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun support (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecordingRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/testing/FakeAudioRecorder$Companion {

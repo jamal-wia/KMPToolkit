@@ -4,7 +4,6 @@ package io.github.jamal_wia.kmptoolkit.sample.lab
 
 import androidx.compose.runtime.Composable
 import io.github.jamal_wia.kmptoolkit.audio.player.AudioPlayer
-import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveAudioFocus
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveAudioPlayer
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LivePlaybackConfig
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LivePlaybackState
@@ -20,6 +19,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.testing.ScriptStep
 import io.github.jamal_wia.kmptoolkit.audio.recorder.testing.ScriptedAudioInput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.testing.createTestAudioRecorder
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.files.Paths
 import io.github.jamal_wia.kmptoolkit.files.FileAccess
 import io.github.jamal_wia.kmptoolkit.files.FileResult
@@ -284,14 +284,14 @@ class LabControllerLivePlayerTest {
         val lab: LabController = controller(platform)
         lab.setFeed(LiveFeed.LOOP)
 
-        lab.setLiveFocus(LiveAudioFocus.MIX)
+        lab.setLiveFocus(OtherAppsAudio.MIX)
 
         assertEquals(LiveFeed.OFF, lab.feed.value)
         assertEquals(LivePlaybackState.Released, platform.livePlayers.single().second.state.value)
         lab.setFeed(LiveFeed.LOOP)
         assertEquals(
-            listOf(LiveAudioFocus.BY_USAGE, LiveAudioFocus.MIX),
-            platform.livePlayers.map { it.first.audioFocus },
+            listOf(null, OtherAppsAudio.MIX),
+            platform.livePlayers.map { it.first.otherApps },
         )
     }
 

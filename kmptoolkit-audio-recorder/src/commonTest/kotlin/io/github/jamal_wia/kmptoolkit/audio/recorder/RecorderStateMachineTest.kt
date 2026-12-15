@@ -1,5 +1,8 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
+import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineEvent
@@ -132,7 +135,7 @@ class RecorderStateMachineTest {
         val harness = Harness(this)
         val asked = RecordingRequest(
             outputs = RecordingOutputs(stream = StreamOutput()),
-            playback = PlaybackPolicy(),
+            playback = PlaybackPolicy(otherApps = OtherAppsAudio.PAUSE),
         )
 
         // The report of an engine that says nothing about policies is a refusal, not silence.
@@ -142,42 +145,85 @@ class RecorderStateMachineTest {
         )
         assertTrue(harness.engine.calls.none { it == "open" })
 
-        // Without a wish the platform does what it does.
+        // Without a wish the default is asked for, and a platform that cannot follow it is not refused.
         val unasked = RecordingRequest(outputs = RecordingOutputs(stream = StreamOutput()))
         assertTrue(harness.recorder.prepare(unasked).isSuccess)
         harness.recorder.release()
     }
 
     @Test
-    fun aCaptureOptionThePlatformCannotApply_isRefusedByName() = runTest {
+    fun aBestEffortWishAboutOtherApps_neverRefusesPrepareAndIsReadBack() = runTest {
         val harness = Harness(this)
-        fun asked(privacy: Boolean, tag: String?) = RecordingRequest(
+        fun asked(output: BuiltInOutput) = RecordingRequest(
             outputs = RecordingOutputs(stream = StreamOutput()),
-            privacySensitive = privacy,
-            attributionTag = tag,
+            playback = PlaybackPolicy(output, OtherAppsAudio.PAUSE, otherAppsRequired = false),
         )
-        val cannot = Unsupported(UnsupportedCode.PLATFORM_CANNOT)
+        val refusal = Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
+        // A platform that can only mix, then an app-owned session, of which every report is a refusal.
+        val mixingOnly: (PlaybackPolicy?) -> Boolean = { it == null || it.otherApps == OtherAppsAudio.MIX }
+        val appOwned: (PlaybackPolicy?) -> Boolean = { false }
+        for ((takes, readBack) in listOf(mixingOnly to OtherAppsAudio.MIX, appOwned to null)) {
+            harness.engine.supportAnswer = { request ->
+                ScriptedEngine.report(playback = if (takes(request.playback)) Support.Supported else refusal)
+            }
+
+            val prepared = harness.recorder.prepare(asked(BuiltInOutput.LOUDSPEAKER)).getOrNull()!!
+
+            assertEquals(readBack, prepared.otherApps)
+        }
 
         assertEquals(
-            RecorderError.UnsupportedCaptureOption(CaptureOption.PRIVACY_SENSITIVE, cannot),
-            harness.recorder.prepare(asked(privacy = true, tag = null)).errorOrNull(),
+            RecorderError.UnsupportedPlayback(refusal.reason),
+            harness.recorder.prepare(asked(BuiltInOutput.EARPIECE)).errorOrNull(),
         )
+        harness.recorder.release()
+    }
+
+    @Test
+    fun withoutAPolicy_otherAppsArePausedWhereThePlatformCanAndGoOnElsewhere() = runTest {
+        val harness = Harness(this)
+        val unasked = RecordingRequest(outputs = RecordingOutputs(stream = StreamOutput()))
+        val refusal = Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
+        // A platform that can pause, then one that can only mix.
+        val cases: List<Pair<Boolean, OtherAppsAudio>> =
+            listOf(true to OtherAppsAudio.PAUSE, false to OtherAppsAudio.MIX)
+        for ((canPause, expected) in cases) {
+            harness.engine.supportAnswer = { request ->
+                val followed: Boolean = canPause || request.playback?.otherApps.let { it == null || it == OtherAppsAudio.MIX }
+                ScriptedEngine.report(playback = if (followed) Support.Supported else refusal)
+            }
+
+            assertEquals(expected, harness.recorder.prepare(unasked).getOrNull()!!.otherApps)
+        }
+        harness.recorder.release()
+    }
+
+    @Test
+    fun aCaptureOptionThePlatformCannotApply_isRefusedByName() = runTest {
+        val harness = Harness(this)
+        val asked = RecordingRequest(
+            outputs = RecordingOutputs(stream = StreamOutput()),
+            privacySensitive = true,
+        )
+
         assertEquals(
-            RecorderError.UnsupportedCaptureOption(CaptureOption.ATTRIBUTION, cannot),
-            harness.recorder.prepare(asked(privacy = false, tag = "dictation")).errorOrNull(),
+            RecorderError.UnsupportedCaptureOption(
+                CaptureOption.PRIVACY_SENSITIVE,
+                Unsupported(UnsupportedCode.PLATFORM_CANNOT),
+            ),
+            harness.recorder.prepare(asked).errorOrNull(),
         )
         assertTrue(harness.engine.calls.none { it == "open" })
-        assertFailsWith<IllegalArgumentException> { asked(privacy = false, tag = " ") }
     }
 
     @Test
     fun theOutputOfPlayback_isToldAtPrepareAndWhenItChanges() = runTest {
         val harness = Harness(this)
-        harness.engine.openedOutput = AudioOutputKind.SPEAKER
+        harness.engine.openedOutput = AudioOutputKind.LOUDSPEAKER
 
         val prepared = harness.recorder.prepare(request())
 
-        assertEquals(AudioOutputKind.SPEAKER, prepared.getOrNull()?.output)
+        assertEquals(AudioOutputKind.LOUDSPEAKER, prepared.getOrNull()?.output)
         harness.recorder.start()
         harness.engine.audio(480)
         harness.engine.event(EngineEvent.OutputChanged(AudioOutputKind.BLUETOOTH))

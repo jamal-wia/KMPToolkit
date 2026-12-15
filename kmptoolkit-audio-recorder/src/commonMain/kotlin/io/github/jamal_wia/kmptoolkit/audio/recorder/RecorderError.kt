@@ -154,7 +154,7 @@ public enum class ProcessingFeature { NOISE_SUPPRESSION, ECHO_CANCELLATION, GAIN
  *
  * @since 8.0.0
  */
-public enum class CaptureOption { PRIVACY_SENSITIVE, ATTRIBUTION }
+public enum class CaptureOption { PRIVACY_SENSITIVE }
 
 /**
  * Why the system refused to start capturing.

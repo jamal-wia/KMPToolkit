@@ -1,5 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
+import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 
 /**
@@ -66,4 +68,30 @@ internal suspend fun resolveProcessing(
         dropped.forEach { refused[it] = now.getValue(it) }
         current = current.withProcessing(current.processing.with(dropped, Toggle.OFF))
     }
+}
+
+/**
+ * [resolved] with the wish about other apps' audio decided. A request without a policy asks for the default one. A
+ * best-effort wish the platform refuses is replaced by [OtherAppsAudio.MIX], and where even that policy is refused (an
+ * app-owned session), by none. A refusal of the built-in output stays one.
+ */
+internal suspend fun resolvePlayback(
+    resolved: ResolvedProcessing,
+    support: suspend (RecordingRequest) -> SupportReport,
+): ResolvedProcessing {
+    var current: ResolvedProcessing = resolved
+    if (current.request.playback == null) {
+        val explicit: RecordingRequest = current.request.withPlayback(PlaybackPolicy())
+        current = ResolvedProcessing(explicit, support(explicit), current.refused)
+    }
+    val policy: PlaybackPolicy = current.request.playbackOrDefault
+    if (policy.otherAppsRequired || current.report.playback !is Support.No) return current
+    val mixing: RecordingRequest = current.request.withPlayback(
+        PlaybackPolicy(policy.builtInOutput, OtherAppsAudio.MIX, otherAppsRequired = false),
+    )
+    val report: SupportReport = support(mixing)
+    if (report.playback !is Support.No) return ResolvedProcessing(mixing, report, current.refused)
+    if (policy.builtInOutput != BuiltInOutput.LOUDSPEAKER) return current
+    val none: RecordingRequest = current.request.withPlayback(null)
+    return ResolvedProcessing(none, support(none), current.refused)
 }

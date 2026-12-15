@@ -1,6 +1,9 @@
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
+import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 
@@ -12,15 +15,28 @@ import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 @ToolkitInternalApi
 public interface LiveOutputEngine {
     /**
-     * What the next [open] and [start] ask of other apps' audio. A platform without the choice leaves this as it is:
-     * only [LiveAudioFocus.BY_USAGE] is taken.
+     * What the next [open] and [start] ask of other apps' audio; null follows the usage. A platform without the choice
+     * leaves this as it is: only null is taken.
      */
-    public fun setAudioFocus(focus: LiveAudioFocus): LiveResult<Unit> =
-        if (focus == LiveAudioFocus.BY_USAGE) {
+    public fun setOtherApps(otherApps: OtherAppsAudio?): LiveResult<Unit> =
+        if (otherApps == null) {
             LiveResult.Success(Unit)
         } else {
             LiveResult.Failure(
-                LivePlaybackError.UnsupportedAudioFocus(focus, Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
+                LivePlaybackError.UnsupportedOtherApps(otherApps, Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
+            )
+        }
+
+    /**
+     * Where a voice-communication output is heard on the device itself. A platform without the choice leaves this as
+     * it is: only the loudspeaker is taken. What depends on the usage is refused by [open].
+     */
+    public fun setBuiltInOutput(output: BuiltInOutput): LiveResult<Unit> =
+        if (output == BuiltInOutput.LOUDSPEAKER) {
+            LiveResult.Success(Unit)
+        } else {
+            LiveResult.Failure(
+                LivePlaybackError.UnsupportedOutput(output, Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
             )
         }
 
@@ -59,7 +75,7 @@ public interface LiveRenderSource {
      */
     public fun render(destination: FloatArray, offset: Int, frames: Int): Int
 
-    public fun onRouteChanged(output: LiveOutputRoute)
+    public fun onRouteChanged(output: AudioOutputKind)
 
     public fun onInterrupted()
 

@@ -5,6 +5,7 @@ package io.github.jamal_wia.kmptoolkit.audio.player.live
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInheritanceApi
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration
 import kotlinx.coroutines.launch
@@ -99,8 +100,10 @@ internal class DefaultLiveAudioPlayer(
 
     private fun startOutput(from: LivePlaybackState): LiveResult<Unit> {
         if (!opened) {
-            val focus: LiveResult<Unit> = engine.setAudioFocus(config.audioFocus)
-            if (focus is LiveResult.Failure) return focus
+            val asked: LiveResult<Unit> = engine.setOtherApps(config.otherApps)
+            if (asked is LiveResult.Failure) return asked
+            val output: LiveResult<Unit> = engine.setBuiltInOutput(config.builtInOutput)
+            if (output is LiveResult.Failure) return output
             val open: LiveResult<Unit> = engine.open(config.format, config.usage, config.volume)
             if (open is LiveResult.Failure) return open
             engine.setRenderSource(this)
@@ -340,8 +343,8 @@ internal class DefaultLiveAudioPlayer(
         return copied
     }
 
-    override fun onRouteChanged(output: LiveOutputRoute) {
-        mutableEvents.tryEmit(LivePlaybackEvent.RouteChanged(played.value, output))
+    override fun onRouteChanged(output: AudioOutputKind) {
+        mutableEvents.tryEmit(LivePlaybackEvent.OutputChanged(played.value, output))
     }
 
     /** Another app or a call took the output: pause, and leave resuming to the app. */

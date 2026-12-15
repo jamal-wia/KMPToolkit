@@ -2,6 +2,7 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp
 
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources
@@ -67,9 +68,15 @@ internal class CombinedInputEngine(
             pauseKeepInput = worse(mic.pauseKeepInput, other.pauseKeepInput),
             silenceReporting = mic.silenceReporting,
             captureTimestamps = mic.captureTimestamps,
-            playback = mic.playback,
+            // Pausing other apps would silence the very audio a platform source (a broadcast) captures.
+            playback = if (sources.deviceAudio.deviceAudioScope == null &&
+                request.playback?.otherApps.let { it != null && it != OtherAppsAudio.MIX }
+            ) {
+                Support.No(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED))
+            } else {
+                mic.playback
+            },
             privacySensitive = mic.privacySensitive,
-            attribution = mic.attribution,
         )
     }
 
@@ -97,7 +104,13 @@ internal class CombinedInputEngine(
         }
         trackRates = listOf(first.format.resampledFrom, second.format.resampledFrom)
         open = listOf(microphone, device)
-        return EngineOpenResult.Opened(first.format, first.input, first.processing, first.output)
+        return EngineOpenResult.Opened(
+            first.format,
+            first.input,
+            first.processing,
+            first.output,
+            first.otherApps ?: second.otherApps,
+        )
     }
 
     override fun start(): EngineCallResult = all({ it.start() }, undo = { it.stop() })

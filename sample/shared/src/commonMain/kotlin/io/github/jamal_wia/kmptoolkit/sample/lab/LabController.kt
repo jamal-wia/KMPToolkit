@@ -2,7 +2,6 @@ package io.github.jamal_wia.kmptoolkit.sample.lab
 
 import io.github.jamal_wia.kmptoolkit.audio.player.AudioPlayer
 import io.github.jamal_wia.kmptoolkit.audio.player.AudioSource
-import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveAudioFocus
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveAudioFormat
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveAudioPlayer
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LivePlaybackConfig
@@ -24,6 +23,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.SampleFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
 import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.PcmFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.WavCodec
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.files.FileError
 import io.github.jamal_wia.kmptoolkit.files.FileResult
 import io.github.jamal_wia.kmptoolkit.files.Paths
@@ -126,8 +126,8 @@ public class LabController(
     private val _liveUsage: MutableStateFlow<LivePlaybackUsage> = MutableStateFlow(LivePlaybackUsage.MEDIA)
     public val liveUsage: StateFlow<LivePlaybackUsage> = _liveUsage.asStateFlow()
 
-    private val _liveFocus: MutableStateFlow<LiveAudioFocus> = MutableStateFlow(LiveAudioFocus.BY_USAGE)
-    public val liveFocus: StateFlow<LiveAudioFocus> = _liveFocus.asStateFlow()
+    private val _liveFocus: MutableStateFlow<OtherAppsAudio?> = MutableStateFlow(null)
+    public val liveFocus: StateFlow<OtherAppsAudio?> = _liveFocus.asStateFlow()
 
     private val checkLock: Mutex = Mutex()
     private val check: StreamCheck = StreamCheck()
@@ -365,7 +365,7 @@ public class LabController(
     }
 
     /** Asked when a player starts, so the open one is released. */
-    public fun setLiveFocus(focus: LiveAudioFocus) {
+    public fun setLiveFocus(focus: OtherAppsAudio?) {
         _liveFocus.value = focus
         releaseLivePlayer()
     }
@@ -408,7 +408,7 @@ public class LabController(
             releaseLivePlayer()
         }
         val player: LiveAudioPlayer = platform.createLivePlayer(
-            LivePlaybackConfig(format = format, usage = _liveUsage.value, audioFocus = _liveFocus.value),
+            LivePlaybackConfig(format = format, usage = _liveUsage.value, otherApps = _liveFocus.value),
             _settings.value.managesAudioSession,
         )
         val startedResult: LiveResult<Unit> = player.start()

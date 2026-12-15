@@ -1,6 +1,8 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInheritanceApi
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import kotlin.time.Duration
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -81,6 +83,13 @@ public interface AudioRecorder : AutoCloseable {
     public val events: Flow<RecordingEvent>
 
     /**
+     * What [prepare] would answer for [request], asked of this recorder's own configuration (its encoders and session
+     * ownership included); it opens nothing and changes nothing. [AudioInputs.support] answers the same for the
+     * configuration it was created with.
+     */
+    public suspend fun support(request: RecordingRequest): SupportReport
+
+    /**
      * Checks permission, request support, the microphone owner and the directories and free space of the outputs;
      * opens the input and the outputs. Ends in [RecorderState.Ready], or [RecorderState.Armed] when the request has
      * pre-roll or a trigger. A failure leaves nothing open and no file behind.
@@ -126,10 +135,13 @@ public interface AudioRecorder : AutoCloseable {
  * @param audio the live stream of this recording, null when the request has no [RecordingOutputs.stream]. It buffers
  *   from [AudioRecorder.prepare], so nothing is lost before it is collected, and completes after the last chunk
  *   once the recording ends by [AudioRecorder.stop], [AudioRecorder.cancel] (which discards what was not taken),
- *   [AudioRecorder.release], an interruption or a failure. It has one buffer, meant for one collector: two split the
- *   chunks between them, so use [AudioRecorder.audio] for several. A collector more than
+ *   [AudioRecorder.release], an interruption or a failure. It has one buffer and takes one collector at a time: a
+ *   second concurrent collection fails with [IllegalStateException], so use [AudioRecorder.audio] for several. A collector more than
  *   [StreamOutput.bufferedChunks] behind, on top of the pre-roll, loses the oldest chunks
  *   ([AudioChunk.droppedFrames]). Not part of [equals].
+ * @param otherApps what was asked of the platform about other apps' audio: the request's [PlaybackPolicy], the default
+ *   without one, or [OtherAppsAudio.MIX] where a best-effort wish could not be met. Null where the app manages the
+ *   audio session itself.
  * @since 8.0.0
  */
 public class PreparedRecording(
@@ -140,14 +152,16 @@ public class PreparedRecording(
     public val files: List<PlannedFile>,
     public val output: AudioOutputKind? = null,
     public val audio: Flow<AudioChunk>? = null,
+    public val otherApps: OtherAppsAudio? = null,
 ) {
     override fun equals(other: Any?): Boolean =
         this === other || other is PreparedRecording && id == other.id && format == other.format &&
             input == other.input && processing == other.processing && files == other.files &&
-            output == other.output
+            output == other.output && otherApps == other.otherApps
 
-    override fun hashCode(): Int = listOf(id, format, input, processing, files, output).hashCode()
+    override fun hashCode(): Int = listOf(id, format, input, processing, files, output, otherApps).hashCode()
 
     override fun toString(): String =
-        "PreparedRecording(id=$id, format=$format, input=$input, processing=$processing, files=$files, output=$output)"
+        "PreparedRecording(id=$id, format=$format, input=$input, processing=$processing, files=$files, output=$output, " +
+            "otherApps=$otherApps)"
 }

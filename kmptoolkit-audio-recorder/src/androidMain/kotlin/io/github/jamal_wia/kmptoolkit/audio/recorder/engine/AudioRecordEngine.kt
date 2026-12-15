@@ -8,10 +8,8 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.PerTrackRates
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceId
-import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioOutputKind
-import io.github.jamal_wia.kmptoolkit.audio.recorder.BuiltInOutput
-import io.github.jamal_wia.kmptoolkit.audio.recorder.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PlaybackPolicy
+import io.github.jamal_wia.kmptoolkit.audio.recorder.playbackOrDefault
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AppliedProcessing
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Applied
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
@@ -30,6 +28,9 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.StartRefusal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
+import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
@@ -70,6 +71,7 @@ internal class AudioRecordEngine(
     private val monitoringSupport: (RecordingRequest) -> Support = { Support.Unknown },
     private val communicationMode: () -> AutoCloseable = { AutoCloseable {} },
     private val playback: PlaybackPort = NoPlaybackPort,
+    private val attributionTag: String? = null,
 ) : AudioInputEngine, PerTrackRates {
 
     private val session: MutableStateFlow<Session?> = MutableStateFlow(null)
@@ -115,26 +117,20 @@ internal class AudioRecordEngine(
                 microphone == null -> no(UnsupportedCode.COMBINATION_NOT_OFFERED)
                 else -> Support.Supported
             },
-            attribution = attributionSupport(request.attributionTag),
         )
-    }
-
-    private fun attributionSupport(tag: String?): Support = when {
-        records.sdk < 31 -> Support.No(Unsupported(UnsupportedCode.OS_VERSION_TOO_OLD, "31"))
-        // The system refuses a tag the manifest does not declare only once a record is built or started.
-        tag != null && !records.declaresAttribution(tag) -> no(UnsupportedCode.COMBINATION_NOT_OFFERED)
-        else -> Support.Supported
     }
 
     /** Whether the record of [request] holds the communication mode, the only one in which playback can be routed. */
     private fun communicates(request: RecordingRequest): Boolean = request.sources.microphoneInput != null &&
         processing.source(request.processing) == MediaRecorder.AudioSource.VOICE_COMMUNICATION
 
+    private fun capturesDevice(request: RecordingRequest): Boolean =
+        request.sources.microphoneInput == null || request.sources.layout != null
+
     private fun playbackSupport(request: RecordingRequest): Support {
         val policy: PlaybackPolicy = request.playback ?: return Support.Supported
         // Stopping or ducking other apps would silence the very audio a device recording is after.
-        val capturesDevice: Boolean = request.sources.microphoneInput == null || request.sources.layout != null
-        if (capturesDevice && policy.otherApps != OtherAppsAudio.MIX) return no(UnsupportedCode.COMBINATION_NOT_OFFERED)
+        if (capturesDevice(request) && policy.otherApps != OtherAppsAudio.MIX) return no(UnsupportedCode.COMBINATION_NOT_OFFERED)
         // Media playback comes out of the loudspeaker by itself; the earpiece exists only for a call.
         if (policy.builtInOutput == BuiltInOutput.EARPIECE) {
             if (!communicates(request)) return no(UnsupportedCode.COMBINATION_NOT_OFFERED)
@@ -154,7 +150,13 @@ internal class AudioRecordEngine(
             val input: ActualInput? = opening.build()
             session.value = opening
             opened = true
-            return EngineOpenResult.Opened(opening.format(), input, opening.applied(), opening.watchOutput())
+            return EngineOpenResult.Opened(
+                opening.format(),
+                input,
+                opening.applied(),
+                opening.watchOutput(),
+                opening.mixedInstead(),
+            )
         } catch (refused: CaptureRefusedException) {
             return EngineOpenResult.Refused(refused.error)
         } finally {
@@ -273,10 +275,18 @@ internal class AudioRecordEngine(
 
         /** Takes the focus the policy asks for; false when the system refuses it. */
         private fun holdFocus(): Boolean {
-            val others: OtherAppsAudio = request.playback?.otherApps ?: return true
-            if (others == OtherAppsAudio.MIX || focus != null) return true
-            focus = playback.holdFocus(others)
-            return focus != null
+            val policy: PlaybackPolicy = request.playbackOrDefault
+            if (policy.otherApps == OtherAppsAudio.MIX || focus != null) return true
+            // A best-effort pause would silence the very audio a device recording is after.
+            if (!policy.otherAppsRequired && capturesDevice(request)) return true
+            focus = playback.holdFocus(policy.otherApps)
+            return focus != null || !policy.otherAppsRequired
+        }
+
+        /** MIX when a best-effort focus was asked for and refused. */
+        fun mixedInstead(): OtherAppsAudio? {
+            val others: OtherAppsAudio = request.playbackOrDefault.otherApps
+            return OtherAppsAudio.MIX.takeIf { others != OtherAppsAudio.MIX && focus == null }
         }
 
         private fun releaseFocus() {
@@ -300,8 +310,8 @@ internal class AudioRecordEngine(
 
         /** Wishes the built-in output of the policy, unless the input is a Bluetooth headset, which carries both. */
         private fun wishBuiltIn() {
-            val policy: PlaybackPolicy = request.playback ?: return
             if (request.sources.microphoneInput is InputSelection.BluetoothHeadset) return
+            val policy: PlaybackPolicy = request.playbackOrDefault
             builtIn = playback.wishBuiltIn(policy.builtInOutput)
         }
 
@@ -385,7 +395,10 @@ internal class AudioRecordEngine(
             mode = communicationMode()
             inCommunication.value = true
             tellOutput()
-            return builtIn?.refused != true
+            // Only a wish the app expressed is refused; the default is a best effort.
+            val policy: PlaybackPolicy = request.playback ?: return true
+            val essential: Boolean = policy.otherAppsRequired || policy.builtInOutput != BuiltInOutput.LOUDSPEAKER
+            return !essential || builtIn?.refused != true
         }
 
         private fun releaseMode() {
@@ -555,7 +568,7 @@ internal class AudioRecordEngine(
                                 from,
                                 playback,
                                 privacySensitive = isMicrophone && request.privacySensitive,
-                                attributionTag = request.attributionTag,
+                                attributionTag = attributionTag,
                             )
                             val record: AudioRecordPort = when (val creation: RecordCreation = records.create(spec)) {
                                 is RecordCreation.Created -> creation.record

@@ -2,17 +2,17 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionOptions
+import io.github.jamal_wia.kmptoolkit.audio.recorder.playbackOrDefault
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Applied
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AppliedProcessing
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
-import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
-import io.github.jamal_wia.kmptoolkit.audio.recorder.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingFeature
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
@@ -22,6 +22,8 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.StartRefusal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SystemMicrophoneMode
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
@@ -150,6 +152,12 @@ internal class AvEngineCapture(
             pauseKeepInput = Support.Supported,
             silenceReporting = Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
             captureTimestamps = Support.Supported,
+            // No other application records beside this one on iOS, so the promise holds by design.
+            privacySensitive = if (selection != null) {
+                Support.Supported
+            } else {
+                Support.No(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED))
+            },
             // Where the app manages the session, these options are the app's too.
             playback = if (managesAudioSession) {
                 Support.Supported
@@ -206,6 +214,7 @@ internal class AvEngineCapture(
             input = input,
             processing = capture.applied ?: iosAppliedProcessing(false, false, platform.microphoneMode()),
             output = output,
+            otherApps = OtherAppsAudio.MIX.takeIf { capture.othersMixed },
         )
     }
 
@@ -317,6 +326,10 @@ internal class AvEngineCapture(
         val plan: IosProcessingPlan,
         val selection: InputSelection,
     ) : AudioEngineClient {
+        /** A best-effort wish about other apps gave way to mixing when the session was last taken. */
+        var othersMixed: Boolean = false
+            private set
+
 
         val request: RecordingRequest = spec.request
         private val generation: Long = spec.generation
@@ -434,15 +447,7 @@ internal class AvEngineCapture(
         }
 
         private fun takeSession(): RecorderError? {
-            val taken: AudioSessionHold = session.acquire(
-                AudioSessionNeed(
-                    input = true,
-                    // Measurement keeps the system's own processing away from the signal.
-                    mode = if (plan.voiceProcessing) AudioSessionMode.VOICE_CHAT else AudioSessionMode.MEASUREMENT,
-                    options = iosRouteOptions(selection, request.playback),
-                    owner = SESSION_OWNER,
-                ),
-            )
+            val taken: AudioSessionHold = acquireSession()
             // A hold left from a lease the retry lost is given up only now, so the session stays active.
             lock.exclusive { hold.also { hold = taken } }?.release()
             deviceList.value = platform.inputs()
@@ -457,6 +462,32 @@ internal class AvEngineCapture(
                     platform.preferInputChannels(request.format.channelCount)
                     null
                 }
+            }
+        }
+
+        /**
+         * A session that does not mix can be refused where a mixing one is not (from the background, during another
+         * app's call): a best-effort wish then gives way.
+         */
+        private fun acquireSession(): AudioSessionHold {
+            val options: AudioSessionOptions = iosRouteOptions(selection, request.playback)
+            fun need(asked: AudioSessionOptions, stops: Boolean) = AudioSessionNeed(
+                input = true,
+                // Measurement keeps the system's own processing away from the signal.
+                mode = if (plan.voiceProcessing) AudioSessionMode.VOICE_CHAT else AudioSessionMode.MEASUREMENT,
+                options = asked,
+                owner = SESSION_OWNER,
+                leavesOthersStopped = stops,
+            )
+            val stops: Boolean = request.playback?.otherApps == OtherAppsAudio.STOP
+            return try {
+                session.acquire(need(options, stops)).also { othersMixed = false }
+            } catch (refused: AudioSessionRefusedException) {
+                val bestEffort: Boolean = !request.playbackOrDefault.otherAppsRequired && !options.mixWithOthers
+                // The coordinator's own refusal (the microphone is taken) is none of the other apps' business.
+                if (!bestEffort || refused.errorDomain == "kmptoolkit") throw refused
+                session.acquire(need(options.copy(mixWithOthers = true, duckOthers = false), stops = false))
+                    .also { othersMixed = true }
             }
         }
 

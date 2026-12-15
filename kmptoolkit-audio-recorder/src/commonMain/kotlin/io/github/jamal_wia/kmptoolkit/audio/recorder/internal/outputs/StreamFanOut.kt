@@ -78,11 +78,23 @@ internal class LossyBuffer<T : Any>(
         }
     }
 
+    private val collected: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
     /**
      * The one buffer as a flow: collecting it does not subscribe anew, so what arrived before the first collection
-     * is there, and two collectors share the items between them.
+     * is there. It takes one collector at a time: two would each get only part of the items, with nothing reported
+     * lost, so the second fails with [IllegalStateException].
      */
-    val items: Flow<T> = flow { drain(this) }
+    val items: Flow<T> = flow {
+        check(collected.compareAndSet(expect = false, update = true)) {
+            "PreparedRecording.audio has one collector at a time; collect AudioRecorder.audio for several"
+        }
+        try {
+            drain(this)
+        } finally {
+            collected.value = false
+        }
+    }
 }
 
 /**
