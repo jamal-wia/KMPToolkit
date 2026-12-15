@@ -13,6 +13,7 @@ import io.github.jamal_wia.kmptoolkit.files.spi.WritableFile
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
+import java.nio.channels.ClosedByInterruptException
 import java.nio.file.AccessDeniedException
 import java.nio.file.FileSystemException
 import java.nio.file.Files
@@ -185,8 +186,7 @@ internal class NioFileSystemOps(private val ownerOnlyAttributes: OwnerOnlyAttrib
             try {
                 gate.shared(path)
             } catch (interrupted: InterruptedException) {
-                Thread.currentThread().interrupt()
-                throw FileOpException(FileError.AccessDenied(path))
+                throw interruptedWait(path)
             }
         } else {
             null
@@ -213,8 +213,7 @@ internal class NioFileSystemOps(private val ownerOnlyAttributes: OwnerOnlyAttrib
                     directories = directoryGate.shared(*parents.toTypedArray())
                 } catch (interrupted: InterruptedException) {
                     // Same as an interrupted retry sleep below.
-                    Thread.currentThread().interrupt()
-                    throw FileOpException(FileError.AccessDenied(to))
+                    throw interruptedWait(to)
                 }
                 // Windows would replace a file by a directory; every other platform refuses that.
                 if (isRealDirectory(source) && Files.exists(target, LinkOption.NOFOLLOW_LINKS) && !isRealDirectory(target)) {
@@ -247,8 +246,7 @@ internal class NioFileSystemOps(private val ownerOnlyAttributes: OwnerOnlyAttrib
                 try {
                     Thread.sleep(WINDOWS_RENAME_BACKOFF_MILLIS[attempt])
                 } catch (interrupted: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    throw FileOpException(FileError.AccessDenied(to))
+                    throw interruptedWait(to)
                 }
                 attempt++
             } catch (e: Exception) {
@@ -256,6 +254,15 @@ internal class NioFileSystemOps(private val ownerOnlyAttributes: OwnerOnlyAttrib
                 throw FileOpException(belowNonDirectory(error, from, target, source))
             }
         }
+    }
+
+    /**
+     * A wait at the Windows gate or between rename retries that was interrupted: the same answer as an interrupted
+     * channel call elsewhere, and the thread keeps its interrupt flag.
+     */
+    private fun interruptedWait(path: String): FileOpException {
+        Thread.currentThread().interrupt()
+        return FileOpException(FileError.Io(path, null, ClosedByInterruptException()))
     }
 
     /** What an access-denied rename onto a directory, or a link to one, means; `null` when [target] is neither. */

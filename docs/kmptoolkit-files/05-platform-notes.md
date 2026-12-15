@@ -49,7 +49,8 @@ differently:
   an 8.3 short name, an administrative share such as `\\localhost\C$\...`, a junction, symbolic link or `subst`
   drive — are coordinated like another process: the bounded retry, then `AccessDenied`. The gate is fair — a waiting
   replace blocks later readers, so readers that never pause cannot starve it. The waits of a read and of a
-  rename are interruptible: an interrupted thread gets `AccessDenied` with its interrupt flag set again. The waits
+  rename are interruptible: an interrupted thread gets `Io` caused by a `ClosedByInterruptException`, the answer of
+  an interrupted channel call on every platform, with its interrupt flag set again. The waits
   of a delete, a link, a stat, a listing and the open of a writer are uninterruptible. A `FileAccess` call
   blocks its thread, so cancelling the coroutine it runs in does not end a wait either: a call in an
   uninterruptible wait returns only once the holder of the path has released it.
