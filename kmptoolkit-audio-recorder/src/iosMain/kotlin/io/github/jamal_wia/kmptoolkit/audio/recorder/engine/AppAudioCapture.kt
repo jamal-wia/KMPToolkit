@@ -18,6 +18,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingRequest
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderOperation
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest
+import io.github.jamal_wia.kmptoolkit.audio.recorder.playbackOrDefault
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
@@ -122,7 +123,7 @@ internal class AppAudioCapture(
                         input = false,
                         mode = AudioSessionMode.DEFAULT,
                         options = AudioSessionOptions(
-                            mixWithOthers = request.playback?.otherApps == OtherAppsAudio.MIX,
+                            mixWithOthers = request.playbackOrDefault.otherApps == OtherAppsAudio.MIX,
                             duckOthers = request.playback?.otherApps == OtherAppsAudio.DUCK,
                         ),
                         owner = "audio-recorder-app",

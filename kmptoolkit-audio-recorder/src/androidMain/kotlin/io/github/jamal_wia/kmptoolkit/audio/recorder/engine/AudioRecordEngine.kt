@@ -9,6 +9,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceId
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PlaybackPolicy
+import io.github.jamal_wia.kmptoolkit.audio.recorder.playbackOrDefault
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AppliedProcessing
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Applied
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
@@ -300,8 +301,8 @@ internal class AudioRecordEngine(
 
         /** Wishes the built-in output of the policy, unless the input is a Bluetooth headset, which carries both. */
         private fun wishBuiltIn() {
-            val policy: PlaybackPolicy = request.playback ?: return
             if (request.sources.microphoneInput is InputSelection.BluetoothHeadset) return
+            val policy: PlaybackPolicy = request.playbackOrDefault
             builtIn = playback.wishBuiltIn(policy.builtInOutput)
         }
 
@@ -385,7 +386,8 @@ internal class AudioRecordEngine(
             mode = communicationMode()
             inCommunication.value = true
             tellOutput()
-            return builtIn?.refused != true
+            // Only a wish the app expressed is refused; the default is a best effort.
+            return request.playback == null || builtIn?.refused != true
         }
 
         private fun releaseMode() {

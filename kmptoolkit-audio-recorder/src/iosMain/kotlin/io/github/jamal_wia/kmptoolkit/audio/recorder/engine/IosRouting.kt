@@ -30,7 +30,6 @@ import platform.AVFAudio.AVAudioSessionPortUSBAudio
  * headsets and stops other apps.
  */
 internal fun iosRouteOptions(selection: InputSelection, asked: PlaybackPolicy?): AudioSessionOptions {
-    // No wish of the app: loudspeaker and stopping other apps, which is what a two-way conversation needs.
     val playback: PlaybackPolicy = asked ?: PlaybackPolicy()
     val headset: InputSelection.BluetoothHeadset? = selection as? InputSelection.BluetoothHeadset
     return AudioSessionOptions(

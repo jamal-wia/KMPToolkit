@@ -102,8 +102,9 @@ applied. `AudioInputs.support` answers `No` for an `IF_AVAILABLE` feature that w
   `EngineDied(platformCode)`, `InputDeviceLost`, `ProjectionStopped`.
 - `PlaybackPolicy(builtInOutput, otherApps)`: the app's wish for playback while the recording holds the microphone.
   `BuiltInOutput` (in `kmptoolkit-core`, `core.audio`): `LOUDSPEAKER` (default), `EARPIECE`; used only when no headset is connected. `OtherAppsAudio`:
-  `STOP`, `PAUSE` (default), `DUCK`, `MIX`
-  (shared with `LivePlaybackConfig.otherApps`). A request with a policy is honoured or refused: `SupportReport.playback` says in
+  `STOP`, `PAUSE`, `DUCK`, `MIX` (default)
+  (shared with `LivePlaybackConfig.otherApps`). A request without a policy behaves as `PlaybackPolicy()` wherever the library manages the audio; with one it is
+  honoured or refused: `SupportReport.playback` says in
   advance, `prepare` fails with `UnsupportedPlayback` (cannot) or `StartRefused(SESSION_REFUSED)` (the system said
   no). iOS applies it unless `managesAudioSession = false`, and app-audio capture alone does not offer the earpiece;
   Android and desktop answer per request (see the platform notes).

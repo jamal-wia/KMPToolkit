@@ -86,7 +86,9 @@ player joins the audio player, and the iOS audio and video modules share one aud
   answered by `SupportReport.privacySensitive` and `attribution` and refused elsewhere with the new
   `RecorderError.UnsupportedCaptureOption` (an exhaustive `when` over `RecorderError` needs a branch).
 - `kmptoolkit-audio-recorder`: `RecordingRequest.playback` (`PlaybackPolicy?`): the loudspeaker or the earpiece when
-  no headset is connected, and whether other apps' audio stops, pauses, ducks or goes on. A policy is honoured or refused
+  no headset is connected, and whether other apps' audio stops, pauses, ducks or goes on. Without a policy every platform behaves as
+  `PlaybackPolicy()` (loudspeaker, other apps go on; on Android no focus is asked, on iOS the session mixes), and a
+  policy is honoured or refused
   (`SupportReport.playback`, `RecorderError.UnsupportedPlayback`); iOS applies it, Android routes a call's playback
   and holds the audio focus, desktop honours only loudspeaker with mixing, which it does anyway. `AudioOutputKind` in `PreparedRecording.output` and `RecordingEvent.OutputChanged` tells where playback goes
   (iOS, Android, desktop native hosts).

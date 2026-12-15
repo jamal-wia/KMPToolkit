@@ -47,8 +47,8 @@ public value class RecordingId(public val value: String) {
  * @param level level metering settings.
  * @param storage directory and name prefix of generated files.
  * @param minimumFreeSpaceBytes free space checked at prepare and kept as a reserve while recording; 0 turns it off.
- * @param playback what playback and other apps' audio do while the microphone is held; null leaves it to the
- *   platform (see [PlaybackPolicy]).
+ * @param playback what playback and other apps' audio do while the microphone is held; null is `PlaybackPolicy()`
+ *   wherever the library manages the audio (see [PlaybackPolicy]).
  * @param privacySensitive asks the system not to hand the microphone to another app that would record beside this one
  *   (Android 11, API 30, `AudioRecord.Builder.setPrivacySensitive`). `false` leaves it to the platform, which may treat
  *   a recording with voice processing as sensitive on its own. Refused with [RecorderError.UnsupportedCaptureOption]
@@ -127,3 +127,6 @@ public class RecordingRequest(
             "minimumFreeSpaceBytes=$minimumFreeSpaceBytes, playback=$playback, privacySensitive=$privacySensitive, " +
             "attributionTag=$attributionTag)"
 }
+
+/** What the platform engines follow: the app's wish, or the default where it expressed none. */
+internal val RecordingRequest.playbackOrDefault: PlaybackPolicy get() = playback ?: PlaybackPolicy()

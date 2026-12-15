@@ -23,8 +23,10 @@ public enum class DeviceLossPolicy { FOLLOW_SYSTEM, STOP }
 /**
  * What playback does while this recording holds the microphone: an explicit wish of the app.
  *
- * A request without one ([RecordingRequest.playback] is null) leaves playback to the platform's own behaviour;
- * each platform's notes say what that is. A request with one is honoured or refused, never silently ignored:
+ * A request without one ([RecordingRequest.playback] is null) adds no wish of its own: wherever the library manages
+ * the audio it behaves as `PlaybackPolicy()`, on every platform the loudspeaker when no headset is connected and other
+ * apps' audio going on; where the app manages the audio session itself (iOS), nothing is touched. A request with one
+ * is honoured or refused, never silently ignored:
  * [SupportReport.playback] answers in advance, `prepare` fails with [RecorderError.UnsupportedPlayback] where the
  * platform cannot do it, and with [RecorderError.StartRefused] ([StartRefusal.SESSION_REFUSED]) where the system
  * refuses to set it up. Where the sound actually goes is told by [PreparedRecording.output] and
@@ -37,13 +39,14 @@ public enum class DeviceLossPolicy { FOLLOW_SYSTEM, STOP }
  * on. Echo cancellation can lower other audio whatever is asked here.
  *
  * The suite's players in the app are never stopped by a recording. On Android a player of your own that handles
- * audio focus sees [OtherAppsAudio.STOP] and [OtherAppsAudio.DUCK] as another application's request.
+ * audio focus sees [OtherAppsAudio.STOP], [OtherAppsAudio.PAUSE] and [OtherAppsAudio.DUCK] as another application's
+ * request.
  *
  * @since 8.0.0
  */
 public class PlaybackPolicy(
     public val builtInOutput: BuiltInOutput = BuiltInOutput.LOUDSPEAKER,
-    public val otherApps: OtherAppsAudio = OtherAppsAudio.PAUSE,
+    public val otherApps: OtherAppsAudio = OtherAppsAudio.MIX,
 ) {
     override fun equals(other: Any?): Boolean =
         this === other || other is PlaybackPolicy && builtInOutput == other.builtInOutput && otherApps == other.otherApps

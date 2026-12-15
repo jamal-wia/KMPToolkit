@@ -289,7 +289,7 @@ class AvEngineCaptureTest {
     fun aRecording_playsThroughTheSpeakerAndBluetoothOutputByDefault() = runTest {
         engine().opened()
 
-        assertEquals(AudioSessionOptions(bluetoothA2dp = true, defaultToSpeaker = true), control.lastOptions)
+        assertEquals(AudioSessionOptions(bluetoothA2dp = true, defaultToSpeaker = true, mixWithOthers = true), control.lastOptions)
     }
 
     @Test
