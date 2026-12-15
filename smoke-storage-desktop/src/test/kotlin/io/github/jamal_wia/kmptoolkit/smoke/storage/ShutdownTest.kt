@@ -203,7 +203,7 @@ class ShutdownTest {
 
     @Test
     fun `SIGKILL is the limit and nothing runs, which is what the documentation and the Gradle check say`() {
-        assumeFalse("no POSIX signals on Windows", isWindows())
+        // Windows has no signals: destroyForcibly is TerminateProcess there, which also runs no hook.
         val directory: File = File(root, "run-kill").apply { mkdirs() }
         val marker: File = File(root, "marker-kill.txt")
         val child: Process = startChild(directory, marker)
