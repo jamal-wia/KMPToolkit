@@ -34,8 +34,8 @@ public class LiveAudioFormat(
  * @param bufferCapacity most audio that can be queued.
  * @param startThreshold audio queued before playback begins, not above [bufferCapacity].
  * @param volume 0..1.
- * @param audioFocus what starting the player asks of other apps' audio. Only Android has the choice between all of
- *   these; elsewhere a value the platform cannot follow fails `start` with
+ * @param audioFocus what starting the player asks of other apps' audio. Android and iOS have the choice between all of
+ *   these (iOS only while the library manages the audio session); where a value cannot be followed, `start` fails with
  *   [LivePlaybackError.UnsupportedAudioFocus].
  * @throws IllegalArgumentException when a value is out of range.
  * @since 8.0.0
@@ -72,7 +72,7 @@ public class LivePlaybackConfig(
 }
 
 /**
- * What playing asks of the audio of other apps (the Android audio focus). The suite's recorder and players of one app
+ * What playing asks of the audio of other apps (the Android audio focus, the iOS audio session). The suite's recorder and players of one app
  * share the request and never take it from each other.
  *
  * @since 8.0.0
@@ -91,8 +91,9 @@ public enum class LiveAudioFocus {
     DUCK_OTHERS,
 
     /**
-     * Nothing is asked: other audio goes on as it was, and the player is not told when something else, a phone call
-     * included, takes the audio, so it reports no interruption.
+     * Nothing is asked: other audio goes on as it was. On Android the player is then not told when something else, a
+     * phone call included, takes the audio, so it reports no interruption; iOS interrupts a mixing app for a call all
+     * the same, and the player reports it.
      */
     MIX,
 }

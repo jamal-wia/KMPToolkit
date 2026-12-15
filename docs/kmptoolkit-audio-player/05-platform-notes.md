@@ -369,7 +369,8 @@ is started (not while paused, interrupted or only open), through the owner the s
 has to declare `MODIFY_AUDIO_SETTINGS` for the mode to change. The audio focus is taken for good with `MEDIA` and for a
 while (`AUDIOFOCUS_GAIN_TRANSIENT`) with `VOICE_COMMUNICATION`, so that music under a conversation comes back. When the
 system asks the player to duck (below API 26, and for speech) it plays at a fifth of its volume until the focus is
-back. A format the device cannot build a track for is `UnsupportedFormat`.
+back. A format the device cannot build a track for is `UnsupportedFormat`. `LivePlaybackConfig.audioFocus` picks what
+is asked for: `STOP_OTHERS`, `PAUSE_OTHERS` and `DUCK_OTHERS` the matching focus gain, `MIX` none.
 
 **iOS** (a player node on the suite's shared `AVAudioEngine`, which is what lets voice processing cancel its echo next
 to a capture). With `managesAudioSession = true` (the default) the player holds the shared session for playback while
@@ -378,6 +379,12 @@ to allow playback. A `VOICE_COMMUNICATION` player alone stays in `Playback` and 
 processing is switched on for it only while a recorder is attached to the engine. The system's end of an interruption
 resumes nothing. The player keeps queued, beyond 60 ms, as much audio as the output takes to be heard (Bluetooth a few
 hundred milliseconds, AirPlay seconds), measured at start and on a route change; `flush` drops it.
+`LivePlaybackConfig.audioFocus` becomes options of that hold: `DUCK_OTHERS` is `duckOthers`, `MIX` is `mixWithOthers`,
+and `BY_USAGE`, `STOP_OTHERS` and `PAUSE_OTHERS` leave the session non-mixable, which stops the audio of other apps.
+Lowered or paused audio gets its turn back (the session is deactivated) with `DUCK_OTHERS`, `PAUSE_OTHERS` and a
+`VOICE_COMMUNICATION` player with `BY_USAGE`, only when the player is released and no other holder of the suite is left,
+not on `pause`. The session is shared: a mix or duck asked by any holder applies to all of them. With an app-owned
+session (`managesAudioSession = false`) only `BY_USAGE` is taken. A call interrupts a `MIX` player too.
 
 **Desktop** (`DesktopAudioBackend`). `AUTO` uses the native host where there is one (macOS, Windows, and Linux with
 PulseAudio or PipeWire, all on JDK 22+) and Java Sound otherwise; `NATIVE` fails at `start` with `OutputUnavailable`
