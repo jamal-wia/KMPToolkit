@@ -17,6 +17,8 @@ internal class WindowsCtrlCChild(
     private val standardOutput: File,
 ) : AutoCloseable {
 
+    private val errors: File = File(standardOutput.path + ".helper")
+
     private val helper: Process = ProcessBuilder(
         "powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand",
         Base64.getEncoder().encodeToString(SCRIPT.toByteArray(Charsets.UTF_16LE)),
@@ -26,7 +28,7 @@ internal class WindowsCtrlCChild(
         environment["SMOKE_JAVA"] = File(File(System.getProperty("java.home"), "bin"), "java.exe").path
         environment["SMOKE_ARGUMENTS"] = (listOf(mainClass) + arguments).joinToString(" ") { "\"$it\"" }
         environment["SMOKE_OUT"] = standardOutput.path
-        redirectError(ProcessBuilder.Redirect.DISCARD)
+        redirectError(errors)
     }.start()
 
     private val answers: BufferedReader = helper.inputStream.bufferedReader()
@@ -35,11 +37,11 @@ internal class WindowsCtrlCChild(
     /** Waits (bounded) until the child has printed `ready`. */
     fun awaitReady(boundSeconds: Long) {
         childId = line(boundSeconds)?.removePrefix("pid ")?.toLongOrNull()
-        check(childId != null) { "the helper did not start the child" }
+        check(childId != null) { "the helper did not start the child: ${errors.readText()}" }
         check(line(boundSeconds) == "ready") { "the child did not become ready: ${standardOutput.takeIf { it.exists() }?.readText()}" }
     }
 
-    /** Raises Ctrl+C in the child\x27s console and returns the exit code it ended with. */
+    /** Raises Ctrl+C in the child's console and returns the exit code it ended with. */
     fun interrupt(boundSeconds: Long): Int {
         helper.outputStream.write("stop\n".toByteArray())
         helper.outputStream.flush()
@@ -57,24 +59,24 @@ internal class WindowsCtrlCChild(
 
     private companion object {
         val SCRIPT: String = """
-            ${"$"}ErrorActionPreference = \x27Stop\x27
-            Add-Type -Name Console -Namespace Smoke -MemberDefinition @\x27
+            ${"$"}ErrorActionPreference = 'Stop'
+            Add-Type -Name Console -Namespace Smoke -MemberDefinition @'
             [DllImport("kernel32.dll")] public static extern bool FreeConsole();
             [DllImport("kernel32.dll")] public static extern bool AttachConsole(uint id);
             [DllImport("kernel32.dll")] public static extern bool SetConsoleCtrlHandler(System.IntPtr handler, bool add);
             [DllImport("kernel32.dll")] public static extern bool GenerateConsoleCtrlEvent(uint type, uint group);
-            \x27@
+            '@
             # A process started by a service or over ssh can inherit "ignore Ctrl+C"; the child must not.
             [void][Smoke.Console]::SetConsoleCtrlHandler([IntPtr]::Zero, ${"$"}false)
             ${"$"}out = ${"$"}env:SMOKE_OUT
             ${"$"}child = Start-Process -FilePath ${"$"}env:SMOKE_JAVA -ArgumentList ${"$"}env:SMOKE_ARGUMENTS -RedirectStandardOutput ${"$"}out -RedirectStandardError "${"$"}out.err" -WindowStyle Hidden -PassThru
             ${"$"}null = ${"$"}child.Handle
             [Console]::Out.WriteLine("pid " + ${"$"}child.Id)
-            while (-not ((Test-Path ${"$"}out) -and ((Get-Content ${"$"}out -TotalCount 1) -eq \x27ready\x27))) {
+            while (-not ((Test-Path ${"$"}out) -and ((Get-Content ${"$"}out -TotalCount 1) -eq 'ready'))) {
                 if (${"$"}child.HasExited) { exit 90 }
                 Start-Sleep -Milliseconds 50
             }
-            [Console]::Out.WriteLine(\x27ready\x27)
+            [Console]::Out.WriteLine('ready')
             [void][Console]::In.ReadLine()
             [void][Smoke.Console]::FreeConsole()
             if (-not [Smoke.Console]::AttachConsole(${"$"}child.Id)) { exit 91 }
