@@ -464,7 +464,7 @@ app sharing that code with desktop could not compile it for desktop without the 
   hex characters of its SHA-256 as the prefix), never a neighbouring store's in-flight file. Every read reads the file afresh. The write is
   [`kmptoolkit-files`](../kmptoolkit-files/01-overview.md)' `writeAtomically` (`Durability.Synced`): on
   Windows a replace blocked by another process that holds the file open is retried for up to about
-  210 ms, and when the file system refuses an atomic rename the write fails with `OperationFailed`
+  2 s, and when the file system refuses an atomic rename the write fails with `OperationFailed`
   instead of replacing the file non-atomically (earlier versions fell back to a plain replace).
 - **Failures.** A corrupted or hand-edited file (a malformed `\uXXXX` escape), a name the file system
   rejects (`:` or `*` on Windows) and a denied security check arrive as `OperationFailed`, never as an
