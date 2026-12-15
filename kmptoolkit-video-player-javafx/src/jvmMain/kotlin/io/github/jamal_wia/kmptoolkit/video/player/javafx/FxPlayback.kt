@@ -263,6 +263,9 @@ internal class FxPlayback private constructor(
 
     /** A bare create failure waits for the media's own error (see [fail]); FX-thread confined. */
     private var bareFailureHeld: Boolean = false
+
+    /** Whether the native player ever reported READY: a load that gave up never did (see [dispose]); FX-thread confined. */
+    private var reachedReady: Boolean = false
     private var bareFailureGraceOver: Boolean = false
     private var disposed: Boolean = false
 
@@ -272,6 +275,7 @@ internal class FxPlayback private constructor(
     init {
         native.setEvents(object : NativeEvents {
             override fun onReady() {
+                reachedReady = true
                 reportTimes()
                 reportSize()
                 // The first picture is decoded around READY, not necessarily before it: the pulse keeps
@@ -871,7 +875,12 @@ internal class FxPlayback private constructor(
         // not "simplify" this away.
         native.clearEndOfMedia()
         native.cycleCount = 1
-        host.offFx { native.dispose() }
+        // The native free can wait for a source whose network body stalled, and only a player that never got READY is in that
+        // state with nothing else running on it: it is freed off the FX thread (see [FxHost.offFx]). A player that was ready
+        // is freed in place: the FX thread still has tasks of OpenJFX own queued on it (a status update, an end of media),
+        // and a free that runs beside them leaves them a native half that is gone (a NullPointerException on the FX thread
+        // in `GSTMedia.getNativeMediaRef`, seen in the storm tests on Windows).
+        if (reachedReady) native.dispose() else host.offFx { native.dispose() }
         scratch = null
     }
 
