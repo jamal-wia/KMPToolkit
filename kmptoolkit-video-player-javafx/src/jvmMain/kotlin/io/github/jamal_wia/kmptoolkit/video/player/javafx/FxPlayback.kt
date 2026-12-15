@@ -96,6 +96,15 @@ internal class FxPlayback private constructor(
     private var appliedSeekTargetMs: Long = 0L
     private var appliedSeekNanos: Long? = null
 
+    /**
+     * The ticket of the seek after which an end was taken for a stale one by its timing ([endSuperseded]), until the
+     * playhead has shown which it was; null when no end is in doubt.
+     */
+    private var doubtedEnd: Long? = null
+
+    /** Which of the chains of looks at [doubtedEnd] counts; an older one ends at its next look. */
+    private var endLook: Long = 0L
+
     /** A seek of the caller ran between JavaFX's loop decision and its end handler. */
     private var soughtSinceDecision: Boolean = false
 
@@ -307,19 +316,17 @@ internal class FxPlayback private constructor(
             private fun endOfSource(javaFxLooped: Boolean) {
                 // A seek called around this end supersedes it: JavaFX is left playing and goes on from the target.
                 // Not for the end of a cycle JavaFX restarted: its playhead has already left the end.
-                if (!javaFxLooped && endSuperseded()) return
-                atEnd = true
-                endedUnpaused = host.pauseAtEndWedges
-                // JavaFX leaves its status at PLAYING after the last cycle ends. The player reports
-                // Completed, and a seek from there reports Paused — so JavaFX must be paused too, or a
-                // seek would resume playback on a backend that honours the status, and the pulse
-                // would keep copying frames of a picture that does not move. The end cancels a play that still waits and
-                // flushes the held speeds exactly as pause() does (see [stopNativePlay]).
-                stopNativePlay()
-                // Without a pause no status change stops the pulse, and the picture does not move any more.
-                if (endedUnpaused) stopPulse()
-                reportTimes()
-                sink.onCompleted()
+                if (!javaFxLooped && endSuperseded()) {
+                    // The timing can be wrong: a seek may land past its target, or the clip be shorter than it says.
+                    // JavaFX raises no second end, so this one is looked at again. A seek not run yet needs no look:
+                    // what it starts ends by itself.
+                    if (latestSeek.value == appliedSeek) {
+                        doubtedEnd = appliedSeek
+                        lookAtDoubtedEnd()
+                    }
+                    return
+                }
+                completeSource()
             }
 
             override fun onStatus(status: NativeStatus) {
@@ -364,6 +371,47 @@ internal class FxPlayback private constructor(
         return distance > 0.0 && elapsedMs * MAX_PLAYBACK_RATE < distance
     }
 
+    /** The source is over: stops the native player and reports it. Runs inside [Sink.endGate]. */
+    private fun completeSource() {
+        doubtedEnd = null
+        atEnd = true
+        endedUnpaused = host.pauseAtEndWedges
+        // JavaFX leaves its status at PLAYING after the last cycle ends. The player reports
+        // Completed, and a seek from there reports Paused — so JavaFX must be paused too, or a
+        // seek would resume playback on a backend that honours the status, and the pulse
+        // would keep copying frames of a picture that does not move. The end cancels a play that still waits and
+        // flushes the held speeds exactly as pause() does (see [stopNativePlay]).
+        stopNativePlay()
+        // Without a pause no status change stops the pulse, and the picture does not move any more.
+        if (endedUnpaused) stopPulse()
+        reportTimes()
+        sink.onCompleted()
+    }
+
+    /** Starts looking whether the playhead stands after [doubtedEnd]; does nothing when no end is in doubt. */
+    private fun lookAtDoubtedEnd() {
+        if (doubtedEnd == null) return
+        lookAtDoubtedEnd(look = ++endLook, before = Double.NaN)
+    }
+
+    /**
+     * One look, [END_LOOK_MS] from now. A playhead that reads the same on two looks in a row while the player plays has
+     * ended; one that moved went on from the seek. A paused player is not looked at: the next [start] looks again.
+     */
+    private fun lookAtDoubtedEnd(look: Long, before: Double) {
+        host.after(END_LOOK_MS) {
+            val seek: Long = doubtedEnd ?: return@after
+            if (disposed || look != endLook || !playIssued) return@after
+            val position: Double = native.currentTimeMs
+            when {
+                !nativePlayIssued || native.status != NativeStatus.PLAYING -> lookAtDoubtedEnd(look, Double.NaN)
+                before.isNaN() -> lookAtDoubtedEnd(look, position)
+                position != before -> doubtedEnd = null
+                else -> sink.endGate { if (latestSeek.value == seek) completeSource() }
+            }
+        }
+    }
+
     fun start(): Unit = host.post {
         if (disposed) return@post
         // A start while the delayed play of an earlier start still waits is not a resume (the earlier one already issued
@@ -391,6 +439,7 @@ internal class FxPlayback private constructor(
         val rate: Double = deferredRate ?: native.rate
         val resuming: Boolean = !playIssued
         playIssued = true
+        lookAtDoubtedEnd()
         // C2: how much of the idle gap after a rate written while not playing is still left. A resume inside it must
         // not issue its play() yet: a play() right next to such a write is the measured freeze (see
         // [idleRateWriteNanos]). Zero or negative when there is nothing to wait for, and for a start that is not a resume.
@@ -586,6 +635,7 @@ internal class FxPlayback private constructor(
             // block still behind it. onSeekApplied still answers every seek, a skipped one included.
             if (!disposed && ticket == latestSeek.value) {
                 atEnd = false
+                doubtedEnd = null
                 appliedSeek = ticket
                 appliedSeekTargetMs = positionMs
                 appliedSeekNanos = host.nanoTime()
@@ -1040,6 +1090,12 @@ internal class FxPlayback private constructor(
          * measured after a resume.
          */
         private const val RATE_SETTLE_CLOCK_SLACK_MS: Double = 50.0
+
+        /**
+         * The time between two looks at a playhead after a doubted end (see [lookAtDoubtedEnd]): far longer than a
+         * playing source takes to report a new position.
+         */
+        private const val END_LOOK_MS: Double = 1_000.0
 
         /** How long after a native seek a deferred rate keeps waiting, and a speed given while playing is held back (see [seekTo], [setSpeed]). */
         private const val SEEK_RATE_SETTLE_NANOS: Long = 300_000_000L
