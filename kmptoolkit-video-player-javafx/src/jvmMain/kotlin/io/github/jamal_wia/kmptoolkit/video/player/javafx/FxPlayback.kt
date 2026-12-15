@@ -260,6 +260,10 @@ internal class FxPlayback private constructor(
     private var buffering: Boolean = false
     private var reportedSize: VideoSize? = null
     private var failed: Boolean = false
+
+    /** A bare create failure waits for the media's own error (see [fail]); FX-thread confined. */
+    private var bareFailureHeld: Boolean = false
+    private var bareFailureGraceOver: Boolean = false
     private var disposed: Boolean = false
 
     /** Whether the native pulse runs (see [NativePlayer.startPulse]). FX-thread confined, like everything here. */
@@ -1057,6 +1061,19 @@ internal class FxPlayback private constructor(
     /** The first error only: JavaFX reports one failure through both the player and the media. */
     private fun fail(cause: Throwable?) {
         if (disposed || failed) return
+        // The player's generic "could not create the player" before READY, with no media error yet: the media reports the
+        // specific one (a refused connection, a missing file) through its own handler, and does so after the player's in
+        // about one load of twenty. Wait a moment for it; the first of the two to arrive after that is the failure.
+        if (cause != null && !bareFailureGraceOver && !ready.isCompleted && native.mediaError == null && native.isBareCreateFailure(cause)) {
+            if (!bareFailureHeld) {
+                bareFailureHeld = true
+                host.after(BARE_FAILURE_GRACE_MS) {
+                    bareFailureGraceOver = true
+                    if (!disposed && !failed) fail(native.mediaError ?: native.playerError ?: cause)
+                }
+            }
+            return
+        }
         failed = true
         val error: Throwable = cause
             ?: IllegalStateException("JavaFX Media reported an error without a cause")
@@ -1189,6 +1206,9 @@ internal class FxPlayback private constructor(
          * playing source takes to report a new position.
          */
         private const val END_LOOK_MS: Double = 1_000.0
+
+        /** How long a bare "could not create the player" failure waits for the media's own, more specific error. */
+        private const val BARE_FAILURE_GRACE_MS: Double = 300.0
 
         /** How long after a native seek a deferred rate keeps waiting, and a speed given while playing is held back (see [seekTo], [setSpeed]). */
         private const val SEEK_RATE_SETTLE_NANOS: Long = 300_000_000L

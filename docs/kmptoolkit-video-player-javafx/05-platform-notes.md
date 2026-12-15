@@ -373,3 +373,11 @@ On Windows `MediaPlayer.dispose()` of a player whose network source is still bei
 arriving, returns only when the connection ends (23 s in the probe, whether called on the toolkit thread or on another).
 The engine frees such a player on a thread of its own, so the toolkit thread, which the application shares, is not held
 meanwhile. The thread is a daemon and stays until the connection ends; macOS and Linux free the player inline.
+
+## A source that cannot be opened is reported twice
+
+OpenJFX reports a source it cannot open (a refused connection, say) through the media, with the specific error
+(`MEDIA_INACCESSIBLE`), and through the player, with the generic `MediaException` of type `UNKNOWN` ("Could not create
+player!"), in no fixed order; on Windows the generic one came first in about one load of twenty. A load that fails with the
+generic error while the media has said nothing waits 300 ms for the specific one and fails with it when it comes; when it
+does not come, the load fails with the generic error 300 ms later than it would have. Every other error fails the load at once.
