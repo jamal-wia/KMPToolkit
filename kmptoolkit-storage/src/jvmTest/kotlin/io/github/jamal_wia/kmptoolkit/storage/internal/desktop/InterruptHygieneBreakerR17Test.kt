@@ -36,6 +36,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -171,8 +173,9 @@ class InterruptHygieneBreakerR17Test {
             var callerThread: Thread? = null
             var callerSawAfterCall: Boolean? = null
             bounded {
+                val held: CoroutineDispatcher = one.dispatcher.afterCallerSuspends(this)
                 withContext(Dispatchers.Unconfined) {
-                    withStoreContext(one.dispatcher) { controlRestored = provoke() }
+                    withStoreContext(held) { controlRestored = provoke() }
                     callerThread = Thread.currentThread()
                     callerSawAfterCall = Thread.currentThread().isInterrupted
                     // A status that appears without the boundary, inside the still-open slice of the store call (the caller's own
@@ -202,8 +205,9 @@ class InterruptHygieneBreakerR17Test {
             var callerSaw: Boolean? = null
             var callerState: Any? = "unset"
             bounded {
+                val held: CoroutineDispatcher = one.dispatcher.afterCallerSuspends(this)
                 withContext(Dispatchers.Unconfined) {
-                    withStoreContext(one.dispatcher) { outerRestored = provoke() }
+                    withStoreContext(held) { outerRestored = provoke() }
                     // Inline on the worker, inside the outer call's slice. Same interceptor: the nested call takes the undispatched path.
                     withStoreContext(Dispatchers.Unconfined) {
                         innerThread = Thread.currentThread()
@@ -232,13 +236,15 @@ class InterruptHygieneBreakerR17Test {
         inDirectory { directory: File ->
             val probe = File(directory, "probe.txt").apply { writeText("probe") }
             withInterruptingGcm {
-                val store = appKeyStore(directory, Dispatchers.IO)
+                val scheduler = TestCoroutineScheduler()
+                // Hands the store work over only when the test scheduler is idle, so the caller has suspended by then.
+                val store = appKeyStore(directory, Dispatchers.IO.afterCallerSuspends(CoroutineScope(StandardTestDispatcher(scheduler))))
                 var answer: StorageResult<String?>? = null
                 var callerThread: Thread? = null
                 var callerSaw: Boolean? = null
                 var callerRead: Result<Int>? = null
                 val testThread: Thread = Thread.currentThread()
-                runTest(UnconfinedTestDispatcher(), timeout = HANG_BOUND) {
+                runTest(UnconfinedTestDispatcher(scheduler), timeout = HANG_BOUND) {
                     assertEquals(StorageResult.Success(Unit), store.put("a", "1"), "control: an entry to read")
                     B9ScriptGcmSpi.arm(interruptAt = setOf(1))
                     answer = store.get("a")
