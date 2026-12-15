@@ -49,11 +49,13 @@ class Media3MappingTest {
         val uri = VideoSource.File(path).toMediaUri()
         // A device path stays exactly as written. On a Windows host java.io.File puts the current drive in
         // front of it and turns the separators, which is that host's spelling of the same absolute path.
+        // path-hygiene-ignore: PH1 turns the host's spelling of the file into the slashes of a uri
         val expected: String = java.io.File(path).absolutePath.replace(java.io.File.separatorChar, '/').let {
             if (it.startsWith("/")) it else "/$it"
         }
 
         assertEquals("file", uri.scheme)
+        // path-hygiene-ignore: PH1 turns the host's spelling of the uri path into slashes
         assertEquals(expected, uri.path?.replace(java.io.File.separatorChar, '/'))
     }
 

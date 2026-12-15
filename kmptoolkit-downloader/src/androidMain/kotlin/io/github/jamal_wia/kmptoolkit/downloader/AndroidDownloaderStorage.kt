@@ -879,6 +879,7 @@ internal class AndroidDownloaderStorage(
      * directory, and drops a trailing dot or space. Never true on a device, whose separator is `/`.
      */
     private fun isRewrittenByHost(segment: String): Boolean =
+        // path-hygiene-ignore: PH1 a host fact, not a path: only a Windows JVM running host tests rewrites such names
         File.separatorChar == '\\' && (File.separatorChar in segment || segment.endsWith('.') || segment.endsWith(' '))
 
     private fun requireInside(unit: DownloadUnit, output: File, dirPath: String, entryName: String) {

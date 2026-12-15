@@ -189,7 +189,6 @@ kmptoolkit-uploader/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/up
 kmptoolkit-uploader/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/uploader/MultipartBodyAdversarialTest.kt:TH2:6
 kmptoolkit-uploader/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/uploader/MultipartConnectionFlapsRound9AdversarialTest.kt:TH1:3
 kmptoolkit-uploader/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/uploader/MultipartConnectionFlapsRound9AdversarialTest.kt:TH2:4
-kmptoolkit-uploader/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/uploader/MultipartResourcesRound6AdversarialTest.kt:TH1:4
 kmptoolkit-uploader/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/uploader/MultipartResourcesRound6AdversarialTest.kt:TH2:1
 kmptoolkit-uploader/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/uploader/MultipartSocketRound5AdversarialTest.kt:TH1:2
 kmptoolkit-uploader/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/uploader/MultipartSocketRound5AdversarialTest.kt:TH2:2
@@ -382,12 +381,8 @@ kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/v
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjLifecycleFuzzAdversarialTest.kt:TH2:2
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjLifecycleFuzzAdversarialTest.kt:TH4:1
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjLockFairnessAdversarialTest.kt:TH2:2
-kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjMutationKillersR7AdversarialTest.kt:TH1:1
-kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjMutationKillersR7AdversarialTest.kt:TH2:2
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjPlayerStormAdversarialTest.kt:TH1:3
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjPlayerStormAdversarialTest.kt:TH2:4
-kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjSeekDuringEndR5AdversarialTest.kt:TH1:1
-kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjSeekDuringEndR5AdversarialTest.kt:TH2:2
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjSetTimeInputLockAdversarialTest.kt:TH1:4
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjSetTimeInputLockAdversarialTest.kt:TH2:2
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjSoakAndMisuseR8AdversarialTest.kt:TH1:3

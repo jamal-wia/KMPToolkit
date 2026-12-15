@@ -137,6 +137,7 @@ class CrossProcessLockBreakerR2Test {
     private fun letOthersReadNewFilesOf(target: File) {
         val view: AclFileAttributeView = assertNotNull(Files.getFileAttributeView(target.toPath(), AclFileAttributeView::class.java))
         // Account names are localised: the owner of the system directory is neither the current user nor SYSTEM.
+        // timing-hygiene-ignore: TH5 host the Windows directory owner stands for a second principal
         val outsider: UserPrincipal = Files.getOwner(File(System.getenv("SystemRoot")).toPath())
         view.acl = view.acl + AclEntry.newBuilder()
             .setType(AclEntryType.ALLOW)

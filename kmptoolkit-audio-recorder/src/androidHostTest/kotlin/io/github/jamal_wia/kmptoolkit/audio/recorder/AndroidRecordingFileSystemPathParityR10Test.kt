@@ -21,9 +21,11 @@ class AndroidRecordingFileSystemPathParityR10Test {
         // The table is written with "/"; the contract says "resolve" joins with the platform separator, and a
         // host test on Windows runs java.io.File with "\\". No input of the table holds a backslash.
         val observed: List<String> = RecordingFileSystemPathParityR10.observe(AndroidRecordingFileSystem(context))
+            // path-hygiene-ignore: PH1 turns the answers of the host's java.io.File back into the table's logical form
             .map { line -> line.replace(File.separatorChar, '/') }
 
         // On a Windows host a path without a drive is not absolute, and two leading separators start a network name.
+        // path-hygiene-ignore: PH1 a host fact: which extra lines of the table this host answers differently
         val hostLines: List<String> = if (File.separatorChar == '/') {
             emptyList()
         } else {

@@ -32,6 +32,7 @@ class StorageEnvironmentRound9AdversarialTest {
 
     @AfterTest
     fun cleanUp() {
+        // path-hygiene-ignore: PH2 hands the permissions back before the cleanup deletes; harmless where the host has none to hand back
         root.walkTopDown().forEach { it.setReadable(true); it.setWritable(true); it.setExecutable(true) }
         root.deleteRecursively()
     }

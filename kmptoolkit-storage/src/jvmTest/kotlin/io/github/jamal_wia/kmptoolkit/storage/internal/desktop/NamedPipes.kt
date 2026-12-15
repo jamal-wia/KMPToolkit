@@ -52,6 +52,7 @@ internal object NamedPipes {
      */
     fun deviceTarget(posixDevice: String, directory: File): Path {
         if (TestHost.pathSyntax == PathSyntax.WINDOWS) {
+            // path-hygiene-ignore: PH3 posixDevice is a fixed POSIX /dev path, never a path of this host
             val special = File(directory, "special-target-" + posixDevice.substringAfterLast('/'))
             if (!Files.exists(special.toPath(), LinkOption.NOFOLLOW_LINKS)) createSpecialFile(special)
             return special.toPath()
