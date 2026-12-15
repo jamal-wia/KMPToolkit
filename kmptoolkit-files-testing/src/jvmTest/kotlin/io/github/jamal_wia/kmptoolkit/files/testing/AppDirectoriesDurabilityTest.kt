@@ -7,24 +7,23 @@ import io.github.jamal_wia.kmptoolkit.files.WriteOptions
 import io.github.jamal_wia.kmptoolkit.files.createAppDirectories
 import io.github.jamal_wia.kmptoolkit.files.getOrNull
 import io.github.jamal_wia.kmptoolkit.files.isSuccess
-import org.junit.Assume
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-// path-hygiene-file: logical-paths the fake file system is POSIX on every host; the test below is skipped where the host's paths are not
+// path-hygiene-file: logical-paths the fake file system is POSIX on every host; a Windows host only needs a drive in front
 
 /** F-22: a directory handed out by [AppDirectories] is durable, so a first SyncedWithDirectory record survives power loss. */
 class AppDirectoriesDurabilityTest {
-    private val posixHost: Boolean = !System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
+    // An app directory has to be absolute in the host's own syntax; on Windows that takes a drive.
+    private val drive: String = if (System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)) "C:" else ""
 
     @Test
     fun `F-22 a record written into an AppDirectories directory survives a power loss and a second lookup syncs nothing`() {
-        Assume.assumeTrue("the fake's POSIX paths are not absolute on a Windows host", posixHost)
         val fake: FakeFileAccess = FakeFileAccess()
-        val directories: AppDirectories = createAppDirectories("/files", cacheDirectory = "/files", temporaryDirectory = "/tmp", files = fake)
+        val directories: AppDirectories = createAppDirectories("$drive/files", cacheDirectory = "$drive/files", temporaryDirectory = "$drive/tmp", files = fake)
         val receipts: String = directories.directory(AppRoot.Files, "receipts").getOrNull() ?: error("directory failed")
-        assertEquals("/files/receipts", receipts)
+        assertEquals("$drive/files/receipts", receipts)
         val syncsBefore: Int = fake.operations.count { it.operation == FakeOperation.SyncDirectory }
         assertTrue(syncsBefore > 0, "creating the directory synced its new levels")
         assertTrue(fake.writeAtomically("$receipts/r1", "receipt".encodeToByteArray(), WriteOptions(durability = Durability.SyncedWithDirectory)).isSuccess)
