@@ -12,6 +12,7 @@ import io.github.jamal_wia.kmptoolkit.files.PathKey
 import io.github.jamal_wia.kmptoolkit.files.WriteOptions
 import io.github.jamal_wia.kmptoolkit.files.createFileAccess
 import io.github.jamal_wia.kmptoolkit.storage.internal.desktop.CrossProcessLock
+import io.github.jamal_wia.kmptoolkit.storage.internal.desktop.InterruptHygiene
 import io.github.jamal_wia.kmptoolkit.storage.internal.desktop.Jca
 import io.github.jamal_wia.kmptoolkit.storage.internal.desktop.JcaFailure
 import io.github.jamal_wia.kmptoolkit.storage.internal.desktop.LockAcquisition
@@ -22,6 +23,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
+import java.nio.channels.ClosedByInterruptException
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.nio.file.AccessDeniedException
@@ -244,7 +246,15 @@ internal class JvmKeyValueStorage(
                 return Files.newInputStream(file.toPath())
             } catch (denied: AccessDeniedException) {
                 if (File.separatorChar != '\\' || attempt >= OPEN_BACKOFF_MILLIS.size) throw denied
-                Thread.sleep(OPEN_BACKOFF_MILLIS[attempt++])
+                try {
+                    Thread.sleep(OPEN_BACKOFF_MILLIS[attempt++])
+                } catch (interrupted: InterruptedException) {
+                    // The same answer as an interrupted channel read, an IOException, so the call still returns a value; the
+                    // status goes back on the thread and InterruptHygiene drops it again if it was found clear.
+                    Thread.currentThread().interrupt()
+                    InterruptHygiene.noteRestored()
+                    throw ClosedByInterruptException().apply { initCause(interrupted) }
+                }
             }
         }
     }
