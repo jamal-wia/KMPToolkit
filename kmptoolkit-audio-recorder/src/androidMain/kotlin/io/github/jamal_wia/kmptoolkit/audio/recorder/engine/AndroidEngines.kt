@@ -51,11 +51,13 @@ internal fun androidAudioInputEngine(
     monitor: MonitorPort = androidMonitorPort(context),
     records: RecordFactory = AndroidRecordFactory(context.applicationContext),
     loops: ReaderLoops = ThreadReaderLoops,
+    attributionTag: String? = null,
 ): AudioInputEngine {
     val application: Context = context.applicationContext
     val catalog = AndroidDeviceCatalog(application)
     return AudioRecordEngine(
         records = records,
+        attributionTag = attributionTag,
         loops = loops,
         processing = AndroidProcessing(AndroidEffects, records::supportsUnprocessedSource),
         routing = AndroidRouting(Build.VERSION.SDK_INT, catalog, AndroidBluetooth(application)),

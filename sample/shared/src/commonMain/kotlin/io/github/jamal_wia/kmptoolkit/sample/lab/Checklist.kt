@@ -41,7 +41,7 @@ public object Checklist {
         ChecklistRow("A21", "Playback policy: loudspeaker, earpiece, headsets, classic BT earbuds in a two-way recording"),
         ChecklistRow("A22", "Playback policy, other apps STOP, DUCK, MIX while music plays"),
         ChecklistRow("A23", "Live player audio focus: each value with music, a call with MIX"),
-        ChecklistRow("A24", "Privacy-sensitive, attribution tag audioLab and an undeclared one (Android 11 and 12)"),
+        ChecklistRow("A24", "Privacy-sensitive (Android 11); the system privacy record names the tag audioLab (Android 12)"),
         ChecklistRow("A25", "Input devices list: microphones only, built-ins told apart, headsets listed"),
         ChecklistRow("I1", "Built-in mic, 10 min, 1 kHz tone: no gap, 1 kHz +- 1%; Cancel x20 works"),
         ChecklistRow("I2", "Plug a wired headset mid-recording: InputChanged, no gap over one chunk"),

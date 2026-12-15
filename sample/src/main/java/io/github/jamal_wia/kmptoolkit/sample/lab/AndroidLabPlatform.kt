@@ -61,7 +61,7 @@ internal class AndroidLabPlatform(private val application: Application) : LabPla
 
     override val deviceOptions: List<String> = listOf("Media projection (screen capture consent)")
 
-    override fun createRecorder(managesAudioSession: Boolean): AudioRecorder = createAudioRecorder(application)
+    override fun createRecorder(managesAudioSession: Boolean): AudioRecorder = createAudioRecorder(application, attributionTag = "audioLab")
 
     override fun createInputs(managesAudioSession: Boolean): AudioInputs = createAudioInputs(application)
 

@@ -85,9 +85,10 @@ player joins the audio player, and the iOS audio and video modules share one aud
 - `kmptoolkit-audio-player`: `LivePlaybackConfig.builtInOutput` (loudspeaker by default, so a voice reply no longer
   comes out of the Android earpiece) and `LivePlaybackError.UnsupportedOutput`; a recording's `PlaybackPolicy` wins
   while it records.
-- `kmptoolkit-audio-recorder`: `RecordingRequest.privacySensitive` and `attributionTag` (Android 11 and 12),
-  answered by `SupportReport.privacySensitive` and `attribution` and refused elsewhere with the new
-  `RecorderError.UnsupportedCaptureOption` (an exhaustive `when` over `RecorderError` needs a branch).
+- `kmptoolkit-audio-recorder`: `RecordingRequest.privacySensitive` (Android 11; iOS answers it as supported since it
+  holds by design; desktop refuses it), answered by `SupportReport.privacySensitive` and refused with the new
+  `RecorderError.UnsupportedCaptureOption` (an exhaustive `when` over `RecorderError` needs a branch). The Android
+  factory takes `attributionTag` (Android 12) for the system privacy records.
 - `kmptoolkit-audio-recorder`: `RecordingRequest.playback` (`PlaybackPolicy?`): the loudspeaker or the earpiece when
   no headset is connected, and whether other apps' audio stops, pauses, ducks or goes on. Without a policy every platform behaves as
   `PlaybackPolicy()` (loudspeaker, other apps go on; on Android no focus is asked, on iOS the session mixes), and a

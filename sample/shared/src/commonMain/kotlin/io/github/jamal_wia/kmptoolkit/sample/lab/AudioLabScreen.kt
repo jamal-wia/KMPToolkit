@@ -209,7 +209,6 @@ private fun RequestForm(controller: LabController, settings: LabSettings) {
         }
     }
     Switch("Privacy-sensitive", settings.privacySensitive) { on -> change { it.copy(privacySensitive = on) } }
-    Field("Attribution tag (empty: none)", settings.attributionTag) { text -> change { it.copy(attributionTag = text) } }
     Field("Pre-roll, s", settings.preRollSeconds) { text -> change { it.copy(preRollSeconds = text) } }
     Field("Trigger, dBFS", settings.triggerDbfs) { text -> change { it.copy(triggerDbfs = text) } }
     Field("Split every, s (empty: off)", settings.splitSeconds) { text -> change { it.copy(splitSeconds = text) } }

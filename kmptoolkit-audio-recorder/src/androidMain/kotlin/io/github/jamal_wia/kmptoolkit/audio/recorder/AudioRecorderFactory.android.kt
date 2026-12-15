@@ -28,13 +28,17 @@ import kotlinx.coroutines.Dispatchers
  *
  * @param context any `Context`; only its application context is retained.
  * @param coroutineContext where the recorder does its work. A `Job` in it is ignored.
+ * @param attributionTag which part of the app uses the microphone, as the system's privacy records name it (Android 12,
+ *   API 31; ignored before): a tag declared with `<attribution>` in the app's manifest, or null.
+ * @throws IllegalArgumentException when [attributionTag] is blank or, from API 31, not declared in the manifest.
  * @since 8.0.0
  */
 @OptIn(ToolkitInternalApi::class)
 public fun createAudioRecorder(
     context: Context,
     coroutineContext: CoroutineContext = Dispatchers.Default,
-): AudioRecorder = assembleAndroidRecorder(context, coroutineContext)
+    attributionTag: String? = null,
+): AudioRecorder = assembleAndroidRecorder(context, coroutineContext, attributionTag = attributionTag)
 
 /** The production assembly; [records] and [loops] are the platform seams a test scripts. */
 @OptIn(ToolkitInternalApi::class)
@@ -43,9 +47,15 @@ internal fun assembleAndroidRecorder(
     coroutineContext: CoroutineContext,
     records: RecordFactory = AndroidRecordFactory(context.applicationContext),
     loops: ReaderLoops = ThreadReaderLoops,
+    attributionTag: String? = null,
 ): AudioRecorder {
     val application: Context = context.applicationContext
-    val ports = AndroidPorts(application, records, loops)
+    require(attributionTag == null || attributionTag.isNotBlank()) { "attributionTag must not be blank" }
+    // Before API 31 the system records no attribution at all.
+    require(attributionTag == null || records.sdk < 31 || records.declaresAttribution(attributionTag)) {
+        "attributionTag '$attributionTag' is not declared with <attribution> in the manifest"
+    }
+    val ports = AndroidPorts(application, records, loops, attributionTag)
     val fileSystem = AndroidRecordingFileSystem(application)
     return DefaultAudioRecorder(
         captureClock = System::nanoTime,
@@ -75,8 +85,9 @@ private class AndroidPorts(
     application: Context,
     records: RecordFactory = AndroidRecordFactory(application),
     loops: ReaderLoops = ThreadReaderLoops,
+    attributionTag: String? = null,
 ) {
     val encoders: EncoderPort = CommonEncoderPort(androidEncoderPort(oggOpusContainers))
     val monitor: MonitorPort = androidMonitorPort(application)
-    val engine: AudioInputEngine = androidAudioInputEngine(application, encoders, monitor, records, loops)
+    val engine: AudioInputEngine = androidAudioInputEngine(application, encoders, monitor, records, loops, attributionTag)
 }

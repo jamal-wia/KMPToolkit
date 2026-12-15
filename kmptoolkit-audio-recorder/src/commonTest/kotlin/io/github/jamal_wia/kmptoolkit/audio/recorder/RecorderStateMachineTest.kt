@@ -152,23 +152,19 @@ class RecorderStateMachineTest {
     @Test
     fun aCaptureOptionThePlatformCannotApply_isRefusedByName() = runTest {
         val harness = Harness(this)
-        fun asked(privacy: Boolean, tag: String?) = RecordingRequest(
+        val asked = RecordingRequest(
             outputs = RecordingOutputs(stream = StreamOutput()),
-            privacySensitive = privacy,
-            attributionTag = tag,
+            privacySensitive = true,
         )
-        val cannot = Unsupported(UnsupportedCode.PLATFORM_CANNOT)
 
         assertEquals(
-            RecorderError.UnsupportedCaptureOption(CaptureOption.PRIVACY_SENSITIVE, cannot),
-            harness.recorder.prepare(asked(privacy = true, tag = null)).errorOrNull(),
-        )
-        assertEquals(
-            RecorderError.UnsupportedCaptureOption(CaptureOption.ATTRIBUTION, cannot),
-            harness.recorder.prepare(asked(privacy = false, tag = "dictation")).errorOrNull(),
+            RecorderError.UnsupportedCaptureOption(
+                CaptureOption.PRIVACY_SENSITIVE,
+                Unsupported(UnsupportedCode.PLATFORM_CANNOT),
+            ),
+            harness.recorder.prepare(asked).errorOrNull(),
         )
         assertTrue(harness.engine.calls.none { it == "open" })
-        assertFailsWith<IllegalArgumentException> { asked(privacy = false, tag = " ") }
     }
 
     @Test

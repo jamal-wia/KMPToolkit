@@ -71,6 +71,7 @@ internal class AudioRecordEngine(
     private val monitoringSupport: (RecordingRequest) -> Support = { Support.Unknown },
     private val communicationMode: () -> AutoCloseable = { AutoCloseable {} },
     private val playback: PlaybackPort = NoPlaybackPort,
+    private val attributionTag: String? = null,
 ) : AudioInputEngine, PerTrackRates {
 
     private val session: MutableStateFlow<Session?> = MutableStateFlow(null)
@@ -116,15 +117,7 @@ internal class AudioRecordEngine(
                 microphone == null -> no(UnsupportedCode.COMBINATION_NOT_OFFERED)
                 else -> Support.Supported
             },
-            attribution = attributionSupport(request.attributionTag),
         )
-    }
-
-    private fun attributionSupport(tag: String?): Support = when {
-        records.sdk < 31 -> Support.No(Unsupported(UnsupportedCode.OS_VERSION_TOO_OLD, "31"))
-        // The system refuses a tag the manifest does not declare only once a record is built or started.
-        tag != null && !records.declaresAttribution(tag) -> no(UnsupportedCode.COMBINATION_NOT_OFFERED)
-        else -> Support.Supported
     }
 
     /** Whether the record of [request] holds the communication mode, the only one in which playback can be routed. */
@@ -557,7 +550,7 @@ internal class AudioRecordEngine(
                                 from,
                                 playback,
                                 privacySensitive = isMicrophone && request.privacySensitive,
-                                attributionTag = request.attributionTag,
+                                attributionTag = attributionTag,
                             )
                             val record: AudioRecordPort = when (val creation: RecordCreation = records.create(spec)) {
                                 is RecordCreation.Created -> creation.record

@@ -140,8 +140,8 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorder$D
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorderFactory_androidKt {
 	public static final fun createAudioInputs (Landroid/content/Context;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioInputs;
-	public static final fun createAudioRecorder (Landroid/content/Context;Lkotlin/coroutines/CoroutineContext;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorder;
-	public static synthetic fun createAudioRecorder$default (Landroid/content/Context;Lkotlin/coroutines/CoroutineContext;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorder;
+	public static final fun createAudioRecorder (Landroid/content/Context;Lkotlin/coroutines/CoroutineContext;Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorder;
+	public static synthetic fun createAudioRecorder$default (Landroid/content/Context;Lkotlin/coroutines/CoroutineContext;Ljava/lang/String;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorder;
 }
 
 public abstract class io/github/jamal_wia/kmptoolkit/audio/recorder/AudioSources {
@@ -173,7 +173,6 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/CaptureFormat {
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/CaptureOption : java/lang/Enum {
-	public static final field ATTRIBUTION Lio/github/jamal_wia/kmptoolkit/audio/recorder/CaptureOption;
 	public static final field PRIVACY_SENSITIVE Lio/github/jamal_wia/kmptoolkit/audio/recorder/CaptureOption;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/CaptureOption;
@@ -1192,10 +1191,9 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/RecordingOutput
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/RecordingRequest {
-	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecordingOutputs;Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioSources;Lio/github/jamal_wia/kmptoolkit/audio/recorder/CaptureFormat;Lio/github/jamal_wia/kmptoolkit/audio/recorder/ProcessingRequest;Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/audio/recorder/InterruptionPolicy;Lio/github/jamal_wia/kmptoolkit/audio/recorder/DeviceLossPolicy;Lio/github/jamal_wia/kmptoolkit/audio/recorder/PauseBehavior;JLio/github/jamal_wia/kmptoolkit/audio/recorder/StartTrigger;Lio/github/jamal_wia/kmptoolkit/audio/recorder/SplitPolicy;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Monitoring;Lio/github/jamal_wia/kmptoolkit/audio/recorder/LevelSettings;Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecordingStorage;JLio/github/jamal_wia/kmptoolkit/audio/recorder/PlaybackPolicy;ZLjava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecordingOutputs;Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioSources;Lio/github/jamal_wia/kmptoolkit/audio/recorder/CaptureFormat;Lio/github/jamal_wia/kmptoolkit/audio/recorder/ProcessingRequest;Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/audio/recorder/InterruptionPolicy;Lio/github/jamal_wia/kmptoolkit/audio/recorder/DeviceLossPolicy;Lio/github/jamal_wia/kmptoolkit/audio/recorder/PauseBehavior;JLio/github/jamal_wia/kmptoolkit/audio/recorder/StartTrigger;Lio/github/jamal_wia/kmptoolkit/audio/recorder/SplitPolicy;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Monitoring;Lio/github/jamal_wia/kmptoolkit/audio/recorder/LevelSettings;Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecordingStorage;JLio/github/jamal_wia/kmptoolkit/audio/recorder/PlaybackPolicy;ZLjava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecordingOutputs;Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioSources;Lio/github/jamal_wia/kmptoolkit/audio/recorder/CaptureFormat;Lio/github/jamal_wia/kmptoolkit/audio/recorder/ProcessingRequest;Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/audio/recorder/InterruptionPolicy;Lio/github/jamal_wia/kmptoolkit/audio/recorder/DeviceLossPolicy;Lio/github/jamal_wia/kmptoolkit/audio/recorder/PauseBehavior;JLio/github/jamal_wia/kmptoolkit/audio/recorder/StartTrigger;Lio/github/jamal_wia/kmptoolkit/audio/recorder/SplitPolicy;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Monitoring;Lio/github/jamal_wia/kmptoolkit/audio/recorder/LevelSettings;Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecordingStorage;JLio/github/jamal_wia/kmptoolkit/audio/recorder/PlaybackPolicy;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecordingOutputs;Lio/github/jamal_wia/kmptoolkit/audio/recorder/AudioSources;Lio/github/jamal_wia/kmptoolkit/audio/recorder/CaptureFormat;Lio/github/jamal_wia/kmptoolkit/audio/recorder/ProcessingRequest;Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/audio/recorder/InterruptionPolicy;Lio/github/jamal_wia/kmptoolkit/audio/recorder/DeviceLossPolicy;Lio/github/jamal_wia/kmptoolkit/audio/recorder/PauseBehavior;JLio/github/jamal_wia/kmptoolkit/audio/recorder/StartTrigger;Lio/github/jamal_wia/kmptoolkit/audio/recorder/SplitPolicy;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Monitoring;Lio/github/jamal_wia/kmptoolkit/audio/recorder/LevelSettings;Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecordingStorage;JLio/github/jamal_wia/kmptoolkit/audio/recorder/PlaybackPolicy;ZLkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun getAttributionTag ()Ljava/lang/String;
 	public final fun getDeviceLoss ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/DeviceLossPolicy;
 	public final fun getFormat ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/CaptureFormat;
 	public final fun getId-yBB3z-E ()Ljava/lang/String;
@@ -1343,10 +1341,9 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/Support$Unknown
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/SupportReport {
-	public fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Ljava/util/Map;Ljava/util/Map;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;)V
-	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Ljava/util/Map;Ljava/util/Map;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Ljava/util/Map;Ljava/util/Map;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;)V
+	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Ljava/util/Map;Ljava/util/Map;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun getAttribution ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;
 	public final fun getCaptureTimestamps ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;
 	public final fun getCodecs ()Ljava/util/Map;
 	public final fun getFormat ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/Support;

@@ -242,13 +242,10 @@ class AndroidPlaybackPolicyTest {
     }
 
     @Test
-    fun `privacy and attribution reach the microphone record`() = runTest {
-        val engine = harness.engine()
+    fun `privacy and the attribution tag reach the microphone record`() = runTest {
+        val engine = harness.engine(attributionTag = "dictation")
 
-        engine.opened {
-            privacySensitive = true
-            attributionTag = "dictation"
-        }
+        engine.opened { privacySensitive = true }
 
         val spec: RecordSpec = harness.records.built.last().spec
         assertEquals(true, spec.privacySensitive)
@@ -257,20 +254,12 @@ class AndroidPlaybackPolicyTest {
     }
 
     @Test
-    fun `a tag the manifest does not declare is refused in advance`() = runTest {
-        val report = harness.engine().support(request { attributionTag = "unknown" })
-
-        assertEquals(no(UnsupportedCode.COMBINATION_NOT_OFFERED), report.attribution)
-    }
-
-    @Test
-    fun `privacy and attribution are refused by version`() = runTest {
+    fun `privacy is refused by version`() = runTest {
         val asked = request { }
-        for ((sdk, expected) in listOf(29 to listOf(false, false), 30 to listOf(true, false), 31 to listOf(true, true))) {
+        for ((sdk, expected) in listOf(29 to false, 30 to true)) {
             harness.records.sdk = sdk
             val report = harness.engine().support(asked)
-            val answers = listOf(report.privacySensitive, report.attribution).map { it == Support.Supported }
-            assertEquals(expected, answers, "API $sdk")
+            assertEquals(expected, report.privacySensitive == Support.Supported, "API $sdk")
         }
     }
 

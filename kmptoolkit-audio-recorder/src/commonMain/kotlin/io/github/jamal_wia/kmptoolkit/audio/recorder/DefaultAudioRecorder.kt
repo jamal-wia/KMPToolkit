@@ -549,11 +549,6 @@ internal class DefaultAudioRecorder(
                 return RecorderError.UnsupportedCaptureOption(CaptureOption.PRIVACY_SENSITIVE, it.reason)
             }
         }
-        if (request.attributionTag != null) {
-            (report.attribution as? Support.No)?.let {
-                return RecorderError.UnsupportedCaptureOption(CaptureOption.ATTRIBUTION, it.reason)
-            }
-        }
         val pcm: PcmFormat = pcmOf(request)
         for (output in request.outputs.files.filterIsInstance<EncodedOutput>()) {
             val answer: Support = encoders.support(output.codec, pcm)

@@ -150,6 +150,12 @@ internal class AvEngineCapture(
             pauseKeepInput = Support.Supported,
             silenceReporting = Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
             captureTimestamps = Support.Supported,
+            // No other application records beside this one on iOS, so the promise holds by design.
+            privacySensitive = if (selection != null) {
+                Support.Supported
+            } else {
+                Support.No(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED))
+            },
             // Where the app manages the session, these options are the app's too.
             playback = if (managesAudioSession) {
                 Support.Supported

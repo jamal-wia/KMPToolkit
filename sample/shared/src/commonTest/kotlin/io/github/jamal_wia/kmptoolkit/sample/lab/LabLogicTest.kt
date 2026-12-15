@@ -175,7 +175,6 @@ class LabSettingsCaptureOptionsTest {
 
         assertNull(request.playback)
         assertFalse(request.privacySensitive)
-        assertNull(request.attributionTag)
     }
 
     @Test
@@ -184,18 +183,11 @@ class LabSettingsCaptureOptionsTest {
             builtInOutput = BuiltInOutput.EARPIECE,
             otherApps = OtherAppsAudio.DUCK,
             privacySensitive = true,
-            attributionTag = " audioLab ",
         )
 
         val request: RecordingRequest = settings.toRequest(null, NO_PROCESSOR)
 
         assertEquals(PlaybackPolicy(BuiltInOutput.EARPIECE, OtherAppsAudio.DUCK), request.playback)
         assertTrue(request.privacySensitive)
-        assertEquals("audioLab", request.attributionTag)
-    }
-
-    @Test
-    fun aBlankAttributionTagIsNoTag() {
-        assertNull(LabSettings(attributionTag = "   ").toRequest(null, NO_PROCESSOR).attributionTag)
     }
 }

@@ -85,9 +85,8 @@ public data class LabSettings(
     /** The built-in output of the playback policy, or null for a request without one. */
     public val builtInOutput: BuiltInOutput? = null,
     /** What other apps' audio does; part of the playback policy, so unused while [builtInOutput] is null. */
-    public val otherApps: OtherAppsAudio = OtherAppsAudio.STOP,
+    public val otherApps: OtherAppsAudio = OtherAppsAudio.MIX,
     public val privacySensitive: Boolean = false,
-    public val attributionTag: String = "",
 ) {
     /** The microphone selection the form describes. */
     public fun inputSelection(): InputSelection = when (input) {
@@ -175,7 +174,6 @@ public data class LabSettings(
             monitoring = if (monitoring) Monitoring(requireHeadphones = monitorNeedsHeadphones) else null,
             playback = builtInOutput?.let { PlaybackPolicy(builtInOutput = it, otherApps = otherApps) },
             privacySensitive = privacySensitive,
-            attributionTag = attributionTag.trim().ifEmpty { null },
         )
     }
 

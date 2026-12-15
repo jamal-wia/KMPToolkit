@@ -95,6 +95,7 @@ internal class AppAudioCapture(
             pauseKeepInput = Support.Supported,
             silenceReporting = none,
             captureTimestamps = Support.Supported,
+            privacySensitive = none,
             // Without a microphone nothing routes to the earpiece, and the app's own session is left alone.
             playback = if (managesAudioSession && request.playback?.builtInOutput != BuiltInOutput.EARPIECE) {
                 Support.Supported
