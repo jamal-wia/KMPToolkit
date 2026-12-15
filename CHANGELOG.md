@@ -214,6 +214,10 @@ player joins the audio player, and the iOS audio and video modules share one aud
   then, about one load in twenty, with the player's generic `MediaException` of type `UNKNOWN` ("Could not create player!")
   instead of the media's specific `MEDIA_INACCESSIBLE`, because OpenJFX reports the two in no fixed order and the first was
   kept. The generic one now waits 300 ms for the specific one. No API change.
+- `kmptoolkit-video-player-javafx` on macOS: a speed given right after a second `play()` of a player that was already playing was
+  written within the first milliseconds of that play, the window in which a rate change can leave the playhead standing still
+  (found by the FX-thread sequence fuzz, seed 1004). That play is now treated like any other: the speed waits for the playhead
+  to move. No API change.
 - `kmptoolkit-files` on a Windows JVM: a rename onto a directory or an open of a directory is `IsADirectory` or
   `DirectoryNotEmpty` (was `AccessDenied`); a path below a regular file is `NotADirectory` (was `NotFound`, `Io` or an
   empty listing); `move` of a directory onto a file is `NotADirectory` (it used to replace the file); replacing a

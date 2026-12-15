@@ -494,7 +494,10 @@ internal class FxPlayback private constructor(
                 return@post
             }
             native.play()
-            if (resuming) stampPlay(hadSeek) else clearPlayStamps()
+            // A start of a player that already plays still issues play(): it is a play in its first moments like any other, and
+            // a speed given right after it is held back the same way. (Clearing the stamps here let a speed that followed two
+            // starts in a row be written a millisecond after the second play(), the macOS freeze window.)
+            stampPlay(hadSeek)
             return@post
         }
         deferredRate = null
