@@ -2,6 +2,7 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder
 
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInheritanceApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import kotlin.time.Duration
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -138,6 +139,9 @@ public interface AudioRecorder : AutoCloseable {
  *   second concurrent collection fails with [IllegalStateException], so use [AudioRecorder.audio] for several. A collector more than
  *   [StreamOutput.bufferedChunks] behind, on top of the pre-roll, loses the oldest chunks
  *   ([AudioChunk.droppedFrames]). Not part of [equals].
+ * @param otherApps what was asked of the platform about other apps' audio: the request's [PlaybackPolicy], the default
+ *   without one, or [OtherAppsAudio.MIX] where a best-effort wish could not be met. Null where the app manages the
+ *   audio session itself.
  * @since 8.0.0
  */
 public class PreparedRecording(
@@ -148,14 +152,16 @@ public class PreparedRecording(
     public val files: List<PlannedFile>,
     public val output: AudioOutputKind? = null,
     public val audio: Flow<AudioChunk>? = null,
+    public val otherApps: OtherAppsAudio? = null,
 ) {
     override fun equals(other: Any?): Boolean =
         this === other || other is PreparedRecording && id == other.id && format == other.format &&
             input == other.input && processing == other.processing && files == other.files &&
-            output == other.output
+            output == other.output && otherApps == other.otherApps
 
-    override fun hashCode(): Int = listOf(id, format, input, processing, files, output).hashCode()
+    override fun hashCode(): Int = listOf(id, format, input, processing, files, output, otherApps).hashCode()
 
     override fun toString(): String =
-        "PreparedRecording(id=$id, format=$format, input=$input, processing=$processing, files=$files, output=$output)"
+        "PreparedRecording(id=$id, format=$format, input=$input, processing=$processing, files=$files, output=$output, " +
+            "otherApps=$otherApps)"
 }

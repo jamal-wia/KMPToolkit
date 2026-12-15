@@ -81,7 +81,12 @@ internal class Control : AudioSessionControl {
         log += "configure $category $mode hfp=${options.bluetoothHfp}"
         lastOptions = options
     }
+    var refuseNonMixing: Boolean = false
+
     override fun activate() {
+        if (refuseNonMixing && lastOptions?.mixWithOthers != true) {
+            throw AudioSessionRefusedException(AudioSessionRefusedException.Stage.ACTIVATE, "NSOSStatus", 1L, "no")
+        }
         refuseActivation?.let {
             throw AudioSessionRefusedException(AudioSessionRefusedException.Stage.ACTIVATE, "NSOSStatus", it, "no")
         }
@@ -297,6 +302,17 @@ class AvEngineCaptureTest {
         engine().opened(request(playback = PlaybackPolicy(BuiltInOutput.EARPIECE, OtherAppsAudio.DUCK)))
 
         assertEquals(AudioSessionOptions(bluetoothA2dp = true, duckOthers = true), control.lastOptions)
+    }
+
+    @Test
+    fun aBestEffortPause_givesWayToMixingWhereTheSessionRefusesToStopOthers() = runTest {
+        control.refuseNonMixing = true
+        val policy = PlaybackPolicy(otherApps = OtherAppsAudio.PAUSE, otherAppsRequired = false)
+
+        val opened: EngineOpenResult.Opened = engine().opened(request(playback = policy))
+
+        assertEquals(OtherAppsAudio.MIX, opened.otherApps)
+        assertEquals(true, control.lastOptions?.mixWithOthers)
     }
 
     @Test

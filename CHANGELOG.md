@@ -56,6 +56,8 @@ player joins the audio player, and the iOS audio and video modules share one aud
 
 ### Added
 
+- `kmptoolkit-audio-recorder`: `PlaybackPolicy.otherAppsRequired` (`false`: pause, stop or duck other apps where the
+  platform can, never fail `prepare` for it) and `PreparedRecording.otherApps`.
 - `kmptoolkit-core`: `BuiltInOutput`, `AudioOutputKind` and `OtherAppsAudio` (`core.audio`), the routing words the recorder
   and the live player share; the live player reports `LivePlaybackEvent.OutputChanged`.
 - `kmptoolkit-audio-recorder`: a second concurrent collection of `PreparedRecording.audio` fails with

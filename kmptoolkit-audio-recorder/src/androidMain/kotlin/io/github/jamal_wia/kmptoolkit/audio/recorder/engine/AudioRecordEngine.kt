@@ -148,7 +148,13 @@ internal class AudioRecordEngine(
             val input: ActualInput? = opening.build()
             session.value = opening
             opened = true
-            return EngineOpenResult.Opened(opening.format(), input, opening.applied(), opening.watchOutput())
+            return EngineOpenResult.Opened(
+                opening.format(),
+                input,
+                opening.applied(),
+                opening.watchOutput(),
+                opening.mixedInstead(),
+            )
         } catch (refused: CaptureRefusedException) {
             return EngineOpenResult.Refused(refused.error)
         } finally {
@@ -270,7 +276,13 @@ internal class AudioRecordEngine(
             val others: OtherAppsAudio = request.playback?.otherApps ?: return true
             if (others == OtherAppsAudio.MIX || focus != null) return true
             focus = playback.holdFocus(others)
-            return focus != null
+            return focus != null || request.playback?.otherAppsRequired == false
+        }
+
+        /** MIX when a best-effort focus was asked for and refused. */
+        fun mixedInstead(): OtherAppsAudio? {
+            val others: OtherAppsAudio = request.playback?.otherApps ?: return null
+            return OtherAppsAudio.MIX.takeIf { others != OtherAppsAudio.MIX && focus == null }
         }
 
         private fun releaseFocus() {
@@ -380,7 +392,9 @@ internal class AudioRecordEngine(
             inCommunication.value = true
             tellOutput()
             // Only a wish the app expressed is refused; the default is a best effort.
-            return request.playback == null || builtIn?.refused != true
+            val policy: PlaybackPolicy = request.playback ?: return true
+            val essential: Boolean = policy.otherAppsRequired || policy.builtInOutput != BuiltInOutput.LOUDSPEAKER
+            return !essential || builtIn?.refused != true
         }
 
         private fun releaseMode() {

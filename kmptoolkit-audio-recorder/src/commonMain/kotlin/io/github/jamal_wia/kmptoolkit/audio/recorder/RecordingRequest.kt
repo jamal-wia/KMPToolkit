@@ -103,6 +103,27 @@ public class RecordingRequest(
         privacySensitive = privacySensitive,
     )
 
+    /** A copy with another [playback]. */
+    internal fun withPlayback(playback: PlaybackPolicy?): RecordingRequest = RecordingRequest(
+        outputs = outputs,
+        sources = sources,
+        format = format,
+        processing = processing,
+        id = id,
+        interruption = interruption,
+        deviceLoss = deviceLoss,
+        pause = pause,
+        preRoll = preRoll,
+        trigger = trigger,
+        split = split,
+        monitoring = monitoring,
+        level = level,
+        storage = storage,
+        minimumFreeSpaceBytes = minimumFreeSpaceBytes,
+        playback = playback,
+        privacySensitive = privacySensitive,
+    )
+
     private fun fields(): List<Any?> = listOf(
         outputs, sources, format, processing, id, interruption, deviceLoss, pause, preRoll, trigger, split,
         monitoring, level, storage, minimumFreeSpaceBytes, playback, privacySensitive,

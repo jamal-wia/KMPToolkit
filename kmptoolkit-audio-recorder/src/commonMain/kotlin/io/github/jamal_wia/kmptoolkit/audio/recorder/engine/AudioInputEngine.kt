@@ -12,6 +12,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -99,6 +100,8 @@ public sealed interface EngineOpenResult {
         public val processing: AppliedProcessing,
         /** Where playback goes now; null where the platform does not tell. */
         public val output: AudioOutputKind? = null,
+        /** What the engine did about other apps' audio after the system refused a best-effort wish; null as asked. */
+        public val otherApps: OtherAppsAudio? = null,
     ) : EngineOpenResult
 
     public class Refused(public val error: RecorderError) : EngineOpenResult

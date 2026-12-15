@@ -53,6 +53,9 @@ The iOS factory was `createAudioRecorder(config, coroutineContext)` and is now
 
 ## Behaviour changes that compile unchanged
 
+- iOS: a recording without a `PlaybackPolicy` now lets other apps' audio go on, so music or a podcast that is playing
+  is also heard by the microphone. 7.x stopped it. For that behaviour set
+  `playback = PlaybackPolicy(otherApps = OtherAppsAudio.PAUSE, otherAppsRequired = false)` (or `STOP`).
 - iOS: one recorder of the process holds the microphone (`MicrophoneBusy` for a second). Players no longer switch the session to `Playback`
   during a recording, and releasing the last holder restores the category found before.
 - Android: M4A is now encoded from PCM with `MediaCodec`, with different encoder settings.

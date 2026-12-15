@@ -101,10 +101,13 @@ applied. `AudioInputs.support` and `AudioRecorder.support` answer `No` for an `I
 - `RecorderOperation`: `PREPARE`, `START`, `PAUSE`, `RESUME`, `STOP`, `CANCEL`.
 - `InterruptionReason`: `AudioSessionInterrupted(wasSuspended)`, `BuiltInMicrophoneMuted` (iOS), `MicrophoneSilenced`,
   `EngineDied(platformCode)`, `InputDeviceLost`, `ProjectionStopped`.
-- `PlaybackPolicy(builtInOutput, otherApps)`: the app's wish for playback while the recording holds the microphone.
+- `PlaybackPolicy(builtInOutput, otherApps, otherAppsRequired)`: the app's wish for playback while the recording holds the microphone.
   `BuiltInOutput` (in `kmptoolkit-core`, `core.audio`): `LOUDSPEAKER` (default), `EARPIECE`; used only when no headset is connected. `OtherAppsAudio`:
   `STOP`, `PAUSE`, `DUCK`, `MIX` (default)
-  (shared with `LivePlaybackConfig.otherApps`). A request without a policy behaves as `PlaybackPolicy()` wherever the library manages the audio; with one it is
+  (shared with `LivePlaybackConfig.otherApps`). `otherAppsRequired` (default `true`): with `false` the wish about other
+  apps is a best effort that never fails `prepare`: where it cannot be met, or the system refuses it, their audio goes
+  on. `PreparedRecording.otherApps` reads back what was asked of the platform (`null` where the app manages the
+  session); `SupportReport.playback` still answers `No` for what cannot be met. A request without a policy behaves as `PlaybackPolicy()` wherever the library manages the audio; with one it is
   honoured or refused: `SupportReport.playback` says in
   advance, `prepare` fails with `UnsupportedPlayback` (cannot) or `StartRefused(SESSION_REFUSED)` (the system said
   no). iOS applies it unless `managesAudioSession = false`, and app-audio capture alone does not offer the earpiece;
