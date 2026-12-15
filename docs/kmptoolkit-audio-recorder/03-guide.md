@@ -264,6 +264,7 @@ Ask for 8, 12, 16, 24 or 48 kHz, mono or stereo. AAC stays unavailable on Linux:
 | `InterruptionReason` | Cause |
 |---|---|
 | `AudioSessionInterrupted(wasSuspended)` | iOS: call, Siri, another app, or the app was suspended |
+| `BuiltInMicrophoneMuted` | iOS: the hardware muted the built-in microphone (a closed iPad cover) |
 | `MicrophoneSilenced` | Android 10+: the system silenced the input (another app, or background without a service) |
 | `EngineDied(platformCode)` | the media service or stream failed |
 | `InputDeviceLost` | the device went away under `DeviceLossPolicy.STOP` |
@@ -275,7 +276,7 @@ With `InterruptionPolicy.CONTINUE` the first two carry on when the system allows
 ## Watching events
 
 `events` delivers, with frame positions: `InputStarted` (the microphone really delivers), `InputChanged`,
-`InputSilenced`, `AudioLost`, `Interrupted`, `InterruptionEnded`, `ProcessingChanged`, `SilenceChanged`,
+`InputSilenced`, `OutputChanged`, `AudioLost`, `Interrupted`, `InterruptionEnded`, `ProcessingChanged`, `SilenceChanged`,
 `MonitoringStopped`, `TriggerFired`, `OutputFailed`, `PartCompleted`, `ExtensionFileFailed`, `EventsLost`. Collect before `prepare` to see
 everything.
 

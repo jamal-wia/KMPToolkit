@@ -3,7 +3,6 @@ package io.github.jamal_wia.kmptoolkit.sample.lab
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceId
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioProcessor
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources
-import io.github.jamal_wia.kmptoolkit.audio.recorder.BuiltInOutput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Codec
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
@@ -27,6 +26,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.StartTrigger
 import io.github.jamal_wia.kmptoolkit.audio.recorder.StreamOutput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
 import io.github.jamal_wia.kmptoolkit.audio.recorder.WavOutput
+import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
 import io.github.jamal_wia.kmptoolkit.files.Durability
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds

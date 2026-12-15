@@ -444,7 +444,7 @@ public fun createLiveAudioPlayer(config: LivePlaybackConfig, backend: DesktopAud
 | `LiveAudioPlayer` | plays PCM the app pushes: `start`, `write`, `writePcm16`, `writeAll`, `writeAllPcm16`, `pause`, `resume`, `flush`, `drain`, `release` (also as `close`); `state`, `bufferedFrames`, `events`; implementing it needs `@OptIn(ToolkitInheritanceApi::class)` |
 | `LiveAudioFormat`, `LivePlaybackConfig` | 8000..192000 Hz, 1..8 channels; `startThreshold` in 0..`bufferCapacity`; `volume` 0..1; `audioFocus` below |
 | `LivePlaybackUsage`, `UnderrunPolicy` | what the playback is for, and what an empty queue does |
-| `LivePlaybackState`, `LivePlaybackEvent`, `LiveOutputRoute` | lifecycle and events with frame positions |
+| `LivePlaybackState`, `LivePlaybackEvent`, `AudioOutputKind` | lifecycle and events with frame positions; `OutputChanged` names the output with the type the recorder uses |
 | `LiveResult`, `LivePlaybackError` | typed outcomes (`UnsupportedFormat` carries the `Unsupported` reason of kmptoolkit-core); `getOrNull()`, `errorOrNull()`, `isSuccess` |
 | `DesktopAudioBackend` (`jvm`) | which desktop implementation to use |
 

@@ -2,6 +2,7 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import kotlinx.coroutines.Job
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineException
@@ -101,7 +102,7 @@ private class Platform : IosLivePlatform {
     val nodes: MutableList<Node> = mutableListOf()
     override fun createNode(engine: AudioEngineInstance, format: LiveAudioFormat, volume: Float): LiveNode =
         Node().also { nodes += it }
-    override fun outputRoute(): LiveOutputRoute = LiveOutputRoute.SPEAKER
+    override fun outputRoute(): AudioOutputKind = AudioOutputKind.LOUDSPEAKER
     var delay: Double = 0.0
     override fun outputDelaySeconds(): Double = delay
 }
@@ -113,7 +114,7 @@ private class Source : LiveRenderSource {
         rendered++
         return frames
     }
-    override fun onRouteChanged(output: LiveOutputRoute) { events += "route $output" }
+    override fun onRouteChanged(output: AudioOutputKind) { events += "route $output" }
     override fun onInterrupted() { events += "interrupted" }
     override fun onInterruptionEnded(shouldResume: Boolean) { events += "ended $shouldResume" }
     override fun onFailed(error: LivePlaybackError) { events += "failed" }

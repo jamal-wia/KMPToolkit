@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import kotlin.test.Test
@@ -88,9 +89,9 @@ class LiveValueTypesTest {
             LivePlaybackEvent.Underrun(1, 3),
         )
         assertValue<LivePlaybackEvent>(
-            { LivePlaybackEvent.RouteChanged(1, LiveOutputRoute.USB) },
-            LivePlaybackEvent.RouteChanged(2, LiveOutputRoute.USB),
-            LivePlaybackEvent.RouteChanged(1, LiveOutputRoute.WIRED),
+            { LivePlaybackEvent.OutputChanged(1, AudioOutputKind.USB) },
+            LivePlaybackEvent.OutputChanged(2, AudioOutputKind.USB),
+            LivePlaybackEvent.OutputChanged(1, AudioOutputKind.WIRED),
         )
         assertValue<LivePlaybackEvent>(
             { LivePlaybackEvent.InterruptionEnded(1, true) },

@@ -6,6 +6,7 @@ import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineException
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineInstance
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioGraph
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.get
 import kotlinx.cinterop.set
@@ -52,17 +53,17 @@ internal fun livePlaybackFormat(sampleRate: Int, channelCount: Int): AVAudioForm
 
 internal object PlatformIosLive : IosLivePlatform {
 
-    override fun outputRoute(): LiveOutputRoute {
+    override fun outputRoute(): AudioOutputKind {
         val port = AVAudioSession.sharedInstance().currentRoute.outputs.firstOrNull() as AVAudioSessionPortDescription?
         return when (port?.portType) {
-            null -> LiveOutputRoute.UNKNOWN
-            AVAudioSessionPortBuiltInSpeaker -> LiveOutputRoute.SPEAKER
-            AVAudioSessionPortBuiltInReceiver -> LiveOutputRoute.EARPIECE
-            AVAudioSessionPortHeadphones -> LiveOutputRoute.WIRED
-            AVAudioSessionPortUSBAudio -> LiveOutputRoute.USB
+            null -> AudioOutputKind.UNKNOWN
+            AVAudioSessionPortBuiltInSpeaker -> AudioOutputKind.LOUDSPEAKER
+            AVAudioSessionPortBuiltInReceiver -> AudioOutputKind.EARPIECE
+            AVAudioSessionPortHeadphones -> AudioOutputKind.WIRED
+            AVAudioSessionPortUSBAudio -> AudioOutputKind.USB
             AVAudioSessionPortBluetoothA2DP, AVAudioSessionPortBluetoothHFP, AVAudioSessionPortBluetoothLE ->
-                LiveOutputRoute.BLUETOOTH
-            else -> LiveOutputRoute.OTHER
+                AudioOutputKind.BLUETOOTH
+            else -> AudioOutputKind.OTHER
         }
     }
 

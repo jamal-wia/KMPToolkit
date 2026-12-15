@@ -4,6 +4,7 @@ package io.github.jamal_wia.kmptoolkit.audio.player.live
 
 import android.media.AudioDeviceInfo
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
@@ -34,7 +35,7 @@ private class FakeTrack : LiveTrack {
     val takes: ArrayDeque<Int> = ArrayDeque()
     var routing: (() -> Unit)? = null
     override var playbackHeadFrames: Int = 0
-    override var route: LiveOutputRoute? = null
+    override var route: AudioOutputKind? = null
 
     override fun play() {
         log.add("play")
@@ -72,7 +73,7 @@ private class FakeTrack : LiveTrack {
 /** Hands out the numbers 1, 2, 3, ... so that lost or repeated samples show. */
 private class CountingSource : LiveRenderSource {
     var next: Int = 1
-    val routes: MutableList<LiveOutputRoute> = mutableListOf()
+    val routes: MutableList<AudioOutputKind> = mutableListOf()
     val failures: MutableList<LivePlaybackError> = mutableListOf()
 
     override fun render(destination: FloatArray, offset: Int, frames: Int): Int {
@@ -80,7 +81,7 @@ private class CountingSource : LiveRenderSource {
         return frames
     }
 
-    override fun onRouteChanged(output: LiveOutputRoute) {
+    override fun onRouteChanged(output: AudioOutputKind) {
         routes.add(output)
     }
 
@@ -305,7 +306,7 @@ class AudioTrackLiveEngineTest {
 
         track.routing!!.invoke()
 
-        assertEquals(listOf(LiveOutputRoute.BLUETOOTH), source.routes)
+        assertEquals(listOf(AudioOutputKind.BLUETOOTH), source.routes)
     }
 
     @Test
@@ -376,7 +377,7 @@ class AudioTrackLiveEngineTest {
     @Test
     fun `a route report that arrives after close is dropped`() {
         openAndStart()
-        track.route = LiveOutputRoute.SPEAKER
+        track.route = AudioOutputKind.LOUDSPEAKER
         val posted: () -> Unit = track.routing!!
 
         engine.close()

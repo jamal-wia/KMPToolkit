@@ -5,12 +5,12 @@ package io.github.jamal_wia.kmptoolkit.audio.player.testing
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveAudioFocus
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveAudioFormat
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveOutputEngine
-import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveOutputRoute
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LivePlaybackError
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LivePlaybackUsage
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveRenderSource
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveResult
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import kotlinx.coroutines.CompletableDeferred
 
 /**
@@ -97,7 +97,7 @@ public class ScriptedLiveOutput : LiveOutputEngine {
         return buffer
     }
 
-    public fun simulateRouteChange(output: LiveOutputRoute) {
+    public fun simulateRouteChange(output: AudioOutputKind) {
         source?.onRouteChanged(output)
     }
 

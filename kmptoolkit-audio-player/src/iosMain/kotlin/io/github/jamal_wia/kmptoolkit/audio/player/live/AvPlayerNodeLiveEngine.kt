@@ -10,6 +10,7 @@ import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineClientKind
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineHost
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineInstance
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineLease
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionCoordinator
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionEvent
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionHold
@@ -54,7 +55,7 @@ internal interface LiveNode {
 /** The platform calls of the live output. */
 internal interface IosLivePlatform {
     fun createNode(engine: AudioEngineInstance, format: LiveAudioFormat, volume: Float): LiveNode
-    fun outputRoute(): LiveOutputRoute
+    fun outputRoute(): AudioOutputKind
 
     /** Seconds between a buffer's rendering and its being heard. */
     fun outputDelaySeconds(): Double = 0.0

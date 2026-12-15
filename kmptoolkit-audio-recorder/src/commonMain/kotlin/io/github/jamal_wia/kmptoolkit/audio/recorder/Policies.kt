@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
+import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -17,20 +18,6 @@ public enum class InterruptionPolicy { STOP, CONTINUE }
  * @since 8.0.0
  */
 public enum class DeviceLossPolicy { FOLLOW_SYSTEM, STOP }
-
-/**
- * Where playback comes out of the device itself while a recording holds the microphone, when nothing is
- * connected to carry it.
- *
- * @since 8.0.0
- */
-public enum class BuiltInOutput {
-    /** The loudspeaker: what a two-way conversation or an assistant needs. */
-    LOUDSPEAKER,
-
-    /** The earpiece, for listening with the device at the ear. */
-    EARPIECE,
-}
 
 /**
  * What the audio of other apps does while a recording holds the microphone.
@@ -80,13 +67,6 @@ public class PlaybackPolicy(
 
     override fun toString(): String = "PlaybackPolicy(builtInOutput=$builtInOutput, otherApps=$otherApps)"
 }
-
-/**
- * Where playback actually comes out while a recording holds the microphone.
- *
- * @since 8.0.0
- */
-public enum class AudioOutputKind { SPEAKER, EARPIECE, WIRED, USB, BLUETOOTH, OTHER, UNKNOWN }
 
 /**
  * What a pause does to the input.

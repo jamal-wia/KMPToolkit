@@ -15,6 +15,10 @@ player joins the audio player, and the iOS audio and video modules share one aud
 
 ### Breaking
 
+- `kmptoolkit-audio-recorder`, `kmptoolkit-audio-player`: `BuiltInOutput` and `AudioOutputKind` live in
+  `kmptoolkit-core` (`io.github.jamal_wia.kmptoolkit.core.audio`) and are shared by both modules. `LiveOutputRoute` is
+  replaced by `AudioOutputKind`, whose `SPEAKER` is named `LOUDSPEAKER`, and `LivePlaybackEvent.RouteChanged` is
+  `OutputChanged`, as the recorder's event is.
 - `kmptoolkit-audio-recorder`: `AudioRecorder` is rebuilt. `prepare(RecordingRequest)` returns `PreparedRecording`;
   `stop()` returns `RecordingResult`; `levelSamples` is replaced by `levelReadings`; `audio`, `events`, `input` and
   `processing` are new; implementing the interface needs the `ToolkitInheritanceApi` opt-in.

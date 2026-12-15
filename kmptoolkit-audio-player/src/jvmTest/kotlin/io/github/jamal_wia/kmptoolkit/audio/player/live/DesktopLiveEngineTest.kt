@@ -2,6 +2,7 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioBackend
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
@@ -104,9 +105,9 @@ private class Source(var queued: Int = 0) : LiveRenderSource {
         return given
     }
 
-    val routes: MutableList<LiveOutputRoute> = mutableListOf()
+    val routes: MutableList<AudioOutputKind> = mutableListOf()
 
-    override fun onRouteChanged(output: LiveOutputRoute) {
+    override fun onRouteChanged(output: AudioOutputKind) {
         routes += output
     }
 
@@ -242,7 +243,7 @@ class DesktopLiveEngineTest {
         )
 
         assertEquals(setOf(DesktopVoiceFeature.ECHO_CANCELLATION), stream.request.voice)
-        assertEquals(listOf(LiveOutputRoute.BLUETOOTH), source.routes)
+        assertEquals(listOf(AudioOutputKind.BLUETOOTH), source.routes)
         engine.close()
     }
 

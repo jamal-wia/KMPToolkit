@@ -25,6 +25,8 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest
 import io.github.jamal_wia.kmptoolkit.audio.recorder.StartRefusal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.audio.recorder.TrackLayout
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
+import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.UnavailableEncoderPort
@@ -42,8 +44,6 @@ import io.github.jamal_wia.kmptoolkit.core.audio.DesktopStreamFormat
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopVoiceFeature
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
-import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioOutputKind
-import io.github.jamal_wia.kmptoolkit.audio.recorder.BuiltInOutput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PlaybackPolicy
 import java.util.concurrent.LinkedBlockingQueue
@@ -928,7 +928,7 @@ class DesktopCaptureEngineTest {
         val opened = engine(native).opened()
         native.devices.value = listOf(output(DesktopDeviceKind.BLUETOOTH))
 
-        assertEquals(AudioOutputKind.SPEAKER, opened.output)
+        assertEquals(AudioOutputKind.LOUDSPEAKER, opened.output)
         assertEquals(listOf<EngineEvent>(EngineEvent.OutputChanged(AudioOutputKind.BLUETOOTH)), sink.kinds())
     }
 }

@@ -16,6 +16,7 @@ import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioFocusClaim
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioFocusHold
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioFocusOwner
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.core.audio.sharedAudioFocusOwner
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioModeHold
 import io.github.jamal_wia.kmptoolkit.core.audio.sharedAudioModeOwner
@@ -159,7 +160,7 @@ private class AndroidLiveTrack(private val track: AudioTrack) : LiveTrack {
 
     override val playbackHeadFrames: Int get() = track.playbackHeadPosition
 
-    override val route: LiveOutputRoute?
+    override val route: AudioOutputKind?
         get() = track.routedDevice?.let { routeOf(it.type) }
 
     override fun setRoutingListener(listener: (() -> Unit)?) {
@@ -174,14 +175,14 @@ private class AndroidLiveTrack(private val track: AudioTrack) : LiveTrack {
     override fun release() = track.release()
 }
 
-internal fun routeOf(type: Int): LiveOutputRoute = when (type) {
-    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> LiveOutputRoute.SPEAKER
-    AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> LiveOutputRoute.EARPIECE
-    AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> LiveOutputRoute.WIRED
+internal fun routeOf(type: Int): AudioOutputKind = when (type) {
+    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> AudioOutputKind.LOUDSPEAKER
+    AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> AudioOutputKind.EARPIECE
+    AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> AudioOutputKind.WIRED
     AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_ACCESSORY ->
-        LiveOutputRoute.USB
+        AudioOutputKind.USB
     AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
     AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER,
-    -> LiveOutputRoute.BLUETOOTH
-    else -> LiveOutputRoute.OTHER
+    -> AudioOutputKind.BLUETOOTH
+    else -> AudioOutputKind.OTHER
 }

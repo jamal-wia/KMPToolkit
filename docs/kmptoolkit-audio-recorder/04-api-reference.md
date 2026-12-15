@@ -101,12 +101,12 @@ applied. `AudioInputs.support` answers `No` for an `IF_AVAILABLE` feature that w
 - `InterruptionReason`: `AudioSessionInterrupted(wasSuspended)`, `BuiltInMicrophoneMuted` (iOS), `MicrophoneSilenced`,
   `EngineDied(platformCode)`, `InputDeviceLost`, `ProjectionStopped`.
 - `PlaybackPolicy(builtInOutput, otherApps)`: the app's wish for playback while the recording holds the microphone.
-  `BuiltInOutput`: `LOUDSPEAKER` (default), `EARPIECE`; used only when no headset is connected. `OtherAppsAudio`:
+  `BuiltInOutput` (in `kmptoolkit-core`, `core.audio`): `LOUDSPEAKER` (default), `EARPIECE`; used only when no headset is connected. `OtherAppsAudio`:
   `STOP` (default), `DUCK`, `MIX`. A request with a policy is honoured or refused: `SupportReport.playback` says in
   advance, `prepare` fails with `UnsupportedPlayback` (cannot) or `StartRefused(SESSION_REFUSED)` (the system said
   no). iOS applies it unless `managesAudioSession = false`, and app-audio capture alone does not offer the earpiece;
   Android and desktop answer per request (see the platform notes).
-- `AudioOutputKind`: `SPEAKER`, `EARPIECE`, `WIRED`, `USB`, `BLUETOOTH`, `OTHER`, `UNKNOWN`: where playback goes,
+- `AudioOutputKind` (in `kmptoolkit-core`, `core.audio`, shared with the live player): `LOUDSPEAKER`, `EARPIECE`, `WIRED`, `USB`, `BLUETOOTH`, `OTHER`, `UNKNOWN`: where playback goes,
   from `PreparedRecording.output` and `RecordingEvent.OutputChanged`. Null / never told where the platform does not
   report it (Java Sound; Android outside a call before API 33).
 - `RecordingEvent` (all with `recordingId` and `position`): see [the guide](03-guide.md#watching-events).

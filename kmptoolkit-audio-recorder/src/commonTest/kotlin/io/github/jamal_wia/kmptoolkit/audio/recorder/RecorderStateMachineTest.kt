@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineEvent
@@ -173,11 +174,11 @@ class RecorderStateMachineTest {
     @Test
     fun theOutputOfPlayback_isToldAtPrepareAndWhenItChanges() = runTest {
         val harness = Harness(this)
-        harness.engine.openedOutput = AudioOutputKind.SPEAKER
+        harness.engine.openedOutput = AudioOutputKind.LOUDSPEAKER
 
         val prepared = harness.recorder.prepare(request())
 
-        assertEquals(AudioOutputKind.SPEAKER, prepared.getOrNull()?.output)
+        assertEquals(AudioOutputKind.LOUDSPEAKER, prepared.getOrNull()?.output)
         harness.recorder.start()
         harness.engine.audio(480)
         harness.engine.event(EngineEvent.OutputChanged(AudioOutputKind.BLUETOOTH))

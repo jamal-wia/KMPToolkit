@@ -4,13 +4,13 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceId
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
-import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SystemMicrophoneMode
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AppAudioBus
 import io.github.jamal_wia.kmptoolkit.core.audio.AppAudioSubscription
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineInstance
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 
 /** Interleaved Float32 audio of one tap buffer, in the requested rate and the channel count of the tapped bus. */
 internal class CaptureBlock(

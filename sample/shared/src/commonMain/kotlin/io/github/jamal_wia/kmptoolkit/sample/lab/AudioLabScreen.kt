@@ -29,9 +29,9 @@ import androidx.compose.ui.unit.dp
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveAudioFocus
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LivePlaybackUsage
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioRecorder
-import io.github.jamal_wia.kmptoolkit.audio.recorder.BuiltInOutput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SampleFormat
+import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
 
 private val RATES: List<Int> = listOf(8_000, 11_025, 16_000, 22_050, 44_100, 48_000, 96_000)
 

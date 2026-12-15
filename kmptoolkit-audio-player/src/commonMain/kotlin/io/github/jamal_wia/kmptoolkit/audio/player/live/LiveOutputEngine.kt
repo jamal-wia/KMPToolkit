@@ -1,6 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 
@@ -59,7 +60,7 @@ public interface LiveRenderSource {
      */
     public fun render(destination: FloatArray, offset: Int, frames: Int): Int
 
-    public fun onRouteChanged(output: LiveOutputRoute)
+    public fun onRouteChanged(output: AudioOutputKind)
 
     public fun onInterrupted()
 

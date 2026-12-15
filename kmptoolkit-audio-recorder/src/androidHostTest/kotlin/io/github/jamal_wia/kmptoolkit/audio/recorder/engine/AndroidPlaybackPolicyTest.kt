@@ -3,8 +3,6 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
 import android.media.MediaRecorder
-import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioOutputKind
-import io.github.jamal_wia.kmptoolkit.audio.recorder.BuiltInOutput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior
@@ -13,6 +11,8 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
 import io.github.jamal_wia.kmptoolkit.audio.recorder.StartRefusal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
+import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import kotlin.test.Test
@@ -29,7 +29,7 @@ private class FakePlayback : PlaybackPort {
     var refuseRoute: Boolean = false
     val focus: MutableList<OtherAppsAudio> = mutableListOf()
     var wished: BuiltInOutput? = null
-    var output: AudioOutputKind = AudioOutputKind.SPEAKER
+    var output: AudioOutputKind = AudioOutputKind.LOUDSPEAKER
     var change: (() -> Unit)? = null
 
     /** Runs once, after the next look at the output and before its answer. */
@@ -196,7 +196,7 @@ class AndroidPlaybackPolicyTest {
         conversation()
         val engine = harness.engine()
         val opened = assertIs<EngineOpenResult.Opened>(engine.opened { })
-        assertEquals(AudioOutputKind.SPEAKER, opened.output)
+        assertEquals(AudioOutputKind.LOUDSPEAKER, opened.output)
         engine.start()
 
         playback.output = AudioOutputKind.EARPIECE

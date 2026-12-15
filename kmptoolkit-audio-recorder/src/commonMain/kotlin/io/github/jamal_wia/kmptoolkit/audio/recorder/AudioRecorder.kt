@@ -1,6 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInheritanceApi
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import kotlin.time.Duration
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow

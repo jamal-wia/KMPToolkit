@@ -2,6 +2,7 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import android.os.Process
@@ -38,7 +39,7 @@ internal interface LiveTrack {
     val playbackHeadFrames: Int
 
     /** The route as far as the platform says, or null. */
-    val route: LiveOutputRoute?
+    val route: AudioOutputKind?
 
     fun setRoutingListener(listener: (() -> Unit)?)
 

@@ -5,6 +5,7 @@ package io.github.jamal_wia.kmptoolkit.audio.player.live
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInheritanceApi
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration
 import kotlinx.coroutines.launch
@@ -340,8 +341,8 @@ internal class DefaultLiveAudioPlayer(
         return copied
     }
 
-    override fun onRouteChanged(output: LiveOutputRoute) {
-        mutableEvents.tryEmit(LivePlaybackEvent.RouteChanged(played.value, output))
+    override fun onRouteChanged(output: AudioOutputKind) {
+        mutableEvents.tryEmit(LivePlaybackEvent.OutputChanged(played.value, output))
     }
 
     /** Another app or a call took the output: pause, and leave resuming to the app. */

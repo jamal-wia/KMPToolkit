@@ -20,6 +20,27 @@ public abstract interface annotation class io/github/jamal_wia/kmptoolkit/core/T
 public abstract interface annotation class io/github/jamal_wia/kmptoolkit/core/ToolkitInternalApi : java/lang/annotation/Annotation {
 }
 
+public final class io/github/jamal_wia/kmptoolkit/core/audio/AudioOutputKind : java/lang/Enum {
+	public static final field BLUETOOTH Lio/github/jamal_wia/kmptoolkit/core/audio/AudioOutputKind;
+	public static final field EARPIECE Lio/github/jamal_wia/kmptoolkit/core/audio/AudioOutputKind;
+	public static final field LOUDSPEAKER Lio/github/jamal_wia/kmptoolkit/core/audio/AudioOutputKind;
+	public static final field OTHER Lio/github/jamal_wia/kmptoolkit/core/audio/AudioOutputKind;
+	public static final field UNKNOWN Lio/github/jamal_wia/kmptoolkit/core/audio/AudioOutputKind;
+	public static final field USB Lio/github/jamal_wia/kmptoolkit/core/audio/AudioOutputKind;
+	public static final field WIRED Lio/github/jamal_wia/kmptoolkit/core/audio/AudioOutputKind;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/core/audio/AudioOutputKind;
+	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/core/audio/AudioOutputKind;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/BuiltInOutput : java/lang/Enum {
+	public static final field EARPIECE Lio/github/jamal_wia/kmptoolkit/core/audio/BuiltInOutput;
+	public static final field LOUDSPEAKER Lio/github/jamal_wia/kmptoolkit/core/audio/BuiltInOutput;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/core/audio/BuiltInOutput;
+	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/core/audio/BuiltInOutput;
+}
+
 public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/DesktopAacWriter {
 	public abstract fun finish ()V
 	public abstract fun write ([FII)V

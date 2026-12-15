@@ -10,8 +10,6 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.Applied
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AppliedProcessing
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceId
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
-import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioOutputKind
-import io.github.jamal_wia.kmptoolkit.audio.recorder.BuiltInOutput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceAudioScope
@@ -33,6 +31,8 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.StartRefusal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
+import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.PcmFormat
@@ -182,7 +182,7 @@ internal class DesktopCaptureEngine(
     /** Where playback goes: the default output of the system, `null` where the host does not tell its kind. */
     private fun outputKind(devices: List<DesktopDevice>): AudioOutputKind? =
         when (devices.firstOrNull { it.isDefaultOutput }?.kind) {
-            DesktopDeviceKind.BUILT_IN -> AudioOutputKind.SPEAKER
+            DesktopDeviceKind.BUILT_IN -> AudioOutputKind.LOUDSPEAKER
             DesktopDeviceKind.WIRED -> AudioOutputKind.WIRED
             DesktopDeviceKind.USB -> AudioOutputKind.USB
             DesktopDeviceKind.BLUETOOTH -> AudioOutputKind.BLUETOOTH

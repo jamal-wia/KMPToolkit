@@ -31,12 +31,8 @@ import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 @ToolkitInternalApi
 public interface CommunicationRouteOwner {
     /** Keeps [output] wished until the returned value is released. */
-    public fun wish(output: CommunicationOutput): CommunicationRouteWish
+    public fun wish(output: BuiltInOutput): CommunicationRouteWish
 }
-
-/** A built-in output a call can play on. */
-@ToolkitInternalApi
-public enum class CommunicationOutput { SPEAKER, EARPIECE }
 
 /** One wish for a built-in output. */
 @ToolkitInternalApi
@@ -85,7 +81,7 @@ internal class DefaultCommunicationRouteOwner(
         mode.observe { apply() }
     }
 
-    override fun wish(output: CommunicationOutput): CommunicationRouteWish = lock.exclusive {
+    override fun wish(output: BuiltInOutput): CommunicationRouteWish = lock.exclusive {
         val wish = Wish(output)
         wishes.add(wish)
         if (watching == null) watching = platform.observeDevices { apply() }
@@ -119,7 +115,7 @@ internal class DefaultCommunicationRouteOwner(
     }
 
     private fun builtIn(wish: Wish): RouteTarget =
-        if (wish.output == CommunicationOutput.SPEAKER) RouteTarget.SPEAKER else RouteTarget.EARPIECE
+        if (wish.output == BuiltInOutput.LOUDSPEAKER) RouteTarget.SPEAKER else RouteTarget.EARPIECE
 
     private fun wanted(): RouteTarget? {
         val wish: Wish = wishes.lastOrNull() ?: return null
@@ -141,7 +137,7 @@ internal class DefaultCommunicationRouteOwner(
         }
     }
 
-    private inner class Wish(val output: CommunicationOutput) : CommunicationRouteWish {
+    private inner class Wish(val output: BuiltInOutput) : CommunicationRouteWish {
         override val refused: Boolean get() = lock.exclusive { this in wishes && failed }
 
         override fun release() {

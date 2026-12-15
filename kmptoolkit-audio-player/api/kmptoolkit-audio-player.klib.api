@@ -20,22 +20,6 @@ final enum class io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioFocus
     final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioFocus> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveAudioFocus.values|values#static(){}[0]
 }
 
-final enum class io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputRoute : kotlin/Enum<io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputRoute> { // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputRoute|null[0]
-    enum entry BLUETOOTH // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputRoute.BLUETOOTH|null[0]
-    enum entry EARPIECE // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputRoute.EARPIECE|null[0]
-    enum entry OTHER // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputRoute.OTHER|null[0]
-    enum entry SPEAKER // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputRoute.SPEAKER|null[0]
-    enum entry UNKNOWN // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputRoute.UNKNOWN|null[0]
-    enum entry USB // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputRoute.USB|null[0]
-    enum entry WIRED // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputRoute.WIRED|null[0]
-
-    final val entries // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputRoute.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputRoute> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputRoute.entries.<get-entries>|<get-entries>#static(){}[0]
-
-    final fun valueOf(kotlin/String): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputRoute // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputRoute.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputRoute> // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputRoute.values|values#static(){}[0]
-}
-
 final enum class io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUsage : kotlin/Enum<io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUsage> { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUsage|null[0]
     enum entry MEDIA // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUsage.MEDIA|null[0]
     enum entry VOICE_COMMUNICATION // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackUsage.VOICE_COMMUNICATION|null[0]
@@ -107,7 +91,7 @@ abstract interface io.github.jamal_wia.kmptoolkit.audio.player.live/LiveRenderSo
     abstract fun onFailed(io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackError) // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveRenderSource.onFailed|onFailed(io.github.jamal_wia.kmptoolkit.audio.player.live.LivePlaybackError){}[0]
     abstract fun onInterrupted() // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveRenderSource.onInterrupted|onInterrupted(){}[0]
     abstract fun onInterruptionEnded(kotlin/Boolean) // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveRenderSource.onInterruptionEnded|onInterruptionEnded(kotlin.Boolean){}[0]
-    abstract fun onRouteChanged(io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputRoute) // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveRenderSource.onRouteChanged|onRouteChanged(io.github.jamal_wia.kmptoolkit.audio.player.live.LiveOutputRoute){}[0]
+    abstract fun onRouteChanged(io.github.jamal_wia.kmptoolkit.core.audio/AudioOutputKind) // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveRenderSource.onRouteChanged|onRouteChanged(io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind){}[0]
     abstract fun render(kotlin/FloatArray, kotlin/Int, kotlin/Int): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveRenderSource.render|render(kotlin.FloatArray;kotlin.Int;kotlin.Int){}[0]
 }
 
@@ -319,17 +303,17 @@ sealed interface io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEv
         final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.InterruptionEnded.toString|toString(){}[0]
     }
 
-    final class RouteChanged : io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.RouteChanged|null[0]
-        constructor <init>(kotlin/Long, io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputRoute) // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.RouteChanged.<init>|<init>(kotlin.Long;io.github.jamal_wia.kmptoolkit.audio.player.live.LiveOutputRoute){}[0]
+    final class OutputChanged : io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.OutputChanged|null[0]
+        constructor <init>(kotlin/Long, io.github.jamal_wia.kmptoolkit.core.audio/AudioOutputKind) // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.OutputChanged.<init>|<init>(kotlin.Long;io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind){}[0]
 
-        final val output // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.RouteChanged.output|{}output[0]
-            final fun <get-output>(): io.github.jamal_wia.kmptoolkit.audio.player.live/LiveOutputRoute // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.RouteChanged.output.<get-output>|<get-output>(){}[0]
-        final val position // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.RouteChanged.position|{}position[0]
-            final fun <get-position>(): kotlin/Long // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.RouteChanged.position.<get-position>|<get-position>(){}[0]
+        final val output // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.OutputChanged.output|{}output[0]
+            final fun <get-output>(): io.github.jamal_wia.kmptoolkit.core.audio/AudioOutputKind // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.OutputChanged.output.<get-output>|<get-output>(){}[0]
+        final val position // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.OutputChanged.position|{}position[0]
+            final fun <get-position>(): kotlin/Long // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.OutputChanged.position.<get-position>|<get-position>(){}[0]
 
-        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.RouteChanged.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.RouteChanged.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.RouteChanged.toString|toString(){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.OutputChanged.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.OutputChanged.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.OutputChanged.toString|toString(){}[0]
     }
 
     final class Underrun : io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent { // io.github.jamal_wia.kmptoolkit.audio.player.live/LivePlaybackEvent.Underrun|null[0]

@@ -3,14 +3,14 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
-import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioOutputKind
-import io.github.jamal_wia.kmptoolkit.audio.recorder.BuiltInOutput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PlaybackPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.StartRefusal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
+import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
@@ -46,7 +46,7 @@ internal fun iosRouteOptions(selection: InputSelection, asked: PlaybackPolicy?):
 
 /** The output kind of an `AVAudioSessionPort` output type. */
 internal fun iosOutputKind(portType: String?): AudioOutputKind = when (portType) {
-    AVAudioSessionPortBuiltInSpeaker -> AudioOutputKind.SPEAKER
+    AVAudioSessionPortBuiltInSpeaker -> AudioOutputKind.LOUDSPEAKER
     AVAudioSessionPortBuiltInReceiver -> AudioOutputKind.EARPIECE
     AVAudioSessionPortHeadphones, AVAudioSessionPortLineOut -> AudioOutputKind.WIRED
     AVAudioSessionPortUSBAudio -> AudioOutputKind.USB
