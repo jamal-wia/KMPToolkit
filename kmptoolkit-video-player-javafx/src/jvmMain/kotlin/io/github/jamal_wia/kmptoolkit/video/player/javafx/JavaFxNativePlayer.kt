@@ -8,6 +8,7 @@ import javafx.scene.SnapshotParameters
 import javafx.scene.image.PixelFormat
 import javafx.scene.image.WritableImage
 import javafx.scene.media.Media
+import javafx.scene.media.MediaException
 import javafx.scene.media.MediaPlayer
 import javafx.scene.media.MediaView
 import javafx.scene.paint.Color
@@ -30,7 +31,22 @@ internal object JavaFxBackend : NativeBackend {
         check(source is JavaFxNativeSource) { "A JavaFX backend builds players only of its own sources" }
         return JavaFxNativePlayer(source.media)
     }
+
+    /**
+     * Windows only, and only the one error of the H.264 decoder: a `MediaException` whose message names
+     * `ERROR_MEDIA_INVALID` (its type is the unspecific `UNKNOWN`). Checked along the cause chain, since a
+     * coroutine may hand over a copy of the exception.
+     */
+    override fun isTransientLoadFailure(error: Throwable): Boolean =
+        RUNS_ON_WINDOWS && generateSequence(error) { it.cause }.take(MAX_CAUSE_DEPTH).any {
+            it is MediaException && it.message.orEmpty().contains(TRANSIENT_ERROR_NAME)
+        }
+
+    private const val TRANSIENT_ERROR_NAME: String = "ERROR_MEDIA_INVALID"
+    private const val MAX_CAUSE_DEPTH: Int = 8
 }
+
+private val RUNS_ON_WINDOWS: Boolean = System.getProperty("os.name").orEmpty().startsWith("Windows")
 
 /** A probed `Media`. */
 internal class JavaFxNativeSource(val media: Media) : NativeSource
@@ -54,7 +70,7 @@ internal object JavaFxHost : FxHost {
 
     override fun hasExitedNow(): Boolean = FxThread.hasExited(wait = false)
 
-    override val pauseAtEndWedges: Boolean = System.getProperty("os.name").orEmpty().startsWith("Windows")
+    override val pauseAtEndWedges: Boolean = RUNS_ON_WINDOWS
 }
 
 /**

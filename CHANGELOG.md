@@ -197,6 +197,10 @@ player joins the audio player, and the iOS audio and video modules share one aud
 - `kmptoolkit-video-player-javafx`: on Windows a video that had played to its end did not stay paused after a
   `seekTo()`, and could ignore every later `play()` and `seekTo()`. OpenJFX breaks a player that is paused there, so
   the engine now pauses it at the first seek instead.
+- `kmptoolkit-video-player-javafx` (and so `kmptoolkit-audio-player-javafx` over video): on Windows a load of a good
+  H.264 file failed at random with `MediaException` `ERROR_MEDIA_INVALID` (the OS decoder gives no picture for a whole
+  stream now and then). The engine now builds the player again for up to 3 seconds before it reports that error, so
+  a file that really is corrupt reports it up to 3 seconds later on Windows; no API change, macOS and Linux unchanged.
 - `kmptoolkit-files` on a Windows JVM: a rename onto a directory or an open of a directory is `IsADirectory` or
   `DirectoryNotEmpty` (was `AccessDenied`); a path below a regular file is `NotADirectory` (was `NotFound`, `Io` or an
   empty listing); `move` of a directory onto a file is `NotADirectory` (it used to replace the file); replacing a

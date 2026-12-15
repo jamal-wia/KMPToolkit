@@ -5,6 +5,9 @@ import io.github.jamal_wia.kmptoolkit.video.player.VideoFrame
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSize
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.max
+import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -14,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -1116,6 +1120,17 @@ internal class FxPlayback private constructor(
          *
          * [onCreated] runs on the FX thread as soon as the player exists, before it is ready, so the
          * caller can route settings to it from then on.
+         *
+         * [transientRetryBudgetMs]: while a player's failure before READY is one [NativeBackend.isTransientLoadFailure]
+         * calls transient, and less than this much time (on the host's clock) has passed since the load began, the failed
+         * player is disposed and a fresh source is probed and a fresh player built, and [onCreated] runs again for it, so
+         * the caller sees one load. The pause before an attempt is none for the second and third attempt and
+         * [RETRY_PAUSE_MS] after that, measured on the host's timers. The whole load, retries included, stays within
+         * [readyTimeoutMs]. When the budget is spent the last error is thrown, unchanged, with the attempt count
+         * suppressed into its root cause (a coroutine boundary may hand the error over as a copy that points at it). A failure after READY is never retried, and 0 turns the retry off.
+         *
+         * [onRetry] is told each retry, with the number of the attempt that failed (1-based) and its error, just
+         * before the pause; it must not block.
          */
         suspend fun open(
             uri: String,
@@ -1124,8 +1139,11 @@ internal class FxPlayback private constructor(
             readyTimeoutMs: Long,
             backend: NativeBackend,
             onCreated: (FxPlayback) -> Unit,
+            transientRetryBudgetMs: Long = 0L,
+            onRetry: (attempt: Int, error: Throwable) -> Unit = { _, _ -> },
         ): FxPlayback {
-            val source: NativeSource = withContext(Dispatchers.IO) { runInterruptible { backend.probe(uri) } }
+            val firstSource: NativeSource = withContext(Dispatchers.IO) { runInterruptible { backend.probe(uri) } }
+            val loadStartNanos: Long = backend.host.nanoTime()
             // An atomic: the FX block may still run after the wait timed out or was cancelled,
             // concurrently with the read below (D-21).
             val created: AtomicReference<FxPlayback?> = AtomicReference(null)
@@ -1153,15 +1171,48 @@ internal class FxPlayback private constructor(
                                 }
                             }
                         }
-                        val playback: FxPlayback = backend.host.call {
-                            FxPlayback(backend.create(source), backend.host, sink, maxFrameRate).also {
-                                created.set(it)
-                                onCreated(it)
+                        var source: NativeSource = firstSource
+                        var attempt = 1
+                        var opened: FxPlayback? = null
+                        while (opened == null) {
+                            val playback: FxPlayback = backend.host.call {
+                                FxPlayback(backend.create(source), backend.host, sink, maxFrameRate).also {
+                                    created.set(it)
+                                    onCreated(it)
+                                }
                             }
+                            // Cancellation (of the load, or of ready by a dispose) is never a failure to retry.
+                            val failure: Throwable? = try {
+                                playback.ready.await()
+                                null
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Throwable) {
+                                e
+                            }
+                            if (failure == null) {
+                                exitWatch.cancel()
+                                opened = playback
+                                continue
+                            }
+                            val spentMs: Long = (backend.host.nanoTime() - loadStartNanos) / 1_000_000L
+                            if (!backend.isTransientLoadFailure(failure) || spentMs >= transientRetryBudgetMs) {
+                                if (attempt > 1) {
+                                    // On the root cause: a coroutine boundary may hand the failure over as a copy that points
+                                    // at it and drops what was suppressed into the copy (stack trace recovery).
+                                    generateSequence(failure) { it.cause }.last().addSuppressed(
+                                        IllegalStateException("The load failed on each of $attempt attempts in $spentMs ms"),
+                                    )
+                                }
+                                throw failure
+                            }
+                            onRetry(attempt, failure)
+                            playback.dispose()
+                            attempt++
+                            if (attempt > FREE_RETRIES + 1) pauseOn(backend.host, RETRY_PAUSE_MS)
+                            source = withContext(Dispatchers.IO) { runInterruptible { backend.probe(uri) } }
                         }
-                        playback.ready.await()
-                        exitWatch.cancel()
-                        playback
+                        opened
                     }
                 } ?: throw if (created.get() == null) {
                     JavaFxVideoPlayerException.RuntimeUnavailable(
@@ -1182,6 +1233,19 @@ internal class FxPlayback private constructor(
         }
 
         private const val EXIT_POLL_MS: Long = 100L
+
+        /** Attempts after the first that follow a transient load failure at once (a failed attempt costs about 30 ms itself). */
+        private const val FREE_RETRIES: Int = 2
+
+        /** The pause before every later attempt, on the host's timers. */
+        private const val RETRY_PAUSE_MS: Long = 50L
+
+        /** Suspends for [millis] on [host]'s timers, so a virtual clock drives it and the toolkit's exit watch covers it. */
+        private suspend fun pauseOn(host: FxHost, millis: Long) {
+            suspendCancellableCoroutine { continuation: CancellableContinuation<Unit> ->
+                host.post { host.after(millis.toDouble()) { if (continuation.isActive) continuation.resume(Unit) } }
+            }
+        }
 
         /** `MediaPlayer.INDEFINITE`, the value of [NativePlayer.cycleCount] that loops for ever. */
         private const val CYCLE_INDEFINITE: Int = -1

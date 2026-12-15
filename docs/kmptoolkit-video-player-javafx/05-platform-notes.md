@@ -290,6 +290,32 @@ unpaused on Windows, seeks and pauses at the first seek from the end, and gives 
 next play (without it a video resumes at its end). Nothing changes for the
 caller: the state is `Completed`, then `Paused` at the sought position.
 
+## Windows: H.264 loads that fail at random
+
+On Windows, OpenJFX decodes H.264 through DirectShow and the decoder Microsoft ships (`msmpeg2vdec`). Now and then that
+decoder gives no picture for a whole stream, and the load fails with a `MediaException` whose message names
+`ERROR_MEDIA_INVALID`, for a file that is perfectly good. It was measured with a bare `MediaPlayer` and no code of this
+library (OpenJFX 27, JDK 25): about 0.5 % of the loads of a fresh process fail, and 1 to 7 % in a process that loads many
+videos, in bursts of consecutive failures that last from a few milliseconds to several seconds and then clear on their own.
+It does not depend on the clip (every H.264 profile and size fails; AAC-only media never does), on the screen or the
+session (no Direct3D or GPU module is loaded), on garbage collection or on the pacing of the loads.
+
+The engine therefore builds the player again, on Windows only and only for that error reported by the player before it
+is ready: the failed player is disposed, the source is probed again (a fresh `Media`) and a fresh `MediaPlayer` is built,
+until the load is ready or 3 seconds have passed since it began (and always within the 30 second ready timeout). The
+first two retries follow at once, every later attempt after a pause of 50 ms. The caller sees one `prepare()`; the speed,
+volume and looping given before it are in force on the player that loads. A failure after the player was ready is never
+retried, and nor is any other error, or any error on macOS or Linux.
+
+The price: a file that really cannot be decoded (for example a corrupt H.264 stream) reports its `ERROR_MEDIA_INVALID`
+about 3 seconds later on Windows than elsewhere. When the 3 seconds are spent the last error is thrown unchanged, with the
+number of attempts added as a suppressed exception of its root cause.
+
+What stays: a burst longer than the budget still fails the load, as it would for a user who retries by hand. Nothing in
+this library can bound a burst, so an app that must load video on Windows without ever seeing this error should retry
+`prepare()` itself after a failed one. The defect is in the native stack below the JavaFX API and is not fixed by a
+newer OpenJFX as far as 27.0.1.
+
 ## Known issue: a seek made as a looping clip wraps can be undone
 
 Every call reaches JavaFX through the FX application thread. A seek or `stop()` made while the end of a clip that does not
