@@ -138,10 +138,13 @@ internal object RealMediaRetries {
             frames.map { it.className }.filter { it.startsWith(PACKAGE) && !it.contains("RealMediaRetries") && !it.contains("TestSupportKt") }
                 .findFirst().orElse("unknown")
         }.substringAfterLast(".").substringBefore("$")
-        return { attempt: Int, error: Throwable ->
-            val seen: Int = perClass.computeIfAbsent(owner) { AtomicInteger() }.incrementAndGet()
-            System.err.println("[javafx-retry] $owner: load attempt $attempt failed (${error.message.orEmpty().take(60)}); retries of this class so far: $seen, all classes: $total")
-        }
+        return { attempt: Int, error: Throwable -> note(owner, attempt, error.message.orEmpty()) }
+    }
+
+    /** One retry of [owner], counted and printed: for a test that rebuilds a player itself (below the engine, where there is no retry). */
+    fun note(owner: String, attempt: Int, message: String) {
+        val seen: Int = perClass.computeIfAbsent(owner) { AtomicInteger() }.incrementAndGet()
+        System.err.println("[javafx-retry] $owner: load attempt $attempt failed (${message.take(60)}); retries of this class so far: $seen, all classes: $total")
     }
 
     private const val PACKAGE: String = "io.github.jamal_wia.kmptoolkit.video.player.javafx"

@@ -7,6 +7,7 @@ import java.io.FileNotFoundException
 import java.net.URI
 import java.net.URISyntaxException
 import java.net.URL
+import java.text.Normalizer
 
 /**
  * The URI JavaFX Media opens for [source], checked as far as can be without JavaFX: a missing local
@@ -40,7 +41,7 @@ internal fun resolveSourceUri(source: VideoSource, classLoader: ClassLoader): St
         // JavaFX would take such a file and fail it with a MediaException after several seconds.
         // Not File.canRead(): on Windows it ignores the access control list and says yes to a file nobody may open.
         if (!Files.isReadable(file.toPath())) throw FileNotFoundException("File is not readable: ${source.path}")
-        file.toURI().toString()
+        fileUri(file)
     }
 
     is VideoSource.Remote -> {
@@ -51,6 +52,27 @@ internal fun resolveSourceUri(source: VideoSource, classLoader: ClassLoader): St
         source.url
     }
 }
+
+/**
+ * The URI of [file]. `File.toURI()` builds it through `java.net.URI`, which composes a name that is not in Unicode normal form C
+ * (a decomposed "e" and accent becomes the single letter), so on a file system that keeps names as written (NTFS) the URI names another
+ * file than the one asked for, which JavaFX then reports as `MEDIA_UNAVAILABLE`. Such a name, which an app gets from a macOS file
+ * system or a zip made there, is percent-encoded here from its own UTF-8 bytes; every other name keeps `toURI()`.
+ */
+internal fun fileUri(file: File): String {
+    val absolute: String = file.absolutePath
+    if (Normalizer.isNormalized(absolute, Normalizer.Form.NFC)) return file.toURI().toString()
+    val path: String = absolute.replace(File.separatorChar, '/')
+    val encoded: StringBuilder = StringBuilder(if (path.startsWith("/")) "file:" else "file:/")
+    for (byte: Byte in path.toByteArray(Charsets.UTF_8)) {
+        val code: Int = byte.toInt() and 0xFF
+        val char: Char = code.toChar()
+        if (code < 0x80 && (char.isLetterOrDigit() || char in UNRESERVED_PATH_CHARS)) encoded.append(char) else encoded.append('%').append("%02X".format(code))
+    }
+    return encoded.toString()
+}
+
+private const val UNRESERVED_PATH_CHARS: String = "-._~/:"
 
 private fun fileUrlAsUri(url: URL): String {
     // A name outside the Basic Multilingual Plane: the JDK encoded each surrogate on its own, so the URI is valid

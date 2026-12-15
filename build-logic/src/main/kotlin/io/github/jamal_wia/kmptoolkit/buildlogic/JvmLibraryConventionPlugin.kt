@@ -39,6 +39,7 @@ class JvmLibraryConventionPlugin : Plugin<Project> {
 
             shortenWindowsTestTmpDir()
             forwardTestKnobs()
+            pluginManager.apply(TestWorkerGuardConventionPlugin::class.java)
             registerPathHygieneCheck()
             registerTimingHygieneCheck()
             pluginManager.apply(SyncHygieneConventionPlugin::class.java)

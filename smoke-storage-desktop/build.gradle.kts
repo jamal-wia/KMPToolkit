@@ -4,6 +4,7 @@ plugins {
     // This host applies no library convention plugin, so it asks for the sync-hygiene scan by id: it scans src/main and src/test,
     // which both variants build from, once (a variant project would scan the same folder twice).
     id("kmptoolkit.synchygiene")
+    id("kmptoolkit.testguard") // replaces a test worker after 200 classes and ends one that runs out of memory
 }
 
 // Not published, never in the BOM (the BOM lists only projects named kmptoolkit-*; `kmptoolkit.publish` is not applied), and

@@ -47,6 +47,14 @@ internal interface FxHost {
      * play. [FxPlayback] then leaves the ended player unpaused and pauses it at the first seek instead.
      */
     val pauseAtEndWedges: Boolean get() = false
+
+    /**
+     * Runs [block], a native free that can wait for a source the native side is still reading, so that the FX thread does not wait
+     * with it: on a thread of its own where the platform needs that, inline everywhere else. On Windows a `MediaPlayer.dispose()` of
+     * a player on a network source whose body stalled returned only when the connection ended (23 s in the probe), and the whole
+     * toolkit thread, which the app shares, stood still meanwhile. Called on the FX thread.
+     */
+    fun offFx(block: () -> Unit) = block()
 }
 
 /**

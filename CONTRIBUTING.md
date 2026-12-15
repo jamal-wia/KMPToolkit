@@ -192,6 +192,40 @@ may use `stateCell(initial)` from `:test-support` (a visibility cell only; a cou
 explicit `MutableStateFlow` with `update` / `getAndUpdate`). The scanner's unit tests run through
 `./gradlew checkBuildLogic`. Hosts that apply no library plugin (`smoke-*`, `sample`, `docs-samples`, `storage-ios-harness`) apply `kmptoolkit.synchygiene` by id, which also gives them `check` and `build`; every module with Kotlin sources is scanned.
 
+## Test workers: replacement, memory and hangs
+
+With this many tests a Gradle test worker (one JVM that runs many classes) keeps part of what every class leaves behind
+and eventually runs out of memory. A full heap does not fail a test: the worker spends its time collecting garbage, every
+test in it gets slower, and the one that happens to be running crosses a time limit although it left nothing behind. The
+convention plugin `kmptoolkit.testguard` (applied by `kmptoolkit.library` and `kmptoolkit.library.jvm`, and by id to the
+hosts that have tests: `sample/shared`, `smoke-audio-desktop`, `smoke-storage-desktop`) therefore does two things to
+every `Test` task (`jvmTest`, `testAndroidHostTest`, `jvmRealMediaTest`, ...). Kotlin/Native tasks such as
+`iosSimulatorArm64Test` are another task kind and are not covered.
+
+- **Worker replacement.** A worker is replaced after `-PtestForkEvery` classes (default 200; `0` keeps one worker for
+  the whole task). It combines with `maxParallelForks`: a module that sets `maxParallelForks = 1` still runs its classes
+  one after another, only in a fresh JVM every 200 classes.
+- **Memory watchdog.** Every worker logs its collections to `<module>/build/test-memory/<task>/gc-<pid>.log`. A worker that
+  over the last `-PtestMemoryWindowSeconds` (default 30) spent at least half of the time collecting and got back less
+  than 5% of its heap per collection is ended as `TEST WORKER OUT OF MEMORY`, with a class histogram
+  (`histogram-pid<pid>.txt`) and the classes after which the memory stayed in use (a class listed ran when the memory
+  was taken; it is not proven to have taken it). A worker that ends above `-PtestMemoryWarnPercent` (default 75) of
+  its `maxHeapSize` is a `TEST MEMORY` warning; `summary.txt` lists every worker of the last run. The cure is to free
+  what the named classes keep or to lower `-PtestForkEvery`, not a bigger heap.
+- **Hang watchdog.** A test running longer than `-PtestHangLimitSeconds` (default 300) is a hang: the thread dump of its
+  worker is saved under `<module>/build/test-hang/`, `HUNG TEST: <class>.<name>` is printed and the worker is killed,
+  so the build fails in about the limit and names the test. A test that finishes but takes more than
+  `-PtestSlowLimitSeconds` (default 60) is reported as `SLOW TEST` and does not fail. `-PtestHangCheckSeconds`
+  (default 5) is how often the watchdog looks. Raise the hang limit for one run if a legitimate test needs it.
+
+The worker of a task is found by the `-Dorg.gradle.internal.worker.tmpdir=` argument of its command line, which is the
+task's own folder, so workers of other modules in the same daemon are never touched. The JVM provides no command line
+on Windows, so there it is read with one PowerShell call, made only when a hang or a worker name is needed.
+
+The decisions are functions of numbers and are tested exactly in `build-logic` (`TestWorkerMemoryTest`);
+`TestWorkerForkEveryTest` and `TestWorkerWatchdogTest` run the real plugin on small fixture builds (a worker replaced
+after N classes, a full heap named, a hang ended). They run through `./gradlew checkBuildLogic`.
+
 ## Code style
 
 SOLID / KISS / YAGNI, composition over inheritance, immutability by default, explicit type
