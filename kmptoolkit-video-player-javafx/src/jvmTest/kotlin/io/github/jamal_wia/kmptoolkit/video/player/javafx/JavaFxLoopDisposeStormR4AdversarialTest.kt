@@ -75,7 +75,7 @@ class JavaFxLoopDisposeStormR4AdversarialTest {
         val wav: File = shortWav(60)
         val random = Random(41)
         repeat(60) {
-            val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+            val engine = realMediaEngine(readyTimeoutMs = 15_000L)
             loadBounded(engine, VideoSource.File(wav.path))
             engine.setLooping(true)
             engine.start()
@@ -93,7 +93,7 @@ class JavaFxLoopDisposeStormR4AdversarialTest {
         val wav: File = shortWav(60)
         val random = Random(43)
         repeat(40) {
-            val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+            val engine = realMediaEngine(readyTimeoutMs = 15_000L)
             loadBounded(engine, VideoSource.File(wav.path))
             engine.setSpeed(8f)
             engine.setLooping(true)
@@ -122,7 +122,7 @@ class JavaFxLoopDisposeStormR4AdversarialTest {
     @Test
     fun `eight concurrent players on 40 ms loops released at random moments throw nothing and all drain`() {
         val wav: File = shortWav(40)
-        val engines: List<JavaFxVideoEngine> = List(8) { JavaFxVideoEngine(readyTimeoutMs = 15_000L) }
+        val engines: List<JavaFxVideoEngine> = List(8) { realMediaEngine(readyTimeoutMs = 15_000L) }
         engines.forEach { loadBounded(it, VideoSource.File(wav.path)) }
         val random = Random(47)
         val workers: List<Thread> = engines.mapIndexed { index, engine ->
@@ -153,7 +153,7 @@ class JavaFxLoopDisposeStormR4AdversarialTest {
 
     @Test
     fun `finite extreme rates and volumes give JavaFX a rate and volume it holds without an error`() = runBlocking<Unit> {
-        val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+        val engine = realMediaEngine(readyTimeoutMs = 15_000L)
         loadBounded(engine, VideoSource.Asset(TestClip.ASSET))
         val seen: MutableList<String> = mutableListOf()
         for (rate: Float in listOf(Float.MIN_VALUE, 1e-10f, 0.03f, 8.5f, 1e30f, Float.MAX_VALUE)) {

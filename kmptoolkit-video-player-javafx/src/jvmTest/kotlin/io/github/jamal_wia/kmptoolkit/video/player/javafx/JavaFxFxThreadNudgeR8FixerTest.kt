@@ -62,7 +62,7 @@ class JavaFxFxThreadNudgeR8FixerTest {
     }
 
     private fun completedAt(speed: Float, listener: RecordingListener): JavaFxVideoEngine {
-        val e = JavaFxVideoEngine(readyTimeoutMs = 15_000L).also { engine = it }
+        val e = realMediaEngine(readyTimeoutMs = 15_000L).also { engine = it }
         e.setListener(listener)
         runBlocking { withTimeout(20_000L) { e.load(VideoSource.Asset(TestClip.ASSET)) } }
         e.setSpeed(speed)
@@ -95,7 +95,7 @@ class JavaFxFxThreadNudgeR8FixerTest {
 
     @Test
     fun `a speed given on the FX thread right after a resume of a paused player replaces the pending nudge`() {
-        val e = JavaFxVideoEngine(readyTimeoutMs = 15_000L).also { engine = it }
+        val e = realMediaEngine(readyTimeoutMs = 15_000L).also { engine = it }
         runBlocking { withTimeout(20_000L) { e.load(VideoSource.Asset(TestClip.ASSET)) } }
         e.setSpeed(2f)
         runBlocking { withTimeout(5_000L) { e.inspectPlayback() } }

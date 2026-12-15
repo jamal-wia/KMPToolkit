@@ -20,7 +20,7 @@ class EmojiAssetR9S14AdversarialTest {
     private val name: String = "😀 emoji.mp4"
 
     private fun loadAndPlay(loader: ClassLoader): String? {
-        val engine = JavaFxVideoEngine(classLoader = loader, readyTimeoutMs = 15_000L)
+        val engine = realMediaEngine(classLoader = loader, readyTimeoutMs = 15_000L)
         return try {
             runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset("media/$name")) } }
             engine.start()

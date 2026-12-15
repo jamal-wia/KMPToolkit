@@ -1,9 +1,16 @@
 package io.github.jamal_wia.kmptoolkit.video.player.javafx
 
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngineListener
+import io.github.jamal_wia.kmptoolkit.video.player.VideoPlayer
+import io.github.jamal_wia.kmptoolkit.video.player.VideoPlayerConfig
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSize
+import io.github.jamal_wia.kmptoolkit.video.player.createVideoPlayer
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.Dispatchers
 import kotlin.test.fail
 import org.junit.Assume
 
@@ -103,3 +110,65 @@ internal fun awaitTrue(timeoutMs: Long = 5_000L, message: () -> String, conditio
         Thread.sleep(20L)
     }
 }
+
+/**
+ * How long an engine of a real-media test builds the player again after the transient decoder error of OpenJFX on Windows
+ * (`ERROR_MEDIA_INVALID` before READY, see `05-platform-notes.md`, "Windows: H.264 loads that fail at random"). Far longer
+ * than the longest burst measured (about 14 s inside full Gradle runs), so a load of the checked-in clip fails only for a
+ * burst no run has shown; the product default is 3 s. Every retry is counted and printed, never hidden.
+ */
+internal const val REAL_MEDIA_RETRY_BUDGET_MS: Long = 60_000L
+
+/** A `readyTimeoutMs` at or above this is a hang bound for a load that should succeed; a smaller one is a timeout the test is about. */
+private const val HANG_BOUND_MS: Long = 10_000L
+
+/** The retries of real-media engines in this JVM, per test class, so the rate of the OS defect stays visible. */
+internal object RealMediaRetries {
+    private val perClass: ConcurrentHashMap<String, AtomicInteger> = ConcurrentHashMap()
+
+    /** Retries seen in this JVM, all classes. */
+    val total: Int get() = perClass.values.sumOf { it.get() }
+
+    /**
+     * A retry callback that names the test class that built the engine: the caller is found now, on the test thread, because
+     * the callback itself runs on a coroutine thread whose stack names no test.
+     */
+    fun recorder(): (Int, Throwable) -> Unit {
+        val owner: String = StackWalker.getInstance().walk { frames ->
+            frames.map { it.className }.filter { it.startsWith(PACKAGE) && !it.contains("RealMediaRetries") && !it.contains("TestSupportKt") }
+                .findFirst().orElse("unknown")
+        }.substringAfterLast(".").substringBefore("$")
+        return { attempt: Int, error: Throwable ->
+            val seen: Int = perClass.computeIfAbsent(owner) { AtomicInteger() }.incrementAndGet()
+            System.err.println("[javafx-retry] $owner: load attempt $attempt failed (${error.message.orEmpty().take(60)}); retries of this class so far: $seen, all classes: $total")
+        }
+    }
+
+    private const val PACKAGE: String = "io.github.jamal_wia.kmptoolkit.video.player.javafx"
+}
+
+/**
+ * The engine of a test that loads the real clip: the production engine with [REAL_MEDIA_RETRY_BUDGET_MS] of retry. A
+ * [readyTimeoutMs] of 10 s or more is a hang bound and is raised so that the whole budget fits; a smaller one is what the
+ * test is about (a stall, a timeout) and is kept, with the retry bounded by it. A test of a failure path on purpose builds
+ * `JavaFxVideoEngine(...)` itself and keeps the default budget.
+ */
+internal fun realMediaEngine(
+    runtime: JavaFxRuntime = SystemJavaFxRuntime,
+    classLoader: ClassLoader = Thread.currentThread().contextClassLoader ?: JavaFxVideoEngine::class.java.classLoader,
+    maxFrameRate: Int = JavaFxVideoEngine.DEFAULT_MAX_FRAME_RATE,
+    readyTimeoutMs: Long = JavaFxVideoEngine.DEFAULT_READY_TIMEOUT_MS,
+): JavaFxVideoEngine = JavaFxVideoEngine(
+    runtime = runtime,
+    classLoader = classLoader,
+    maxFrameRate = maxFrameRate,
+    readyTimeoutMs = if (readyTimeoutMs >= HANG_BOUND_MS) maxOf(readyTimeoutMs, REAL_MEDIA_RETRY_BUDGET_MS + HANG_BOUND_MS) else readyTimeoutMs,
+    transientRetryBudgetMs = REAL_MEDIA_RETRY_BUDGET_MS,
+    onTransientRetry = RealMediaRetries.recorder(),
+)
+
+/** [createJavaFxVideoPlayer] over [realMediaEngine]. */
+internal fun realMediaPlayer(
+    config: VideoPlayerConfig = VideoPlayerConfig(),
+    coroutineContext: CoroutineContext = Dispatchers.Default,
+): VideoPlayer = createVideoPlayer(realMediaEngine(), config, coroutineContext)

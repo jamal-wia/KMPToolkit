@@ -50,7 +50,7 @@ class JavaFxJarAssetR6AdversarialTest {
     }
 
     private fun playsFrom(loader: ClassLoader, path: String) {
-        val engine = JavaFxVideoEngine(classLoader = loader, readyTimeoutMs = 15_000L)
+        val engine = realMediaEngine(classLoader = loader, readyTimeoutMs = 15_000L)
         try {
             runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(path)) } }
             engine.start()

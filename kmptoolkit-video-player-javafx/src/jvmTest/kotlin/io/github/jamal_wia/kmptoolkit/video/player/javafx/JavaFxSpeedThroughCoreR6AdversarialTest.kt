@@ -32,7 +32,7 @@ class JavaFxSpeedThroughCoreR6AdversarialTest {
     @BeforeTest
     fun setUp() {
         assumeJavaFxMedia()
-        engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+        engine = realMediaEngine(readyTimeoutMs = 15_000L)
         player = createVideoPlayer(engine)
     }
 
@@ -54,7 +54,7 @@ class JavaFxSpeedThroughCoreR6AdversarialTest {
     fun `a speed changed while paused is played after the next play, through the player`() {
         val failures: MutableList<String> = mutableListOf()
         repeat(TRIALS) { trial: Int ->
-            val e = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+            val e = realMediaEngine(readyTimeoutMs = 15_000L)
             val p: VideoPlayer = createVideoPlayer(e)
             try {
                 runBlocking { withTimeout(20_000L) { p.prepare(VideoSource.Asset(TestClip.ASSET)) } }
@@ -88,7 +88,7 @@ class JavaFxSpeedThroughCoreR6AdversarialTest {
     fun `a speed changed in Ready is played from the first play, through the player`() {
         val failures: MutableList<String> = mutableListOf()
         repeat(TRIALS) { trial: Int ->
-            val e = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+            val e = realMediaEngine(readyTimeoutMs = 15_000L)
             val p: VideoPlayer = createVideoPlayer(e)
             try {
                 runBlocking { withTimeout(20_000L) { p.prepare(VideoSource.Asset(TestClip.ASSET)) } }
@@ -113,7 +113,7 @@ class JavaFxSpeedThroughCoreR6AdversarialTest {
     fun `a speed changed while Completed is played by the next play, through the player`() {
         val failures: MutableList<String> = mutableListOf()
         repeat(TRIALS) { trial: Int ->
-            val e = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+            val e = realMediaEngine(readyTimeoutMs = 15_000L)
             val p: VideoPlayer = createVideoPlayer(e)
             try {
                 runBlocking { withTimeout(20_000L) { p.prepare(VideoSource.Asset(TestClip.ASSET)) } }

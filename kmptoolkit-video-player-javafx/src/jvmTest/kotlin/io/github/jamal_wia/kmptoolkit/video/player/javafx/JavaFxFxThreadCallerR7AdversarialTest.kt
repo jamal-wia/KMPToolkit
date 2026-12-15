@@ -75,7 +75,7 @@ class JavaFxFxThreadCallerR7AdversarialTest {
         assumeJavaFxMedia()
         val failures: MutableList<String> = mutableListOf()
         repeat(TRIALS) { trial: Int ->
-            val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+            val engine = realMediaEngine(readyTimeoutMs = 15_000L)
             val player: VideoPlayer = createVideoPlayer(engine)
             try {
                 runBlocking { withTimeout(20_000L) { player.prepare(VideoSource.Asset(TestClip.ASSET)) } }
@@ -102,7 +102,7 @@ class JavaFxFxThreadCallerR7AdversarialTest {
         assumeJavaFxMedia()
         val failures: MutableList<String> = mutableListOf()
         repeat(TRIALS) { trial: Int ->
-            val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+            val engine = realMediaEngine(readyTimeoutMs = 15_000L)
             val player: VideoPlayer = createVideoPlayer(engine)
             try {
                 runBlocking { withTimeout(20_000L) { player.prepare(VideoSource.Asset(TestClip.ASSET)) } }
@@ -126,7 +126,7 @@ class JavaFxFxThreadCallerR7AdversarialTest {
         assumeJavaFxMedia()
         val failures: MutableList<String> = mutableListOf()
         repeat(TRIALS) { trial: Int ->
-            val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+            val engine = realMediaEngine(readyTimeoutMs = 15_000L)
             val player: VideoPlayer = createVideoPlayer(engine)
             try {
                 runBlocking { withTimeout(20_000L) { player.prepare(VideoSource.Asset(TestClip.ASSET)) } }

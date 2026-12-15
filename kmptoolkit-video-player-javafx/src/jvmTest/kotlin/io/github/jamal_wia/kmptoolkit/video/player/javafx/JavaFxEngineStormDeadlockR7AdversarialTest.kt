@@ -140,7 +140,7 @@ class JavaFxEngineStormDeadlockR7AdversarialTest {
         assertEquals(emptyList(), stray, "exceptions that no listener of mine threw")
 
         // And the engine is still good for a plain load and play.
-        val fresh = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+        val fresh = realMediaEngine(readyTimeoutMs = 15_000L)
         val completed = AtomicBoolean(false)
         fresh.setListener(object : VideoPlaybackEngineListener {
             override fun onCompleted() { completed.set(true) }

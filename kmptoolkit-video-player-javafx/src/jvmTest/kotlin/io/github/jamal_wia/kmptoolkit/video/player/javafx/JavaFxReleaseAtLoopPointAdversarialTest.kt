@@ -50,7 +50,7 @@ class JavaFxReleaseAtLoopPointAdversarialTest {
     fun `releasing a looping source at random moments around its loop point throws nothing on the FX thread`() {
         val random = Random(5)
         repeat(60) {
-            val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+            val engine = realMediaEngine(readyTimeoutMs = 15_000L)
             runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) } }
             engine.setLooping(true)
             engine.seekTo(2_000L)
@@ -68,7 +68,7 @@ class JavaFxReleaseAtLoopPointAdversarialTest {
     fun `releasing a looping one second audio source within a few milliseconds of its loop point throws nothing on the FX thread`() {
         val random = Random(9)
         repeat(80) {
-            val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+            val engine = realMediaEngine(readyTimeoutMs = 15_000L)
             try {
                 runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset("silence-8khz-1s.wav")) } }
             } catch (e: Throwable) {

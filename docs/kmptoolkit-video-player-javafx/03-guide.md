@@ -80,6 +80,10 @@ when (val state = player.stateFlow.value) {
   JavaFX does not decode) and `MEDIA_CORRUPTED`. A failure during playback (a network drop
   mid-stream) is meant to arrive the same way, as `Error(MediaException)`; this is not measured on every platform, and
   on macOS a dropped connection may leave the player stalled instead.
+- **`MediaException` with `ERROR_MEDIA_INVALID` on Windows.** For H.264 this is sometimes a random failure of the Windows
+  decoder, not a bad file; the engine already builds the player again for up to 3 seconds before it reports it, so an
+  error you see here after that time is a burst the retry could not outlast, or a file that really is broken. See
+  [05-platform-notes.md](05-platform-notes.md), "Windows: H.264 loads that fail at random".
 - A `Remote` URL JavaFX rejects before it opens anything arrives as `IllegalArgumentException`
   (unparseable, no scheme) or `UnsupportedOperationException` (unknown protocol), in the `else`
   branch above.

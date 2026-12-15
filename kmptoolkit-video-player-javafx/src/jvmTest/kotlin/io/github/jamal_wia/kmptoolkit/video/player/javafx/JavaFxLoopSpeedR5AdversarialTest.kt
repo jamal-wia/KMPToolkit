@@ -31,7 +31,7 @@ class JavaFxLoopSpeedR5AdversarialTest {
     }
 
     private fun loaded(): JavaFxVideoEngine {
-        val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L).also { this.engine = it }
+        val engine = realMediaEngine(readyTimeoutMs = 15_000L).also { this.engine = it }
         runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) } }
         return engine
     }

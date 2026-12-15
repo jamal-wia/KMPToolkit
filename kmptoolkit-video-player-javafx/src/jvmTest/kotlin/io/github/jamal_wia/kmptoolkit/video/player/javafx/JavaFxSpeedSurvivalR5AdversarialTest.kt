@@ -40,7 +40,7 @@ class JavaFxSpeedSurvivalR5AdversarialTest {
     }
 
     private fun loaded(): JavaFxVideoEngine {
-        val created = JavaFxVideoEngine(readyTimeoutMs = 15_000L).also { engine = it }
+        val created = realMediaEngine(readyTimeoutMs = 15_000L).also { engine = it }
         runBlocking { withTimeout(20_000L) { created.load(VideoSource.Asset(TestClip.ASSET)) } }
         return created
     }

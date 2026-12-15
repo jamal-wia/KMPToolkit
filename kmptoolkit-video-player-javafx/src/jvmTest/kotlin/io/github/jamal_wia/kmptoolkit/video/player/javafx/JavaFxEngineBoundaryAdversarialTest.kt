@@ -132,7 +132,8 @@ class JavaFxEngineBoundaryAdversarialTest {
             FxPlayback.open(uri, QuietSink(), maxFrameRate = 30, readyTimeoutMs = 15_000L, backend = JavaFxBackend, onCreated = {
                 // On the FX thread, right after the player exists and before JavaFX reported it ready.
                 Thread.sleep(2_600L)
-            })
+                // Within the 15 s ready timeout: each attempt that the Windows decoder fails costs these 2.6 s again.
+            }, transientRetryBudgetMs = 10_000L, onRetry = RealMediaRetries.recorder())
         }
         try {
             val tookMs: Long = (System.nanoTime() - startedAt) / 1_000_000L

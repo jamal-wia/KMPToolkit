@@ -32,7 +32,7 @@ class JavaFxSeekAcrossTheEndR9AdversarialTest {
         val failures: MutableList<String> = mutableListOf()
         val outcomes: MutableMap<String, Int> = sortedMapOf()
         repeat(TRIALS) { trial: Int ->
-            val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+            val engine = realMediaEngine(readyTimeoutMs = 15_000L)
             val player: VideoPlayer = createVideoPlayer(engine)
             try {
                 runBlocking { withTimeout(20_000L) { player.prepare(VideoSource.Asset(TestClip.ASSET)) } }
@@ -75,7 +75,7 @@ class JavaFxSeekAcrossTheEndR9AdversarialTest {
         assumeJavaFxMedia()
         val failures: MutableList<String> = mutableListOf()
         repeat(DETERMINISTIC_TRIALS) { trial: Int ->
-            val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+            val engine = realMediaEngine(readyTimeoutMs = 15_000L)
             val player: VideoPlayer = createVideoPlayer(engine)
             try {
                 runBlocking { withTimeout(20_000L) { player.prepare(VideoSource.Asset(TestClip.ASSET)) } }

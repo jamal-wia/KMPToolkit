@@ -38,7 +38,7 @@ class JavaFxOperationSequenceFuzzR6AdversarialTest {
     private fun runSeed(seed: Int, operations: Int) {
         val random = Random(seed)
         val looping: Boolean = seed % 3 == 0
-        val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+        val engine = realMediaEngine(readyTimeoutMs = 15_000L)
         val player: VideoPlayer = createVideoPlayer(engine, VideoPlayerConfig(positionUpdateIntervalMs = 50L))
         val trace = StringBuilder("repeat=${if (looping) "One" else "Off"}; ")
         fun where(): String = "seed $seed; trace: $trace; state ${player.stateFlow.value}; engine position ${engine.positionMs()}"

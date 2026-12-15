@@ -184,4 +184,13 @@ internal interface NativeBackend {
 
     /** Builds the player of a source [probe] returned: `MediaPlayer(media)` with its `MediaView` and pulse. */
     fun create(source: NativeSource): NativePlayer
+
+    /**
+     * Whether [error], which a player reported before it was ready for a source [probe] had accepted, is a failure of
+     * the platform's decoder that a fresh `Media` and `MediaPlayer` for the same source usually do not repeat. OpenJFX on
+     * Windows gives no picture for a whole H.264 stream now and then and reports `ERROR_MEDIA_INVALID`; see
+     * `FxPlayback.open`, which builds the player again while this answers true. The answer is a fact about the
+     * platform and the error, not a decision about the load: it is false on every other platform.
+     */
+    fun isTransientLoadFailure(error: Throwable): Boolean = false
 }

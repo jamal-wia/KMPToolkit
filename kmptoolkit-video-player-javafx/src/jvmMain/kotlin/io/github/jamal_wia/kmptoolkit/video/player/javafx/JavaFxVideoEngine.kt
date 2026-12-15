@@ -37,6 +37,9 @@ import kotlinx.coroutines.flow.asStateFlow
  * @param readyTimeoutMs how long [load] waits for JavaFX to report the source ready or failed.
  * @param backend builds the native players; a lambda, not a value, so it is evaluated by [load] after the toolkit has
  *   started and the class still loads without OpenJFX; a test seam.
+ * @param transientRetryBudgetMs how long [load] builds the player again after a failure the backend calls transient (on
+ *   Windows the random `ERROR_MEDIA_INVALID` of the H.264 decoder); 0 turns the retry off. Not public API.
+ * @param onTransientRetry told each such retry, with the attempt that failed and its error; a test seam.
  */
 @OptIn(ToolkitInternalApi::class)
 internal class JavaFxVideoEngine(
@@ -45,11 +48,14 @@ internal class JavaFxVideoEngine(
     private val maxFrameRate: Int = DEFAULT_MAX_FRAME_RATE,
     private val readyTimeoutMs: Long = DEFAULT_READY_TIMEOUT_MS,
     private val backend: () -> NativeBackend = { JavaFxBackend },
+    private val transientRetryBudgetMs: Long = DEFAULT_TRANSIENT_RETRY_BUDGET_MS,
+    private val onTransientRetry: (attempt: Int, error: Throwable) -> Unit = { _, _ -> },
 ) : VideoPlaybackEngine, VideoFrameSource {
 
     init {
         require(maxFrameRate > 0) { "maxFrameRate must be positive, was $maxFrameRate" }
         require(readyTimeoutMs > 0L) { "readyTimeoutMs must be positive, was $readyTimeoutMs" }
+        require(transientRetryBudgetMs >= 0L) { "transientRetryBudgetMs must not be negative, was $transientRetryBudgetMs" }
     }
 
     // A monitor, not a Mutex: it is taken on the JavaFX application thread (every Sink callback) and by
@@ -119,7 +125,10 @@ internal class JavaFxVideoEngine(
         synchronized(lock) { this.session = session }
 
         try {
-            FxPlayback.open(uri, session, maxFrameRate, readyTimeoutMs, nativeBackend, onCreated = session::attach)
+            FxPlayback.open(
+                uri, session, maxFrameRate, readyTimeoutMs, nativeBackend, onCreated = session::attach,
+                transientRetryBudgetMs = transientRetryBudgetMs, onRetry = onTransientRetry,
+            )
         } catch (e: Throwable) {
             val releasedMeanwhile: Boolean = session.releasedWhileLoading
             session.close()
@@ -336,6 +345,13 @@ internal class JavaFxVideoEngine(
 
         /** Generous for a slow network; only a source JavaFX silently cannot open ever hits it. */
         const val DEFAULT_READY_TIMEOUT_MS: Long = 30_000L
+
+        /**
+         * How long a load that fails with the transient decoder error of OpenJFX on Windows (see [NativeBackend.isTransientLoadFailure])
+         * is built again: measured bursts of that error at test-like pacing last under 3 s. A source that really cannot be
+         * decoded reports its error this much later on Windows, and at once elsewhere.
+         */
+        const val DEFAULT_TRANSIENT_RETRY_BUDGET_MS: Long = 3_000L
 
         private fun defaultClassLoader(): ClassLoader =
             Thread.currentThread().contextClassLoader ?: JavaFxVideoEngine::class.java.classLoader

@@ -61,7 +61,7 @@ internal object VideoStormChildMain {
         val errors: MutableList<String> = CopyOnWriteArrayList()
         Thread.setDefaultUncaughtExceptionHandler { t, e -> errors += "${t.name}: $e" }
         val players: List<VideoPlayer> = List(8) {
-            createVideoPlayer(JavaFxVideoEngine(readyTimeoutMs = 10_000L), VideoPlayerConfig(positionUpdateIntervalMs = 10L), Dispatchers.Default)
+            createVideoPlayer(realMediaEngine(readyTimeoutMs = 10_000L), VideoPlayerConfig(positionUpdateIntervalMs = 10L), Dispatchers.Default)
         }
         val deadline: Long = System.nanoTime() + 5_000_000_000L
         val assets: List<String> = listOf(TestClip.ASSET, TestClip.AUDIO_ASSET)

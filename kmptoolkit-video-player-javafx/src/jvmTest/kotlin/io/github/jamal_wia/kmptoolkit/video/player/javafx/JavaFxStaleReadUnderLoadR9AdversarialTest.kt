@@ -42,7 +42,7 @@ class JavaFxStaleReadUnderLoadR9AdversarialTest {
         val failures: MutableList<String> = mutableListOf()
         underLoad {
             repeat(TRIALS) { trial: Int ->
-                val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+                val engine = realMediaEngine(readyTimeoutMs = 15_000L)
                 try {
                     runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) } }
                     engine.start()
@@ -70,7 +70,7 @@ class JavaFxStaleReadUnderLoadR9AdversarialTest {
         val failures: MutableList<String> = mutableListOf()
         underLoad {
             repeat(TRIALS) { trial: Int ->
-                val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+                val engine = realMediaEngine(readyTimeoutMs = 15_000L)
                 val listener = RecordingListener()
                 engine.setListener(listener)
                 try {

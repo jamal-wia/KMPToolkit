@@ -41,7 +41,7 @@ class JavaFxHostThreadAdversarialTest {
 
     @Test
     fun `a prepare, play, seek and release driven from the FX thread keep that thread responsive and work`() {
-        val player = createVideoPlayer(JavaFxVideoEngine(readyTimeoutMs = 15_000L), VideoPlayerConfig(positionUpdateIntervalMs = 20L), Dispatchers.Default)
+        val player = createVideoPlayer(realMediaEngine(readyTimeoutMs = 15_000L), VideoPlayerConfig(positionUpdateIntervalMs = 20L), Dispatchers.Default)
         val worstGapMs = AtomicLong(0L)
         val running = java.util.concurrent.atomic.AtomicBoolean(true)
         val lastTick = AtomicLong(System.nanoTime())

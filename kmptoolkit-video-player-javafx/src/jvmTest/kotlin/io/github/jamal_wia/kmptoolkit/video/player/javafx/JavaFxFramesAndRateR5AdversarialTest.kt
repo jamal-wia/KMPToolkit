@@ -44,7 +44,7 @@ class JavaFxFramesAndRateR5AdversarialTest {
     }
 
     private fun loaded(maxFrameRate: Int = JavaFxVideoEngine.DEFAULT_MAX_FRAME_RATE): JavaFxVideoEngine {
-        val engine = JavaFxVideoEngine(maxFrameRate = maxFrameRate, readyTimeoutMs = 15_000L).also { engines += it }
+        val engine = realMediaEngine(maxFrameRate = maxFrameRate, readyTimeoutMs = 15_000L).also { engines += it }
         runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) } }
         return engine
     }

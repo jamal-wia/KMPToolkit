@@ -29,7 +29,7 @@ class JavaFxSeekAtTheEndR5AdversarialTest {
         val stuck: MutableList<String> = mutableListOf()
         val random = Random(5)
         repeat(16) { trial: Int ->
-            val engine = JavaFxVideoEngine(readyTimeoutMs = 15_000L)
+            val engine = realMediaEngine(readyTimeoutMs = 15_000L)
             val listener = RecordingListener()
             engine.setListener(listener)
             try {
