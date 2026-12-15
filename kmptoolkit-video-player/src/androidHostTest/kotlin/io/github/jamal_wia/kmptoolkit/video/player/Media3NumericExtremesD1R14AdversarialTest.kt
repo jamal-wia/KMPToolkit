@@ -1,12 +1,12 @@
 package io.github.jamal_wia.kmptoolkit.video.player
 
 import android.content.Context
+import android.os.Looper
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.test.utils.robolectric.TestPlayerRunHelper
+import androidx.media3.test.utils.TestExoPlayerBuilder
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.jamal_wia.kmptoolkit.video.player.Media3TestSupport.SOURCE_DURATION_MS
-import io.github.jamal_wia.kmptoolkit.video.player.Media3TestSupport.newEngine
 import io.github.jamal_wia.kmptoolkit.video.player.Media3TestSupport.runSuspending
 import java.math.BigInteger
 import kotlin.test.assertEquals
@@ -30,8 +30,29 @@ class Media3NumericExtremesD1R14AdversarialTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val source: VideoSource = VideoSource.Remote("https://example.test/lesson.mp4")
     private var exo: ExoPlayer? = null
+
+    /**
+     * Every speed the engine gave ExoPlayer. The player's own `playbackParameters` is not the record of that: its
+     * playback thread reports parameters back, and the test renderer's clock can report an earlier speed after a later
+     * one was set, so which value the property holds depends on the threads.
+     */
+    private val toldSpeeds: MutableList<Float> = mutableListOf()
     private val player: VideoPlayer = createVideoPlayer(
-        engine = newEngine(context, created = { exo = it }),
+        engine = Media3VideoEngine(
+            context = context,
+            looper = Looper.getMainLooper(),
+            playerFactory = { playerContext: Context, looper: Looper ->
+                val real: ExoPlayer = TestExoPlayerBuilder(playerContext).setLooper(looper).build()
+                exo = real
+                object : ExoPlayer by real {
+                    override fun setPlaybackSpeed(speed: Float) {
+                        toldSpeeds += speed
+                        real.setPlaybackSpeed(speed)
+                    }
+                }
+            },
+            mediaSourceFactory = { _: Context, _: VideoSource -> Media3TestSupport.fakeSource() },
+        ),
         coroutineContext = Dispatchers.Unconfined,
     )
 
@@ -41,15 +62,7 @@ class Media3NumericExtremesD1R14AdversarialTest {
         ShadowLooper.idleMainLooper()
     }
 
-    /**
-     * Drains the main looper and waits for ExoPlayer's own playback thread to take every command: that thread reports
-     * changed playback parameters back, and a report of the previous speed must not arrive after the next one was set.
-     */
-    private fun settle() {
-        repeat(10) { ShadowLooper.idleMainLooper() }
-        exo?.let { TestPlayerRunHelper.runUntilPendingCommandsAreFullyHandled(it) }
-        repeat(10) { ShadowLooper.idleMainLooper() }
-    }
+    private fun settle() = repeat(10) { ShadowLooper.idleMainLooper() }
 
     private val floats: List<Float> = listOf(
         Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, 0f, -0f, Float.MIN_VALUE, 1e-30f, -1e-30f,
@@ -66,7 +79,7 @@ class Media3NumericExtremesD1R14AdversarialTest {
             player.setPlaybackSpeed(value)
             player.setVolume(value)
             settle()
-            val speed: Float = exoPlayer.playbackParameters.speed
+            val speed: Float = toldSpeeds.last()
             assertTrue(speed.isFinite() && speed in 0.25f..3.0f, "ExoPlayer speed $speed after setPlaybackSpeed($value)")
             assertEquals(player.playbackSpeedFlow.value, speed, "ExoPlayer speed against the flow after $value")
             val volume: Float = exoPlayer.volume
