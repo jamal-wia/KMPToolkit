@@ -450,8 +450,9 @@ public fun createLiveAudioPlayer(config: LivePlaybackConfig, backend: DesktopAud
 
 `LivePlaybackConfig.audioFocus` (`LiveAudioFocus`) is what starting asks of other apps' audio: `BY_USAGE` (default:
 media stops it, a conversation pauses it), `STOP_OTHERS`, `PAUSE_OTHERS`, `DUCK_OTHERS`, `MIX` (nothing is asked, and
-no interruption is told, a phone call included). Android follows all of them; desktop takes `BY_USAGE` and `MIX` (it
-asks nothing either way); iOS takes `BY_USAGE`. Anything else fails `start` with
+on Android no interruption is told, a phone call included). Android and iOS follow all of them (iOS only with
+`managesAudioSession = true`; with an app-owned session it takes `BY_USAGE`); desktop takes `BY_USAGE` and `MIX` (it
+asks nothing either way). Anything else fails `start` with
 `LivePlaybackError.UnsupportedAudioFocus(focus, reason)`. The suite's Android recorder and live players share one
 focus request, so none of them takes it from another.
 

@@ -12,6 +12,7 @@ import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionControl
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionMode
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionOptions
 import io.github.jamal_wia.kmptoolkit.core.audio.SessionSnapshot
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.core.audio.newAudioEngineHost
 import io.github.jamal_wia.kmptoolkit.core.audio.newAudioSessionCoordinator
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -34,9 +35,11 @@ import kotlin.test.assertTrue
 
 private class Control : AudioSessionControl {
     val log: MutableList<String> = mutableListOf()
+    val options: MutableList<AudioSessionOptions> = mutableListOf()
     override fun snapshot(): SessionSnapshot = SessionSnapshot(null, null, 0u)
     override fun configure(category: AudioSessionCategory, mode: AudioSessionMode, options: AudioSessionOptions) {
         log += "configure $category"
+        this.options += options
     }
     override fun activate() { log += "activate" }
     override fun deactivate() { log += "deactivate" }
@@ -146,6 +149,65 @@ class AvPlayerNodeLiveEngineTest {
         assertIs<LiveResult.Success<Unit>>(unmanaged.open(LiveAudioFormat(16_000, 1), LivePlaybackUsage.MEDIA, 1f))
         unmanaged.close()
 
+        assertEquals(emptyList<String>(), control.log.toList())
+    }
+
+    @Test
+    fun eachAudioFocus_asksTheSessionForItsOptions_andGivesOtherAudioBackOnlyWhereItShould() {
+        class Asked(val options: AudioSessionOptions, val deactivated: Boolean)
+
+        fun asked(focus: LiveAudioFocus, usage: LivePlaybackUsage): Asked {
+            val control = Control()
+            val engine = AvPlayerNodeLiveEngine(
+                session = newAudioSessionCoordinator(control, NSNotificationCenter()),
+                host = newAudioEngineHost(Port()),
+                platform = Platform(),
+                managesAudioSession = true,
+                eventDispatcher = UnconfinedTestDispatcher(),
+            )
+            assertIs<LiveResult.Success<Unit>>(engine.setAudioFocus(focus))
+            assertIs<LiveResult.Success<Unit>>(engine.open(LiveAudioFormat(16_000, 1), usage, 1f))
+            val options: AudioSessionOptions = control.options.single()
+            engine.close()
+            return Asked(options, "deactivate" in control.log)
+        }
+
+        val expected: List<Triple<LiveAudioFocus, AudioSessionOptions, Boolean>> = listOf(
+            Triple(LiveAudioFocus.BY_USAGE, AudioSessionOptions(), false),
+            Triple(LiveAudioFocus.STOP_OTHERS, AudioSessionOptions(), false),
+            Triple(LiveAudioFocus.PAUSE_OTHERS, AudioSessionOptions(), true),
+            Triple(LiveAudioFocus.DUCK_OTHERS, AudioSessionOptions(duckOthers = true), true),
+            Triple(LiveAudioFocus.MIX, AudioSessionOptions(mixWithOthers = true), false),
+        )
+        assertEquals(LiveAudioFocus.entries.toSet(), expected.map { it.first }.toSet())
+        for ((focus, options, deactivated) in expected) {
+            val result: Asked = asked(focus, LivePlaybackUsage.MEDIA)
+            assertEquals(options, result.options, "$focus")
+            assertEquals(deactivated, result.deactivated, "$focus")
+        }
+        // A conversation only pauses what it interrupts.
+        assertTrue(asked(LiveAudioFocus.BY_USAGE, LivePlaybackUsage.VOICE_COMMUNICATION).deactivated)
+    }
+
+    @Test
+    fun anAppOwnedSession_takesOnlyByUsage() {
+        val unmanaged = AvPlayerNodeLiveEngine(
+            session = newAudioSessionCoordinator(control, center),
+            host = newAudioEngineHost(port),
+            platform = platform,
+            managesAudioSession = false,
+            eventDispatcher = UnconfinedTestDispatcher(),
+        )
+
+        for (focus in LiveAudioFocus.entries) {
+            val result: LiveResult<Unit> = unmanaged.setAudioFocus(focus)
+            if (focus == LiveAudioFocus.BY_USAGE) {
+                assertIs<LiveResult.Success<Unit>>(result)
+            } else {
+                val error = assertIs<LivePlaybackError.UnsupportedAudioFocus>(result.errorOrNull())
+                assertEquals(UnsupportedCode.COMBINATION_NOT_OFFERED, error.reason.code)
+            }
+        }
         assertEquals(emptyList<String>(), control.log.toList())
     }
 

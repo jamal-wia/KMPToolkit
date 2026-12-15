@@ -60,6 +60,11 @@ public class AudioSessionNeed(
     public val owner: String,
     /** A short IO cycle for a holder that plays what it records, or null to leave the system's. */
     public val preferredIoBufferSeconds: Double? = null,
+    /**
+     * True when other apps that this holder paused or lowered are to get their audio back: the session is then
+     * deactivated once the last hold of the epoch is released, a playback hold included.
+     */
+    public val resumesOthers: Boolean = false,
 )
 
 /** A refusal of the system (or of the coordinator's single-input rule). Nothing is swallowed into a log. */
@@ -155,8 +160,9 @@ public interface AudioSessionControl {
  *   is activated on every [acquire], because the system may have deactivated it meanwhile.
  * - Only one input hold may live at a time.
  * - Before the first hold the current category, mode and options are saved; the last release puts them
- *   back, and then deactivates the session if the released hold was an input one. A playback hold that is
- *   released last never deactivates it.
+ *   back, and then deactivates the session if the released hold was an input one, or if any hold released
+ *   since the first one asked for it with [AudioSessionNeed.resumesOthers]. Otherwise a playback hold that
+ *   is released last never deactivates it.
  * - A refused [acquire] counts nothing and re-applies what the remaining holds need.
  */
 @ToolkitInternalApi
@@ -289,6 +295,7 @@ internal class DefaultAudioSessionCoordinator(
     private var preferredPort: String? = null
     private var restoreFailures: Int = 0
     private var appliedIoBuffer: Double? = null
+    private var othersToResume: Boolean = false
 
     /** Set by the reset observer, which must not take [lock]; consumed under it. */
     private val resetPending: MutableStateFlow<Boolean> = MutableStateFlow(false)
@@ -338,6 +345,7 @@ internal class DefaultAudioSessionCoordinator(
     private fun release(hold: Hold) {
         lock.exclusive {
             if (!holds.remove(hold)) return@exclusive
+            if (hold.need.resumesOthers) othersToResume = true
             consumeReset()
             if (preferredBy === hold) {
                 preferredBy = null
@@ -349,7 +357,8 @@ internal class DefaultAudioSessionCoordinator(
                 runCatching { apply(merge(holds.map { it.need })) }
             } else {
                 restoreSaved()
-                if (hold.need.input) runCatching { control.deactivate() }
+                if (hold.need.input || othersToResume) runCatching { control.deactivate() }
+                othersToResume = false
             }
         }
     }
