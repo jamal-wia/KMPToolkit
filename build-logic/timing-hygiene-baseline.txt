@@ -370,7 +370,6 @@ kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/v
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjGettersAndGcAdversarialTest.kt:TH2:2
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjHalfBrokenLibvlcR7AdversarialTest.kt:TH1:4
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjHalfBrokenLibvlcR7AdversarialTest.kt:TH2:8
-kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjHostileSourcesR7AdversarialTest.kt:TH2:2
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjHostileSourcesR7AdversarialTest.kt:TH4:2
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjLeakAndStormAdversarialTest.kt:TH1:4
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjLeakAndStormAdversarialTest.kt:TH2:2
