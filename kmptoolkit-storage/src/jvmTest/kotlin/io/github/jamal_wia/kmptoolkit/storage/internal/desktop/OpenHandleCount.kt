@@ -9,6 +9,8 @@ import io.github.jamal_wia.kmptoolkit.testsupport.PathSyntax
 import io.github.jamal_wia.kmptoolkit.testsupport.TestFs
 import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import java.io.File
+import java.nio.file.Path
+import java.nio.file.Paths
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 
@@ -38,7 +40,7 @@ private interface Kernel32Handles : Library {
 private fun windowsHandleCount(directory: File): Long {
     val ntdll: NtDll = Native.load("ntdll", NtDll::class.java)
     val kernel: Kernel32Handles = Native.load("kernel32", Kernel32Handles::class.java)
-    val prefix: String = directory.canonicalPath + File.separator
+    val root: Path = directory.toPath().toRealPath()
     val standard: Set<Long> = listOf(-10, -11, -12)
         .mapNotNull { which: Int -> kernel.GetStdHandle(which)?.let(Pointer::nativeValue) }
         .toSet()
@@ -64,7 +66,8 @@ private fun windowsHandleCount(directory: File): Long {
         if (kernel.GetFileType(handle) != FILE_TYPE_DISK) continue
         val length: Int = kernel.GetFinalPathNameByHandleW(handle, path, path.size, 0)
         if (length <= 0 || length >= path.size) continue
-        if (String(path, 0, length).removePrefix("\\\\?\\").startsWith(prefix, ignoreCase = true)) open++
+        // Windows compares path elements without regard to case.
+        if (Paths.get(String(path, 0, length).removePrefix("\\\\?\\")).startsWith(root)) open++
     }
     return open
 }
