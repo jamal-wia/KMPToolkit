@@ -41,6 +41,8 @@ kotlin {
             // The video modules' own types, for the failure-mapping table and the engine-level real-media tests.
             implementation(project(":kmptoolkit-video-player"))
             implementation(project(":kmptoolkit-video-player-testing"))
+            // Not published; which file names the host can hold.
+            implementation(project(":test-support"))
         }
     }
 }
