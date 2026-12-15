@@ -16,8 +16,8 @@ import org.gradle.kotlin.dsl.withType
  * A full heap does not fail a test: the worker spends its time collecting, every test in it slows down, and one of
  * them crosses a time limit although it left nothing behind. So:
  *
- *  - **`forkEvery`**: a worker is replaced after `-PtestForkEvery` classes (default 200; `0` keeps one worker for the
- *    whole task, as Gradle does without it). What one worker accumulates then does not depend on how many workers
+ *  - **`forkEvery`**: a worker is replaced after `-PtestForkEvery` classes (default 200, 25 for the Android host tests, which run
+ *    in Robolectric sandboxes; `0` keeps one worker for the whole task, as Gradle does without it). What one worker accumulates then does not depend on how many workers
  *    the machine runs. It combines with `maxParallelForks` as Gradle defines it: a module that sets
  *    `maxParallelForks = 1` still runs its classes one after another, only in a fresh JVM every 200 classes.
  *  - **the watchdog** ([installTestWorkerWatchdog]): a worker that has run out of memory is ended by that name, with a
@@ -26,10 +26,10 @@ import org.gradle.kotlin.dsl.withType
 class TestWorkerGuardConventionPlugin : Plugin<Project> {
     override fun apply(target: Project) {
         with(target) {
-            val forkEvery: Long = forkEveryOf(providers.gradleProperty(FORK_EVERY_PROPERTY).orNull)
+            val forkEveryProperty: String? = providers.gradleProperty(FORK_EVERY_PROPERTY).orNull
             val settings: WatchdogSettings = WatchdogSettings.of(this)
             tasks.withType<Test>().configureEach {
-                this.forkEvery = forkEvery
+                this.forkEvery = forkEveryOf(forkEveryProperty, name)
                 installTestWorkerWatchdog(this, settings)
             }
         }
@@ -43,9 +43,24 @@ class TestWorkerGuardConventionPlugin : Plugin<Project> {
 /** The number of classes after which a test worker is replaced when `-PtestForkEvery` is not given. */
 internal const val DEFAULT_FORK_EVERY: Long = 200L
 
-/** `-PtestForkEvery`: how many classes one worker runs before it is replaced. Unset is 200, `0` is one worker. */
-internal fun forkEveryOf(raw: String?): Long {
-    if (raw == null) return DEFAULT_FORK_EVERY
+/**
+ * The same for a Robolectric task (`testAndroidHostTest`): every class of it keeps a sandbox (the Android framework
+ * classes, resources and a theme, several hundred megabytes of byte arrays across a few SDK levels), so 200 classes
+ * do not fit in the 512 MB heap of the modules that have heavy ones: the worker drowned in collections after 50 to
+ * 110 classes (permission, systembars, notification, seen on the final tip). A fresh worker every 25 keeps the heap
+ * under half full.
+ */
+internal const val DEFAULT_FORK_EVERY_ROBOLECTRIC: Long = 25L
+
+/** Whether [taskName] is a task that runs its classes in Robolectric sandboxes (the Android host tests of a module). */
+internal fun isRobolectricTask(taskName: String): Boolean = taskName.endsWith("AndroidHostTest")
+
+/**
+ * `-PtestForkEvery`: how many classes one worker runs before it is replaced. Unset is 200 (25 for the Android host
+ * tests, see [DEFAULT_FORK_EVERY_ROBOLECTRIC]), `0` is one worker.
+ */
+internal fun forkEveryOf(raw: String?, taskName: String = ""): Long {
+    if (raw == null) return if (isRobolectricTask(taskName)) DEFAULT_FORK_EVERY_ROBOLECTRIC else DEFAULT_FORK_EVERY
     val value: Long? = raw.trim().toLongOrNull()
     if (value == null || value < 0) {
         throw GradleException("-PtestForkEvery must be a number of classes, 0 or more (0 keeps one worker); got '$raw'")

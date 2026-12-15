@@ -55,6 +55,31 @@ class TestWorkerMemoryTest {
     }
 
     @Test
+    fun `a collection that code asked for is read as requested`() {
+        assertTrue(assertNotNull(gcPauseOf("[1ms] GC(1) Pause Full (System.gc()) 103M->103M(354M) 31.811ms")).requested)
+        assertTrue(assertNotNull(gcPauseOf("[1ms] GC(1) Pause Full (Heap Inspection Initiated GC) 98M->98M(337M) 26.489ms")).requested)
+        assertTrue(!assertNotNull(gcPauseOf("[1ms] GC(1) Pause Full (G1 Compaction Pause) 508M->485M(512M) 163.555ms")).requested)
+        assertTrue(!assertNotNull(gcPauseOf("[1ms] GC(1) Pause Young (Concurrent Start) (G1 Humongous Allocation) 68M->68M(237M) 2.364ms")).requested)
+    }
+
+    @Test
+    fun `a worker that keeps calling System gc on a small heap is not out of memory`() {
+        // The shape of the uploader worker that was ended wrongly: 449 explicit full collections of about 37 ms each,
+        // 103 MB in use of 354 MB, nothing to give back because nothing was garbage.
+        val pauses: List<GcPause> = (0..20).flatMap { second: Int ->
+            (0 until 20).map { call: Int -> GcPause(second * 1000L + call * 40L, 103, 103, 354, 36.0, requested = true) }
+        }
+        assertNull(outOfMemoryVerdictOf(pauses, nowMs = 20_000L, windowMs = 10_000L))
+    }
+
+    @Test
+    fun `a full heap is still out of memory when explicit collections are mixed in`() {
+        val own: List<GcPause> = (0..20).map { second: Int -> pause(at = second * 1000L, before = 508, after = 505, heap = 512, ms = 700.0) }
+        val asked: List<GcPause> = (0..20).map { second: Int -> GcPause(second * 1000L + 500L, 505, 505, 512, 5.0, requested = true) }
+        assertNotNull(outOfMemoryVerdictOf(own + asked, nowMs = 20_000L, windowMs = 10_000L))
+    }
+
+    @Test
     fun `much garbage that is given back is not out of memory`() {
         val pauses: List<GcPause> = (0..20).map { second: Int -> pause(at = second * 1000L, before = 90, after = 10, ms = 800.0) }
         assertNull(outOfMemoryVerdictOf(pauses, nowMs = 20_000L, windowMs = 10_000L))

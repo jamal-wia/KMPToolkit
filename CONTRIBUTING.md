@@ -202,12 +202,13 @@ hosts that have tests: `sample/shared`, `smoke-audio-desktop`, `smoke-storage-de
 every `Test` task (`jvmTest`, `testAndroidHostTest`, `jvmRealMediaTest`, ...). Kotlin/Native tasks such as
 `iosSimulatorArm64Test` are another task kind and are not covered.
 
-- **Worker replacement.** A worker is replaced after `-PtestForkEvery` classes (default 200; `0` keeps one worker for
+- **Worker replacement.** A worker is replaced after `-PtestForkEvery` classes (default 200, and 25 for `testAndroidHostTest`, whose
+  Robolectric sandboxes fill a 512 MB heap after 50 to 110 classes; `0` keeps one worker for
   the whole task). It combines with `maxParallelForks`: a module that sets `maxParallelForks = 1` still runs its classes
   one after another, only in a fresh JVM every 200 classes.
 - **Memory watchdog.** Every worker logs its collections to `<module>/build/test-memory/<task>/gc-<pid>.log`. A worker that
   over the last `-PtestMemoryWindowSeconds` (default 30) spent at least half of the time collecting and got back less
-  than 5% of its heap per collection is ended as `TEST WORKER OUT OF MEMORY`, with a class histogram
+  than 5% of its heap per collection (collections that code asked for, such as `System.gc()` in a test, are not counted) is ended as `TEST WORKER OUT OF MEMORY`, with a class histogram
   (`histogram-pid<pid>.txt`) and the classes after which the memory stayed in use (a class listed ran when the memory
   was taken; it is not proven to have taken it). A worker that ends above `-PtestMemoryWarnPercent` (default 75) of
   its `maxHeapSize` is a `TEST MEMORY` warning; `summary.txt` lists every worker of the last run. The cure is to free
