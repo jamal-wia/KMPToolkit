@@ -211,7 +211,7 @@ player joins the audio player, and the iOS audio and video modules share one aud
   typed failure instead of throwing, and a read that meets a concurrent write or clear is retried instead of
   failing with "access denied".
 
-## [7.0.0] - <date at release>
+## [7.0.0] - 2026-12-01
 
 Source and binary breaking for `kmptoolkit-audio-player` and `kmptoolkit-audio-player-testing`, for implementers of `VideoPlayer` or `VideoControlsScope`, and for `kmptoolkit-downloader` (`DownloaderRegistry.current`). The audio player gains the desktop (`jvm`) target and two opt-in desktop engines, and is brought level with the video player. Migration recipe: [`docs/kmptoolkit-audio-player/07-migrating-to-7.md`](docs/kmptoolkit-audio-player/07-migrating-to-7.md).
 
