@@ -40,6 +40,13 @@ internal interface FxHost {
      * thread, the exit watch in `open` calls it from a coroutine's thread.
      */
     fun hasExitedNow(): Boolean
+
+    /**
+     * Whether a `pause()` made between the end of the source and the next seek breaks the player, which is what
+     * OpenJFX does on Windows: the status stays PLAYING, and a video source then ignores every later seek and
+     * play. [FxPlayback] then leaves the ended player unpaused and pauses it at the first seek instead.
+     */
+    val pauseAtEndWedges: Boolean get() = false
 }
 
 /**

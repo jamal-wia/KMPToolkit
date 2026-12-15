@@ -209,15 +209,24 @@ class JavaFxHostileMediaR7AdversarialTest {
                 problems += "$mode: $state"
                 continue
             }
+            // Windows refuses to delete or replace a file that is open: the refusal is the OS's answer to this hostile
+            // act, and the player must reach a sane state either way.
+            fun replaceWith(other: File) {
+                try {
+                    Files.move(other.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                } catch (refused: java.nio.file.FileSystemException) {
+                    println("R7 $mode refused by the file system: $refused")
+                }
+            }
             when (mode) {
                 "delete" -> file.delete()
                 "replace-by-rename" -> {
                     val other = File(dir.toFile(), "other.tmp").apply { writeBytes(clipBytes()) }
-                    Files.move(other.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                    replaceWith(other)
                 }
                 else -> {
                     val other = File(dir.toFile(), "garbage.tmp").apply { writeBytes(Random(3).nextBytes(8192)) }
-                    Files.move(other.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                    replaceWith(other)
                 }
             }
             player.play()
