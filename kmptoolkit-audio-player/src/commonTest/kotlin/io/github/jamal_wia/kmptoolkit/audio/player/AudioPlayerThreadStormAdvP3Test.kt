@@ -7,8 +7,6 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -214,16 +212,14 @@ class AudioPlayerThreadStormAdvP3Test {
         player.setRepeatMode(RepeatMode.Off)
         player.unload()
         expect("Idle")
-        coroutineScope {
-            // Held at the engine's gate, so Preparing is shown until the gate opens, not for as long as a load happens to take.
-            val loading: Job = launch(start = CoroutineStart.UNDISPATCHED) {
-                player.prepare(AudioSource.File("/m/gated-walk.mp3"))
-            }
-            player.stateFlow.first { it is PlayerState.Preparing }
-            expect("Preparing")
-            engine.gate.complete(Unit)
-            loading.join()
+        // Read from inside the engine's load, on the loading thread: no suspension, so no load deadline can run out first.
+        var whileLoading: String? = null
+        engine.plan = {
+            whileLoading = player.stateFlow.value::class.simpleName
+            OracleEngine.LoadPlan(0L, fails = false)
         }
+        player.prepare(AudioSource.File("/m/quick-walk.mp3"))
+        assertEquals("Preparing", whileLoading, "control: the state during a load; $context")
         expect("Ready")
         player.play()
         expect("Playing")
