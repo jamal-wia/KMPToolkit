@@ -192,6 +192,9 @@ player joins the audio player, and the iOS audio and video modules share one aud
   it loaded; `release`, `unload` and `prepare` from a background thread wait for an event being delivered on the main
   thread, so it cannot reach the next source; a seek or `stop()` from a background thread made as the source reached its
   end wins over that end.
+- `kmptoolkit-video-player` on iOS: a cancelled `load`/`prepare` or a `release` made from a background thread while the
+  load was on its way to the main thread no longer leaves a source loaded; `release` from a background thread waits for
+  an event being delivered on the main thread.
 - `kmptoolkit-files`: `createAppDirectories` on the desktop JVM judges and joins paths by the syntax its `FileAccess`
   reads, so it works with the POSIX `FakeFileAccess` of `kmptoolkit-files-testing` on a Windows host.
 - Desktop video engines (and the audio players over them): a seek or `stop()` made as the source reached its end wins
