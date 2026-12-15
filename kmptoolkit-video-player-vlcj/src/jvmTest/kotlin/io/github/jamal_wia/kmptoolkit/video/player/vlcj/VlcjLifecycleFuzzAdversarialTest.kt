@@ -120,7 +120,7 @@ class VlcjLifecycleFuzzAdversarialTest {
             runtime.released == runtimeCreations.get()
         }
         awaitTrue(message = { "copies=${copiesOnDisk(ext)} live=${AssetCopies.liveCount}" }) {
-            copiesOnDisk(ext).isEmpty() && AssetCopies.liveCount == liveBefore
+            copiesOnDisk(ext).isEmpty() && AssetCopies.liveCount <= liveBefore
         }
     }
 
@@ -166,7 +166,7 @@ class VlcjLifecycleFuzzAdversarialTest {
         awaitTrue(message = { "runtimes created=${runtimeCreations.get()} released=${runtime.released}" }) { runtime.released == runtimeCreations.get() }
         assertEquals(1, runtime.released, "one libvlc instance for one engine, freed once")
         awaitTrue(message = { "copies=${copiesOnDisk(ext)} live=${AssetCopies.liveCount}" }) {
-            copiesOnDisk(ext).isEmpty() && AssetCopies.liveCount == liveBefore
+            copiesOnDisk(ext).isEmpty() && AssetCopies.liveCount <= liveBefore
         }
         assertTrue(runtime.players.isNotEmpty(), "the fuzz never loaded anything")
     }

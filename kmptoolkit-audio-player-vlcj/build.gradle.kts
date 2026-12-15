@@ -1,3 +1,5 @@
+import java.time.Duration
+
 plugins {
     // JVM only: libVLC is a desktop runtime. See build-logic's JvmLibraryConventionPlugin.
     id("kmptoolkit.library.jvm")
@@ -75,13 +77,6 @@ tasks.withType<Test>().configureEach {
     )
 }
 
-// libVLC initialised by two test JVMs at the same moment wedged one of them for good on Windows (a whole-project run with
-// the video engine's tests beside these: the JVM stopped in its first libVLC call and answered neither jstack nor jcmd).
-// The video engine's own tests load libVLC too, so these run after them whenever both are in one build.
-tasks.withType<Test>().configureEach {
-    mustRunAfter(":kmptoolkit-video-player-vlcj:jvmTest")
-}
-
 // Test tiers (docs/kmptoolkit-audio-player-vlcj/06-testing.md): `jvmTest` is the default gate (no VLC needed) and runs
 // everything except the real-media classes below; `jvmRealMediaTest` runs exactly those. Both lists are explicit class
 // names, never a pattern, so a new class cannot vanish from the gate by accident: it is in `jvmTest` until somebody
@@ -93,6 +88,7 @@ val realMediaClasses: List<String> = listOf(
     "VlcAudioChurnRealMediaTest",
     "VlcAudioLoadTimeoutRealMediaTest",
     "VlcAudioFakeVersusRealMediaTest",
+    "VlcAudioRefusedOptionRealMediaTest",
 ).map { "$testPackage.$it" }
 
 /**
@@ -134,6 +130,9 @@ tasks.register<Test>("jvmRealMediaTest") {
     testClassesDirs = gate.testClassesDirs
     classpath = gate.classpath
     maxParallelForks = 1
+    // A libVLC that wedges its JVM in native code cannot be interrupted from Java; the task timeout ends the task (and
+    // stops its worker) instead of letting a build wait for ever.
+    timeout.set(Duration.ofMinutes(20))
     // Its verdict depends on the machine (the installed VLC), which no task input records: a cached or up-to-date
     // result would stand in for a run.
     doNotTrackState("Real-media tier: its verdict depends on the machine, never reuse an earlier result")

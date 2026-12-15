@@ -16,6 +16,7 @@ import io.github.jamal_wia.kmptoolkit.storage.internal.desktop.InterruptHygiene
 import io.github.jamal_wia.kmptoolkit.storage.internal.desktop.Jca
 import io.github.jamal_wia.kmptoolkit.storage.internal.desktop.JcaFailure
 import io.github.jamal_wia.kmptoolkit.storage.internal.desktop.LockAcquisition
+import io.github.jamal_wia.kmptoolkit.storage.internal.desktop.StoreReadGate
 import io.github.jamal_wia.kmptoolkit.storage.internal.desktop.refuseUnlessRegularOrAbsent
 import io.github.jamal_wia.kmptoolkit.storage.internal.desktop.withStoreContext
 import java.io.ByteArrayOutputStream
@@ -64,9 +65,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * separate `<file>.lock` ([CrossProcessLock]), so two app instances or two parallel tools never lose each other's
  * updates. One 10 second budget covers both waits of a write: a write that cannot get both locks in that time fails
  * with [StorageError.Unavailable] and changes nothing, however many writes queue in front of it. On a file system that
- * refuses file locks the write is coordinated within this process only, as before 6.0.0. Reads take no lock at all:
+ * refuses file locks the write is coordinated within this process only, as before 6.0.0. Reads take no lock of the store:
  * a write publishes only by atomic rename and `clear()` by one unlink, so a read always sees a whole old or a whole new
- * file, and a read never waits behind a write that waits for another process.
+ * file, and a read never waits behind a write that waits for another process. On Windows, where a file that is open
+ * cannot be replaced, the reads and writes of this process also pass a fair in-process read-write gate ([StoreReadGate]):
+ * a write is not starved by this process's own readers, and a read waits for a running write for at most 250 ms.
  */
 internal class JvmKeyValueStorage(
     private val file: File,
@@ -74,6 +77,7 @@ internal class JvmKeyValueStorage(
     private val files: FileAccess = createFileAccess(),
     private val crossProcessLock: CrossProcessLock = CrossProcessLock(),
     private val timeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic,
+    private val readGate: StoreReadGate = StoreReadGate(),
 ) : KeyValueStorage {
 
     /**
@@ -214,7 +218,9 @@ internal class JvmKeyValueStorage(
         return middle.length in 1..MAX_LEGACY_TEMPORARY_DIGITS && middle.all { it in '0'..'9' }
     }
 
-    private fun load(): Properties {
+    private fun load(): Properties = readGate.read(lockKey, ::loadUngated)
+
+    private fun loadUngated(): Properties {
         val properties = Properties()
         // Opened directly, never "isFile, then open": a delete in between (another process's clear()) is simply "no file".
         // Files.newInputStream, not FileInputStream: NIO opens with share-delete, so on Windows an open reader cannot make
@@ -268,11 +274,13 @@ internal class JvmKeyValueStorage(
         properties.store(writer, null)
         writer.flush()
         // The temporary sibling is `<temporaryPrefixOf(file name)><digits>.tmp`, the shape clear() recognizes as this store's own.
-        val result: FileResult<Unit> = files.writeAtomically(
-            file.absolutePath,
-            buffer.toByteArray(),
-            WriteOptions(Durability.Synced, createParentDirectories = true, tempPrefix = tempPrefix, ownerOnly = true),
-        )
+        val result: FileResult<Unit> = readGate.write(lockKey) {
+            files.writeAtomically(
+                file.absolutePath,
+                buffer.toByteArray(),
+                WriteOptions(Durability.Synced, createParentDirectories = true, tempPrefix = tempPrefix, ownerOnly = true),
+            )
+        }
         if (result is FileResult.Failure) {
             val error: FileError = result.error
             throw IOException(error.toString(), (error as? FileError.Io)?.cause)

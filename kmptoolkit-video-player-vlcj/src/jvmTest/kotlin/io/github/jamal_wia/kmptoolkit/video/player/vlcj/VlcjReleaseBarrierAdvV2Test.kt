@@ -116,6 +116,12 @@ class VlcjReleaseBarrierAdvV2Test {
             val until: Long = System.nanoTime() + FakeVlcRuntime.WAIT_SECONDS * 1_000_000_000L
             // timing-hygiene-ignore: TH2 bound hang bound of a spin observation, never a wait for the code under test
             while (busy.get() < WARMUP + random.nextInt(WARMUP) && System.nanoTime() < until) Thread.onSpinWait()
+            // The control below needs a native call before the release; whether the storm threads made one in the warm-up
+            // depends on the scheduler, so wait for it (a hang bound, never a verdict on speed).
+            // timing-hygiene-ignore: TH2 bound hang bound of a spin observation, never a wait for the code under test
+            val firstCall: Long = System.nanoTime() + FakeVlcRuntime.WAIT_SECONDS * 1_000_000_000L
+            // timing-hygiene-ignore: TH2 bound hang bound of a spin observation, never a wait for the code under test
+            while (entries.size <= mark && System.nanoTime() < firstCall) Thread.onSpinWait()
             engine.release()
             val returned: Long = stamps.incrementAndGet()
             val atRelease: Int = entries.size

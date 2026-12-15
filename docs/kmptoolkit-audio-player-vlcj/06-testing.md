@@ -24,8 +24,8 @@ file goes to `build/hs_err`.
   after the load reach `stateFlow` as the audio types with no video type in the chain.
 - `VlcAudioFactoryTest`: the `1/32..32` rate range, `vlcArgs` copied, the class-loader rule, asset resolution through
   `assetDirectories`, `AudioPlayerConfig(maxPlaybackSpeed = 64f)` reporting an end of `32f`.
-- `VlcAudioNoVlcTest`: with a libVLC argument no libVLC accepts, `prepare` reports `Unavailable` on every machine,
-  whether or not a VLC is installed; the probe answers `false` instead of throwing (only `OutOfMemoryError` and `StackOverflowError` propagate); a missing file is a `FileNotFoundException`.
+- `VlcAudioNoVlcTest`: with a video engine (the seam) whose libVLC refuses its arguments, `prepare` reports `Unavailable`
+  on every machine, whether or not a VLC is installed, and the engine is built with the arguments the app passed; the probe answers `false` instead of throwing (only `OutOfMemoryError` and `StackOverflowError` propagate); a missing file is a `FileNotFoundException`.
 - `VlcAudioPublicSurfaceTest`: the public surface names no video type and no VLCJ type.
 
 ## The real-media tier
@@ -40,6 +40,9 @@ Fixtures: `silence-8khz-1s.wav`, `silence-aac-3s.m4a` and `tone-440hz-1s.mp3`, a
   teardown thread), non-daemon threads.
 - `VlcAudioLoadTimeoutRealMediaTest`: a local `HttpServer` that never answers ends a prepare with
   `AudioPlayerLoadTimeoutException` under a 2 s config; the test stops the server in its teardown.
+- `VlcAudioRefusedOptionRealMediaTest`: the same contract as the seam test of `VlcAudioNoVlcTest`, through the real libVLC
+  with an unknown argument. It is in this tier because a libVLC 3 that refuses an argument has been seen to wedge its
+  JVM on Windows; `jvmRealMediaTest` has a task timeout so a wedge ends the task instead of stalling a build.
 - `VlcAudioFakeVersusRealMediaTest`: one table of engine scripts through `FakePlaybackEngine` and through the real
   engine; the observable state must be equal after every step.
 
