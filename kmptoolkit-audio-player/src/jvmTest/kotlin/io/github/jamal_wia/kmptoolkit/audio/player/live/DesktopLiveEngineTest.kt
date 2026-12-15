@@ -4,6 +4,7 @@ package io.github.jamal_wia.kmptoolkit.audio.player.live
 
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioBackend
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
@@ -139,9 +140,9 @@ class DesktopLiveEngineTest {
     fun `only the focus a desktop follows anyway is taken`() {
         val engine = DesktopLiveEngine(host)
 
-        for (focus in LiveAudioFocus.entries) {
-            val taken: Boolean = engine.setAudioFocus(focus) is LiveResult.Success
-            assertEquals(focus == LiveAudioFocus.BY_USAGE || focus == LiveAudioFocus.MIX, taken, "$focus")
+        for (focus in (listOf(null) + OtherAppsAudio.entries)) {
+            val taken: Boolean = engine.setOtherApps(focus) is LiveResult.Success
+            assertEquals(focus == null || focus == OtherAppsAudio.MIX, taken, "$focus")
         }
     }
 

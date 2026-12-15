@@ -1,6 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import kotlin.test.Test
@@ -50,7 +51,7 @@ class LiveValueTypesTest {
             usage: LivePlaybackUsage = LivePlaybackUsage.MEDIA,
             underrun: UnderrunPolicy = UnderrunPolicy.PLAY_SILENCE,
             volume: Float = 1f,
-            focus: LiveAudioFocus = LiveAudioFocus.BY_USAGE,
+            focus: OtherAppsAudio? = null,
         ): LivePlaybackConfig = LivePlaybackConfig(audio, capacity, threshold, usage, underrun, volume, focus)
         assertEquals(config(), config())
         assertEquals(config().hashCode(), config().hashCode())
@@ -62,7 +63,7 @@ class LiveValueTypesTest {
             config(usage = LivePlaybackUsage.VOICE_COMMUNICATION),
             config(underrun = UnderrunPolicy.PAUSE_UNTIL_THRESHOLD),
             config(volume = 0.5f),
-            config(focus = LiveAudioFocus.MIX),
+            config(focus = OtherAppsAudio.MIX),
         )
         for (variant: LivePlaybackConfig in variants) {
             assertNotEquals(config(), variant)

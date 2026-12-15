@@ -20,7 +20,6 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Monitoring
-import io.github.jamal_wia.kmptoolkit.audio.recorder.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PlaybackPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingFeature
@@ -33,6 +32,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.PcmFormat

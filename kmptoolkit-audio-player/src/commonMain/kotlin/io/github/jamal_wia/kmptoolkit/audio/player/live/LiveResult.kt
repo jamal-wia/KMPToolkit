@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 
 /**
@@ -54,9 +55,9 @@ public sealed interface LivePlaybackError {
         override fun toString(): String = "UnsupportedFormat(format=$format, reason=$reason)"
     }
 
-    /** The platform cannot follow [focus]; [reason] says why. */
-    public data class UnsupportedAudioFocus(
-        public val focus: LiveAudioFocus,
+    /** The platform cannot follow [otherApps]; [reason] says why. */
+    public data class UnsupportedOtherApps(
+        public val otherApps: OtherAppsAudio,
         public val reason: Unsupported,
     ) : LivePlaybackError
 

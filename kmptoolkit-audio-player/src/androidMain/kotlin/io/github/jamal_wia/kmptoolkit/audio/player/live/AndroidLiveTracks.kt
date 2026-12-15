@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioFocusClaim
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioFocusHold
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioFocusOwner
@@ -48,10 +49,10 @@ internal class AndroidLiveFocus(
 
     override fun request(
         usage: LivePlaybackUsage,
-        focus: LiveAudioFocus,
+        focus: OtherAppsAudio?,
         listener: (FocusChange) -> Unit,
     ): AutoCloseable? {
-        if (focus == LiveAudioFocus.MIX) return AutoCloseable {}
+        if (focus == OtherAppsAudio.MIX) return AutoCloseable {}
         val hold: AudioFocusHold = owner.acquire(focusClaim(usage, focus)) { change ->
             when (change) {
                 AudioManager.AUDIOFOCUS_LOSS -> listener(FocusChange.LOST_FOR_GOOD)
@@ -64,14 +65,14 @@ internal class AndroidLiveFocus(
     }
 }
 
-private fun focusClaim(usage: LivePlaybackUsage, focus: LiveAudioFocus): AudioFocusClaim {
+private fun focusClaim(usage: LivePlaybackUsage, focus: OtherAppsAudio?): AudioFocusClaim {
     val attributes: AudioAttributes = liveAttributes(usage)
     return AudioFocusClaim(
         gain = when (focus) {
-            LiveAudioFocus.BY_USAGE, LiveAudioFocus.MIX -> focusGain(usage)
-            LiveAudioFocus.STOP_OTHERS -> AudioManager.AUDIOFOCUS_GAIN
-            LiveAudioFocus.PAUSE_OTHERS -> AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
-            LiveAudioFocus.DUCK_OTHERS -> AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+            null, OtherAppsAudio.MIX -> focusGain(usage)
+            OtherAppsAudio.STOP -> AudioManager.AUDIOFOCUS_GAIN
+            OtherAppsAudio.PAUSE -> AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+            OtherAppsAudio.DUCK -> AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
         },
         usage = attributes.usage,
         contentType = attributes.contentType,

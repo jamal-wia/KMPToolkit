@@ -4,7 +4,6 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioChunk
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioProcessor
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceAudioScope
-import io.github.jamal_wia.kmptoolkit.audio.recorder.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PlaybackPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingId
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest
@@ -13,6 +12,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.TrackLayout
 import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.PcmFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.WavCodec
 import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.test.Test

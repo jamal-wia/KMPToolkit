@@ -11,7 +11,6 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.FileOutput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Monitoring
-import io.github.jamal_wia.kmptoolkit.audio.recorder.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.audio.recorder.OutputId
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PlaybackPolicy
@@ -27,6 +26,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.StreamOutput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
 import io.github.jamal_wia.kmptoolkit.audio.recorder.WavOutput
 import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.files.Durability
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds

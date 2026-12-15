@@ -115,6 +115,16 @@ public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/Commun
 	public abstract fun release ()V
 }
 
+public final class io/github/jamal_wia/kmptoolkit/core/audio/OtherAppsAudio : java/lang/Enum {
+	public static final field DUCK Lio/github/jamal_wia/kmptoolkit/core/audio/OtherAppsAudio;
+	public static final field MIX Lio/github/jamal_wia/kmptoolkit/core/audio/OtherAppsAudio;
+	public static final field PAUSE Lio/github/jamal_wia/kmptoolkit/core/audio/OtherAppsAudio;
+	public static final field STOP Lio/github/jamal_wia/kmptoolkit/core/audio/OtherAppsAudio;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/core/audio/OtherAppsAudio;
+	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/core/audio/OtherAppsAudio;
+}
+
 public final class io/github/jamal_wia/kmptoolkit/core/audio/Unsupported {
 	public fun <init> (Lio/github/jamal_wia/kmptoolkit/core/audio/UnsupportedCode;Ljava/lang/String;)V
 	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/core/audio/UnsupportedCode;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V

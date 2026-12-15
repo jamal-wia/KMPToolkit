@@ -13,7 +13,6 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceAudioScope
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
-import io.github.jamal_wia.kmptoolkit.audio.recorder.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingFeature
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingRequest
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
@@ -23,6 +22,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
 import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
@@ -126,6 +126,9 @@ internal class AppAudioCapture(
                             duckOthers = request.playback?.otherApps == OtherAppsAudio.DUCK,
                         ),
                         owner = "audio-recorder-app",
+                        resumesOthers = request.playback?.otherApps == OtherAppsAudio.PAUSE ||
+                            request.playback?.otherApps == OtherAppsAudio.DUCK,
+                        leavesOthersStopped = request.playback?.otherApps == OtherAppsAudio.STOP,
                     ),
                 )
             }

@@ -111,7 +111,8 @@ written as the audio arrives.
   - Below API 31 the speakerphone and the SCO switch are global. They are put back once, at the end, each only if
     nobody else has changed it meanwhile. If the process is killed while recording, **the phone
     stays as switched** (a later call may start on the loudspeaker) until something else sets it.
-  - `STOP` and `DUCK` hold the audio focus from `prepare` until the recording ends, released by a pause with
+  - `STOP` (a permanent focus gain, so others do not come back), `PAUSE` (a transient one) and `DUCK` hold the audio
+    focus from `prepare` until the recording ends, released by a pause with
     `RELEASE_INPUT`. The suite's players share that request and go on; a player of your own that handles audio focus
     sees another application's request. They are not offered for a recording of device audio, which they would
     silence. `MIX` asks for no focus.
@@ -139,7 +140,8 @@ written as the audio arrives.
   it; with none it comes out of the loudspeaker, or the earpiece on request. With voice processing the system may
   narrow the routes to those fit for a call; read `PreparedRecording.output` and `OutputChanged` (A2DP output with the
   built-in microphone under `voiceChat` is not observed on a device). In `measurement` mode the loudspeaker is noticeably quieter than in `voiceChat`. Other apps
-  are stopped, ducked or mixed as asked. With `managesAudioSession = false` the session, and so all of this, is yours.
+  are stopped, paused, ducked or mixed as asked. `STOP` deactivates the session at the end without
+  telling them that they may go on; `PAUSE` and `DUCK` tell them. With `managesAudioSession = false` the session, and so all of this, is yours.
 - Channels: every recording asks the session for its channel count. Afterwards the app's earlier preference is put
   back; where it had none, which the system does not take back, the preference stays at the maximum the route had then,
   and the app's own capture code sees it.

@@ -2,6 +2,7 @@ package io.github.jamal_wia.kmptoolkit.audio.player.live
 
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 
@@ -13,15 +14,15 @@ import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 @ToolkitInternalApi
 public interface LiveOutputEngine {
     /**
-     * What the next [open] and [start] ask of other apps' audio. A platform without the choice leaves this as it is:
-     * only [LiveAudioFocus.BY_USAGE] is taken.
+     * What the next [open] and [start] ask of other apps' audio; null follows the usage. A platform without the choice
+     * leaves this as it is: only null is taken.
      */
-    public fun setAudioFocus(focus: LiveAudioFocus): LiveResult<Unit> =
-        if (focus == LiveAudioFocus.BY_USAGE) {
+    public fun setOtherApps(otherApps: OtherAppsAudio?): LiveResult<Unit> =
+        if (otherApps == null) {
             LiveResult.Success(Unit)
         } else {
             LiveResult.Failure(
-                LivePlaybackError.UnsupportedAudioFocus(focus, Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
+                LivePlaybackError.UnsupportedOtherApps(otherApps, Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
             )
         }
 

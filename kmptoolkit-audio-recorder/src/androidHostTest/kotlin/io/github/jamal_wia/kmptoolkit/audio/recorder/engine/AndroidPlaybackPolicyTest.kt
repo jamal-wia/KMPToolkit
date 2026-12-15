@@ -4,7 +4,6 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
 import android.media.MediaRecorder
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
-import io.github.jamal_wia.kmptoolkit.audio.recorder.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PlaybackPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
@@ -13,6 +12,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import kotlin.test.Test
@@ -100,7 +100,7 @@ class AndroidPlaybackPolicyTest {
     }
 
     @Test
-    fun `focus is held from open to stop for STOP and DUCK and never for MIX`() = runTest {
+    fun `focus is held from open to stop for every value but MIX`() = runTest {
         for (others in OtherAppsAudio.entries) {
             val engine = harness.engine()
             engine.opened { playback = PlaybackPolicy(otherApps = others) }
@@ -143,7 +143,7 @@ class AndroidPlaybackPolicyTest {
     fun `a refused focus is a refused session`() = runTest {
         playback.refuseFocus = true
 
-        val result = harness.engine().opened { playback = PlaybackPolicy() }
+        val result = harness.engine().opened { playback = PlaybackPolicy(otherApps = OtherAppsAudio.PAUSE) }
 
         assertEquals(
             RecorderError.StartRefused(StartRefusal.SESSION_REFUSED),
@@ -156,7 +156,7 @@ class AndroidPlaybackPolicyTest {
     fun `a pause that releases the input gives the focus back and a resume takes it again`() = runTest {
         val engine = harness.engine()
         engine.opened {
-            playback = PlaybackPolicy()
+            playback = PlaybackPolicy(otherApps = OtherAppsAudio.PAUSE)
             pause = PauseBehavior.RELEASE_INPUT
         }
         engine.start()
@@ -165,7 +165,7 @@ class AndroidPlaybackPolicyTest {
         assertEquals(emptyList(), playback.focus)
 
         engine.resume()
-        assertEquals(listOf(OtherAppsAudio.STOP), playback.focus)
+        assertEquals(listOf(OtherAppsAudio.PAUSE), playback.focus)
         engine.close()
         assertEquals(emptyList(), playback.focus)
     }
@@ -213,7 +213,7 @@ class AndroidPlaybackPolicyTest {
         val engine = harness.engine()
         engine.opened {
             selection = InputSelection.BluetoothHeadset()
-            playback = PlaybackPolicy()
+            playback = PlaybackPolicy(otherApps = OtherAppsAudio.PAUSE)
         }
 
         engine.start()

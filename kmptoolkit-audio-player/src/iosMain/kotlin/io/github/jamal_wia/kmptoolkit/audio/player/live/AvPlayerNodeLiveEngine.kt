@@ -18,6 +18,7 @@ import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionMode
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionNeed
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionOptions
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionRefusedException
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import kotlinx.coroutines.CoroutineDispatcher
@@ -66,7 +67,7 @@ internal interface IosLivePlatform {
  * echo next to a capture.
  *
  * With [managesAudioSession] `false` no session hold is taken and the app's own category must allow playback; what is
- * asked of the audio of other apps is then the app's too, and only [LiveAudioFocus.BY_USAGE] is taken.
+ * asked of the audio of other apps is then the app's too, and only null is taken.
  *
  * The calls come from one caller at a time. No session or engine call is made while [lock] is held.
  */
@@ -83,19 +84,19 @@ internal class AvPlayerNodeLiveEngine(
     // Guarded by `lock`.
     private var source: LiveRenderSource? = null
     private var output: Output? = null
-    private var focus: LiveAudioFocus = LiveAudioFocus.BY_USAGE
+    private var focus: OtherAppsAudio? = null
 
     /** Buffers pulled from the source and buffers played or dropped, since [open]. */
     private val pulled: MutableStateFlow<Long> = MutableStateFlow(0L)
     private val played: MutableStateFlow<Long> = MutableStateFlow(0L)
 
-    override fun setAudioFocus(focus: LiveAudioFocus): LiveResult<Unit> {
-        if (!managesAudioSession && focus != LiveAudioFocus.BY_USAGE) {
+    override fun setOtherApps(otherApps: OtherAppsAudio?): LiveResult<Unit> {
+        if (!managesAudioSession && otherApps != null) {
             return LiveResult.Failure(
-                LivePlaybackError.UnsupportedAudioFocus(focus, Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED)),
+                LivePlaybackError.UnsupportedOtherApps(otherApps, Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED)),
             )
         }
-        lock.exclusive { this.focus = focus }
+        lock.exclusive { this.focus = otherApps }
         return LiveResult.Success(Unit)
     }
 
@@ -121,19 +122,20 @@ internal class AvPlayerNodeLiveEngine(
 
     // A session that does not mix stops the audio of other apps by itself, which is BY_USAGE and STOP_OTHERS; they come
     // back only if the session is deactivated, which a paused or lowered one and a conversation ask for.
-    private fun sessionNeed(focus: LiveAudioFocus, usage: LivePlaybackUsage): AudioSessionNeed = AudioSessionNeed(
+    private fun sessionNeed(focus: OtherAppsAudio?, usage: LivePlaybackUsage): AudioSessionNeed = AudioSessionNeed(
         input = false,
         mode = AudioSessionMode.DEFAULT,
         options = AudioSessionOptions(
-            mixWithOthers = focus == LiveAudioFocus.MIX,
-            duckOthers = focus == LiveAudioFocus.DUCK_OTHERS,
+            mixWithOthers = focus == OtherAppsAudio.MIX,
+            duckOthers = focus == OtherAppsAudio.DUCK,
         ),
         owner = "audio-player-live",
         resumesOthers = when (focus) {
-            LiveAudioFocus.PAUSE_OTHERS, LiveAudioFocus.DUCK_OTHERS -> true
-            LiveAudioFocus.BY_USAGE -> usage == LivePlaybackUsage.VOICE_COMMUNICATION
-            LiveAudioFocus.STOP_OTHERS, LiveAudioFocus.MIX -> false
+            OtherAppsAudio.PAUSE, OtherAppsAudio.DUCK -> true
+            null -> usage == LivePlaybackUsage.VOICE_COMMUNICATION
+            OtherAppsAudio.STOP, OtherAppsAudio.MIX -> false
         },
+        leavesOthersStopped = focus == OtherAppsAudio.STOP,
     )
 
     override fun setRenderSource(source: LiveRenderSource) {

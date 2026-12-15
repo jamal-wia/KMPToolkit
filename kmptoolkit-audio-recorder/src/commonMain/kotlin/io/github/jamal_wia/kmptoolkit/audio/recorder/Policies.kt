@@ -1,6 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
 import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -18,22 +19,6 @@ public enum class InterruptionPolicy { STOP, CONTINUE }
  * @since 8.0.0
  */
 public enum class DeviceLossPolicy { FOLLOW_SYSTEM, STOP }
-
-/**
- * What the audio of other apps does while a recording holds the microphone.
- *
- * @since 8.0.0
- */
-public enum class OtherAppsAudio {
-    /** It is stopped (the system's usual behaviour for a recording). */
-    STOP,
-
-    /** It goes on, lowered. */
-    DUCK,
-
-    /** It goes on as it was, and may be heard by the microphone. */
-    MIX,
-}
 
 /**
  * What playback does while this recording holds the microphone: an explicit wish of the app.
@@ -58,7 +43,7 @@ public enum class OtherAppsAudio {
  */
 public class PlaybackPolicy(
     public val builtInOutput: BuiltInOutput = BuiltInOutput.LOUDSPEAKER,
-    public val otherApps: OtherAppsAudio = OtherAppsAudio.STOP,
+    public val otherApps: OtherAppsAudio = OtherAppsAudio.PAUSE,
 ) {
     override fun equals(other: Any?): Boolean =
         this === other || other is PlaybackPolicy && builtInOutput == other.builtInOutput && otherApps == other.otherApps

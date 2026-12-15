@@ -3,6 +3,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import android.os.Process
@@ -115,9 +116,9 @@ internal enum class FocusChange {
 internal fun interface LiveFocus {
     /**
      * Null when the platform refuses. [listener] is called on a platform thread until the request is closed. With
-     * [LiveAudioFocus.MIX] nothing is asked of the platform and nothing is told.
+     * [OtherAppsAudio.MIX] nothing is asked of the platform and nothing is told.
      */
-    fun request(usage: LivePlaybackUsage, focus: LiveAudioFocus, listener: (FocusChange) -> Unit): AutoCloseable?
+    fun request(usage: LivePlaybackUsage, focus: OtherAppsAudio?, listener: (FocusChange) -> Unit): AutoCloseable?
 }
 
 /**
@@ -149,10 +150,10 @@ internal class AudioTrackLiveEngine(
     private var focus: AutoCloseable? = null
     private var listening: Any? = null // identifies the request whose changes still count
     private var interrupted: Boolean = false
-    private var asked: LiveAudioFocus = LiveAudioFocus.BY_USAGE
+    private var asked: OtherAppsAudio? = null
 
-    override fun setAudioFocus(focus: LiveAudioFocus): LiveResult<Unit> {
-        lock.exclusive { asked = focus }
+    override fun setOtherApps(otherApps: OtherAppsAudio?): LiveResult<Unit> {
+        lock.exclusive { asked = otherApps }
         return LiveResult.Success(Unit)
     }
 

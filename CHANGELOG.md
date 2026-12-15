@@ -78,14 +78,15 @@ player joins the audio player, and the iOS audio and video modules share one aud
   take `applicationName`, the name a Linux sound server shows the app as and remembers its volume and device under.
   The default is the program name; a `VoiceCommunication` player is marked as a phone call (`media.role`).
 - `kmptoolkit-audio-recorder`: the `jvm` target, also for `-testing`.
-- `kmptoolkit-audio-player`: `LivePlaybackConfig.audioFocus` (`LiveAudioFocus`), followed on Android and iOS, with
-  `LivePlaybackError.UnsupportedAudioFocus` where a platform cannot follow it (an exhaustive `when` over
+- `kmptoolkit-audio-player`: `LivePlaybackConfig.otherApps` (`OtherAppsAudio?`, in `kmptoolkit-core`, shared with the
+  recorder's `PlaybackPolicy`: `STOP`, `PAUSE`, `DUCK`, `MIX`), followed on Android and iOS, with
+  `LivePlaybackError.UnsupportedOtherApps` where a platform cannot follow it (an exhaustive `when` over
   `LivePlaybackError` needs a branch).
 - `kmptoolkit-audio-recorder`: `RecordingRequest.privacySensitive` and `attributionTag` (Android 11 and 12),
   answered by `SupportReport.privacySensitive` and `attribution` and refused elsewhere with the new
   `RecorderError.UnsupportedCaptureOption` (an exhaustive `when` over `RecorderError` needs a branch).
 - `kmptoolkit-audio-recorder`: `RecordingRequest.playback` (`PlaybackPolicy?`): the loudspeaker or the earpiece when
-  no headset is connected, and whether other apps' audio stops, ducks or goes on. A policy is honoured or refused
+  no headset is connected, and whether other apps' audio stops, pauses, ducks or goes on. A policy is honoured or refused
   (`SupportReport.playback`, `RecorderError.UnsupportedPlayback`); iOS applies it, Android routes a call's playback
   and holds the audio focus, desktop honours only loudspeaker with mixing, which it does anyway. `AudioOutputKind` in `PreparedRecording.output` and `RecordingEvent.OutputChanged` tells where playback goes
   (iOS, Android, desktop native hosts).

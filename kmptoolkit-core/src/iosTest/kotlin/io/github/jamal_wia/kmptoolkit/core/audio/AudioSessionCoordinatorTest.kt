@@ -110,6 +110,10 @@ private class FakeControl : AudioSessionControl {
         record("deactivate")
     }
 
+    override fun deactivateQuietly() {
+        record("deactivateQuietly")
+    }
+
     override fun restore(snapshot: SessionSnapshot) {
         record("restore")
         if (refuseRestore) refusal(AudioSessionRefusedException.Stage.SET_CATEGORY)
@@ -358,6 +362,26 @@ class AudioSessionCoordinatorTest {
         playback.release()
         input.release()
 
+        assertEquals(1, control.count("deactivate"))
+    }
+
+    @Test
+    fun `a hold that leaves others stopped makes the deactivation silent unless someone resumes them`() {
+        coordinator.acquire(
+            AudioSessionNeed(input = true, mode = AudioSessionMode.DEFAULT, owner = "rec", leavesOthersStopped = true),
+        ).release()
+        assertEquals(1, control.count("deactivateQuietly"))
+        assertEquals(0, control.count("deactivate"))
+
+        val stopping = coordinator.acquire(
+            AudioSessionNeed(input = true, mode = AudioSessionMode.DEFAULT, owner = "rec", leavesOthersStopped = true),
+        )
+        val resuming = coordinator.acquire(
+            AudioSessionNeed(input = false, mode = AudioSessionMode.DEFAULT, owner = "player", resumesOthers = true),
+        )
+        stopping.release()
+        resuming.release()
+        assertEquals(1, control.count("deactivateQuietly"))
         assertEquals(1, control.count("deactivate"))
     }
 

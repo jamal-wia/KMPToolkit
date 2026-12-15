@@ -65,6 +65,11 @@ public class AudioSessionNeed(
      * deactivated once the last hold of the epoch is released, a playback hold included.
      */
     public val resumesOthers: Boolean = false,
+    /**
+     * True when other apps that this holder stopped are not to be told that they may go on: a deactivation of the
+     * epoch then carries no notification, unless a hold asked with [resumesOthers] that they get their audio back.
+     */
+    public val leavesOthersStopped: Boolean = false,
 )
 
 /** A refusal of the system (or of the coordinator's single-input rule). Nothing is swallowed into a log. */
@@ -131,6 +136,11 @@ public interface AudioSessionControl {
     /** `setActive(false, notifyOthersOnDeactivation)`. Never throws. */
     public fun deactivate()
 
+    /** [deactivate] without telling other apps that they may go on. Never throws. */
+    public fun deactivateQuietly() {
+        deactivate()
+    }
+
     /** Puts back what [snapshot] returned; throws [AudioSessionRefusedException] (`SET_CATEGORY`). */
     public fun restore(snapshot: SessionSnapshot)
 
@@ -161,7 +171,8 @@ public interface AudioSessionControl {
  * - Only one input hold may live at a time.
  * - Before the first hold the current category, mode and options are saved; the last release puts them
  *   back, and then deactivates the session if the released hold was an input one, or if any hold released
- *   since the first one asked for it with [AudioSessionNeed.resumesOthers]. Otherwise a playback hold that
+ *   since the first one asked for it with [AudioSessionNeed.resumesOthers]; a hold that asked for
+ *   [AudioSessionNeed.leavesOthersStopped] makes it a deactivation without notification. Otherwise a playback hold that
  *   is released last never deactivates it.
  * - A refused [acquire] counts nothing and re-applies what the remaining holds need.
  */
@@ -296,6 +307,7 @@ internal class DefaultAudioSessionCoordinator(
     private var restoreFailures: Int = 0
     private var appliedIoBuffer: Double? = null
     private var othersToResume: Boolean = false
+    private var othersStopped: Boolean = false
 
     /** Set by the reset observer, which must not take [lock]; consumed under it. */
     private val resetPending: MutableStateFlow<Boolean> = MutableStateFlow(false)
@@ -346,6 +358,7 @@ internal class DefaultAudioSessionCoordinator(
         lock.exclusive {
             if (!holds.remove(hold)) return@exclusive
             if (hold.need.resumesOthers) othersToResume = true
+            if (hold.need.leavesOthersStopped) othersStopped = true
             consumeReset()
             if (preferredBy === hold) {
                 preferredBy = null
@@ -357,8 +370,13 @@ internal class DefaultAudioSessionCoordinator(
                 runCatching { apply(merge(holds.map { it.need })) }
             } else {
                 restoreSaved()
-                if (hold.need.input || othersToResume) runCatching { control.deactivate() }
+                if (hold.need.input || othersToResume) {
+                    runCatching {
+                        if (othersStopped && !othersToResume) control.deactivateQuietly() else control.deactivate()
+                    }
+                }
                 othersToResume = false
+                othersStopped = false
             }
         }
     }

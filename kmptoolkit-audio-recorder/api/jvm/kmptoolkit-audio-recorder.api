@@ -450,15 +450,6 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/OpusApplication
 	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/audio/recorder/OpusApplication;
 }
 
-public final class io/github/jamal_wia/kmptoolkit/audio/recorder/OtherAppsAudio : java/lang/Enum {
-	public static final field DUCK Lio/github/jamal_wia/kmptoolkit/audio/recorder/OtherAppsAudio;
-	public static final field MIX Lio/github/jamal_wia/kmptoolkit/audio/recorder/OtherAppsAudio;
-	public static final field STOP Lio/github/jamal_wia/kmptoolkit/audio/recorder/OtherAppsAudio;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/OtherAppsAudio;
-	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/audio/recorder/OtherAppsAudio;
-}
-
 public abstract interface class io/github/jamal_wia/kmptoolkit/audio/recorder/OutputError {
 }
 
@@ -549,11 +540,11 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/PlannedFile {
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/PlaybackPolicy {
 	public fun <init> ()V
-	public fun <init> (Lio/github/jamal_wia/kmptoolkit/core/audio/BuiltInOutput;Lio/github/jamal_wia/kmptoolkit/audio/recorder/OtherAppsAudio;)V
-	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/core/audio/BuiltInOutput;Lio/github/jamal_wia/kmptoolkit/audio/recorder/OtherAppsAudio;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/core/audio/BuiltInOutput;Lio/github/jamal_wia/kmptoolkit/core/audio/OtherAppsAudio;)V
+	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/core/audio/BuiltInOutput;Lio/github/jamal_wia/kmptoolkit/core/audio/OtherAppsAudio;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBuiltInOutput ()Lio/github/jamal_wia/kmptoolkit/core/audio/BuiltInOutput;
-	public final fun getOtherApps ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/OtherAppsAudio;
+	public final fun getOtherApps ()Lio/github/jamal_wia/kmptoolkit/core/audio/OtherAppsAudio;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }

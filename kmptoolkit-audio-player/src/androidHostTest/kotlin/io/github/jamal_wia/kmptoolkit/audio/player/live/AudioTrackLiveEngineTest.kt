@@ -5,6 +5,7 @@ package io.github.jamal_wia.kmptoolkit.audio.player.live
 import android.media.AudioDeviceInfo
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
@@ -107,7 +108,7 @@ private class FakeFocus : LiveFocus {
 
     override fun request(
         usage: LivePlaybackUsage,
-        focus: LiveAudioFocus,
+        focus: OtherAppsAudio?,
         listener: (FocusChange) -> Unit,
     ): AutoCloseable? {
         if (refuses) return null

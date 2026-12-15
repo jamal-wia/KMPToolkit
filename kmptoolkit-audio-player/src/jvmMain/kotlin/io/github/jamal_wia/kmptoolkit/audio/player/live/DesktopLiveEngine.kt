@@ -4,6 +4,7 @@ package io.github.jamal_wia.kmptoolkit.audio.player.live
 
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioBackend
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
@@ -41,12 +42,12 @@ internal class DesktopLiveEngine(
     private val output: MutableStateFlow<Output?> = MutableStateFlow(null)
 
     // A desktop asks nothing of other applications' audio, which is what MIX says.
-    override fun setAudioFocus(focus: LiveAudioFocus): LiveResult<Unit> =
-        if (focus == LiveAudioFocus.BY_USAGE || focus == LiveAudioFocus.MIX) {
+    override fun setOtherApps(otherApps: OtherAppsAudio?): LiveResult<Unit> =
+        if (otherApps == null || otherApps == OtherAppsAudio.MIX) {
             LiveResult.Success(Unit)
         } else {
             LiveResult.Failure(
-                LivePlaybackError.UnsupportedAudioFocus(focus, Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
+                LivePlaybackError.UnsupportedOtherApps(otherApps, Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
             )
         }
 

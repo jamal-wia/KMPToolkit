@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -34,9 +35,12 @@ public class LiveAudioFormat(
  * @param bufferCapacity most audio that can be queued.
  * @param startThreshold audio queued before playback begins, not above [bufferCapacity].
  * @param volume 0..1.
- * @param audioFocus what starting the player asks of other apps' audio. Android and iOS have the choice between all of
- *   these (iOS only while the library manages the audio session); where a value cannot be followed, `start` fails with
- *   [LivePlaybackError.UnsupportedAudioFocus].
+ * @param otherApps what starting the player asks of other apps' audio, or null to follow [usage]: media stops it for
+ *   good, a conversation pauses it for a while. Android and iOS have the choice between all values (iOS only while the
+ *   library manages the audio session); where a value cannot be followed, `start` fails with
+ *   [LivePlaybackError.UnsupportedOtherApps]. With [OtherAppsAudio.MIX] Android asks the system for nothing, so a phone
+ *   call is not reported as an interruption there; iOS reports it all the same. The suite's recorder and players of one
+ *   app share the request and never take it from each other.
  * @throws IllegalArgumentException when a value is out of range.
  * @since 8.0.0
  */
@@ -47,7 +51,7 @@ public class LivePlaybackConfig(
     public val usage: LivePlaybackUsage = LivePlaybackUsage.MEDIA,
     public val underrun: UnderrunPolicy = UnderrunPolicy.PLAY_SILENCE,
     public val volume: Float = 1f,
-    public val audioFocus: LiveAudioFocus = LiveAudioFocus.BY_USAGE,
+    public val otherApps: OtherAppsAudio? = null,
 ) {
     init {
         require(bufferCapacity > Duration.ZERO) { "bufferCapacity must be positive, was $bufferCapacity" }
@@ -61,41 +65,14 @@ public class LivePlaybackConfig(
         this === other || other is LivePlaybackConfig && format == other.format &&
             bufferCapacity == other.bufferCapacity && startThreshold == other.startThreshold &&
             usage == other.usage && underrun == other.underrun && volume.equals(other.volume) &&
-            audioFocus == other.audioFocus
+            otherApps == other.otherApps
 
     override fun hashCode(): Int =
-        listOf(format, bufferCapacity, startThreshold, usage, underrun, volume, audioFocus).hashCode()
+        listOf(format, bufferCapacity, startThreshold, usage, underrun, volume, otherApps).hashCode()
 
     override fun toString(): String =
         "LivePlaybackConfig(format=$format, bufferCapacity=$bufferCapacity, startThreshold=$startThreshold, " +
-            "usage=$usage, underrun=$underrun, volume=$volume, audioFocus=$audioFocus)"
-}
-
-/**
- * What playing asks of the audio of other apps (the Android audio focus, the iOS audio session). The suite's recorder and players of one app
- * share the request and never take it from each other.
- *
- * @since 8.0.0
- */
-public enum class LiveAudioFocus {
-    /** As the [LivePlaybackUsage] says: media stops other audio for good, a conversation pauses it for a while. */
-    BY_USAGE,
-
-    /** Other audio stops and does not come back by itself. */
-    STOP_OTHERS,
-
-    /** Other audio pauses and may come back afterwards. */
-    PAUSE_OTHERS,
-
-    /** Other audio goes on, lowered. */
-    DUCK_OTHERS,
-
-    /**
-     * Nothing is asked: other audio goes on as it was. On Android the player is then not told when something else, a
-     * phone call included, takes the audio, so it reports no interruption; iOS interrupts a mixing app for a call all
-     * the same, and the player reports it.
-     */
-    MIX,
+            "usage=$usage, underrun=$underrun, volume=$volume, otherApps=$otherApps)"
 }
 
 /**

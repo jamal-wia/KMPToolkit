@@ -2,7 +2,6 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.player.testing
 
-import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveAudioFocus
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveAudioFormat
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveOutputEngine
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LivePlaybackError
@@ -11,6 +10,7 @@ import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveRenderSource
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveResult
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import kotlinx.coroutines.CompletableDeferred
 
 /**
@@ -44,7 +44,7 @@ public class ScriptedLiveOutput : LiveOutputEngine {
     public var drainGate: CompletableDeferred<Unit>? = null
 
     // As Android: every audio focus is taken. Nothing about it can refuse.
-    override fun setAudioFocus(focus: LiveAudioFocus): LiveResult<Unit> = LiveResult.Success(Unit)
+    override fun setOtherApps(otherApps: OtherAppsAudio?): LiveResult<Unit> = LiveResult.Success(Unit)
 
     override fun open(format: LiveAudioFormat, usage: LivePlaybackUsage, volume: Float): LiveResult<Unit> {
         openFailure?.let {

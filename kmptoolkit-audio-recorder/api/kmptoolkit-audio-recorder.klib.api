@@ -135,18 +135,6 @@ final enum class io.github.jamal_wia.kmptoolkit.audio.recorder/OpusApplication :
     final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.audio.recorder/OpusApplication> // io.github.jamal_wia.kmptoolkit.audio.recorder/OpusApplication.values|values#static(){}[0]
 }
 
-final enum class io.github.jamal_wia.kmptoolkit.audio.recorder/OtherAppsAudio : kotlin/Enum<io.github.jamal_wia.kmptoolkit.audio.recorder/OtherAppsAudio> { // io.github.jamal_wia.kmptoolkit.audio.recorder/OtherAppsAudio|null[0]
-    enum entry DUCK // io.github.jamal_wia.kmptoolkit.audio.recorder/OtherAppsAudio.DUCK|null[0]
-    enum entry MIX // io.github.jamal_wia.kmptoolkit.audio.recorder/OtherAppsAudio.MIX|null[0]
-    enum entry STOP // io.github.jamal_wia.kmptoolkit.audio.recorder/OtherAppsAudio.STOP|null[0]
-
-    final val entries // io.github.jamal_wia.kmptoolkit.audio.recorder/OtherAppsAudio.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.jamal_wia.kmptoolkit.audio.recorder/OtherAppsAudio> // io.github.jamal_wia.kmptoolkit.audio.recorder/OtherAppsAudio.entries.<get-entries>|<get-entries>#static(){}[0]
-
-    final fun valueOf(kotlin/String): io.github.jamal_wia.kmptoolkit.audio.recorder/OtherAppsAudio // io.github.jamal_wia.kmptoolkit.audio.recorder/OtherAppsAudio.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.audio.recorder/OtherAppsAudio> // io.github.jamal_wia.kmptoolkit.audio.recorder/OtherAppsAudio.values|values#static(){}[0]
-}
-
 final enum class io.github.jamal_wia.kmptoolkit.audio.recorder/PauseBehavior : kotlin/Enum<io.github.jamal_wia.kmptoolkit.audio.recorder/PauseBehavior> { // io.github.jamal_wia.kmptoolkit.audio.recorder/PauseBehavior|null[0]
     enum entry KEEP_INPUT // io.github.jamal_wia.kmptoolkit.audio.recorder/PauseBehavior.KEEP_INPUT|null[0]
     enum entry RELEASE_INPUT // io.github.jamal_wia.kmptoolkit.audio.recorder/PauseBehavior.RELEASE_INPUT|null[0]
@@ -1828,12 +1816,12 @@ final class io.github.jamal_wia.kmptoolkit.audio.recorder/PlannedFile { // io.gi
 }
 
 final class io.github.jamal_wia.kmptoolkit.audio.recorder/PlaybackPolicy { // io.github.jamal_wia.kmptoolkit.audio.recorder/PlaybackPolicy|null[0]
-    constructor <init>(io.github.jamal_wia.kmptoolkit.core.audio/BuiltInOutput = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/OtherAppsAudio = ...) // io.github.jamal_wia.kmptoolkit.audio.recorder/PlaybackPolicy.<init>|<init>(io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput;io.github.jamal_wia.kmptoolkit.audio.recorder.OtherAppsAudio){}[0]
+    constructor <init>(io.github.jamal_wia.kmptoolkit.core.audio/BuiltInOutput = ..., io.github.jamal_wia.kmptoolkit.core.audio/OtherAppsAudio = ...) // io.github.jamal_wia.kmptoolkit.audio.recorder/PlaybackPolicy.<init>|<init>(io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput;io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio){}[0]
 
     final val builtInOutput // io.github.jamal_wia.kmptoolkit.audio.recorder/PlaybackPolicy.builtInOutput|{}builtInOutput[0]
         final fun <get-builtInOutput>(): io.github.jamal_wia.kmptoolkit.core.audio/BuiltInOutput // io.github.jamal_wia.kmptoolkit.audio.recorder/PlaybackPolicy.builtInOutput.<get-builtInOutput>|<get-builtInOutput>(){}[0]
     final val otherApps // io.github.jamal_wia.kmptoolkit.audio.recorder/PlaybackPolicy.otherApps|{}otherApps[0]
-        final fun <get-otherApps>(): io.github.jamal_wia.kmptoolkit.audio.recorder/OtherAppsAudio // io.github.jamal_wia.kmptoolkit.audio.recorder/PlaybackPolicy.otherApps.<get-otherApps>|<get-otherApps>(){}[0]
+        final fun <get-otherApps>(): io.github.jamal_wia.kmptoolkit.core.audio/OtherAppsAudio // io.github.jamal_wia.kmptoolkit.audio.recorder/PlaybackPolicy.otherApps.<get-otherApps>|<get-otherApps>(){}[0]
 
     final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.recorder/PlaybackPolicy.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder/PlaybackPolicy.hashCode|hashCode(){}[0]

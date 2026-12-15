@@ -7,7 +7,6 @@ import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
-import io.github.jamal_wia.kmptoolkit.audio.recorder.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioFocusClaim
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioFocusHold
@@ -16,6 +15,7 @@ import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
 import io.github.jamal_wia.kmptoolkit.core.audio.CommunicationRouteOwner
 import io.github.jamal_wia.kmptoolkit.core.audio.CommunicationRouteWish
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.core.audio.sharedAudioFocusOwner
 import io.github.jamal_wia.kmptoolkit.core.audio.sharedCommunicationRouteOwner
 import java.util.concurrent.Executor
@@ -84,10 +84,11 @@ internal class AndroidPlayback(
 
     override fun holdFocus(otherApps: OtherAppsAudio): AutoCloseable? {
         val claim = AudioFocusClaim(
-            gain = if (otherApps == OtherAppsAudio.DUCK) {
-                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
-            } else {
-                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+            gain = when (otherApps) {
+                OtherAppsAudio.STOP -> AudioManager.AUDIOFOCUS_GAIN
+                OtherAppsAudio.DUCK -> AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+                // MIX asks for nothing and never gets here.
+                OtherAppsAudio.PAUSE, OtherAppsAudio.MIX -> AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
             },
             usage = AudioAttributes.USAGE_MEDIA,
             contentType = AudioAttributes.CONTENT_TYPE_SPEECH,
