@@ -4,6 +4,7 @@ plugins {
     kotlin("jvm")
     // This host applies no library convention plugin, so it asks for the sync-hygiene scan by id (D-8): it scans src/main and src/test.
     id("kmptoolkit.synchygiene")
+    id("kmptoolkit.testguard") // replaces a test worker after 200 classes and ends one that runs out of memory
 }
 
 // Not published, never in the BOM (the BOM lists only projects named kmptoolkit-*; `kmptoolkit.publish` is not applied), and
