@@ -60,6 +60,8 @@ player joins the audio player, and the iOS audio and video modules share one aud
 
 ### Added
 
+- `kmptoolkit-audio-recorder`: a second concurrent collection of `PreparedRecording.audio` fails with
+  `IllegalStateException` instead of silently splitting the chunks.
 - `kmptoolkit-audio-recorder`: `AudioRecorder.support(request)` answers with the recorder's own configuration (desktop
   encoders, iOS session ownership), so it cannot disagree with `prepare` as a separately configured `AudioInputs` can.
   `FakeAudioRecorder.supportReport` sets the fake's answer.

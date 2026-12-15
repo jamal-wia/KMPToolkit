@@ -3,14 +3,17 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.microseconds
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 
 /** [PreparedRecording.audio]: buffered from prepare, completes with the recording, holds the whole pre-roll. */
@@ -21,6 +24,22 @@ class RecorderRecordingStreamTest {
         recorder.prepare(request).getOrNull()!!
 
     private fun Flow<AudioChunk>?.required(): Flow<AudioChunk> = assertNotNull(this)
+
+    @Test
+    fun aSecondConcurrentCollectionFailsAndASequentialOneDoesNot() = runTest {
+        val harness = Harness(this)
+        val audio = harness.prepared(request()).audio.required()
+        // Undispatched: the first collector is in place before the second asks.
+        val first = launch(start = CoroutineStart.UNDISPATCHED) { audio.collect {} }
+
+        assertFailsWith<IllegalStateException> { audio.collect {} }
+
+        first.cancel()
+        first.join()
+        // Release ends the stream, so the sequential collection completes.
+        harness.recorder.release()
+        audio.toList()
+    }
 
     @Test
     fun chunksProducedBeforeTheFirstCollectionAreThereAndTheFlowCompletesAfterStop() = runTest {
