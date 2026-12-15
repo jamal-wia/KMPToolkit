@@ -299,7 +299,7 @@ class AndroidEnvironmentRound9Test {
             storage.commitResource(unitA)
             assertTrue(sameTree(newA, treeOf(target)), "the retry did not commit the new tree")
             // deleteResource under a read-only parent: never throws, never leaves a resource that reads as available.
-            val again: AutoCloseable = TestFs.makeUndeletable(parent)
+            val again: AutoCloseable = TestFs.makeUnwritable(parent)
             restorers += again
             storage.deleteResource(unitA)
             assertFalse(storage.isResourceAvailable(unitA), "deleteResource left an available resource")

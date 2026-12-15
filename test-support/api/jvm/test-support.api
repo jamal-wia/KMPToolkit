@@ -12,10 +12,14 @@ public final class io/github/jamal_wia/kmptoolkit/testsupport/StateCellKt {
 
 public final class io/github/jamal_wia/kmptoolkit/testsupport/TestFs {
 	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/testsupport/TestFs;
+	public final fun isOwnerOnly (Ljava/io/File;)Z
+	public final fun makeUndeletable (Ljava/io/File;)Ljava/lang/AutoCloseable;
 	public final fun makeUnreadable (Ljava/io/File;)Ljava/lang/AutoCloseable;
 	public final fun makeUnwritable (Ljava/io/File;)Ljava/lang/AutoCloseable;
 	public final fun openDescriptorCount ()Ljava/lang/Long;
+	public final fun openHandles ([Ljava/io/File;)J
 	public final fun requireOpenDescriptorCount ()J
+	public final fun widenAccess (Ljava/io/File;)V
 }
 
 public final class io/github/jamal_wia/kmptoolkit/testsupport/TestHost {
