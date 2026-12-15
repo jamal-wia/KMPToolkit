@@ -46,7 +46,9 @@ internal object JavaFxBackend : NativeBackend {
     private const val MAX_CAUSE_DEPTH: Int = 8
 }
 
-private val RUNS_ON_WINDOWS: Boolean = System.getProperty("os.name").orEmpty().startsWith("Windows")
+private const val BARE_CREATE_MESSAGE: String = "Could not create player"
+
+private val RUNS_ON_WINDOWS: Boolean =System.getProperty("os.name").orEmpty().startsWith("Windows")
 
 /** A probed `Media`. */
 internal class JavaFxNativeSource(val media: Media) : NativeSource
@@ -149,6 +151,11 @@ internal class JavaFxNativePlayer(private val media: Media) : NativePlayer {
     override val height: Int get() = media.height
 
     override val playerError: Throwable? get() = mediaPlayer.error
+
+    /** A `MediaException` of the unspecific type whose message is OpenJFX's "Could not create player!". */
+    override fun isBareCreateFailure(error: Throwable): Boolean =
+        error is MediaException && error.type == MediaException.Type.UNKNOWN &&
+            error.message.orEmpty().contains(BARE_CREATE_MESSAGE, ignoreCase = true)
 
     override val mediaError: Throwable? get() = media.error
 

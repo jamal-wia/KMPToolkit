@@ -211,6 +211,14 @@ player joins the audio player, and the iOS audio and video modules share one aud
   stopped arriving held the whole JavaFX toolkit thread (the application's UI) until the connection ended, 22 seconds in
   the test; the player is now freed on a thread of its own. No API change.
 - `kmptoolkit-video-player-javafx` on Windows: a `File` whose name is in decomposed Unicode form (an accent stored as a second code point, as macOS file systems and zips made there give it) failed with `MEDIA_UNAVAILABLE`, because the URI built for it named the composed name, another file on NTFS. The URI now keeps the name as written. No API change.
+- `kmptoolkit-video-player-javafx` on Windows: a load of a source that cannot be opened (a refused connection) failed now and
+  then, about one load in twenty, with the player's generic `MediaException` of type `UNKNOWN` ("Could not create player!")
+  instead of the media's specific `MEDIA_INACCESSIBLE`, because OpenJFX reports the two in no fixed order and the first was
+  kept. The generic one now waits 300 ms for the specific one. No API change.
+- `kmptoolkit-video-player-javafx` on macOS: a speed given right after a second `play()` of a player that was already playing was
+  written within the first milliseconds of that play, the window in which a rate change can leave the playhead standing still
+  (found by the FX-thread sequence fuzz, seed 1004). That play is now treated like any other: the speed waits for the playhead
+  to move. No API change.
 - `kmptoolkit-files` on a Windows JVM: a rename onto a directory or an open of a directory is `IsADirectory` or
   `DirectoryNotEmpty` (was `AccessDenied`); a path below a regular file is `NotADirectory` (was `NotFound`, `Io` or an
   empty listing); `move` of a directory onto a file is `NotADirectory` (it used to replace the file); replacing a

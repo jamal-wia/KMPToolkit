@@ -260,6 +260,13 @@ internal class FxPlayback private constructor(
     private var buffering: Boolean = false
     private var reportedSize: VideoSize? = null
     private var failed: Boolean = false
+
+    /** A bare create failure waits for the media's own error (see [fail]); FX-thread confined. */
+    private var bareFailureHeld: Boolean = false
+
+    /** Whether the native player ever reported READY: a load that gave up never did (see [dispose]); FX-thread confined. */
+    private var reachedReady: Boolean = false
+    private var bareFailureGraceOver: Boolean = false
     private var disposed: Boolean = false
 
     /** Whether the native pulse runs (see [NativePlayer.startPulse]). FX-thread confined, like everything here. */
@@ -268,6 +275,7 @@ internal class FxPlayback private constructor(
     init {
         native.setEvents(object : NativeEvents {
             override fun onReady() {
+                reachedReady = true
                 reportTimes()
                 reportSize()
                 // The first picture is decoded around READY, not necessarily before it: the pulse keeps
@@ -490,7 +498,10 @@ internal class FxPlayback private constructor(
                 return@post
             }
             native.play()
-            if (resuming) stampPlay(hadSeek) else clearPlayStamps()
+            // A start of a player that already plays still issues play(): it is a play in its first moments like any other, and
+            // a speed given right after it is held back the same way. (Clearing the stamps here let a speed that followed two
+            // starts in a row be written a millisecond after the second play(), the macOS freeze window.)
+            stampPlay(hadSeek)
             return@post
         }
         deferredRate = null
@@ -864,7 +875,12 @@ internal class FxPlayback private constructor(
         // not "simplify" this away.
         native.clearEndOfMedia()
         native.cycleCount = 1
-        host.offFx { native.dispose() }
+        // The native free can wait for a source whose network body stalled, and only a player that never got READY is in that
+        // state with nothing else running on it: it is freed off the FX thread (see [FxHost.offFx]). A player that was ready
+        // is freed in place: the FX thread still has tasks of OpenJFX own queued on it (a status update, an end of media),
+        // and a free that runs beside them leaves them a native half that is gone (a NullPointerException on the FX thread
+        // in `GSTMedia.getNativeMediaRef`, seen in the storm tests on Windows).
+        if (reachedReady) native.dispose() else host.offFx { native.dispose() }
         scratch = null
     }
 
@@ -1057,6 +1073,19 @@ internal class FxPlayback private constructor(
     /** The first error only: JavaFX reports one failure through both the player and the media. */
     private fun fail(cause: Throwable?) {
         if (disposed || failed) return
+        // The player's generic "could not create the player" before READY, with no media error yet: the media reports the
+        // specific one (a refused connection, a missing file) through its own handler, and does so after the player's in
+        // about one load of twenty. Wait a moment for it; the first of the two to arrive after that is the failure.
+        if (cause != null && !bareFailureGraceOver && !ready.isCompleted && native.mediaError == null && native.isBareCreateFailure(cause)) {
+            if (!bareFailureHeld) {
+                bareFailureHeld = true
+                host.after(BARE_FAILURE_GRACE_MS) {
+                    bareFailureGraceOver = true
+                    if (!disposed && !failed) fail(native.mediaError ?: native.playerError ?: cause)
+                }
+            }
+            return
+        }
         failed = true
         val error: Throwable = cause
             ?: IllegalStateException("JavaFX Media reported an error without a cause")
@@ -1189,6 +1218,9 @@ internal class FxPlayback private constructor(
          * playing source takes to report a new position.
          */
         private const val END_LOOK_MS: Double = 1_000.0
+
+        /** How long a bare "could not create the player" failure waits for the media's own, more specific error. */
+        private const val BARE_FAILURE_GRACE_MS: Double = 300.0
 
         /** How long after a native seek a deferred rate keeps waiting, and a speed given while playing is held back (see [seekTo], [setSpeed]). */
         private const val SEEK_RATE_SETTLE_NANOS: Long = 300_000_000L

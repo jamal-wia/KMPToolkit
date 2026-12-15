@@ -222,6 +222,8 @@ internal class ScriptedNativePlayer(
 
     override val mediaError: Throwable? get() = state.mediaError
 
+    override fun isBareCreateFailure(error: Throwable): Boolean = error is ScriptedBareCreateFailure
+
     override fun setEvents(events: NativeEvents) {
         record(NativeCall.SET_EVENTS, null, true)
         this.events = events
@@ -269,3 +271,6 @@ internal class ScriptedNativePlayer(
         const val NANOS_PER_MILLI: Double = 1_000_000.0
     }
 }
+
+/** The scripted counterpart of OpenJFX's generic "Could not create player!": a scripted player calls exactly this a bare create failure. */
+internal class ScriptedBareCreateFailure(message: String = "scripted: Could not create player!") : RuntimeException(message)

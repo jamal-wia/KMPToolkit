@@ -132,6 +132,14 @@ internal interface NativePlayer {
      * `getPixels` of it into [pixels] (IntArgb, stride [width]).
      */
     fun snapshotInto(pixels: IntArray, width: Int, height: Int)
+
+    /**
+     * Whether [error], reported by the player, is the player's own generic "could not create the player" failure, which
+     * says nothing about the cause: when the source itself is bad (a connection refused, a file that is not there) the
+     * media reports its specific error through its own handler, sometimes after the player has reported this one. The
+     * answer is a fact about the error, not a decision about the load; false by default.
+     */
+    fun isBareCreateFailure(error: Throwable): Boolean = false
 }
 
 /**
