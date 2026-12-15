@@ -91,15 +91,15 @@ class TestFsTest {
     }
 
     @Test
-    fun openDescriptorCountSeesAnOpenedFile() {
-        val before: Long? = TestFs.openDescriptorCount()
-        assumeTrue("the host cannot count descriptors", before != null)
+    fun openHandlesSeesAnOpenedFile() {
+        // Windows has no descriptor count; openHandles counts the files of the directory somebody holds open there.
+        val before: Long = TestFs.openHandles(dir)
         val streams: List<java.io.FileInputStream> = List(5) {
             File(dir, "f$it").also { f -> f.writeText("x") }.inputStream()
         }
         try {
-            val during: Long = checkNotNull(TestFs.openDescriptorCount())
-            assertTrue(during >= before!! + 5, "before=$before during=$during")
+            val during: Long = TestFs.openHandles(dir)
+            assertTrue(during >= before + 5, "before=$before during=$during")
         } finally {
             streams.forEach { it.close() }
         }
