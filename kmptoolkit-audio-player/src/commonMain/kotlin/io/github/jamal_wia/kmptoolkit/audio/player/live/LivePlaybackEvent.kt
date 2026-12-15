@@ -1,5 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
+
 /**
  * Something that happened to a live playback, with the frame position it belongs to.
  *
@@ -25,18 +27,18 @@ public sealed interface LivePlaybackEvent {
     }
 
     /** The sound moved to another output. */
-    public class RouteChanged(
+    public class OutputChanged(
         override val position: Long,
-        public val output: LiveOutputRoute,
+        public val output: AudioOutputKind,
     ) : LivePlaybackEvent {
         override fun equals(other: Any?): Boolean =
-            this === other || other is RouteChanged &&
+            this === other || other is OutputChanged &&
                 position == other.position &&
                 output == other.output
 
         override fun hashCode(): Int = listOf(position, output).hashCode()
 
-        override fun toString(): String = "RouteChanged(position=$position, output=$output)"
+        override fun toString(): String = "OutputChanged(position=$position, output=$output)"
     }
 
     /** The system interrupted the playback. */
@@ -57,10 +59,3 @@ public sealed interface LivePlaybackEvent {
         override fun toString(): String = "InterruptionEnded(position=$position, resumed=$resumed)"
     }
 }
-
-/**
- * Where the sound comes out.
- *
- * @since 8.0.0
- */
-public enum class LiveOutputRoute { SPEAKER, EARPIECE, WIRED, USB, BLUETOOTH, OTHER, UNKNOWN }

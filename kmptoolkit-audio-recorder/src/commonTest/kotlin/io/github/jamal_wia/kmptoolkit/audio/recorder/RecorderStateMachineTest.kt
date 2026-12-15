@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineEvent
@@ -151,33 +152,29 @@ class RecorderStateMachineTest {
     @Test
     fun aCaptureOptionThePlatformCannotApply_isRefusedByName() = runTest {
         val harness = Harness(this)
-        fun asked(privacy: Boolean, tag: String?) = RecordingRequest(
+        val asked = RecordingRequest(
             outputs = RecordingOutputs(stream = StreamOutput()),
-            privacySensitive = privacy,
-            attributionTag = tag,
+            privacySensitive = true,
         )
-        val cannot = Unsupported(UnsupportedCode.PLATFORM_CANNOT)
 
         assertEquals(
-            RecorderError.UnsupportedCaptureOption(CaptureOption.PRIVACY_SENSITIVE, cannot),
-            harness.recorder.prepare(asked(privacy = true, tag = null)).errorOrNull(),
-        )
-        assertEquals(
-            RecorderError.UnsupportedCaptureOption(CaptureOption.ATTRIBUTION, cannot),
-            harness.recorder.prepare(asked(privacy = false, tag = "dictation")).errorOrNull(),
+            RecorderError.UnsupportedCaptureOption(
+                CaptureOption.PRIVACY_SENSITIVE,
+                Unsupported(UnsupportedCode.PLATFORM_CANNOT),
+            ),
+            harness.recorder.prepare(asked).errorOrNull(),
         )
         assertTrue(harness.engine.calls.none { it == "open" })
-        assertFailsWith<IllegalArgumentException> { asked(privacy = false, tag = " ") }
     }
 
     @Test
     fun theOutputOfPlayback_isToldAtPrepareAndWhenItChanges() = runTest {
         val harness = Harness(this)
-        harness.engine.openedOutput = AudioOutputKind.SPEAKER
+        harness.engine.openedOutput = AudioOutputKind.LOUDSPEAKER
 
         val prepared = harness.recorder.prepare(request())
 
-        assertEquals(AudioOutputKind.SPEAKER, prepared.getOrNull()?.output)
+        assertEquals(AudioOutputKind.LOUDSPEAKER, prepared.getOrNull()?.output)
         harness.recorder.start()
         harness.engine.audio(480)
         harness.engine.event(EngineEvent.OutputChanged(AudioOutputKind.BLUETOOTH))

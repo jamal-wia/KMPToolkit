@@ -2,6 +2,8 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import kotlinx.coroutines.Job
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineException
@@ -101,7 +103,8 @@ private class Platform : IosLivePlatform {
     val nodes: MutableList<Node> = mutableListOf()
     override fun createNode(engine: AudioEngineInstance, format: LiveAudioFormat, volume: Float): LiveNode =
         Node().also { nodes += it }
-    override fun outputRoute(): LiveOutputRoute = LiveOutputRoute.SPEAKER
+    override fun hasEarpiece(): Boolean = true
+    override fun outputRoute(): AudioOutputKind = AudioOutputKind.LOUDSPEAKER
     var delay: Double = 0.0
     override fun outputDelaySeconds(): Double = delay
 }
@@ -113,7 +116,7 @@ private class Source : LiveRenderSource {
         rendered++
         return frames
     }
-    override fun onRouteChanged(output: LiveOutputRoute) { events += "route $output" }
+    override fun onRouteChanged(output: AudioOutputKind) { events += "route $output" }
     override fun onInterrupted() { events += "interrupted" }
     override fun onInterruptionEnded(shouldResume: Boolean) { events += "ended $shouldResume" }
     override fun onFailed(error: LivePlaybackError) { events += "failed" }
@@ -156,7 +159,7 @@ class AvPlayerNodeLiveEngineTest {
     fun eachAudioFocus_asksTheSessionForItsOptions_andGivesOtherAudioBackOnlyWhereItShould() {
         class Asked(val options: AudioSessionOptions, val deactivated: Boolean)
 
-        fun asked(focus: LiveAudioFocus, usage: LivePlaybackUsage): Asked {
+        fun asked(focus: OtherAppsAudio?, usage: LivePlaybackUsage): Asked {
             val control = Control()
             val engine = AvPlayerNodeLiveEngine(
                 session = newAudioSessionCoordinator(control, NSNotificationCenter()),
@@ -165,28 +168,28 @@ class AvPlayerNodeLiveEngineTest {
                 managesAudioSession = true,
                 eventDispatcher = UnconfinedTestDispatcher(),
             )
-            assertIs<LiveResult.Success<Unit>>(engine.setAudioFocus(focus))
+            assertIs<LiveResult.Success<Unit>>(engine.setOtherApps(focus))
             assertIs<LiveResult.Success<Unit>>(engine.open(LiveAudioFormat(16_000, 1), usage, 1f))
             val options: AudioSessionOptions = control.options.single()
             engine.close()
             return Asked(options, "deactivate" in control.log)
         }
 
-        val expected: List<Triple<LiveAudioFocus, AudioSessionOptions, Boolean>> = listOf(
-            Triple(LiveAudioFocus.BY_USAGE, AudioSessionOptions(), false),
-            Triple(LiveAudioFocus.STOP_OTHERS, AudioSessionOptions(), false),
-            Triple(LiveAudioFocus.PAUSE_OTHERS, AudioSessionOptions(), true),
-            Triple(LiveAudioFocus.DUCK_OTHERS, AudioSessionOptions(duckOthers = true), true),
-            Triple(LiveAudioFocus.MIX, AudioSessionOptions(mixWithOthers = true), false),
+        val expected: List<Triple<OtherAppsAudio?, AudioSessionOptions, Boolean>> = listOf(
+            Triple(null, AudioSessionOptions(), false),
+            Triple(OtherAppsAudio.STOP, AudioSessionOptions(), false),
+            Triple(OtherAppsAudio.PAUSE, AudioSessionOptions(), true),
+            Triple(OtherAppsAudio.DUCK, AudioSessionOptions(duckOthers = true), true),
+            Triple(OtherAppsAudio.MIX, AudioSessionOptions(mixWithOthers = true), false),
         )
-        assertEquals(LiveAudioFocus.entries.toSet(), expected.map { it.first }.toSet())
+        assertEquals((listOf(null) + OtherAppsAudio.entries).toSet(), expected.map { it.first }.toSet())
         for ((focus, options, deactivated) in expected) {
             val result: Asked = asked(focus, LivePlaybackUsage.MEDIA)
             assertEquals(options, result.options, "$focus")
             assertEquals(deactivated, result.deactivated, "$focus")
         }
         // A conversation only pauses what it interrupts.
-        assertTrue(asked(LiveAudioFocus.BY_USAGE, LivePlaybackUsage.VOICE_COMMUNICATION).deactivated)
+        assertTrue(asked(null, LivePlaybackUsage.VOICE_COMMUNICATION).deactivated)
     }
 
     @Test
@@ -199,12 +202,12 @@ class AvPlayerNodeLiveEngineTest {
             eventDispatcher = UnconfinedTestDispatcher(),
         )
 
-        for (focus in LiveAudioFocus.entries) {
-            val result: LiveResult<Unit> = unmanaged.setAudioFocus(focus)
-            if (focus == LiveAudioFocus.BY_USAGE) {
+        for (focus in (listOf(null) + OtherAppsAudio.entries)) {
+            val result: LiveResult<Unit> = unmanaged.setOtherApps(focus)
+            if (focus == null) {
                 assertIs<LiveResult.Success<Unit>>(result)
             } else {
-                val error = assertIs<LivePlaybackError.UnsupportedAudioFocus>(result.errorOrNull())
+                val error = assertIs<LivePlaybackError.UnsupportedOtherApps>(result.errorOrNull())
                 assertEquals(UnsupportedCode.COMBINATION_NOT_OFFERED, error.reason.code)
             }
         }

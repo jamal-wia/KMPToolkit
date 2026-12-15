@@ -3,7 +3,6 @@ package io.github.jamal_wia.kmptoolkit.sample.lab
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceId
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioProcessor
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources
-import io.github.jamal_wia.kmptoolkit.audio.recorder.BuiltInOutput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Codec
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
@@ -12,7 +11,6 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.FileOutput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Monitoring
-import io.github.jamal_wia.kmptoolkit.audio.recorder.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.audio.recorder.OutputId
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PlaybackPolicy
@@ -27,6 +25,8 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.StartTrigger
 import io.github.jamal_wia.kmptoolkit.audio.recorder.StreamOutput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
 import io.github.jamal_wia.kmptoolkit.audio.recorder.WavOutput
+import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.files.Durability
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -85,9 +85,8 @@ public data class LabSettings(
     /** The built-in output of the playback policy, or null for a request without one. */
     public val builtInOutput: BuiltInOutput? = null,
     /** What other apps' audio does; part of the playback policy, so unused while [builtInOutput] is null. */
-    public val otherApps: OtherAppsAudio = OtherAppsAudio.STOP,
+    public val otherApps: OtherAppsAudio = OtherAppsAudio.MIX,
     public val privacySensitive: Boolean = false,
-    public val attributionTag: String = "",
 ) {
     /** The microphone selection the form describes. */
     public fun inputSelection(): InputSelection = when (input) {
@@ -175,7 +174,6 @@ public data class LabSettings(
             monitoring = if (monitoring) Monitoring(requireHeadphones = monitorNeedsHeadphones) else null,
             playback = builtInOutput?.let { PlaybackPolicy(builtInOutput = it, otherApps = otherApps) },
             privacySensitive = privacySensitive,
-            attributionTag = attributionTag.trim().ifEmpty { null },
         )
     }
 

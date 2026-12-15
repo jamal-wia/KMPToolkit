@@ -13,12 +13,17 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
+import io.github.jamal_wia.kmptoolkit.core.audio.CommunicationRouteWish
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioFocusClaim
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioFocusHold
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioFocusOwner
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.core.audio.sharedAudioFocusOwner
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioModeHold
 import io.github.jamal_wia.kmptoolkit.core.audio.sharedAudioModeOwner
+import io.github.jamal_wia.kmptoolkit.core.audio.sharedCommunicationRouteOwner
 
 /** The engine over the real platform. Only the application context is kept. */
 internal fun androidLiveEngine(context: Context): AudioTrackLiveEngine {
@@ -26,10 +31,21 @@ internal fun androidLiveEngine(context: Context): AudioTrackLiveEngine {
     return AudioTrackLiveEngine(
         tracks = AndroidLiveTracks,
         loops = ThreadRenderLoops,
-        communicationMode = {
+        communicationMode = { output: BuiltInOutput ->
             val hold: AudioModeHold =
                 sharedAudioModeOwner(application).acquire(AudioManager.MODE_IN_COMMUNICATION)
-            AutoCloseable { hold.release() }
+            // Without a wish the system plays a call from the earpiece.
+            val wish: CommunicationRouteWish =
+                sharedCommunicationRouteOwner(application).wish(output, fallback = true)
+            AutoCloseable {
+                wish.release()
+                hold.release()
+            }
+        },
+        hasEarpiece = {
+            (application.getSystemService(Context.AUDIO_SERVICE) as AudioManager)
+                .getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                .any { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
         },
         audioFocus = AndroidLiveFocus(application),
     )
@@ -47,10 +63,10 @@ internal class AndroidLiveFocus(
 
     override fun request(
         usage: LivePlaybackUsage,
-        focus: LiveAudioFocus,
+        focus: OtherAppsAudio?,
         listener: (FocusChange) -> Unit,
     ): AutoCloseable? {
-        if (focus == LiveAudioFocus.MIX) return AutoCloseable {}
+        if (focus == OtherAppsAudio.MIX) return AutoCloseable {}
         val hold: AudioFocusHold = owner.acquire(focusClaim(usage, focus)) { change ->
             when (change) {
                 AudioManager.AUDIOFOCUS_LOSS -> listener(FocusChange.LOST_FOR_GOOD)
@@ -63,14 +79,14 @@ internal class AndroidLiveFocus(
     }
 }
 
-private fun focusClaim(usage: LivePlaybackUsage, focus: LiveAudioFocus): AudioFocusClaim {
+private fun focusClaim(usage: LivePlaybackUsage, focus: OtherAppsAudio?): AudioFocusClaim {
     val attributes: AudioAttributes = liveAttributes(usage)
     return AudioFocusClaim(
         gain = when (focus) {
-            LiveAudioFocus.BY_USAGE, LiveAudioFocus.MIX -> focusGain(usage)
-            LiveAudioFocus.STOP_OTHERS -> AudioManager.AUDIOFOCUS_GAIN
-            LiveAudioFocus.PAUSE_OTHERS -> AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
-            LiveAudioFocus.DUCK_OTHERS -> AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+            null, OtherAppsAudio.MIX -> focusGain(usage)
+            OtherAppsAudio.STOP -> AudioManager.AUDIOFOCUS_GAIN
+            OtherAppsAudio.PAUSE -> AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+            OtherAppsAudio.DUCK -> AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
         },
         usage = attributes.usage,
         contentType = attributes.contentType,
@@ -159,7 +175,7 @@ private class AndroidLiveTrack(private val track: AudioTrack) : LiveTrack {
 
     override val playbackHeadFrames: Int get() = track.playbackHeadPosition
 
-    override val route: LiveOutputRoute?
+    override val route: AudioOutputKind?
         get() = track.routedDevice?.let { routeOf(it.type) }
 
     override fun setRoutingListener(listener: (() -> Unit)?) {
@@ -174,14 +190,14 @@ private class AndroidLiveTrack(private val track: AudioTrack) : LiveTrack {
     override fun release() = track.release()
 }
 
-internal fun routeOf(type: Int): LiveOutputRoute = when (type) {
-    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> LiveOutputRoute.SPEAKER
-    AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> LiveOutputRoute.EARPIECE
-    AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> LiveOutputRoute.WIRED
+internal fun routeOf(type: Int): AudioOutputKind = when (type) {
+    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> AudioOutputKind.LOUDSPEAKER
+    AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> AudioOutputKind.EARPIECE
+    AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> AudioOutputKind.WIRED
     AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_ACCESSORY ->
-        LiveOutputRoute.USB
+        AudioOutputKind.USB
     AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
     AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER,
-    -> LiveOutputRoute.BLUETOOTH
-    else -> LiveOutputRoute.OTHER
+    -> AudioOutputKind.BLUETOOTH
+    else -> AudioOutputKind.OTHER
 }

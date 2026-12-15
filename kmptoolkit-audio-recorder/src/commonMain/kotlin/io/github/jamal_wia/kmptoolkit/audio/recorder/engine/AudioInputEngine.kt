@@ -4,7 +4,6 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AppliedProcessing
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
-import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
@@ -12,6 +11,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import kotlinx.coroutines.flow.StateFlow
 
 /**

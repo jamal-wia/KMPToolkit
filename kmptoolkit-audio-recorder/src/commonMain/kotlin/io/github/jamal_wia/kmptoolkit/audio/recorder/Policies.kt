@@ -1,5 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
+import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -19,40 +21,12 @@ public enum class InterruptionPolicy { STOP, CONTINUE }
 public enum class DeviceLossPolicy { FOLLOW_SYSTEM, STOP }
 
 /**
- * Where playback comes out of the device itself while a recording holds the microphone, when nothing is
- * connected to carry it.
- *
- * @since 8.0.0
- */
-public enum class BuiltInOutput {
-    /** The loudspeaker: what a two-way conversation or an assistant needs. */
-    LOUDSPEAKER,
-
-    /** The earpiece, for listening with the device at the ear. */
-    EARPIECE,
-}
-
-/**
- * What the audio of other apps does while a recording holds the microphone.
- *
- * @since 8.0.0
- */
-public enum class OtherAppsAudio {
-    /** It is stopped (the system's usual behaviour for a recording). */
-    STOP,
-
-    /** It goes on, lowered. */
-    DUCK,
-
-    /** It goes on as it was, and may be heard by the microphone. */
-    MIX,
-}
-
-/**
  * What playback does while this recording holds the microphone: an explicit wish of the app.
  *
- * A request without one ([RecordingRequest.playback] is null) leaves playback to the platform's own behaviour;
- * each platform's notes say what that is. A request with one is honoured or refused, never silently ignored:
+ * A request without one ([RecordingRequest.playback] is null) adds no wish of its own: wherever the library manages
+ * the audio it behaves as `PlaybackPolicy()`, on every platform the loudspeaker when no headset is connected and other
+ * apps' audio going on; where the app manages the audio session itself (iOS), nothing is touched. A request with one
+ * is honoured or refused, never silently ignored:
  * [SupportReport.playback] answers in advance, `prepare` fails with [RecorderError.UnsupportedPlayback] where the
  * platform cannot do it, and with [RecorderError.StartRefused] ([StartRefusal.SESSION_REFUSED]) where the system
  * refuses to set it up. Where the sound actually goes is told by [PreparedRecording.output] and
@@ -65,13 +39,14 @@ public enum class OtherAppsAudio {
  * on. Echo cancellation can lower other audio whatever is asked here.
  *
  * The suite's players in the app are never stopped by a recording. On Android a player of your own that handles
- * audio focus sees [OtherAppsAudio.STOP] and [OtherAppsAudio.DUCK] as another application's request.
+ * audio focus sees [OtherAppsAudio.STOP], [OtherAppsAudio.PAUSE] and [OtherAppsAudio.DUCK] as another application's
+ * request.
  *
  * @since 8.0.0
  */
 public class PlaybackPolicy(
     public val builtInOutput: BuiltInOutput = BuiltInOutput.LOUDSPEAKER,
-    public val otherApps: OtherAppsAudio = OtherAppsAudio.STOP,
+    public val otherApps: OtherAppsAudio = OtherAppsAudio.MIX,
 ) {
     override fun equals(other: Any?): Boolean =
         this === other || other is PlaybackPolicy && builtInOutput == other.builtInOutput && otherApps == other.otherApps
@@ -80,13 +55,6 @@ public class PlaybackPolicy(
 
     override fun toString(): String = "PlaybackPolicy(builtInOutput=$builtInOutput, otherApps=$otherApps)"
 }
-
-/**
- * Where playback actually comes out while a recording holds the microphone.
- *
- * @since 8.0.0
- */
-public enum class AudioOutputKind { SPEAKER, EARPIECE, WIRED, USB, BLUETOOTH, OTHER, UNKNOWN }
 
 /**
  * What a pause does to the input.

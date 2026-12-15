@@ -280,8 +280,10 @@ internal class CaptureHarness(
         routing: CaptureRouting = this.routing,
         encoders: (RecordingRequest) -> Map<OutputId, Support> = { emptyMap() },
         monitoring: (RecordingRequest) -> Support = { Support.Unknown },
+        attributionTag: String? = null,
     ): AudioRecordEngine = AudioRecordEngine(
         records = records,
+        attributionTag = attributionTag,
         loops = loops,
         processing = processing,
         routing = routing,
@@ -320,7 +322,6 @@ internal class RequestBuilder {
     var monitoring: io.github.jamal_wia.kmptoolkit.audio.recorder.Monitoring? = null
     var playback: io.github.jamal_wia.kmptoolkit.audio.recorder.PlaybackPolicy? = null
     var privacySensitive: Boolean = false
-    var attributionTag: String? = null
 
     fun build(): RecordingRequest = RecordingRequest(
         outputs = RecordingOutputs(stream = StreamOutput()),
@@ -332,6 +333,5 @@ internal class RequestBuilder {
         monitoring = monitoring,
         playback = playback,
         privacySensitive = privacySensitive,
-        attributionTag = attributionTag,
     )
 }

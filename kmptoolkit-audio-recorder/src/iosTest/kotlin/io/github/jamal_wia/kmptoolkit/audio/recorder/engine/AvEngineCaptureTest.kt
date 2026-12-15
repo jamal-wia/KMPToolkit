@@ -19,6 +19,9 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingOutputs
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SystemMicrophoneMode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
+import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.WavOutput
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
@@ -53,8 +56,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlin.time.Duration.Companion.seconds
-import io.github.jamal_wia.kmptoolkit.audio.recorder.BuiltInOutput
-import io.github.jamal_wia.kmptoolkit.audio.recorder.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PlaybackPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.StartRefusal
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionRefusedException
@@ -65,7 +66,6 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
-import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -145,7 +145,7 @@ internal class CaptureFake : IosCapturePlatform {
     override fun resetInputChannels() {
         channelRequests += "reset"
     }
-    var output: AudioOutputKind? = AudioOutputKind.SPEAKER
+    var output: AudioOutputKind? = AudioOutputKind.LOUDSPEAKER
 
     override fun currentOutput(): AudioOutputKind? = output
     override fun permission(): PermissionState = granted
@@ -289,7 +289,7 @@ class AvEngineCaptureTest {
     fun aRecording_playsThroughTheSpeakerAndBluetoothOutputByDefault() = runTest {
         engine().opened()
 
-        assertEquals(AudioSessionOptions(bluetoothA2dp = true, defaultToSpeaker = true), control.lastOptions)
+        assertEquals(AudioSessionOptions(bluetoothA2dp = true, defaultToSpeaker = true, mixWithOthers = true), control.lastOptions)
     }
 
     @Test
@@ -302,7 +302,7 @@ class AvEngineCaptureTest {
     @Test
     fun theOutput_isToldAtOpenAndWhenItMoves() = runTest {
         val engine: AvEngineCapture = engine()
-        assertEquals(AudioOutputKind.SPEAKER, engine.opened().output)
+        assertEquals(AudioOutputKind.LOUDSPEAKER, engine.opened().output)
 
         platform.output = AudioOutputKind.BLUETOOTH
         center.postNotificationName(AVAudioSessionRouteChangeNotification, null, null)

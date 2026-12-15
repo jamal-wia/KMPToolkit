@@ -3,9 +3,7 @@ package io.github.jamal_wia.kmptoolkit.sample.lab
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioChunk
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioProcessor
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources
-import io.github.jamal_wia.kmptoolkit.audio.recorder.BuiltInOutput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceAudioScope
-import io.github.jamal_wia.kmptoolkit.audio.recorder.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PlaybackPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingId
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest
@@ -13,6 +11,8 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.SampleFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.TrackLayout
 import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.PcmFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.WavCodec
+import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.test.Test
@@ -175,7 +175,6 @@ class LabSettingsCaptureOptionsTest {
 
         assertNull(request.playback)
         assertFalse(request.privacySensitive)
-        assertNull(request.attributionTag)
     }
 
     @Test
@@ -184,18 +183,11 @@ class LabSettingsCaptureOptionsTest {
             builtInOutput = BuiltInOutput.EARPIECE,
             otherApps = OtherAppsAudio.DUCK,
             privacySensitive = true,
-            attributionTag = " audioLab ",
         )
 
         val request: RecordingRequest = settings.toRequest(null, NO_PROCESSOR)
 
         assertEquals(PlaybackPolicy(BuiltInOutput.EARPIECE, OtherAppsAudio.DUCK), request.playback)
         assertTrue(request.privacySensitive)
-        assertEquals("audioLab", request.attributionTag)
-    }
-
-    @Test
-    fun aBlankAttributionTagIsNoTag() {
-        assertNull(LabSettings(attributionTag = "   ").toRequest(null, NO_PROCESSOR).attributionTag)
     }
 }

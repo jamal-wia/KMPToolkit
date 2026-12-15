@@ -54,6 +54,7 @@ the second time with the exact elapsed.
 | `processing: StateFlow<AppliedProcessing?>` | what is applied; `Applied.UNKNOWN` where the platform does not tell |
 | `audio: Flow<AudioChunk>` | all recordings; hot, never completes; a buffer of `bufferedChunks` (plus the pre-roll) per collector; empty without `outputs.stream` |
 | `events: Flow<RecordingEvent>` | hot; a collector 256 events behind loses the oldest and receives `EventsLost` |
+| `suspend support(request): SupportReport` | what `prepare` would answer, with this recorder's own encoders and session ownership; opens nothing |
 | `suspend prepare(request): RecorderResult<PreparedRecording>` | checks and opens everything; a failure leaves nothing open and no file |
 | `start()`, `pause()`, `resume(): RecorderResult<Unit>` | a refused `resume` leaves the state `Paused` |
 | `suspend stop(): RecorderResult<RecordingResult>` | finishes every output; undelivered chunks still arrive |
@@ -70,7 +71,7 @@ Operations may be called from any thread, one at a time in the order you mean. O
 can, left off where it cannot; where features come only together the largest offered set of those asked is applied).
 Presets: `Off`, `VoiceCommunication` (noise suppression, echo cancellation and gain control, `IF_AVAILABLE`) and
 `VoiceCommunicationStrict` (the same, `ON`). `AudioRecorder.processing` and `PreparedRecording.processing` tell what is
-applied. `AudioInputs.support` answers `No` for an `IF_AVAILABLE` feature that would be left off.
+applied. `AudioInputs.support` and `AudioRecorder.support` answer `No` for an `IF_AVAILABLE` feature that would be left off.
 
 ## `RecorderState`
 
@@ -95,18 +96,20 @@ applied. `AudioInputs.support` answers `No` for an `IF_AVAILABLE` feature that w
   `UnsupportedFormat(requested, reason)`, `EngineFailure(operation, cause)`, `MicrophoneBusy(owner)`,
   `UnsupportedProcessing(feature, reason)`, `UnsupportedSource(reason)`, `UnsupportedCodec(output, reason)`,
   `InputUnavailable(reason)`, `OutputOpenFailed(output, error)`, `UnsupportedPlayback(reason)`,
-  `UnsupportedCaptureOption(option, reason)` (`CaptureOption`: `PRIVACY_SENSITIVE`, `ATTRIBUTION`),
+  `UnsupportedCaptureOption(option, reason)` (`CaptureOption`: `PRIVACY_SENSITIVE`),
   `StartRefused(reason)`.
 - `RecorderOperation`: `PREPARE`, `START`, `PAUSE`, `RESUME`, `STOP`, `CANCEL`.
 - `InterruptionReason`: `AudioSessionInterrupted(wasSuspended)`, `BuiltInMicrophoneMuted` (iOS), `MicrophoneSilenced`,
   `EngineDied(platformCode)`, `InputDeviceLost`, `ProjectionStopped`.
 - `PlaybackPolicy(builtInOutput, otherApps)`: the app's wish for playback while the recording holds the microphone.
-  `BuiltInOutput`: `LOUDSPEAKER` (default), `EARPIECE`; used only when no headset is connected. `OtherAppsAudio`:
-  `STOP` (default), `DUCK`, `MIX`. A request with a policy is honoured or refused: `SupportReport.playback` says in
+  `BuiltInOutput` (in `kmptoolkit-core`, `core.audio`): `LOUDSPEAKER` (default), `EARPIECE`; used only when no headset is connected. `OtherAppsAudio`:
+  `STOP`, `PAUSE`, `DUCK`, `MIX` (default)
+  (shared with `LivePlaybackConfig.otherApps`). A request without a policy behaves as `PlaybackPolicy()` wherever the library manages the audio; with one it is
+  honoured or refused: `SupportReport.playback` says in
   advance, `prepare` fails with `UnsupportedPlayback` (cannot) or `StartRefused(SESSION_REFUSED)` (the system said
   no). iOS applies it unless `managesAudioSession = false`, and app-audio capture alone does not offer the earpiece;
   Android and desktop answer per request (see the platform notes).
-- `AudioOutputKind`: `SPEAKER`, `EARPIECE`, `WIRED`, `USB`, `BLUETOOTH`, `OTHER`, `UNKNOWN`: where playback goes,
+- `AudioOutputKind` (in `kmptoolkit-core`, `core.audio`, shared with the live player): `LOUDSPEAKER`, `EARPIECE`, `WIRED`, `USB`, `BLUETOOTH`, `OTHER`, `UNKNOWN`: where playback goes,
   from `PreparedRecording.output` and `RecordingEvent.OutputChanged`. Null / never told where the platform does not
   report it (Java Sound; Android outside a call before API 33).
 - `RecordingEvent` (all with `recordingId` and `position`): see [the guide](03-guide.md#watching-events).
@@ -127,8 +130,7 @@ applied. `AudioInputs.support` answers `No` for an `IF_AVAILABLE` feature that w
 | `level` | 50 ms window, floor -50 dBFS, silence below -50 dBFS for 1 s |
 | `storage` | app-private directory, prefix `recording` |
 | `minimumFreeSpaceBytes` | 8 MiB (0 turns the checks off) |
-| `privacySensitive` | `false`: the platform's choice. `true` keeps other apps from recording beside this one (Android 11+); `SupportReport.privacySensitive` answers |
-| `attributionTag` | `null`. A tag declared with `<attribution>` in the manifest, under which the system records the microphone use (Android 12+); `SupportReport.attribution` answers |
+| `privacySensitive` | `false`: the platform's choice. `true` keeps other apps from recording beside this one (Android 11+; iOS always does); `SupportReport.privacySensitive` answers |
 | `playback` | null: the platform's own behaviour (iOS: headset or loudspeaker, other apps stopped) |
 
 `RecordingStorage(directoryPath, directoryName, fileNamePrefix)`: see its KDoc for the rules of the three.
@@ -188,6 +190,11 @@ A system encoder records with its own defaults where it has no setting, and the 
 |---|---|---|---|
 | `application` | not used | not used | used |
 | `complexity` | not used | passed to the encoder | used |
+
+On desktop the Concentus encoder of `kmptoolkit-audio-recorder-opus` (1.0.0) can fail on loud, clipped input at
+`complexity` above 0, the default 10 included. It then restarts at complexity 0 with about 7 ms replaced, which may be
+heard as a click; no event reports it. To rule it out, record loud material with `complexity = 0`
+(see [the add-on's guide](../kmptoolkit-audio-recorder-opus/03-guide.md#files-and-failures)).
 
 On iOS `bitRate` becomes the nearest rate the encoder offers for the format.
 

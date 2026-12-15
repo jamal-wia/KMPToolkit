@@ -74,14 +74,15 @@ public final class io/github/jamal_wia/kmptoolkit/audio/player/testing/ScriptedL
 	public fun open (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFormat;Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackUsage;F)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
 	public fun pause ()Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
 	public final fun pull (I)[F
-	public fun setAudioFocus (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveAudioFocus;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
+	public fun setBuiltInOutput (Lio/github/jamal_wia/kmptoolkit/core/audio/BuiltInOutput;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
 	public final fun setDrainGate (Lkotlinx/coroutines/CompletableDeferred;)V
 	public final fun setOpenFailure (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackError;)V
+	public fun setOtherApps (Lio/github/jamal_wia/kmptoolkit/core/audio/OtherAppsAudio;)Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
 	public fun setRenderSource (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveRenderSource;)V
 	public final fun simulateFailure (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LivePlaybackError;)V
 	public final fun simulateInterruption ()V
 	public final fun simulateInterruptionEnd (Z)V
-	public final fun simulateRouteChange (Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveOutputRoute;)V
+	public final fun simulateRouteChange (Lio/github/jamal_wia/kmptoolkit/core/audio/AudioOutputKind;)V
 	public fun start ()Lio/github/jamal_wia/kmptoolkit/audio/player/live/LiveResult;
 }
 

@@ -2,7 +2,9 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioBackend
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
@@ -40,12 +42,12 @@ internal class DesktopLiveEngine(
     private val output: MutableStateFlow<Output?> = MutableStateFlow(null)
 
     // A desktop asks nothing of other applications' audio, which is what MIX says.
-    override fun setAudioFocus(focus: LiveAudioFocus): LiveResult<Unit> =
-        if (focus == LiveAudioFocus.BY_USAGE || focus == LiveAudioFocus.MIX) {
+    override fun setOtherApps(otherApps: OtherAppsAudio?): LiveResult<Unit> =
+        if (otherApps == null || otherApps == OtherAppsAudio.MIX) {
             LiveResult.Success(Unit)
         } else {
             LiveResult.Failure(
-                LivePlaybackError.UnsupportedAudioFocus(focus, Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
+                LivePlaybackError.UnsupportedOtherApps(otherApps, Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
             )
         }
 
@@ -168,13 +170,13 @@ internal class DesktopLiveEngine(
     }
 }
 
-private fun DesktopDeviceKind.toRoute(): LiveOutputRoute = when (this) {
-    DesktopDeviceKind.BUILT_IN -> LiveOutputRoute.SPEAKER
-    DesktopDeviceKind.WIRED -> LiveOutputRoute.WIRED
-    DesktopDeviceKind.USB -> LiveOutputRoute.USB
-    DesktopDeviceKind.BLUETOOTH -> LiveOutputRoute.BLUETOOTH
-    DesktopDeviceKind.LINE_IN, DesktopDeviceKind.VIRTUAL -> LiveOutputRoute.OTHER
-    DesktopDeviceKind.UNKNOWN -> LiveOutputRoute.UNKNOWN
+private fun DesktopDeviceKind.toRoute(): AudioOutputKind = when (this) {
+    DesktopDeviceKind.BUILT_IN -> AudioOutputKind.LOUDSPEAKER
+    DesktopDeviceKind.WIRED -> AudioOutputKind.WIRED
+    DesktopDeviceKind.USB -> AudioOutputKind.USB
+    DesktopDeviceKind.BLUETOOTH -> AudioOutputKind.BLUETOOTH
+    DesktopDeviceKind.LINE_IN, DesktopDeviceKind.VIRTUAL -> AudioOutputKind.OTHER
+    DesktopDeviceKind.UNKNOWN -> AudioOutputKind.UNKNOWN
 }
 
 /** The engine of a backend that cannot be had: nothing opens. */

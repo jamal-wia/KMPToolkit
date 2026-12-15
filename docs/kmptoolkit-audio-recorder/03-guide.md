@@ -57,8 +57,7 @@ val recorderRequest = RecordingRequest(
     outputs = RecordingOutputs(stream = StreamOutput()),
     format = CaptureFormat(16_000),
     processing = ProcessingRequest.VoiceCommunication,
-    // The reply comes out of the loudspeaker unless a headset is connected, on every platform. Without it Android
-    // sends a call's playback to the earpiece.
+    // The default: the reply comes out of the loudspeaker unless a headset is connected, and other apps' audio goes on.
     playback = PlaybackPolicy(BuiltInOutput.LOUDSPEAKER, OtherAppsAudio.MIX),
 )
 val player: LiveAudioPlayer = createLiveAudioPlayer(
@@ -69,12 +68,14 @@ player.start()
 incoming.collect { samples -> player.writeAll(samples) }
 ```
 
-`RecordingRequest.playback` is null by default: playback does what the platform does (on iOS the reply comes out of a
-connected headset, Bluetooth keeping its music quality, or else the loudspeaker, and other apps' audio stops; on
-Android it comes out of the earpiece while the recording holds the call mode).
+`RecordingRequest.playback` is null by default, which means `PlaybackPolicy()` wherever the library manages the audio:
+on every platform a connected headset carries the reply (Bluetooth keeping its music quality unless the recording takes
+its microphone or echo cancellation narrows the routes), otherwise the loudspeaker, and other apps' audio goes on.
 `PlaybackPolicy(BuiltInOutput.EARPIECE, OtherAppsAudio.STOP)` asks for something else; ask `support(request).playback`
 first, since a platform that cannot do it refuses the request. `PreparedRecording.output` and the `OutputChanged`
 event tell where the sound really goes.
+Once the recording has ended the player's own `LivePlaybackConfig.builtInOutput` applies (the loudspeaker by default),
+so a reply played after `stop()` is heard the same way.
 
 Not every platform gives all three processing features (see the platform notes). `VoiceCommunication` asks for each with
 `Toggle.IF_AVAILABLE`: it is never refused for a missing one, and `recorder.processing.value` tells what is applied (on
@@ -146,12 +147,11 @@ a native host (JDK 22+).
 
 ### Broadcast extension (iOS)
 
-1. Add an App Group to the app and to a Broadcast Upload Extension target. The extension target links your shared
-   Kotlin framework (the forwarder is Kotlin), and it runs under the extension memory limit, so keep that framework and
-   what the extension does small (see below).
-2. In the extension's `RPBroadcastSampleHandler` create one
-   `BroadcastAudioForwarder(BroadcastAudioChannel("group.com.example"))`, pass every sample buffer to
-   `forward(sampleBuffer, type)` and call `broadcastFinished()` at the end.
+1. Add an App Group to the app and to a Broadcast Upload Extension target. The extension links a small Kotlin framework
+   of its own that exports the recorder, **not** your app's shared framework: an extension has a memory limit of about
+   50 MB, which a framework that also carries your UI does not fit. The recipe is below.
+2. The extension's `RPBroadcastSampleHandler` is Swift: it creates one `BroadcastAudioForwarder`, passes every sample
+   buffer to `forward(sampleBuffer:type:)` and calls `broadcastFinished()` at the end. The handler is below.
 3. In the app record `AudioSources.broadcastExtension(channel, BroadcastTrack.MIXED)`.
 4. The user starts the broadcast with the system picker; your app cannot start it.
 
@@ -160,8 +160,7 @@ keeps it alive. The `audio` background mode alone does not, since reading the br
 once iOS suspends the app more than the ring holds is reported as lost. For a broadcast of another app let the
 extension write the files itself.
 
-Give the extension a small framework module of its own: a framework that also carries your UI would not fit the
-extension's memory limit of about 50 MB. It exports the recorder, so Swift uses the forwarder without a wrapper:
+The framework module exports the recorder, so Swift uses the forwarder without a wrapper:
 
 ```kotlin
 // broadcast/build.gradle.kts
@@ -264,6 +263,7 @@ Ask for 8, 12, 16, 24 or 48 kHz, mono or stereo. AAC stays unavailable on Linux:
 | `InterruptionReason` | Cause |
 |---|---|
 | `AudioSessionInterrupted(wasSuspended)` | iOS: call, Siri, another app, or the app was suspended |
+| `BuiltInMicrophoneMuted` | iOS: the hardware muted the built-in microphone (a closed iPad cover) |
 | `MicrophoneSilenced` | Android 10+: the system silenced the input (another app, or background without a service) |
 | `EngineDied(platformCode)` | the media service or stream failed |
 | `InputDeviceLost` | the device went away under `DeviceLossPolicy.STOP` |
@@ -275,7 +275,7 @@ With `InterruptionPolicy.CONTINUE` the first two carry on when the system allows
 ## Watching events
 
 `events` delivers, with frame positions: `InputStarted` (the microphone really delivers), `InputChanged`,
-`InputSilenced`, `AudioLost`, `Interrupted`, `InterruptionEnded`, `ProcessingChanged`, `SilenceChanged`,
+`InputSilenced`, `OutputChanged`, `AudioLost`, `Interrupted`, `InterruptionEnded`, `ProcessingChanged`, `SilenceChanged`,
 `MonitoringStopped`, `TriggerFired`, `OutputFailed`, `PartCompleted`, `ExtensionFileFailed`, `EventsLost`. Collect before `prepare` to see
 everything.
 

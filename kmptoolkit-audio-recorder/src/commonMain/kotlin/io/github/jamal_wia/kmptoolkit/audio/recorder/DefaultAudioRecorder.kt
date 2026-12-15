@@ -309,6 +309,8 @@ internal class DefaultAudioRecorder(
         }
     }
 
+    override suspend fun support(request: RecordingRequest): SupportReport = engine.supportReport(request)
+
     // --- prepare ---
 
     override suspend fun prepare(request: RecordingRequest): RecorderResult<PreparedRecording> {
@@ -547,11 +549,6 @@ internal class DefaultAudioRecorder(
         if (request.privacySensitive) {
             (report.privacySensitive as? Support.No)?.let {
                 return RecorderError.UnsupportedCaptureOption(CaptureOption.PRIVACY_SENSITIVE, it.reason)
-            }
-        }
-        if (request.attributionTag != null) {
-            (report.attribution as? Support.No)?.let {
-                return RecorderError.UnsupportedCaptureOption(CaptureOption.ATTRIBUTION, it.reason)
             }
         }
         val pcm: PcmFormat = pcmOf(request)

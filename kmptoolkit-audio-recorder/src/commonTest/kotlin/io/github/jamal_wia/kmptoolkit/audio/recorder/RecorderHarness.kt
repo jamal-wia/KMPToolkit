@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.files.Paths
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.AudioEncoder
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.AudioInputEngine

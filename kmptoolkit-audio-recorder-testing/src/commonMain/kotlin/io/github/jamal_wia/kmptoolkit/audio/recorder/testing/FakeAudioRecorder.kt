@@ -2,6 +2,7 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.testing
 
+import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Applied
@@ -33,6 +34,8 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.nanoseconds
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -89,6 +92,9 @@ public class FakeAudioRecorder(
     /** What the fake answers to the permission check of [prepare]. */
     public var permissionGranted: Boolean = true
 
+    /** The answer of [support]; by default everything is supported. */
+    public var supportReport: SupportReport = everythingSupported()
+
     /** The input the next [prepare] reports. */
     public var actualInput: ActualInput? = null
 
@@ -127,6 +133,8 @@ public class FakeAudioRecorder(
         scriptedResult = result
     }
 
+    override suspend fun support(request: RecordingRequest): SupportReport = supportReport
+
     override suspend fun prepare(request: RecordingRequest): RecorderResult<PreparedRecording> {
         val current: RecorderState = _state.value
         if (current == RecorderState.Released) return released(RecorderOperation.PREPARE)
@@ -159,7 +167,7 @@ public class FakeAudioRecorder(
         return RecorderResult.Success(
             PreparedRecording(
                 request.id, format(request), actualInput, applied, files,
-                audio = audioOfRecording?.receiveAsFlow(),
+                audio = audioOfRecording?.let { singleCollector(it) },
             ),
         )
     }
@@ -430,5 +438,20 @@ public class FakeAudioRecorder(
 
         private fun <T> hotFlow(): MutableSharedFlow<T> =
             MutableSharedFlow(extraBufferCapacity = BUFFER, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    }
+}
+
+/** As the real [PreparedRecording.audio]: one collector at a time, the second fails. */
+private fun singleCollector(channel: Channel<AudioChunk>): Flow<AudioChunk> {
+    val collected: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    return flow {
+        check(collected.compareAndSet(expect = false, update = true)) {
+            "PreparedRecording.audio has one collector at a time; collect AudioRecorder.audio for several"
+        }
+        try {
+            emitAll(channel.receiveAsFlow())
+        } finally {
+            collected.value = false
+        }
     }
 }

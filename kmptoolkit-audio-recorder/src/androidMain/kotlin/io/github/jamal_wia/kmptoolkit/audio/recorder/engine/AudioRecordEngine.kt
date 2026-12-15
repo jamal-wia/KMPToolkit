@@ -8,10 +8,8 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.PerTrackRates
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceId
-import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioOutputKind
-import io.github.jamal_wia.kmptoolkit.audio.recorder.BuiltInOutput
-import io.github.jamal_wia.kmptoolkit.audio.recorder.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PlaybackPolicy
+import io.github.jamal_wia.kmptoolkit.audio.recorder.playbackOrDefault
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AppliedProcessing
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Applied
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
@@ -30,6 +28,9 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.StartRefusal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
+import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
@@ -70,6 +71,7 @@ internal class AudioRecordEngine(
     private val monitoringSupport: (RecordingRequest) -> Support = { Support.Unknown },
     private val communicationMode: () -> AutoCloseable = { AutoCloseable {} },
     private val playback: PlaybackPort = NoPlaybackPort,
+    private val attributionTag: String? = null,
 ) : AudioInputEngine, PerTrackRates {
 
     private val session: MutableStateFlow<Session?> = MutableStateFlow(null)
@@ -115,15 +117,7 @@ internal class AudioRecordEngine(
                 microphone == null -> no(UnsupportedCode.COMBINATION_NOT_OFFERED)
                 else -> Support.Supported
             },
-            attribution = attributionSupport(request.attributionTag),
         )
-    }
-
-    private fun attributionSupport(tag: String?): Support = when {
-        records.sdk < 31 -> Support.No(Unsupported(UnsupportedCode.OS_VERSION_TOO_OLD, "31"))
-        // The system refuses a tag the manifest does not declare only once a record is built or started.
-        tag != null && !records.declaresAttribution(tag) -> no(UnsupportedCode.COMBINATION_NOT_OFFERED)
-        else -> Support.Supported
     }
 
     /** Whether the record of [request] holds the communication mode, the only one in which playback can be routed. */
@@ -300,8 +294,8 @@ internal class AudioRecordEngine(
 
         /** Wishes the built-in output of the policy, unless the input is a Bluetooth headset, which carries both. */
         private fun wishBuiltIn() {
-            val policy: PlaybackPolicy = request.playback ?: return
             if (request.sources.microphoneInput is InputSelection.BluetoothHeadset) return
+            val policy: PlaybackPolicy = request.playbackOrDefault
             builtIn = playback.wishBuiltIn(policy.builtInOutput)
         }
 
@@ -385,7 +379,8 @@ internal class AudioRecordEngine(
             mode = communicationMode()
             inCommunication.value = true
             tellOutput()
-            return builtIn?.refused != true
+            // Only a wish the app expressed is refused; the default is a best effort.
+            return request.playback == null || builtIn?.refused != true
         }
 
         private fun releaseMode() {
@@ -555,7 +550,7 @@ internal class AudioRecordEngine(
                                 from,
                                 playback,
                                 privacySensitive = isMicrophone && request.privacySensitive,
-                                attributionTag = request.attributionTag,
+                                attributionTag = attributionTag,
                             )
                             val record: AudioRecordPort = when (val creation: RecordCreation = records.create(spec)) {
                                 is RecordCreation.Created -> creation.record
