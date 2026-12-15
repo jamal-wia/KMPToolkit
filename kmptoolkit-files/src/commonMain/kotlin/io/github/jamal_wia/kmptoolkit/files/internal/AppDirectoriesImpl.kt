@@ -7,6 +7,8 @@ import io.github.jamal_wia.kmptoolkit.files.FileAccess
 import io.github.jamal_wia.kmptoolkit.files.FileError
 import io.github.jamal_wia.kmptoolkit.files.FileNames
 import io.github.jamal_wia.kmptoolkit.files.FileResult
+import io.github.jamal_wia.kmptoolkit.files.spi.PathSyntaxAware
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 
 /** How a root relates to the platform's backup. */
 internal enum class BackupSupport {
@@ -18,6 +20,14 @@ internal enum class BackupSupport {
 
     /** Backed up and cannot be marked. */
     Unsupported,
+}
+
+/** The path rules [files] reads: its own when it says, else the host's. */
+@OptIn(ToolkitInternalApi::class)
+internal fun pathRulesOf(files: FileAccess): PathRules = when ((files as? PathSyntaxAware)?.windowsPaths) {
+    true -> PathRules.Windows
+    false -> PathRules.Posix
+    null -> PathRules.host
 }
 
 /**
@@ -42,7 +52,7 @@ internal class AppDirectoriesImpl(
         if (wantsExclusion && mode == BackupSupport.Unsupported) {
             return FileResult.Failure(FileError.Unsupported(base))
         }
-        val path: String = PathRules.host.join(base, name)
+        val path: String = pathRulesOf(files).join(base, name)
         val made: FileResult<Unit> = files.createDirectories(path, durable = true)
         if (made is FileResult.Failure) return made
         if (wantsExclusion && mode == BackupSupport.Markable) {

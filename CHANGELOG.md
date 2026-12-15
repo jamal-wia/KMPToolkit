@@ -192,6 +192,8 @@ player joins the audio player, and the iOS audio and video modules share one aud
   it loaded; `release`, `unload` and `prepare` from a background thread wait for an event being delivered on the main
   thread, so it cannot reach the next source; a seek or `stop()` from a background thread made as the source reached its
   end wins over that end.
+- `kmptoolkit-files`: `createAppDirectories` on the desktop JVM judges and joins paths by the syntax its `FileAccess`
+  reads, so it works with the POSIX `FakeFileAccess` of `kmptoolkit-files-testing` on a Windows host.
 - `kmptoolkit-storage` (desktop): on Windows a store whose name cannot be a file name (`a:b`, `CON`) answers with a
   typed failure instead of throwing, and a read that meets a concurrent write or clear is retried instead of
   failing with "access denied".

@@ -517,6 +517,10 @@ public final class io/github/jamal_wia/kmptoolkit/files/spi/FoldCaseKt {
 	public static final fun foldCaseForKey (Ljava/lang/String;)Ljava/lang/String;
 }
 
+public abstract interface class io/github/jamal_wia/kmptoolkit/files/spi/PathSyntaxAware {
+	public abstract fun getWindowsPaths ()Z
+}
+
 public abstract interface class io/github/jamal_wia/kmptoolkit/files/spi/ReadableFile {
 	public abstract fun close ()V
 	public abstract fun read ([BII)I

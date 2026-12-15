@@ -6,6 +6,7 @@ import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.files.FileAccess
 import io.github.jamal_wia.kmptoolkit.files.FileAccessConfig
 import io.github.jamal_wia.kmptoolkit.files.FileError
+import io.github.jamal_wia.kmptoolkit.files.spi.PathSyntaxAware
 import io.github.jamal_wia.kmptoolkit.files.spi.fileAccessOver
 
 /**
@@ -29,7 +30,11 @@ public class FakeFileAccess private constructor(
     private val caseSensitive: Boolean,
     private val config: FileAccessConfig,
     private val engine: FileAccess,
-) : FileAccess by engine {
+) : FileAccess by engine, PathSyntaxAware {
+
+    /** POSIX on every host. */
+    override val windowsPaths: Boolean
+        get() = ops.windowsPaths
 
     public constructor(
         caseSensitive: Boolean = true,

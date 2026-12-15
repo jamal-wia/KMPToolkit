@@ -30,7 +30,9 @@ An in-memory `FileAccess` that runs the **real engine**: the atomic replace, the
 cross-volume copy, recursive delete, sweep and free-space algorithms are the production code, and only
 the file system underneath is simulated. It therefore cannot drift from the device behaviour the way a
 hand-written fake does. POSIX path syntax on every host — build its paths as strings (`"/data/x"`), not
-with `Paths` or `java.io.File`. Thread-safe.
+with `Paths` or `java.io.File`. `createAppDirectories(filesDirectory = "/files", files = FakeFileAccess())` works on a
+Windows host too: the directories follow the fake's POSIX paths, and `temporaryDirectory` becomes `/tmp` there.
+Thread-safe.
 
 ```kotlin
 val files = FakeFileAccess()

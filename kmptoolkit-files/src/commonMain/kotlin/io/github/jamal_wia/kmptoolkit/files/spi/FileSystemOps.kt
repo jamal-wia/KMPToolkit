@@ -139,6 +139,20 @@ public interface ReadableFile {
 }
 
 /**
+ * The path syntax a [io.github.jamal_wia.kmptoolkit.files.FileAccess] reads, when it is not the host's to decide:
+ * the engine answers for its [FileSystemOps], and an in-memory file system answers POSIX on a Windows host too.
+ *
+ * Internal API: may change in any release.
+ *
+ * @since 8.0.0
+ */
+@ToolkitInternalApi
+public interface PathSyntaxAware {
+    /** As [FileSystemOps.windowsPaths]. */
+    public val windowsPaths: Boolean
+}
+
+/**
  * The real engine over [ops]. Used by every platform factory and by `kmptoolkit-files-testing`.
  *
  * @since 5.0.0

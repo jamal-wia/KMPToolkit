@@ -72,11 +72,13 @@ sealed interface io.github.jamal_wia.kmptoolkit.files.testing/FakeEntry { // io.
     }
 }
 
-final class io.github.jamal_wia.kmptoolkit.files.testing/FakeFileAccess : io.github.jamal_wia.kmptoolkit.files/FileAccess { // io.github.jamal_wia.kmptoolkit.files.testing/FakeFileAccess|null[0]
+final class io.github.jamal_wia.kmptoolkit.files.testing/FakeFileAccess : io.github.jamal_wia.kmptoolkit.files.spi/PathSyntaxAware, io.github.jamal_wia.kmptoolkit.files/FileAccess { // io.github.jamal_wia.kmptoolkit.files.testing/FakeFileAccess|null[0]
     constructor <init>(kotlin/Boolean = ..., io.github.jamal_wia.kmptoolkit.files/FileAccessConfig = ...) // io.github.jamal_wia.kmptoolkit.files.testing/FakeFileAccess.<init>|<init>(kotlin.Boolean;io.github.jamal_wia.kmptoolkit.files.FileAccessConfig){}[0]
 
     final val operations // io.github.jamal_wia.kmptoolkit.files.testing/FakeFileAccess.operations|{}operations[0]
         final fun <get-operations>(): kotlin.collections/List<io.github.jamal_wia.kmptoolkit.files.testing/FakeOperationRecord> // io.github.jamal_wia.kmptoolkit.files.testing/FakeFileAccess.operations.<get-operations>|<get-operations>(){}[0]
+    final val windowsPaths // io.github.jamal_wia.kmptoolkit.files.testing/FakeFileAccess.windowsPaths|{}windowsPaths[0]
+        final fun <get-windowsPaths>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.files.testing/FakeFileAccess.windowsPaths.<get-windowsPaths>|<get-windowsPaths>(){}[0]
 
     final var beforeOperation // io.github.jamal_wia.kmptoolkit.files.testing/FakeFileAccess.beforeOperation|{}beforeOperation[0]
         final fun <get-beforeOperation>(): kotlin/Function2<io.github.jamal_wia.kmptoolkit.files.testing/FakeOperation, kotlin/String, kotlin/Unit>? // io.github.jamal_wia.kmptoolkit.files.testing/FakeFileAccess.beforeOperation.<get-beforeOperation>|<get-beforeOperation>(){}[0]

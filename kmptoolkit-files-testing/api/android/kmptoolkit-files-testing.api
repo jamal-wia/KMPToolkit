@@ -35,7 +35,7 @@ public final class io/github/jamal_wia/kmptoolkit/files/testing/FakeEntry$Symbol
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class io/github/jamal_wia/kmptoolkit/files/testing/FakeFileAccess : io/github/jamal_wia/kmptoolkit/files/FileAccess {
+public final class io/github/jamal_wia/kmptoolkit/files/testing/FakeFileAccess : io/github/jamal_wia/kmptoolkit/files/FileAccess, io/github/jamal_wia/kmptoolkit/files/spi/PathSyntaxAware {
 	public fun <init> (ZLio/github/jamal_wia/kmptoolkit/files/FileAccessConfig;)V
 	public synthetic fun <init> (ZLio/github/jamal_wia/kmptoolkit/files/FileAccessConfig;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun crashAfter (Lio/github/jamal_wia/kmptoolkit/files/testing/FakeOperation;I)V
@@ -57,6 +57,7 @@ public final class io/github/jamal_wia/kmptoolkit/files/testing/FakeFileAccess :
 	public final fun getHardLinksSupported ()Z
 	public final fun getNowMillis ()J
 	public final fun getOperations ()Ljava/util/List;
+	public fun getWindowsPaths ()Z
 	public final fun isOwnerOnly (Ljava/lang/String;)Z
 	public fun list (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/files/FileResult;
 	public final fun markAllDurable ()V
