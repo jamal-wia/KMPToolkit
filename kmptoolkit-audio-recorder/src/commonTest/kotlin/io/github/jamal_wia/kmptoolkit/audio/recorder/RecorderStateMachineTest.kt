@@ -135,7 +135,7 @@ class RecorderStateMachineTest {
         val harness = Harness(this)
         val asked = RecordingRequest(
             outputs = RecordingOutputs(stream = StreamOutput()),
-            playback = PlaybackPolicy(),
+            playback = PlaybackPolicy(otherApps = OtherAppsAudio.PAUSE),
         )
 
         // The report of an engine that says nothing about policies is a refusal, not silence.
@@ -145,7 +145,7 @@ class RecorderStateMachineTest {
         )
         assertTrue(harness.engine.calls.none { it == "open" })
 
-        // Without a wish the platform does what it does.
+        // Without a wish the default is asked for, and a platform that cannot follow it is not refused.
         val unasked = RecordingRequest(outputs = RecordingOutputs(stream = StreamOutput()))
         assertTrue(harness.recorder.prepare(unasked).isSuccess)
         harness.recorder.release()
@@ -176,6 +176,25 @@ class RecorderStateMachineTest {
             RecorderError.UnsupportedPlayback(refusal.reason),
             harness.recorder.prepare(asked(BuiltInOutput.EARPIECE)).errorOrNull(),
         )
+        harness.recorder.release()
+    }
+
+    @Test
+    fun withoutAPolicy_otherAppsArePausedWhereThePlatformCanAndGoOnElsewhere() = runTest {
+        val harness = Harness(this)
+        val unasked = RecordingRequest(outputs = RecordingOutputs(stream = StreamOutput()))
+        val refusal = Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
+        // A platform that can pause, then one that can only mix.
+        val cases: List<Pair<Boolean, OtherAppsAudio>> =
+            listOf(true to OtherAppsAudio.PAUSE, false to OtherAppsAudio.MIX)
+        for ((canPause, expected) in cases) {
+            harness.engine.supportAnswer = { request ->
+                val followed: Boolean = canPause || request.playback?.otherApps.let { it == null || it == OtherAppsAudio.MIX }
+                ScriptedEngine.report(playback = if (followed) Support.Supported else refusal)
+            }
+
+            assertEquals(expected, harness.recorder.prepare(unasked).getOrNull()!!.otherApps)
+        }
         harness.recorder.release()
     }
 

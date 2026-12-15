@@ -124,11 +124,13 @@ internal class AudioRecordEngine(
     private fun communicates(request: RecordingRequest): Boolean = request.sources.microphoneInput != null &&
         processing.source(request.processing) == MediaRecorder.AudioSource.VOICE_COMMUNICATION
 
+    private fun capturesDevice(request: RecordingRequest): Boolean =
+        request.sources.microphoneInput == null || request.sources.layout != null
+
     private fun playbackSupport(request: RecordingRequest): Support {
         val policy: PlaybackPolicy = request.playback ?: return Support.Supported
         // Stopping or ducking other apps would silence the very audio a device recording is after.
-        val capturesDevice: Boolean = request.sources.microphoneInput == null || request.sources.layout != null
-        if (capturesDevice && policy.otherApps != OtherAppsAudio.MIX) return no(UnsupportedCode.COMBINATION_NOT_OFFERED)
+        if (capturesDevice(request) && policy.otherApps != OtherAppsAudio.MIX) return no(UnsupportedCode.COMBINATION_NOT_OFFERED)
         // Media playback comes out of the loudspeaker by itself; the earpiece exists only for a call.
         if (policy.builtInOutput == BuiltInOutput.EARPIECE) {
             if (!communicates(request)) return no(UnsupportedCode.COMBINATION_NOT_OFFERED)
@@ -273,15 +275,17 @@ internal class AudioRecordEngine(
 
         /** Takes the focus the policy asks for; false when the system refuses it. */
         private fun holdFocus(): Boolean {
-            val others: OtherAppsAudio = request.playback?.otherApps ?: return true
-            if (others == OtherAppsAudio.MIX || focus != null) return true
-            focus = playback.holdFocus(others)
-            return focus != null || request.playback?.otherAppsRequired == false
+            val policy: PlaybackPolicy = request.playbackOrDefault
+            if (policy.otherApps == OtherAppsAudio.MIX || focus != null) return true
+            // A best-effort pause would silence the very audio a device recording is after.
+            if (!policy.otherAppsRequired && capturesDevice(request)) return true
+            focus = playback.holdFocus(policy.otherApps)
+            return focus != null || !policy.otherAppsRequired
         }
 
         /** MIX when a best-effort focus was asked for and refused. */
         fun mixedInstead(): OtherAppsAudio? {
-            val others: OtherAppsAudio = request.playback?.otherApps ?: return null
+            val others: OtherAppsAudio = request.playbackOrDefault.otherApps
             return OtherAppsAudio.MIX.takeIf { others != OtherAppsAudio.MIX && focus == null }
         }
 

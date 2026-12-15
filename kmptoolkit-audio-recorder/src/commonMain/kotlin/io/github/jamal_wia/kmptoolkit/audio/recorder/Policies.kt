@@ -23,10 +23,11 @@ public enum class DeviceLossPolicy { FOLLOW_SYSTEM, STOP }
 /**
  * What playback does while this recording holds the microphone: an explicit wish of the app.
  *
- * A request without one ([RecordingRequest.playback] is null) adds no wish of its own: wherever the library manages
- * the audio it behaves as `PlaybackPolicy()`, on every platform the loudspeaker when no headset is connected and other
- * apps' audio going on; where the app manages the audio session itself (iOS), nothing is touched. A request with one
- * is honoured or refused, never silently ignored:
+ * A request without one ([RecordingRequest.playback] is null) behaves as `PlaybackPolicy()`: the loudspeaker when no
+ * headset is connected, and other apps' audio paused where the platform can (Android and iOS; it goes on on desktop,
+ * in a recording of what the device plays, and where the app manages the audio session itself). To keep other apps
+ * playing, ask for [OtherAppsAudio.MIX]. A request with a policy is honoured or refused, never silently ignored
+ * (but see [otherAppsRequired]):
  * [SupportReport.playback] answers in advance, `prepare` fails with [RecorderError.UnsupportedPlayback] where the
  * platform cannot do it, and with [RecorderError.StartRefused] ([StartRefusal.SESSION_REFUSED]) where the system
  * refuses to set it up. Where the sound actually goes is told by [PreparedRecording.output] and
@@ -41,7 +42,8 @@ public enum class DeviceLossPolicy { FOLLOW_SYSTEM, STOP }
  * With [otherAppsRequired] false, [otherApps] is a best effort, as [Toggle.IF_AVAILABLE] is for processing: it is
  * applied where the platform can, and where it cannot or the system refuses it, the recording goes ahead and other
  * apps' audio goes on; `prepare` never fails for it. [PreparedRecording.otherApps] says what was asked of the platform
- * in the end. [builtInOutput] stays a wish that is honoured or refused.
+ * in the end. [BuiltInOutput.EARPIECE] stays a wish that is honoured or refused; a
+ * refused route to the loudspeaker, the default, is ignored like the rest.
  *
  * The suite's players in the app are never stopped by a recording. On Android a player of your own that handles
  * audio focus sees [OtherAppsAudio.STOP], [OtherAppsAudio.PAUSE] and [OtherAppsAudio.DUCK] as another application's
@@ -51,9 +53,16 @@ public enum class DeviceLossPolicy { FOLLOW_SYSTEM, STOP }
  */
 public class PlaybackPolicy(
     public val builtInOutput: BuiltInOutput = BuiltInOutput.LOUDSPEAKER,
-    public val otherApps: OtherAppsAudio = OtherAppsAudio.MIX,
+    public val otherApps: OtherAppsAudio,
     public val otherAppsRequired: Boolean = true,
 ) {
+    /**
+     * The default about other apps: they are paused wherever the platform can, so that music is not heard by the
+     * microphone, and `prepare` never fails for it.
+     */
+    public constructor(builtInOutput: BuiltInOutput = BuiltInOutput.LOUDSPEAKER) :
+        this(builtInOutput, OtherAppsAudio.PAUSE, otherAppsRequired = false)
+
     override fun equals(other: Any?): Boolean =
         this === other || other is PlaybackPolicy && builtInOutput == other.builtInOutput && otherApps == other.otherApps &&
             otherAppsRequired == other.otherAppsRequired

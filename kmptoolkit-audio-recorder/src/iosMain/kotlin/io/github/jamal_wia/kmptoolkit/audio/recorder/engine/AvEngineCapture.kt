@@ -3,6 +3,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionOptions
+import io.github.jamal_wia.kmptoolkit.audio.recorder.playbackOrDefault
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Applied
@@ -482,7 +483,7 @@ internal class AvEngineCapture(
             return try {
                 session.acquire(need(options, stops)).also { othersMixed = false }
             } catch (refused: AudioSessionRefusedException) {
-                val bestEffort: Boolean = request.playback?.otherAppsRequired == false && !options.mixWithOthers
+                val bestEffort: Boolean = !request.playbackOrDefault.otherAppsRequired && !options.mixWithOthers
                 // The coordinator's own refusal (the microphone is taken) is none of the other apps' business.
                 if (!bestEffort || refused.errorDomain == "kmptoolkit") throw refused
                 session.acquire(need(options.copy(mixWithOthers = true, duckOthers = false), stops = false))

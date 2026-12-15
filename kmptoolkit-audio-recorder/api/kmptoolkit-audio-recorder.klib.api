@@ -1818,7 +1818,8 @@ final class io.github.jamal_wia.kmptoolkit.audio.recorder/PlannedFile { // io.gi
 }
 
 final class io.github.jamal_wia.kmptoolkit.audio.recorder/PlaybackPolicy { // io.github.jamal_wia.kmptoolkit.audio.recorder/PlaybackPolicy|null[0]
-    constructor <init>(io.github.jamal_wia.kmptoolkit.core.audio/BuiltInOutput = ..., io.github.jamal_wia.kmptoolkit.core.audio/OtherAppsAudio = ..., kotlin/Boolean = ...) // io.github.jamal_wia.kmptoolkit.audio.recorder/PlaybackPolicy.<init>|<init>(io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput;io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio;kotlin.Boolean){}[0]
+    constructor <init>(io.github.jamal_wia.kmptoolkit.core.audio/BuiltInOutput = ...) // io.github.jamal_wia.kmptoolkit.audio.recorder/PlaybackPolicy.<init>|<init>(io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput){}[0]
+    constructor <init>(io.github.jamal_wia.kmptoolkit.core.audio/BuiltInOutput = ..., io.github.jamal_wia.kmptoolkit.core.audio/OtherAppsAudio, kotlin/Boolean = ...) // io.github.jamal_wia.kmptoolkit.audio.recorder/PlaybackPolicy.<init>|<init>(io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput;io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio;kotlin.Boolean){}[0]
 
     final val builtInOutput // io.github.jamal_wia.kmptoolkit.audio.recorder/PlaybackPolicy.builtInOutput|{}builtInOutput[0]
         final fun <get-builtInOutput>(): io.github.jamal_wia.kmptoolkit.core.audio/BuiltInOutput // io.github.jamal_wia.kmptoolkit.audio.recorder/PlaybackPolicy.builtInOutput.<get-builtInOutput>|<get-builtInOutput>(){}[0]
