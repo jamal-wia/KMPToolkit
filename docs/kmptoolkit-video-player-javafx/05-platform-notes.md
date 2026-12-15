@@ -358,3 +358,16 @@ source switches before they reach the engine.
 On the machine measured for 7.0.0, a speed set while paused (or before load), then `seekTo(0)` and `play()`, left
 the player `Playing` with the playhead at 0 in about one play in five (13 of 60 and 11 of 60 probe trials); a
 `seekTo` of the current position recovers it in about a second.
+
+Fixed in 8.0.0 for the engine: the cause is a rate change inside the freeze window of a `play()` that comes 100 ms or more after
+its seek (a bare `MediaPlayer` given a speed within 150 ms of such a play stood at the seek target in 3 to 9 of 16 runs, and
+never when it was given 250 ms or more after the play). The engine now gives that speed 300 ms after the play (0 of 14
+through the engine, where the same sequence stood in 12 of 25 before). A `seekTo` of the current position still recovers a
+player that an app drives to this state by other means.
+
+## Windows: freeing a player on a stalled network source
+
+On Windows `MediaPlayer.dispose()` of a player whose network source is still being read, with a body that stopped
+arriving, returns only when the connection ends (23 s in the probe, whether called on the toolkit thread or on another).
+The engine frees such a player on a thread of its own, so the toolkit thread, which the application shares, is not held
+meanwhile. The thread is a daemon and stays until the connection ends; macOS and Linux free the player inline.

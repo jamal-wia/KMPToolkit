@@ -864,7 +864,7 @@ internal class FxPlayback private constructor(
         // not "simplify" this away.
         native.clearEndOfMedia()
         native.cycleCount = 1
-        native.dispose()
+        host.offFx { native.dispose() }
         scratch = null
     }
 
