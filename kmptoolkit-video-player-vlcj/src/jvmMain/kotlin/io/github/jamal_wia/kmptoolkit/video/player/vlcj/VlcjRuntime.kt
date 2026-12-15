@@ -1,6 +1,8 @@
 package io.github.jamal_wia.kmptoolkit.video.player.vlcj
 
+import io.github.jamal_wia.kmptoolkit.video.player.VideoSize
 import java.nio.ByteBuffer
+import kotlinx.coroutines.flow.MutableStateFlow
 import uk.co.caprica.vlcj.factory.MediaPlayerFactory
 import uk.co.caprica.vlcj.factory.discovery.NativeDiscovery
 import uk.co.caprica.vlcj.media.Media
@@ -40,7 +42,7 @@ internal class VlcjRuntime(vlcArgs: List<String>) : VlcRuntime {
         player.videoSurface().set(surface)
         player.events().addMediaPlayerEventListener(PlayerEvents(callbacks))
         player.events().addMediaEventListener(MediaEvents(callbacks))
-        return VlcjNativePlayer(player, surface)
+        return VlcjNativePlayer(player, surface, sink)
     }
 
     override fun release() {
@@ -55,16 +57,20 @@ internal class VlcjRuntime(vlcArgs: List<String>) : VlcRuntime {
 private class VlcjNativePlayer(
     private val player: EmbeddedMediaPlayer,
     @Suppress("unused") private val surface: CallbackVideoSurface,
+    private val sink: FrameSink,
 ) : VlcNativePlayer {
 
-    override fun prepare(mrl: String, options: List<String>): Boolean =
-        player.media().prepare(mrl, *options.toTypedArray())
+    override fun prepare(mrl: String, options: List<String>): Boolean {
+        sink.picture.value = null
+        return player.media().prepare(mrl, *options.toTypedArray())
+    }
 
     override fun parse(): Boolean = player.media().parsing().parse(0, ParseFlag.PARSE_LOCAL, ParseFlag.PARSE_NETWORK)
 
     override fun parsedInfo(): VlcParsedInfo {
         val info = player.media().info()
         val video: VideoTrackInfo? = info.videoTracks().orEmpty().firstOrNull()
+        sink.picture.value = video?.takeIf { it.width() > 0 && it.height() > 0 }?.let { VideoSize(it.width(), it.height()) }
         return VlcParsedInfo(
             durationMs = info.duration(),
             trackCount = info.tracks().orEmpty().size,
@@ -138,14 +144,18 @@ private class MediaEvents(private val callbacks: VlcPlayerCallbacks) : MediaEven
 }
 
 /**
- * Asks VLC for RV32 at the decoded buffer size and hands each picture on. VLCJ reports the buffer
+ * Asks VLC for RV32 at the decoded buffer size, without the decoder's padding ([renderSize]), and hands each picture on. VLCJ reports the buffer
  * size as the "display" size too (no sample aspect ratio applied), so only the buffer size is passed.
  */
 private class FrameSink(private val callbacks: VlcPlayerCallbacks) : BufferFormatCallback, RenderCallback {
 
+    /** The picture size of the parsed video track, set on the engine's thread and read on libvlc's. */
+    val picture: MutableStateFlow<VideoSize?> = MutableStateFlow(null)
+
     override fun getBufferFormat(sourceWidth: Int, sourceHeight: Int): BufferFormat {
-        callbacks.bufferFormat(sourceWidth, sourceHeight)
-        return RV32BufferFormat(sourceWidth, sourceHeight)
+        val size: VideoSize = renderSize(sourceWidth, sourceHeight, picture.value)
+        callbacks.bufferFormat(size.width, size.height)
+        return RV32BufferFormat(size.width, size.height)
     }
 
     override fun newFormatSize(bufferWidth: Int, bufferHeight: Int, displayWidth: Int, displayHeight: Int) = Unit
