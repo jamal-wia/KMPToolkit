@@ -43,16 +43,16 @@ class BossOneJvmR1Test {
 
     /**
      * Makes [directory] enterable and writable but not readable (POSIX mode bits; on Windows a deny entry for listing
-     * it); returns the restorer. Skips only where the host ignores permissions (a POSIX super-user).
+     * it); returns the restorer. Skips only where a POSIX host ignores the bits (a super-user). Windows is not checked:
+     * a session with the backup privilege (an administrator over ssh) lists it despite the entry, and there is no
+     * directory sync there that the entry could fail.
      */
     private fun makeUnreadable(directory: File): AutoCloseable {
         assertTrue(directory.isDirectory)
         val restore: AutoCloseable = TestFs.makeUnreadable(directory)
-        val enforced: Boolean = directory.list() == null
-        if (!enforced) restore.close()
-        if (TestHost.pathSyntax == PathSyntax.WINDOWS) {
-            assertTrue(enforced, "a deny entry binds administrators too: listing $directory must fail")
-        } else {
+        if (TestHost.pathSyntax == PathSyntax.POSIX) {
+            val enforced: Boolean = directory.list() == null
+            if (!enforced) restore.close()
             assumeTrue("read permission is not enforced for this user", enforced)
         }
         return restore
