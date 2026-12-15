@@ -64,7 +64,8 @@ public object TestFs {
 
     /**
      * Makes [file] (or a directory's listing) unreadable and returns the restorer; see [makeUnwritable]
-     * for the mechanism and the limits.
+     * for the mechanism and the limits. One more on Windows: a process with the backup privilege enabled (an
+     * administrator's ssh session) still lists a directory denied this way.
      */
     public fun makeUnreadable(file: File): AutoCloseable {
         require(file.exists()) { "No such file: $file" }
