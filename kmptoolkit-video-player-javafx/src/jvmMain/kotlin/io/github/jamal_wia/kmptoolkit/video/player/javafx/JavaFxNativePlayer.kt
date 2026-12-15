@@ -53,6 +53,8 @@ internal object JavaFxHost : FxHost {
     }
 
     override fun hasExitedNow(): Boolean = FxThread.hasExited(wait = false)
+
+    override val pauseAtEndWedges: Boolean = System.getProperty("os.name").orEmpty().startsWith("Windows")
 }
 
 /**

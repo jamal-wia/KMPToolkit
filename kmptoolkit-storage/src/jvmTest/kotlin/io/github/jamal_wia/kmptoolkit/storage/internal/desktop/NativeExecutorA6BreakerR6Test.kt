@@ -21,6 +21,8 @@ import kotlin.test.assertTrue
 import kotlin.test.fail
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -420,10 +422,33 @@ class NativeExecutorA6BreakerR6Test {
         }
         val totals = "produced=$totalProduced delivered=$totalDelivered discarded=$totalDiscarded deliveryFailures=$totalDeliveryFailures"
         println("seed=$SEED A6 storm totals: $totals")
-        assertTrue(
-            totalDelivered > 0 && totalDiscarded > 0 && totalDeliveryFailures > 0,
-            "seed=$SEED control: the storm delivered nothing, discarded nothing or met no delivery failure: $totals",
-        )
+
+        // Control by construction, not by how often the storm happened to take each way: one value delivered, one
+        // discarded because its caller left while the call ran, one discarded because its delivery failed.
+        val secrets: List<Secret> = List(3) { Secret() }
+        val visits = AtomicInteger()
+        val executor = NativeExecutor(factory, beforeDelivery = {
+            if (visits.incrementAndGet() == 3) throw OutOfMemoryError("allocation failed while delivering (breaker A6 control)")
+        }).also { executors += it }
+        val running = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        runBlocking {
+            withTimeout(HANG_BOUND_MS.milliseconds) {
+                assertIs<NativeOutcome.Completed<ByteArray>>(executor.call(null, secrets[0].discard) { secrets[0].bytes })
+                val caller = async(start = CoroutineStart.UNDISPATCHED) {
+                    executor.call(null, secrets[1].discard) {
+                        running.countDown()
+                        await(release, "the release of the abandoned call")
+                        secrets[1].bytes
+                    }
+                }
+                await(running, "the start of the call to abandon")
+                caller.cancelAndJoin()
+                release.countDown()
+                assertIs<NativeOutcome.Threw>(executor.call(null, secrets[2].discard) { secrets[2].bytes })
+            }
+        }
+        assertEquals(listOf(0, 1, 1), secrets.map { it.discarded.size }, "control: what reached discard")
     }
 
     private companion object {

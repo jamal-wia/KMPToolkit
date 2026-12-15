@@ -270,8 +270,27 @@ class NativeExecutorA5BreakerR5Test {
         val totals = "deaths=$totalDeaths startFailures=$totalStartFailures deliveryFailures=$totalDeliveryFailures " +
             "refusedAsClosed=$totalRefusedAsClosed completed=$totalCompleted"
         println("seed=$SEED storm totals: $totals")
-        assertTrue(totalDeaths > 0 && totalStartFailures > 0 && totalDeliveryFailures > totalDeaths, "seed=$SEED control: the storm met no death, start failure or surviving delivery failure: $totals")
-        assertTrue(totalRefusedAsClosed > 0 && totalCompleted > 0, "seed=$SEED control: the storm closed no executor in flight or completed nothing: $totals")
+
+        // Control by construction, not by how often the storm happened to meet each event: two failed deliveries in a row
+        // kill the thread, its replacement cannot be started, the one after that serves, and a closed executor refuses.
+        val seam = DeliverySeam(failOn = setOf(1, 2))
+        val factory = DeathFactory(startFailsOn = { index: Int -> index == 2 })
+        val executor: NativeExecutor = executorOf(factory, seam)
+        runBlocking {
+            withTimeout(HANG_BOUND_SECONDS.seconds) {
+                assertIs<NativeOutcome.Threw>(executor.call<Int>(null) { 1 }, "control: both deliveries failed")
+                threads.last().join(HANG_BOUND_MS)
+                val noThread: NativeOutcome.Threw = assertIs<NativeOutcome.Threw>(executor.call<Int>(null) { 2 })
+                assertIs<OutOfMemoryError>(noThread.cause, "control: the replacement thread could not be started")
+                assertIs<NativeOutcome.Completed<Int>>(executor.call<Int>(null) { 3 }, "control: the executor recovers")
+                executor.close()
+                val refused: NativeOutcome.Threw = assertIs<NativeOutcome.Threw>(executor.call<Int>(null) { 4 })
+                assertIs<IllegalStateException>(refused.cause, "control: a closed executor refuses the call")
+            }
+        }
+        assertEquals(2, seam.thrown.get(), "control: the injected delivery failures")
+        assertEquals(1, factory.deaths.size, "control: one thread died of them")
+        assertEquals(1, factory.startFailures.get(), "control: one thread start failed")
     }
 
     private companion object {
