@@ -538,8 +538,13 @@ app sharing that code with desktop could not compile it for desktop without the 
     nothing. There is no signal to the caller for the plain store's degrade; keep a store on a local volume.
   - **Plain reads never wait.** A read takes no lock at all: every write publishes by atomic rename and `clear()` by one
     unlink, and a read opens the file once, so it sees a whole old or a whole new file, and a read racing a `clear()` sees the
-    file or no file. The read opens the file with share-delete semantics, so on Windows an open reader never makes another
-    process's rename fail. Every write answers within the 10 s budget above.
+    file or no file. On Windows a file that is open cannot be replaced, even when the reader opened it with share-delete
+    semantics: a write retries its rename for about 2 s while another process holds the file. A reader of the same process would
+    starve it (measured: 19 of 60 puts failed against four readers that reopen the store non-stop), so the reads and writes of one
+    process also pass a fair in-process read-write gate on Windows: a write waits only for the reads that already started, the
+    reads that come after it wait for the write, and a read gives up waiting after 250 ms and reads without the gate (a write
+    held up by another process never holds this process's reads for its whole retry). No other host has the gate. Every write
+    answers within the 10 s budget above.
   - Network file systems (NFS, SMB) may grant or refuse `tryLock` unreliably; keep a store on a local volume. Writes still
     never produce a torn file there, because every write is an atomic replace.
 - **Native key-store calls (internal, for the desktop secure store).** The OS key stores are reached through one

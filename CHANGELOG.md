@@ -189,6 +189,7 @@ player joins the audio player, and the iOS audio and video modules share one aud
 
 ### Fixed
 
+- `kmptoolkit-storage` (Windows): a `put` is no longer starved by readers of the same process that reopen the store without a pause; the store's reads and writes pass a fair in-process gate (a read waits for a running write for at most 250 ms). Another process holding the file is still retried for about 2 s.
 - `kmptoolkit-files` on a Windows JVM: the retry of a rename that Windows refuses with access-denied now lasts about 2 s (47 tries, 1 to 50 ms apart) instead of about 210 ms, so a reader that reopens the file without a pause no longer makes `writeAtomically` fail with `AccessDenied`.
 - `kmptoolkit-video-player-vlcj`: frames are the size of the picture; the decoder's alignment padding (rows of garbage
   under the picture, seen with libVLC 3 on Windows) is no longer part of them.
