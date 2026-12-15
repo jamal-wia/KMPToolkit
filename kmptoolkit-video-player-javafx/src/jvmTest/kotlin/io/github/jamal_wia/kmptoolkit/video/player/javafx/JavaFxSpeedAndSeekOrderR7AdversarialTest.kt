@@ -164,7 +164,9 @@ class JavaFxSpeedAndSeekOrderR7AdversarialTest {
                 // deferred speed is given back once the playhead has moved on: how long that takes is the platform's and the
                 // machine's, so the wait ends on the property reading 2.0, with a hang bound, and not on a fixed sleep.
                 var rate: Double? = null
+                // timing-hygiene-ignore: TH2 bound the wait ends on the rate reading 2.0; this is the hang bound only
                 val settleUntil: Long = System.nanoTime() + RATE_SETTLE_BOUND_NANOS
+                // timing-hygiene-ignore: TH2 bound the wait ends on the rate reading 2.0; this is the hang bound only
                 while (System.nanoTime() < settleUntil) {
                     rate = runBlocking { engine.inspectPlayback()?.rate }
                     if (rate == 2.0) break
