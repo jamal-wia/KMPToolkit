@@ -67,28 +67,23 @@ class UploaderWorkerScaleAdversarialTest {
         UploaderEngineRegistry.current?.let(UploaderEngineRegistry::unregister)
     }
 
+    private val sockets = ServerSideSockets()
+
     private fun serveAll(delayMillis: Long = 0L) {
-        thread(isDaemon = true) {
-            while (!server.isClosed) {
-                val socket: Socket = runCatching { server.accept() }.getOrNull() ?: return@thread
-                thread(isDaemon = true) {
-                    socket.use {
-                        it.soTimeout = 30_000
-                        val input = it.getInputStream()
-                        val buffer = ByteArray(64 * 1024)
-                        var tail = ""
-                        while (!tail.endsWith("0\r\n\r\n")) {
-                            val read: Int = runCatching { input.read(buffer) }.getOrDefault(-1)
-                            if (read < 0) return@thread
-                            tail = (tail + String(buffer, 0, read, Charsets.ISO_8859_1)).takeLast(16)
-                        }
-                        completedRequests.incrementAndGet()
-                        if (delayMillis > 0) Thread.sleep(delayMillis)
-                        runCatching {
-                            it.getOutputStream().write("HTTP/1.1 201 Created\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".encodeToByteArray())
-                        }
-                    }
-                }
+        sockets.serve(server) {
+            it.soTimeout = 30_000
+            val input = it.getInputStream()
+            val buffer = ByteArray(64 * 1024)
+            var tail = ""
+            while (!tail.endsWith("0\r\n\r\n")) {
+                val read: Int = runCatching { input.read(buffer) }.getOrDefault(-1)
+                if (read < 0) return@serve
+                tail = (tail + String(buffer, 0, read, Charsets.ISO_8859_1)).takeLast(16)
+            }
+            completedRequests.incrementAndGet()
+            if (delayMillis > 0) Thread.sleep(delayMillis)
+            runCatching {
+                it.getOutputStream().write("HTTP/1.1 201 Created\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".encodeToByteArray())
             }
         }
     }
@@ -136,6 +131,7 @@ class UploaderWorkerScaleAdversarialTest {
             frames.any { it.methodName.contains("writeMultipartBody") || it.className.contains("performMultipart") }
         }.keys.map { it.name }
         assertTrue(stuck.isEmpty(), "threads still inside a transfer: $stuck")
+        sockets.assertAllClosed(server)
         assertTrue(descriptors() - fdBefore <= 12, "descriptors grew from $fdBefore to ${descriptors()}")
     }
 

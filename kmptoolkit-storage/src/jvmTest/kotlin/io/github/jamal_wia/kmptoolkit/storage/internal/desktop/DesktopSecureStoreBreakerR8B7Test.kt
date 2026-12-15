@@ -161,7 +161,8 @@ class DesktopSecureStoreBreakerR8B7Test {
             withTimeout(HANG_BOUND) {
                 val targets: List<String> = listOf("t", "t.bin ", "t.ｂｉｎ", "t.bın", "t.biń", "t.bi")
                 for (chain: Boolean in listOf(false, true)) {
-                    // Windows drops a trailing space from a name, so there "t.bin " is the store name "t.bin" itself.
+                    // Windows drops a trailing space from a name, so there "t.bin " is the store name "t.bin" itself: that
+                    // answer is asserted by the next test.
                     for (name: String in targets.filter { TestHost.isValidHostFileName(it) }) {
                         SecureTestRig(DesktopOs.MACOS).use { rig: SecureTestRig ->
                             val label = "target '${name.map { if (it.code < 128) it.toString() else "U+%04X".format(it.code) }.joinToString("")}'${if (chain) " via a chain" else ""}"
@@ -188,6 +189,28 @@ class DesktopSecureStoreBreakerR8B7Test {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * On Windows a link to "t.bin " is a link to "t.bin": the store behaves for one exactly as for the other. Elsewhere
+     * the two are different files and the refusal of "t.bin " is asserted above.
+     */
+    @Test
+    fun `behind a link a trailing space is the exact name where the host drops it`() {
+        if (TestHost.isValidHostFileName("t.bin ")) return
+        runBlocking {
+            withTimeout(HANG_BOUND) {
+                suspend fun behind(name: String): List<Any?> = SecureTestRig(DesktopOs.MACOS).use { rig: SecureTestRig ->
+                    val elsewhere: File = File(rig.directory, "elsewhere").apply { mkdirs() }
+                    val target = File(elsewhere, name)
+                    target.writeText("the user's file")
+                    Files.createSymbolicLink(rig.dataFile().toPath(), target.toPath())
+                    val put: StorageResult<Unit> = rig.store(options = noUi).put("a", "1")
+                    listOf(put, rig.fake.callNames.toList(), quarantined(rig.directory).size, elsewhere.list()?.sorted())
+                }
+                assertEquals(behind("t.bin"), behind("t.bin "), "a trailing space the host drops changed the answer")
             }
         }
     }

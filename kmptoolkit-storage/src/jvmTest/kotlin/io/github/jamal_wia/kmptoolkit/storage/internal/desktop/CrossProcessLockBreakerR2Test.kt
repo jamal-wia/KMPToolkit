@@ -5,7 +5,9 @@ import io.github.jamal_wia.kmptoolkit.files.FileError
 import io.github.jamal_wia.kmptoolkit.files.FileResult
 import io.github.jamal_wia.kmptoolkit.files.WriteOptions
 import io.github.jamal_wia.kmptoolkit.files.createFileAccess
+import io.github.jamal_wia.kmptoolkit.testsupport.PathSyntax
 import io.github.jamal_wia.kmptoolkit.testsupport.TestFs
+import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import java.io.BufferedReader
 import java.io.File
 import java.io.IOException
@@ -15,6 +17,12 @@ import java.net.URLClassLoader
 import java.nio.channels.FileChannel
 import java.nio.channels.FileLock
 import java.nio.file.Files
+import java.nio.file.attribute.AclEntry
+import java.nio.file.attribute.AclEntryFlag
+import java.nio.file.attribute.AclEntryPermission
+import java.nio.file.attribute.AclEntryType
+import java.nio.file.attribute.AclFileAttributeView
+import java.nio.file.attribute.UserPrincipal
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
@@ -26,6 +34,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
@@ -96,23 +105,45 @@ class CrossProcessLockBreakerR2Test {
     }
 
     @Test
-    fun `a lock file created on a volume without hard links is still owner-only where the volume has permissions`() = runBlocking {
-        val probe = File(directory, "plain-probe")
-        Files.createFile(probe.toPath())
-        // On a POSIX host whose umask already hides group and other bits a plain create is owner-only too, so the
-        // control is made wide by hand there; a Windows directory hands the plain file the entries it inherits.
-        TestFs.widenAccess(probe)
-        assertFalse(TestFs.isOwnerOnly(probe), "control: the check tells a wide file apart")
-        val real: FileAccess = createFileAccess()
-        val noLinks = object : FileAccess by real {
-            override fun writeAtomically(path: String, bytes: ByteArray, options: WriteOptions): FileResult<Unit> =
-                if (path == lockFile.absolutePath) FileResult.Failure(FileError.Unsupported(path)) else real.writeAtomically(path, bytes, options)
-        }
+    fun `a lock file created on a volume without hard links is still owner-only where the volume has permissions`() {
+        // The control must be wide whatever this machine's defaults are: a plain create has to give others access, or
+        // the library need not narrow anything. POSIX takes that from the umask of the process, so the fallback runs in
+        // a child that clears it; a Windows directory hands a new file the inheritable entries set on it here.
+        if (TestHost.pathSyntax == PathSyntax.WINDOWS) letOthersReadNewFilesOf(directory)
+        val java: List<String> = listOf(
+            ProcessHandle.current().info().command().orElse(null) ?: File(File(System.getProperty("java.home"), "bin"), "java").path,
+            "-Xmx64m",
+            "-XX:+UseSerialGC",
+            "-cp",
+            System.getProperty("java.class.path"),
+            LockFallbackChild::class.java.name,
+            directory.path,
+        )
+        val command: List<String> =
+            if (TestHost.pathSyntax == PathSyntax.WINDOWS) java else listOf("/bin/sh", "-c", "umask 000; exec \"$0\" \"$@\"") + java
+        val process: Process = ProcessBuilder(command).redirectErrorStream(true).start()
+        children += process
+        val output: List<String> = CompletableFuture.supplyAsync {
+            BufferedReader(InputStreamReader(process.inputStream)).use { it.readLines() }
+        }.get(HANG_BOUND_SECONDS, TimeUnit.SECONDS)
 
-        assertIs<LockAcquisition.Held>(CrossProcessLock(noLinks).acquire(lockFile, prefix)).close()
+        assertEquals(
+            listOf("plain owner-only=false", "lock owner-only=true"),
+            output.filter { it.startsWith("plain ") || it.startsWith("lock ") },
+            "the plain-create fallback must not leave the lock file wide; child said $output",
+        )
+    }
 
-        assertTrue(lockFile.isFile, "control: the fallback created the lock file")
-        assertTrue(TestFs.isOwnerOnly(lockFile), "the plain-create fallback must not leave the lock file wide")
+    private fun letOthersReadNewFilesOf(target: File) {
+        val view: AclFileAttributeView = assertNotNull(Files.getFileAttributeView(target.toPath(), AclFileAttributeView::class.java))
+        // Account names are localised: the owner of the system directory is neither the current user nor SYSTEM.
+        val outsider: UserPrincipal = Files.getOwner(File(System.getenv("SystemRoot")).toPath())
+        view.acl = view.acl + AclEntry.newBuilder()
+            .setType(AclEntryType.ALLOW)
+            .setPrincipal(outsider)
+            .setPermissions(AclEntryPermission.READ_DATA)
+            .setFlags(AclEntryFlag.FILE_INHERIT)
+            .build()
     }
 
     @Test
@@ -249,5 +280,24 @@ object IsolatedLockContender {
             .acquire(File(lockPath), prefix)
         (outcome as? LockAcquisition.Held)?.close()
         outcome.toString()
+    }
+}
+
+/** Runs the no-hard-link fallback of the lock in a process whose new files are wide, and prints what it left. */
+object LockFallbackChild {
+    @JvmStatic
+    fun main(args: Array<String>): Unit = runBlocking {
+        val directory = File(args[0])
+        val lockFile = File(directory, "store.properties.lock")
+        val probe = File(directory, "plain-probe")
+        Files.createFile(probe.toPath())
+        println("plain owner-only=${TestFs.isOwnerOnly(probe)}")
+        val real: FileAccess = createFileAccess()
+        val noLinks = object : FileAccess by real {
+            override fun writeAtomically(path: String, bytes: ByteArray, options: WriteOptions): FileResult<Unit> =
+                if (path == lockFile.absolutePath) FileResult.Failure(FileError.Unsupported(path)) else real.writeAtomically(path, bytes, options)
+        }
+        (CrossProcessLock(noLinks).acquire(lockFile, "store.properties") as LockAcquisition.Held).close()
+        println("lock owner-only=${lockFile.isFile && TestFs.isOwnerOnly(lockFile)}")
     }
 }

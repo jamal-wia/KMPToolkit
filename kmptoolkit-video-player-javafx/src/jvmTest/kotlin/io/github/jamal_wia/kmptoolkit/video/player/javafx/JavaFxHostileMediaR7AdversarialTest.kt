@@ -10,6 +10,7 @@ import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.random.Random
+import kotlin.test.assertFailsWith
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -209,17 +210,19 @@ class JavaFxHostileMediaR7AdversarialTest {
                 problems += "$mode: $state"
                 continue
             }
-            // Windows refuses to delete or replace a file that is open: the refusal is the OS's answer to this hostile
-            // act, and the player must reach a sane state either way.
+            // Windows refuses to delete or replace a file that is open: that refusal is the OS's answer to this hostile
+            // act there, and it is asserted. Anywhere else the act must happen, or the mode tests nothing.
+            val windows: Boolean = System.getProperty("os.name").startsWith("Windows")
             fun replaceWith(other: File) {
-                try {
-                    Files.move(other.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-                } catch (refused: java.nio.file.FileSystemException) {
-                    println("R7 $mode refused by the file system: $refused")
+                val move = { Files.move(other.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING) }
+                if (windows) {
+                    assertFailsWith<java.nio.file.FileSystemException>("$mode: an open file was replaced") { move() }
+                } else {
+                    move()
                 }
             }
             when (mode) {
-                "delete" -> file.delete()
+                "delete" -> assertEquals(!windows, file.delete(), "$mode: delete of the loaded file")
                 "replace-by-rename" -> {
                     val other = File(dir.toFile(), "other.tmp").apply { writeBytes(clipBytes()) }
                     replaceWith(other)

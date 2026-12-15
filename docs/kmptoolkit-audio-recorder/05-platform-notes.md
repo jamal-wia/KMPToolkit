@@ -253,6 +253,10 @@ Behavior to know about:
 - Without an explicit `RecordingStorage` path the recorder uses the user's data directory
   (`~/Library/Application Support`, `%LOCALAPPDATA%`, `$XDG_DATA_HOME` or `~/.local/share`) and, under it, the name of the
   `jpackage` launcher, or else of the main class or jar the JVM was started with.
+- On Windows a recording file that is being written cannot be deleted, moved or replaced, by the app or by another
+  program that does not share delete access. A second recorder that prepares into a path the first one holds fails with
+  `RecorderError.OutputOpenFailed` and succeeds after the first one releases. On macOS and Linux the second one takes
+  the path over.
 
 ### macOS native (JDK 22+)
 

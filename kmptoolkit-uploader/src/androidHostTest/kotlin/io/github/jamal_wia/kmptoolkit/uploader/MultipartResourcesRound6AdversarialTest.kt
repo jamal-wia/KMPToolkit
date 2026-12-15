@@ -17,8 +17,9 @@ import kotlinx.coroutines.CancellationException
 /**
  * Round 6 (resource accounting): file descriptors and threads after the multipart transfer succeeded, was answered with
  * an error, was refused, was cut by the server, was cancelled mid-body and lost its source. Counted on the process
- * (`TestFs.openHandles`), after a warm-up, over many repetitions of every outcome, so a single leaked descriptor
- * per outcome shows as dozens.
+ * (`TestFs.openHandles`; only files on Windows), after a warm-up, over many repetitions of every outcome, so a
+ * single leaked descriptor per outcome shows as dozens. The sockets are checked on every host from the server's
+ * side ([ServerSideSockets]): the client must close every connection it made.
  */
 class MultipartResourcesRound6AdversarialTest {
 
@@ -38,25 +39,20 @@ class MultipartResourcesRound6AdversarialTest {
 
     private fun url(): String = "http://127.0.0.1:${server.localPort}/upload"
 
+    private val sockets = ServerSideSockets()
+
     private fun serve() {
-        thread(isDaemon = true) {
-            while (!server.isClosed) {
-                val socket: Socket = runCatching { server.accept() }.getOrNull() ?: return@thread
-                thread(isDaemon = true) {
-                    socket.use {
-                        it.soTimeout = 10_000
-                        val input = it.getInputStream()
-                        val buffer = ByteArray(16 * 1024)
-                        var tail = ""
-                        while (!tail.endsWith("0\r\n\r\n")) {
-                            val read: Int = runCatching { input.read(buffer) }.getOrDefault(-1)
-                            if (read < 0) return@thread
-                            tail = (tail + String(buffer, 0, read, Charsets.ISO_8859_1)).takeLast(16)
-                        }
-                        runCatching { respond.get()(it) }
-                    }
-                }
+        sockets.serve(server) {
+            it.soTimeout = 10_000
+            val input = it.getInputStream()
+            val buffer = ByteArray(16 * 1024)
+            var tail = ""
+            while (!tail.endsWith("0\r\n\r\n")) {
+                val read: Int = runCatching { input.read(buffer) }.getOrDefault(-1)
+                if (read < 0) return@serve
+                tail = (tail + String(buffer, 0, read, Charsets.ISO_8859_1)).takeLast(16)
             }
+            runCatching { respond.get()(it) }
         }
     }
 
@@ -120,11 +116,11 @@ class MultipartResourcesRound6AdversarialTest {
         serve()
         val modes: List<String> = listOf("ok", "error-body", "silent-close", "chunked", "cancel-mid-body", "source-vanished", "refused", "server-reset-after-headers")
         repeat(3) { modes.forEach(::run) } // warm-up: pools, class loading, the keep-alive timer
-        Thread.sleep(1_500)
+        sockets.assertAllClosed(server)
         val fdsBefore: Long = openFds()
         val threadsBefore: Int = Thread.getAllStackTraces().size
         repeat(25) { modes.forEach(::run) }
-        Thread.sleep(2_500) // the server's handler threads and a stack's idle connections wind down
+        sockets.assertAllClosed(server) // every socket, on every host; a stack's idle connections wind down here
         val fdsAfter: Long = openFds()
         val threadsAfter: Int = Thread.getAllStackTraces().size
         assertTrue(fdsAfter - fdsBefore <= 8, "open descriptors grew from $fdsBefore to $fdsAfter over 200 transfers")
@@ -141,11 +137,11 @@ class MultipartResourcesRound6AdversarialTest {
             }
         }
         repeat(3) { one() }
-        Thread.sleep(1_500)
+        sockets.assertAllClosed(server)
         val fdsBefore: Long = openFds()
         val threadsBefore: Int = Thread.getAllStackTraces().size
         repeat(30) { one() }
-        Thread.sleep(2_500)
+        sockets.assertAllClosed(server)
         assertTrue(openFds() - fdsBefore <= 8, "descriptors grew from $fdsBefore to ${openFds()} over 30 watched transfers")
         assertTrue(Thread.getAllStackTraces().size - threadsBefore <= 8, "threads grew over 30 watched transfers")
     }

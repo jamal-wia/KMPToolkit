@@ -49,9 +49,6 @@ class CrossProcessLockA5BreakerR5Test {
         directory.deleteRecursively()
     }
 
-    private fun assumeLinks() {
-    }
-
     private fun link(at: File, to: File): File {
         Files.createSymbolicLink(at.toPath(), to.toPath())
         assertTrue(Files.isSymbolicLink(at.toPath()), "control: ${at.name} is a link")
@@ -82,7 +79,6 @@ class CrossProcessLockA5BreakerR5Test {
 
     @Test
     fun `a link chain whose last link dangles fails at once and creates nothing at the end of the chain`() = runTest {
-        assumeLinks()
         val end = File(directory, "end-target")
         val middle: File = link(File(directory, "middle-link"), end)
         val lockFile: File = link(File(directory, "store.properties.lock"), middle)
@@ -96,7 +92,6 @@ class CrossProcessLockA5BreakerR5Test {
 
     @Test
     fun `a link whose target directory does not exist fails at once and creates no directory`() = runTest {
-        assumeLinks()
         val missingDirectory = File(directory, "not-mounted")
         val lockFile: File = link(File(directory, "store.properties.lock"), File(missingDirectory, "store.properties.lock"))
 
@@ -108,7 +103,6 @@ class CrossProcessLockA5BreakerR5Test {
 
     @Test
     fun `a link loop fails at once`() = runTest {
-        assumeLinks()
         val other = File(directory, "loop-other")
         val lockFile = File(directory, "store.properties.lock")
         link(other, lockFile)
@@ -122,7 +116,6 @@ class CrossProcessLockA5BreakerR5Test {
 
     @Test
     fun `a link to a directory fails at once and leaves the directory untouched`() = runTest {
-        assumeLinks()
         val target = File(directory, "a-directory").apply { assertTrue(mkdirs(), "control: the directory was made") }
         val lockFile: File = link(File(directory, "store.properties.lock"), target)
 
@@ -135,7 +128,6 @@ class CrossProcessLockA5BreakerR5Test {
 
     @Test
     fun `a link re-pointed between acquisitions is judged as it is at each acquisition`() = runTest {
-        assumeLinks()
         val target = File(directory, "real-target")
         val lockFile: File = link(File(directory, "store.properties.lock"), target)
 
@@ -155,7 +147,6 @@ class CrossProcessLockA5BreakerR5Test {
 
     @Test
     fun `a dangling link that appears during the attempt fails it at once and its target is not created`() = runTest {
-        assumeLinks()
         val lockFile = File(directory, "store.properties.lock")
         val target = File(directory, "late-target")
         val swapped = AtomicBoolean(false)

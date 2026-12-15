@@ -168,16 +168,18 @@ abstract class ZipRawNameRound11Contract {
     @Test
     fun `the extraction directory counts toward the limit so a name just over it is refused whatever its own length`() = runTest {
         val storage: DownloaderStorage = newStorage()
-        val probe = ArchiveUnit("basecounts")
-        val baseBytes: Int = stagingOf(storage, probe).encodeToByteArray().size
+        // A long unit id pads the staging directory, so the base is long whatever the host temp directory is.
+        val id: String = "basecounts-" + "p".repeat(120)
+        val baseBytes: Int = stagingOf(storage, ArchiveUnit(id)).encodeToByteArray().size
+        assertTrue(baseBytes > 100, "the base must be long enough to tell it from a small constant: $baseBytes")
         // "d/" x n + "f.bin" is 2n + 6 bytes below the extraction directory: n is chosen so that the whole path is one or two bytes
         // over the limit, while the name alone is far under it. A refusal happens before any file system call.
         val segments: Int = (entryPathLimit + 1 - baseBytes - 6 + 1) / 2
         val name: String = "d/".repeat(segments) + "f.bin"
-        assertTrue(name.length < entryPathLimit, "the name alone must be under the limit: ${name.length}")
+        assertTrue(name.length < entryPathLimit - 100, "the name alone must be far under the limit: ${name.length}")
         assertTrue(baseBytes + name.length + 1 > entryPathLimit, "the whole path must be over the limit")
 
-        assertCleanRefusal("basecounts", name)
+        assertCleanRefusal(id, name)
     }
 
     @Test

@@ -1,7 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.video.player
 
 import android.content.Context
-import android.os.Looper
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -9,7 +8,6 @@ import io.github.jamal_wia.kmptoolkit.video.player.Media3TestSupport.newEngine
 import io.github.jamal_wia.kmptoolkit.video.player.Media3TestSupport.runSuspending
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowLooper
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -19,10 +17,10 @@ import kotlin.test.assertTrue
  * D1 round 8, Q4: the resource budget of the real Media3 engine under Robolectric (the r7 round ran it only
  * on the fake engine). 200 prepare/play/release/dispose cycles and 1000 source swaps on one engine: one
  * ExoPlayer per engine and only the one the swaps share, every ExoPlayer released, no playback thread left
- * behind, nothing left queued on the main looper, and no listener call after the engine let go.
+ * behind, and no listener call after the engine let go.
  *
- * A released `ExoPlayer` ends its playback thread on its own, and a live one keeps posting to the main
- * looper, so the looper is only looked at once every playback thread has ended.
+ * A released `ExoPlayer` ends its playback thread on its own, so once every playback thread has ended nothing
+ * posts any more: whatever is still queued on the main looper is run then and must reach no listener.
  */
 @RunWith(AndroidJUnit4::class)
 class Media3ResourceBudgetR8AdversarialTest {
@@ -33,24 +31,43 @@ class Media3ResourceBudgetR8AdversarialTest {
         thread.isAlive && thread.name.startsWith("ExoPlayer")
     }
 
-    /** Waits for the playback threads to end (a hang bound, not a measurement), then drains what they posted. */
+    /** Waits for the playback threads to end (a hang bound, not a measurement). */
     private fun awaitPlaybackThreadsEnded(players: List<ExoPlayer>) {
         players.forEachIndexed { index: Int, player: ExoPlayer ->
             val thread: Thread = player.playbackLooper.thread
             thread.join(THREAD_END_HANG_GUARD_MS)
             assertFalse(thread.isAlive, "the playback thread of player $index did not end after its release")
         }
+    }
+
+    /**
+     * With every playback thread ended, nothing can post any more: whatever is still queued on the main looper is run
+     * now and must reach no listener and change no engine.
+     */
+    private fun assertTheLastDrainDeliversNothing(
+        engines: List<Media3VideoEngine>,
+        listeners: List<RecordingEngineListener>,
+    ) {
+        fun record(): List<Any?> = listeners.map { listener: RecordingEngineListener ->
+            listOf(listener.completions.toList(), listener.failures.toList(), listener.buffering.toList(), listener.sizes.toList())
+        } + engines.map { engine: Media3VideoEngine -> engine.durationMs() to engine.positionMs() }
+        val before: List<Any?> = record()
         ShadowLooper.idleMainLooper()
+        assertEquals(before, record(), "work left on the main looper reached a listener or changed a released engine")
     }
 
     @Test
     fun `two hundred engines each loaded played released and disposed leave no ExoPlayer and no thread behind`() {
         val created: MutableList<ExoPlayer> = mutableListOf()
         val threadsBefore: Int = exoPlayerThreads()
+        val engines: MutableList<Media3VideoEngine> = mutableListOf()
+        val listeners: MutableList<RecordingEngineListener> = mutableListOf()
         repeat(CYCLES) { cycle: Int ->
             val engine: Media3VideoEngine = newEngine(context, created = { player: ExoPlayer -> created += player })
             val listener = RecordingEngineListener()
             engine.setListener(listener)
+            engines += engine
+            listeners += listener
             runSuspending { engine.load(source) }.getOrThrow()
             engine.start()
             ShadowLooper.idleMainLooper()
@@ -73,7 +90,7 @@ class Media3ResourceBudgetR8AdversarialTest {
             exoPlayerThreads() <= threadsBefore + THREAD_SLACK,
             "ExoPlayer threads grew from $threadsBefore to ${exoPlayerThreads()} over $CYCLES cycles",
         )
-        assertTrue(shadowOf(Looper.getMainLooper()).isIdle, "work is still queued on the main looper")
+        assertTheLastDrainDeliversNothing(engines, listeners)
     }
 
     @Test
@@ -105,7 +122,7 @@ class Media3ResourceBudgetR8AdversarialTest {
         }
         assertTrue(created.single().isReleased)
         awaitPlaybackThreadsEnded(created)
-        assertTrue(shadowOf(Looper.getMainLooper()).isIdle, "work is still queued on the main looper")
+        assertTheLastDrainDeliversNothing(listOf(engine), listOf(listener))
     }
 
     private companion object {
