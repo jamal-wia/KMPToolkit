@@ -364,7 +364,7 @@ kmptoolkit-video-player-testing/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolki
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjBufferingEventsR10AdversarialTest.kt:TH1:1
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjContentionContractAdversarialTest.kt:TH1:3
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjContentionContractAdversarialTest.kt:TH2:13
-kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjEnvironmentR10AdversarialTest.kt:TH1:2
+kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjEnvironmentR10AdversarialTest.kt:TH1:1
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjEnvironmentR10AdversarialTest.kt:TH4:1
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjGettersAndGcAdversarialTest.kt:TH1:2
 kmptoolkit-video-player-vlcj/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/video/player/vlcj/VlcjGettersAndGcAdversarialTest.kt:TH2:2

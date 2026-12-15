@@ -11,8 +11,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import org.junit.Rule
-import org.junit.rules.TestRule
 
 /**
  * The real libVLC of this machine refusing an unknown argument: the same contract as the seam test in
@@ -22,9 +20,6 @@ import org.junit.rules.TestRule
  * gate (`jvmRealMediaTest` has a task timeout, see the module's build file).
  */
 class VlcAudioRefusedOptionRealMediaTest {
-
-    @get:Rule
-    val hangDump: TestRule = HangDump.rule()
 
     @Test
     fun `a real libVLC that refuses its arguments reports Unavailable from prepare and stays usable`() {

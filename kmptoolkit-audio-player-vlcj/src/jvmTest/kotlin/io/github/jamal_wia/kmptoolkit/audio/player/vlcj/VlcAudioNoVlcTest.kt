@@ -19,8 +19,6 @@ import kotlin.time.Duration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import org.junit.Rule
-import org.junit.rules.TestRule
 
 /**
  * The audio player where libVLC cannot be used, on every machine: a libVLC that refuses its arguments reaches the same
@@ -32,9 +30,6 @@ class VlcAudioNoVlcTest {
     private companion object {
         val REFUSED_ARGS: List<String> = listOf("--kmptoolkit-no-such-libvlc-option")
     }
-
-    @get:Rule
-    val hangDump: TestRule = HangDump.rule()
 
     private fun videoTypesInChain(failure: Throwable): List<String> {
         val seen: MutableSet<Throwable> = Collections.newSetFromMap(IdentityHashMap())

@@ -54,11 +54,9 @@ internal fun assumeVlc() {
 }
 
 /** Prepares [source] and returns the state after it. */
-internal fun AudioPlayer.prepareBlocking(source: AudioSource): PlayerState = HangDump.guard("prepare $source") {
-    runBlocking {
-        withTimeout(HANG_MS) { prepare(source) }
-        stateFlow.value
-    }
+internal fun AudioPlayer.prepareBlocking(source: AudioSource): PlayerState = runBlocking {
+    withTimeout(HANG_MS) { prepare(source) }
+    stateFlow.value
 }
 
 /** Waits (flow wait, hard bound) until the state is a [PlayerState.Completed] or a [PlayerState.Error]. */
