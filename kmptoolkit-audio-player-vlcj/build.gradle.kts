@@ -75,6 +75,13 @@ tasks.withType<Test>().configureEach {
     )
 }
 
+// libVLC initialised by two test JVMs at the same moment wedged one of them for good on Windows (a whole-project run with
+// the video engine's tests beside these: the JVM stopped in its first libVLC call and answered neither jstack nor jcmd).
+// The video engine's own tests load libVLC too, so these run after them whenever both are in one build.
+tasks.withType<Test>().configureEach {
+    mustRunAfter(":kmptoolkit-video-player-vlcj:jvmTest")
+}
+
 // Test tiers (docs/kmptoolkit-audio-player-vlcj/06-testing.md): `jvmTest` is the default gate (no VLC needed) and runs
 // everything except the real-media classes below; `jvmRealMediaTest` runs exactly those. Both lists are explicit class
 // names, never a pattern, so a new class cannot vanish from the gate by accident: it is in `jvmTest` until somebody

@@ -41,7 +41,14 @@ internal val noShareDelete: OpenOption? by lazy {
     }
 }
 
-private val WINDOWS_RENAME_BACKOFF_MILLIS: LongArray = longArrayOf(1, 2, 4, 8, 16, 32, 50, 50, 50)
+/**
+ * The pauses between the tries of a rename that Windows refuses with access-denied: 1, 2, 4, 8, 16, 32 ms and then
+ * 40 times 50 ms, 46 pauses and 47 tries in all, about 2.06 s. A reader that reopens the file without a pause
+ * (an indexer, an antivirus scanner, a polling loop) leaves the file for only a moment each time, so a budget of a
+ * few hundred milliseconds ran out under load while the file was free again a moment later.
+ */
+internal val WINDOWS_RENAME_BACKOFF_MILLIS: LongArray =
+    LongArray(6) { 1L shl it } + LongArray(40) { 50L }
 
 /**
  * [FileSystemOps] over java.nio.file: the desktop JVM always, Android from API 26.
@@ -50,11 +57,19 @@ private val WINDOWS_RENAME_BACKOFF_MILLIS: LongArray = longArrayOf(1, 2, 4, 8, 1
  * Android, whose app sandbox already hides the files.
  */
 @OptIn(ToolkitInternalApi::class)
-internal class NioFileSystemOps(private val ownerOnlyAttributes: OwnerOnlyAttributes) : FileSystemOps {
+internal class NioFileSystemOps(
+    private val ownerOnlyAttributes: OwnerOnlyAttributes,
+    /** The platform's atomic move; a test replaces it to script access-denied answers. */
+    private val atomicMove: (Path, Path) -> Unit = { from: Path, to: Path ->
+        Files.move(from, to, StandardCopyOption.ATOMIC_MOVE)
+        Unit
+    },
+    /** The pause between rename retries; a test replaces it to run the retry loop without waiting. */
+    private val pause: (Long) -> Unit = { millis: Long -> Thread.sleep(millis) },
+    override val windowsPaths: Boolean = hostUsesWindowsPaths,
+) : FileSystemOps {
 
     constructor(applyOwnerOnly: Boolean = true) : this(OwnerOnlyAttributes(applyOwnerOnly))
-
-    override val windowsPaths: Boolean = hostUsesWindowsPaths
 
     internal companion object {
         /** Shared by every FileAccess of the process; used only by ops with Windows path syntax. */
@@ -231,7 +246,7 @@ internal class NioFileSystemOps(private val ownerOnlyAttributes: OwnerOnlyAttrib
         var attempt: Int = 0
         while (true) {
             try {
-                Files.move(source, target, StandardCopyOption.ATOMIC_MOVE)
+                atomicMove(source, target)
                 return
             } catch (e: AccessDeniedException) {
                 // A reader, an indexer or an antivirus holds the target without FILE_SHARE_DELETE: only on Windows
@@ -244,7 +259,7 @@ internal class NioFileSystemOps(private val ownerOnlyAttributes: OwnerOnlyAttrib
                     throw FileOpException(FileError.AccessDenied(to))
                 }
                 try {
-                    Thread.sleep(WINDOWS_RENAME_BACKOFF_MILLIS[attempt])
+                    pause(WINDOWS_RENAME_BACKOFF_MILLIS[attempt])
                 } catch (interrupted: InterruptedException) {
                     throw interruptedWait(to)
                 }

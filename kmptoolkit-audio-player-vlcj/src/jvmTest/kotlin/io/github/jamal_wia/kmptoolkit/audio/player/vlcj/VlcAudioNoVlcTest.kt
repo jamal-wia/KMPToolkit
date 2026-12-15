@@ -11,6 +11,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.Rule
+import org.junit.rules.TestRule
 
 /**
  * The real engine where libVLC cannot be used, on every machine: whether or not a VLC is installed here, a libVLC that
@@ -19,6 +21,9 @@ import kotlinx.coroutines.withTimeout
  * probe touch no libVLC code that can throw.
  */
 class VlcAudioNoVlcTest {
+
+    @get:Rule
+    val hangDump: TestRule = HangDump.rule()
 
     private fun videoTypesInChain(failure: Throwable): List<String> {
         val seen: MutableSet<Throwable> = Collections.newSetFromMap(IdentityHashMap())

@@ -65,8 +65,8 @@ differently:
 - **Holders outside the process (or outside `FileAccess`) get a bounded retry.** An indexer, an
   antivirus scanner, another program, or your own code reading with `FileInputStream` can hold the
   target without `FILE_SHARE_DELETE`. `Files.move` then throws `AccessDeniedException`, and the
-  rename is retried up to 10 attempts, sleeping 1, 2, 4, 8, 16, 32, 50, 50, 50 ms between them
-  (about 210 ms in all) — only on Windows, only for that exception, only in `rename`. After the budget
+  rename is retried up to 47 attempts, sleeping 1, 2, 4, 8, 16, 32 ms and then 50 ms forty times between them
+  (about 2 s in all, long enough for a reader that reopens the file without a pause to leave it) — only on Windows, only for that exception, only in `rename`. After the budget
   the call is `FileError.AccessDenied`, the target is untouched and no temporary file is left. The
   library never removes the target and then moves.
 

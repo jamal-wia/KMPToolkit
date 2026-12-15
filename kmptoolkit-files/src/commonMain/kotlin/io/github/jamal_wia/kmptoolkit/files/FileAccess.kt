@@ -111,7 +111,7 @@ public interface FileAccess {
      * path that go through FileAccess in this process never make each other fail, on every platform, except while a
      * [FileWriter] of that path is open (Windows: the replace fails with [FileError.AccessDenied]). On Windows,
      * another process or code outside FileAccess holding [path] open can make the replace fail with
-     * [FileError.AccessDenied] once the rename retry budget (about 210 ms, see 05-platform-notes) is used up; [path]
+     * [FileError.AccessDenied] once the rename retry budget (about 2 s, see 05-platform-notes) is used up; [path]
      * is then untouched and no temporary file is left.
      * On every [FileResult.Failure] the temporary file is removed and [path] is untouched, except a failure of the
      * final directory syncs of [Durability.SyncedWithDirectory] (reported as [FileError.Io]), when [path] already holds

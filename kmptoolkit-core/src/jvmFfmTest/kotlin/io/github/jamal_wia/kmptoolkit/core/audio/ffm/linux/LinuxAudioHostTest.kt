@@ -26,12 +26,15 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 
 /** A hang bound only: a test that waits this long has failed. */
 private const val HANG_SECONDS: Long = 60L
@@ -93,6 +96,15 @@ private class FakeStream(val spec: PulseStreamSpec) : PulseStream {
 
     fun signal() = signals.put(Unit)
 
+    /** `true` while the stream thread waits in [iterate] with no signal queued: it has finished everything it was told. */
+    private val idle: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
+    /**
+     * Returns once the stream thread has looked at the node and taken what was there, and waits for the next signal.
+     * What the test changes afterwards is seen by the thread only after its next signal, never in the middle of a look.
+     */
+    fun awaitIdle() = runBlocking { withTimeout(HANG_SECONDS.seconds) { idle.first { it } } }
+
     fun deliver(vararg samples: Float, ageMicros: Long? = null) {
         fragments.put(PulseFragment(samples, samples.size, ageMicros))
         signal()
@@ -121,7 +133,14 @@ private class FakeStream(val spec: PulseStreamSpec) : PulseStream {
 
     override fun iterate(timeoutMillis: Int): Int {
         if (told) reported.put(Unit)
-        if (timeoutMillis > 0) signals.next()
+        if (timeoutMillis > 0 && signals.poll() == null) {
+            idle.value = true
+            try {
+                signals.next()
+            } finally {
+                idle.value = false
+            }
+        }
         val result: Int = error.value
         if (result != 0) told = true
         return result
@@ -611,6 +630,9 @@ class LinuxAudioHostTest {
         val pulse: FakeStream = api.streams.single()
         stream.start()
         pulse.awaitRun()
+        // The thread has passed its look at the node before the node changes: the block below is one the server
+        // delivered after the reroute, which the thread must find out about before it takes anything.
+        pulse.awaitIdle()
 
         pulse.node.value = "other"
         pulse.deliver(1f, 2f, 3f, 4f)
