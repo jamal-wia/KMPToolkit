@@ -201,6 +201,10 @@ player joins the audio player, and the iOS audio and video modules share one aud
   H.264 file failed at random with `MediaException` `ERROR_MEDIA_INVALID` (the OS decoder gives no picture for a whole
   stream now and then). The engine now builds the player again for up to 3 seconds before it reports that error, so
   a file that really is corrupt reports it up to 3 seconds later on Windows; no API change, macOS and Linux unchanged.
+- `kmptoolkit-video-player-javafx` on macOS: a `play()` at a speed other than 1 that came 100 ms or more after a seek (a
+  speed set, `seekTo()`, then `play()`; or a seek on a paused player and a `play()` later) could leave the picture standing
+  at the seek target for good, in about a third of the runs. The speed is now given 300 ms after such a play instead of
+  at once, still before the picture starts to move; no API change.
 - `kmptoolkit-files` on a Windows JVM: a rename onto a directory or an open of a directory is `IsADirectory` or
   `DirectoryNotEmpty` (was `AccessDenied`); a path below a regular file is `NotADirectory` (was `NotFound`, `Io` or an
   empty listing); `move` of a directory onto a file is `NotADirectory` (it used to replace the file); replacing a

@@ -205,7 +205,8 @@ class JavaFxResumeInWrapGapAdvVBoss4ModelTest {
         const val SPEED: Float = 2f
         const val PAUSED_SPEED: Float = 3f
         const val IDLE_GAP_MS: Double = 200.0
-        const val SETTLE_MS: Long = 300L
+        /** Set-up wait: the delayed play of the seek path (200 ms) and the speed given 300 ms after it (see FxPlayback.start). */
+        const val SETTLE_MS: Long = 600L
         const val OBSERVE_MS: Long = 1_500L
     }
 }
