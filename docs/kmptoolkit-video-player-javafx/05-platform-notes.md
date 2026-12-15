@@ -286,7 +286,8 @@ asks the application's class loader before this, in a lookup it can abandon, so 
 On Windows, OpenJFX leaves the status of a `MediaPlayer` at `PLAYING` when the media ends, and a `pause()` made at
 that point is not applied: a video source then ignores every later `seek()` and `play()` until it is disposed
 (measured with a bare `MediaPlayer`, OpenJFX 27, H.264 with AAC). The engine therefore leaves the ended player
-unpaused on Windows and, at the first seek from the end, seeks, pauses and seeks again. Nothing changes for the
+unpaused on Windows, seeks and pauses at the first seek from the end, and gives the position once more before the
+next play (without it a video resumes at its end). Nothing changes for the
 caller: the state is `Completed`, then `Paused` at the sought position.
 
 ## Known issue: a seek or stop made as the clip reaches its end can be lost

@@ -86,6 +86,10 @@ internal class FxPlayback private constructor(
     // PLAYING, must not be told to pause, and is paused by the next seek.
     private var endedUnpaused: Boolean = false
 
+    // The position to give the native player once more before it plays: set by the seek that paused such a player,
+    // without which a video resumes at its end.
+    private var resumeSeekMs: Double? = null
+
     /**
      * Whether the last [start] has not been followed by [pause] or the end of the source. JavaFX's own status
      * lags a pause() (it changes when the native side answers), so a start right after a pause would still
@@ -322,9 +326,16 @@ internal class FxPlayback private constructor(
         if (atEnd) {
             atEnd = false
             endedUnpaused = false
+            resumeSeekMs = null
             native.seek(native.startTimeMs)
             lastNativeSeekNanos = host.nanoTime()
             atLoopRestart = false
+            seekedSincePlay = true
+        }
+        resumeSeekMs?.let {
+            resumeSeekMs = null
+            native.seek(it)
+            lastNativeSeekNanos = host.nanoTime()
             seekedSincePlay = true
         }
         // Keeps the pulse alive until the status turns PLAYING (the listener restarts it then).
@@ -527,12 +538,13 @@ internal class FxPlayback private constructor(
             if (!disposed && ticket == latestSeek.value) {
                 atEnd = false
                 native.seek(positionMs.toDouble())
+                // A seek made on the paused player is the one [resumeSeekMs] stood for.
+                resumeSeekMs = null
                 if (endedUnpaused) {
-                    // Only now can the ended player be paused; a pause right after the first seek would leave the
-                    // end of the source pending, so the position is given once more (see [FxHost.pauseAtEndWedges]).
+                    // Only now can the ended player be paused (see [FxHost.pauseAtEndWedges]).
                     endedUnpaused = false
                     native.pause()
-                    native.seek(positionMs.toDouble())
+                    resumeSeekMs = positionMs.toDouble()
                 }
                 lastNativeSeekNanos = host.nanoTime()
                 atLoopRestart = false

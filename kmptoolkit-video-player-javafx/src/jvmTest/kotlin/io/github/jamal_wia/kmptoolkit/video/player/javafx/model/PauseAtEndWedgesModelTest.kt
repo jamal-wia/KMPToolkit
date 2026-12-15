@@ -16,7 +16,7 @@ import kotlinx.coroutines.yield
 /**
  * A host where a `pause()` between the end of the source and the next seek breaks the player
  * ([FxHost.pauseAtEndWedges], OpenJFX on Windows): the ended player is never paused, and the first seek from the end
- * pauses it and gives the position again. The exact native calls are asserted; the behaviour of the real player
+ * pauses it, and the position is given once more before the player plays. The exact native calls are asserted; the behaviour of the real player
  * that asks for them was measured on Windows (docs, platform notes).
  */
 @OptIn(ToolkitInternalApi::class)
@@ -78,14 +78,29 @@ class PauseAtEndWedgesModelTest {
     }
 
     @Test
-    fun theFirstSeekFromTheEndPausesAndGivesThePositionAgain() = fxModel {
+    fun theFirstSeekFromTheEndPausesThePlayer() = fxModel {
         val rig: Rig = ended(wedges = true)
         val before: Int = rig.player.log.size
         rig.playback.seekTo(1_000L)
         advanceBy(50)
         rig.playback.seekTo(2_000L)
         advanceBy(50)
-        assertEquals(listOf("SEEK(1000)", "PAUSE", "SEEK(1000)", "SEEK(2000)"), rig.transport(before))
+        assertEquals(listOf("SEEK(1000)", "PAUSE", "SEEK(2000)"), rig.transport(before))
+        val resumed: Int = rig.player.log.size
+        rig.playback.start()
+        advanceBy(50)
+        assertEquals(listOf("PLAY"), rig.transport(resumed), "a later seek is the second one, none is given at the start")
+    }
+
+    @Test
+    fun aStartAfterOneSeekFromTheEndGivesThePositionOnceMore() = fxModel {
+        val rig: Rig = ended(wedges = true)
+        rig.playback.seekTo(1_000L)
+        advanceBy(50)
+        val before: Int = rig.player.log.size
+        rig.playback.start()
+        advanceBy(50)
+        assertEquals(listOf("SEEK(1000)", "PLAY"), rig.transport(before))
     }
 
     @Test
