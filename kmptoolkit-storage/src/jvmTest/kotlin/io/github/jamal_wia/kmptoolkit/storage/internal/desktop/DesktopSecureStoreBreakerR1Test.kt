@@ -17,6 +17,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import io.github.jamal_wia.kmptoolkit.storage.jvmStorageLockKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -54,10 +55,16 @@ class DesktopSecureStoreBreakerR1Test {
      */
     @Test
     fun `two different directories whose names fold alike never destroy each other's key`() = withRig {
-        val first = File(directory, "t_ı")
-        val second = File(directory, "t_i")
-        assertTrue(first.mkdir() && second.mkdir(), "both directories were created")
-        assumeTrue("the volume folds the two names into one directory", !Files.isSameFile(first.toPath(), second.toPath()))
+        // Which pair a volume keeps apart differs: APFS takes the dotless i for a letter of its own, NTFS upcases it to
+        // I but keeps the Kelvin sign apart from k. Every pair here has one lock key.
+        val (first: File, second: File) = listOf("t_ı" to "t_i", "u_\u212A" to "u_k")
+            .map { (one: String, other: String) -> File(directory, one) to File(directory, other) }
+            .first { (one: File, other: File) ->
+                one.mkdir()
+                other.mkdir()
+                !Files.isSameFile(one.toPath(), other.toPath())
+            }
+        assertEquals(jvmStorageLockKey(first), jvmStorageLockKey(second), "control: the two names fold alike")
 
         assertEquals(StorageResult.Success(Unit), store(dir = first).put("a", "1"))
         assertEquals(StorageResult.Success(Unit), store(dir = second).put("b", "2"))
