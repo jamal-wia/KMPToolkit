@@ -62,14 +62,16 @@ class VlcAwkwardAssetNamesAdvB5Test {
         Files.createTempDirectory("kmptoolkit-b5-names-").toFile()
 
     private fun prepareError(loader: ClassLoader, path: String, directories: List<String>): Throwable {
-        val player: AudioPlayer = createVlcjAudioPlayer(classLoader = loader, assetDirectories = directories)
-        try {
-            runBlocking { withTimeout(10_000L) { player.prepare(AudioSource.Asset(path)) } }
-            val state: PlayerState = player.stateFlow.value
-            assertIs<PlayerState.Error>(state, "$path: $state")
-            return state.cause
-        } finally {
-            player.release()
+        return HangDump.guard("create, prepare and release asset $path") {
+            val player: AudioPlayer = createVlcjAudioPlayer(classLoader = loader, assetDirectories = directories)
+            try {
+                runBlocking { withTimeout(10_000L) { player.prepare(AudioSource.Asset(path)) } }
+                val state: PlayerState = player.stateFlow.value
+                assertIs<PlayerState.Error>(state, "$path: $state")
+                state.cause
+            } finally {
+                player.release()
+            }
         }
     }
 
