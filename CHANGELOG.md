@@ -188,6 +188,10 @@ player joins the audio player, and the iOS audio and video modules share one aud
   units) fails the commit with `ResourceIntegrityException` instead of landing elsewhere or failing as a storage error.
 - `kmptoolkit-video-player-vlcj` on Windows: an asset path with a backslash is a missing asset, as on other hosts (a
   class-path directory used to resolve it).
+- `kmptoolkit-video-player` on Android: a `load`/`prepare` cancelled after its source became ready no longer leaves
+  it loaded; `release`, `unload` and `prepare` from a background thread wait for an event being delivered on the main
+  thread, so it cannot reach the next source; a seek or `stop()` from a background thread made as the source reached its
+  end wins over that end.
 - `kmptoolkit-storage` (desktop): on Windows a store whose name cannot be a file name (`a:b`, `CON`) answers with a
   typed failure instead of throwing, and a read that meets a concurrent write or clear is retried instead of
   failing with "access denied".

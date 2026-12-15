@@ -117,7 +117,7 @@ so a surface attached to it stays attached. `release()` releases the ExoPlayer i
 | any event after `release()` returned | not forwarded, including one already queued on a busy looper behind the reset |
 | `STATE_BUFFERING` / leaving it | `isBufferingFlow` `true` / `false` (a seek buffers briefly too) |
 | `onVideoSizeChanged` | `videoSizeFlow`: width × `pixelWidthHeightRatio` by height; a zero size is `null`. Media3 applies rotation before reporting. |
-| `STATE_ENDED` | `Completed`. The engine also clears `playWhenReady`, so a later seek does not resume playback on its own. Never reached with `RepeatMode.One` (`REPEAT_MODE_ONE`). |
+| `STATE_ENDED` | `Completed`. The engine also clears `playWhenReady`, so a later seek does not resume playback on its own. Dropped while a seek made before it is still queued. Never reached with `RepeatMode.One` (`REPEAT_MODE_ONE`). |
 
 The picture size is reported once the video has a surface to render to — attach one (the Compose
 surface does) before expecting `videoSizeFlow` to fill in.
@@ -132,19 +132,10 @@ surface does) before expecting `videoSizeFlow` to fill in.
 - **Errors are Media3's.** `PlaybackException.errorCode` distinguishes network, HTTP-status, parsing
   and decoder failures; the type is Media3's `ExoPlaybackException` in practice.
 
-**Known issue: a player driven from a background thread.** If `prepare`, `unload` or `release` is called on a thread other
-than the main thread at the very moment the previous source is reporting an event on the main thread (a failure, a
-buffering change, the picture size or the end of playback), that event can, in rare cases, be applied to the player after
-the call: a new source being prepared may end in `VideoPlayerState.Error` with the previous source's failure, or show
-buffering until ExoPlayer reports a change. A player driven from the main thread (the normal case for a screen) is not
-affected. A fix is planned for a later release.
-
-**Known issue: a seek or stop from a background thread at the very end.** If a seek (`seekTo`, `seekForward`,
-`seekBackward`, `replay`) or `stop()` is called on a thread other than the main thread while the end of the source is
-already queued on the main thread (the last few milliseconds of playback), the end can win: the player reads
-`VideoPlayerState.Completed` and the seek or stop is lost, with ExoPlayer paused at its target. `play()` then replays from
-the start, and a new seek works. A player driven from the main thread is not affected. A fix is planned for a later
-release.
+**Calls from a background thread.** `release`, `unload` and `prepare` called off the main thread wait for an event the
+engine is delivering on the main thread at that moment, so the previous source's event is never applied after them. A
+seek or `stop()` made off the main thread while the end of the source is queued on the main thread wins: that end is
+dropped and playback goes on from the target.
 
 ## iOS
 

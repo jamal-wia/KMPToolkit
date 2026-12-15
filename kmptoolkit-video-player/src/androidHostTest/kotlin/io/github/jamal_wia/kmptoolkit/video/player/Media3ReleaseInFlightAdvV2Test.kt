@@ -17,7 +17,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -117,7 +116,6 @@ class Media3ReleaseInFlightAdvV2Test {
      * the call is still running. Controls: the listener is observed inside the call before the release starts, and
      * letting the gate go lets it leave.
      */
-    @Ignore("pre-existing in the Media3 engine, not yet fixed: release() made off the main thread does not wait for a listener call already running there")
     @Test
     fun `release from another thread does not return while a listener call is still running on the looper`() {
         val rig = Rig()

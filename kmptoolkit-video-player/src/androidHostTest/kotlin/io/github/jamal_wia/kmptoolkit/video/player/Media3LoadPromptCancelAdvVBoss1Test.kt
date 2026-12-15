@@ -9,7 +9,6 @@ import io.github.jamal_wia.kmptoolkit.video.player.Media3TestSupport.newEngine
 import io.github.jamal_wia.kmptoolkit.video.player.Media3TestSupport.runMainLooperUntil
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.coroutines.CoroutineContext
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -88,7 +87,6 @@ class Media3LoadPromptCancelAdvVBoss1Test {
         assertEquals(1, requireNotNull(exoPlayer).mediaItemCount)
     }
 
-    @Ignore("pre-existing in the Media3 engine, not yet fixed: a load cancelled after its source became ready leaves the source loaded; the player frees it")
     @Test
     fun `a load cancelled after its source became ready but before it returned leaves nothing playable behind`() {
         val caller = HandDispatcher()
