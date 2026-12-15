@@ -27,8 +27,10 @@ class TestWorkerGuardConventionPlugin : Plugin<Project> {
     override fun apply(target: Project) {
         with(target) {
             val forkEvery: Long = forkEveryOf(providers.gradleProperty(FORK_EVERY_PROPERTY).orNull)
+            val settings: WatchdogSettings = WatchdogSettings.of(this)
             tasks.withType<Test>().configureEach {
                 this.forkEvery = forkEvery
+                installTestWorkerWatchdog(this, settings)
             }
         }
     }
