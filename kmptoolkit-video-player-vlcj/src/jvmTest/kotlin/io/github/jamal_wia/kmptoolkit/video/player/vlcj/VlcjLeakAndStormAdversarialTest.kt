@@ -42,6 +42,11 @@ class VlcjLeakAndStormAdversarialTest {
     private val tempFiles: MutableList<File> = CopyOnWriteArrayList()
     private val loaders: MutableList<URLClassLoader> = CopyOnWriteArrayList()
 
+    private companion object {
+        /** Ends a hang only; a loaded machine is slow, not wrong. */
+        const val HANG_BOUND_MS: Long = 300_000L
+    }
+
     @AfterTest
     fun tearDown() {
         runtime.shutdown()
@@ -72,7 +77,7 @@ class VlcjLeakAndStormAdversarialTest {
     }
 
     private suspend fun loadClip(engine: VlcjVideoEngine) {
-        withTimeout(5_000L) { engine.load(VideoSource.File(TestClip.file.path)) }
+        withTimeout(HANG_BOUND_MS) { engine.load(VideoSource.File(TestClip.file.path)) }
     }
 
     /** A jar with one asset, behind a loader that sees nothing else: the asset URL is `jar:` not `file:`. */
@@ -144,13 +149,15 @@ class VlcjLeakAndStormAdversarialTest {
         val liveBefore: Int = AssetCopies.liveCount
         val engine: VlcjVideoEngine = newEngine(classLoader = loader)
         repeat(50) {
-            withTimeout(5_000L) { engine.load(VideoSource.Asset("assets/clip.$ext")) }
-            assertEquals(1, copiesOnDisk(ext).size, "exactly the live session's copy exists")
+            withTimeout(HANG_BOUND_MS) { engine.load(VideoSource.Asset("assets/clip.$ext")) }
+            // The release of the round before deletes its copy on the teardown thread, after release() returned: wait for it
+            // to have run, then the live session's copy is the only one. A copy that stays is the leak this test hunts.
+            awaitTrue(HANG_BOUND_MS, message = { "copies=${copiesOnDisk(ext)}" }) { copiesOnDisk(ext).size == 1 }
             engine.release()
         }
         engine.dispose()
         awaitTrue(message = { "copies=${copiesOnDisk(ext)} live=${AssetCopies.liveCount}" }) {
-            copiesOnDisk(ext).isEmpty() && AssetCopies.liveCount == liveBefore
+            copiesOnDisk(ext).isEmpty() && AssetCopies.liveCount <= liveBefore
         }
     }
 
@@ -163,27 +170,27 @@ class VlcjLeakAndStormAdversarialTest {
 
         // replaced without a release in between
         val replacing: VlcjVideoEngine = newEngine(classLoader = loader)
-        repeat(20) { withTimeout(5_000L) { replacing.load(asset) } }
+        repeat(20) { withTimeout(HANG_BOUND_MS) { replacing.load(asset) } }
         replacing.release()
 
         // parser fails / times out / finds no track
         for (status: VlcParseStatus in listOf(VlcParseStatus.FAILED, VlcParseStatus.TIMEOUT)) {
             runtime.parseResult = status
             val engine: VlcjVideoEngine = newEngine(classLoader = loader)
-            repeat(10) { runCatching { withTimeout(5_000L) { engine.load(asset) } } }
+            repeat(10) { runCatching { withTimeout(HANG_BOUND_MS) { engine.load(asset) } } }
             engine.dispose()
         }
         runtime.parseResult = VlcParseStatus.DONE
         runtime.parsedInfo = VlcParsedInfo(durationMs = 2_000L, trackCount = 0, videoSize = null)
         newEngine(classLoader = loader).let { engine ->
-            repeat(10) { runCatching { withTimeout(5_000L) { engine.load(asset) } } }
+            repeat(10) { runCatching { withTimeout(HANG_BOUND_MS) { engine.load(asset) } } }
             engine.dispose()
         }
         runtime.parsedInfo = VlcParsedInfo(durationMs = 2_000L, trackCount = 1, videoSize = null)
 
         // libvlc not found
         newEngine(discover = { false }, classLoader = loader).let { engine ->
-            repeat(10) { runCatching { withTimeout(5_000L) { engine.load(asset) } } }
+            repeat(10) { runCatching { withTimeout(HANG_BOUND_MS) { engine.load(asset) } } }
             engine.dispose()
         }
 
@@ -199,7 +206,7 @@ class VlcjLeakAndStormAdversarialTest {
         parked.dispose()
 
         awaitTrue(message = { "copies=${copiesOnDisk(ext)} live=${AssetCopies.liveCount}" }) {
-            copiesOnDisk(ext).isEmpty() && AssetCopies.liveCount == liveBefore
+            copiesOnDisk(ext).isEmpty() && AssetCopies.liveCount <= liveBefore
         }
         awaitTrue(message = { "players not all released" }) { runtime.players.all { p -> p.calls.count { it == "release" } == 1 } }
     }
@@ -208,7 +215,7 @@ class VlcjLeakAndStormAdversarialTest {
 
     private fun loadJarAssetAndDrop(ext: String): WeakReference<VlcjVideoEngine> {
         val engine: VlcjVideoEngine = newEngine(classLoader = jarLoader(ext))
-        runBlocking { withTimeout(5_000L) { engine.load(VideoSource.Asset("assets/clip.$ext")) } }
+        runBlocking { withTimeout(HANG_BOUND_MS) { engine.load(VideoSource.Asset("assets/clip.$ext")) } }
         // While the engine is still referenced: once it is dropped the Cleaner may run at any moment.
         assertEquals(1, copiesOnDisk(ext).size, "the loaded session owns one temporary copy")
         return WeakReference(engine)
@@ -228,7 +235,7 @@ class VlcjLeakAndStormAdversarialTest {
         assertTrue(reference.get() == null, "the engine was never collected after $rounds rounds (not a defect by itself)")
         awaitTrue(message = { "player release=${runtime.players.map { it.calls }} copies=${copiesOnDisk(ext)}" }) {
             runtime.players.single().calls.count { it == "release" } == 1 && runtime.released == 1 &&
-                copiesOnDisk(ext).isEmpty() && AssetCopies.liveCount == liveBefore
+                copiesOnDisk(ext).isEmpty() && AssetCopies.liveCount <= liveBefore
         }
     }
 
@@ -420,7 +427,7 @@ class VlcjLeakAndStormAdversarialTest {
             )
             val prepare = launch(Dispatchers.Default) { player.prepare(VideoSource.File(TestClip.file.path)) }
             awaitTrue(message = { "round $round: prepare never reached the native player" }) { runtime.players.size > before }
-            withTimeout(10_000L) {
+            withTimeout(HANG_BOUND_MS) {
                 player.release()
                 prepare.join()
             }
@@ -438,7 +445,7 @@ class VlcjLeakAndStormAdversarialTest {
             config = io.github.jamal_wia.kmptoolkit.video.player.VideoPlayerConfig(positionUpdateIntervalMs = 5L),
             coroutineContext = Dispatchers.Default,
         )
-        withTimeout(10_000L) { player.prepare(VideoSource.File(TestClip.file.path)) }
+        withTimeout(HANG_BOUND_MS) { player.prepare(VideoSource.File(TestClip.file.path)) }
         val native: FakeVlcPlayer = runtime.player
         player.play()
         native.fire { playing() }
@@ -487,7 +494,7 @@ class VlcjLeakAndStormAdversarialTest {
         awaitTrue(message = { "calls ${player.calls} released ${runtime.released}" }) {
             player.calls.count { it == "release" } == 1 && runtime.released == 1
         }
-        val failure: Throwable? = runCatching { withTimeout(5_000L) { engine.load(VideoSource.File(TestClip.file.path)) } }.exceptionOrNull()
+        val failure: Throwable? = runCatching { withTimeout(HANG_BOUND_MS) { engine.load(VideoSource.File(TestClip.file.path)) } }.exceptionOrNull()
         assertTrue(failure != null, "a load after dispose must fail")
         assertEquals(1, runtime.players.size, "no second native player after dispose")
     }

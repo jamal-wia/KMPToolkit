@@ -277,7 +277,16 @@ class VlcjVideoEngineTest {
         engine.load(VideoSource.File(TestClip.file.path))
         engine.start()
         awaitTrue(timeoutMs = 8_000L) { listener.completions == 1 }
-        val lastFrame: VideoFrame? = engine.frames.value
+        // libvlc's output thread may still display the last pictures after the end was reported (a loaded machine makes it
+        // later): the baseline is taken once the picture has stopped changing, so a late picture of the ended playback is
+        // not mistaken for one decoded after the seek.
+        var lastFrame: VideoFrame? = engine.frames.value
+        var unchanged = 0
+        while (unchanged < 5) {
+            delay(100L)
+            val now: VideoFrame? = engine.frames.value
+            if (now === lastFrame) unchanged++ else { lastFrame = now; unchanged = 0 }
+        }
 
         engine.seekTo(500L)
         delay(700L)

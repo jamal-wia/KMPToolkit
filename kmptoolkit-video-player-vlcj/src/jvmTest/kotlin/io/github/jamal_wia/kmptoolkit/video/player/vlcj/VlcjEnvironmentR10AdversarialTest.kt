@@ -116,13 +116,21 @@ internal object VlcjEnvironmentR10Child {
             "shutdown" -> {
                 // Many players created, played and released on different threads while the JVM is shutting down;
                 // copies of jar assets that are never discarded must be swept by the hook.
+                // Every thread has prepared (its copy exists and is registered) before the exit starts: how many threads a
+                // loaded machine has got that far in a fixed pause is luck, and a copy made after the sweep is not what this
+                // checks. What is still running at the exit is play, release and the sleeping threads.
+                val prepared = java.util.concurrent.CountDownLatch(12)
                 val threads: List<Thread> = (0 until 12).map { index ->
                     Thread {
                         try {
                             val own = FakeVlcRuntime()
                             val player: VideoPlayer = newPlayer(own, loader)
                             val asset: Boolean = index % 2 == 0
-                            prepare(player, if (asset) VideoSource.Asset("media/clip.mp4") else VideoSource.File(jar.path))
+                            try {
+                                prepare(player, if (asset) VideoSource.Asset("media/clip.mp4") else VideoSource.File(jar.path))
+                            } finally {
+                                prepared.countDown()
+                            }
                             player.play()
                             if (index % 3 == 0) player.release()
                             Thread.sleep(2_000L)
@@ -131,7 +139,7 @@ internal object VlcjEnvironmentR10Child {
                         }
                     }.apply { isDaemon = false; start() }
                 }
-                Thread.sleep(400L)
+                expect(prepared.await(300L, java.util.concurrent.TimeUnit.SECONDS)) { "the players were not prepared" }
                 println("R10-OK")
                 System.out.flush()
                 Runtime.getRuntime().exit(0)
