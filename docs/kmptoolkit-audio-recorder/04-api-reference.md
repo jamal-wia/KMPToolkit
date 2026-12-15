@@ -191,6 +191,11 @@ A system encoder records with its own defaults where it has no setting, and the 
 | `application` | not used | not used | used |
 | `complexity` | not used | passed to the encoder | used |
 
+On desktop the Concentus encoder of `kmptoolkit-audio-recorder-opus` (1.0.0) can fail on loud, clipped input at
+`complexity` above 0, the default 10 included. It then restarts at complexity 0 with about 7 ms replaced, which may be
+heard as a click; no event reports it. To rule it out, record loud material with `complexity = 0`
+(see [the add-on's guide](../kmptoolkit-audio-recorder-opus/03-guide.md#files-and-failures)).
+
 On iOS `bitRate` becomes the nearest rate the encoder offers for the format.
 
 ## Files of a recording

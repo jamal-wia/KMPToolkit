@@ -145,12 +145,11 @@ a native host (JDK 22+).
 
 ### Broadcast extension (iOS)
 
-1. Add an App Group to the app and to a Broadcast Upload Extension target. The extension target links your shared
-   Kotlin framework (the forwarder is Kotlin), and it runs under the extension memory limit, so keep that framework and
-   what the extension does small (see below).
-2. In the extension's `RPBroadcastSampleHandler` create one
-   `BroadcastAudioForwarder(BroadcastAudioChannel("group.com.example"))`, pass every sample buffer to
-   `forward(sampleBuffer, type)` and call `broadcastFinished()` at the end.
+1. Add an App Group to the app and to a Broadcast Upload Extension target. The extension links a small Kotlin framework
+   of its own that exports the recorder, **not** your app's shared framework: an extension has a memory limit of about
+   50 MB, which a framework that also carries your UI does not fit. The recipe is below.
+2. The extension's `RPBroadcastSampleHandler` is Swift: it creates one `BroadcastAudioForwarder`, passes every sample
+   buffer to `forward(sampleBuffer:type:)` and calls `broadcastFinished()` at the end. The handler is below.
 3. In the app record `AudioSources.broadcastExtension(channel, BroadcastTrack.MIXED)`.
 4. The user starts the broadcast with the system picker; your app cannot start it.
 
@@ -159,8 +158,7 @@ keeps it alive. The `audio` background mode alone does not, since reading the br
 once iOS suspends the app more than the ring holds is reported as lost. For a broadcast of another app let the
 extension write the files itself.
 
-Give the extension a small framework module of its own: a framework that also carries your UI would not fit the
-extension's memory limit of about 50 MB. It exports the recorder, so Swift uses the forwarder without a wrapper:
+The framework module exports the recorder, so Swift uses the forwarder without a wrapper:
 
 ```kotlin
 // broadcast/build.gradle.kts
