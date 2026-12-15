@@ -19,6 +19,7 @@ import io.github.jamal_wia.kmptoolkit.files.UnexpectedSizeException
 import io.github.jamal_wia.kmptoolkit.files.WriteOptions
 import io.github.jamal_wia.kmptoolkit.files.spi.FileOpException
 import io.github.jamal_wia.kmptoolkit.files.spi.FileSystemOps
+import io.github.jamal_wia.kmptoolkit.files.spi.PathSyntaxAware
 import io.github.jamal_wia.kmptoolkit.files.spi.ReadableFile
 import io.github.jamal_wia.kmptoolkit.files.spi.WritableFile
 
@@ -33,7 +34,10 @@ private const val COPY_CHUNK_BYTES: Int = 64 * 1024
 internal class FileEngine(
     private val ops: FileSystemOps,
     private val config: FileAccessConfig,
-) : FileAccess {
+) : FileAccess, PathSyntaxAware {
+
+    override val windowsPaths: Boolean
+        get() = ops.windowsPaths
 
     private val rules: PathRules = if (ops.windowsPaths) PathRules.Windows else PathRules.Posix
 

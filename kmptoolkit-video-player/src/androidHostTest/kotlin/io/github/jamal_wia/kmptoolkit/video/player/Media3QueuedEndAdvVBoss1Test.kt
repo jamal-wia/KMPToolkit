@@ -15,7 +15,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -213,7 +212,6 @@ class Media3QueuedEndAdvVBoss1Test {
      * wins. Through the shared player: Playing, then a seek from the app's thread (not the looper) while ExoPlayer's end of
      * media is already queued on the looper. The player must end Playing; control: the engine's playhead reads the target.
      */
-    @Ignore("pre-existing in the Media3 engine, not yet fixed: an end of media already queued on the main thread wins over a seek or stop made from another thread")
     @Test
     fun `a seek from another thread made as the source reached its end leaves the player playing`() {
         val rig = Rig()

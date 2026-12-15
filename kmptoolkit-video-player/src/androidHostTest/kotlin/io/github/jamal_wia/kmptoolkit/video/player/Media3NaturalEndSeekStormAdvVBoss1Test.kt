@@ -13,7 +13,6 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.random.Random
-import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -39,7 +38,6 @@ class Media3NaturalEndSeekStormAdvVBoss1Test {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
 
-    @Ignore("pre-existing in the Media3 engine, not yet fixed: an end of media already queued on the main thread wins over a seek or stop made from another thread")
     @Test
     fun `a seek made around the real end from another thread is never swallowed by the end`() {
         val thread = HandlerThread("exo-advvb1-natural").also { it.start() }

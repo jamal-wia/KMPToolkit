@@ -18,6 +18,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -51,6 +52,14 @@ import androidx.media3.common.VideoSize as Media3VideoSize
  * refreshes on the main thread on every player event and on every off-thread poll. Between refreshes
  * the playhead is extrapolated from the snapshot's wall-clock anchor and speed, the way ExoPlayer
  * itself extrapolates — so a poll is exact to within one refresh, not one poll interval, late.
+ *
+ * ### Listener calls
+ *
+ * The listener is called on the looper, under [listenerLock]. [release] takes the same lock, so it
+ * does not return while a call is still running on the looper, and no call starts after it returned.
+ * [seekTo] takes it to count itself, so an end of media cannot be reported between a seek's call and
+ * its count: an end delivered while a seek is queued is dropped, the seek moves away from it (and
+ * ExoPlayer reports the end again if the seek's target is the end). Nothing ever waits for the looper.
  *
  * ### One ExoPlayer for the engine's lifetime
  *
@@ -113,6 +122,13 @@ internal class Media3VideoEngine(
      */
     private val pendingReleases: MutableStateFlow<Int> = MutableStateFlow(0)
 
+    // Held around every listener call, and taken by release() and seekTo(); see the class KDoc. A monitor:
+    // the SPI's calls are plain synchronous functions, and a call made from inside a listener call re-enters.
+    private val listenerLock: Any = Any()
+
+    /** Seeks called and not yet applied to the ExoPlayer. An atomic cell, nothing collects it. */
+    private val queuedSeeks: MutableStateFlow<Int> = MutableStateFlow(0)
+
     /** The listener, or `null` once this engine was released or disposed: see [pendingReleases]. */
     private val sink: VideoPlaybackEngineListener?
         get() = if (disposed || pendingReleases.value != 0) null else listener
@@ -135,6 +151,8 @@ internal class Media3VideoEngine(
         }
 
     // Looper-thread state.
+    /** Which [load] the player holds the source of; a cancelled load frees only its own. */
+    private var loadGeneration: Int = 0
     private var pendingLoad: CancellableContinuation<Unit>? = null
 
     /** A source has been handed to the player (loading or loaded): picture sizes are forwarded. */
@@ -175,7 +193,14 @@ internal class Media3VideoEngine(
                     }
                 }
 
-                Player.STATE_ENDED -> if (loaded) {
+                // low-level-sync: non-suspending-spi - pairs the seek count with the report of the end
+                Player.STATE_ENDED -> if (loaded) synchronized(listenerLock) {
+                    // A queued seek supersedes this end: it was made before the end could be reported, so
+                    // it wins, and playback goes on from its target.
+                    if (queuedSeeks.value != 0) {
+                        reportBuffering(false)
+                        return
+                    }
                     // ExoPlayer keeps playWhenReady at the end, so a later seek would start playback
                     // on its own while the player above says Paused. Drop it: the end is a stop.
                     current.playWhenReady = false
@@ -189,7 +214,7 @@ internal class Media3VideoEngine(
                         }
                         handler.post { refreshSnapshotUnlessSuperseded() }
                     }
-                    sink?.onCompleted()
+                    notifyListener { it.onCompleted() }
                     return
                 }
 
@@ -210,11 +235,11 @@ internal class Media3VideoEngine(
             loaded = false
             lastBuffering = false
             refreshSnapshot()
-            sink?.onFailed(error)
+            notifyListener { it.onFailed(error) }
         }
 
         override fun onVideoSizeChanged(videoSize: Media3VideoSize) {
-            if (active) sink?.onVideoSizeChanged(videoSize.toVideoSizeOrNull())
+            if (active) notifyListener { it.onVideoSizeChanged(videoSize.toVideoSizeOrNull()) }
         }
 
         override fun onEvents(player: Player, events: Player.Events) {
@@ -229,42 +254,61 @@ internal class Media3VideoEngine(
     override suspend fun load(source: VideoSource) {
         // Returned, not thrown, out of withContext: an exception crossing that boundary may be replaced by a
         // stack-trace-recovered copy, and VideoPlayerState.Error promises the platform's own Throwable.
-        val failure: Throwable? = withContext(playerDispatcher) {
-            // The player build and the first reset are platform calls too: their Throwable is returned
-            // as a value like every other failure of this load. Neither suspends, so no cancellation
-            // can arrive from them.
-            val current: ExoPlayer
-            try {
-                current = obtainPlayer()
-                    ?: return@withContext IllegalStateException("The Media3 engine was disposed")
-                resetPlayer(current)
-            } catch (failure: Throwable) {
-                pendingLoad = null
-                return@withContext failure
-            }
-            try {
-                suspendCancellableCoroutine { continuation: CancellableContinuation<Unit> ->
-                    pendingLoad = continuation
-                    active = true
-                    current.setMediaSource(mediaSourceFactory(context, source))
-                    current.playWhenReady = false
-                    current.prepare()
-                }
-                null
-            } catch (failure: Throwable) {
-                // A load failure, a source that would not build, or cancellation: whichever it was,
-                // nothing half-loaded may outlive this call. This runs on the looper thread — the
-                // dispatcher resumes there even when the cancellation came from elsewhere.
-                pendingLoad = null
-                // A cleanup that itself throws must not replace the failure: it rides along as suppressed,
-                // and never onto itself.
+        var generation: Int? = null
+        var owned: ExoPlayer? = null
+        val failure: Throwable? = try {
+            withContext(playerDispatcher) {
+                // The player build and the first reset are platform calls too: their Throwable is returned
+                // as a value like every other failure of this load. Neither suspends, so no cancellation
+                // can arrive from them.
+                val current: ExoPlayer
                 try {
+                    current = obtainPlayer()
+                        ?: return@withContext IllegalStateException("The Media3 engine was disposed")
                     resetPlayer(current)
-                } catch (cleanup: Throwable) {
-                    if (cleanup !== failure) failure.addSuppressed(cleanup)
+                    owned = current
+                    generation = ++loadGeneration
+                } catch (failure: Throwable) {
+                    pendingLoad = null
+                    return@withContext failure
                 }
-                failure
+                try {
+                    suspendCancellableCoroutine { continuation: CancellableContinuation<Unit> ->
+                        pendingLoad = continuation
+                        active = true
+                        current.setMediaSource(mediaSourceFactory(context, source))
+                        current.playWhenReady = false
+                        current.prepare()
+                    }
+                    null
+                } catch (failure: Throwable) {
+                    // A load failure, a source that would not build, or cancellation: whichever it was,
+                    // nothing half-loaded may outlive this call. This runs on the looper thread — the
+                    // dispatcher resumes there even when the cancellation came from elsewhere.
+                    pendingLoad = null
+                    // A cleanup that itself throws must not replace the failure: it rides along as suppressed,
+                    // and never onto itself.
+                    try {
+                        resetPlayer(current)
+                    } catch (cleanup: Throwable) {
+                        if (cleanup !== failure) failure.addSuppressed(cleanup)
+                    }
+                    failure
+                }
             }
+        } catch (cancellation: CancellationException) {
+            // The load's looper work can be done while the caller has not resumed yet: cancelling it then
+            // makes withContext throw although the source is ready. Nothing playable may stay behind.
+            // Posted, not awaited: the caller's dispatcher owes this call no second resumption, and the post
+            // keeps its place ahead of every later call. The getters read zero at once.
+            onPlayerThread(publish = { snapshotCell.value = SnapshotCell(Snapshot.EMPTY) }) {
+                val current: ExoPlayer? = owned
+                if (current != null && generation == loadGeneration && player === current) {
+                    pendingLoad = null
+                    guarded { resetPlayer(current) }
+                }
+            }
+            throw cancellation
         }
         if (failure != null) throw failure
     }
@@ -286,9 +330,18 @@ internal class Media3VideoEngine(
     }
 
     override fun seekTo(positionMs: Long) {
+        // Counted before it is queued, under the listener lock: see the class KDoc.
+        // low-level-sync: non-suspending-spi - a plain synchronous SPI call on any thread
+        synchronized(listenerLock) { queuedSeeks.update { it + 1 } }
         onPlayerThread(
             publish = { publishSnapshot { it.copy(positionMs = positionMs, atRealtimeMs = now()) } },
-        ) { player?.seekTo(positionMs) }
+        ) {
+            try {
+                player?.seekTo(positionMs)
+            } finally {
+                queuedSeeks.update { it - 1 }
+            }
+        }
     }
 
     override fun setSpeed(speed: Float) {
@@ -317,7 +370,9 @@ internal class Media3VideoEngine(
     override fun release() {
         // Counted before anything else and uncounted by the reset itself, so the listener is silent
         // from the moment this returns, not from the moment the posted reset gets its turn.
-        pendingReleases.update { it + 1 }
+        // Under the listener lock: a listener call running on the looper returns before this does.
+        // low-level-sync: non-suspending-spi - release() is a plain synchronous SPI call on any thread
+        synchronized(listenerLock) { pendingReleases.update { it + 1 } }
         onPlayerThread(publish = { snapshotCell.value = SnapshotCell(Snapshot.EMPTY) }) {
             try {
                 pendingLoad?.cancel()
@@ -369,7 +424,13 @@ internal class Media3VideoEngine(
     private fun reportBuffering(isBuffering: Boolean) {
         if (isBuffering == lastBuffering) return
         lastBuffering = isBuffering
-        sink?.onBufferingChanged(isBuffering)
+        notifyListener { it.onBufferingChanged(isBuffering) }
+    }
+
+    /** Calls the listener, unless [release] or [dispose] silenced it, holding [listenerLock]. */
+    private inline fun notifyListener(call: (VideoPlaybackEngineListener) -> Unit) {
+        // low-level-sync: non-suspending-spi - release() must not return while this call runs
+        synchronized(listenerLock) { sink?.let(call) }
     }
 
     /** Looper thread only. */

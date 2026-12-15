@@ -118,6 +118,11 @@ abstract interface io.github.jamal_wia.kmptoolkit.files.spi/FileSystemOps { // i
     abstract fun usableSpace(kotlin/String): kotlin/Long? // io.github.jamal_wia.kmptoolkit.files.spi/FileSystemOps.usableSpace|usableSpace(kotlin.String){}[0]
 }
 
+abstract interface io.github.jamal_wia.kmptoolkit.files.spi/PathSyntaxAware { // io.github.jamal_wia.kmptoolkit.files.spi/PathSyntaxAware|null[0]
+    abstract val windowsPaths // io.github.jamal_wia.kmptoolkit.files.spi/PathSyntaxAware.windowsPaths|{}windowsPaths[0]
+        abstract fun <get-windowsPaths>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.files.spi/PathSyntaxAware.windowsPaths.<get-windowsPaths>|<get-windowsPaths>(){}[0]
+}
+
 abstract interface io.github.jamal_wia.kmptoolkit.files.spi/ReadableFile { // io.github.jamal_wia.kmptoolkit.files.spi/ReadableFile|null[0]
     abstract fun close() // io.github.jamal_wia.kmptoolkit.files.spi/ReadableFile.close|close(){}[0]
     abstract fun read(kotlin/ByteArray, kotlin/Int, kotlin/Int): kotlin/Int // io.github.jamal_wia.kmptoolkit.files.spi/ReadableFile.read|read(kotlin.ByteArray;kotlin.Int;kotlin.Int){}[0]

@@ -15,6 +15,7 @@ import kotlinx.cinterop.CValue
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.readValue
 import kotlinx.cinterop.useContents
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -60,6 +61,7 @@ import platform.Foundation.NSBundle
 import platform.Foundation.NSError
 import platform.Foundation.NSNotification
 import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSRecursiveLock
 import platform.Foundation.NSOperationQueue
 import platform.Foundation.NSThread
 import platform.Foundation.NSURL
@@ -94,7 +96,9 @@ import platform.darwin.dispatch_get_main_queue
  *
  * **Never calling the listener after [release].** Each [load] creates a [Session]; [release] swaps
  * it out atomically before anything else, and every callback — monitor tick or notification —
- * checks it is still the current session on the main thread before calling the listener.
+ * checks it is still the current session on the main thread before calling the listener. The check and
+ * the call are made under [listenerLock], which [release] takes after the swap, so it does not return
+ * while a call is still running on the main thread.
  *
  * @param assetBundle bundle searched for [VideoSource.Asset].
  * @param assetSubdirectories bundle subdirectories searched, in order, after the bundle root.
@@ -218,7 +222,11 @@ internal class AvPlayerVideoEngine(
     private val sessionHold: AudioSessionHoldSlot? =
         if (managesAudioSession) AudioSessionHoldSlot(audioSession) else null
 
-    /** How many times [release] ran, so a load knows that one came while it was acquiring its hold. */
+    // Held around every listener call and passed through by releaseSource(). Recursive: a listener may release.
+    // low-level-sync: non-suspending-spi - release() is a plain synchronous function that must wait for a running call
+    private val listenerLock: NSRecursiveLock = NSRecursiveLock()
+
+    /** How many times [release] ran, so a load knows that one came while it was on its way. */
     private val releases: MutableStateFlow<Int> = MutableStateFlow(0)
 
     override fun setListener(listener: VideoPlaybackEngineListener?) {
@@ -243,40 +251,63 @@ internal class AvPlayerVideoEngine(
         val url: NSURL = resolveUrl(source)
         val options: Map<Any?, Any?>? = urlAssetOptions(source)
 
-        withContext(Dispatchers.Main) {
-            val asset = AVURLAsset(uRL = url, options = options)
-            val item = AVPlayerItem(asset = asset)
-            val loading = Session(asset, item)
-            // App-audio capture hears an AVPlayer only through a tap on its item.
-            loading.untap = AppAudioBus.follow(item)
-            session.value = loading
-            try {
-                if (releases.value == epoch) {
-                    sessionHold?.acquire(SESSION_NEED, owner)
-                    // A release() from another thread while the session was being acquired found nothing to give back.
-                    if (releases.value != epoch) sessionHold?.release(owner)
-                }
-                observeNotifications(loading)
-                val current: AVPlayer = player
-                current.volume = volume
-                current.replaceCurrentItemWithPlayerItem(item)
-                awaitReadyToPlay(loading)
-                refresh(loading)
-                // The first refresh reports the picture size; a listener may release in response.
-                check(session.value === loading) { "The engine was released while loading" }
-                loading.monitor = mainScope.launch {
-                    while (isActive && session.value === loading) {
-                        delay(MONITOR_INTERVAL_MS)
-                        refresh(loading)
-                    }
-                }
-            } catch (failure: Throwable) {
-                // Cancelled, failed, or released under our feet: leave nothing playable behind.
-                // compareAndSet so a concurrent release() that already took the session tears it
-                // down exactly once.
-                if (session.compareAndSet(loading, null)) tearDown(loading)
-                throw failure
+        var opened: Session? = null
+        try {
+            withContext(Dispatchers.Main) {
+                open(url, options, epoch, owner) { created: Session -> opened = created }
             }
+        } catch (cancellation: CancellationException) {
+            // The main-thread body can be done while the caller has not resumed yet: cancelling it then makes
+            // withContext throw although the source is ready. The swap makes the getters read 0 at once.
+            val loaded: Session? = opened
+            if (loaded != null && session.compareAndSet(loaded, null)) onMain { tearDown(loaded) }
+            throw cancellation
+        }
+    }
+
+    /** The main-thread body of [load]; [onCreated] hears the session before it can become current. */
+    private suspend fun open(
+        url: NSURL,
+        options: Map<Any?, Any?>?,
+        epoch: Int,
+        owner: Any,
+        onCreated: (Session) -> Unit,
+    ) {
+        check(releases.value == epoch) { "The engine was released while loading" }
+        val asset = AVURLAsset(uRL = url, options = options)
+        val item = AVPlayerItem(asset = asset)
+        val loading = Session(asset, item)
+        onCreated(loading)
+        // App-audio capture hears an AVPlayer only through a tap on its item.
+        loading.untap = AppAudioBus.follow(item)
+        session.value = loading
+        try {
+            // A release() counts itself before it swaps the session: one that came before the line above
+            // is seen here, a later one takes this session itself.
+            check(releases.value == epoch) { "The engine was released while loading" }
+            sessionHold?.acquire(SESSION_NEED, owner)
+            // A release() from another thread while the session was being acquired found nothing to give back.
+            if (releases.value != epoch) sessionHold?.release(owner)
+            observeNotifications(loading)
+            val current: AVPlayer = player
+            current.volume = volume
+            current.replaceCurrentItemWithPlayerItem(item)
+            awaitReadyToPlay(loading)
+            refresh(loading)
+            // The first refresh reports the picture size; a listener may release in response.
+            check(session.value === loading) { "The engine was released while loading" }
+            loading.monitor = mainScope.launch {
+                while (isActive && session.value === loading) {
+                    delay(MONITOR_INTERVAL_MS)
+                    refresh(loading)
+                }
+            }
+        } catch (failure: Throwable) {
+            // Cancelled, failed, or released under our feet: leave nothing playable behind.
+            // compareAndSet so a concurrent release() that already took the session tears it
+            // down exactly once.
+            if (session.compareAndSet(loading, null)) tearDown(loading)
+            throw failure
         }
     }
 
@@ -364,8 +395,11 @@ internal class AvPlayerVideoEngine(
     private fun releaseSource() {
         // The swap comes first and is atomic: from here on no callback of that session passes its
         // "still current" check, whichever thread release() was called from.
-        val released: Session = session.getAndUpdate { null } ?: return
-        onMain { tearDown(released) }
+        val released: Session? = session.getAndUpdate { null }
+        // Waits for a listener call already running on the main thread; no later one passes its check.
+        listenerLock.lock()
+        listenerLock.unlock()
+        if (released != null) onMain { tearDown(released) }
     }
 
     /**
@@ -514,7 +548,12 @@ internal class AvPlayerVideoEngine(
      * each call, because a listener reacting to an earlier callback may have released the engine.
      */
     private inline fun ifCurrent(current: Session, call: VideoPlaybackEngineListener.() -> Unit) {
-        if (session.value === current) listener?.call()
+        listenerLock.lock()
+        try {
+            if (session.value === current) listener?.call()
+        } finally {
+            listenerLock.unlock()
+        }
     }
 
     private fun CValue<CMTime>.toMillis(): Long = secondsToMillis(CMTimeGetSeconds(this))

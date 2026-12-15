@@ -99,6 +99,10 @@ internal class ToolkitJavaFxRuntime(
         false
     } catch (e: LinkageError) {
         false
+    } catch (e: AssertionError) {
+        false
+    } catch (e: InternalError) {
+        false
     }
 
     // Asking JavaFX who the caller is can itself build the toolkit (`Toolkit.getToolkit()`), and a
@@ -110,6 +114,10 @@ internal class ToolkitJavaFxRuntime(
     } catch (e: Exception) {
         false
     } catch (e: LinkageError) {
+        false
+    } catch (e: AssertionError) {
+        false
+    } catch (e: InternalError) {
         false
     }
 
@@ -134,6 +142,13 @@ internal class ToolkitJavaFxRuntime(
             Thread.currentThread().interrupt()
             throw JavaFxVideoPlayerException.RuntimeUnavailable(e)
         } catch (e: Exception) {
+            failure = e
+            throw JavaFxVideoPlayerException.RuntimeUnavailable(e)
+        } catch (e: AssertionError) {
+            // A toolkit that fails with an Error of its own cannot run here either.
+            failure = e
+            throw JavaFxVideoPlayerException.RuntimeUnavailable(e)
+        } catch (e: InternalError) {
             failure = e
             throw JavaFxVideoPlayerException.RuntimeUnavailable(e)
         } catch (e: LinkageError) {

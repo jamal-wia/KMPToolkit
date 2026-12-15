@@ -350,7 +350,7 @@ public fun createAppDirectories(context: Context, files: FileAccess = createFile
 // iosMain
 public fun createFileAccess(config: FileAccessConfig = FileAccessConfig()): FileAccess
 public fun createAppDirectories(files: FileAccess = createFileAccess()): AppDirectories
-// jvmMain (IllegalArgumentException when a directory is not absolute)
+// jvmMain (IllegalArgumentException when a directory is not absolute in the path syntax `files` reads)
 public fun createFileAccess(config: FileAccessConfig = FileAccessConfig()): FileAccess
 public fun createAppDirectories(
     filesDirectory: String,
@@ -369,7 +369,7 @@ public fun createAppDirectories(
 
 ## The internal SPI (`io.github.jamal_wia.kmptoolkit.files.spi`)
 
-`FileSystemOps`, `WritableFile`, `ReadableFile`, `FileOpException` and `fileAccessOver(ops, config)` are
+`FileSystemOps`, `WritableFile`, `ReadableFile`, `FileOpException`, `PathSyntaxAware` and `fileAccessOver(ops, config)` are
 `public` and `@ToolkitInternalApi`: they let `kmptoolkit-files-testing` run the real engine over an
 in-memory file system. They are **not** part of the contract, may change in any release, and need an
 explicit `@OptIn(ToolkitInternalApi::class)`. Do not implement `FileSystemOps` in application code.
