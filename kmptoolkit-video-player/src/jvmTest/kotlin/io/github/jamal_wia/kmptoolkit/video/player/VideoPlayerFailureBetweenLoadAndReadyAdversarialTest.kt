@@ -1,19 +1,15 @@
 package io.github.jamal_wia.kmptoolkit.video.player
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
-import kotlinx.coroutines.withContext
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import kotlin.test.fail
 
 /**
  * A platform engine finishes its load on its own thread and the caller's `prepare` resumes on the
@@ -26,15 +22,18 @@ class VideoPlayerFailureBetweenLoadAndReadyAdversarialTest {
 
     private class HoppingEngine : VideoPlaybackEngine {
         var attached: VideoPlaybackEngineListener? = null
-        val loadBodyDone: CountDownLatch = CountDownLatch(1)
+        /** Completed by the test while the caller is suspended in [load]: the resumption then waits on the caller's dispatcher. */
+        val loadDone: CompletableDeferred<Unit> = CompletableDeferred()
+        var loadStarted: Boolean = false
 
         override fun setListener(listener: VideoPlaybackEngineListener?) {
             attached = listener
         }
 
-        // Like the Media3 engine: the load runs on the engine's own thread, then the caller resumes.
+        // Like the Media3 engine: the load finishes elsewhere, then the caller resumes.
         override suspend fun load(source: VideoSource) {
-            withContext(Dispatchers.Default) { loadBodyDone.countDown() }
+            loadStarted = true
+            loadDone.await()
         }
 
         override fun start() = Unit
@@ -59,7 +58,8 @@ class VideoPlayerFailureBetweenLoadAndReadyAdversarialTest {
         val call: Job = CoroutineScope(callerDispatcher).launch { player.prepare(VideoSource.Remote("https://example.test/a.mp4")) }
         try {
             scheduler.runCurrent()
-            if (!engine.loadBodyDone.await(5, TimeUnit.SECONDS)) fail("the engine's load did not run")
+            assertTrue(engine.loadStarted, "the engine's load did not run")
+            engine.loadDone.complete(Unit)
             // The load body is over; prepare has not resumed yet (the test dispatcher holds it).
             assertEquals(VideoPlayerState.Preparing, player.stateFlow.value)
             engine.attached?.onFailed(cause)
@@ -85,7 +85,8 @@ class VideoPlayerFailureBetweenLoadAndReadyAdversarialTest {
         val call: Job = CoroutineScope(callerDispatcher).launch { player.prepare(VideoSource.Remote("https://example.test/a.mp4")) }
         try {
             scheduler.runCurrent()
-            if (!engine.loadBodyDone.await(5, TimeUnit.SECONDS)) fail("the engine's load did not run")
+            assertTrue(engine.loadStarted, "the engine's load did not run")
+            engine.loadDone.complete(Unit)
             assertEquals(VideoPlayerState.Preparing, player.stateFlow.value)
             // The engine now waits for data (it reports each change once and will not repeat it).
             engine.attached?.onBufferingChanged(true)
