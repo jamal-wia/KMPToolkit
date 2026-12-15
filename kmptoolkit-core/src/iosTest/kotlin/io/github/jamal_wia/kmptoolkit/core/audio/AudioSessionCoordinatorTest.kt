@@ -361,6 +361,22 @@ class AudioSessionCoordinatorTest {
         assertEquals(1, control.count("deactivate"))
     }
 
+    @Test
+    fun `a playback hold that resumes others deactivates once the last hold of its epoch is released`() {
+        val asking = coordinator.acquire(
+            AudioSessionNeed(input = false, mode = AudioSessionMode.DEFAULT, owner = "player", resumesOthers = true),
+        )
+        val playback = coordinator.acquire(player())
+
+        asking.release()
+        assertEquals(0, control.count("deactivate"))
+        playback.release()
+        assertEquals(1, control.count("deactivate"))
+
+        coordinator.acquire(player()).release()
+        assertEquals(1, control.count("deactivate"))
+    }
+
     // --- restore ---
 
     @Test
