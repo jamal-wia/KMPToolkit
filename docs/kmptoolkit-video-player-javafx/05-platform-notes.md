@@ -142,6 +142,8 @@ decoder writes straight into memory without a render-and-read-back step.
   its own (`JavaFX-KeepAlive`) that is not a daemon, and when the engine started the toolkit it also turned implicit exit
   off. End such a program with `Platform.exit()` or `exitProcess(...)`. Compose Desktop's `application { }` already exits
   the process when its last window closes (its default).
+  Measured on Windows (OpenJFX 27.0.1, JDK 25): the same program ended on its own about 2 s after `main` returned, so there it needs no
+  `Platform.exit()`; do not rely on that, and end the program explicitly everywhere.
 - **Where work happens.** Every `MediaPlayer` call runs on the JavaFX application thread, in the
   order the calls were made from whichever threads made them (a call made on that thread runs at
   once only when nothing queued from another thread is still waiting to run); the position, duration and buffered position the core module polls are cached there, so polling never

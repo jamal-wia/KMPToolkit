@@ -87,6 +87,13 @@ class ToolkitKeepAliveAfterReleaseProcessTest {
     fun aProgramWhoseMainReturnsAfterTheReleaseStaysAliveBecauseOfOpenJfxsKeepAliveThread() {
         val child = Child("return")
         try {
+            if (System.getProperty("os.name").orEmpty().startsWith("Windows")) {
+                // Measured on Windows (the PC, OpenJFX 27.0.1): the JVM ended by itself about 2 s after main returned, so the thread of
+                // the macOS behaviour below is not there. That platform is held to its own fact: the child must end without being killed.
+                assertNotNull(child.awaitLine("RESULT released=true", 90L), "the child did not release its player:\n${child.output()}")
+                assertTrue(child.awaitExit(60L), "the child JVM did not end on its own after main returned (Windows):\n${child.output()}")
+                return
+            }
             val report: String? = child.awaitLine("RESULT nonDaemonAfter6s=", 120L)
             assertNotNull(report, "the child did not report 6 s after main returned:\n${child.output()}")
             // The report comes from a daemon watchdog of the child: the process still running now is the JVM that did not end on its own.
