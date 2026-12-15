@@ -185,6 +185,25 @@ class TestWorkerWatchdogTest {
     }
 
     @Test
+    fun `a worker that lives past a check is named in the summary, which needs its real command line`() {
+        // Collections first (a worker with no log is never asked), then a wait of several 1 s checks: the watchdog asks the
+        // system for the command line of the live worker (PowerShell on Windows, where the JVM has none).
+        val root: File = fixture.single(
+            mapOf(
+                "LivesTest" to memoryHelpers + "\n" + """
+                    @Test public void collectsThenWaits() throws Exception { churn(200); Thread.sleep(4_000L); }
+                """.trimIndent(),
+            ),
+        )
+
+        val result: BuildResult = fixture.run(root, "-Pheap=128m", "-PtestHangLimitSeconds=120")
+
+        assertEquals(TaskOutcome.SUCCESS, result.task(":test")?.outcome, result.output)
+        val line: String = File(root, "build/test-memory/test/summary.txt").readLines().first { it.startsWith("pid ") }
+        assertTrue(Regex("""^pid \d+ {2}Gradle Test Executor \d+ {2}classes 1 """).containsMatchIn(line), "the worker must be named:\n$line")
+    }
+
+    @Test
     fun `workers replaced by forkEvery are all in the summary`() {
         val root: File = fixture.single(fixture.pidRecordingClasses(4))
 
