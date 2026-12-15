@@ -183,6 +183,8 @@ player joins the audio player, and the iOS audio and video modules share one aud
 - `kmptoolkit-downloader`, unit tests on a Windows host only (devices are unaffected): an archive entry that the host
   file system would not keep under its own name (a backslash, a trailing dot or space, a drive letter, a name over 255
   units) fails the commit with `ResourceIntegrityException` instead of landing elsewhere or failing as a storage error.
+- `kmptoolkit-video-player-vlcj` on Windows: an asset path with a backslash is a missing asset, as on other hosts (a
+  class-path directory used to resolve it).
 - `kmptoolkit-storage` (desktop): on Windows a store whose name cannot be a file name (`a:b`, `CON`) answers with a
   typed failure instead of throwing, and a read that meets a concurrent write or clear is retried instead of
   failing with "access denied".
