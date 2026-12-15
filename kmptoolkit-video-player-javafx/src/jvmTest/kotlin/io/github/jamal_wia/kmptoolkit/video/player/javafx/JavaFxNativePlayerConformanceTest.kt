@@ -93,6 +93,9 @@ class JavaFxNativePlayerConformanceTest {
         var onPulseAction: ((Long) -> Unit)? by stateCell(null)
 
         val readyWatch: Watch<ReadyReading> = Watch()
+
+        /** The first error the player or its media reported, as text: completed by the callback itself. */
+        val errorWatch: Watch<String> = Watch()
         private val statusWatches: MutableList<Pair<NativeStatus, Watch<NativeStatus>>> = CopyOnWriteArrayList()
         private val timeWatches: MutableList<Pair<(TimeSample) -> Boolean, Watch<TimeSample>>> = CopyOnWriteArrayList()
         private val endWatches: MutableList<Pair<Int, Watch<EndReading>>> = CopyOnWriteArrayList()
@@ -120,11 +123,13 @@ class JavaFxNativePlayerConformanceTest {
         override fun onPlayerError() {
             onFx("onPlayerError")
             errors += "onPlayerError: ${player.playerError ?: player.mediaError}"
+            errorWatch.future.complete(errors.last())
         }
 
         override fun onMediaError() {
             onFx("onMediaError")
             errors += "onMediaError: ${player.mediaError ?: player.playerError}"
+            errorWatch.future.complete(errors.last())
         }
 
         override fun onCycleDecision() {
@@ -336,11 +341,15 @@ class JavaFxNativePlayerConformanceTest {
         val first: TimeSample = atStart.await(SEEK_BOUND_MS) {
             "no currentTime away from ${sample.valueMs} after seek($NEAR_START_TARGET_MS); samples ${rig.events.samples.map { it.valueMs }}"
         }
+        // Where the decoder lands in the key-frame interval is the platform's: macOS lands on the key frame at or before the target,
+        // which within 100 ms of the start is 0; Windows (DirectShow) seeks to the target itself, as the seek above to the middle of the
+        // interval shows (it published exactly its target). Each platform is held to its own fact, exactly.
+        val expectedNearStart: Double = if (System.getProperty("os.name").orEmpty().startsWith("Windows")) NEAR_START_TARGET_MS else 0.0
         assertEquals(
-            0.0,
+            expectedNearStart,
             first.valueMs,
             1.0,
-            "a seek to $NEAR_START_TARGET_MS ms (within 100 ms of the start) must publish 0; samples ${rig.events.samples.map { it.valueMs }}",
+            "a seek to $NEAR_START_TARGET_MS ms (within 100 ms of the start) must publish $expectedNearStart; samples ${rig.events.samples.map { it.valueMs }}",
         )
         assertEquals(emptyList(), rig.events.offFx, "callbacks that ran off the FX thread")
     }
@@ -821,9 +830,31 @@ class JavaFxNativePlayerConformanceTest {
 
     /** A player of the checked-in clip, waited until READY. */
     private fun openReady(): Rig {
-        val (rig: Rig, _) = create(clipUri()) { }
-        rig.events.readyWatch.await(READY_BOUND_MS) { "the clip was not READY; status ${fx { rig.native.status }}" }
-        return rig
+        val uri: String = clipUri()
+        val windows: Boolean = System.getProperty("os.name").orEmpty().startsWith("Windows")
+        val begun: Long = producerNanos()
+        var attempt = 0
+        while (true) {
+            attempt++
+            val (rig: Rig, _) = create(uri) { }
+            val outcome: Any = try {
+                CompletableFuture.anyOf(rig.events.readyWatch.future, rig.events.errorWatch.future).get(READY_BOUND_MS, TimeUnit.MILLISECONDS)
+            } catch (e: TimeoutException) {
+                fail("Timed out after $READY_BOUND_MS ms: the clip was not READY; status ${fx { rig.native.status }}; attempt $attempt")
+            }
+            if (outcome is ReadyReading) return rig
+            // Below the engine there is no load retry: the Windows H.264 decoder's random ERROR_MEDIA_INVALID (docs, platform notes) is
+            // answered here the way the engine answers it for its own loads: the failed player is disposed, a fresh one is built, up to
+            // the budget of the real-media tests, and every retry is counted and printed. Any other error fails the test at once.
+            val transient: Boolean = windows && "ERROR_MEDIA_INVALID" in outcome.toString()
+            val spentMs: Long = (producerNanos() - begun) / 1_000_000L
+            if (!transient || spentMs >= REAL_MEDIA_RETRY_BUDGET_MS) {
+                fail("the clip did not become READY on attempt $attempt after $spentMs ms: $outcome")
+            }
+            RealMediaRetries.note("JavaFxNativePlayerConformanceTest", attempt, outcome.toString())
+            fx { rig.native.dispose() }
+            rig.disposed = true
+        }
     }
 
     /** Runs [block] on the FX thread and returns its result; fails with the block's own exception or at the hang bound. */
