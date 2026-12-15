@@ -144,6 +144,12 @@ internal class FxPlayback private constructor(
     private var playIssuedAtNanos: Long? = null
 
     /**
+     * When the last [start] issued a play() that followed a native seek which had settled by then (see [stampPlay]), or null. A speed
+     * given within [SETTLED_PLAY_RATE_HOLD_NANOS] of it is held back and given later by a timer (see [setSpeed]).
+     */
+    private var settledPlayNanos: Long? = null
+
+    /**
      * When the last native `seek()` was posted ([System.nanoTime]), or null when none has been; the restart of a looping
      * source at a wrap counts as one, stamped in the task where JavaFX decides the wrap (see `onCycleDecision`) and again in
      * `onEndOfMedia`. A speed given while playing
@@ -169,6 +175,13 @@ internal class FxPlayback private constructor(
      * reaches the native player once, not as a second change on top of the first. Null when nothing is pending.
      */
     private var pendingNudge: Double? = null
+
+    /**
+     * True while [pendingNudge] waits for its timer (the seek path with a delayed play, see [start]) instead of two FX tasks.
+     * A seek in that wait is a seek of a native player that was told to play: the speed is no longer given on the timer but
+     * as [settleNudge] after the seek (see [seekTo]).
+     */
+    private var pendingNudgeTimed: Boolean = false
 
     /**
      * The speed a resume without a native seek has still to give (see [start]): given as one away-and-back once the
@@ -470,14 +483,14 @@ internal class FxPlayback private constructor(
                         native.play()
                         // A seek made during the wait comes before this play, like one made before the start: no fresh-play
                         // stamp, and the play has consumed the mark.
-                        playIssuedAtNanos = if (!hadSeek && !seekedSincePlay) host.nanoTime() else null
+                        stampPlay(hadSeek || seekedSincePlay)
                         seekedSincePlay = false
                     }
                 }
                 return@post
             }
             native.play()
-            playIssuedAtNanos = if (resuming && !hadSeek) host.nanoTime() else null
+            if (resuming) stampPlay(hadSeek) else clearPlayStamps()
             return@post
         }
         deferredRate = null
@@ -502,13 +515,14 @@ internal class FxPlayback private constructor(
                     playWhenGapClear(generation) {
                         native.play()
                         // A seek made during the wait comes before this play: no fresh-play stamp, mark consumed.
-                        playIssuedAtNanos = if (seekedSincePlay) null else host.nanoTime()
+                        stampPlay(seekedSincePlay)
                         seekedSincePlay = false
                     }
                 }
             } else {
                 native.play()
                 playIssuedAtNanos = host.nanoTime()
+                settledPlayNanos = null
             }
             return@post
         }
@@ -523,9 +537,9 @@ internal class FxPlayback private constructor(
             // (a stop's seek after the pause flush and the replay's own seek wait too). That errs on the safe side of the
             // model's reading that a seek after the write clears the gap. Wait out the rest of the gap, then play and
             // give the nudge. C3: the speed is held in [pendingNudge] meanwhile, which [setSpeed] replaces and [pause]
-            // flushes (C4); the nudge keeps its shape of play first, two FX tasks later the away-and-back.
+            // flushes (C4); the nudge keeps its shape of play first, then the away-and-back (a fixed time later: see below).
             seekedSincePlay = false
-            playIssuedAtNanos = null
+            clearPlayStamps()
             pendingNudge = rate
             val generation: Long = ++playGeneration
             delayedPlayPending = true
@@ -534,7 +548,13 @@ internal class FxPlayback private constructor(
                     native.play()
                     // A seek made during the wait comes before this play: the play has consumed the mark.
                     seekedSincePlay = false
-                    host.postLater { host.postLater { giveNudge() } }
+                    // The wait let the seek settle (the idle gap, 200 ms, passed since the rate write the seek was posted
+                    // behind), so no seek is in flight at this play(): a rate change two FX tasks later is inside the
+                    // freeze window of a plain play and left the macOS playhead at the seek target in 12 of 25 runs through
+                    // the engine (a bare MediaPlayer: 9 of 16 at 50 ms, 8 of 16 at 100 and 150 ms after the play, none of 16
+                    // at 250 and 400 ms). The speed is given SEEK_RATE_SETTLE_NANOS after the play instead: still before the
+                    // native player has started to move (about 800 ms), so no stall is seen in the picture.
+                    scheduleTimedNudge()
                 }
             }
             return@post
@@ -548,13 +568,53 @@ internal class FxPlayback private constructor(
         }
         native.play()
         seekedSincePlay = false
-        playIssuedAtNanos = null
+        clearPlayStamps()
         pendingNudge = rate
         // Two tasks later, not one: called on the FX thread, the shared player's setSpeed right after start() queues
         // behind a nudge posted one task later (post() runs inline only when nothing is queued), found the nudge already
         // given and wrote the speed as a third rate change right after play(), which can freeze the playhead on macOS.
         // One more hop puts that setSpeed in front of the nudge, where it replaces it.
-        host.postLater { host.postLater { giveNudge() } }
+        // A seek that is already PLAY_AFTER_SEEK_SETTLED_NANOS old is not in flight at this play(), which is then a plain one: the
+        // speed waits for the timer of a settled play instead (see [scheduleTimedNudge]).
+        if (isSettledSeek()) {
+            scheduleTimedNudge()
+        } else {
+            host.postLater { host.postLater { giveNudge() } }
+        }
+    }
+
+    /**
+     * Stamps the play() just issued. [seeked]: a seek was posted since the last play. A play with no seek takes the fresh-play stamp
+     * ([playIssuedAtNanos]); so does a play after a seek, never: the seek path of [start] gives its speed itself. But a seek that is
+     * [PLAY_AFTER_SEEK_SETTLED_NANOS] old or older is no longer in flight, and that play is a plain one in its first moments: it takes
+     * [settledPlayNanos], which holds a speed given right after it back (see [setSpeed]).
+     */
+    private fun stampPlay(seeked: Boolean) {
+        val now: Long = host.nanoTime()
+        playIssuedAtNanos = if (seeked) null else now
+        settledPlayNanos = if (seeked && isSettledSeek()) now else null
+    }
+
+    private fun clearPlayStamps() {
+        playIssuedAtNanos = null
+        settledPlayNanos = null
+    }
+
+    /** Whether the last native seek is [PLAY_AFTER_SEEK_SETTLED_NANOS] old or older, so that a play() now is not one after a seek in flight. */
+    private fun isSettledSeek(): Boolean {
+        val seekAt: Long = lastNativeSeekNanos ?: return false
+        return host.nanoTime() - seekAt >= PLAY_AFTER_SEEK_SETTLED_NANOS
+    }
+
+    /**
+     * Gives [pendingNudge] [SEEK_RATE_SETTLE_NANOS] after the play() of the current start, unless a pause or a later delayed start
+     * has moved [playGeneration] on, and not at all if a seek meanwhile has handed the speed to [settleNudge] (see [seekTo]). Still
+     * before the native player has started to move (about 800 ms on macOS), so the native stall at a speed change is not seen.
+     */
+    private fun scheduleTimedNudge() {
+        pendingNudgeTimed = pendingNudge != null
+        val generation: Long = playGeneration
+        host.after(SEEK_RATE_SETTLE_NANOS / NANOS_PER_MILLI) { if (generation == playGeneration) giveNudge() }
     }
 
     /**
@@ -571,6 +631,7 @@ internal class FxPlayback private constructor(
         if (delayedPlayPending) return
         val rate: Double = pendingNudge ?: return
         pendingNudge = null
+        pendingNudgeTimed = false
         if (!playIssued) {
             // Paused again meanwhile: the property only keeps the speed for the next start.
             // C1: that is a write on a player that is not playing, so it is stamped like any other: without the stamp
@@ -627,6 +688,7 @@ internal class FxPlayback private constructor(
             native.rate = it
         }
         pendingNudge = null
+        pendingNudgeTimed = false
     }
 
     fun seekTo(positionMs: Long) {
@@ -656,6 +718,17 @@ internal class FxPlayback private constructor(
                 lastNativeSeekNanos = host.nanoTime()
                 atLoopRestart = false
                 seekedSincePlay = true
+                if (pendingNudgeTimed) {
+                    // A seek while the speed of a delayed play still waits for its timer: a rate change soon after it, on a
+                    // native player that has been told to play, is the seek-while-running case. The speed goes to the settle
+                    // path, which gives it once the playhead has moved on after this seek (one holder: see [settleNudge]).
+                    pendingNudge?.let {
+                        settleNudge = it
+                        pendingNudge = null
+                        settleNotBeforeNanos = null
+                    }
+                    pendingNudgeTimed = false
+                }
                 if (settleNudge != null) {
                     // Same as below: the playhead jumped, wait again from the new place.
                     resumeGauge.reset()
@@ -698,13 +771,21 @@ internal class FxPlayback private constructor(
                 deferredAfterWrap = false
                 deferredNotBeforeNanos = seekAt + SEEK_RATE_SETTLE_NANOS
             }
+            rate != native.rate && rate != 1.0 && playIssued && settledPlayNanos?.let { host.nanoTime() - it < SETTLED_PLAY_RATE_HOLD_NANOS } == true -> {
+                // The play() just issued followed a seek that had settled: a plain play in its first moments, and a rate change
+                // right after it froze the macOS playhead in about a third of the runs (see [PLAY_AFTER_SEEK_SETTLED_NANOS]). The
+                // speed is given by the timer, [SEEK_RATE_SETTLE_NANOS] from now, when no rate change in that window is left.
+                settledPlayNanos = null
+                pendingNudge = rate
+                scheduleTimedNudge()
+            }
             rate != native.rate && rate != 1.0 && playIssued && playAt != null &&
                 host.nanoTime() - playAt < FRESH_PLAY_NANOS -> {
                 // A play() has just been issued (the shared player gives the speed right after start(), so a
                 // speed changed while paused arrives here): a rate change right after a plain play() can freeze
                 // the playhead on macOS. Give it the way start() gives a resume at a speed, once the native
                 // player has been playing for a moment.
-                playIssuedAtNanos = null
+                clearPlayStamps()
                 // The seek, play and rate change at once is [start]'s seeked path: safe while the native player has not
                 // started playing yet. Once its status is PLAYING (within the FRESH period the decoder often is) a seek
                 // followed by a rate change is the W-SEEK-RUN case, which can freeze the playhead: [start]'s comment says
@@ -712,6 +793,9 @@ internal class FxPlayback private constructor(
                 // A stale PLAYING read only sends the call down the settle path, which is safe in every state, and so does a
                 // player paused where its loop restarted (see [atLoopRestart]): no seek of ours on that state.
                 if (nearStart() && !atLoopRestart && native.status != NativeStatus.PLAYING) {
+                    // A seek that was posted long enough ago is not in flight at this play(): the speed then waits for the
+                    // timer of a settled play, like in [start].
+                    val settledSeek: Boolean = seekedSincePlay && isSettledSeek()
                     if (!seekedSincePlay) {
                         native.seek(native.currentTimeMs)
                         lastNativeSeekNanos = host.nanoTime()
@@ -721,8 +805,13 @@ internal class FxPlayback private constructor(
                     }
                     native.play()
                     seekedSincePlay = false
-                    native.rate = 1.0
-                    native.rate = rate
+                    if (settledSeek) {
+                        pendingNudge = rate
+                        scheduleTimedNudge()
+                    } else {
+                        native.rate = 1.0
+                        native.rate = rate
+                    }
                 } else {
                     settleNudge = rate
                     settleNotBeforeNanos = null
@@ -775,7 +864,7 @@ internal class FxPlayback private constructor(
         // not "simplify" this away.
         native.clearEndOfMedia()
         native.cycleCount = 1
-        native.dispose()
+        host.offFx { native.dispose() }
         scratch = null
     }
 
@@ -1103,6 +1192,16 @@ internal class FxPlayback private constructor(
 
         /** How long after a native seek a deferred rate keeps waiting, and a speed given while playing is held back (see [seekTo], [setSpeed]). */
         private const val SEEK_RATE_SETTLE_NANOS: Long = 300_000_000L
+
+        /**
+         * A native seek this old, or older, is no longer in flight at the next play(), which is then a plain one: a bare MediaPlayer
+         * that played 100 ms or more after its seek and was given a speed within 150 ms froze at the seek target in 3 to 9 of 16 runs
+         * (none of 16 for a seek 0 or 50 ms before the play).
+         */
+        private const val PLAY_AFTER_SEEK_SETTLED_NANOS: Long = 100_000_000L
+
+        /** How long after a play() that followed a settled seek a speed is held back: a bare MediaPlayer froze with one given within 150 ms, never with one given 250 ms after. */
+        private const val SETTLED_PLAY_RATE_HOLD_NANOS: Long = 200_000_000L
 
         /** How long the pulse keeps copying after the picture changed while not playing (a seek). */
         private const val REFRESH_WINDOW_NANOS: Long = 500_000_000L

@@ -161,9 +161,15 @@ class JavaFxSpeedAndSeekOrderR7AdversarialTest {
                 // The wrap deferred the speed of 4; the newer speed must win, however soon it comes.
                 player.setPlaybackSpeed(2f)
                 // JavaFX restarts a looping source after about a second (the playhead reads 0 meanwhile) and the
-                // deferred speed is given back about 300 ms after the playhead moves: 1.9 s covers both.
-                Thread.sleep(1_900L)
-                val rate: Double? = runBlocking { engine.inspectPlayback()?.rate }
+                // deferred speed is given back once the playhead has moved on: how long that takes is the platform's and the
+                // machine's, so the wait ends on the property reading 2.0, with a hang bound, and not on a fixed sleep.
+                var rate: Double? = null
+                val settleUntil: Long = System.nanoTime() + RATE_SETTLE_BOUND_NANOS
+                while (System.nanoTime() < settleUntil) {
+                    rate = runBlocking { engine.inspectPlayback()?.rate }
+                    if (rate == 2.0) break
+                    Thread.sleep(20L)
+                }
                 if (rate != 2.0) failures += "trial $trial: the rate property reads $rate after a speed of 2 was given right after the wrap"
             } finally {
                 player.release()
@@ -234,5 +240,8 @@ class JavaFxSpeedAndSeekOrderR7AdversarialTest {
 
     private companion object {
         val TRIALS: Int = System.getProperty("kmptoolkit.test.r7.trials")?.toIntOrNull() ?: 6
+
+        /** A hang bound, not a verdict: the wait for the held speed ends on the property reading it. */
+        const val RATE_SETTLE_BOUND_NANOS: Long = 15_000_000_000L
     }
 }
