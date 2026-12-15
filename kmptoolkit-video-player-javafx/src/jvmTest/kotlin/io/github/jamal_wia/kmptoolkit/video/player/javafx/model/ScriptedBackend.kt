@@ -60,13 +60,20 @@ internal class ScriptedBackend(
      */
     var failingPlayers: Int by stateCell(0)
 
+    /**
+     * When not null, only a player whose source uri contains this text can be one of the [failingPlayers]; a load of another source
+     * always plays, whatever the count (a newer load of another file replaces a retrying one with no flag to flip in between).
+     */
+    var failingUriContains: String? by stateCell(null)
+
     /** What the failing players report. */
     var failingCause: Throwable by stateCell(IllegalStateException("scripted transient load failure"))
 
     override fun create(source: NativeSource): NativePlayer {
         check(source is ScriptedNativeSource) { "A scripted backend builds players only of its own sources, was $source" }
         val playerScript: StatusScript = script.copy()
-        if (created.size < failingPlayers) playerScript.failAt(FAILURE_DELAY_MS, failingCause, FailureVia.PLAYER)
+        val failsHere: Boolean = failingUriContains?.let { source.uri.contains(it) } ?: true
+        if (failsHere && created.size < failingPlayers) playerScript.failAt(FAILURE_DELAY_MS, failingCause, FailureVia.PLAYER)
         val player = ScriptedNativePlayer(host, clip, playerScript)
         created += player
         return player

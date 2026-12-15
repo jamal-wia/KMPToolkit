@@ -434,6 +434,7 @@ class TransientLoadRetryModelTest {
     @Test
     fun aNewerLoadReplacesTheRetryingOneAndOnlyItsPlayerLives() = fxModel {
         val rig: Rig = rig(failingPlayers = 100_000)
+        rig.scripted.failingUriContains = TestClip.ASSET
         val engine: JavaFxVideoEngine = engineOf(rig)
         var first: Throwable? = null
         runBlocking {
@@ -447,9 +448,10 @@ class TransientLoadRetryModelTest {
                 if (System.nanoTime() - deadline > 0L) throw AssertionError("no third attempt ($host)")
                 Thread.onSpinWait()
             }
-            // From here on the players play: the newer load succeeds at its first attempt.
-            rig.scripted.failingPlayers = 0
-            val second = async { runCatching { engine.load(VideoSource.Asset(TestClip.ASSET)) } }
+            // The newer load is of another file, whose players never fail: no setting is flipped while the older load is still
+            // building its next player (flipping one let that player succeed and end the older load as a success, one run in
+            // many on the Windows PC).
+            val second = async { runCatching { engine.load(VideoSource.Asset(TestClip.AUDIO_ASSET)) } }
             finish(second, "the newer load")
             assertTrue(second.await().isSuccess, "the newer load failed: ${second.await().exceptionOrNull()}")
             finish(loading, "the replaced load")
