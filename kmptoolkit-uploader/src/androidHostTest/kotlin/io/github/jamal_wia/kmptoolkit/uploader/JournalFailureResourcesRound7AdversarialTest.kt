@@ -1,5 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.uploader
 
+import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
+import io.github.jamal_wia.kmptoolkit.testsupport.PathSyntax
 import java.io.File
 import java.nio.file.Files
 import io.github.jamal_wia.kmptoolkit.testsupport.TestFs
@@ -27,13 +29,26 @@ class JournalFailureResourcesRound7AdversarialTest {
         root.deleteRecursively()
     }
 
+    /**
+     * Makes the entry directory refuse [ids]. A Windows ACL does not stop a file being renamed into a directory, so
+     * there a directory already has each name.
+     */
+    private fun refuseEntries(ids: List<String>): AutoCloseable {
+        if (TestHost.pathSyntax == PathSyntax.WINDOWS) {
+            val taken: List<File> = ids.map { File(outcomes, it).apply { mkdirs() } }
+            return AutoCloseable { taken.forEach { it.delete() } }
+        }
+        val restore: AutoCloseable = TestFs.makeUnwritable(outcomes)
+        assertFalse(File(outcomes, "probe").also { runCatching { it.createNewFile() } }.exists(), "control: the directory refuses files")
+        return restore
+    }
+
     private fun openFds(): Long = TestFs.openHandles(root)
 
     @Test
     fun `a write the entry directory refuses leaves no staging file and no descriptor`() {
         assertTrue(journal.record("seed", response))
-        val restore: AutoCloseable = TestFs.makeUnwritable(outcomes)
-        assertFalse(File(outcomes, "probe").also { runCatching { it.createNewFile() } }.exists(), "control: the directory refuses files")
+        val restore: AutoCloseable = refuseEntries((0 until 300).map { "blocked-$it" })
         val before: Long = openFds()
         repeat(300) { n -> assertFalse(journal.record("blocked-$n", response), "a refused write was reported as journaled") }
         assertEquals(emptyList(), partial.list()?.toList().orEmpty(), "staging files were left behind")

@@ -1,5 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.uploader.sqldelight
 
+import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
+import io.github.jamal_wia.kmptoolkit.testsupport.PathSyntax
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.jamal_wia.kmptoolkit.uploader.UploaderItemState
 import java.io.File
@@ -113,7 +115,8 @@ class DatabaseFileEnvironmentRound9AdversarialTest {
         val storage: UploaderStorage = open("r9-unlinked")
         real { storage.store.insertKeep(anItem("before")) }
         val file: File = dbFile("r9-unlinked")
-        assertTrue(file.delete(), "could not unlink the database file")
+        // Windows refuses to delete a file that is open, so there the running store keeps its file and its rows.
+        assertEquals(TestHost.pathSyntax == PathSyntax.POSIX, file.delete(), "unlinking the open database file")
         File(file.path + "-wal").delete()
         File(file.path + "-shm").delete()
         File(file.path + "-journal").delete()

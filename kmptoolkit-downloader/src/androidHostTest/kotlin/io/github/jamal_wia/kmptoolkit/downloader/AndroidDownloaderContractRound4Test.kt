@@ -359,6 +359,7 @@ class AndroidDownloaderContractRound4Test {
                 locked.mkdirs()
                 setReadOnly(locked)
             } else {
+                locked.parentFile!!.mkdirs()
                 locked.writeText("in the way")
             }
             try {

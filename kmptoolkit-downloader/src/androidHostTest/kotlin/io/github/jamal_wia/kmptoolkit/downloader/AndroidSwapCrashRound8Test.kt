@@ -1,5 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.downloader
 
+import io.github.jamal_wia.kmptoolkit.testsupport.PathSyntax
+import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -313,7 +315,8 @@ class AndroidSwapCrashRound8Test {
             stage(storage, unit, newZip)
             val target = File(storage.getResourcePath(unit))
             trashDir.mkdirs()
-            restorers += TestFs.makeUnwritable(trashDir)
+            // A Windows ACL does not stop a rename: there the old tree is pinned by holding its files open.
+            restorers += if (TestHost.pathSyntax == PathSyntax.POSIX) TestFs.makeUnwritable(trashDir) else TestFs.makeUndeletable(target)
             val failure: IllegalStateException = assertFailsWith<IllegalStateException> { storage.commitResource(unit) }
             assertTrue(failure.message.orEmpty().contains("aside"), failure.message)
             assertTrue(storage.isResourceAvailable(unit))

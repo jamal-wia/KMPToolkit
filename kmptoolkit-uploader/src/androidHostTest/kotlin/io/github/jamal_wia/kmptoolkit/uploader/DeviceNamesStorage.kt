@@ -31,7 +31,7 @@ private fun deviceNames(real: FileAccess): FileAccess {
         override fun metadata(path: String, followLinks: Boolean): FileMetadata? = real.metadata(escaped(path), followLinks)
 
         override fun list(path: String): FileResult<List<String>> = when (val listed = real.list(path)) {
-            is FileResult.Success -> FileResult.Success(listed.value.map(::unescaped))
+            is FileResult.Success -> FileResult.Success(listed.value.map(::unescaped).sorted())
             is FileResult.Failure -> listed
         }
     }

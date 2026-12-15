@@ -1,5 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.uploader
 
+import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
+import io.github.jamal_wia.kmptoolkit.testsupport.PathSyntax
 import androidx.work.ExistingWorkPolicy
 import java.io.File
 import java.io.RandomAccessFile
@@ -232,7 +234,15 @@ class UploaderRound4ProtocolAdversarialTest {
         File(root, "outcomes").mkdirs()
         File(root, "partial").mkdirs()
         val outcomes = File(root, "outcomes")
-        val restore: AutoCloseable = TestFs.makeUnwritable(outcomes)
+        // A Windows ACL does not stop a file being renamed into a directory: there a directory has the entry's name.
+        val windows: Boolean = TestHost.pathSyntax == PathSyntax.WINDOWS
+        val inTheWay = File(outcomes, "item-1")
+        val restore: AutoCloseable = if (windows) {
+            inTheWay.mkdirs()
+            AutoCloseable { inTheWay.delete() }
+        } else {
+            TestFs.makeUnwritable(outcomes)
+        }
         try {
             val recorded: Boolean = journal.record("item-1", UploadResponse(201, emptyMap(), ByteArray(10), false))
             assertFalse(recorded, "a directory the rename cannot enter must not report the answer as journaled")

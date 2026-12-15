@@ -83,7 +83,7 @@ public object TestFs {
     }
 
     /**
-     * Makes the files that are in [dir] now impossible to delete or replace, and returns the restorer. POSIX:
+     * Makes the files that are in [dir] or below it now impossible to delete, replace or move away with their folder, and returns the restorer. POSIX:
      * [makeUnwritable]. Windows: an ACL on the directory does not protect a file that grants DELETE itself, so
      * each file is held open without delete sharing until the restorer is closed.
      *
@@ -94,7 +94,7 @@ public object TestFs {
         // Reflection: com.sun.nio.file is not part of the Android compile classpath.
         val noShareDelete: OpenOption = Class.forName("com.sun.nio.file.ExtendedOpenOption").enumConstants!!
             .first { (it as Enum<*>).name == "NOSHARE_DELETE" } as OpenOption
-        val held: List<FileChannel> = dir.listFiles().orEmpty().filter { it.isFile }
+        val held: List<FileChannel> = dir.walkTopDown().filter { it.isFile }.toList()
             .map { FileChannel.open(it.toPath(), StandardOpenOption.READ, noShareDelete) }
         check(held.isNotEmpty()) { "No file to protect in $dir" }
         return AutoCloseable { held.forEach(FileChannel::close) }
@@ -138,7 +138,7 @@ public object TestFs {
 
     /**
      * Gives others access to [file] the way an outsider would (POSIX: group and other read bits; ACL: an
-     * entry allowing Everyone to read), so that [isOwnerOnly] is false afterwards.
+     * entry allowing another account to read), so that [isOwnerOnly] is false afterwards.
      *
      * @since 8.0.0
      */
@@ -156,12 +156,12 @@ public object TestFs {
         val acl: AclFileAttributeView = requireNotNull(Files.getFileAttributeView(path, AclFileAttributeView::class.java)) {
             "the file system supports neither POSIX permissions nor ACLs for $file"
         }
-        val everyone: UserPrincipal = runCatching { path.fileSystem.userPrincipalLookupService.lookupPrincipalByName("Everyone") }
-            // The account name is localised; the well-known SID is not resolvable by name there.
-            .getOrElse { path.fileSystem.userPrincipalLookupService.lookupPrincipalByName("BUILTIN\\Users") }
+        // Account names are localised, so "Everyone" cannot be looked up: the owner of the system directory is an
+        // account that is neither the current user nor SYSTEM, which is what an outsider is here.
+        val outsider: UserPrincipal = Files.getOwner(File(System.getenv("SystemRoot")).toPath())
         acl.acl = acl.acl + AclEntry.newBuilder()
             .setType(AclEntryType.ALLOW)
-            .setPrincipal(everyone)
+            .setPrincipal(outsider)
             .setPermissions(AclEntryPermission.READ_DATA)
             .build()
     }

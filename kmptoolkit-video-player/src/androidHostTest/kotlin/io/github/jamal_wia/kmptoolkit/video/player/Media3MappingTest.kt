@@ -54,7 +54,7 @@ class Media3MappingTest {
         }
 
         assertEquals("file", uri.scheme)
-        assertEquals(expected, uri.path)
+        assertEquals(expected, uri.path?.replace(java.io.File.separatorChar, '/'))
     }
 
     @Test
