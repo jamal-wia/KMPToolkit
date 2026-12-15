@@ -30,6 +30,9 @@ compatibility, branching, testing, documentation).
    On a Windows machine the tests also need the right to create symbolic links (Developer Mode, or the
    `SeCreateSymbolicLinkPrivilege`), and `-Pkmptoolkit.windowsTestTmpDir=C:\kt` (any short folder) keeps the
    paths of temporary test files under the Windows length limit.
+   The tests that run a real native library need it installed, on Windows as elsewhere, and are skipped
+   without it: VLC 3.0 (the 64-bit build) for the libVLC engines, and GLib for the real-GLib tests of
+   `kmptoolkit-storage-jna` (Homebrew `glib` on a Mac; MSYS2 `mingw-w64-x86_64-glib2` in `C:\msys64` on Windows).
 5. If your change adds or changes public API, run `./gradlew updateKotlinAbi` and commit the
    updated `api/` dump alongside the code change — don't hand-edit the dump file.
 6. Add an entry under `## [Unreleased]` in `CHANGELOG.md`.

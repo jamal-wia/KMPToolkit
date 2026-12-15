@@ -189,6 +189,11 @@ player joins the audio player, and the iOS audio and video modules share one aud
 
 ### Fixed
 
+- `kmptoolkit-video-player-vlcj`: frames are the size of the picture; the decoder's alignment padding (rows of garbage
+  under the picture, seen with libVLC 3 on Windows) is no longer part of them.
+- `kmptoolkit-video-player-vlcj` and `kmptoolkit-video-player-javafx` on Windows: a file the user may not read fails the
+  load with `FileNotFoundException`, as elsewhere, instead of being handed to the player (`File.canRead()` does not
+  look at access control lists).
 - `kmptoolkit-video-player-javafx`: on Windows a video that had played to its end did not stay paused after a
   `seekTo()`, and could ignore every later `play()` and `seekTo()`. OpenJFX breaks a player that is paused there, so
   the engine now pauses it at the first seek instead.

@@ -120,3 +120,19 @@ internal fun displaySize(width: Int, height: Int, sar: Int, sarBase: Int, orient
         else -> VideoSize(displayWidth, height)
     }
 }
+
+/** More padding than a decoder adds to align a picture (32 lines and two more), so anything further off is another format. */
+private const val MAX_DECODER_PADDING: Int = 64
+
+/**
+ * The size to ask libvlc to render at, when it offers a buffer of [sourceWidth] x [sourceHeight] for a source whose
+ * track says [picture]. The offered size is the decoder's, which may carry alignment padding below and to the right
+ * of the picture (seen on Windows: 64 x 66 for a 64 x 48 clip); asking for the picture size crops it. A buffer that is
+ * not the picture plus padding (a stream that changed its resolution) is taken as offered.
+ */
+internal fun renderSize(sourceWidth: Int, sourceHeight: Int, picture: VideoSize?): VideoSize {
+    val padded: Boolean = picture != null &&
+        sourceWidth - picture.width in 0 until MAX_DECODER_PADDING &&
+        sourceHeight - picture.height in 0 until MAX_DECODER_PADDING
+    return if (padded) checkNotNull(picture) else VideoSize(sourceWidth, sourceHeight)
+}

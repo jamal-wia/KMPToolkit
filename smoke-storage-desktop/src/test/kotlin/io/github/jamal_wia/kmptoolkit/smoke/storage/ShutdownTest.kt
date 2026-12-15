@@ -12,11 +12,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import org.junit.Assume.assumeFalse
 
 /**
  * The cleanup of a killed run (breaker round 2: m2). [OnceRemoval] and [ShutdownCleanup] are checked in this process; the signal itself is
- * checked for real: a separate JVM ([ShutdownChild]) is sent SIGTERM and must remove its marker's item and its directory on the way out,
+ * checked for real: a separate JVM ([ShutdownChild]) is asked to end from outside (SIGTERM; on Windows Ctrl+C) and must remove its
+ * marker's item and its directory on the way out,
  * and a SIGKILL control shows that the check can tell, and that the limit the docs state is real. Every wait has a hard bound.
  */
 class ShutdownTest {
@@ -182,23 +182,43 @@ class ShutdownTest {
     // --- a real signal, in a separate JVM ---
 
     @Test
-    fun `SIGTERM runs the cleanup of a run that is killed from outside`() {
-        assumeFalse("Process.destroy() is TerminateProcess on Windows: no shutdown hooks", isWindows())
+    fun `a run asked to end from outside runs its cleanup`() {
         val directory: File = File(root, "run-term").apply { mkdirs() }
         val marker: File = File(root, "marker-term.txt")
+        // SIGTERM on POSIX; Ctrl+C in the run's console on Windows, which has no signals.
+        if (isWindows()) {
+            WindowsCtrlCChild(
+                ShutdownChild::class.java.name,
+                listOf(directory.path, marker.path, NO_RUN_WAIT_MILLIS.toString()),
+                File(root, "child-term.out"),
+            ).use { child: WindowsCtrlCChild ->
+                child.awaitReady(WINDOWS_BOUND_SECONDS)
+                assertNothingRemovedYet(directory, marker)
+                assertCleanedUp(CTRL_C_EXIT, child.interrupt(WINDOWS_BOUND_SECONDS), directory, marker)
+            }
+            return
+        }
         val child: Process = startChild(directory, marker)
         try {
             awaitReady(child)
-            assertTrue(File(directory, "left-by-the-run.txt").isFile, "control: the child made its data before it was stopped")
-            assertFalse(marker.exists(), "control: nothing has been removed while the child runs")
+            assertNothingRemovedYet(directory, marker)
             child.destroy()
             assertTrue(child.waitFor(HARD_TEST_BOUND_SECONDS, TimeUnit.SECONDS), "the child ends after SIGTERM")
-            assertEquals(SIGTERM_EXIT, child.exitValue(), "it ended by the signal, not by itself")
-            assertEquals("removed expectPresent=false", marker.readText(), "the shutdown hook ran the armed key item removal")
-            assertFalse(directory.exists(), "the hook deleted the run's directory")
+            assertCleanedUp(SIGTERM_EXIT, child.exitValue(), directory, marker)
         } finally {
             child.destroyForcibly()
         }
+    }
+
+    private fun assertNothingRemovedYet(directory: File, marker: File) {
+        assertTrue(File(directory, "left-by-the-run.txt").isFile, "control: the child made its data before it was stopped")
+        assertFalse(marker.exists(), "control: nothing has been removed while the child runs")
+    }
+
+    private fun assertCleanedUp(expectedExit: Int, exit: Int, directory: File, marker: File) {
+        assertEquals(expectedExit, exit, "it ended by the request, not by itself")
+        assertEquals("removed expectPresent=false", marker.readText(), "the shutdown hook ran the armed key item removal")
+        assertFalse(directory.exists(), "the hook deleted the run's directory")
     }
 
     @Test
@@ -236,6 +256,10 @@ class ShutdownTest {
     private companion object {
         const val HARD_TEST_BOUND_SECONDS: Long = 30L
         const val SIGTERM_EXIT: Int = 143
+        const val CTRL_C_EXIT: Int = 130
+
+        /** A hang guard; PowerShell compiles its console calls before the child can start. */
+        const val WINDOWS_BOUND_SECONDS: Long = 120L
 
         /** How long a hook waits for a run that never comes (these tests have no run): short, the wait is not what they check. */
         const val NO_RUN_WAIT_MILLIS: Long = 100L
