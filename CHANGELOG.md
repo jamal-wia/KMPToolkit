@@ -7,7 +7,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) — with o
 1.0.0**, a breaking API change is called out explicitly under its own `Breaking` heading rather than
 silently folded into `Changed`, since minor version bumps are not yet a compatibility guarantee.
 
-## [Unreleased]
+## [8.0.0] - 2026-12-15
 
 8.0.0. The audio recorder is rebuilt around a PCM pipeline and captures on Android, iOS and desktop, a live audio
 player joins the audio player, and the iOS audio and video modules share one audio session. Migration recipe:
