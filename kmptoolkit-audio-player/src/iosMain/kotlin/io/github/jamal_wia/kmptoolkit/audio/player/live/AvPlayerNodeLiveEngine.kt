@@ -149,7 +149,7 @@ internal class AvPlayerNodeLiveEngine(
         }
     }
 
-    // A session that does not mix stops the audio of other apps by itself, which is BY_USAGE and STOP_OTHERS; they come
+    // A session that does not mix stops the audio of other apps by itself, which is the default and STOP; they come
     // back only if the session is deactivated, which a paused or lowered one and a conversation ask for.
     private fun sessionNeed(
         focus: OtherAppsAudio?,
