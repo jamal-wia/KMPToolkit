@@ -50,8 +50,8 @@ convert passes `RateConversion.PLATFORM_ONLY` and gets `UnsupportedFormat` inste
 `ActualFormat.deviceSampleRate` (where the platform tells it) says what the hardware runs at, so an app that wants
 unconverted audio requests that rate.
 
-Other apps' audio goes on by default, and the microphone hears it. To pause it wherever the platform can, add
-`playback = PlaybackPolicy(otherApps = OtherAppsAudio.PAUSE, otherAppsRequired = false)` to the request.
+Other apps' audio (music, a podcast) is paused while recording, wherever the platform can. To keep it playing, and
+heard by the microphone, add `playback = PlaybackPolicy(otherApps = OtherAppsAudio.MIX)` to the request.
 
 ### Two-way conversation
 
@@ -60,8 +60,7 @@ val recorderRequest = RecordingRequest(
     outputs = RecordingOutputs(stream = StreamOutput()),
     format = CaptureFormat(16_000),
     processing = ProcessingRequest.VoiceCommunication,
-    // The default: the reply comes out of the loudspeaker unless a headset is connected, and other apps' audio goes on.
-    playback = PlaybackPolicy(BuiltInOutput.LOUDSPEAKER, OtherAppsAudio.MIX),
+    // By default the reply comes out of the loudspeaker unless a headset is connected, and other apps' audio pauses.
 )
 val player: LiveAudioPlayer = createLiveAudioPlayer(
     context,                                        // Android only
@@ -71,12 +70,13 @@ player.start()
 incoming.collect { samples -> player.writeAll(samples) }
 ```
 
-`RecordingRequest.playback` is null by default, which means `PlaybackPolicy()` wherever the library manages the audio:
-on every platform a connected headset carries the reply (Bluetooth keeping its music quality unless the recording takes
-its microphone or echo cancellation narrows the routes), otherwise the loudspeaker, and other apps' audio goes on.
-`PlaybackPolicy(BuiltInOutput.EARPIECE, OtherAppsAudio.STOP)` asks for something else; ask `support(request).playback`
-first, since a platform that cannot do it refuses the request. With `otherAppsRequired = false` the wish about other apps
-is a best effort: it is never refused, and `PreparedRecording.otherApps` says what was asked of the platform. `PreparedRecording.output` and the `OutputChanged`
+`RecordingRequest.playback` is null by default, which means `PlaybackPolicy()`: on every platform a connected headset
+carries the reply (Bluetooth keeping its music quality unless the recording takes its microphone or echo cancellation
+narrows the routes), otherwise the loudspeaker; other apps' audio pauses where the platform can (desktop leaves it
+alone). `PlaybackPolicy(BuiltInOutput.EARPIECE, OtherAppsAudio.STOP)` asks for something else; ask
+`support(request).playback` first, since a platform that cannot do it refuses the request. With
+`otherAppsRequired = false` the wish about other apps is a best effort: it is never refused, and
+`PreparedRecording.otherApps` says what was asked of the platform. `PreparedRecording.output` and the `OutputChanged`
 event tell where the sound really goes.
 Once the recording has ended the player's own `LivePlaybackConfig.builtInOutput` applies (the loudspeaker by default),
 so a reply played after `stop()` is heard the same way.
@@ -120,8 +120,8 @@ recording (reserve: half the minimum, at least 2 MiB, never above the minimum); 
 `OutputError.StorageLow` and the stream goes on. On Android run the foreground service; on iOS set the `audio`
 background mode. M4A does not survive a process death: use WAV, FLAC or Opus for long recordings.
 
-Other apps' audio goes on by default, and the microphone hears it. To pause it wherever the platform can, add
-`playback = PlaybackPolicy(otherApps = OtherAppsAudio.PAUSE, otherAppsRequired = false)` to the request.
+Other apps' audio (music, a podcast) is paused while recording, wherever the platform can. To keep it playing, and
+heard by the microphone, add `playback = PlaybackPolicy(otherApps = OtherAppsAudio.MIX)` to the request.
 
 ### Tuner, meter, spectrum
 

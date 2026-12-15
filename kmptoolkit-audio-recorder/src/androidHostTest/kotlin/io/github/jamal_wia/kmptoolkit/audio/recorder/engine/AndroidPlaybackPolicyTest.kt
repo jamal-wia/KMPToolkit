@@ -208,7 +208,7 @@ class AndroidPlaybackPolicyTest {
     }
 
     @Test
-    fun `without a policy the loudspeaker is wished, no focus is asked and a change of output is told`() = runTest {
+    fun `without a policy the loudspeaker is wished, other apps are paused and a change of output is told`() = runTest {
         conversation()
         val engine = harness.engine()
         val opened = assertIs<EngineOpenResult.Opened>(engine.opened { })
@@ -219,7 +219,7 @@ class AndroidPlaybackPolicyTest {
         playback.change?.invoke()
 
         assertEquals(BuiltInOutput.LOUDSPEAKER, playback.wished)
-        assertEquals(emptyList(), playback.focus)
+        assertEquals(listOf(OtherAppsAudio.PAUSE), playback.focus)
         assertEquals(listOf(AudioOutputKind.EARPIECE), outputs())
         engine.close()
     }
@@ -244,7 +244,7 @@ class AndroidPlaybackPolicyTest {
         conversation()
         playback.refuseRoute = true
         val engine = harness.engine()
-        engine.opened { playback = PlaybackPolicy() }
+        engine.opened { playback = PlaybackPolicy(otherApps = OtherAppsAudio.PAUSE) }
 
         val started = engine.start()
 

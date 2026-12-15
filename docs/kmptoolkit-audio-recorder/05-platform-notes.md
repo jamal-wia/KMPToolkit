@@ -96,8 +96,9 @@ written as the audio arrives.
 - Monitoring takes mono or stereo. No foreground service or wake lock is created.
 - **Playback (`RecordingRequest.playback`).** Without a policy the recording behaves as `PlaybackPolicy()`: a recording
   with echo cancellation or noise suppression holds the call mode, in which the system would play the reply from the
-  earpiece, so the loudspeaker is requested when no headset is connected. No audio focus is asked, so other apps go on.
-  A refusal of that default route is ignored; a refusal of a policy you set is `StartRefused(SESSION_REFUSED)`.
+  earpiece, so the loudspeaker is requested when no headset is connected; and a transient audio focus pauses other
+  apps' audio (not for a recording of device audio, which it would silence). A refusal of either default is ignored; a
+  refusal of a required wish is `StartRefused(SESSION_REFUSED)`.
   - `builtInOutput` applies while anything of the suite holds the call mode, the recording itself or a
     `VoiceCommunication` live player, from `prepare` until the recording ends. So a reply played while the recording is
     paused (half duplex) comes out of it too. Once the recording has ended, a player alone follows its own
@@ -141,7 +142,7 @@ written as the audio arrives.
 - Bluetooth: `BluetoothHeadset` enables the hands-free profile (full-band recording where iOS 26 and the headset support
   it and `preferHighQuality`), also for an LE Audio headset; every other selection keeps a headset's A2DP output.
 - Playback (`RecordingRequest.playback`, or without one the same as `PlaybackPolicy()`: loudspeaker, other apps
-  mixed): a connected headset carries
+  paused, except where a broadcast is captured): a connected headset carries
   it; with none it comes out of the loudspeaker, or the earpiece on request. With voice processing the system may
   narrow the routes to those fit for a call; read `PreparedRecording.output` and `OutputChanged` (A2DP output with the
   built-in microphone under `voiceChat` is not observed on a device). In `measurement` mode the loudspeaker is noticeably quieter than in `voiceChat`. Other apps

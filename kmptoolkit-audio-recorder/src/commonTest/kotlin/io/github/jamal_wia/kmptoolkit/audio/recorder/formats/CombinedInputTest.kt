@@ -2,6 +2,9 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.formats
 
+import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
+import io.github.jamal_wia.kmptoolkit.audio.recorder.PlaybackPolicy
+import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceSources
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioChunk
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceAudioScope
@@ -68,6 +71,20 @@ class CombinedInputEngineTest {
     private val device = ScriptedEngine()
     private val engine = CombinedInputEngine(microphone, device)
     private val sink = Delivered()
+
+    @Test
+    fun beforeABroadcast_otherAppsMayOnlyBeMixed() = runTest {
+        // A platform source has no scope: what it captures is other apps' audio, which a pause would silence.
+        val broadcast = object : DeviceSources() {}
+        val request = RecordingRequest(
+            outputs = RecordingOutputs(stream = StreamOutput()),
+            sources = AudioSources.combined(AudioSources.microphone(), broadcast, TrackLayout.Mixed()),
+            playback = PlaybackPolicy(),
+        )
+        microphone.supportAnswer = { ScriptedEngine.report(playback = Support.Supported) }
+
+        assertIs<Support.No>(engine.support(request).playback)
+    }
 
     private suspend fun open(layout: TrackLayout) {
         assertIs<EngineOpenResult.Opened>(engine.open(EngineOpenSpec(engineRequest(layout), 0), sink))

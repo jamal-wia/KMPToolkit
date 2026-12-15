@@ -96,8 +96,9 @@ player joins the audio player, and the iOS audio and video modules share one aud
   factory takes `attributionTag` (Android 12) for the system privacy records.
 - `kmptoolkit-audio-recorder`: `RecordingRequest.playback` (`PlaybackPolicy?`): the loudspeaker or the earpiece when
   no headset is connected, and whether other apps' audio stops, pauses, ducks or goes on. Without a policy every platform behaves as
-  `PlaybackPolicy()` (loudspeaker, other apps go on; on Android no focus is asked, on iOS the session mixes), and a
-  policy is honoured or refused
+  `PlaybackPolicy()`: loudspeaker, and other apps' audio paused wherever the platform can (iOS as in 7.x; Android now
+  asks a transient audio focus; desktop and device-audio recordings leave it playing), never failing `prepare` for it.
+  `OtherAppsAudio.MIX` keeps it playing. A required wish in a policy is honoured or refused
   (`SupportReport.playback`, `RecorderError.UnsupportedPlayback`); iOS applies it, Android routes a call's playback
   and holds the audio focus, desktop honours only loudspeaker with mixing, which it does anyway. `AudioOutputKind` in `PreparedRecording.output` and `RecordingEvent.OutputChanged` tells where playback goes
   (iOS, Android, desktop native hosts).
