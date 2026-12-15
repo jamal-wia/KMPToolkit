@@ -2,6 +2,7 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.testing
 
+import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Applied
@@ -89,6 +90,9 @@ public class FakeAudioRecorder(
     /** What the fake answers to the permission check of [prepare]. */
     public var permissionGranted: Boolean = true
 
+    /** The answer of [support]; by default everything is supported. */
+    public var supportReport: SupportReport = everythingSupported()
+
     /** The input the next [prepare] reports. */
     public var actualInput: ActualInput? = null
 
@@ -126,6 +130,8 @@ public class FakeAudioRecorder(
     public fun completeWith(result: RecordingResult) {
         scriptedResult = result
     }
+
+    override suspend fun support(request: RecordingRequest): SupportReport = supportReport
 
     override suspend fun prepare(request: RecordingRequest): RecorderResult<PreparedRecording> {
         val current: RecorderState = _state.value

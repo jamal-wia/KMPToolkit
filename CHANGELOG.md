@@ -60,6 +60,9 @@ player joins the audio player, and the iOS audio and video modules share one aud
 
 ### Added
 
+- `kmptoolkit-audio-recorder`: `AudioRecorder.support(request)` answers with the recorder's own configuration (desktop
+  encoders, iOS session ownership), so it cannot disagree with `prepare` as a separately configured `AudioInputs` can.
+  `FakeAudioRecorder.supportReport` sets the fake's answer.
 - `kmptoolkit-audio-recorder-opus`, a new JVM-only artifact: Opus (`.opus`) recording on desktop through the pure-Java
   Concentus encoder (`com.plasmoverse:concentus`, BSD-3-Clause). Pass `OpusEncoding` to
   `createAudioRecorder(encoders = ...)`.

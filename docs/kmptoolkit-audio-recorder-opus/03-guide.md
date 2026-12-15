@@ -14,7 +14,8 @@ The capture rate must be 8, 12, 16, 24 or 48 kHz with one or two channels. Anoth
 `RecorderError.UnsupportedCodec` (`COMBINATION_NOT_OFFERED`); ask the recorder for one of these rates, and it converts
 what the device delivers.
 
-To ask in advance, pass the same list to `createAudioInputs(encoders = listOf(OpusEncoding))` and call `support`.
+To ask in advance, call `recorder.support(request)`, which answers with the recorder's own encoders (an `AudioInputs`
+answers the same only if it was created with the same list).
 
 ## Cost
 

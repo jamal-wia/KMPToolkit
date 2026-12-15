@@ -130,6 +130,9 @@ final class io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecor
         final fun <set-permissionGranted>(kotlin/Boolean) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.permissionGranted.<set-permissionGranted>|<set-permissionGranted>(kotlin.Boolean){}[0]
     final var releaseCount // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.releaseCount|{}releaseCount[0]
         final fun <get-releaseCount>(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.releaseCount.<get-releaseCount>|<get-releaseCount>(){}[0]
+    final var supportReport // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.supportReport|{}supportReport[0]
+        final fun <get-supportReport>(): io.github.jamal_wia.kmptoolkit.audio.recorder/SupportReport // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.supportReport.<get-supportReport>|<get-supportReport>(){}[0]
+        final fun <set-supportReport>(io.github.jamal_wia.kmptoolkit.audio.recorder/SupportReport) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.supportReport.<set-supportReport>|<set-supportReport>(io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport){}[0]
 
     final fun completeWith(io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingResult) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.completeWith|completeWith(io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingResult){}[0]
     final fun emitChunk(kotlin/FloatArray, kotlin/Long = ..., kotlin/Int = ...): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.emitChunk|emitChunk(kotlin.FloatArray;kotlin.Long;kotlin.Int){}[0]
@@ -145,6 +148,7 @@ final class io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecor
     final suspend fun cancel(): io.github.jamal_wia.kmptoolkit.audio.recorder/RecorderResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.cancel|cancel(){}[0]
     final suspend fun prepare(io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingRequest): io.github.jamal_wia.kmptoolkit.audio.recorder/RecorderResult<io.github.jamal_wia.kmptoolkit.audio.recorder/PreparedRecording> // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.prepare|prepare(io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest){}[0]
     final suspend fun stop(): io.github.jamal_wia.kmptoolkit.audio.recorder/RecorderResult<io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingResult> // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.stop|stop(){}[0]
+    final suspend fun support(io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingRequest): io.github.jamal_wia.kmptoolkit.audio.recorder/SupportReport // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.support|support(io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest){}[0]
 
     final object Companion { // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.Companion|null[0]
         final const val DEFAULT_FAKE_DIRECTORY // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/FakeAudioRecorder.Companion.DEFAULT_FAKE_DIRECTORY|{}DEFAULT_FAKE_DIRECTORY[0]

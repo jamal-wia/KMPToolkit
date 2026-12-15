@@ -309,6 +309,8 @@ internal class DefaultAudioRecorder(
         }
     }
 
+    override suspend fun support(request: RecordingRequest): SupportReport = engine.supportReport(request)
+
     // --- prepare ---
 
     override suspend fun prepare(request: RecordingRequest): RecorderResult<PreparedRecording> {

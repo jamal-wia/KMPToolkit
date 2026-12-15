@@ -54,6 +54,7 @@ the second time with the exact elapsed.
 | `processing: StateFlow<AppliedProcessing?>` | what is applied; `Applied.UNKNOWN` where the platform does not tell |
 | `audio: Flow<AudioChunk>` | all recordings; hot, never completes; a buffer of `bufferedChunks` (plus the pre-roll) per collector; empty without `outputs.stream` |
 | `events: Flow<RecordingEvent>` | hot; a collector 256 events behind loses the oldest and receives `EventsLost` |
+| `suspend support(request): SupportReport` | what `prepare` would answer, with this recorder's own encoders and session ownership; opens nothing |
 | `suspend prepare(request): RecorderResult<PreparedRecording>` | checks and opens everything; a failure leaves nothing open and no file |
 | `start()`, `pause()`, `resume(): RecorderResult<Unit>` | a refused `resume` leaves the state `Paused` |
 | `suspend stop(): RecorderResult<RecordingResult>` | finishes every output; undelivered chunks still arrive |
@@ -70,7 +71,7 @@ Operations may be called from any thread, one at a time in the order you mean. O
 can, left off where it cannot; where features come only together the largest offered set of those asked is applied).
 Presets: `Off`, `VoiceCommunication` (noise suppression, echo cancellation and gain control, `IF_AVAILABLE`) and
 `VoiceCommunicationStrict` (the same, `ON`). `AudioRecorder.processing` and `PreparedRecording.processing` tell what is
-applied. `AudioInputs.support` answers `No` for an `IF_AVAILABLE` feature that would be left off.
+applied. `AudioInputs.support` and `AudioRecorder.support` answer `No` for an `IF_AVAILABLE` feature that would be left off.
 
 ## `RecorderState`
 

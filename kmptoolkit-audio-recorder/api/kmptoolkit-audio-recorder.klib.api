@@ -327,6 +327,7 @@ abstract interface io.github.jamal_wia.kmptoolkit.audio.recorder/AudioRecorder :
     abstract suspend fun cancel(): io.github.jamal_wia.kmptoolkit.audio.recorder/RecorderResult<kotlin/Unit> // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioRecorder.cancel|cancel(){}[0]
     abstract suspend fun prepare(io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingRequest): io.github.jamal_wia.kmptoolkit.audio.recorder/RecorderResult<io.github.jamal_wia.kmptoolkit.audio.recorder/PreparedRecording> // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioRecorder.prepare|prepare(io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest){}[0]
     abstract suspend fun stop(): io.github.jamal_wia.kmptoolkit.audio.recorder/RecorderResult<io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingResult> // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioRecorder.stop|stop(){}[0]
+    abstract suspend fun support(io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingRequest): io.github.jamal_wia.kmptoolkit.audio.recorder/SupportReport // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioRecorder.support|support(io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest){}[0]
     open fun close() // io.github.jamal_wia.kmptoolkit.audio.recorder/AudioRecorder.close|close(){}[0]
 }
 

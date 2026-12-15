@@ -132,6 +132,7 @@ public abstract interface class io/github/jamal_wia/kmptoolkit/audio/recorder/Au
 	public abstract fun resume ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderResult;
 	public abstract fun start ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderResult;
 	public abstract fun stop (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun support (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecordingRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/AudioRecorder$DefaultImpls {

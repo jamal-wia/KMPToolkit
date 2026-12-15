@@ -82,6 +82,13 @@ public interface AudioRecorder : AutoCloseable {
     public val events: Flow<RecordingEvent>
 
     /**
+     * What [prepare] would answer for [request], asked of this recorder's own configuration (its encoders and session
+     * ownership included); it opens nothing and changes nothing. [AudioInputs.support] answers the same for the
+     * configuration it was created with.
+     */
+    public suspend fun support(request: RecordingRequest): SupportReport
+
+    /**
      * Checks permission, request support, the microphone owner and the directories and free space of the outputs;
      * opens the input and the outputs. Ends in [RecorderState.Ready], or [RecorderState.Armed] when the request has
      * pre-roll or a trigger. A failure leaves nothing open and no file behind.
