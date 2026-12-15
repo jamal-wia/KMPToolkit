@@ -1,6 +1,5 @@
 package io.github.jamal_wia.kmptoolkit.storage.internal.desktop
 
-import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.AfterTest
@@ -29,7 +28,6 @@ class CrossProcessLockRound6Test {
     }
 
     private fun link(at: File, target: File) {
-        TestHost.assumePosixFileSemantics("a symbolic link without privileges; Windows needs the create-symlink right")
         Files.createSymbolicLink(at.toPath(), target.toPath())
         assertTrue(Files.isSymbolicLink(at.toPath()), "control: the lock path is a link")
     }

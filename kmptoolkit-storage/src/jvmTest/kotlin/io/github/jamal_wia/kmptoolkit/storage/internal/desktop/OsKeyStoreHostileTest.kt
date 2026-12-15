@@ -299,7 +299,7 @@ class OsKeyStoreHostileTest {
         val seed = 20_261_115L
         val stores: List<JvmSecureKeyValueStorage> = List(4) { store() }
         assertTrue(stores[0].put("warm", "up") is StorageResult.Success)
-        val handlesBefore: Long = TestFs.requireOpenDescriptorCount()
+        val handlesBefore: Long = TestFs.openHandles(directory)
         val written: Map<String, MutableSet<String>> = (0 until 5).associate { "k$it" to java.util.concurrent.ConcurrentHashMap.newKeySet<String>() }
         val problems: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
 
@@ -330,7 +330,7 @@ class OsKeyStoreHostileTest {
 
         assertEquals(emptyList(), problems.toList())
         assertEquals(1, fake.count("addGenericPassword"), "seed=$seed: one key for the whole storm")
-        assertEquals(handlesBefore, TestFs.requireOpenDescriptorCount(), "seed=$seed: file handles leaked")
+        assertEquals(handlesBefore, TestFs.openHandles(directory), "seed=$seed: file handles leaked")
         assertTrue(fileNames().none { it.endsWith(".tmp") }, "seed=$seed: a temporary file is left")
     }
 

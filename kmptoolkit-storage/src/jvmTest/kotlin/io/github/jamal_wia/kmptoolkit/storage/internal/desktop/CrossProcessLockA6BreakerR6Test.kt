@@ -143,7 +143,7 @@ class CrossProcessLockA6BreakerR6Test {
         assertTrue(seam.channels.single().isOpen, "control: the channel is parked (kept open)")
 
         assertTrue(lockFile.delete(), "control: the lock file existed")
-        NamedPipes.createOrSkip(lockFile)
+        NamedPipes.createSpecialFile(lockFile)
 
         val outcome: LockAcquisition = acquire(CrossProcessLock(deadline = 1.seconds, tryLock = seam), lockFile, "pipe", listOf(lockFile))
         if (outcome is LockAcquisition.Held) outcome.close()
@@ -164,7 +164,7 @@ class CrossProcessLockA6BreakerR6Test {
                 if (path == lockFile.absolutePath && swapped.compareAndSet(false, true)) {
                     assertTrue(lockFile.isFile, "control: the lock file was created as a regular file")
                     assertTrue(lockFile.delete(), "control: the regular lock file was deleted")
-                    NamedPipes.createOrSkip(lockFile)
+                    NamedPipes.createSpecialFile(lockFile)
                 }
                 return result
             }

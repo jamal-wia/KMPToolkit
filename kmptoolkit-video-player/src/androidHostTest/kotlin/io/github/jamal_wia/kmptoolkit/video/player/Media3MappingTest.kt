@@ -10,7 +10,6 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.runner.RunWith
-import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -46,13 +45,16 @@ class Media3MappingTest {
 
     @Test
     fun `a file maps to a file uri`() {
-        // A device path stays exactly as written; on a Windows host java.io.File turns it into
-        // "C:\data\..." and the uri gets a drive prefix, which says nothing about a device.
-        TestHost.assumePosixFileSemantics("an absolute device path such as /data/user/0 stays as written")
-        val uri = VideoSource.File("/data/user/0/app/files/clip 1.mp4").toMediaUri()
+        val path = "/data/user/0/app/files/clip 1.mp4"
+        val uri = VideoSource.File(path).toMediaUri()
+        // A device path stays exactly as written. On a Windows host java.io.File puts the current drive in
+        // front of it and turns the separators, which is that host's spelling of the same absolute path.
+        val expected: String = java.io.File(path).absolutePath.replace(java.io.File.separatorChar, '/').let {
+            if (it.startsWith("/")) it else "/$it"
+        }
 
         assertEquals("file", uri.scheme)
-        assertEquals("/data/user/0/app/files/clip 1.mp4", uri.path)
+        assertEquals(expected, uri.path?.replace(java.io.File.separatorChar, '/'))
     }
 
     @Test

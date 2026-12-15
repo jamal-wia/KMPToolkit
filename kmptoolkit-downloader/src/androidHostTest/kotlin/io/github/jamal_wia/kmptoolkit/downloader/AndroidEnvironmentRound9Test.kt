@@ -1,5 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.downloader
 
+import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
+import io.github.jamal_wia.kmptoolkit.testsupport.PathSyntax
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -282,9 +284,11 @@ class AndroidEnvironmentRound9Test {
             stage(storage, unitA, zipNewA)
             val target = File(storage.getResourcePath(unitA))
             val parent: File = target.parentFile!!
-            val restore: AutoCloseable = TestFs.makeUnwritable(parent)
+            val restore: AutoCloseable = TestFs.makeUndeletable(parent)
             restorers += restore
-            Assume.assumeFalse("this user can write into a read-only directory", runCatching { File(parent, "probe").createNewFile() }.getOrDefault(false))
+            if (TestHost.pathSyntax == PathSyntax.POSIX) {
+                Assume.assumeFalse("this user can write into a read-only directory", runCatching { File(parent, "probe").createNewFile() }.getOrDefault(false))
+            }
             assertFailsWith<Exception> { storage.commitResource(unitA) }
             assertTrue(sameTree(oldA, treeOf(target)), "the old tree is not whole after the failed commit")
             assertTrue(storage.isResourceAvailable(unitA))
@@ -319,14 +323,15 @@ class AndroidEnvironmentRound9Test {
             storage.commitResource(unitA)
             val locked = File(trashDir, "1/locked").apply { mkdirs() }
             File(locked, "stuck.bin").writeText("stuck")
-            val restore: AutoCloseable = TestFs.makeUnwritable(locked)
+            val restore: AutoCloseable = TestFs.makeUndeletable(locked)
             restorers += restore
-            Assume.assumeFalse("this user can write into a read-only directory", runCatching { File(locked, "probe").createNewFile() }.getOrDefault(false))
+            if (TestHost.pathSyntax == PathSyntax.POSIX) {
+                Assume.assumeFalse("this user can write into a read-only directory", runCatching { File(locked, "probe").createNewFile() }.getOrDefault(false))
+            }
             val live = File(root, "live-elsewhere").apply { mkdirs() }
             File(live, "keep.txt").writeText("keep")
             val link = File(trashDir, "2")
-            val linked: Boolean = runCatching { java.nio.file.Files.createSymbolicLink(link.toPath(), live.toPath()) }.isSuccess
-            Assume.assumeTrue("this host cannot create symbolic links", linked)
+            java.nio.file.Files.createSymbolicLink(link.toPath(), live.toPath())
             stage(storage, unitA, zip(newA))
             storage.commitResource(unitA)
             val target = File(storage.getResourcePath(unitA))

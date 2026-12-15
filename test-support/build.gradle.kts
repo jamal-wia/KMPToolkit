@@ -29,6 +29,8 @@ kotlin {
             dependencies {
                 // The same JUnit 4 that kotlin("test") puts on every JVM test classpath; used for Assume.
                 implementation(libs.junit)
+                // ShortPathRobolectricRunner.
+                implementation(libs.robolectric)
             }
         }
         jvmMain {

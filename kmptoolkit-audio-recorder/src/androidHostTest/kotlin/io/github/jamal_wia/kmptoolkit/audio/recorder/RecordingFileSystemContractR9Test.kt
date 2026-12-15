@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
-import java.io.IOException
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -39,16 +38,10 @@ class RecordingFileSystemContractR9Test {
         root.deleteRecursively()
     }
 
-    private fun link(name: String, target: File): File? {
+    private fun link(name: String, target: File): File {
         val link = File(root, name)
-        return try {
-            Files.createSymbolicLink(link.toPath(), target.toPath())
-            link
-        } catch (unsupported: UnsupportedOperationException) {
-            null
-        } catch (denied: IOException) {
-            null
-        }
+        Files.createSymbolicLink(link.toPath(), target.toPath())
+        return link
     }
 
     private fun isLink(file: File): Boolean = Files.isSymbolicLink(file.toPath())
@@ -83,8 +76,8 @@ class RecordingFileSystemContractR9Test {
     fun `a link to a directory is a writable directory with free space and a link to a file is a regular file`() {
         val directory = File(root, "real-dir").also { assertTrue(it.mkdirs()) }
         val file = File(root, "real-file").also { it.writeText("x") }
-        val directoryLink: File = link("dir-link", directory) ?: return
-        val fileLink: File = link("file-link", file) ?: return
+        val directoryLink: File = link("dir-link", directory)
+        val fileLink: File = link("file-link", file)
 
         assertTrue(fileSystem.ensureWritableDirectory(directoryLink.path))
         assertTrue(fileSystem.freeSpaceBytes(directoryLink.path) > 0)
@@ -97,7 +90,7 @@ class RecordingFileSystemContractR9Test {
 
     @Test
     fun `a dangling link neither exists nor is a regular file nor a directory`() {
-        val dangling: File = link("dangling", File(root, "no-such-target")) ?: return
+        val dangling: File = link("dangling", File(root, "no-such-target"))
 
         assertFalse(fileSystem.exists(dangling.path))
         assertFalse(fileSystem.isRegularFile(dangling.path))
@@ -137,21 +130,21 @@ class RecordingFileSystemContractR9Test {
         val fullDirectory = File(root, "full").also { assertTrue(it.mkdirs()) }
         File(fullDirectory, "keep.txt").writeText("keep")
         val target = File(root, "target.txt").also { it.writeText("target") }
-        val toTarget: File? = link("to-target", target)
-        val toFull: File? = link("to-full", fullDirectory)
+        val toTarget: File = link("to-target", target)
+        val toFull: File = link("to-full", fullDirectory)
 
         fileSystem.delete(file.path)
         fileSystem.delete(emptyDirectory.path)
         fileSystem.delete(fullDirectory.path)
-        toTarget?.let { fileSystem.delete(it.path) }
-        toFull?.let { fileSystem.delete(it.path) }
+        fileSystem.delete(toTarget.path)
+        fileSystem.delete(toFull.path)
 
         assertFalse(file.exists())
         assertFalse(emptyDirectory.exists())
         assertTrue(File(fullDirectory, "keep.txt").exists(), "a directory with content is left alone")
         assertEquals("target", target.readText(), "delete followed a link")
-        toTarget?.let { assertFalse(isLink(it), "the link survived") }
-        toFull?.let { assertFalse(isLink(it), "the link to a directory survived") }
+        assertFalse(isLink(toTarget), "the link survived")
+        assertFalse(isLink(toFull), "the link to a directory survived")
     }
 
     @Test

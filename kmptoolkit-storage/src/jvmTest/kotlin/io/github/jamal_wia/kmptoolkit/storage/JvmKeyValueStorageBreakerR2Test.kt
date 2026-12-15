@@ -59,7 +59,7 @@ class JvmKeyValueStorageBreakerR2Test {
             val problems: CopyOnWriteArrayList<String> = CopyOnWriteArrayList()
             val reads = AtomicInteger()
             val writing = AtomicBoolean(true)
-            val descriptorsBefore: Long = TestFs.requireOpenDescriptorCount()
+            val descriptorsBefore: Long = TestFs.openHandles(directory)
 
             withTimeout(STORM_BOUND) {
                 val readers = names.indices.map { index: Int ->
@@ -108,7 +108,7 @@ class JvmKeyValueStorageBreakerR2Test {
             }
             assertEquals(0, plainLocks().activeKeyCount, "seed=$seed: an in-process lock entry outlived the storm")
             assertEquals(emptySet<String>(), claims(), "seed=$seed: a lock-file claim outlived the storm")
-            assertEquals(descriptorsBefore, TestFs.requireOpenDescriptorCount(), "seed=$seed: a descriptor outlived the storm")
+            assertEquals(descriptorsBefore, TestFs.openHandles(directory), "seed=$seed: a descriptor outlived the storm")
             val leftovers: List<String> = directory.list()!!.filter { it.endsWith(".tmp") }
             assertEquals(emptyList(), leftovers, "seed=$seed: a temporary file outlived a cancelled write")
         }

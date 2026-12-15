@@ -178,6 +178,9 @@ player joins the audio player, and the iOS audio and video modules share one aud
   symbolic link to a directory is `Unsupported` (was `AccessDenied`).
 - `kmptoolkit-files` on a Windows JVM: within one process, `delete`, no-replace `move`, stats and listings no longer
   fail or lose a name because of a concurrent read, replace or removal of the same path.
+- `kmptoolkit-storage` (desktop): on Windows a store whose name cannot be a file name (`a:b`, `CON`) answers with a
+  typed failure instead of throwing, and a read that meets a concurrent write or clear is retried instead of
+  failing with "access denied".
 
 ## [7.0.0] - <date at release>
 

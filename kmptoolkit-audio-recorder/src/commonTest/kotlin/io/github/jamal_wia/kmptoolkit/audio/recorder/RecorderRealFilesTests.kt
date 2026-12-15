@@ -12,9 +12,11 @@ import io.github.jamal_wia.kmptoolkit.files.FileResult
 import io.github.jamal_wia.kmptoolkit.files.FileWriter
 import io.github.jamal_wia.kmptoolkit.files.WriteOptions
 import io.github.jamal_wia.kmptoolkit.files.getOrNull
-import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import io.github.jamal_wia.kmptoolkit.testsupport.TestPaths
 import kotlin.random.Random
+import io.github.jamal_wia.kmptoolkit.testsupport.PathSyntax
+import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
+import kotlin.test.assertFails
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -83,6 +85,12 @@ internal abstract class RecorderRealFilesTests {
         val dispatcher = StandardTestDispatcher(testScheduler)
         return Rig(engine, createAudioRecorder(engine, access, dispatcher, testTimeSource)).also { rigs += it }
     }
+
+    /**
+     * Windows refuses to delete, move or replace a file the recorder holds open, so a test about a file that was
+     * taken away or replaced asserts that refusal there instead: what it describes cannot happen.
+     */
+    protected val openFilesStayPut: Boolean = TestHost.pathSyntax == PathSyntax.WINDOWS
 
     protected fun request(
         outputs: List<FileOutput> = listOf(WavOutput()),
@@ -189,11 +197,16 @@ internal abstract class RecorderRealFilesTests {
 
     @Test
     fun aDirectoryDeletedBeforeOrDuringARecording() = recorderTest {
-        TestHost.assumePosixFileSemantics("Windows does not delete a directory holding an open file")
         val rig: Rig = rig()
         val directory = TestPaths.join(root, "nested/deeper")
         prepared(rig, request(directory = directory))
         record(rig)
+        if (openFilesStayPut) {
+            assertFails { deleteTree(TestPaths.join(root, "nested")) }
+            assertTrue(stopped(rig).files.single().complete)
+            rig.recorder.release()
+            return@recorderTest
+        }
         deleteTree(TestPaths.join(root, "nested"))
         // The open file has lost its name: whatever stop answers, it does not call that a complete file.
         val outcome: RecorderResult<RecordingResult> = rig.recorder.stop()
@@ -254,14 +267,22 @@ internal abstract class RecorderRealFilesTests {
 
     @Test
     fun aRecorderThatGaveItsPathAwayNeverDeletesTheNextOnesFile() = recorderTest {
-        TestHost.assumePosixFileSemantics("Windows refuses to replace a file another writer holds open")
         val path = TestPaths.join(root, "shared.wav")
         val first: Rig = rig()
         val second: Rig = rig()
         prepared(first, into(path))
-        prepared(second, into(path))
-        first.recorder.cancel()
-        first.recorder.release()
+        if (openFilesStayPut) {
+            // The second recorder cannot take the path over while the first one holds it; it can once it is let go.
+            assertIs<RecorderResult.Failure>(second.recorder.prepare(into(path)))
+            first.recorder.cancel()
+            first.recorder.release()
+            testScheduler.runCurrent()
+            prepared(second, into(path))
+        } else {
+            prepared(second, into(path))
+            first.recorder.cancel()
+            first.recorder.release()
+        }
         testScheduler.runCurrent()
         assertEquals(setOf(path), listing())
         record(second)

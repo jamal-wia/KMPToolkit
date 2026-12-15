@@ -15,7 +15,6 @@ import io.github.jamal_wia.kmptoolkit.storage.StorageError
 import io.github.jamal_wia.kmptoolkit.storage.StorageOperation
 import io.github.jamal_wia.kmptoolkit.storage.StorageResult
 import io.github.jamal_wia.kmptoolkit.storage.appKeyStoreId
-import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import java.io.File
 import java.nio.file.Files
@@ -161,7 +160,6 @@ class DesktopSecureStoreBreakerR7B6Test {
      */
     @Test
     fun `link chains relative links and links into missing directories refuse a write before any key and create nothing at the far end`() {
-        TestHost.assumePosixFileSemantics("symbolic links")
         runBlocking {
             withTimeout(HANG_BOUND) {
                 for (shape: LinkShape in linkShapes()) {
@@ -216,7 +214,6 @@ class DesktopSecureStoreBreakerR7B6Test {
      */
     @Test
     fun `the plain store replaces a dangling link of any shape and never writes through it`() {
-        TestHost.assumePosixFileSemantics("symbolic links")
         runBlocking {
             withTimeout(HANG_BOUND) {
                 for (shape: LinkShape in linkShapes()) {
@@ -298,7 +295,6 @@ class DesktopSecureStoreBreakerR7B6Test {
      */
     @Test
     fun `a dangling link that appears between the check and the create ends in OperationFailed and the raced key is wiped`() {
-        TestHost.assumePosixFileSemantics("symbolic links")
         runBlocking {
             withTimeout(HANG_BOUND) {
                 for (os: DesktopOs in listOf(DesktopOs.MACOS, DesktopOs.LINUX, DesktopOs.WINDOWS)) {
@@ -354,7 +350,6 @@ class DesktopSecureStoreBreakerR7B6Test {
      */
     @Test
     fun `a dangling link removed or re-pointed between the read and the check never writes through it`() {
-        TestHost.assumePosixFileSemantics("symbolic links")
         runBlocking {
             withTimeout(HANG_BOUND) {
                 SecureTestRig(DesktopOs.MACOS).use { rig: SecureTestRig ->
@@ -409,7 +404,6 @@ class DesktopSecureStoreBreakerR7B6Test {
      */
     @Test
     fun `two store files whose real names differ only by the suffix never share one key item`() {
-        TestHost.assumePosixFileSemantics("symbolic links")
         val broken: MutableList<String> = mutableListOf()
         runBlocking {
             withTimeout(HANG_BOUND) {
@@ -447,7 +441,6 @@ class DesktopSecureStoreBreakerR7B6Test {
      */
     @Test
     fun `a link whose target is deleted after the path was resolved never makes the store create the target`() {
-        TestHost.assumePosixFileSemantics("symbolic links")
         runBlocking {
             withTimeout(HANG_BOUND) {
                 SecureTestRig(DesktopOs.MACOS).use { rig: SecureTestRig ->

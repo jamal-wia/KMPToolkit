@@ -6,6 +6,7 @@ import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import io.github.jamal_wia.kmptoolkit.testsupport.TestFs
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -13,7 +14,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
-import org.junit.Assume.assumeTrue
 
 /**
  * Round 9 (A2), environment hostility, storage: the Android outcome journal on a real file system that is changed under
@@ -32,7 +32,6 @@ class StorageEnvironmentRound9AdversarialTest {
 
     @AfterTest
     fun cleanUp() {
-        // path-hygiene-ignore: PH2 restores flags a permission test cleared; harmless on Windows
         root.walkTopDown().forEach { it.setReadable(true); it.setWritable(true); it.setExecutable(true) }
         root.deleteRecursively()
     }
@@ -100,12 +99,8 @@ class StorageEnvironmentRound9AdversarialTest {
         val real = File(outcomes, "real")
         val linkOk: File = File(outcomes, "link-ok")
         val linkDangling: File = File(outcomes, "link-dangling")
-        try {
-            Files.createSymbolicLink(linkOk.toPath(), real.toPath())
-            Files.createSymbolicLink(linkDangling.toPath(), File(root, "nowhere").toPath())
-        } catch (e: UnsupportedOperationException) {
-            assumeTrue(false)
-        }
+        Files.createSymbolicLink(linkOk.toPath(), real.toPath())
+        Files.createSymbolicLink(linkDangling.toPath(), File(root, "nowhere").toPath())
         assertIs<JournalEntry.Valid>(journal.inspect("link-ok"))
         assertEquals(JournalEntry.Absent, journal.inspect("link-dangling"))
         // A link to a file far above the entry bound: not read, deleted as damaged; the target is not the journal's.
@@ -144,13 +139,11 @@ class StorageEnvironmentRound9AdversarialTest {
     fun `an entry nobody may read is unreadable and kept, and is read once the permission is back`() {
         assertTrue(journal.record("locked", response))
         val file = File(outcomes, "locked")
-        // path-hygiene-ignore: PH2 permission probe guarded by an assumption; skipped where the host ignores it
-        assumeTrue(file.setReadable(false) && !file.canRead())
+        val restore: AutoCloseable = TestFs.makeUnreadable(file)
         assertEquals(JournalEntry.Unreadable, journal.inspect("locked"))
         assertTrue(file.exists(), "an unreadable entry was deleted: nothing is known about it")
         assertEquals(JournalEntry.Unreadable, journal.inspect("locked"))
-        // path-hygiene-ignore: PH2 restores flags a permission test cleared; harmless on Windows
-        file.setReadable(true)
+        restore.close()
         assertIs<JournalEntry.Valid>(journal.inspect("locked"))
     }
 

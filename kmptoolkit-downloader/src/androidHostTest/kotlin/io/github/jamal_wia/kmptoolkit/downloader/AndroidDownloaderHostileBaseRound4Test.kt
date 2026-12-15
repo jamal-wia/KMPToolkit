@@ -7,6 +7,7 @@ import io.github.jamal_wia.kmptoolkit.downloader.spi.DownloadDispatchers
 import io.github.jamal_wia.kmptoolkit.downloader.spi.DownloadStateStore
 import io.github.jamal_wia.kmptoolkit.logging.NoopLogger
 import io.github.jamal_wia.kmptoolkit.testsupport.TestFs
+import io.github.jamal_wia.kmptoolkit.testsupport.PathSyntax
 import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import java.io.File
 import java.io.RandomAccessFile
@@ -141,12 +142,16 @@ class AndroidDownloaderHostileBaseRound4Test {
 
     @Test
     fun `a read-only base directory fails every request with a typed failure and eight callers all return`() {
-        // A Windows ACL deny stops creating files but not creating sub-directories (measured), so the
-        // storage would still be able to build its tree there: only a POSIX read-only directory is one.
-        TestHost.assumePosixFileSemantics("a read-only directory refuses to get sub-directories")
         val base: String = baseName("ro_base_")
-        val dir = File(context.filesDir, base).apply { mkdirs() }
-        restorers += TestFs.makeUnwritable(dir)
+        val dir = File(context.filesDir, base)
+        // A Windows ACL deny stops creating files but not creating sub-directories (measured), so the storage
+        // would still build its tree there: the base that accepts no tree on Windows is a regular file.
+        if (TestHost.pathSyntax == PathSyntax.POSIX) {
+            dir.mkdirs()
+            restorers += TestFs.makeUnwritable(dir)
+        } else {
+            dir.writeText("in the way")
+        }
         outcomeOfRequests(base, "read-only base")
         val storage: DownloaderStorage = createDownloaderStorage(context, DownloaderStorageConfig(base))
         val group = Group("g")
@@ -190,8 +195,8 @@ class AndroidDownloaderHostileBaseRound4Test {
 
     // -- Descriptors ---------------------------------------------------------------------------------
 
-    /** Open descriptors of this process; skips on a host that cannot count them (Windows), fails on one that should. */
-    private fun openDescriptors(): Int = TestFs.requireOpenDescriptorCount().toInt()
+    /** Open descriptors of this process; on Windows the files of the app directory still held open. */
+    private fun openDescriptors(): Int = TestFs.openHandles(context.filesDir).toInt()
 
     @Test
     fun `hundreds of failing commits of every kind hold no descriptor afterwards`() {

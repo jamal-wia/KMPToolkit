@@ -7,6 +7,7 @@ import io.github.jamal_wia.kmptoolkit.downloader.spi.DownloadDispatchers
 import io.github.jamal_wia.kmptoolkit.downloader.spi.DownloadStateStore
 import io.github.jamal_wia.kmptoolkit.logging.NoopLogger
 import io.github.jamal_wia.kmptoolkit.testsupport.TestFs
+import io.github.jamal_wia.kmptoolkit.testsupport.PathSyntax
 import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import io.github.jamal_wia.kmptoolkit.testsupport.TestPaths
 import java.io.ByteArrayOutputStream
@@ -343,8 +344,6 @@ class AndroidDownloaderContractRound4Test {
 
     @Test
     fun `an unwritable target directory fails the commit as a storage error, keeps the temp file and commits it later without a transfer`() = runBlocking {
-        // Measured on Windows: an ACL deny on the directory does not stop a file being moved into it.
-        TestHost.assumePosixFileSemantics("moving a file into a read-only directory must fail")
         withTimeout(60_000) {
             val storage: DownloaderStorage = storage()
             val group = Group("g")
@@ -352,8 +351,17 @@ class AndroidDownloaderContractRound4Test {
             group.units = listOf(unit)
             val service = Service(storage, "payload".encodeToByteArray())
             val engine: Downloader = engine(storage, service, group)
-            val locked = File(root, "locked").apply { mkdirs() }
-            setReadOnly(locked)
+            // Windows: an ACL deny on a directory does not stop a file being moved into it (measured), so there the
+            // directory the file goes into cannot be made: a regular file has its name.
+            val posix: Boolean = TestHost.pathSyntax == PathSyntax.POSIX
+            val locked = File(root, "locked")
+            if (posix) {
+                locked.mkdirs()
+                setReadOnly(locked)
+            } else {
+                locked.parentFile!!.mkdirs()
+                locked.writeText("in the way")
+            }
             try {
                 val failure: DownloadFailedException = assertFailsWith { engine.ensureAvailable(unit) }
                 assertTrue(failure.error is DownloadError.Storage, "${failure.error}")
@@ -361,7 +369,7 @@ class AndroidDownloaderContractRound4Test {
                 assertEquals(TempFileState.Complete, storage.tempFileState(unit))
                 assertFalse(engine.isAvailable(unit))
             } finally {
-                makeTreeWritable(locked)
+                if (posix) makeTreeWritable(locked) else assertTrue(locked.delete())
             }
             engine.ensureAvailable(unit)
             assertEquals(1, service.enqueues.get(), "the kept temp file was transferred again")

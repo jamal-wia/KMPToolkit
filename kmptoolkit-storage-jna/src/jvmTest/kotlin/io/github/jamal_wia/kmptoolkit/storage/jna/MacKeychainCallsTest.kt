@@ -30,7 +30,7 @@ internal sealed interface CfObject {
      * [original] is what the system put there, compared at release into [unchangedAtRelease].
      */
     class Data(
-        val buffer: Memory = Memory(256),
+        val buffer: Memory = Memory(256).apply { clear() },
         var length: Long = 0L,
         var wipedAtRelease: Boolean = false,
         val returnedBySystem: Boolean = false,

@@ -374,6 +374,7 @@ class MultipartBodyAdversarialTest {
                 }
                 it.getOutputStream().write(raw.encodeToByteArray())
                 it.getOutputStream().flush()
+                it.finishEarlyAnswer()
             }
         }
     }

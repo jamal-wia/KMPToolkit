@@ -1,11 +1,11 @@
 package io.github.jamal_wia.kmptoolkit.uploader
 
-import com.sun.management.UnixOperatingSystemMXBean
+import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
+import io.github.jamal_wia.kmptoolkit.testsupport.PathSyntax
 import java.io.File
-import java.lang.management.ManagementFactory
 import java.nio.file.Files
+import io.github.jamal_wia.kmptoolkit.testsupport.TestFs
 import kotlin.test.AfterTest
-import org.junit.Assume.assumeTrue
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -26,27 +26,34 @@ class JournalFailureResourcesRound7AdversarialTest {
 
     @AfterTest
     fun cleanUp() {
-        // path-hygiene-ignore: PH2 restores flags a permission test cleared; harmless on Windows
-        outcomes.setWritable(true)
-        // path-hygiene-ignore: PH2 restores flags a permission test cleared; harmless on Windows
-        partial.setWritable(true)
         root.deleteRecursively()
     }
 
-    // path-hygiene-ignore: PH2 only reached after the POSIX permission assumption
-    private fun openFds(): Long = (ManagementFactory.getOperatingSystemMXBean() as UnixOperatingSystemMXBean).openFileDescriptorCount
+    /**
+     * Makes the entry directory refuse [ids]. A Windows ACL does not stop a file being renamed into a directory, so
+     * there a directory already has each name.
+     */
+    private fun refuseEntries(ids: List<String>): AutoCloseable {
+        if (TestHost.pathSyntax == PathSyntax.WINDOWS) {
+            val taken: List<File> = ids.map { File(outcomes, it).apply { mkdirs() } }
+            return AutoCloseable { taken.forEach { it.delete() } }
+        }
+        val restore: AutoCloseable = TestFs.makeUnwritable(outcomes)
+        assertFalse(File(outcomes, "probe").also { runCatching { it.createNewFile() } }.exists(), "control: the directory refuses files")
+        return restore
+    }
+
+    private fun openFds(): Long = TestFs.openHandles(root)
 
     @Test
     fun `a write the entry directory refuses leaves no staging file and no descriptor`() {
         assertTrue(journal.record("seed", response))
-        // path-hygiene-ignore: PH2 permission probe guarded by an assumption; skipped where the host ignores it
-        assumeTrue(outcomes.setWritable(false) && !File(outcomes, "probe").also { runCatching { it.createNewFile() } }.exists())
+        val restore: AutoCloseable = refuseEntries((0 until 300).map { "blocked-$it" })
         val before: Long = openFds()
         repeat(300) { n -> assertFalse(journal.record("blocked-$n", response), "a refused write was reported as journaled") }
         assertEquals(emptyList(), partial.list()?.toList().orEmpty(), "staging files were left behind")
         assertTrue(openFds() - before <= 4, "descriptors grew from $before to ${openFds()}")
-        // path-hygiene-ignore: PH2 restores flags a permission test cleared; harmless on Windows
-        outcomes.setWritable(true)
+        restore.close()
         assertTrue(journal.record("after", response), "the journal did not recover once the directory was writable")
         assertTrue(journal.inspect("after") is JournalEntry.Valid)
         assertTrue(journal.inspect("seed") is JournalEntry.Valid, "an entry written before the failures was lost")
@@ -55,14 +62,13 @@ class JournalFailureResourcesRound7AdversarialTest {
     @Test
     fun `a write the staging directory refuses leaves nothing and recovers`() {
         assertTrue(journal.record("seed", response))
-        // path-hygiene-ignore: PH2 permission probe guarded by an assumption; skipped where the host ignores it
-        assumeTrue(partial.setWritable(false) && !File(partial, "probe").also { runCatching { it.createNewFile() } }.exists())
+        val restore: AutoCloseable = TestFs.makeUnwritable(partial)
+        assertFalse(File(partial, "probe").also { runCatching { it.createNewFile() } }.exists(), "control: the directory refuses files")
         val before: Long = openFds()
         repeat(300) { n -> assertFalse(journal.record("blocked-$n", response)) }
         assertTrue(openFds() - before <= 4, "descriptors grew from $before to ${openFds()}")
         assertEquals(listOf("seed"), outcomes.list()?.toList().orEmpty().sorted(), "an entry appeared for a refused write")
-        // path-hygiene-ignore: PH2 restores flags a permission test cleared; harmless on Windows
-        partial.setWritable(true)
+        restore.close()
         assertTrue(journal.record("after", response))
     }
 }

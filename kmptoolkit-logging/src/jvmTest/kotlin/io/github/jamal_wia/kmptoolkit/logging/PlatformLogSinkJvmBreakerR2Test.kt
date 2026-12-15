@@ -224,7 +224,8 @@ class PlatformLogSinkJvmBreakerR2Test {
             assertFalse(threads.any { it.isAlive }, "seed=$seed: a writer did not finish within the hang bound")
             stream.flush()
         }
-        val lines: List<String> = device.written.toString(Charsets.UTF_8).split(sep).filter { it.isNotEmpty() }
+        // The sink ends an event with the platform separator and leaves the line feeds of the message as they are.
+        val lines: List<String> = device.written.toString(Charsets.UTF_8).replace(sep, "\n").split("\n").filter { it.isNotEmpty() }
         // Walk the output: every event starts with "I/H: <id>-0-" and its lines follow without anything in between.
         var i = 0
         var events = 0

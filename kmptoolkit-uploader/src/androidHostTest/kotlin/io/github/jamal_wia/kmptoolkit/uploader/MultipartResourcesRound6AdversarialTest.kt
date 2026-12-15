@@ -1,8 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.uploader
 
-import com.sun.management.UnixOperatingSystemMXBean
 import java.io.File
-import java.lang.management.ManagementFactory
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -10,16 +8,16 @@ import java.net.Socket
 import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
+import io.github.jamal_wia.kmptoolkit.testsupport.TestFs
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
-import org.junit.Assume.assumeTrue
 
 /**
  * Round 6 (resource accounting): file descriptors and threads after the multipart transfer succeeded, was answered with
  * an error, was refused, was cut by the server, was cancelled mid-body and lost its source. Counted on the process
- * (`UnixOperatingSystemMXBean`), after a warm-up, over many repetitions of every outcome, so a single leaked descriptor
+ * (`TestFs.openHandles`), after a warm-up, over many repetitions of every outcome, so a single leaked descriptor
  * per outcome shows as dozens.
  */
 class MultipartResourcesRound6AdversarialTest {
@@ -36,7 +34,7 @@ class MultipartResourcesRound6AdversarialTest {
     }
 
     // path-hygiene-ignore: PH2 guarded by the assumption at the start of each test that counts descriptors
-    private fun openFds(): Long = (ManagementFactory.getOperatingSystemMXBean() as UnixOperatingSystemMXBean).openFileDescriptorCount
+    private fun openFds(): Long = TestFs.openHandles(dir)
 
     private fun url(): String = "http://127.0.0.1:${server.localPort}/upload"
 
@@ -119,8 +117,6 @@ class MultipartResourcesRound6AdversarialTest {
 
     @Test
     fun `descriptors and threads do not grow over many transfers of every outcome`() {
-        // path-hygiene-ignore: PH2 the assumption itself: skips the test on a JVM without a Unix descriptor count
-        assumeTrue(ManagementFactory.getOperatingSystemMXBean() is UnixOperatingSystemMXBean)
         serve()
         val modes: List<String> = listOf("ok", "error-body", "silent-close", "chunked", "cancel-mid-body", "source-vanished", "refused", "server-reset-after-headers")
         repeat(3) { modes.forEach(::run) } // warm-up: pools, class loading, the keep-alive timer
@@ -137,8 +133,6 @@ class MultipartResourcesRound6AdversarialTest {
 
     @Test
     fun `a transfer through the watchdog releases its descriptors and its watcher thread`() {
-        // path-hygiene-ignore: PH2 the assumption itself: skips the test on a JVM without a Unix descriptor count
-        assumeTrue(ManagementFactory.getOperatingSystemMXBean() is UnixOperatingSystemMXBean)
         serve()
         respond.set { it.send("HTTP/1.1 201 Created\r\nContent-Length: 0\r\n\r\n") }
         fun one() = kotlinx.coroutines.runBlocking {

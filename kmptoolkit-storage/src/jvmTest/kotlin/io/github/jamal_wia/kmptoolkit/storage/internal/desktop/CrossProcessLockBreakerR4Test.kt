@@ -5,7 +5,6 @@ import io.github.jamal_wia.kmptoolkit.storage.StorageError
 import io.github.jamal_wia.kmptoolkit.storage.StorageOperation
 import io.github.jamal_wia.kmptoolkit.storage.StorageResult
 import io.github.jamal_wia.kmptoolkit.testsupport.TestFs
-import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import java.io.File
 import java.nio.channels.FileChannel
 import java.nio.channels.FileLock
@@ -51,7 +50,6 @@ class CrossProcessLockBreakerR4Test {
     }
 
     private fun danglingLink(at: File): File {
-        TestHost.assumePosixFileSemantics("a symbolic link without privileges; Windows needs the create-symlink right")
         val target = File(directory, "gone-target")
         Files.createSymbolicLink(at.toPath(), target.toPath())
         assertFalse(target.exists(), "control: the link's target does not exist")
@@ -112,27 +110,27 @@ class CrossProcessLockBreakerR4Test {
         val lock = CrossProcessLock(deadline = 10.seconds, pollInterval = 25.milliseconds, tryLock = seam)
         // Create the lock file once so that its creation is not part of the count.
         assertIs<LockAcquisition.Held>(CrossProcessLock().acquire(lockFile, prefix)).close()
-        val baseline: Long = TestFs.requireOpenDescriptorCount()
+        val baseline: Long = TestFs.openHandles(directory)
 
         val waiter = async { lock.acquire(lockFile, prefix) }
         testScheduler.advanceTimeBy(60.milliseconds)
         testScheduler.runCurrent()
         assertTrue(attempts.get() in 2..5, "control: the waiter is polling against the foreign holder (attempts ${attempts.get()})")
-        assertEquals(baseline, TestFs.requireOpenDescriptorCount(), "a waiter between attempts against another process holds a descriptor")
+        assertEquals(baseline, TestFs.openHandles(directory), "a waiter between attempts against another process holds a descriptor")
 
         val held: LockAcquisition.Held = assertIs(waiter.await(), "the waiter gets the lock once the foreign holder lets go")
-        assertEquals(baseline + 1, TestFs.requireOpenDescriptorCount(), "control: a holder has exactly one descriptor")
+        assertEquals(baseline + 1, TestFs.openHandles(directory), "control: a holder has exactly one descriptor")
 
         // Now a holder of this JVM: a second waiter is busy at the claim and opens nothing.
         val sameJvm = async { CrossProcessLock(deadline = 10.seconds, pollInterval = 25.milliseconds).acquire(lockFile, prefix) }
         testScheduler.advanceTimeBy(100.milliseconds)
         testScheduler.runCurrent()
         assertFalse(sameJvm.isCompleted, "control: the second waiter is still waiting for the first holder")
-        assertEquals(baseline + 1, TestFs.requireOpenDescriptorCount(), "a waiter behind a holder of this JVM opened a descriptor")
+        assertEquals(baseline + 1, TestFs.openHandles(directory), "a waiter behind a holder of this JVM opened a descriptor")
 
         held.close()
         assertIs<LockAcquisition.Held>(sameJvm.await(), "the second waiter gets the lock after the release").close()
-        assertEquals(baseline, TestFs.requireOpenDescriptorCount(), "everything was released")
+        assertEquals(baseline, TestFs.openHandles(directory), "everything was released")
     }
 
     @Test

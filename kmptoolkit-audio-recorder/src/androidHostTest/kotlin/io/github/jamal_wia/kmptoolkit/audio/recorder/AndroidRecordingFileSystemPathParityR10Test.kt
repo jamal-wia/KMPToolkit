@@ -3,9 +3,9 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import org.junit.Assume.assumeFalse
 import org.junit.runner.RunWith
 
 /**
@@ -17,11 +17,20 @@ class AndroidRecordingFileSystemPathParityR10Test {
 
     @Test
     fun `resolve parentOf and isAbsolute answer the shared table`() {
-        // The table is POSIX-shaped; a Windows host has its own separator (NOT VERIFIED (Windows)).
-        assumeFalse(System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true))
         val context: Context = ApplicationProvider.getApplicationContext()
+        // The table is written with "/"; the contract says "resolve" joins with the platform separator, and a
+        // host test on Windows runs java.io.File with "\\". No input of the table holds a backslash.
         val observed: List<String> = RecordingFileSystemPathParityR10.observe(AndroidRecordingFileSystem(context))
+            .map { line -> line.replace(File.separatorChar, '/') }
 
-        assertEquals(emptyList(), RecordingFileSystemPathParityR10.mismatches(observed), "Android differs from the contract table")
+        // On a Windows host a path without a drive is not absolute, and two leading separators start a network name.
+        val hostLines: List<String> = if (File.separatorChar == '/') {
+            emptyList()
+        } else {
+            listOf("resolve(//|c.m4a)" to ("//c.m4a" to "/c.m4a"), "isAbsolute(/a)" to ("false" to "true"),
+                "isAbsolute(/)" to ("false" to "true"), "isAbsolute(//a)" to ("false" to "true"))
+                .map { (call, values) -> "observed [$call=${values.first}] expected [$call=${values.second}]" }
+        }
+        assertEquals(hostLines, RecordingFileSystemPathParityR10.mismatches(observed), "Android differs from the contract table")
     }
 }

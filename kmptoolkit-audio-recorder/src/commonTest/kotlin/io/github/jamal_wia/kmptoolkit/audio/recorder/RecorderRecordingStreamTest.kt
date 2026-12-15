@@ -67,7 +67,7 @@ class RecorderRecordingStreamTest {
         val prepared = harness.prepared(
             RecordingRequest(
                 outputs = RecordingOutputs(files = listOf(WavOutput())),
-                storage = RecordingStorage(directoryPath = "/recordings"),
+                storage = RecordingStorage(directoryPath = RECORDINGS),
             ),
         )
 

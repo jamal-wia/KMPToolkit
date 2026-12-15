@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.storage
 
+import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.AfterTest
@@ -86,7 +87,11 @@ class JvmKeyValueStorageRound7Test {
     @Test
     fun `punctuation in names gives separate stores`() = runBlocking {
         withTimeout(30_000) {
-            val names: List<String> = listOf("a", "a.", ".a", "..a", "a..", "a-", "a_", "a~", "a#", "a=", "a:", "a*", "a?", "a\n")
+            val all: List<String> = listOf("a", "a.", ".a", "..a", "a..", "a-", "a_", "a~", "a#", "a=", "a:", "a*", "a?", "a\n")
+            // The store file carries the name, so a name the host cannot use for a file (Windows: ":", "*", "?", a line
+            // feed) has no store there: every write answers with a typed failure.
+            val (names: List<String>, refused: List<String>) = all.partition { TestHost.isValidHostFileName("$it.properties") }
+            for (name: String in refused) assertTrue(store(name).put("k", "v") is StorageResult.Failure, "put to '$name'")
             val stores: List<KeyValueStorage> = names.map { store(it) }
             stores.forEachIndexed { index: Int, storage: KeyValueStorage ->
                 assertTrue(storage.put("k", "v$index") is StorageResult.Success, "put to '${names[index]}'")

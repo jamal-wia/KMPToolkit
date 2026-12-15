@@ -239,7 +239,7 @@ class DesktopSecureStoreBreakerR4B3Test {
      */
     @Test
     fun `a lock file whose owner-only DACL cannot be built fails every store call closed and leaves nothing`() = withRig {
-        val descriptors: Long = TestFs.requireOpenDescriptorCount()
+        val descriptors: Long = TestFs.openHandles(directory)
         val stores: List<Pair<String, EncryptedKeyValueStorage>> = listOf(
             "OS-key" to store(lock = failingLock()),
             "app-key" to JvmAppKeyEncryptedKeyValueStorage("app", directory, AppEncryptionKey.Raw { ByteArray(32) { 1 } }, crossProcessLock = failingLock()),
@@ -260,7 +260,7 @@ class DesktopSecureStoreBreakerR4B3Test {
             assertEquals(emptyList(), fileNames(), "$label: a file was created: ${fileNames()}")
         }
         assertEquals(emptyList(), fake.calls, "an OS call was made without the lock")
-        assertEquals(descriptors, TestFs.requireOpenDescriptorCount(), "a descriptor was left open")
+        assertEquals(descriptors, TestFs.openHandles(directory), "a descriptor was left open")
 
         assertEquals(StorageResult.Success(Unit), store().put("k", "v"), "a working lock over the same directory")
         assertEquals(StorageResult.Success("v"), store(cache = OsKeyCache()).get("k"))

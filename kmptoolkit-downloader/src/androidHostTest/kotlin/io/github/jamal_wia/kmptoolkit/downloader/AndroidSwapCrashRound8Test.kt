@@ -1,5 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.downloader
 
+import io.github.jamal_wia.kmptoolkit.testsupport.PathSyntax
+import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -20,13 +22,13 @@ import java.util.zip.ZipOutputStream
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertNotNull
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import org.junit.Assume
 import org.junit.runner.RunWith
 
 /**
@@ -313,7 +315,8 @@ class AndroidSwapCrashRound8Test {
             stage(storage, unit, newZip)
             val target = File(storage.getResourcePath(unit))
             trashDir.mkdirs()
-            restorers += TestFs.makeUnwritable(trashDir)
+            // A Windows ACL does not stop a rename: there the old tree is pinned by holding its files open.
+            restorers += if (TestHost.pathSyntax == PathSyntax.POSIX) TestFs.makeUnwritable(trashDir) else TestFs.makeUndeletable(target)
             val failure: IllegalStateException = assertFailsWith<IllegalStateException> { storage.commitResource(unit) }
             assertTrue(failure.message.orEmpty().contains("aside"), failure.message)
             assertTrue(storage.isResourceAvailable(unit))
@@ -408,7 +411,7 @@ class AndroidSwapCrashRound8Test {
             val unit: TestUnit = unitFor(group, archive)
             val storage: DownloaderStorage = newStorage(rename = posixRename)
             val target = File(storage.getResourcePath(unit))
-            Assume.assumeTrue("this host cannot create symbolic links", linkOrNull(target, File(root, "nowhere")) != null)
+            assertNotNull(linkOrNull(target, File(root, "nowhere")))
             assertFalse(target.exists(), "the link must dangle")
             assertTrue(Files.isSymbolicLink(target.toPath()))
             commit(storage, unit, archive)
@@ -430,7 +433,7 @@ class AndroidSwapCrashRound8Test {
             val target = File(storage.getResourcePath(unit))
             val live = File(root, "live-elsewhere").apply { mkdirs() }
             File(live, "keep.txt").writeText("keep")
-            Assume.assumeTrue("this host cannot create symbolic links", linkOrNull(target, live) != null)
+            assertNotNull(linkOrNull(target, live))
             commit(storage, unit, archive)
             assertFalse(Files.isSymbolicLink(target.toPath()), "the link survived the commit")
             assertTrue(sameTree(newTree, treeOf(target)))

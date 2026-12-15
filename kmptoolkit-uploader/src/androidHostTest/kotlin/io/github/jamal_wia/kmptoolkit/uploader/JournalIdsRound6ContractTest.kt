@@ -21,7 +21,7 @@ class JournalIdsRound6ContractTest {
     private val root: File = Files.createTempDirectory("r6-ids").toFile()
     private val dir: File = File(root, "outcomes")
     private val partial: File = File(root, "partial")
-    private val journal = OutcomeJournal(AndroidOutcomeStorage(dir, partial), UploaderClock.System)
+    private val journal = OutcomeJournal(deviceOutcomeStorage(dir, partial), UploaderClock.System)
     private val response = UploadResponse(201, mapOf("a" to "b"), byteArrayOf(1, 2, 3), false)
 
     @AfterTest
@@ -76,6 +76,6 @@ class JournalIdsRound6ContractTest {
             assertEquals(200 + i, entry.response.statusCode)
             assertContentEquals(byteArrayOf(i.toByte()), entry.response.body())
         }
-        assertEquals(ids.sorted(), AndroidOutcomeStorage(dir, partial).itemIds())
+        assertEquals(ids.sorted(), deviceOutcomeStorage(dir, partial).itemIds())
     }
 }
