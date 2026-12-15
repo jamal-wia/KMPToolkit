@@ -3,7 +3,15 @@ package io.github.jamal_wia.kmptoolkit.buildlogic
 import java.util.Locale
 
 /** One collection of a test worker, as its log has it: when, how much stayed in use, the heap then, how long it took. */
-internal class GcPause(val atMs: Long, val beforeMb: Int, val afterMb: Int, val heapMb: Int, val pauseMs: Double)
+internal class GcPause(
+    val atMs: Long,
+    val beforeMb: Int,
+    val afterMb: Int,
+    val heapMb: Int,
+    val pauseMs: Double,
+    /** `true` when code asked for the collection (`System.gc()`, a heap histogram): it says nothing about memory. */
+    val requested: Boolean = false,
+)
 
 /**
  * A test class a worker ran. [endedAt] is `0` while it runs. Written by the Gradle test-event thread and read by the
@@ -18,12 +26,17 @@ internal class ClassRun(
 )
 
 // A worker's log is written with `-Xlog:gc:file=...:tm`: every line starts with the wall-clock milliseconds.
-private val gcPauseLine: Regex = Regex("""^\[(\d+)ms] GC\(\d+\) Pause .*? (\d+)M->(\d+)M\((\d+)M\) ([\d.,]+)ms$""")
+private val gcPauseLine: Regex = Regex("""^\[(\d+)ms] GC\(\d+\) Pause (.*?) (\d+)M->(\d+)M\((\d+)M\) ([\d.,]+)ms$""")
+
+/** The causes HotSpot logs for a collection that code asked for, as the log writes them. */
+private val REQUESTED_CAUSES: List<String> =
+    listOf("(System.gc())", "(Heap Inspection Initiated GC)", "(Heap Dump Initiated GC)", "(Diagnostic Command)")
 
 /** The collection a log line reports, or `null` for any other line (a concurrent phase, a header, a half line). */
 internal fun gcPauseOf(line: String): GcPause? = gcPauseLine.matchEntire(line.trim())?.let { match: MatchResult ->
-    val (at: String, before: String, after: String, heap: String, pause: String) = match.destructured
-    GcPause(at.toLong(), before.toInt(), after.toInt(), heap.toInt(), pause.replace(',', '.').toDouble())
+    val (at: String, what: String, before: String, after: String, heap: String, pause: String) = match.destructured
+    val requested: Boolean = REQUESTED_CAUSES.any { cause: String -> what.contains(cause) }
+    GcPause(at.toLong(), before.toInt(), after.toInt(), heap.toInt(), pause.replace(',', '.').toDouble(), requested)
 }
 
 /**
@@ -87,11 +100,13 @@ internal class OutOfMemoryVerdict(
  * Whether a worker whose collections are [pauses] is out of memory at [nowMs]. It is when over the last [windowMs] it
  * spent at least half of the time collecting AND each collection got back less than 5% of the heap. How full the heap
  * looks is no measure (a 64 MB heap refuses allocations at 45 MB), and much time collecting alone is not enough: a
- * test that makes a lot of garbage collects often and gets most of the heap back each time. A log that is not yet a
- * whole window long says nothing.
+ * test that makes a lot of garbage collects often and gets most of the heap back each time. A collection that code asked
+ * for (`System.gc()` in a test that waits for a weak reference, a heap histogram) is not counted at all: it gets nothing
+ * back because there is no garbage, which is the test's own doing and not a full heap (a worker holding 68 of 354 MB
+ * was ended as out of memory by 450 such calls). A log that is not yet a whole window long says nothing.
  */
 internal fun outOfMemoryVerdictOf(pauses: List<GcPause>, nowMs: Long, windowMs: Long): OutOfMemoryVerdict? {
-    val recent: List<GcPause> = pauses.filter { it.atMs >= nowMs - windowMs }
+    val recent: List<GcPause> = pauses.filter { it.atMs >= nowMs - windowMs && !it.requested }
     if (recent.isEmpty() || pauses.first().atMs > nowMs - windowMs) return null
     val collecting: Double = recent.sumOf { it.pauseMs } / windowMs
     val freedPercent: Double = recent.sumOf { maxOf(0, it.beforeMb - it.afterMb) * 100.0 / it.heapMb } / recent.size

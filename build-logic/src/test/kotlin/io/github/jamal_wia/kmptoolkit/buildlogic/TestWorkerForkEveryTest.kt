@@ -36,6 +36,16 @@ class TestWorkerForkEveryTest {
     }
 
     @KotlinTest
+    fun `a Robolectric task gets a shorter default and an explicit number still wins`() {
+        assertEquals(25L, forkEveryOf(null, "testAndroidHostTest"))
+        assertEquals(25L, DEFAULT_FORK_EVERY_ROBOLECTRIC)
+        assertEquals(200L, forkEveryOf(null, "jvmTest"))
+        assertEquals(200L, forkEveryOf(null, "test"))
+        assertEquals(0L, forkEveryOf("0", "testAndroidHostTest"))
+        assertEquals(7L, forkEveryOf("7", "testAndroidHostTest"))
+    }
+
+    @KotlinTest
     fun `a value that is not a count fails the build with the property named`() {
         listOf("abc", "-1", "", "1.5").forEach { bad: String ->
             val failure: GradleException = assertFailsWith<GradleException>("'$bad' must be refused") { forkEveryOf(bad) }

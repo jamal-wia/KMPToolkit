@@ -68,7 +68,6 @@ kmptoolkit-files/src/jvmSharedTest/kotlin/io/github/jamal_wia/kmptoolkit/files/P
 kmptoolkit-files/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/files/AppDirectoriesJvmTest.kt:TH4:1
 kmptoolkit-files/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/files/WindowsAliasR2Test.kt:TH2:2
 kmptoolkit-files/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/files/WindowsGateTest.kt:TH2:4
-kmptoolkit-files/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/files/WindowsRenameRetryTest.kt:TH1:1
 kmptoolkit-flashlight/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/flashlight/AndroidFlashlightTest.kt:TH1:2
 kmptoolkit-flashlight/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/flashlight/AndroidFlashlightTest.kt:TH2:2
 kmptoolkit-haptics/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/haptics/SystemVibratorPortTest.kt:TH6:4
