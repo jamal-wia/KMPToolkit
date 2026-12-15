@@ -273,7 +273,9 @@ internal abstract class RecorderRealFilesTests {
         prepared(first, into(path))
         if (openFilesStayPut) {
             // The second recorder cannot take the path over while the first one holds it; it can once it is let go.
-            assertIs<RecorderResult.Failure>(second.recorder.prepare(into(path)))
+            val refused: RecorderError =
+                assertIs<RecorderResult.Failure>(second.recorder.prepare(into(path))).error
+            assertIs<OutputError.File>(assertIs<RecorderError.OutputOpenFailed>(refused, "$refused").error)
             first.recorder.cancel()
             first.recorder.release()
             testScheduler.runCurrent()
