@@ -128,7 +128,8 @@ internal object VlcMediaResolver {
         if (path.isBlank()) throw FileNotFoundException("VideoSource.File path is blank")
         val file = File(path)
         if (!file.isFile) throw FileNotFoundException("No such file: $path")
-        if (!file.canRead()) throw FileNotFoundException("File is not readable: $path")
+        // Not File.canRead(): on Windows it ignores the access control list and says yes to a file nobody may open.
+        if (!Files.isReadable(file.toPath())) throw FileNotFoundException("File is not readable: $path")
         return ResolvedMedia(file.absolutePath, emptyList(), isLocal = true, temporaryFile = null)
     }
 

@@ -24,7 +24,7 @@ import org.junit.Assume
  * Breaker round 2 of group sto-jna (ticket item STO-8, plan 3.5 and 4.7: the portal is reported only when libsecret
  * actually selected it): attacks on the round-2 fix of `JnaSecretServiceCalls.backendIsPortal()`, the private GLib
  * main-context recipe around `secret_backend_get`, over the REAL GLib, GObject and GIO of the host (a Linux box, or a Mac
- * with Homebrew's glib). Only libsecret is replaced, by a `GTask` answer, which is how libsecret itself answers.
+ * with Homebrew's glib, or a Windows box with MSYS2's glib2). Only libsecret is replaced, by a `GTask` answer, which is how libsecret itself answers.
  *
  * Derived from the KDoc of `selectedBackendIsFileBackend` (a private context pushed as the thread default so the answer is
  * delivered only into this thread's iteration, never into a loop another component runs; popped, drained and released in
@@ -82,22 +82,13 @@ class LibSecretMainContextBreakerR2Test {
         val libraries: List<Pair<NativeLibrary, Class<*>>>,
     )
 
-    private fun loadName(vararg names: String): String? = names.firstOrNull { name: String ->
-        try {
-            NativeLibrary.getInstance(name)
-            true
-        } catch (_: UnsatisfiedLinkError) {
-            false
-        }
-    }
-
     private fun hostOrSkip(): Host {
-        val glibName: String? = loadName("libglib-2.0.so.0", "/opt/homebrew/lib/libglib-2.0.0.dylib", "/usr/local/lib/libglib-2.0.0.dylib")
-        val gobjectName: String? = loadName("libgobject-2.0.so.0", "/opt/homebrew/lib/libgobject-2.0.0.dylib", "/usr/local/lib/libgobject-2.0.0.dylib")
-        val gioName: String? = loadName("libgio-2.0.so.0", "/opt/homebrew/lib/libgio-2.0.0.dylib", "/usr/local/lib/libgio-2.0.0.dylib")
+        val glibName: String? = HostGlib.glib()
+        val gobjectName: String? = HostGlib.gobject()
+        val gioName: String? = HostGlib.gio()
         if (glibName == null || gobjectName == null || gioName == null) {
             check(System.getProperty("kmptoolkit.secretstore") != "linux") { "kmptoolkit.secretstore=linux: GLib, GObject and GIO must load on this host" }
-            Assume.assumeTrue("needs GLib, GObject and GIO (a Linux host, or Homebrew glib on a Mac)", false)
+            Assume.assumeTrue("needs GLib, GObject and GIO (a Linux host, Homebrew glib on a Mac, or MSYS2 glib2 on Windows)", false)
             error("unreachable")
         }
         return Host(

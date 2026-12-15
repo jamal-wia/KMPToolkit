@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.video.player.javafx
 
+import java.nio.file.Files
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSource
 import java.io.File
 import java.io.FileNotFoundException
@@ -37,7 +38,8 @@ internal fun resolveSourceUri(source: VideoSource, classLoader: ClassLoader): St
         val file = File(source.path)
         if (!file.isFile) throw FileNotFoundException(source.path)
         // JavaFX would take such a file and fail it with a MediaException after several seconds.
-        if (!file.canRead()) throw FileNotFoundException("File is not readable: ${source.path}")
+        // Not File.canRead(): on Windows it ignores the access control list and says yes to a file nobody may open.
+        if (!Files.isReadable(file.toPath())) throw FileNotFoundException("File is not readable: ${source.path}")
         file.toURI().toString()
     }
 

@@ -85,6 +85,8 @@ kotlin {
         // The documentation samples of docs/kmptoolkit-storage, compiled a second time here (the first time is `:docs-samples`, as a consumer),
         // so that DocsSamplesDesktopRunTest runs them above the internal fake binding of the desktop key store (plan 6.7 (b)).
         jvmTest { kotlin.srcDir("../docs-samples/src/jvmMain/kotlin") }
+        // Test only: the handle count of the lock-file tests on a Windows host (OpenHandleCount.kt).
+        jvmTest.dependencies { implementation(libs.jna.jpms) }
         // The tests that call java.lang.foreign themselves (src/jvmFfmTest, run by jvmTestFfm on a JDK 25 launcher).
         getByName("jvmFfmTest").dependencies {
             // This is not a KGP test compilation, so kotlin-test is not mapped to its JUnit variant on its own.
