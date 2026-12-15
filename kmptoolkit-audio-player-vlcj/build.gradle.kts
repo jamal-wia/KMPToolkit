@@ -1,3 +1,5 @@
+import java.time.Duration
+
 plugins {
     // JVM only: libVLC is a desktop runtime. See build-logic's JvmLibraryConventionPlugin.
     id("kmptoolkit.library.jvm")
@@ -86,6 +88,7 @@ val realMediaClasses: List<String> = listOf(
     "VlcAudioChurnRealMediaTest",
     "VlcAudioLoadTimeoutRealMediaTest",
     "VlcAudioFakeVersusRealMediaTest",
+    "VlcAudioRefusedOptionRealMediaTest",
 ).map { "$testPackage.$it" }
 
 /**
@@ -127,6 +130,9 @@ tasks.register<Test>("jvmRealMediaTest") {
     testClassesDirs = gate.testClassesDirs
     classpath = gate.classpath
     maxParallelForks = 1
+    // A libVLC that wedges its JVM in native code cannot be interrupted from Java; the task timeout ends the task (and
+    // stops its worker) instead of letting a build wait for ever.
+    timeout.set(Duration.ofMinutes(20))
     // Its verdict depends on the machine (the installed VLC), which no task input records: a cached or up-to-date
     // result would stand in for a run.
     doNotTrackState("Real-media tier: its verdict depends on the machine, never reuse an earlier result")
