@@ -98,22 +98,17 @@ class UploadHandlerWorkerChaosAdversarialTest {
         }
     }
 
+    private val sockets = ServerSideSockets()
+
     /** Answers every connection with [raw] after [beforeAnswer] (which runs once the whole request was read). */
     private fun serve(raw: String = CREATED, beforeAnswer: () -> Unit = {}) {
-        thread(isDaemon = true) {
-            while (!server.isClosed) {
-                val socket: Socket = runCatching { server.accept() }.getOrNull() ?: return@thread
-                connections.incrementAndGet()
-                thread(isDaemon = true) {
-                    socket.use {
-                        readRequest(it)
-                        beforeAnswer()
-                        runCatching {
-                            it.getOutputStream().write(raw.encodeToByteArray())
-                            it.getOutputStream().flush()
-                        }
-                    }
-                }
+        sockets.serve(server) {
+            connections.incrementAndGet()
+            readRequest(it)
+            beforeAnswer()
+            runCatching {
+                it.getOutputStream().write(raw.encodeToByteArray())
+                it.getOutputStream().flush()
             }
         }
     }
@@ -559,6 +554,7 @@ class UploadHandlerWorkerChaosAdversarialTest {
         }
 
         assertEquals(30, handler.delivered.size)
+        sockets.assertAllClosed(server)
         assertTrue(descriptors() - fdBefore <= 8, "descriptors grew from $fdBefore to ${descriptors()}")
         assertTrue(Thread.getAllStackTraces().size - threadsBefore <= 8, "threads grew from $threadsBefore to ${Thread.getAllStackTraces().size}")
         assertTrue(journalFiles().isEmpty())

@@ -10,7 +10,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import org.junit.Assume.assumeFalse
 
 /**
  * The cleanup of the smoke (breaker round 1: B2 and m3). No key store is touched: the OS calls are a fake that keeps its items in a
@@ -129,8 +128,6 @@ class CleanupTest {
 
     @Test
     fun `a link to the run directory resolves to its target`() {
-        // The identity is that of a macOS keychain item; creating a symbolic link also needs a privilege on Windows.
-        assumeFalse("symbolic links need a privilege on Windows", System.getProperty("os.name").orEmpty().startsWith("Windows"))
         // Only under a directory this test makes in the module's build directory and deletes (never the system temp directory).
         val root: File = File("build/cleanup-test-identity").absoluteFile
         root.deleteRecursively()

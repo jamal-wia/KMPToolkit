@@ -27,6 +27,9 @@ compatibility, branching, testing, documentation).
    ./gradlew build checkKotlinAbi
    ./gradlew testAndroidHostTest iosSimulatorArm64Test
    ```
+   On a Windows machine the tests also need the right to create symbolic links (Developer Mode, or the
+   `SeCreateSymbolicLinkPrivilege`), and `-Pkmptoolkit.windowsTestTmpDir=C:\kt` (any short folder) keeps the
+   paths of temporary test files under the Windows length limit.
 5. If your change adds or changes public API, run `./gradlew updateKotlinAbi` and commit the
    updated `api/` dump alongside the code change — don't hand-edit the dump file.
 6. Add an entry under `## [Unreleased]` in `CHANGELOG.md`.

@@ -2,6 +2,7 @@ package io.github.jamal_wia.kmptoolkit.video.player
 
 import android.content.Context
 import android.os.Looper
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.test.utils.TestExoPlayerBuilder
 import androidx.test.core.app.ApplicationProvider
@@ -32,7 +33,7 @@ class Media3NumericExtremesD1R14AdversarialTest {
     private var exo: ExoPlayer? = null
 
     /**
-     * Every speed the engine gave ExoPlayer. The player's own `playbackParameters` is not the record of that: its
+     * Every speed the engine gave ExoPlayer, by either call that sets one, so a later override is the last entry. The player's own `playbackParameters` is not the record of that: its
      * playback thread reports parameters back, and the test renderer's clock can report an earlier speed after a later
      * one was set, so which value the property holds depends on the threads.
      */
@@ -48,6 +49,11 @@ class Media3NumericExtremesD1R14AdversarialTest {
                     override fun setPlaybackSpeed(speed: Float) {
                         toldSpeeds += speed
                         real.setPlaybackSpeed(speed)
+                    }
+
+                    override fun setPlaybackParameters(playbackParameters: PlaybackParameters) {
+                        toldSpeeds += playbackParameters.speed
+                        real.setPlaybackParameters(playbackParameters)
                     }
                 }
             },

@@ -185,7 +185,7 @@ class AudioPlayerThreadStormAdvP3Test {
 
                 // Control by construction, not by which states the storm happened to pass through: after it, the same player
                 // still walks through every state.
-                if (seed % 3L != 0L) walkThroughEveryState(engine, player, reports, "$full")
+                if (seed % 3L != 0L) walkThroughEveryState(engine, player, "$full")
 
                 // Teardown: one release, one dispose, nothing loaded, nothing called afterwards (the oracle checks that).
                 player.release()
@@ -204,7 +204,7 @@ class AudioPlayerThreadStormAdvP3Test {
         }
     }
 
-    private suspend fun walkThroughEveryState(engine: OracleEngine, player: AudioPlayer, reports: Boolean, context: String) {
+    private suspend fun walkThroughEveryState(engine: OracleEngine, player: AudioPlayer, context: String) {
         fun expect(state: String) {
             assertEquals(state, player.stateFlow.value::class.simpleName, "control: after the storm; $context")
         }
@@ -212,21 +212,26 @@ class AudioPlayerThreadStormAdvP3Test {
         player.setRepeatMode(RepeatMode.Off)
         player.unload()
         expect("Idle")
+        // Read from inside the engine's load, on the loading thread: no suspension, so no load deadline can run out first.
+        var whileLoading: String? = null
+        engine.plan = {
+            whileLoading = player.stateFlow.value::class.simpleName
+            OracleEngine.LoadPlan(0L, fails = false)
+        }
         player.prepare(AudioSource.File("/m/quick-walk.mp3"))
+        assertEquals("Preparing", whileLoading, "control: the state during a load; $context")
         expect("Ready")
         player.play()
         expect("Playing")
         player.pause()
         expect("Paused")
-        if (reports) {
-            player.play()
-            engine.reportCompleted()
-            player.setMuted(player.isMutedFlow.value)
-            expect("Completed")
-            engine.reportFailed(IllegalStateException("walk"))
-            player.setMuted(player.isMutedFlow.value)
-            expect("Error")
-        }
+        player.play()
+        engine.reportCompleted()
+        player.setMuted(player.isMutedFlow.value)
+        expect("Completed")
+        engine.reportFailed(IllegalStateException("walk"))
+        player.setMuted(player.isMutedFlow.value)
+        expect("Error")
         engine.plan = { OracleEngine.LoadPlan(0L, fails = true) }
         runCatching { player.prepare(AudioSource.File("/m/bad-walk.mp3")) }
         expect("Error")
