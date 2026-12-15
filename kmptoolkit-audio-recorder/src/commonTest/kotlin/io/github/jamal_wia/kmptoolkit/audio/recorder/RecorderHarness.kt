@@ -1,5 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.files.Paths
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.AudioEncoder
@@ -136,7 +138,11 @@ internal class ScriptedEngine : AudioInputEngine {
     fun event(event: EngineEvent) = sink!!.onEvent(generation, 0, event)
 
     companion object {
-        fun report(processing: Support = Support.Supported, input: Support = Support.Supported): SupportReport =
+        fun report(
+            processing: Support = Support.Supported,
+            input: Support = Support.Supported,
+            playback: Support = Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
+        ): SupportReport =
             SupportReport(
                 format = Support.Supported,
                 sources = Support.Supported,
@@ -147,6 +153,7 @@ internal class ScriptedEngine : AudioInputEngine {
                 pauseKeepInput = Support.Supported,
                 silenceReporting = Support.Supported,
                 captureTimestamps = Support.Supported,
+                playback = playback,
             )
     }
 }

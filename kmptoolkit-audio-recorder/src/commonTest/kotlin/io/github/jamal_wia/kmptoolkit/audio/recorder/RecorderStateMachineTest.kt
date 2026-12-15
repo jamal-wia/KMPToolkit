@@ -1,5 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
+import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
@@ -146,6 +148,34 @@ class RecorderStateMachineTest {
         // Without a wish the platform does what it does.
         val unasked = RecordingRequest(outputs = RecordingOutputs(stream = StreamOutput()))
         assertTrue(harness.recorder.prepare(unasked).isSuccess)
+        harness.recorder.release()
+    }
+
+    @Test
+    fun aBestEffortWishAboutOtherApps_neverRefusesPrepareAndIsReadBack() = runTest {
+        val harness = Harness(this)
+        fun asked(output: BuiltInOutput) = RecordingRequest(
+            outputs = RecordingOutputs(stream = StreamOutput()),
+            playback = PlaybackPolicy(output, OtherAppsAudio.PAUSE, otherAppsRequired = false),
+        )
+        val refusal = Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
+        // A platform that can only mix, then an app-owned session, of which every report is a refusal.
+        val mixingOnly: (PlaybackPolicy?) -> Boolean = { it == null || it.otherApps == OtherAppsAudio.MIX }
+        val appOwned: (PlaybackPolicy?) -> Boolean = { false }
+        for ((takes, readBack) in listOf(mixingOnly to OtherAppsAudio.MIX, appOwned to null)) {
+            harness.engine.supportAnswer = { request ->
+                ScriptedEngine.report(playback = if (takes(request.playback)) Support.Supported else refusal)
+            }
+
+            val prepared = harness.recorder.prepare(asked(BuiltInOutput.LOUDSPEAKER)).getOrNull()!!
+
+            assertEquals(readBack, prepared.otherApps)
+        }
+
+        assertEquals(
+            RecorderError.UnsupportedPlayback(refusal.reason),
+            harness.recorder.prepare(asked(BuiltInOutput.EARPIECE)).errorOrNull(),
+        )
         harness.recorder.release()
     }
 

@@ -145,7 +145,8 @@ written as the audio arrives.
   it; with none it comes out of the loudspeaker, or the earpiece on request. With voice processing the system may
   narrow the routes to those fit for a call; read `PreparedRecording.output` and `OutputChanged` (A2DP output with the
   built-in microphone under `voiceChat` is not observed on a device). In `measurement` mode the loudspeaker is noticeably quieter than in `voiceChat`. Other apps
-  are stopped, paused, ducked or mixed as asked. `STOP` deactivates the session at the end without
+  are stopped, paused, ducked or mixed as asked. With `otherAppsRequired = false` a session the system refuses to set up without mixing (as from the
+  background) is taken mixing instead. `STOP` deactivates the session at the end without
   telling them that they may go on; `PAUSE` and `DUCK` tell them. With `managesAudioSession = false` the session, and so all of this, is yours.
 - Channels: every recording asks the session for its channel count. Afterwards the app's earlier preference is put
   back; where it had none, which the system does not take back, the preference stays at the maximum the route had then,
@@ -189,7 +190,8 @@ default or a named device (`InputSelection.Device`), monitoring with `requireHea
 
 **Playback (`RecordingRequest.playback`).** A desktop recording leaves playback alone: it goes to the default output,
 mixed with what other applications play. So `PlaybackPolicy(BuiltInOutput.LOUDSPEAKER, OtherAppsAudio.MIX)` is
-supported and every other policy is refused (`UnsupportedPlayback(PLATFORM_CANNOT)`); without a policy nothing is
+supported and every other policy is refused (`UnsupportedPlayback(PLATFORM_CANNOT)`), except that a best-effort
+wish about other apps (`otherAppsRequired = false`) is left out instead; without a policy nothing is
 asked. `PreparedRecording.output` and `OutputChanged` follow the default output on the native hosts; Java Sound does
 not tell what kind of device it is (`null`).
 

@@ -17,6 +17,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.LevelReading
 import io.github.jamal_wia.kmptoolkit.audio.recorder.OutputError
 import io.github.jamal_wia.kmptoolkit.audio.recorder.OutputId
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PlannedFile
+import io.github.jamal_wia.kmptoolkit.audio.recorder.PlaybackPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PreparedRecording
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordedFile
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
@@ -168,6 +169,7 @@ public class FakeAudioRecorder(
             PreparedRecording(
                 request.id, format(request), actualInput, applied, files,
                 audio = audioOfRecording?.let { singleCollector(it) },
+                otherApps = (request.playback ?: PlaybackPolicy()).otherApps,
             ),
         )
     }

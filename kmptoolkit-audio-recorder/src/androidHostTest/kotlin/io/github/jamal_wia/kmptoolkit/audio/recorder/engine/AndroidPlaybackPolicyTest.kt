@@ -153,6 +153,22 @@ class AndroidPlaybackPolicyTest {
     }
 
     @Test
+    fun `a refused best-effort focus opens and says that other apps go on`() = runTest {
+        playback.refuseFocus = true
+        val engine = harness.engine()
+
+        val opened = assertIs<EngineOpenResult.Opened>(
+            engine.opened {
+                playback = PlaybackPolicy(otherApps = OtherAppsAudio.PAUSE, otherAppsRequired = false)
+            },
+        )
+
+        assertEquals(OtherAppsAudio.MIX, opened.otherApps)
+        assertEquals(EngineCallResult.Success, engine.start())
+        engine.close()
+    }
+
+    @Test
     fun `a pause that releases the input gives the focus back and a resume takes it again`() = runTest {
         val engine = harness.engine()
         engine.opened {

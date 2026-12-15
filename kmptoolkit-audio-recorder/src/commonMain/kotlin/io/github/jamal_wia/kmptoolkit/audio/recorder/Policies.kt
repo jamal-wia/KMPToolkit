@@ -38,6 +38,11 @@ public enum class DeviceLossPolicy { FOLLOW_SYSTEM, STOP }
  * no headset is connected. Playback the device plays aloud is heard by the microphone unless echo cancellation is
  * on. Echo cancellation can lower other audio whatever is asked here.
  *
+ * With [otherAppsRequired] false, [otherApps] is a best effort, as [Toggle.IF_AVAILABLE] is for processing: it is
+ * applied where the platform can, and where it cannot or the system refuses it, the recording goes ahead and other
+ * apps' audio goes on; `prepare` never fails for it. [PreparedRecording.otherApps] says what was asked of the platform
+ * in the end. [builtInOutput] stays a wish that is honoured or refused.
+ *
  * The suite's players in the app are never stopped by a recording. On Android a player of your own that handles
  * audio focus sees [OtherAppsAudio.STOP], [OtherAppsAudio.PAUSE] and [OtherAppsAudio.DUCK] as another application's
  * request.
@@ -47,13 +52,17 @@ public enum class DeviceLossPolicy { FOLLOW_SYSTEM, STOP }
 public class PlaybackPolicy(
     public val builtInOutput: BuiltInOutput = BuiltInOutput.LOUDSPEAKER,
     public val otherApps: OtherAppsAudio = OtherAppsAudio.MIX,
+    public val otherAppsRequired: Boolean = true,
 ) {
     override fun equals(other: Any?): Boolean =
-        this === other || other is PlaybackPolicy && builtInOutput == other.builtInOutput && otherApps == other.otherApps
+        this === other || other is PlaybackPolicy && builtInOutput == other.builtInOutput && otherApps == other.otherApps &&
+            otherAppsRequired == other.otherAppsRequired
 
-    override fun hashCode(): Int = 31 * builtInOutput.hashCode() + otherApps.hashCode()
+    override fun hashCode(): Int =
+        31 * (31 * builtInOutput.hashCode() + otherApps.hashCode()) + otherAppsRequired.hashCode()
 
-    override fun toString(): String = "PlaybackPolicy(builtInOutput=$builtInOutput, otherApps=$otherApps)"
+    override fun toString(): String =
+        "PlaybackPolicy(builtInOutput=$builtInOutput, otherApps=$otherApps, otherAppsRequired=$otherAppsRequired)"
 }
 
 /**

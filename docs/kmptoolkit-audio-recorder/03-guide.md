@@ -50,6 +50,9 @@ convert passes `RateConversion.PLATFORM_ONLY` and gets `UnsupportedFormat` inste
 `ActualFormat.deviceSampleRate` (where the platform tells it) says what the hardware runs at, so an app that wants
 unconverted audio requests that rate.
 
+Other apps' audio goes on by default, and the microphone hears it. To pause it wherever the platform can, add
+`playback = PlaybackPolicy(otherApps = OtherAppsAudio.PAUSE, otherAppsRequired = false)` to the request.
+
 ### Two-way conversation
 
 ```kotlin
@@ -72,7 +75,8 @@ incoming.collect { samples -> player.writeAll(samples) }
 on every platform a connected headset carries the reply (Bluetooth keeping its music quality unless the recording takes
 its microphone or echo cancellation narrows the routes), otherwise the loudspeaker, and other apps' audio goes on.
 `PlaybackPolicy(BuiltInOutput.EARPIECE, OtherAppsAudio.STOP)` asks for something else; ask `support(request).playback`
-first, since a platform that cannot do it refuses the request. `PreparedRecording.output` and the `OutputChanged`
+first, since a platform that cannot do it refuses the request. With `otherAppsRequired = false` the wish about other apps
+is a best effort: it is never refused, and `PreparedRecording.otherApps` says what was asked of the platform. `PreparedRecording.output` and the `OutputChanged`
 event tell where the sound really goes.
 Once the recording has ended the player's own `LivePlaybackConfig.builtInOutput` applies (the loudspeaker by default),
 so a reply played after `stop()` is heard the same way.
@@ -115,6 +119,9 @@ val request = RecordingRequest(
 recording (reserve: half the minimum, at least 2 MiB, never above the minimum); below it the file outputs end with
 `OutputError.StorageLow` and the stream goes on. On Android run the foreground service; on iOS set the `audio`
 background mode. M4A does not survive a process death: use WAV, FLAC or Opus for long recordings.
+
+Other apps' audio goes on by default, and the microphone hears it. To pause it wherever the platform can, add
+`playback = PlaybackPolicy(otherApps = OtherAppsAudio.PAUSE, otherAppsRequired = false)` to the request.
 
 ### Tuner, meter, spectrum
 

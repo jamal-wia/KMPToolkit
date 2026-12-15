@@ -8,8 +8,12 @@ import io.github.jamal_wia.kmptoolkit.core.audio.AudioEngineInstance
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioGraph
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.alloc
 import kotlinx.cinterop.get
+import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.ptr
 import kotlinx.cinterop.set
+import kotlinx.cinterop.toKString
 import platform.AVFAudio.AVAudioChannelLayout
 import platform.AVFAudio.AVAudioEngine
 import platform.AVFAudio.AVAudioFormat
@@ -29,8 +33,9 @@ import platform.AVFAudio.AVAudioSessionPortUSBAudio
 import platform.AVFAudio.IOBufferDuration
 import platform.AVFAudio.currentRoute
 import platform.AVFAudio.outputLatency
-import platform.UIKit.UIDevice
-import platform.UIKit.UIUserInterfaceIdiomPhone
+import platform.Foundation.NSProcessInfo
+import platform.posix.uname
+import platform.posix.utsname
 
 /** Kotlin does not export the layout tag macro `kAudioChannelLayoutTag_DiscreteInOrder`. */
 private const val DISCRETE_IN_ORDER_TAG: UInt = 0x00930000u
@@ -53,9 +58,22 @@ internal fun livePlaybackFormat(sampleRate: Int, channelCount: Int): AVAudioForm
         )
     }
 
+/** Of Apple's mobile hardware only the iPhones have an earpiece: an iPad and an iPod touch do not. */
+internal fun modelHasEarpiece(model: String): Boolean = model.startsWith("iPhone")
+
+/** The model identifier, such as `iPhone16,1`; a simulator names the device it simulates in its environment. */
+internal fun hardwareModel(): String =
+    NSProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] as String?
+        ?: memScoped {
+            val system: utsname = alloc<utsname>()
+            uname(system.ptr)
+            system.machine.toKString()
+        }
+
 internal object PlatformIosLive : IosLivePlatform {
 
-    override fun hasEarpiece(): Boolean = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone
+    // The hardware model rather than UIDevice: this is asked off the main thread, where UIKit is not to be read.
+    override fun hasEarpiece(): Boolean = modelHasEarpiece(hardwareModel())
 
     override fun outputRoute(): AudioOutputKind {
         val port = AVAudioSession.sharedInstance().currentRoute.outputs.firstOrNull() as AVAudioSessionPortDescription?

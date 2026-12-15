@@ -96,7 +96,13 @@ internal class CombinedInputEngine(
         }
         trackRates = listOf(first.format.resampledFrom, second.format.resampledFrom)
         open = listOf(microphone, device)
-        return EngineOpenResult.Opened(first.format, first.input, first.processing, first.output)
+        return EngineOpenResult.Opened(
+            first.format,
+            first.input,
+            first.processing,
+            first.output,
+            first.otherApps ?: second.otherApps,
+        )
     }
 
     override fun start(): EngineCallResult = all({ it.start() }, undo = { it.stop() })
