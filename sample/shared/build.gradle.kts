@@ -11,6 +11,7 @@ plugins {
     alias(libs.plugins.android.kotlin.multiplatform.library)
     id("kmptoolkit.compose")
     id("kmptoolkit.synchygiene") // the sync-hygiene scan reaches every module with Kotlin sources
+    id("kmptoolkit.testguard") // replaces a test worker after 200 classes and ends one that runs out of memory
 }
 
 // The same switch as sample/build.gradle.kts: after a release, resolve by coordinate from Maven Central.
