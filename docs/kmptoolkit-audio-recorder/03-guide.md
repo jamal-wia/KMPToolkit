@@ -74,6 +74,8 @@ its microphone or echo cancellation narrows the routes), otherwise the loudspeak
 `PlaybackPolicy(BuiltInOutput.EARPIECE, OtherAppsAudio.STOP)` asks for something else; ask `support(request).playback`
 first, since a platform that cannot do it refuses the request. `PreparedRecording.output` and the `OutputChanged`
 event tell where the sound really goes.
+Once the recording has ended the player's own `LivePlaybackConfig.builtInOutput` applies (the loudspeaker by default),
+so a reply played after `stop()` is heard the same way.
 
 Not every platform gives all three processing features (see the platform notes). `VoiceCommunication` asks for each with
 `Toggle.IF_AVAILABLE`: it is never refused for a missing one, and `recorder.processing.value` tells what is applied (on
