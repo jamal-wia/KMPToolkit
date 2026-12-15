@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
+import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
 import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -41,6 +42,10 @@ public class LiveAudioFormat(
  *   [LivePlaybackError.UnsupportedOtherApps]. With [OtherAppsAudio.MIX] Android asks the system for nothing, so a phone
  *   call is not reported as an interruption there; iOS reports it all the same. The suite's recorder and players of one
  *   app share the request and never take it from each other.
+ * @param builtInOutput where a [LivePlaybackUsage.VOICE_COMMUNICATION] player is heard when no headset is connected.
+ *   While the suite's recorder holds the microphone, its `PlaybackPolicy` decides instead. [BuiltInOutput.EARPIECE]
+ *   needs that usage, a device with an earpiece, and on iOS a library-managed audio session; otherwise `start` fails
+ *   with [LivePlaybackError.UnsupportedOutput].
  * @throws IllegalArgumentException when a value is out of range.
  * @since 8.0.0
  */
@@ -52,6 +57,7 @@ public class LivePlaybackConfig(
     public val underrun: UnderrunPolicy = UnderrunPolicy.PLAY_SILENCE,
     public val volume: Float = 1f,
     public val otherApps: OtherAppsAudio? = null,
+    public val builtInOutput: BuiltInOutput = BuiltInOutput.LOUDSPEAKER,
 ) {
     init {
         require(bufferCapacity > Duration.ZERO) { "bufferCapacity must be positive, was $bufferCapacity" }
@@ -65,14 +71,14 @@ public class LivePlaybackConfig(
         this === other || other is LivePlaybackConfig && format == other.format &&
             bufferCapacity == other.bufferCapacity && startThreshold == other.startThreshold &&
             usage == other.usage && underrun == other.underrun && volume.equals(other.volume) &&
-            otherApps == other.otherApps
+            otherApps == other.otherApps && builtInOutput == other.builtInOutput
 
     override fun hashCode(): Int =
-        listOf(format, bufferCapacity, startThreshold, usage, underrun, volume, otherApps).hashCode()
+        listOf(format, bufferCapacity, startThreshold, usage, underrun, volume, otherApps, builtInOutput).hashCode()
 
     override fun toString(): String =
         "LivePlaybackConfig(format=$format, bufferCapacity=$bufferCapacity, startThreshold=$startThreshold, " +
-            "usage=$usage, underrun=$underrun, volume=$volume, otherApps=$otherApps)"
+            "usage=$usage, underrun=$underrun, volume=$volume, otherApps=$otherApps, builtInOutput=$builtInOutput)"
 }
 
 /**

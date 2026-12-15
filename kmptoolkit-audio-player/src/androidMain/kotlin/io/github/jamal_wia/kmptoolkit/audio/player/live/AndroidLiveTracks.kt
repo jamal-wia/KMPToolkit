@@ -13,6 +13,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
+import io.github.jamal_wia.kmptoolkit.core.audio.CommunicationRouteWish
 import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioFocusClaim
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioFocusHold
@@ -21,6 +23,7 @@ import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.core.audio.sharedAudioFocusOwner
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioModeHold
 import io.github.jamal_wia.kmptoolkit.core.audio.sharedAudioModeOwner
+import io.github.jamal_wia.kmptoolkit.core.audio.sharedCommunicationRouteOwner
 
 /** The engine over the real platform. Only the application context is kept. */
 internal fun androidLiveEngine(context: Context): AudioTrackLiveEngine {
@@ -28,10 +31,21 @@ internal fun androidLiveEngine(context: Context): AudioTrackLiveEngine {
     return AudioTrackLiveEngine(
         tracks = AndroidLiveTracks,
         loops = ThreadRenderLoops,
-        communicationMode = {
+        communicationMode = { output: BuiltInOutput ->
             val hold: AudioModeHold =
                 sharedAudioModeOwner(application).acquire(AudioManager.MODE_IN_COMMUNICATION)
-            AutoCloseable { hold.release() }
+            // Without a wish the system plays a call from the earpiece.
+            val wish: CommunicationRouteWish =
+                sharedCommunicationRouteOwner(application).wish(output, fallback = true)
+            AutoCloseable {
+                wish.release()
+                hold.release()
+            }
+        },
+        hasEarpiece = {
+            (application.getSystemService(Context.AUDIO_SERVICE) as AudioManager)
+                .getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                .any { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
         },
         audioFocus = AndroidLiveFocus(application),
     )

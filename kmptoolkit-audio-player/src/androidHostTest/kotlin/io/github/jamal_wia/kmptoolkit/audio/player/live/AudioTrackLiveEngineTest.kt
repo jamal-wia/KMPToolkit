@@ -3,6 +3,9 @@
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
 import android.media.AudioDeviceInfo
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
+import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
@@ -150,15 +153,19 @@ class AudioTrackLiveEngineTest {
     private val loops = Loops()
     private val source = CountingSource()
     private var modeHeld = 0
+    private var wished: BuiltInOutput? = null
+    private var earpiece = true
     private var trackRefused = false
     private val focus = FakeFocus()
     private val engine = AudioTrackLiveEngine(
         tracks = { _, _, _ -> if (trackRefused) null else track },
         loops = loops,
-        communicationMode = {
+        communicationMode = { output ->
             modeHeld++
+            wished = output
             AutoCloseable { modeHeld-- }
         },
+        hasEarpiece = { earpiece },
         audioFocus = focus,
     ).also { it.setRenderSource(source) }
 
@@ -166,6 +173,34 @@ class AudioTrackLiveEngineTest {
         engine.open(MONO, usage, volume = 1f)
         engine.start()
     }
+
+    @Test
+    fun `the built-in output is wished with the call mode`() {
+        engine.setBuiltInOutput(BuiltInOutput.EARPIECE)
+
+        openAndStart(LivePlaybackUsage.VOICE_COMMUNICATION)
+
+        assertEquals(BuiltInOutput.EARPIECE, wished)
+        engine.close()
+    }
+
+    @Test
+    fun `the earpiece is refused for media and where there is none`() {
+        engine.setBuiltInOutput(BuiltInOutput.EARPIECE)
+
+        assertEquals(
+            refusedOutput(UnsupportedCode.COMBINATION_NOT_OFFERED),
+            engine.open(MONO, LivePlaybackUsage.MEDIA, volume = 1f),
+        )
+        earpiece = false
+        assertEquals(
+            refusedOutput(UnsupportedCode.HARDWARE_ABSENT),
+            engine.open(MONO, LivePlaybackUsage.VOICE_COMMUNICATION, volume = 1f),
+        )
+    }
+
+    private fun refusedOutput(code: UnsupportedCode): LiveResult<Unit> =
+        LiveResult.Failure(LivePlaybackError.UnsupportedOutput(BuiltInOutput.EARPIECE, Unsupported(code)))
 
     @Test
     fun `the loop pulls blocks of ten milliseconds into the track`() {
@@ -441,6 +476,7 @@ class AudioTrackLiveEngineTest {
             },
             loops = ThreadRenderLoops,
             communicationMode = { AutoCloseable {} },
+            hasEarpiece = { true },
             audioFocus = focus,
         )
         threaded.setRenderSource(

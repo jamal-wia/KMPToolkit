@@ -100,8 +100,8 @@ written as the audio arrives.
   A refusal of that default route is ignored; a refusal of a policy you set is `StartRefused(SESSION_REFUSED)`.
   - `builtInOutput` applies while anything of the suite holds the call mode, the recording itself or a
     `VoiceCommunication` live player, from `prepare` until the recording ends. So a reply played while the recording is
-    paused (half duplex) comes out of it too. Once the recording has ended, a player alone plays to the system's choice
-    (the earpiece). It does not move media-usage players, and is not applied with `InputSelection.BluetoothHeadset`.
+    paused (half duplex) comes out of it too. Once the recording has ended, a player alone follows its own
+    `LivePlaybackConfig.builtInOutput` (the loudspeaker by default). It does not move media-usage players, and is not applied with `InputSelection.BluetoothHeadset`.
   - With a wired, USB or LE Audio headset or a hearing aid connected, the system uses that headset. With classic
     Bluetooth earbuds connected, their call link is requested: the reply plays in them in **call quality** (narrowband
     or wideband mono), and the system may take their microphone for the recording. For music quality, do not use echo

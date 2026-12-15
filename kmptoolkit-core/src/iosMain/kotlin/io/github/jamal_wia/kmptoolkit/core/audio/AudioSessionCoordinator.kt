@@ -70,6 +70,11 @@ public class AudioSessionNeed(
      * epoch then carries no notification, unless a hold asked with [resumesOthers] that they get their audio back.
      */
     public val leavesOthersStopped: Boolean = false,
+    /**
+     * True for a playback holder that needs `PlayAndRecord` to reach the earpiece. It opens no input: the microphone
+     * is used only by an input hold.
+     */
+    public val playAndRecord: Boolean = false,
 )
 
 /** A refusal of the system (or of the coordinator's single-input rule). Nothing is swallowed into a log. */
@@ -159,7 +164,8 @@ public interface AudioSessionControl {
  * Reference-counted holds on the shared `AVAudioSession`. The configuration is a function of the live
  * holds, so one module never takes the session from under another.
  *
- * - Category: `PlayAndRecord` while any input hold lives, otherwise `Playback`.
+ * - Category: `PlayAndRecord` while any input hold, or a hold with [AudioSessionNeed.playAndRecord], lives;
+ *   otherwise `Playback`.
  * - Mode: that of the most recent input hold; with no input hold, of the most recent playback hold.
  * - Options: Bluetooth HFP and high-quality recording come from the input hold; A2DP, default-to-speaker
  *   mix-with-others and duck-others are the OR over the live holds. In `Playback` only mix-with-others
@@ -249,8 +255,11 @@ private data class SessionConfiguration(
 /** Merges the needs of the live holds, oldest first. [needs] is not empty. */
 private fun merge(needs: List<AudioSessionNeed>): SessionConfiguration {
     val input: AudioSessionNeed? = needs.lastOrNull { it.input }
-    val category: AudioSessionCategory =
-        if (input != null) AudioSessionCategory.PLAY_AND_RECORD else AudioSessionCategory.PLAYBACK
+    val category: AudioSessionCategory = if (input != null || needs.any { it.playAndRecord }) {
+        AudioSessionCategory.PLAY_AND_RECORD
+    } else {
+        AudioSessionCategory.PLAYBACK
+    }
     val playAndRecord: Boolean = category == AudioSessionCategory.PLAY_AND_RECORD
     return SessionConfiguration(
         category = category,

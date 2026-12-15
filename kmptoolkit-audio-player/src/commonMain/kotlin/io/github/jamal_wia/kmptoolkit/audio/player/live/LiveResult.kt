@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
+import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
 import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 
@@ -58,6 +59,12 @@ public sealed interface LivePlaybackError {
     /** The platform cannot follow [otherApps]; [reason] says why. */
     public data class UnsupportedOtherApps(
         public val otherApps: OtherAppsAudio,
+        public val reason: Unsupported,
+    ) : LivePlaybackError
+
+    /** The platform cannot play on [output] as asked; [reason] says why. */
+    public data class UnsupportedOutput(
+        public val output: BuiltInOutput,
         public val reason: Unsupported,
     ) : LivePlaybackError
 

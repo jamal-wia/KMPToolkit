@@ -18,6 +18,7 @@ import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionMode
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionNeed
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionOptions
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionRefusedException
+import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
 import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
@@ -58,6 +59,9 @@ internal interface IosLivePlatform {
     fun createNode(engine: AudioEngineInstance, format: LiveAudioFormat, volume: Float): LiveNode
     fun outputRoute(): AudioOutputKind
 
+    /** Whether the device has an earpiece: a phone does, a tablet does not. */
+    fun hasEarpiece(): Boolean
+
     /** Seconds between a buffer's rendering and its being heard. */
     fun outputDelaySeconds(): Double = 0.0
 }
@@ -85,6 +89,7 @@ internal class AvPlayerNodeLiveEngine(
     private var source: LiveRenderSource? = null
     private var output: Output? = null
     private var focus: OtherAppsAudio? = null
+    private var builtInOutput: BuiltInOutput = BuiltInOutput.LOUDSPEAKER
 
     /** Buffers pulled from the source and buffers played or dropped, since [open]. */
     private val pulled: MutableStateFlow<Long> = MutableStateFlow(0L)
@@ -100,14 +105,38 @@ internal class AvPlayerNodeLiveEngine(
         return LiveResult.Success(Unit)
     }
 
+    override fun setBuiltInOutput(output: BuiltInOutput): LiveResult<Unit> {
+        lock.exclusive { builtInOutput = output }
+        return LiveResult.Success(Unit)
+    }
+
+    /** Media is never heard at the ear, and an app-owned session cannot be steered there. */
+    private fun outputRefusal(usage: LivePlaybackUsage): LivePlaybackError? {
+        val output: BuiltInOutput = lock.exclusive { builtInOutput }
+        if (output != BuiltInOutput.EARPIECE) return null
+        val code: UnsupportedCode = when {
+            !managesAudioSession || usage == LivePlaybackUsage.MEDIA -> UnsupportedCode.COMBINATION_NOT_OFFERED
+            !platform.hasEarpiece() -> UnsupportedCode.HARDWARE_ABSENT
+            else -> return null
+        }
+        return LivePlaybackError.UnsupportedOutput(output, Unsupported(code))
+    }
+
     override fun open(format: LiveAudioFormat, usage: LivePlaybackUsage, volume: Float): LiveResult<Unit> {
         close()
+        outputRefusal(usage)?.let { return LiveResult.Failure(it) }
         val opened = Output(format, usage, volume)
         lock.exclusive { output = opened }
         opened.observeSession()
         return try {
             if (managesAudioSession) {
-                opened.hold = session.acquire(sessionNeed(lock.exclusive { focus }, usage))
+                opened.hold = session.acquire(
+                    sessionNeed(
+                        lock.exclusive { focus },
+                        usage,
+                        earpiece = lock.exclusive { builtInOutput } == BuiltInOutput.EARPIECE,
+                    ),
+                )
             }
             opened.lease = host.attach(opened)
             LiveResult.Success(Unit)
@@ -122,12 +151,18 @@ internal class AvPlayerNodeLiveEngine(
 
     // A session that does not mix stops the audio of other apps by itself, which is BY_USAGE and STOP_OTHERS; they come
     // back only if the session is deactivated, which a paused or lowered one and a conversation ask for.
-    private fun sessionNeed(focus: OtherAppsAudio?, usage: LivePlaybackUsage): AudioSessionNeed = AudioSessionNeed(
+    private fun sessionNeed(
+        focus: OtherAppsAudio?,
+        usage: LivePlaybackUsage,
+        earpiece: Boolean,
+    ): AudioSessionNeed = AudioSessionNeed(
         input = false,
         mode = AudioSessionMode.DEFAULT,
         options = AudioSessionOptions(
             mixWithOthers = focus == OtherAppsAudio.MIX,
             duckOthers = focus == OtherAppsAudio.DUCK,
+            // PlayAndRecord drops a headset's music link unless it is asked for.
+            bluetoothA2dp = earpiece,
         ),
         owner = "audio-player-live",
         resumesOthers = when (focus) {
@@ -136,6 +171,7 @@ internal class AvPlayerNodeLiveEngine(
             OtherAppsAudio.STOP, OtherAppsAudio.MIX -> false
         },
         leavesOthersStopped = focus == OtherAppsAudio.STOP,
+        playAndRecord = earpiece,
     )
 
     override fun setRenderSource(source: LiveRenderSource) {

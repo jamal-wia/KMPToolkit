@@ -10,6 +10,7 @@ import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveRenderSource
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveResult
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
+import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
 import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import kotlinx.coroutines.CompletableDeferred
 
@@ -45,6 +46,8 @@ public class ScriptedLiveOutput : LiveOutputEngine {
 
     // As Android: every audio focus is taken. Nothing about it can refuse.
     override fun setOtherApps(otherApps: OtherAppsAudio?): LiveResult<Unit> = LiveResult.Success(Unit)
+
+    override fun setBuiltInOutput(output: BuiltInOutput): LiveResult<Unit> = LiveResult.Success(Unit)
 
     override fun open(format: LiveAudioFormat, usage: LivePlaybackUsage, volume: Float): LiveResult<Unit> {
         openFailure?.let {

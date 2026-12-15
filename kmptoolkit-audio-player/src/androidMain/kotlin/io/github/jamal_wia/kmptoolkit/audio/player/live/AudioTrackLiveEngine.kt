@@ -3,6 +3,7 @@
 package io.github.jamal_wia.kmptoolkit.audio.player.live
 
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
+import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
 import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
@@ -123,7 +124,8 @@ internal fun interface LiveFocus {
 
 /**
  * Live playback over `AudioTrack`. Calls come from one caller at a time; a render loop pulls while started. With
- * [LivePlaybackUsage.VOICE_COMMUNICATION] it holds the communication mode while started, and only then: an idle hold
+ * [LivePlaybackUsage.VOICE_COMMUNICATION] it holds the communication mode (and its wish for a built-in output, which
+ * yields to a recording's) while started, and only then: an idle hold
  * would keep the volume keys on the call volume and the routing of other apps changed, and Android 12 takes back the
  * mode of an app that plays nothing.
  *
@@ -137,7 +139,8 @@ internal fun interface LiveFocus {
 internal class AudioTrackLiveEngine(
     private val tracks: LiveTrackFactory,
     private val loops: RenderLoops,
-    private val communicationMode: () -> AutoCloseable,
+    private val communicationMode: (BuiltInOutput) -> AutoCloseable,
+    private val hasEarpiece: () -> Boolean,
     private val audioFocus: LiveFocus,
 ) : LiveOutputEngine {
 
@@ -151,14 +154,33 @@ internal class AudioTrackLiveEngine(
     private var listening: Any? = null // identifies the request whose changes still count
     private var interrupted: Boolean = false
     private var asked: OtherAppsAudio? = null
+    private var builtInOutput: BuiltInOutput = BuiltInOutput.LOUDSPEAKER
 
     override fun setOtherApps(otherApps: OtherAppsAudio?): LiveResult<Unit> {
         lock.exclusive { asked = otherApps }
         return LiveResult.Success(Unit)
     }
 
+    override fun setBuiltInOutput(output: BuiltInOutput): LiveResult<Unit> {
+        lock.exclusive { builtInOutput = output }
+        return LiveResult.Success(Unit)
+    }
+
+    /** Media is never heard at the ear: only a call is. */
+    private fun outputRefusal(usage: LivePlaybackUsage): LivePlaybackError? {
+        val output: BuiltInOutput = lock.exclusive { builtInOutput }
+        if (output != BuiltInOutput.EARPIECE) return null
+        val code: UnsupportedCode = when {
+            usage == LivePlaybackUsage.MEDIA -> UnsupportedCode.COMBINATION_NOT_OFFERED
+            !hasEarpiece() -> UnsupportedCode.HARDWARE_ABSENT
+            else -> return null
+        }
+        return LivePlaybackError.UnsupportedOutput(output, Unsupported(code))
+    }
+
     override fun open(format: LiveAudioFormat, usage: LivePlaybackUsage, volume: Float): LiveResult<Unit> {
         close()
+        outputRefusal(usage)?.let { return LiveResult.Failure(it) }
         val track: LiveTrack = tracks.create(format, usage, volume)
             ?: return LiveResult.Failure(LivePlaybackError.UnsupportedFormat(format, Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED)))
         val opened = Output(track, format, usage, volume)
@@ -344,7 +366,7 @@ internal class AudioTrackLiveEngine(
 
         fun run() {
             if (loop != null) return
-            if (mode == null && usage == LivePlaybackUsage.VOICE_COMMUNICATION) mode = communicationMode()
+            if (mode == null && usage == LivePlaybackUsage.VOICE_COMMUNICATION) mode = communicationMode(builtInOutput)
             val stopping = MutableStateFlow(false)
             var predecessor: RenderLoop? = ending
             halting = stopping

@@ -87,6 +87,21 @@ class CommunicationRouteOwnerTest {
     }
 
     @Test
+    fun aFallbackWishYieldsToAnyOtherWhicheverCameFirst() {
+        call()
+        val recorder: CommunicationRouteWish = owner.wish(BuiltInOutput.EARPIECE)
+        owner.wish(BuiltInOutput.LOUDSPEAKER, fallback = true)
+        assertEquals(listOf(RouteTarget.EARPIECE), platform.routed)
+
+        recorder.release()
+
+        assertEquals(listOf(RouteTarget.SPEAKER), platform.routed)
+
+        owner.wish(BuiltInOutput.EARPIECE)
+        assertEquals(listOf(RouteTarget.EARPIECE), platform.routed)
+    }
+
+    @Test
     fun theNewestWishWinsAndARefusalShows() {
         call()
         owner.wish(BuiltInOutput.LOUDSPEAKER)

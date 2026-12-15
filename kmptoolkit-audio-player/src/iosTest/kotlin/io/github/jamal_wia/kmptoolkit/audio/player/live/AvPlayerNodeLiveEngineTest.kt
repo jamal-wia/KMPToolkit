@@ -103,6 +103,7 @@ private class Platform : IosLivePlatform {
     val nodes: MutableList<Node> = mutableListOf()
     override fun createNode(engine: AudioEngineInstance, format: LiveAudioFormat, volume: Float): LiveNode =
         Node().also { nodes += it }
+    override fun hasEarpiece(): Boolean = true
     override fun outputRoute(): AudioOutputKind = AudioOutputKind.LOUDSPEAKER
     var delay: Double = 0.0
     override fun outputDelaySeconds(): Double = delay

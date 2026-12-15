@@ -2,6 +2,7 @@ package io.github.jamal_wia.kmptoolkit.audio.player.live
 
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
+import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
 import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
@@ -23,6 +24,19 @@ public interface LiveOutputEngine {
         } else {
             LiveResult.Failure(
                 LivePlaybackError.UnsupportedOtherApps(otherApps, Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
+            )
+        }
+
+    /**
+     * Where a voice-communication output is heard on the device itself. A platform without the choice leaves this as
+     * it is: only the loudspeaker is taken. What depends on the usage is refused by [open].
+     */
+    public fun setBuiltInOutput(output: BuiltInOutput): LiveResult<Unit> =
+        if (output == BuiltInOutput.LOUDSPEAKER) {
+            LiveResult.Success(Unit)
+        } else {
+            LiveResult.Failure(
+                LivePlaybackError.UnsupportedOutput(output, Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
             )
         }
 

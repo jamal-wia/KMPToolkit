@@ -15,7 +15,8 @@ import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 /**
  * Where the audio of the communication mode goes, for the whole suite. In that mode the system sends playback to the
  * earpiece, so while a wish is live **and** any hold of the [AudioModeOwner] keeps `MODE_IN_COMMUNICATION` (a
- * recording's or a player's), the output of the newest wish is requested:
+ * recording's or a player's), the output of the newest wish is requested; a fallback wish (a player's) counts only
+ * while no other wish (a recording's) is live:
  *
  * - with a wired, USB or LE Audio headset or a hearing aid connected, nothing is requested: the system uses it;
  * - with a classic Bluetooth headset, its call link is requested (call quality), which the system does not do itself,
@@ -30,8 +31,11 @@ import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
  */
 @ToolkitInternalApi
 public interface CommunicationRouteOwner {
-    /** Keeps [output] wished until the returned value is released. */
-    public fun wish(output: BuiltInOutput): CommunicationRouteWish
+    /**
+     * Keeps [output] wished until the returned value is released. A [fallback] wish yields to every wish that is not
+     * one, whichever came first.
+     */
+    public fun wish(output: BuiltInOutput, fallback: Boolean = false): CommunicationRouteWish
 }
 
 /** One wish for a built-in output. */
@@ -81,8 +85,8 @@ internal class DefaultCommunicationRouteOwner(
         mode.observe { apply() }
     }
 
-    override fun wish(output: BuiltInOutput): CommunicationRouteWish = lock.exclusive {
-        val wish = Wish(output)
+    override fun wish(output: BuiltInOutput, fallback: Boolean): CommunicationRouteWish = lock.exclusive {
+        val wish = Wish(output, fallback)
         wishes.add(wish)
         if (watching == null) watching = platform.observeDevices { apply() }
         applyLocked()
@@ -100,7 +104,7 @@ internal class DefaultCommunicationRouteOwner(
         var next: AutoCloseable? = wanted?.let { platform.route(it) }
         // The headset's link is this owner's choice, not the app's wish: refused, the wish itself is served.
         if (next == null && wanted == RouteTarget.CLASSIC_BLUETOOTH) {
-            val builtIn: RouteTarget = builtIn(wishes.last())
+            val builtIn: RouteTarget = builtIn(checkNotNull(leading()))
             reached = builtIn
             if (builtIn == target) {
                 failed = false
@@ -118,7 +122,7 @@ internal class DefaultCommunicationRouteOwner(
         if (wish.output == BuiltInOutput.LOUDSPEAKER) RouteTarget.SPEAKER else RouteTarget.EARPIECE
 
     private fun wanted(): RouteTarget? {
-        val wish: Wish = wishes.lastOrNull() ?: return null
+        val wish: Wish = leading() ?: return null
         if (!mode.communicating) return null
         return when (platform.headset()) {
             CallHeadset.SYSTEM_ROUTED -> null
@@ -126,6 +130,8 @@ internal class DefaultCommunicationRouteOwner(
             CallHeadset.NONE -> builtIn(wish)
         }
     }
+
+    private fun leading(): Wish? = wishes.lastOrNull { !it.fallback } ?: wishes.lastOrNull()
 
     private fun release(wish: Wish): Unit = lock.exclusive {
         if (!wishes.remove(wish)) return@exclusive
@@ -137,7 +143,7 @@ internal class DefaultCommunicationRouteOwner(
         }
     }
 
-    private inner class Wish(val output: BuiltInOutput) : CommunicationRouteWish {
+    private inner class Wish(val output: BuiltInOutput, val fallback: Boolean) : CommunicationRouteWish {
         override val refused: Boolean get() = lock.exclusive { this in wishes && failed }
 
         override fun release() {

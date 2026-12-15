@@ -281,7 +281,7 @@ final class io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionHoldSlot { // 
 }
 
 final class io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed { // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed|null[0]
-    constructor <init>(kotlin/Boolean, io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionMode, io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions = ..., kotlin/String, kotlin/Double? = ..., kotlin/Boolean = ..., kotlin/Boolean = ...) // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.<init>|<init>(kotlin.Boolean;io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionMode;io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionOptions;kotlin.String;kotlin.Double?;kotlin.Boolean;kotlin.Boolean){}[0]
+    constructor <init>(kotlin/Boolean, io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionMode, io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions = ..., kotlin/String, kotlin/Double? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ...) // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.<init>|<init>(kotlin.Boolean;io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionMode;io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionOptions;kotlin.String;kotlin.Double?;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean){}[0]
 
     final val input // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.input|{}input[0]
         final fun <get-input>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.input.<get-input>|<get-input>(){}[0]
@@ -293,6 +293,8 @@ final class io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed { // io.g
         final fun <get-options>(): io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.options.<get-options>|<get-options>(){}[0]
     final val owner // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.owner|{}owner[0]
         final fun <get-owner>(): kotlin/String // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.owner.<get-owner>|<get-owner>(){}[0]
+    final val playAndRecord // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.playAndRecord|{}playAndRecord[0]
+        final fun <get-playAndRecord>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.playAndRecord.<get-playAndRecord>|<get-playAndRecord>(){}[0]
     final val preferredIoBufferSeconds // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.preferredIoBufferSeconds|{}preferredIoBufferSeconds[0]
         final fun <get-preferredIoBufferSeconds>(): kotlin/Double? // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.preferredIoBufferSeconds.<get-preferredIoBufferSeconds>|<get-preferredIoBufferSeconds>(){}[0]
     final val resumesOthers // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.resumesOthers|{}resumesOthers[0]

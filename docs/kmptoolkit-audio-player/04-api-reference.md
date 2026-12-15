@@ -442,7 +442,7 @@ public fun createLiveAudioPlayer(config: LivePlaybackConfig, backend: DesktopAud
 | Type | Meaning |
 |---|---|
 | `LiveAudioPlayer` | plays PCM the app pushes: `start`, `write`, `writePcm16`, `writeAll`, `writeAllPcm16`, `pause`, `resume`, `flush`, `drain`, `release` (also as `close`); `state`, `bufferedFrames`, `events`; implementing it needs `@OptIn(ToolkitInheritanceApi::class)` |
-| `LiveAudioFormat`, `LivePlaybackConfig` | 8000..192000 Hz, 1..8 channels; `startThreshold` in 0..`bufferCapacity`; `volume` 0..1; `otherApps` below |
+| `LiveAudioFormat`, `LivePlaybackConfig` | 8000..192000 Hz, 1..8 channels; `startThreshold` in 0..`bufferCapacity`; `volume` 0..1; `otherApps` and `builtInOutput` below |
 | `LivePlaybackUsage`, `UnderrunPolicy` | what the playback is for, and what an empty queue does |
 | `LivePlaybackState`, `LivePlaybackEvent`, `AudioOutputKind` | lifecycle and events with frame positions; `OutputChanged` names the output with the type the recorder uses |
 | `LiveResult`, `LivePlaybackError` | typed outcomes (`UnsupportedFormat` carries the `Unsupported` reason of kmptoolkit-core); `getOrNull()`, `errorOrNull()`, `isSuccess` |
@@ -455,6 +455,11 @@ all of them (iOS only with `managesAudioSession = true`; with an app-owned sessi
 `null` and `MIX` (it asks nothing either way). Anything else fails `start` with
 `LivePlaybackError.UnsupportedOtherApps(otherApps, reason)`. The suite's Android recorder and live players share one
 focus request, so none of them takes it from another.
+
+`LivePlaybackConfig.builtInOutput` (`BuiltInOutput`, default `LOUDSPEAKER`) is where a `VOICE_COMMUNICATION` player is
+heard when no headset is connected; a recording's `PlaybackPolicy` decides while the recorder holds the microphone.
+`EARPIECE` needs that usage and an earpiece (on iOS also a library-managed session), otherwise `start` fails with
+`LivePlaybackError.UnsupportedOutput(output, reason)`; desktop takes `LOUDSPEAKER` only.
 
 `LiveOutputEngine` and `LiveRenderSource` are `@ToolkitInternalApi`.
 

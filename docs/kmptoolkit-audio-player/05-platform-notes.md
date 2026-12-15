@@ -372,6 +372,10 @@ system asks the player to duck (below API 26, and for speech) it plays at a fift
 back. A format the device cannot build a track for is `UnsupportedFormat`. `LivePlaybackConfig.otherApps` picks what
 is asked for: `STOP`, `PAUSE` and `DUCK` the matching focus gain, `MIX` none.
 
+While started, a `VOICE_COMMUNICATION` player also asks for `builtInOutput` (the call mode would otherwise play from the
+earpiece): with a classic Bluetooth headset its call link is requested instead. A recording's wish wins over the
+player's.
+
 **iOS** (a player node on the suite's shared `AVAudioEngine`, which is what lets voice processing cancel its echo next
 to a capture). With `managesAudioSession = true` (the default) the player holds the shared session for playback while
 its output is open, so it does not take the input from a running recording; with `false` the app's own category has
@@ -385,6 +389,8 @@ Lowered or paused audio gets its turn back (the session is deactivated) with `DU
 `VOICE_COMMUNICATION` player with `null`, only when the player is released and no other holder of the suite is left,
 not on `pause`. The session is shared: a mix or duck asked by any holder applies to all of them. With an app-owned
 session (`managesAudioSession = false`) only `null` is taken. A call interrupts a `MIX` player too.
+`builtInOutput = EARPIECE` puts the session into `PlayAndRecord` (no microphone is opened) without the
+loudspeaker default; this has not been observed on a device.
 
 **Desktop** (`DesktopAudioBackend`). `AUTO` uses the native host where there is one (macOS, Windows, and Linux with
 PulseAudio or PipeWire, all on JDK 22+) and Java Sound otherwise; `NATIVE` fails at `start` with `OutputUnavailable`

@@ -82,6 +82,9 @@ player joins the audio player, and the iOS audio and video modules share one aud
   recorder's `PlaybackPolicy`: `STOP`, `PAUSE`, `DUCK`, `MIX`), followed on Android and iOS, with
   `LivePlaybackError.UnsupportedOtherApps` where a platform cannot follow it (an exhaustive `when` over
   `LivePlaybackError` needs a branch).
+- `kmptoolkit-audio-player`: `LivePlaybackConfig.builtInOutput` (loudspeaker by default, so a voice reply no longer
+  comes out of the Android earpiece) and `LivePlaybackError.UnsupportedOutput`; a recording's `PlaybackPolicy` wins
+  while it records.
 - `kmptoolkit-audio-recorder`: `RecordingRequest.privacySensitive` and `attributionTag` (Android 11 and 12),
   answered by `SupportReport.privacySensitive` and `attribution` and refused elsewhere with the new
   `RecorderError.UnsupportedCaptureOption` (an exhaustive `when` over `RecorderError` needs a branch).

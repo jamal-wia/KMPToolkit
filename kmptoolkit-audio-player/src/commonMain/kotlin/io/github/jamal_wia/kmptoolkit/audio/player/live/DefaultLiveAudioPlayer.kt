@@ -102,6 +102,8 @@ internal class DefaultLiveAudioPlayer(
         if (!opened) {
             val asked: LiveResult<Unit> = engine.setOtherApps(config.otherApps)
             if (asked is LiveResult.Failure) return asked
+            val output: LiveResult<Unit> = engine.setBuiltInOutput(config.builtInOutput)
+            if (output is LiveResult.Failure) return output
             val open: LiveResult<Unit> = engine.open(config.format, config.usage, config.volume)
             if (open is LiveResult.Failure) return open
             engine.setRenderSource(this)
