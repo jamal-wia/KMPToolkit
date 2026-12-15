@@ -3,6 +3,9 @@ package io.github.jamal_wia.kmptoolkit.audio.player.vlcj
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import org.junit.rules.TestRule
+import org.junit.runner.Description
+import org.junit.runners.model.Statement
 
 /**
  * Diagnostic only, never a verdict: when [guard]ed work has not ended after [DUMP_AFTER_MILLIS], writes the stack of every
@@ -37,5 +40,12 @@ internal object HangDump {
             text.append("\n")
         }
         file.writeText(text.toString())
+    }
+
+    /** The same guard for a whole test, for a class that declares it as a rule (a JUnit 4 rule field of type TestRule). */
+    fun rule(): TestRule = TestRule { base: Statement, description: Description ->
+        object : Statement() {
+            override fun evaluate() = guard(description.displayName) { base.evaluate() }
+        }
     }
 }
