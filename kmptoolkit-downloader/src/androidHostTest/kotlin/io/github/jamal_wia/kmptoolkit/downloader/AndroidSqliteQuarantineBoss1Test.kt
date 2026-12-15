@@ -5,12 +5,15 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.jamal_wia.kmptoolkit.logging.NoopLogger
+import io.github.jamal_wia.kmptoolkit.testsupport.PathSyntax
+import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
@@ -298,6 +301,16 @@ class AndroidSqliteQuarantineBoss1Test {
                 assertEquals(listOf("old0"), before, "the main file alone holds version 1's first row")
 
                 stage(storage, dbUnit, fixtures.freshDatabase(rows = 3))
+                if (TestHost.pathSyntax == PathSyntax.WINDOWS) {
+                    // A Windows host refuses to move a file SQLite holds open (a device does not): the commit fails,
+                    // both versions stay whole, and a retry after the close goes through.
+                    assertFailsWith<IllegalStateException> { storage.commitResource(dbUnit) }
+                    assertEquals(before, fixtures.payloadsOrFailure(resource), "the refused commit must leave version 1")
+                    live.close()
+                    storage.commitResource(dbUnit)
+                    assertEquals(listOf("new0", "new1", "new2"), fixtures.payloadsOrFailure(resource), "the retry must commit")
+                    return@withTimeout
+                }
                 storage.commitResource(dbUnit)
 
                 assertEquals(listOf("new0", "new1", "new2"), fixtures.payloadsOrFailure(resource), "a new connection must read the new version")

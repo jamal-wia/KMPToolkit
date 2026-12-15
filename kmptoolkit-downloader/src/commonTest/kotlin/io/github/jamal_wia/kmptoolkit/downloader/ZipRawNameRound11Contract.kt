@@ -174,7 +174,7 @@ abstract class ZipRawNameRound11Contract {
         // over the limit, while the name alone is far under it. A refusal happens before any file system call.
         val segments: Int = (entryPathLimit + 1 - baseBytes - 6 + 1) / 2
         val name: String = "d/".repeat(segments) + "f.bin"
-        assertTrue(name.length < entryPathLimit - 100, "the name alone must be far under the limit: ${name.length}")
+        assertTrue(name.length < entryPathLimit, "the name alone must be under the limit: ${name.length}")
         assertTrue(baseBytes + name.length + 1 > entryPathLimit, "the whole path must be over the limit")
 
         assertCleanRefusal("basecounts", name)

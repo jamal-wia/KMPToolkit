@@ -180,6 +180,9 @@ player joins the audio player, and the iOS audio and video modules share one aud
   fail or lose a name because of a concurrent read, replace or removal of the same path.
 - `kmptoolkit-files` on a Windows JVM: a read or a rename interrupted while it waits for another call of the library
   answers `Io` with a `ClosedByInterruptException` cause, as on other platforms (was `AccessDenied`).
+- `kmptoolkit-downloader`, unit tests on a Windows host only (devices are unaffected): an archive entry that the host
+  file system would not keep under its own name (a backslash, a trailing dot or space, a drive letter, a name over 255
+  units) fails the commit with `ResourceIntegrityException` instead of landing elsewhere or failing as a storage error.
 - `kmptoolkit-storage` (desktop): on Windows a store whose name cannot be a file name (`a:b`, `CON`) answers with a
   typed failure instead of throwing, and a read that meets a concurrent write or clear is retried instead of
   failing with "access denied".
