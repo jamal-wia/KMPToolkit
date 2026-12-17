@@ -53,6 +53,12 @@ public value class RecordingId(public val value: String) {
  *   (Android 11, API 30, `AudioRecord.Builder.setPrivacySensitive`). `false` leaves it to the platform, which may treat
  *   a recording with voice processing as sensitive on its own. Refused with [RecorderError.UnsupportedCaptureOption]
  *   where it cannot be asked; [SupportReport.privacySensitive] answers in advance.
+ * @param inputSignal which signal of the microphone records: [InputSignal.AUTO] lets the library pick (the default),
+ *   [InputSignal.RAW] and [InputSignal.SPEECH] choose it exactly. An explicit choice that cannot be honoured is refused
+ *   with [RecorderError.UnsupportedCaptureOption] ([CaptureOption.INPUT_SIGNAL]), never replaced by another signal, and
+ *   an explicit choice together with a [ProcessingRequest] feature asked with [Toggle.ON] is refused with
+ *   [RecorderError.UnsupportedProcessing] (those features need another signal or an effect on top). The signal that
+ *   really opens is [ActualInput.signal]; [SupportReport.inputSignals] answers in advance.
  * @throws IllegalArgumentException when [preRoll] or [minimumFreeSpaceBytes] is out of range.
  * @since 8.0.0
  */
@@ -74,6 +80,7 @@ public class RecordingRequest(
     public val minimumFreeSpaceBytes: Long = 8L * 1024 * 1024,
     public val playback: PlaybackPolicy? = null,
     public val privacySensitive: Boolean = false,
+    public val inputSignal: InputSignal = InputSignal.AUTO,
 ) {
     init {
         require(preRoll >= Duration.ZERO && preRoll <= 60.seconds) { "preRoll must be in 0..60s, was $preRoll" }
@@ -101,6 +108,7 @@ public class RecordingRequest(
         minimumFreeSpaceBytes = minimumFreeSpaceBytes,
         playback = playback,
         privacySensitive = privacySensitive,
+        inputSignal = inputSignal,
     )
 
     /** A copy with another [playback]. */
@@ -122,11 +130,12 @@ public class RecordingRequest(
         minimumFreeSpaceBytes = minimumFreeSpaceBytes,
         playback = playback,
         privacySensitive = privacySensitive,
+        inputSignal = inputSignal,
     )
 
     private fun fields(): List<Any?> = listOf(
         outputs, sources, format, processing, id, interruption, deviceLoss, pause, preRoll, trigger, split,
-        monitoring, level, storage, minimumFreeSpaceBytes, playback, privacySensitive,
+        monitoring, level, storage, minimumFreeSpaceBytes, playback, privacySensitive, inputSignal,
     )
 
     override fun equals(other: Any?): Boolean =
@@ -138,7 +147,8 @@ public class RecordingRequest(
         "RecordingRequest(outputs=$outputs, sources=$sources, format=$format, processing=$processing, id=$id, " +
             "interruption=$interruption, deviceLoss=$deviceLoss, pause=$pause, preRoll=$preRoll, " +
             "trigger=$trigger, split=$split, monitoring=$monitoring, level=$level, storage=$storage, " +
-            "minimumFreeSpaceBytes=$minimumFreeSpaceBytes, playback=$playback, privacySensitive=$privacySensitive)"
+            "minimumFreeSpaceBytes=$minimumFreeSpaceBytes, playback=$playback, privacySensitive=$privacySensitive, " +
+            "inputSignal=$inputSignal)"
 }
 
 /** What the platform engines follow: the app's wish, or the default where it expressed none. */

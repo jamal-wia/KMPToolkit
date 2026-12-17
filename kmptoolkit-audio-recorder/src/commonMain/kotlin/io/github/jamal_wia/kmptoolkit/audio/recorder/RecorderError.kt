@@ -154,7 +154,12 @@ public enum class ProcessingFeature { NOISE_SUPPRESSION, ECHO_CANCELLATION, GAIN
  *
  * @since 8.0.0
  */
-public enum class CaptureOption { PRIVACY_SENSITIVE }
+public enum class CaptureOption {
+    PRIVACY_SENSITIVE,
+
+    /** [RecordingRequest.inputSignal]: the explicit signal asked for cannot be opened. */
+    INPUT_SIGNAL,
+}
 
 /**
  * Why the system refused to start capturing.

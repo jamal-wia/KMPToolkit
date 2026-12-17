@@ -4,7 +4,16 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder.testing
 
 import kotlinx.coroutines.flow.toList
 import io.github.jamal_wia.kmptoolkit.audio.recorder.getOrNull
+import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
+import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualSignal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioChunk
+import io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureOption
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSignal
+import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
+import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
 import io.github.jamal_wia.kmptoolkit.audio.recorder.OutputError
@@ -43,6 +52,47 @@ private fun request(): RecordingRequest = RecordingRequest(
 )
 
 class FakeAudioRecorderTest {
+    private fun asking(signal: InputSignal): RecordingRequest = RecordingRequest(
+        outputs = RecordingOutputs(stream = StreamOutput(), files = listOf(WavOutput())),
+        format = CaptureFormat(sampleRate = 16_000),
+        inputSignal = signal,
+    )
+
+    @Test
+    fun anExplicitSignalIsRefusedWhereTheScriptedReportSaysNoAndTheScriptedInputIsReported() = runTest {
+        val recorder = FakeAudioRecorder()
+        val missing = Support.No(Unsupported(UnsupportedCode.HARDWARE_ABSENT))
+        recorder.supportReport = SupportReport(
+            format = Support.Supported, sources = Support.Supported, processing = emptyMap(), codecs = emptyMap(),
+            input = Support.Supported, monitoring = Support.Supported, pauseKeepInput = Support.Supported,
+            silenceReporting = Support.Supported, captureTimestamps = Support.Supported,
+            inputSignals = mapOf(InputSignal.RAW to missing, InputSignal.SPEECH to Support.Supported),
+        )
+        recorder.actualInput = ActualInput(null, InputKind.BUILT_IN, 16_000, ActualSignal.SPEECH)
+
+        assertEquals(
+            RecorderError.UnsupportedCaptureOption(CaptureOption.INPUT_SIGNAL, missing.reason),
+            (recorder.prepare(asking(InputSignal.RAW)) as RecorderResult.Failure).error,
+        )
+        val refusal = RecorderError.UnsupportedCaptureOption(CaptureOption.INPUT_SIGNAL, missing.reason)
+        assertEquals(RecorderState.Failed(refusal), recorder.state.value)
+
+        val prepared = recorder.prepare(asking(InputSignal.SPEECH)).getOrNull()!!
+        assertEquals(ActualSignal.SPEECH, prepared.input?.signal)
+        assertEquals(ActualSignal.SPEECH, recorder.input.value?.signal)
+        // The automatic choice is never refused.
+        assertTrue(recorder.prepare(asking(InputSignal.AUTO)).getOrNull() != null)
+    }
+
+    @Test
+    fun theDefaultFakeSupportsEverySignal() = runTest {
+        val recorder = FakeAudioRecorder()
+
+        for (signal in InputSignal.entries) {
+            assertTrue(recorder.prepare(asking(signal)).getOrNull() != null, "$signal")
+        }
+        assertEquals(InputSignal.entries.toSet(), recorder.support(asking(InputSignal.RAW)).inputSignals.keys)
+    }
     private fun TestScope.chunks(recorder: FakeAudioRecorder): List<AudioChunk> {
         val chunks: MutableList<AudioChunk> = mutableListOf()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { recorder.audio.collect { chunks += it } }

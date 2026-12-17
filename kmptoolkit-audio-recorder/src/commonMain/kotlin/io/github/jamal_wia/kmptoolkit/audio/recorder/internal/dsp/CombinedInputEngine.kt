@@ -9,6 +9,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CombinedSources
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceSources
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSignal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
@@ -77,6 +78,7 @@ internal class CombinedInputEngine(
                 mic.playback
             },
             privacySensitive = mic.privacySensitive,
+            inputSignals = mic.inputSignals,
         )
     }
 
@@ -158,6 +160,8 @@ internal class CombinedInputEngine(
     private fun RecordingRequest.withSources(sources: AudioSources): RecordingRequest = RecordingRequest(
         outputs, sources, format, processing, id, interruption, deviceLoss, pause, preRoll, trigger, split,
         monitoring, level, storage, minimumFreeSpaceBytes,
+        // Only the microphone has a signal to choose; the device audio engine is asked for none.
+        inputSignal = if (sources.microphoneInput != null) inputSignal else InputSignal.AUTO,
     )
 }
 

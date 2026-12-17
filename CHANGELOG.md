@@ -94,6 +94,18 @@ player joins the audio player, and the iOS audio and video modules share one aud
   holds by design; desktop refuses it), answered by `SupportReport.privacySensitive` and refused with the new
   `RecorderError.UnsupportedCaptureOption` (an exhaustive `when` over `RecorderError` needs a branch). The Android
   factory takes `attributionTag` (Android 12) for the system privacy records.
+- `kmptoolkit-audio-recorder`: `RecordingRequest.inputSignal` (`InputSignal`: `AUTO`, `RAW`, `SPEECH`) chooses the
+  signal of the microphone, and `ActualInput.signal` (`ActualSignal`: `RAW`, `SPEECH`, `COMMUNICATION`, `DEFAULT`,
+  `UNKNOWN`) tells the one that really opened. `AUTO` is today's behaviour (Android: `UNPROCESSED` where the device
+  declares it, else `VOICE_RECOGNITION`; the call-tuned source with echo cancellation or noise suppression) and reports
+  `SPEECH`, never `RAW`, when it has to fall back. `RAW` and `SPEECH` never fall back: what the platform cannot open is
+  refused with `RecorderError.UnsupportedCaptureOption(CaptureOption.INPUT_SIGNAL, reason)` (a new `CaptureOption`
+  entry), and a feature asked `ON` next to them with `UnsupportedProcessing(feature, COMBINATION_NOT_OFFERED)`.
+  `SupportReport.inputSignals` answers in advance. Android offers both (`RAW` where the device declares
+  `UNPROCESSED`); iOS and macOS offer `RAW` while the library holds the audio session (measurement mode) and report
+  `COMMUNICATION` under voice processing; desktop only `AUTO` and reports `DEFAULT`. `kmptoolkit-audio-recorder-testing`:
+  `ScriptedAudioInput.actualInput` scripts the signal, and `FakeAudioRecorder` and `ScriptedAudioInput` refuse an
+  explicit signal their `SupportReport.inputSignals` marks unsupported.
 - `kmptoolkit-audio-recorder`: `RecordingRequest.playback` (`PlaybackPolicy?`): the loudspeaker or the earpiece when
   no headset is connected, and whether other apps' audio stops, pauses, ducks or goes on. Without a policy every platform behaves as
   `PlaybackPolicy()`: loudspeaker, and other apps' audio paused wherever the platform can (iOS as in 7.x; Android now

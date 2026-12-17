@@ -6,6 +6,10 @@ import android.media.MediaRecorder
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RateConversion
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.PerTrackRates
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualFormat
+import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualSignal
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSignal
+import io.github.jamal_wia.kmptoolkit.audio.recorder.inputSignalRefusal
+import io.github.jamal_wia.kmptoolkit.audio.recorder.signalSupport
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceId
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PlaybackPolicy
@@ -96,7 +100,11 @@ internal class AudioRecordEngine(
             format = if (opens) Support.Supported else no(UnsupportedCode.COMBINATION_NOT_OFFERED),
             sources = if (needsDevice) deviceAudio.support(request.sources) else Support.Supported,
             processing = ProcessingFeature.entries.associateWith {
-                if (microphone == null) no(UnsupportedCode.COMBINATION_NOT_OFFERED) else processing.support(it)
+                if (microphone == null) {
+                    no(UnsupportedCode.COMBINATION_NOT_OFFERED)
+                } else {
+                    processing.support(it, request.inputSignal)
+                }
             },
             codecs = encoderSupport(request),
             input = if (microphone == null) Support.Supported else routing.support(microphone),
@@ -117,12 +125,24 @@ internal class AudioRecordEngine(
                 microphone == null -> no(UnsupportedCode.COMBINATION_NOT_OFFERED)
                 else -> Support.Supported
             },
+            // The signal of a platform source is not the app's to choose.
+            inputSignals = if (microphone == null) {
+                signalSupport(
+                    raw = no(UnsupportedCode.COMBINATION_NOT_OFFERED),
+                    speech = no(UnsupportedCode.COMBINATION_NOT_OFFERED),
+                )
+            } else {
+                signalSupport(
+                    raw = processing.signalSupport(InputSignal.RAW),
+                    speech = processing.signalSupport(InputSignal.SPEECH),
+                )
+            },
         )
     }
 
     /** Whether the record of [request] holds the communication mode, the only one in which playback can be routed. */
     private fun communicates(request: RecordingRequest): Boolean = request.sources.microphoneInput != null &&
-        processing.source(request.processing) == MediaRecorder.AudioSource.VOICE_COMMUNICATION
+        processing.source(request.processing, request.inputSignal) == MediaRecorder.AudioSource.VOICE_COMMUNICATION
 
     private fun capturesDevice(request: RecordingRequest): Boolean =
         request.sources.microphoneInput == null || request.sources.layout != null
@@ -184,7 +204,11 @@ internal class AudioRecordEngine(
 
     /** What cannot be met whatever the platform answers. */
     private fun refusal(request: RecordingRequest): RecorderError? {
-        if (request.sources.microphoneInput != null) return processing.refusal(request.processing)
+        if (request.sources.microphoneInput != null) return processing.refusal(request.processing, request.inputSignal)
+        // A platform source has no microphone signal to choose.
+        if (request.inputSignal != InputSignal.AUTO) {
+            return inputSignalRefusal(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED))
+        }
         val asked: ProcessingFeature? = with(request.processing) {
             listOf(
                 ProcessingFeature.NOISE_SUPPRESSION to noiseSuppression,
@@ -251,6 +275,9 @@ internal class AudioRecordEngine(
         private var mode: AutoCloseable? = null // the communication mode, while a communication record runs
         private var deviceTrack: DeviceTrack? = null
         private var deviceInput: ActualInput? = null // the input of a recording without a microphone
+
+        /** The microphone input last reported, with its signal; written by the caller and platform callbacks. */
+        private val microphoneInput: MutableStateFlow<ActualInput?> = MutableStateFlow(null)
 
         // The focus of the playback policy; only the caller touches it.
         private var focus: AutoCloseable? = null
@@ -331,7 +358,8 @@ internal class AudioRecordEngine(
                 val microphone = Track(index = 0, isMicrophone = true)
                 tracks.add(microphone)
                 microphone.create()
-                input = opened.actualInput(microphone.record())
+                input = opened.actualInput(microphone.record()).withSignal(microphone.signal)
+                microphoneInput.value = input
             }
             // A platform source has no scope, so the shape of the sources decides.
             if (selection == null || request.sources.layout != null) {
@@ -483,6 +511,7 @@ internal class AudioRecordEngine(
             val microphone: MicrophoneRoute? = route
             if (microphone != null) {
                 microphone.refresh(record)
+                tellSignal()
                 return
             }
             val rate: Int = record.deviceSampleRate ?: return
@@ -491,6 +520,18 @@ internal class AudioRecordEngine(
                 deviceInput = input
                 emit(0, EngineEvent.InputChanged(input))
             }
+        }
+
+        /**
+         * A record rebuilt after a pause may come up on another source (an automatic choice that fell back): the signal
+         * is then told again, and the app never reads a stale one.
+         */
+        private fun tellSignal() {
+            val now: ActualSignal = tracks.first().signal
+            val before: ActualInput = microphoneInput.value ?: return
+            if (before.signal == now) return
+            val input: ActualInput = before.withSignal(now)
+            if (microphoneInput.compareAndSet(before, input)) emit(0, EngineEvent.InputChanged(input))
         }
 
         fun stop() {
@@ -511,7 +552,16 @@ internal class AudioRecordEngine(
         }
 
         private fun emit(track: Int, event: EngineEvent) {
-            if (!disposed.value && !stopped.value) sink.onEvent(spec.generation, track, event)
+            if (!disposed.value && !stopped.value) sink.onEvent(spec.generation, track, withSignal(event))
+        }
+
+        /** The routing knows the device and not the source: the microphone's input changes get the signal here. */
+        private fun withSignal(event: EngineEvent): EngineEvent {
+            if (event !is EngineEvent.InputChanged || route == null) return event
+            val microphone: Track = tracks.firstOrNull() ?: return event
+            val input: ActualInput = event.input.withSignal(microphone.signal)
+            microphoneInput.value = input
+            return EngineEvent.InputChanged(input)
         }
 
         /** One record with its reading loop. [create] and [release] repeat over a pause that releases the input. */
@@ -527,6 +577,11 @@ internal class AudioRecordEngine(
             var encoding: PcmEncoding = PcmEncoding.INT16
                 private set
 
+            private val opened: MutableStateFlow<ActualSignal> = MutableStateFlow(ActualSignal.UNKNOWN)
+
+            /** The signal of the source the record was built with; read by platform callbacks too. */
+            val signal: ActualSignal get() = opened.value
+
             /** What the records run at; chosen by the first one built, kept by every rebuild. */
             private var rate: Int = request.format.sampleRate
             private var built: Boolean = false
@@ -541,10 +596,14 @@ internal class AudioRecordEngine(
             fun record(): AudioRecordPort = checkNotNull(current)
 
             fun create() {
-                val source: Int? = if (isMicrophone) processing.source(request.processing) else null
+                val source: Int? =
+                    if (isMicrophone) processing.source(request.processing, request.inputSignal) else null
                 // Some devices declare an unprocessed source and then cannot build its record. The recognition
-                // source also comes without noise suppression and gain control.
-                val sources: List<Int?> = if (source == MediaRecorder.AudioSource.UNPROCESSED) {
+                // source also comes without noise suppression and gain control. Only an automatic choice may fall
+                // back, and it then reports the speech signal; an explicit one never changes into another.
+                val sources: List<Int?> = if (source == MediaRecorder.AudioSource.UNPROCESSED &&
+                    request.inputSignal == InputSignal.AUTO
+                ) {
                     listOf(source, MediaRecorder.AudioSource.VOICE_RECOGNITION)
                 } else {
                     listOf(source)
@@ -583,6 +642,7 @@ internal class AudioRecordEngine(
                             rate = candidate
                             channels = count
                             built = true
+                            opened.value = sourceSignal(from)
                             if (isMicrophone) {
                                 effects = processing.attach(record.sessionId, request.processing, checkNotNull(from))
                                 route?.bind(record) { emit(index, it) }
@@ -602,7 +662,12 @@ internal class AudioRecordEngine(
             )
 
             private fun initFailure(): RecorderError = if (isMicrophone) {
-                RecorderError.InputUnavailable(reason = null)
+                // The device declares the raw signal and cannot open it: said so, and not replaced by another one.
+                if (request.inputSignal == InputSignal.RAW) {
+                    inputSignalRefusal(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
+                } else {
+                    RecorderError.InputUnavailable(reason = null)
+                }
             } else {
                 RecorderError.UnsupportedSource(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
             }

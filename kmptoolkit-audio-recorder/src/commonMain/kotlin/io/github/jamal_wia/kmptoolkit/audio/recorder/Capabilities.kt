@@ -26,6 +26,10 @@ public sealed interface Support {
  *   policies answers [Support.No], which is the default.
  * @param privacySensitive whether [RecordingRequest.privacySensitive] can be asked for this request; [Support.No] is
  *   the default.
+ * @param inputSignals whether each [InputSignal] can be honoured for this request: [InputSignal.AUTO] is always
+ *   [Support.Supported]; [InputSignal.RAW] and [InputSignal.SPEECH] are [Support.No] where the platform has no such
+ *   signal (the default). The answer is about the signal itself; a processing feature asked next to an explicit one is
+ *   answered in [processing].
  * @since 8.0.0
  */
 public class SupportReport(
@@ -40,10 +44,11 @@ public class SupportReport(
     public val captureTimestamps: Support,
     public val playback: Support = Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
     public val privacySensitive: Support = Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
+    public val inputSignals: Map<InputSignal, Support> = NO_EXPLICIT_SIGNALS,
 ) {
     private fun fields(): List<Any?> = listOf(
         format, sources, processing, codecs, input, monitoring, pauseKeepInput, silenceReporting, captureTimestamps,
-        playback, privacySensitive,
+        playback, privacySensitive, inputSignals,
     )
 
     override fun equals(other: Any?): Boolean =
@@ -54,5 +59,6 @@ public class SupportReport(
     override fun toString(): String =
         "SupportReport(format=$format, sources=$sources, processing=$processing, codecs=$codecs, input=$input, " +
             "monitoring=$monitoring, pauseKeepInput=$pauseKeepInput, silenceReporting=$silenceReporting, " +
-            "captureTimestamps=$captureTimestamps, playback=$playback, privacySensitive=$privacySensitive)"
+            "captureTimestamps=$captureTimestamps, playback=$playback, privacySensitive=$privacySensitive, " +
+            "inputSignals=$inputSignals)"
 }

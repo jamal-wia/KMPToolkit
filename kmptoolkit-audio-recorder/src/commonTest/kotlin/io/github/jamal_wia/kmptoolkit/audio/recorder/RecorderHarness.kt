@@ -75,6 +75,12 @@ internal class ScriptedEngine : AudioInputEngine {
     var pauseFailure: RecorderError? = null
     var resumeFailure: RecorderError? = null
     var openedOutput: AudioOutputKind? = null
+
+    /** The signal the engine says it opened. */
+    var openedSignal: ActualSignal = ActualSignal.UNKNOWN
+
+    /** The request of the last [open]. */
+    var openedRequest: RecordingRequest? = null
     val calls: MutableList<String> = mutableListOf()
     private var sink: EngineSink? = null
     private var generation: Long = 0
@@ -90,13 +96,14 @@ internal class ScriptedEngine : AudioInputEngine {
 
     override suspend fun open(spec: EngineOpenSpec, sink: EngineSink): EngineOpenResult {
         calls += "open"
+        openedRequest = spec.request
         openHold?.await()
         openRefusal?.let { return EngineOpenResult.Refused(it) }
         this.sink = sink
         generation = spec.generation
         return EngineOpenResult.Opened(
             ActualFormat(spec.request.format, null, null, CapturePrecision.FLOAT32, resampledFrom),
-            ActualInput(null, InputKind.BUILT_IN, null),
+            ActualInput(null, InputKind.BUILT_IN, null, openedSignal),
             AppliedProcessing(Applied.OFF, Applied.OFF, Applied.OFF, Applied.OFF, null),
             openedOutput,
         )
@@ -142,6 +149,7 @@ internal class ScriptedEngine : AudioInputEngine {
             processing: Support = Support.Supported,
             input: Support = Support.Supported,
             playback: Support = Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
+            inputSignals: Map<InputSignal, Support> = NO_EXPLICIT_SIGNALS,
         ): SupportReport =
             SupportReport(
                 format = Support.Supported,
@@ -154,6 +162,7 @@ internal class ScriptedEngine : AudioInputEngine {
                 silenceReporting = Support.Supported,
                 captureTimestamps = Support.Supported,
                 playback = playback,
+                inputSignals = inputSignals,
             )
     }
 }

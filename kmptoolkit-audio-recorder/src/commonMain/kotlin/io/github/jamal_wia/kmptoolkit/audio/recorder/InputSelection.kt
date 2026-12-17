@@ -67,20 +67,28 @@ public value class AudioDeviceId(public val value: String)
  * @param kind what kind of input it is.
  * @param sampleRate rate of the input link, an indicator of bandwidth (8000 or 16000 on a narrow-band link), or
  *   null when unknown.
+ * @param signal the signal of the microphone that really records, which differs from what the app asked
+ *   ([RecordingRequest.inputSignal]) only for [InputSignal.AUTO]; [ActualSignal.UNKNOWN] when the platform does not
+ *   tell or the input is no microphone.
  * @since 8.0.0
  */
 public class ActualInput(
     public val device: AudioDeviceInfo?,
     public val kind: InputKind,
     public val sampleRate: Int?,
+    public val signal: ActualSignal = ActualSignal.UNKNOWN,
 ) {
     override fun equals(other: Any?): Boolean =
         this === other || other is ActualInput && device == other.device && kind == other.kind &&
-            sampleRate == other.sampleRate
+            sampleRate == other.sampleRate && signal == other.signal
 
-    override fun hashCode(): Int = 31 * (31 * (device?.hashCode() ?: 0) + kind.hashCode()) + (sampleRate ?: 0)
+    override fun hashCode(): Int =
+        31 * (31 * (31 * (device?.hashCode() ?: 0) + kind.hashCode()) + (sampleRate ?: 0)) + signal.hashCode()
 
-    override fun toString(): String = "ActualInput(device=$device, kind=$kind, sampleRate=$sampleRate)"
+    override fun toString(): String = "ActualInput(device=$device, kind=$kind, sampleRate=$sampleRate, signal=$signal)"
+
+    /** A copy that reports [signal]. */
+    internal fun withSignal(signal: ActualSignal): ActualInput = ActualInput(device, kind, sampleRate, signal)
 }
 
 /**

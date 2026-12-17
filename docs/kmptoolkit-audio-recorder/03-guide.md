@@ -87,6 +87,28 @@ iOS and macOS echo cancellation and noise suppression come together). `VoiceComm
 refused with `UnsupportedProcessing` instead; `AudioInputs.support` tells in advance.
 Neither the player nor, by default, the recorder resumes by itself after a phone call.
 
+### Which signal of the microphone
+
+`inputSignal` chooses the signal the microphone is read from; `InputSignal.AUTO` (the default) lets the library pick.
+
+| Ask | Meaning | Android | iOS and macOS | Desktop |
+|---|---|---|---|---|
+| `AUTO` | the library picks | `UNPROCESSED` where declared, else `VOICE_RECOGNITION`; `VOICE_COMMUNICATION` with echo cancellation or noise suppression | measurement mode, voice-chat mode with voice processing | the system default |
+| `RAW` | no platform processing in the path | `UNPROCESSED` where the device declares it | measurement mode, while the library holds the session | refused |
+| `SPEECH` | tuned for speech recognition, no noise suppression and gain control | `VOICE_RECOGNITION` | refused | refused |
+
+`recorder.input.value?.signal` (`ActualInput.signal`) tells what opened: `RAW`, `SPEECH`, `COMMUNICATION`, `DEFAULT`, or
+`UNKNOWN` where the platform does not tell (an app-owned iOS session, device audio). The two explicit choices never fall
+back: a signal the platform cannot open fails `prepare` with `UnsupportedCaptureOption(INPUT_SIGNAL, reason)`, and echo
+cancellation, noise suppression or gain control asked `ON` next to them with `UnsupportedProcessing(feature,
+COMBINATION_NOT_OFFERED)` (asked `IF_AVAILABLE` they are left off). `AudioInputs.support(request).inputSignals` answers in
+advance. Under `AUTO` the signal may be `SPEECH` where a device declares `UNPROCESSED` and cannot open it.
+
+```kotlin
+val raw = RecordingRequest(outputs = outputs, inputSignal = InputSignal.RAW)
+if (inputs.support(raw).inputSignals[InputSignal.RAW] == Support.Supported) recorder.prepare(raw)
+```
+
 ### Studio: 48 kHz stereo 24-bit and hearing yourself
 
 ```kotlin

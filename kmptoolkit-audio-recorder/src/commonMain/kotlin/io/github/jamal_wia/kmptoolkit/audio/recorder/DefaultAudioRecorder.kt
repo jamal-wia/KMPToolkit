@@ -540,6 +540,9 @@ internal class DefaultAudioRecorder(
         (report.format as? Support.No)?.let { return RecorderError.UnsupportedFormat(request.format, it.reason) }
         (report.sources as? Support.No)?.let { return RecorderError.UnsupportedSource(it.reason) }
         (report.input as? Support.No)?.let { return RecorderError.InputUnavailable(it.reason) }
+        if (request.inputSignal != InputSignal.AUTO) {
+            (report.inputSignals[request.inputSignal] as? Support.No)?.let { return inputSignalRefusal(it.reason) }
+        }
         for (feature in ProcessingFeature.entries) {
             val answer: Support.No = report.processing[feature] as? Support.No ?: continue
             if (request.processing.toggle(feature) == Toggle.ON) return RecorderError.UnsupportedProcessing(feature, answer.reason)

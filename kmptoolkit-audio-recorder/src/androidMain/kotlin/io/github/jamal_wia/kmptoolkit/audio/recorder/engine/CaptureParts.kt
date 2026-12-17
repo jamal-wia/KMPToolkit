@@ -7,6 +7,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.AppliedProcessing
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSignal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingFeature
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingRequest
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
@@ -17,13 +18,17 @@ import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 
 /** Platform processing of the microphone. */
 internal interface CaptureProcessing {
-    /** Why [request] cannot be met at all, or null. */
-    fun refusal(request: ProcessingRequest): RecorderError?
+    /** Why [request] next to the explicit [signal] cannot be met at all, or null. */
+    fun refusal(request: ProcessingRequest, signal: InputSignal = InputSignal.AUTO): RecorderError?
 
-    fun support(feature: ProcessingFeature): Support
+    /** Whether [feature] can be given next to [signal]. */
+    fun support(feature: ProcessingFeature, signal: InputSignal = InputSignal.AUTO): Support
+
+    /** Whether [signal] can be opened on this device, before trying. */
+    fun signalSupport(signal: InputSignal): Support
 
     /** The `MediaRecorder.AudioSource` the microphone record is built with. */
-    fun source(request: ProcessingRequest): Int
+    fun source(request: ProcessingRequest, signal: InputSignal = InputSignal.AUTO): Int
 
     /**
      * Creates and configures the effects of the record session [sessionId] and reads back what is applied to audio of

@@ -162,6 +162,9 @@ final class io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioI
     final val devices // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.devices|{}devices[0]
         final fun <get-devices>(): kotlinx.coroutines.flow/StateFlow<kotlin.collections/List<io.github.jamal_wia.kmptoolkit.audio.recorder/AudioDeviceInfo>> // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.devices.<get-devices>|<get-devices>(){}[0]
 
+    final var actualInput // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.actualInput|{}actualInput[0]
+        final fun <get-actualInput>(): io.github.jamal_wia.kmptoolkit.audio.recorder/ActualInput? // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.actualInput.<get-actualInput>|<get-actualInput>(){}[0]
+        final fun <set-actualInput>(io.github.jamal_wia.kmptoolkit.audio.recorder/ActualInput?) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.actualInput.<set-actualInput>|<set-actualInput>(io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput?){}[0]
     final var closeCount // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.closeCount|{}closeCount[0]
         final fun <get-closeCount>(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.closeCount.<get-closeCount>|<get-closeCount>(){}[0]
     final var openCount // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.openCount|{}openCount[0]

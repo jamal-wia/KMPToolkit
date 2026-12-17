@@ -4,6 +4,7 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder.testing
 
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioInputs
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSignal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
@@ -20,7 +21,10 @@ public class FakeAudioInputs(initialDevices: List<AudioDeviceInfo> = emptyList()
     private val mutableDevices: MutableStateFlow<List<AudioDeviceInfo>> = MutableStateFlow(initialDevices)
     override val devices: StateFlow<List<AudioDeviceInfo>> = mutableDevices
 
-    /** The answer of [support]; by default everything is supported. */
+    /**
+ * The answer of [support]; by default everything is supported. Set [SupportReport.inputSignals] to script the answer
+ * about [InputSignal.RAW] and [InputSignal.SPEECH].
+ */
     public var supportReport: SupportReport = everythingSupported()
 
     /** The answer of [showSystemMicrophoneModePicker]. */
@@ -59,4 +63,5 @@ internal fun everythingSupported(): SupportReport = SupportReport(
     pauseKeepInput = Support.Supported,
     silenceReporting = Support.Supported,
     captureTimestamps = Support.Supported,
+    inputSignals = InputSignal.entries.associateWith { Support.Supported },
 )

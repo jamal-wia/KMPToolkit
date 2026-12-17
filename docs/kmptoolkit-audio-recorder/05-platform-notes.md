@@ -52,8 +52,18 @@ written as the audio arrives.
   `ActualFormat.deviceSampleRate` is reported from API 29 and is `null` below.
 - Processing is off by default: the source is `UNPROCESSED` where supported, otherwise `VOICE_RECOGNITION`. Noise
   suppression or echo cancellation use `VOICE_COMMUNICATION`. Voice isolation is `PLATFORM_CANNOT`. `OpusApplication`
-  is ignored. A device that declares `UNPROCESSED` and cannot open it records from `VOICE_RECOGNITION`; `UNPROCESSED`
-  records at a markedly lower level than the other sources.
+  is ignored. `UNPROCESSED` records at a markedly lower level than the other sources.
+- **Which source opened (`RecordingRequest.inputSignal`, `ActualInput.signal`).** `InputSignal.AUTO`, the default, picks
+  the source as above and reports it: `UNPROCESSED` is `RAW`, `VOICE_RECOGNITION` is `SPEECH`, `VOICE_COMMUNICATION`
+  is `COMMUNICATION`. A device that declares `UNPROCESSED` and cannot open it records from `VOICE_RECOGNITION` under
+  `AUTO`, and then says `SPEECH`, never `RAW`. `RAW` opens `UNPROCESSED` and `SPEECH` opens `VOICE_RECOGNITION`, and
+  nothing else: a device that does not declare `UNPROCESSED` refuses `RAW` with `UnsupportedCaptureOption(INPUT_SIGNAL,
+  HARDWARE_ABSENT)` (`SupportReport.inputSignals` says so in advance), one that declares it and cannot build the
+  record refuses with `PLATFORM_CANNOT`. Neither is combined with a feature asked `ON` (echo cancellation and noise
+  suppression need the communication source, gain control an effect on top): `UnsupportedProcessing(feature,
+  COMBINATION_NOT_OFFERED)`; asked `IF_AVAILABLE` they are left off. A request of device audio alone has no
+  microphone signal to choose. The signal is read again after a pause that released the input: a record rebuilt on
+  another source (only possible under `AUTO`) is told with `InputChanged`.
 - **What the read-back can tell.** Vendors may process in the audio HAL or DSP, which Android neither lists nor lets an
   app switch off. A feature is `OFF` only where the source cannot carry it (all three on `UNPROCESSED`, noise
   suppression and gain control on `VOICE_RECOGNITION`), `ON` when the effect or, from API 29, the running recording
@@ -136,6 +146,11 @@ written as the audio arrives.
 
 - Capture runs on an `AVAudioEngine` shared with the suite's players, and one coordinator owns the `AVAudioSession`
   (`managesAudioSession = false` leaves it to you). Mode is `measurement` without processing, `voiceChat` with it.
+- **Input signal.** `ActualInput.signal` is `RAW` in the measurement mode, `COMMUNICATION` in the voice-chat mode, and
+  `UNKNOWN` with `managesAudioSession = false` (the mode is yours). `InputSignal.RAW` is offered while the library holds
+  the session and refuses a feature asked `ON` next to it (they switch the mode); `InputSignal.SPEECH` is refused
+  with `UnsupportedCaptureOption(INPUT_SIGNAL, PLATFORM_CANNOT)`, since no session mode is tuned for speech recognition
+  instead of the measurement one. The behaviour of the session itself is unchanged.
 - Echo cancellation and noise suppression come only together, gain control only with both; anything else is
   `COMBINATION_NOT_OFFERED`. Voice isolation cannot be switched on by an app: the user does it in the system picker
   (`showSystemMicrophoneModePicker`), and `AppliedProcessing.systemMicrophoneMode` reads it back.
@@ -179,7 +194,9 @@ written as the audio arrives.
 
 ## Desktop (JVM)
 
-Capture goes through Java Sound (`javax.sound.sampled`), part of JDK 21, on macOS, Windows and Linux.
+Capture goes through Java Sound (`javax.sound.sampled`), part of JDK 21, on macOS, Windows and Linux. The microphone
+signal is the system default: `ActualInput.signal` is `DEFAULT`, and `InputSignal.RAW` and `SPEECH` are refused with
+`UnsupportedCaptureOption(INPUT_SIGNAL, PLATFORM_CANNOT)`.
 With JDK 22+, `DesktopAudioBackend.AUTO` and `NATIVE` use a native host instead: CoreAudio on macOS, WASAPI on Windows,
 and PulseAudio on Linux with a running PulseAudio or PipeWire server (see "macOS native", "Windows native" and "Linux
 native" below; a run on JDK 22+ needs `--enable-native-access=ALL-UNNAMED` to stay free of warnings).
