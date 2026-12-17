@@ -85,9 +85,14 @@ written as the audio arrives.
   `InputUnavailable(HARDWARE_ABSENT)`. If the platform tells only one of the two signals of a classic headset, that
   one is accepted after the wait. The route stays held over a pause that releases the input, and the mode is asked for
   again on resume, as Android 12 and newer set aside the mode of an app that plays and records nothing.
-- **Communication device:** when the last holder releases, the library clears its own communication-device request and
-  restores the mode. It does not re-request an earlier device: **a choice your app made before recording is withdrawn**,
-  also if another party changed the device meanwhile. Set it again afterwards if you need it.
+- **Communication device (API 31+):** the library remembers the communication device in force before its first request.
+  When the last holder releases it withdraws its own request and restores the mode, and puts that earlier device back
+  if it was an external one (a headset, a wired, USB, Bluetooth or BLE device, a hearing aid), is still available and
+  nobody routed elsewhere meanwhile. A built-in device (earpiece, speaker) or none is not requested: the request is
+  cleared and the system routes by itself again, so a headset that connects later is followed. After a foreign change
+  the request is cleared as well and nothing is put back over the other party's choice. The platform names the route in
+  force without telling an app's request from the system's own choice, so an external device the system had routed by
+  itself is requested explicitly once at the end; set the route you want after the recording if that matters.
 - Device audio: API 29+, a `MediaProjection` per session. Only `MEDIA`, `GAME` and `UNKNOWN` usages can be captured;
   apps that opt out are silent; voice calls are never captured. The common `DeviceAudioScope` sources are refused.
 - One microphone owner per **process**: a recording in another process of your app (a `android:process` service) counts
