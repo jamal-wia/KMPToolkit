@@ -30,8 +30,9 @@ public enum class InputSignal {
 
     /**
      * The signal the platform tunes for speech recognition: no noise suppression and no gain control, but
-     * otherwise the platform's own voice tuning (Android `VOICE_RECOGNITION`). Refused where the platform has no
-     * such signal (iOS, macOS, desktop).
+     * otherwise the platform's own voice tuning (Android `VOICE_RECOGNITION`). Android only: refused on iOS, macOS and
+     * desktop, which have no such signal. [RAW] is the explicit choice that works on Android (where the device declares
+     * it) and on iOS and macOS; use [AUTO] where an app must run everywhere.
      */
     SPEECH,
 }

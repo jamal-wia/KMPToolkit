@@ -103,6 +103,9 @@ back: a signal the platform cannot open fails `prepare` with `UnsupportedCapture
 cancellation, noise suppression or gain control asked `ON` next to them with `UnsupportedProcessing(feature,
 COMBINATION_NOT_OFFERED)` (asked `IF_AVAILABLE` they are left off). `AudioInputs.support(request).inputSignals` answers in
 advance. Under `AUTO` the signal may be `SPEECH` where a device declares `UNPROCESSED` and cannot open it.
+`SPEECH` is Android only; `RAW` is the explicit choice that works on Android (where the device declares `UNPROCESSED`)
+and on iOS and macOS, and desktop offers only `AUTO`, so an app that runs everywhere asks `AUTO` or checks
+`inputSignals` first.
 
 ```kotlin
 val raw = RecordingRequest(outputs = outputs, inputSignal = InputSignal.RAW)

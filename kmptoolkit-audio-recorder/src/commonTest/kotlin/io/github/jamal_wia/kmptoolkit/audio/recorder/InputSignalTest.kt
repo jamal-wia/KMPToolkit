@@ -7,6 +7,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineOpenSpec
 import io.github.jamal_wia.kmptoolkit.audio.recorder.engine.EngineSink
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.CombinedInputEngine
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import kotlin.test.Test
@@ -164,6 +165,7 @@ class InputSignalTest {
         val device = ScriptedEngine()
         microphone.supportAnswer = { ScriptedEngine.report(inputSignals = supported) }
         val combined = CombinedInputEngine(microphone, device)
+        val policy = PlaybackPolicy(otherApps = OtherAppsAudio.MIX)
         val request = RecordingRequest(
             outputs = RecordingOutputs(stream = StreamOutput()),
             sources = AudioSources.combined(
@@ -172,6 +174,8 @@ class InputSignalTest {
                 TrackLayout.Separate,
             ),
             inputSignal = InputSignal.RAW,
+            playback = policy,
+            privacySensitive = true,
         )
 
         assertEquals(supported, combined.support(request).inputSignals)
@@ -179,6 +183,11 @@ class InputSignalTest {
 
         assertEquals(InputSignal.RAW, microphone.openedRequest?.inputSignal)
         assertEquals(InputSignal.AUTO, device.openedRequest?.inputSignal)
+        // The playback policy and the privacy flag belong to the microphone engine alone.
+        assertEquals(policy, microphone.openedRequest?.playback)
+        assertEquals(true, microphone.openedRequest?.privacySensitive)
+        assertNull(device.openedRequest?.playback)
+        assertEquals(false, device.openedRequest?.privacySensitive)
         assertNull(device.openedRequest?.sources?.microphoneInput)
     }
 }
