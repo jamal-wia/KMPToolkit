@@ -2,7 +2,10 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
+import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualSignal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AppliedProcessing
+import io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureOption
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSignal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Applied
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceId
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
@@ -229,7 +232,9 @@ class AvEngineCaptureTest {
         sources: AudioSources = AudioSources.microphone(),
         pause: PauseBehavior = PauseBehavior.RELEASE_INPUT,
         playback: PlaybackPolicy = PlaybackPolicy(),
+        inputSignal: InputSignal = InputSignal.AUTO,
     ): RecordingRequest = RecordingRequest(
+        inputSignal = inputSignal,
         playback = playback,
         outputs = RecordingOutputs(files = listOf(WavOutput(path = "/tmp/a.wav"))),
         sources = sources,
@@ -459,6 +464,66 @@ class AvEngineCaptureTest {
         assertEquals(true, platform.gain)
         assertEquals(Applied.ON, opened.processing.echoCancellation)
         assertEquals(Applied.ON, opened.processing.gainControl)
+    }
+
+    @Test
+    fun theSignalInForceIsToldFromTheSessionMode() = runTest {
+        assertEquals(ActualSignal.RAW, engine().opened().input?.signal)
+        assertEquals(
+            ActualSignal.COMMUNICATION,
+            engine().opened(request(ProcessingRequest.VoiceCommunicationStrict)).input?.signal,
+        )
+        // The mode is the app's own: nothing is claimed about it.
+        assertEquals(ActualSignal.UNKNOWN, engine(manages = false).opened().input?.signal)
+    }
+
+    @Test
+    fun anExplicitRawSignalIsTheMeasurementModeAndSpeechIsRefused() = runTest {
+        val raw = engine().opened(request(inputSignal = InputSignal.RAW))
+        assertEquals(ActualSignal.RAW, raw.input?.signal)
+        assertEquals("configure PLAY_AND_RECORD MEASUREMENT hfp=false", control.log.first())
+
+        control.log.clear()
+        val speech = engine().refusal(request(inputSignal = InputSignal.SPEECH))
+        assertEquals(
+            RecorderError.UnsupportedCaptureOption(
+                CaptureOption.INPUT_SIGNAL,
+                Unsupported(UnsupportedCode.PLATFORM_CANNOT),
+            ),
+            speech,
+        )
+        assertEquals(emptyList(), control.log)
+    }
+
+    @Test
+    fun anExplicitRawSignalIsRefusedWithAFeatureAndWithASessionThatIsTheApps() = runTest {
+        val withFeature = engine().refusal(
+            request(ProcessingRequest.VoiceCommunicationStrict, inputSignal = InputSignal.RAW),
+        )
+        assertEquals(
+            UnsupportedCode.COMBINATION_NOT_OFFERED,
+            assertIs<RecorderError.UnsupportedProcessing>(withFeature).reason.code,
+        )
+        assertEquals(emptyList(), control.log)
+
+        val unmanaged = engine(manages = false).refusal(request(inputSignal = InputSignal.RAW))
+        assertEquals(
+            RecorderError.UnsupportedCaptureOption(
+                CaptureOption.INPUT_SIGNAL,
+                Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED),
+            ),
+            unmanaged,
+        )
+    }
+
+    @Test
+    fun theSupportReportOffersRawWhereTheLibraryHoldsTheSession() = runTest {
+        val managed = engine().support(request()).inputSignals
+        val unmanaged = engine(manages = false).support(request()).inputSignals
+
+        assertEquals(Support.Supported, managed[InputSignal.RAW])
+        assertEquals(Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT)), managed[InputSignal.SPEECH])
+        assertEquals(Support.No(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED)), unmanaged[InputSignal.RAW])
     }
 
     @Test
