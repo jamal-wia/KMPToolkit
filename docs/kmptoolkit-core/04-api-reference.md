@@ -260,7 +260,7 @@ process, so each has one reference-counted owner.
 | Foreign change | The last release withdraws this process's requests anyway (clears the device, restores the mode): a request left behind would come back into force later. An earlier release does not overwrite a mode or device somebody else set. |
 | Device restore | The device in force before the first request is remembered. The last release withdraws this process's request; it then requests that earlier device again when it is an external one (wired, USB, Bluetooth, BLE, hearing aid), still available, and nobody routed elsewhere meanwhile (no foreign change). A built-in device (earpiece, speaker) or none is cleared with `clearCommunicationDevice()`, so the system routes by itself. If the platform refuses the earlier device, the request is cleared. |
 | Same process | The request slot is per process. A component of the app that sets the mode or device itself while a suite hold lives must go through the owner, or set it again after the release. |
-| Below API 31 | `request` throws `UNSUPPORTED`; Bluetooth SCO there is the caller's job. |
+| Below API 31 | `request` throws `UNSUPPORTED`; Bluetooth SCO there is the caller's job. `CommunicationRouteOwner` writes the global speakerphone (and SCO) switch instead, while a wish is live, the communication mode is held and no headset is connected; it puts it back at the last withdrawal only. A process that dies before that leaves the switch as written. |
 | Refusal | A refused or failing request throws and counts nothing. |
 | `release()` | Idempotent. Safe from any thread. |
 

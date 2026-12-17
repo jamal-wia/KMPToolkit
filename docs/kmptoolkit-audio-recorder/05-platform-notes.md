@@ -93,6 +93,17 @@ written as the audio arrives.
   the request is cleared as well and nothing is put back over the other party's choice. The platform names the route in
   force without telling an app's request from the system's own choice, so an external device the system had routed by
   itself is requested explicitly once at the end; set the route you want after the recording if that matters.
+- **Below API 31 a killed process leaves the speakerphone switch as the recording set it.** `AudioManager`'s
+  speakerphone switch is global there, and the library writes it only while the call mode is held with no headset
+  connected: by a recording that asks echo cancellation or noise suppression (the communication source, started and not
+  paused) and by a live player with `LivePlaybackUsage.VOICE_COMMUNICATION`, with the built-in output of the wish
+  (`LOUDSPEAKER` writes `true`, `EARPIECE` writes `false`). A recording without those features, and any recording with a
+  headset connected, never touches it. The switch is put back once, at the last release, and only if nobody else
+  changed it meanwhile; a process that dies before that leaves nothing that restores it (the same holds for the SCO
+  switch of a classic Bluetooth headset), and a later call may start on the loudspeaker. What an app can do: avoid
+  echo cancellation and noise suppression below API 31 where a headset is not certain, use
+  `PlaybackPolicy(BuiltInOutput.EARPIECE)` so that the value left behind is `false`, the usual one, or set
+  `audioManager.isSpeakerphoneOn = false` itself when it starts after an unclean exit and no call is under way.
 - Device audio: API 29+, a `MediaProjection` per session. Only `MEDIA`, `GAME` and `UNKNOWN` usages can be captured;
   apps that opt out are silent; voice calls are never captured. The common `DeviceAudioScope` sources are refused.
 - One microphone owner per **process**: a recording in another process of your app (a `android:process` service) counts
