@@ -52,8 +52,18 @@ written as the audio arrives.
   `ActualFormat.deviceSampleRate` is reported from API 29 and is `null` below.
 - Processing is off by default: the source is `UNPROCESSED` where supported, otherwise `VOICE_RECOGNITION`. Noise
   suppression or echo cancellation use `VOICE_COMMUNICATION`. Voice isolation is `PLATFORM_CANNOT`. `OpusApplication`
-  is ignored. A device that declares `UNPROCESSED` and cannot open it records from `VOICE_RECOGNITION`; `UNPROCESSED`
-  records at a markedly lower level than the other sources.
+  is ignored. `UNPROCESSED` records at a markedly lower level than the other sources.
+- **Which source opened (`RecordingRequest.inputSignal`, `ActualInput.signal`).** `InputSignal.AUTO`, the default, picks
+  the source as above and reports it: `UNPROCESSED` is `RAW`, `VOICE_RECOGNITION` is `SPEECH`, `VOICE_COMMUNICATION`
+  is `COMMUNICATION`. A device that declares `UNPROCESSED` and cannot open it records from `VOICE_RECOGNITION` under
+  `AUTO`, and then says `SPEECH`, never `RAW`. `RAW` opens `UNPROCESSED` and `SPEECH` opens `VOICE_RECOGNITION`, and
+  nothing else: a device that does not declare `UNPROCESSED` refuses `RAW` with `UnsupportedCaptureOption(INPUT_SIGNAL,
+  HARDWARE_ABSENT)` (`SupportReport.inputSignals` says so in advance), one that declares it and cannot build the
+  record refuses with `PLATFORM_CANNOT`. Neither is combined with a feature asked `ON` (echo cancellation and noise
+  suppression need the communication source, gain control an effect on top): `UnsupportedProcessing(feature,
+  COMBINATION_NOT_OFFERED)`; asked `IF_AVAILABLE` they are left off. A request of device audio alone has no
+  microphone signal to choose. The signal is read again after a pause that released the input: a record rebuilt on
+  another source (only possible under `AUTO`) is told with `InputChanged`.
 - **What the read-back can tell.** Vendors may process in the audio HAL or DSP, which Android neither lists nor lets an
   app switch off. A feature is `OFF` only where the source cannot carry it (all three on `UNPROCESSED`, noise
   suppression and gain control on `VOICE_RECOGNITION`), `ON` when the effect or, from API 29, the running recording
@@ -75,9 +85,25 @@ written as the audio arrives.
   `InputUnavailable(HARDWARE_ABSENT)`. If the platform tells only one of the two signals of a classic headset, that
   one is accepted after the wait. The route stays held over a pause that releases the input, and the mode is asked for
   again on resume, as Android 12 and newer set aside the mode of an app that plays and records nothing.
-- **Communication device:** when the last holder releases, the library clears its own communication-device request and
-  restores the mode. It does not re-request an earlier device: **a choice your app made before recording is withdrawn**,
-  also if another party changed the device meanwhile. Set it again afterwards if you need it.
+- **Communication device (API 31+):** the library remembers the communication device in force before its first request.
+  When the last holder releases it withdraws its own request and restores the mode, and puts that earlier device back
+  if it was an external one (a headset, a wired, USB, Bluetooth or BLE device, a hearing aid), is still available and
+  nobody routed elsewhere meanwhile. A built-in device (earpiece, speaker) or none is not requested: the request is
+  cleared and the system routes by itself again, so a headset that connects later is followed. After a foreign change
+  the request is cleared as well and nothing is put back over the other party's choice. The platform names the route in
+  force without telling an app's request from the system's own choice, so an external device the system had routed by
+  itself is requested explicitly once at the end; set the route you want after the recording if that matters.
+- **Below API 31 a killed process leaves the speakerphone switch as the recording set it.** `AudioManager`'s
+  speakerphone switch is global there, and the library writes it only while the call mode is held with no headset
+  connected: by a recording that asks echo cancellation or noise suppression (the communication source, started and not
+  paused) and by a live player with `LivePlaybackUsage.VOICE_COMMUNICATION`, with the built-in output of the wish
+  (`LOUDSPEAKER` writes `true`, `EARPIECE` writes `false`). A recording without those features, and any recording with a
+  headset connected, never touches it. The switch is put back once, at the last release, and only if nobody else
+  changed it meanwhile; a process that dies before that leaves nothing that restores it (the same holds for the SCO
+  switch of a classic Bluetooth headset), and a later call may start on the loudspeaker. What an app can do: avoid
+  echo cancellation and noise suppression below API 31 where a headset is not certain, use
+  `PlaybackPolicy(BuiltInOutput.EARPIECE)` so that the value left behind is `false`, the usual one, or set
+  `audioManager.isSpeakerphoneOn = false` itself when it starts after an unclean exit and no call is under way.
 - Device audio: API 29+, a `MediaProjection` per session. Only `MEDIA`, `GAME` and `UNKNOWN` usages can be captured;
   apps that opt out are silent; voice calls are never captured. The common `DeviceAudioScope` sources are refused.
 - One microphone owner per **process**: a recording in another process of your app (a `android:process` service) counts
@@ -136,6 +162,11 @@ written as the audio arrives.
 
 - Capture runs on an `AVAudioEngine` shared with the suite's players, and one coordinator owns the `AVAudioSession`
   (`managesAudioSession = false` leaves it to you). Mode is `measurement` without processing, `voiceChat` with it.
+- **Input signal.** `ActualInput.signal` is `RAW` in the measurement mode, `COMMUNICATION` in the voice-chat mode, and
+  `UNKNOWN` with `managesAudioSession = false` (the mode is yours). `InputSignal.RAW` is offered while the library holds
+  the session and refuses a feature asked `ON` next to it (they switch the mode); `InputSignal.SPEECH` is refused
+  with `UnsupportedCaptureOption(INPUT_SIGNAL, PLATFORM_CANNOT)`, since no session mode is tuned for speech recognition
+  instead of the measurement one. The behaviour of the session itself is unchanged.
 - Echo cancellation and noise suppression come only together, gain control only with both; anything else is
   `COMBINATION_NOT_OFFERED`. Voice isolation cannot be switched on by an app: the user does it in the system picker
   (`showSystemMicrophoneModePicker`), and `AppliedProcessing.systemMicrophoneMode` reads it back.
@@ -179,7 +210,9 @@ written as the audio arrives.
 
 ## Desktop (JVM)
 
-Capture goes through Java Sound (`javax.sound.sampled`), part of JDK 21, on macOS, Windows and Linux.
+Capture goes through Java Sound (`javax.sound.sampled`), part of JDK 21, on macOS, Windows and Linux. The microphone
+signal is the system default: `ActualInput.signal` is `DEFAULT`, and `InputSignal.RAW` and `SPEECH` are refused with
+`UnsupportedCaptureOption(INPUT_SIGNAL, PLATFORM_CANNOT)`.
 With JDK 22+, `DesktopAudioBackend.AUTO` and `NATIVE` use a native host instead: CoreAudio on macOS, WASAPI on Windows,
 and PulseAudio on Linux with a running PulseAudio or PipeWire server (see "macOS native", "Windows native" and "Linux
 native" below; a run on JDK 22+ needs `--enable-native-access=ALL-UNNAMED` to stay free of warnings).

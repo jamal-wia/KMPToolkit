@@ -85,8 +85,19 @@ public class ScriptedAudioInput(
     /** When set, [open] refuses with it. */
     public var openFailure: RecorderError? = null
 
-    /** When set, [support] answers with it instead of "everything is supported". */
+    /**
+     * When set, [support] answers with it instead of "everything is supported", where every
+     * [io.github.jamal_wia.kmptoolkit.audio.recorder.InputSignal] is supported too. The recorder refuses an explicit
+     * signal that this report marks [Support.No] with
+     * [io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError.UnsupportedCaptureOption].
+     */
     public var supportAnswer: ((RecordingRequest) -> SupportReport)? = null
+
+    /**
+     * The input [open] reports, with the signal that really opens
+     * ([io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput.signal]); null, the default, reports none.
+     */
+    public var actualInput: ActualInput? = null
 
     /** How often each call was made. */
     public var openCount: Int = 0
@@ -112,17 +123,7 @@ public class ScriptedAudioInput(
     override suspend fun support(request: RecordingRequest): SupportReport =
         supportAnswer?.invoke(request) ?: everything()
 
-    private fun everything(): SupportReport = SupportReport(
-        format = Support.Supported,
-        sources = Support.Supported,
-        processing = emptyMap(),
-        codecs = emptyMap(),
-        input = Support.Supported,
-        monitoring = Support.Supported,
-        pauseKeepInput = Support.Supported,
-        silenceReporting = Support.Supported,
-        captureTimestamps = Support.Supported,
-    )
+    private fun everything(): SupportReport = everythingSupported()
 
     override suspend fun open(spec: EngineOpenSpec, sink: EngineSink): EngineOpenResult {
         openCount++
@@ -136,7 +137,7 @@ public class ScriptedAudioInput(
         stopped = false
         return EngineOpenResult.Opened(
             format = ActualFormat(spec.request.format, null, null, CapturePrecision.FLOAT32, null),
-            input = null,
+            input = actualInput,
             processing = AppliedProcessing(Applied.OFF, Applied.OFF, Applied.OFF, Applied.OFF, null),
         )
     }

@@ -33,9 +33,15 @@ public interface CommunicationDeviceOwner {
 @ToolkitInternalApi
 public interface CommunicationDeviceHold {
     /**
-     * Gives the claim back; idempotent. The last release always clears the process's device request, also after somebody
-     * else routed communication audio elsewhere, and does not request an earlier device again. An earlier release does
-     * not overwrite a route somebody else chose.
+     * Gives the claim back; idempotent. The last release always withdraws the process's own device request, also after
+     * somebody else routed communication audio elsewhere. What is in force afterwards:
+     * - the external device (a headset, a wired, USB, Bluetooth or BLE device, a hearing aid) that was in force before
+     *   the first request, put back with a request of its own, when it is still available and nobody routed
+     *   elsewhere in the meantime: the choice the app made before the suite asked is not lost;
+     * - otherwise nothing is requested and the system routes by itself again. A built-in device (earpiece, speaker) is
+     *   never put back: requesting it would stop the system from following a headset that connects later.
+     *
+     * An earlier release does not overwrite a route somebody else chose.
      */
     public fun release()
 }
@@ -73,6 +79,9 @@ internal class DefaultCommunicationDeviceOwner(private val audioManager: AudioMa
     private val holds: MutableList<Hold> = mutableListOf()
     private var requested: AudioDeviceInfo? = null
 
+    /** The communication device in force before the first request of the current holds; null when none was. */
+    private var before: AudioDeviceInfo? = null
+
     /** The requested device was seen in force, so a different one now means somebody else routed elsewhere. */
     private var confirmed: Boolean = false
     private var foreign: Boolean = false
@@ -83,13 +92,18 @@ internal class DefaultCommunicationDeviceOwner(private val audioManager: AudioMa
             throw CommunicationDeviceRefusedException(CommunicationDeviceRefusal.UNSUPPORTED)
         }
         return lock.exclusive {
-            if (holds.isEmpty()) listen()
+            val first: Boolean = holds.isEmpty()
+            if (first) listen()
+            // Looked at before the request replaces it. The platform names the route in force, which may be the
+            // system's own choice and not an app's request: only an external device is ever put back (see [release]).
+            val earlier: AudioDeviceInfo? = if (first) audioManager.communicationDevice else null
             try {
                 apply(device)
             } catch (refused: CommunicationDeviceRefusedException) {
-                if (holds.isEmpty()) unlisten()
+                if (first) unlisten()
                 throw refused
             }
+            if (first) before = earlier
             val hold = Hold(device)
             holds.add(hold)
             hold
@@ -119,8 +133,12 @@ internal class DefaultCommunicationDeviceOwner(private val audioManager: AudioMa
         if (next == null) {
             unlisten()
             requested = null
-            // Clearing removes only this process's request, which would otherwise come back into force later. No earlier
-            // device is requested again: the platform cannot tell an app's request from the system's default.
+            val earlier: AudioDeviceInfo? = before
+            before = null
+            // The request of this process is always withdrawn. What the app had chosen before the first request is put
+            // back only when it was an external device that is still there and nobody else routed elsewhere meanwhile;
+            // a built-in device is not requested, so that the system keeps routing by itself.
+            if (earlier != null && canPutBack(earlier, ours) && putBack(earlier)) return@exclusive
             audioManager.clearCommunicationDevice()
         } else if (!next.isSameAs(ours) && !foreign && !isForeign(audioManager.communicationDevice, ours)) {
             // Best effort: the previous device may be gone; the current route then stays until the last release.
@@ -130,6 +148,20 @@ internal class DefaultCommunicationDeviceOwner(private val audioManager: AudioMa
                 // Nothing to do: see above.
             }
         }
+    }
+
+    private fun canPutBack(earlier: AudioDeviceInfo, ours: AudioDeviceInfo): Boolean =
+        earlier.type in EXTERNAL_TYPES &&
+            !foreign && !isForeign(audioManager.communicationDevice, ours) &&
+            audioManager.availableCommunicationDevices.any { it.isSameAs(earlier) }
+
+    /** Requests [device] in place of this process's own request; false when the platform refuses it. */
+    private fun putBack(device: AudioDeviceInfo): Boolean = try {
+        audioManager.setCommunicationDevice(device)
+    } catch (_: IllegalArgumentException) {
+        false
+    } catch (_: SecurityException) {
+        false
     }
 
     private fun isForeign(current: AudioDeviceInfo?, ours: AudioDeviceInfo): Boolean {
@@ -166,6 +198,21 @@ internal class DefaultCommunicationDeviceOwner(private val audioManager: AudioMa
     }
 
     private fun AudioDeviceInfo.isSameAs(other: AudioDeviceInfo): Boolean = id == other.id && type == other.type
+
+    private companion object {
+        /** Devices an app chooses on purpose; the earpiece and the speaker are the system's own defaults. */
+        val EXTERNAL_TYPES: Set<Int> = setOf(
+            AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            AudioDeviceInfo.TYPE_USB_DEVICE,
+            AudioDeviceInfo.TYPE_USB_HEADSET,
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            AudioDeviceInfo.TYPE_BLE_HEADSET,
+            AudioDeviceInfo.TYPE_BLE_SPEAKER,
+            AudioDeviceInfo.TYPE_HEARING_AID,
+        )
+    }
 
     private inner class Hold(val device: AudioDeviceInfo) : CommunicationDeviceHold {
         override fun release() {

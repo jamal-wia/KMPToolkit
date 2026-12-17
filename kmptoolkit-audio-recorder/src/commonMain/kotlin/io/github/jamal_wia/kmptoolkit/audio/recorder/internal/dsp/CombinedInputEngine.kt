@@ -9,6 +9,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CombinedSources
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceSources
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSignal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
@@ -77,6 +78,7 @@ internal class CombinedInputEngine(
                 mic.playback
             },
             privacySensitive = mic.privacySensitive,
+            inputSignals = mic.inputSignals,
         )
     }
 
@@ -155,10 +157,20 @@ internal class CombinedInputEngine(
         else -> Support.Supported
     }
 
-    private fun RecordingRequest.withSources(sources: AudioSources): RecordingRequest = RecordingRequest(
-        outputs, sources, format, processing, id, interruption, deviceLoss, pause, preRoll, trigger, split,
-        monitoring, level, storage, minimumFreeSpaceBytes,
-    )
+    /**
+     * The request one engine is asked. The playback policy, the privacy flag and the signal concern the microphone
+     * only: the device-audio engine is asked for none of them.
+     */
+    private fun RecordingRequest.withSources(sources: AudioSources): RecordingRequest {
+        val microphone: Boolean = sources.microphoneInput != null
+        return RecordingRequest(
+            outputs, sources, format, processing, id, interruption, deviceLoss, pause, preRoll, trigger, split,
+            monitoring, level, storage, minimumFreeSpaceBytes,
+            playback = if (microphone) playback else null,
+            privacySensitive = microphone && privacySensitive,
+            inputSignal = if (microphone) inputSignal else InputSignal.AUTO,
+        )
+    }
 }
 
 /** Gives the audio of one engine its track number and drops what only the microphone may say. */

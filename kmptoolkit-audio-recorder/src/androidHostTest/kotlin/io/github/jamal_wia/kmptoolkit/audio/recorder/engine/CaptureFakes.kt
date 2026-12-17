@@ -10,6 +10,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSignal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.OutputId
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingFeature
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingRequest
@@ -213,11 +214,17 @@ internal class FakeProcessing(private val log: CallLog) : CaptureProcessing {
     var refusal: RecorderError? = null
     var source: Int = 6
 
-    override fun refusal(request: ProcessingRequest): RecorderError? = refusal
+    /** What [signalSupport] answers for each explicit signal. */
+    var signals: Map<InputSignal, Support> =
+        mapOf(InputSignal.RAW to Support.Supported, InputSignal.SPEECH to Support.Supported)
 
-    override fun support(feature: ProcessingFeature): Support = Support.Unknown
+    override fun refusal(request: ProcessingRequest, signal: InputSignal): RecorderError? = refusal
 
-    override fun source(request: ProcessingRequest): Int = source
+    override fun support(feature: ProcessingFeature, signal: InputSignal): Support = Support.Unknown
+
+    override fun signalSupport(signal: InputSignal): Support = signals[signal] ?: Support.Supported
+
+    override fun source(request: ProcessingRequest, signal: InputSignal): Int = source
 
     override fun attach(
         sessionId: Int,
@@ -233,12 +240,18 @@ internal class FakeProcessing(private val log: CallLog) : CaptureProcessing {
 internal class FakeRouting(private val log: CallLog) : CaptureRouting {
     var gate: (suspend () -> Unit)? = null
 
+    /** What the platform thread of the route reports through; set by the last [MicrophoneRoute.bind]. */
+    var emit: ((EngineEvent) -> Unit)? = null
+
     override fun support(selection: InputSelection): Support = Support.Supported
 
     override suspend fun open(selection: InputSelection, deviceLoss: DeviceLossPolicy): MicrophoneRoute {
         log.add("route.open")
         return object : MicrophoneRoute {
-            override fun bind(record: AudioRecordPort, emit: (EngineEvent) -> Unit) = log.add("route.bind")
+            override fun bind(record: AudioRecordPort, emit: (EngineEvent) -> Unit) {
+                this@FakeRouting.emit = emit
+                log.add("route.bind")
+            }
 
             override fun refresh(record: AudioRecordPort) = log.add("route.refresh")
 
@@ -322,6 +335,7 @@ internal class RequestBuilder {
     var monitoring: io.github.jamal_wia.kmptoolkit.audio.recorder.Monitoring? = null
     var playback: io.github.jamal_wia.kmptoolkit.audio.recorder.PlaybackPolicy? = null
     var privacySensitive: Boolean = false
+    var inputSignal: InputSignal = InputSignal.AUTO
 
     fun build(): RecordingRequest = RecordingRequest(
         outputs = RecordingOutputs(stream = StreamOutput()),
@@ -333,5 +347,6 @@ internal class RequestBuilder {
         monitoring = monitoring,
         playback = playback,
         privacySensitive = privacySensitive,
+        inputSignal = inputSignal,
     )
 }

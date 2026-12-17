@@ -7,13 +7,16 @@ import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AudioEffect
 import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
+import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualSignal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Applied
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AppliedProcessing
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSignal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingFeature
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingRequest
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
+import io.github.jamal_wia.kmptoolkit.audio.recorder.inputSignalRefusal
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
@@ -37,10 +40,26 @@ internal interface EffectHandle {
 }
 
 /**
+ * The signal a `MediaRecorder.AudioSource` delivers, as it is reported to the app: `UNPROCESSED` is raw,
+ * `VOICE_RECOGNITION` speech, `VOICE_COMMUNICATION` communication; null (playback capture) and any other source say
+ * unknown.
+ */
+internal fun sourceSignal(source: Int?): ActualSignal = when (source) {
+    MediaRecorder.AudioSource.UNPROCESSED -> ActualSignal.RAW
+    MediaRecorder.AudioSource.VOICE_RECOGNITION -> ActualSignal.SPEECH
+    MediaRecorder.AudioSource.VOICE_COMMUNICATION -> ActualSignal.COMMUNICATION
+    else -> ActualSignal.UNKNOWN
+}
+
+/**
  * Processing on Android. Nothing on by default: an unprocessed source where the device declares one, else
  * `VOICE_RECOGNITION`, which the compatibility definition requires to come without noise suppression and gain control.
  * Echo cancellation or noise suppression switch to `VOICE_COMMUNICATION` and hold an effect for every feature, so that
  * a feature the source inserts by itself can be turned off.
+ *
+ * An explicit [InputSignal.RAW] opens `UNPROCESSED` and [InputSignal.SPEECH] `VOICE_RECOGNITION`, and nothing else:
+ * where the device cannot, the answer is a refusal, and a feature asked next to them is refused, because the features
+ * need another source or an effect on top.
  *
  * Vendors may process in the audio HAL or DSP, which the effect framework neither lists nor switches off. So a feature
  * is read back [Applied.OFF] only where the source cannot carry it (anything on `UNPROCESSED`, noise suppression and
@@ -52,9 +71,14 @@ internal class AndroidProcessing(
     private val unprocessedSupported: () -> Boolean,
 ) : CaptureProcessing {
 
-    override fun refusal(request: ProcessingRequest): RecorderError? {
+    override fun refusal(request: ProcessingRequest, signal: InputSignal): RecorderError? {
         if (request.voiceIsolation == Toggle.ON) {
             return unsupported(ProcessingFeature.VOICE_ISOLATION, UnsupportedCode.PLATFORM_CANNOT)
+        }
+        if (signal != InputSignal.AUTO) {
+            (signalSupport(signal) as? Support.No)?.let { return inputSignalRefusal(it.reason) }
+            // The signal is chosen exactly: a feature would need another source or an effect on top of it.
+            requested(request).firstOrNull()?.let { return unsupported(it, UnsupportedCode.COMBINATION_NOT_OFFERED) }
         }
         // The communication source may do the processing itself; the read-back then says unknown.
         if (communication(request)) return null
@@ -62,14 +86,24 @@ internal class AndroidProcessing(
         return missing?.let { unsupported(it, UnsupportedCode.HARDWARE_ABSENT) }
     }
 
-    override fun support(feature: ProcessingFeature): Support = when {
+    override fun support(feature: ProcessingFeature, signal: InputSignal): Support = when {
         feature == ProcessingFeature.VOICE_ISOLATION -> Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
+        signal != InputSignal.AUTO -> Support.No(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED))
         effects.isAvailable(feature) -> Support.Supported
         // The platform does not say what the communication source does by itself.
         else -> Support.Unknown
     }
 
-    override fun source(request: ProcessingRequest): Int = when {
+    override fun signalSupport(signal: InputSignal): Support = when (signal) {
+        InputSignal.AUTO, InputSignal.SPEECH -> Support.Supported
+        // Declared by the device, or there is no raw signal to open.
+        InputSignal.RAW ->
+            if (unprocessedSupported()) Support.Supported else Support.No(Unsupported(UnsupportedCode.HARDWARE_ABSENT))
+    }
+
+    override fun source(request: ProcessingRequest, signal: InputSignal): Int = when {
+        signal == InputSignal.RAW -> MediaRecorder.AudioSource.UNPROCESSED
+        signal == InputSignal.SPEECH -> MediaRecorder.AudioSource.VOICE_RECOGNITION
         communication(request) -> MediaRecorder.AudioSource.VOICE_COMMUNICATION
         requested(request).isNotEmpty() -> MediaRecorder.AudioSource.VOICE_RECOGNITION
         unprocessedSupported() -> MediaRecorder.AudioSource.UNPROCESSED

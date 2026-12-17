@@ -94,6 +94,18 @@ player joins the audio player, and the iOS audio and video modules share one aud
   holds by design; desktop refuses it), answered by `SupportReport.privacySensitive` and refused with the new
   `RecorderError.UnsupportedCaptureOption` (an exhaustive `when` over `RecorderError` needs a branch). The Android
   factory takes `attributionTag` (Android 12) for the system privacy records.
+- `kmptoolkit-audio-recorder`: `RecordingRequest.inputSignal` (`InputSignal`: `AUTO`, `RAW`, `SPEECH`) chooses the
+  signal of the microphone, and `ActualInput.signal` (`ActualSignal`: `RAW`, `SPEECH`, `COMMUNICATION`, `DEFAULT`,
+  `UNKNOWN`) tells the one that really opened. `AUTO` is today's behaviour (Android: `UNPROCESSED` where the device
+  declares it, else `VOICE_RECOGNITION`; the call-tuned source with echo cancellation or noise suppression) and reports
+  `SPEECH`, never `RAW`, when it has to fall back. `RAW` and `SPEECH` never fall back: what the platform cannot open is
+  refused with `RecorderError.UnsupportedCaptureOption(CaptureOption.INPUT_SIGNAL, reason)` (a new `CaptureOption`
+  entry), and a feature asked `ON` next to them with `UnsupportedProcessing(feature, COMBINATION_NOT_OFFERED)`.
+  `SupportReport.inputSignals` answers in advance. Android offers both (`RAW` where the device declares
+  `UNPROCESSED`); iOS and macOS offer `RAW` while the library holds the audio session (measurement mode) and report
+  `COMMUNICATION` under voice processing; desktop only `AUTO` and reports `DEFAULT`. `kmptoolkit-audio-recorder-testing`:
+  `ScriptedAudioInput.actualInput` scripts the signal, and `FakeAudioRecorder` and `ScriptedAudioInput` refuse an
+  explicit signal their `SupportReport.inputSignals` marks unsupported.
 - `kmptoolkit-audio-recorder`: `RecordingRequest.playback` (`PlaybackPolicy?`): the loudspeaker or the earpiece when
   no headset is connected, and whether other apps' audio stops, pauses, ducks or goes on. Without a policy every platform behaves as
   `PlaybackPolicy()`: loudspeaker, and other apps' audio paused wherever the platform can (iOS as in 7.x; Android now
@@ -189,6 +201,17 @@ player joins the audio player, and the iOS audio and video modules share one aud
 
 ### Fixed
 
+- `kmptoolkit-core` (Android 12 and newer, used by `kmptoolkit-audio-recorder` and `kmptoolkit-audio-player`): the last
+  release of the communication device no longer drops the choice the app made before the suite's first request. The
+  device in force then is remembered and, at the last release, requested again when it was an external one (a
+  headset, a wired, USB, Bluetooth or BLE device, a hearing aid), is still available and nobody routed elsewhere in
+  the meantime; a built-in device or none is cleared as before, so the system keeps routing by itself.
+  `kmptoolkit-audio-recorder`: the platform notes now say when the global speakerphone switch is written below Android
+  12 (a recording with echo cancellation or noise suppression and a live voice-communication player, with no headset
+  connected) and that a killed process leaves it as written.
+- `kmptoolkit-audio-recorder`: a recording of microphone plus device audio dropped `RecordingRequest.playback` and
+  `privacySensitive` before they reached the engines; the microphone engine now gets both (the device-audio engine
+  neither, they concern the microphone).
 - `kmptoolkit-storage` (Windows): a `put` is no longer starved by readers of the same process that reopen the store without a pause; the store's reads and writes pass a fair in-process gate (a read waits for a running write for at most 250 ms). Another process holding the file is still retried for about 2 s.
 - `kmptoolkit-files` on a Windows JVM: the retry of a rename that Windows refuses with access-denied now lasts about 2 s (47 tries, 1 to 50 ms apart) instead of about 210 ms, so a reader that reopens the file without a pause no longer makes `writeAtomically` fail with `AccessDenied`.
 - `kmptoolkit-video-player-vlcj`: frames are the size of the picture; the decoder's alignment padding (rows of garbage

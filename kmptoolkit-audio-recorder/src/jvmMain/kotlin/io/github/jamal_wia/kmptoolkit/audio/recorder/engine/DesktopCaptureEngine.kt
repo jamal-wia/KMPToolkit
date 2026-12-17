@@ -6,6 +6,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.RateConversion
 import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.dsp.PerTrackRates
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
+import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualSignal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Applied
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AppliedProcessing
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceId
@@ -551,7 +552,8 @@ internal class DesktopCaptureEngine(
                 } else {
                     inputDevice(AudioDeviceId(id))
                 }
-                ActualInput(chosen?.toInfo(), chosen?.kind?.toInputKind() ?: InputKind.OTHER, null)
+                val kind: InputKind = chosen?.kind?.toInputKind() ?: InputKind.OTHER
+                ActualInput(chosen?.toInfo(), kind, null, ActualSignal.DEFAULT)
             }
 
             fun applied(): Map<DesktopVoiceFeature, Boolean> = stream.value?.applied?.value.orEmpty()
@@ -829,7 +831,9 @@ internal class DesktopCaptureEngine(
 
                 override fun onRouteChanged(device: DesktopDevice) {
                     if (current()) {
-                        emit(index, EngineEvent.InputChanged(ActualInput(device.toInfo(), device.kind.toInputKind(), null)))
+                        emit(index, EngineEvent.InputChanged(
+                            ActualInput(device.toInfo(), device.kind.toInputKind(), null, ActualSignal.DEFAULT),
+                        ))
                     }
                 }
 

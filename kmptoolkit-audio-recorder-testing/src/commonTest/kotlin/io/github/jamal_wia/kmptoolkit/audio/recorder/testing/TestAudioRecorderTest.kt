@@ -2,7 +2,18 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.testing
 
+import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
+import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualSignal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioChunk
+import io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureOption
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSignal
+import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
+import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
+import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
+import io.github.jamal_wia.kmptoolkit.audio.recorder.getOrNull
+import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
+import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioRecorder
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
 import io.github.jamal_wia.kmptoolkit.audio.recorder.LossCause
@@ -32,6 +43,40 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.testTimeSource
 
 class TestAudioRecorderTest {
+
+    @Test
+    fun theScriptedInputReportsItsSignalAndRefusesWhatItsReportRefuses() = runTest {
+        val input = ScriptedAudioInput(emptyList())
+        input.actualInput = ActualInput(null, InputKind.BUILT_IN, null, ActualSignal.RAW)
+        val recorder: AudioRecorder = createTestAudioRecorder(
+            input,
+            testTimeSource,
+            StandardTestDispatcher(testScheduler),
+        )
+        fun asking(signal: InputSignal) = RecordingRequest(
+            outputs = RecordingOutputs(stream = StreamOutput(), files = listOf(WavOutput())),
+            inputSignal = signal,
+        )
+
+        val prepared = recorder.prepare(asking(InputSignal.RAW)).getOrNull()!!
+        assertEquals(ActualSignal.RAW, prepared.input?.signal)
+        recorder.cancel()
+
+        val refusal = Support.No(Unsupported(UnsupportedCode.HARDWARE_ABSENT))
+        input.supportAnswer = {
+            SupportReport(
+                format = Support.Supported, sources = Support.Supported, processing = emptyMap(), codecs = emptyMap(),
+                input = Support.Supported, monitoring = Support.Supported, pauseKeepInput = Support.Supported,
+                silenceReporting = Support.Supported, captureTimestamps = Support.Supported,
+                inputSignals = mapOf(InputSignal.RAW to refusal, InputSignal.SPEECH to Support.Supported),
+            )
+        }
+        assertEquals(
+            RecorderError.UnsupportedCaptureOption(CaptureOption.INPUT_SIGNAL, refusal.reason),
+            (recorder.prepare(asking(InputSignal.RAW)) as RecorderResult.Failure).error,
+        )
+        recorder.release()
+    }
 
     private fun request(): RecordingRequest =
         RecordingRequest(outputs = RecordingOutputs(stream = StreamOutput(), files = listOf(WavOutput())))

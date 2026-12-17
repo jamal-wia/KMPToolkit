@@ -6,7 +6,12 @@ import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionOptions
 import io.github.jamal_wia.kmptoolkit.audio.recorder.playbackOrDefault
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
+import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualSignal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Applied
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSignal
+import io.github.jamal_wia.kmptoolkit.audio.recorder.explicitSignalProcessingRefusal
+import io.github.jamal_wia.kmptoolkit.audio.recorder.inputSignalRefusal
+import io.github.jamal_wia.kmptoolkit.audio.recorder.signalSupport
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AppliedProcessing
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
@@ -133,6 +138,9 @@ internal class AvEngineCapture(
                 when {
                     feature == ProcessingFeature.VOICE_ISOLATION ->
                         Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
+                    // An explicit signal is chosen exactly: a feature would change the session mode under it.
+                    request.inputSignal != InputSignal.AUTO ->
+                        Support.No(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED))
                     else -> Support.Supported
                 }
             } + plan.refusals.mapValues { Support.No(it.value) },
@@ -149,6 +157,16 @@ internal class AvEngineCapture(
                 else -> Support.Supported
             },
             monitoring = Support.Unknown,
+            // The measurement mode keeps the system's processing away from the signal, which is the raw one. No mode
+            // is tuned for speech recognition instead of it, so that one is not offered.
+            inputSignals = signalSupport(
+                raw = if (selection != null && managesAudioSession) {
+                    Support.Supported
+                } else {
+                    Support.No(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED))
+                },
+                speech = Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
+            ),
             pauseKeepInput = Support.Supported,
             silenceReporting = Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
             captureTimestamps = Support.Supported,
@@ -175,6 +193,7 @@ internal class AvEngineCapture(
         plan.refusals.entries.firstOrNull()?.let {
             return refused(RecorderError.UnsupportedProcessing(it.key, it.value))
         }
+        signalRefusal(request)?.let { return refused(it) }
         if (platform.permission() != PermissionState.GRANTED) return refused(RecorderError.PermissionDenied)
         val selection: InputSelection = checkNotNull(request.sources.microphoneInput)
         if (!managesAudioSession) {
@@ -196,7 +215,7 @@ internal class AvEngineCapture(
             close()
             return refused(failure)
         }
-        val input: ActualInput? = actualInput(capture.deviceRate)
+        val input: ActualInput? = actualInput(capture.deviceRate, capture.signal)
         val output: AudioOutputKind? = platform.currentOutput()
         lock.exclusive {
             capture.inputId = input?.device?.id?.value
@@ -314,9 +333,20 @@ internal class AvEngineCapture(
             null
         }
 
-    private fun actualInput(deviceRate: Int?): ActualInput? {
+    private fun actualInput(deviceRate: Int?, signal: ActualSignal): ActualInput? {
         val port: AudioDeviceInfo = platform.currentInput() ?: return null
-        return ActualInput(device = port, kind = port.kind, sampleRate = deviceRate)
+        return ActualInput(device = port, kind = port.kind, sampleRate = deviceRate, signal = signal)
+    }
+
+    /** Only the raw signal can be chosen here, and only where the library holds the session: see [signalSupport]. */
+    private fun signalRefusal(request: RecordingRequest): RecorderError? = when (request.inputSignal) {
+        InputSignal.AUTO -> null
+        InputSignal.SPEECH -> inputSignalRefusal(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
+        InputSignal.RAW -> if (managesAudioSession) {
+            explicitSignalProcessingRefusal(request)
+        } else {
+            inputSignalRefusal(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED))
+        }
     }
 
     /** One opened input. [lease] belongs to the caller's thread, [tap] to the engine queue; [hold] is under `lock`. */
@@ -326,6 +356,16 @@ internal class AvEngineCapture(
         val plan: IosProcessingPlan,
         val selection: InputSelection,
     ) : AudioEngineClient {
+        /**
+         * The signal in force: the library's session runs in the measurement mode (raw) or, with voice processing, in
+         * the voice-chat mode; with the app's own session the mode is the app's and unknown.
+         */
+        val signal: ActualSignal = when {
+            !managesAudioSession -> ActualSignal.UNKNOWN
+            plan.voiceProcessing -> ActualSignal.COMMUNICATION
+            else -> ActualSignal.RAW
+        }
+
         /** A best-effort wish about other apps gave way to mixing when the session was last taken. */
         var othersMixed: Boolean = false
             private set
@@ -778,7 +818,7 @@ internal class AvEngineCapture(
                 }
                 if (port != null && port.id.value != inputId) {
                     inputId = port.id.value
-                    found.add(EngineEvent.InputChanged(ActualInput(port, port.kind, deviceRate)))
+                    found.add(EngineEvent.InputChanged(ActualInput(port, port.kind, deviceRate, signal)))
                 }
                 if (output != null && output != outputKind) {
                     outputKind = output

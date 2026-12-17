@@ -2,6 +2,9 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.testing
 
+import io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureOption
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSignal
+import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
@@ -93,10 +96,14 @@ public class FakeAudioRecorder(
     /** What the fake answers to the permission check of [prepare]. */
     public var permissionGranted: Boolean = true
 
-    /** The answer of [support]; by default everything is supported. */
+    /**
+     * The answer of [support]; by default everything is supported. [prepare] refuses an explicit
+     * [InputSignal] that [SupportReport.inputSignals] marks [Support.No] with
+     * [RecorderError.UnsupportedCaptureOption], as the real recorder does.
+     */
     public var supportReport: SupportReport = everythingSupported()
 
-    /** The input the next [prepare] reports. */
+    /** The input the next [prepare] reports, with the signal that really opens ([ActualInput.signal]). */
     public var actualInput: ActualInput? = null
 
     private val failures: MutableMap<RecorderOperation, RecorderError> = mutableMapOf()
@@ -149,7 +156,11 @@ public class FakeAudioRecorder(
         // Published as the real recorder does, although nothing here takes time.
         _state.value = RecorderState.Preparing
         val refusal: RecorderError? =
-            if (!permissionGranted) RecorderError.PermissionDenied else take(RecorderOperation.PREPARE)
+            if (!permissionGranted) {
+                RecorderError.PermissionDenied
+            } else {
+                take(RecorderOperation.PREPARE) ?: unsupportedSignal(request)
+            }
         if (refusal != null) return fail(refusal)
         this.request = request
         sequence++
@@ -416,6 +427,12 @@ public class FakeAudioRecorder(
     }
 
     private fun take(operation: RecorderOperation): RecorderError? = failures.remove(operation)
+
+    private fun unsupportedSignal(request: RecordingRequest): RecorderError? {
+        if (request.inputSignal == InputSignal.AUTO) return null
+        val answer: Support.No = supportReport.inputSignals[request.inputSignal] as? Support.No ?: return null
+        return RecorderError.UnsupportedCaptureOption(CaptureOption.INPUT_SIGNAL, answer.reason)
+    }
 
     private fun released(operation: RecorderOperation): RecorderResult.Failure =
         RecorderResult.Failure(RecorderError.AlreadyReleased(operation))

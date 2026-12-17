@@ -167,5 +167,110 @@ class CommunicationDeviceOwnerTest {
         assertEquals(CommunicationDeviceRefusal.UNSUPPORTED, refused.reason)
     }
 
+    // --- the choice the app made before the first request ---
+
+    @Test
+    fun theLastReleasePutsBackTheExternalDeviceOfBeforeTheFirstRequestOfTwoHolds() {
+        available(headset, leHeadset, speaker)
+        audioManager.setCommunicationDevice(headset)
+        val first: CommunicationDeviceHold = owner.request(leHeadset)
+        val second: CommunicationDeviceHold = owner.request(leHeadset)
+        assertEquals(leHeadset.type, audioManager.communicationDevice?.type)
+
+        first.release()
+        assertEquals(leHeadset.type, audioManager.communicationDevice?.type)
+        second.release()
+
+        assertEquals(headset.type, audioManager.communicationDevice?.type)
+    }
+
+    @Test
+    fun theDeviceOfBeforeIsRememberedAtTheFirstRequestOnly() {
+        available(headset, leHeadset, speaker)
+        audioManager.setCommunicationDevice(headset)
+        val first: CommunicationDeviceHold = owner.request(leHeadset)
+        // The second request finds the first one in force; it must not become the device "of before".
+        val second: CommunicationDeviceHold = owner.request(speaker)
+
+        second.release()
+        first.release()
+
+        assertEquals(headset.type, audioManager.communicationDevice?.type)
+    }
+
+    @Test
+    fun aRouteSomebodyElseChoseMeanwhileIsNotOverwrittenByTheDeviceOfBefore() {
+        available(headset, leHeadset, speaker)
+        audioManager.setCommunicationDevice(headset)
+        val hold: CommunicationDeviceHold = owner.request(leHeadset)
+
+        audioManager.setCommunicationDevice(speaker)
+        shadow.callOnCommunicationDeviceChangedListeners(speaker)
+        hold.release()
+
+        // The own request is withdrawn as always; nothing is put back over the foreign choice.
+        assertNull(audioManager.communicationDevice)
+    }
+
+    @Test
+    fun aDeviceOfBeforeThatIsGoneIsNotRequested() {
+        available(headset, leHeadset)
+        audioManager.setCommunicationDevice(headset)
+        val hold: CommunicationDeviceHold = owner.request(leHeadset)
+
+        available(leHeadset)
+        hold.release()
+
+        assertNull(audioManager.communicationDevice)
+    }
+
+    @Test
+    fun aBuiltInDeviceOfBeforeIsClearedAndNeverRequested() {
+        available(headset, speaker)
+        audioManager.setCommunicationDevice(speaker)
+        val hold: CommunicationDeviceHold = owner.request(headset)
+
+        hold.release()
+
+        assertNull(audioManager.communicationDevice)
+    }
+
+    @Test
+    fun withoutADeviceOfBeforeTheLastReleaseClears() {
+        available(headset, speaker)
+        val hold: CommunicationDeviceHold = owner.request(headset)
+
+        hold.release()
+
+        assertNull(audioManager.communicationDevice)
+    }
+
+    @Test
+    fun aDeviceOfBeforeThePlatformRefusesIsClearedInstead() {
+        available(headset, leHeadset)
+        audioManager.setCommunicationDevice(headset)
+        val hold: CommunicationDeviceHold = owner.request(leHeadset)
+
+        shadow.lockCommunicationDevice(true)
+        hold.release()
+        shadow.lockCommunicationDevice(false)
+
+        assertNull(audioManager.communicationDevice)
+    }
+
+    @Test
+    fun aSecondUseAfterTheLastReleaseRemembersTheDeviceInForceThen() {
+        available(headset, leHeadset)
+        audioManager.setCommunicationDevice(headset)
+        owner.request(leHeadset).release()
+        assertEquals(headset.type, audioManager.communicationDevice?.type)
+
+        audioManager.clearCommunicationDevice()
+        owner.request(leHeadset).release()
+
+        // Nothing was in force before the second use: the first one's device is not remembered.
+        assertNull(audioManager.communicationDevice)
+    }
+
     private fun device(type: Int): AudioDeviceInfo = AudioDeviceInfoBuilder.newBuilder().setType(type).build()
 }

@@ -23,7 +23,9 @@ recorder.stop()
 
 The test plays the platform: `emitChunk(samples, droppedFrames, track)`, `emitEvent`, `emitLevel`,
 `simulateInterruption(reason)`, `simulateOutputFailure(output, error)`. It answers as told: `permissionGranted`,
-`actualInput`, `failNext(operation, error)`, `completeWith(result)`. It records `requests`, `deletedPaths` and
+`actualInput` (with the `ActualSignal` it reports), `failNext(operation, error)`, `completeWith(result)`; `prepare`
+refuses an explicit `InputSignal` that `supportReport.inputSignals` marks unsupported with
+`UnsupportedCaptureOption(INPUT_SIGNAL, reason)`. It records `requests`, `deletedPaths` and
 `releaseCount`.
 
 ```kotlin
@@ -53,7 +55,8 @@ Files go to `files`, by default an in-memory `FakeFileAccess`; to read them back
 pass your own `FakeFileAccess()`. Only FLAC can be encoded (WAV is written) and there is no
 monitoring. Only `ScriptStep.Event` needs `@OptIn(ToolkitInternalApi::class)`: it takes an engine event.
 `ScriptedAudioInput` gives no capture timestamps unless built with a time
-source, answers "supported" to every question unless `supportAnswer` is set, refuses with `openFailure` when set and
+source, reports `actualInput` (with its signal) when set, answers "supported" to every question (every `InputSignal` included)
+unless `supportAnswer` is set, refuses with `openFailure` when set and
 refuses `start` after `stop`.
 
 ## `FakeAudioInputs` and `sineSamples`

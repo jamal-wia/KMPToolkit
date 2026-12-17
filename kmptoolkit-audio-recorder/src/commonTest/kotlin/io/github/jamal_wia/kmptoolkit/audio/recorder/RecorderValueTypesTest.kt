@@ -179,9 +179,10 @@ class RecorderValueTypesTest {
             level: LevelSettings = LevelSettings(),
             storage: RecordingStorage = RecordingStorage(),
             free: Long = 1,
+            signal: InputSignal = InputSignal.AUTO,
         ): RecordingRequest = RecordingRequest(
             out, sources, format, processing, recordingId, interruption, deviceLoss, pause, preRoll, trigger, split,
-            monitoring, level, storage, free,
+            monitoring, level, storage, free, inputSignal = signal,
         )
         assertValue(
             { request() },
@@ -198,6 +199,8 @@ class RecorderValueTypesTest {
             request(split = SplitPolicy(maxBytes = 65_536)),
             request(monitoring = Monitoring()),
             request(level = LevelSettings(window = 1.seconds)),
+            request(signal = InputSignal.RAW),
+            request(signal = InputSignal.SPEECH),
             request(storage = RecordingStorage(fileNamePrefix = "other")),
             request(free = 2),
         )
@@ -393,6 +396,7 @@ class RecorderValueTypesTest {
             ActualInput(null, InputKind.USB, 48_000),
             ActualInput(device(), InputKind.OTHER, 48_000),
             ActualInput(device(), InputKind.USB, 16_000),
+            ActualInput(device(), InputKind.USB, 48_000, ActualSignal.RAW),
         )
         assertValue(
             { applied() },
@@ -412,9 +416,17 @@ class RecorderValueTypesTest {
             pause: Support = Support.Supported,
             silence: Support = Support.Supported,
             timestamps: Support = Support.Supported,
-        ): SupportReport = SupportReport(
-            formatAnswer, sources, processing, codecs, inputAnswer, monitoring, pause, silence, timestamps,
-        )
+            signals: Map<InputSignal, Support>? = null,
+        ): SupportReport = if (signals == null) {
+            SupportReport(
+                formatAnswer, sources, processing, codecs, inputAnswer, monitoring, pause, silence, timestamps,
+            )
+        } else {
+            SupportReport(
+                formatAnswer, sources, processing, codecs, inputAnswer, monitoring, pause, silence, timestamps,
+                inputSignals = signals,
+            )
+        }
         val no: Support = Support.Unknown
         assertValue(
             { report() },
@@ -427,6 +439,7 @@ class RecorderValueTypesTest {
             report(pause = no),
             report(silence = no),
             report(timestamps = no),
+            report(signals = mapOf(InputSignal.RAW to Support.Supported)),
         )
     }
 

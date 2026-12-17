@@ -125,6 +125,7 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/testing/Scripte
 	public fun <init> (Ljava/util/List;Lkotlin/time/TimeSource$WithComparableMarks;)V
 	public synthetic fun <init> (Ljava/util/List;Lkotlin/time/TimeSource$WithComparableMarks;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun close ()V
+	public final fun getActualInput ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/ActualInput;
 	public final fun getCloseCount ()I
 	public fun getDevices ()Lkotlinx/coroutines/flow/StateFlow;
 	public final fun getOpenCount ()I
@@ -139,6 +140,7 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/testing/Scripte
 	public fun permission ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/PermissionState;
 	public final fun play ()I
 	public fun resume ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/EngineCallResult;
+	public final fun setActualInput (Lio/github/jamal_wia/kmptoolkit/audio/recorder/ActualInput;)V
 	public final fun setOpenFailure (Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError;)V
 	public final fun setPermissionState (Lio/github/jamal_wia/kmptoolkit/audio/recorder/engine/PermissionState;)V
 	public final fun setSupportAnswer (Lkotlin/jvm/functions/Function1;)V

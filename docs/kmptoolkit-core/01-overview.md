@@ -27,7 +27,7 @@ It holds these things:
 - **`AppAudioBus`** (iOS only, same package) — how the audio of the suite's `AVPlayer`s, which does not
   pass through that engine, reaches app-audio capture.
 - **The Android audio owners** (`AudioModeOwner` and `CommunicationDeviceOwner`, package `core.audio`): the only places the
-  suite changes the process-wide audio mode and communication device, reference counted; the last release withdraws the process's requests.
+  suite changes the process-wide audio mode and communication device, reference counted; the last release withdraws the process's requests (and puts back an external communication device that was in force before the first one).
 - **The desktop audio host** (`DesktopAudioHost`, `jvm`, package `core.audio`): the one seam capture and playback open
   their desktop streams through. It runs on Java Sound; on JDK 22+ a native host of the `ffm` compilation serves macOS
   (CoreAudio), Windows (WASAPI) and Linux (PulseAudio).
