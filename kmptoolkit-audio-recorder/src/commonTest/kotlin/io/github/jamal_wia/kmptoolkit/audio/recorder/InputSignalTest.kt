@@ -122,6 +122,26 @@ class InputSignalTest {
     }
 
     @Test
+    fun bestEffortFeaturesNextToAnExplicitSignalAreLeftOffAndNeverRefuse() = runTest {
+        val harness = Harness(this)
+        val notOffered = Support.No(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED))
+        // As an engine answers: a feature next to an explicit signal is a combination it does not offer.
+        harness.engine.supportAnswer = { request ->
+            ScriptedEngine.report(
+                processing = if (request.inputSignal == InputSignal.AUTO) Support.Supported else notOffered,
+                inputSignals = supported,
+            )
+        }
+
+        val prepared = harness.recorder.prepare(asked(InputSignal.RAW, ProcessingRequest.VoiceCommunication))
+
+        assertTrue(prepared.isSuccess)
+        assertEquals(ProcessingRequest.Off, harness.engine.openedRequest?.processing)
+        assertEquals(InputSignal.RAW, harness.engine.openedRequest?.inputSignal)
+        harness.recorder.release()
+    }
+
+    @Test
     fun theSupportQueryKeepsTheSignalsWhenItFoldsInTheRecordersOwnDecisions() = runTest {
         val harness = Harness(this)
         val refusal = Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
