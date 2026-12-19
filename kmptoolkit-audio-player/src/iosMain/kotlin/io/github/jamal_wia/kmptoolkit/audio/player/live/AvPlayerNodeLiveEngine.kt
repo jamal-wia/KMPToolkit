@@ -150,7 +150,8 @@ internal class AvPlayerNodeLiveEngine(
     }
 
     // A session that does not mix stops the audio of other apps by itself, which is the default and STOP; they come
-    // back only if the session is deactivated, which a paused or lowered one and a conversation ask for.
+    // back only if the session is deactivated: a paused or lowered one and a conversation ask for it, the default
+    // accepts it, and STOP refuses it.
     private fun sessionNeed(
         focus: OtherAppsAudio?,
         usage: LivePlaybackUsage,
@@ -172,6 +173,7 @@ internal class AvPlayerNodeLiveEngine(
         },
         leavesOthersStopped = focus == OtherAppsAudio.STOP,
         playAndRecord = earpiece,
+        interruptsOthers = focus == null,
     )
 
     override fun setRenderSource(source: LiveRenderSource) {

@@ -169,27 +169,56 @@ The default is the main bundle and no subdirectories. The donor implementation h
 
 **The audio session** is the one piece of process-wide state involved. With
 `managesAudioSession = true` (the default), a player holds the shared `AVAudioSession` for playback
-from a load until the source is released (`unload()`, `release()`, or a load that fails or is
+from the first `play()` until the source is released (`unload()`, `release()`, or a load that fails or is
 cancelled), through the coordinator the suite's recorder and video player share. Alone, that sets
 `AVAudioSessionCategoryPlayback` and activates the session, which is what makes audio play with the
 ringer switch silenced. It does not by itself keep audio going once the app is in the background or
 the screen locks — that needs the `audio` background mode, below.
 
-While a recorder of the suite holds the input, a load leaves the category at `PlayAndRecord`, so it
-cannot take the input away from the recording. When the last hold of the process is given back, the
-category, mode and options found before the first one are restored. A player never deactivates the
-session: an app that wants other apps' audio, which the activation interrupted, to resume
-deactivates it itself with `setActive(false, withOptions: .notifyOthersOnDeactivation)`, or passes
-`managesAudioSession = false` and owns the session entirely. A session the system refuses (during a
-phone call, for example) fails the load: the state is `PlayerState.Error`.
+A `prepare` claims nothing (since 8.0.0), so a file loads, with its duration, during a phone call, and other apps keep
+playing until `play()`. Every `play()` activates the session again. A session the system refuses then leaves the source
+loaded: the state goes back to `Paused` and `playRefusalFlow` carries a `PlaybackRefusedException` with the system's
+error domain and code. Call `play()` again when the call has ended. A file that cannot be loaded is `PlayerState.Error`.
 
-Activating a session is synchronous and can take about a second on a Bluetooth hands-free route. A load does it on the
-main thread, and waits there while a recorder of the suite is activating one; load before recording starts where a
-stall of the interface would be seen.
+While a recorder of the suite holds the input, a play leaves the category at `PlayAndRecord`, so it
+cannot take the input away from the recording. When the last hold of the process is given back, the
+category, mode and options found before the first one are restored.
+
+**Music of other apps (8.0.0).** Activating the session stops the audio of other apps. Once the last holder of the suite
+lets go, the session is deactivated with `notifyOthersOnDeactivation` and they are told that they may go on. Do not
+deactivate the session yourself while the library manages it: the app cannot see the other holders, and deactivating
+under a recording stops it. What decides it:
+
+| Situation | Other apps are told to go on |
+|---|---|
+| A player alone, `resumeOtherApps = true` (default) | when it is unloaded or released |
+| A player alone, `resumeOtherApps = false` | no |
+| A recording, then playback with a player still loaded | when that player is unloaded or released |
+| A recording alone | when it ends |
+| Any holder that asked for others to stay stopped (`resumeOtherApps = false`, `OtherAppsAudio.STOP`) | no, unless another holder paused or lowered them and wants them back, as a recording with `PAUSE` (its default) or `DUCK` does |
+| Only holders that mix with others (`OtherAppsAudio.MIX`), or only the video player | never deactivated |
+
+**In the background** the last player to let go leaves the session active, and other apps are told when the app comes
+back to the foreground (a recording, and a holder that paused or ducked them, let go at once). That is when this app
+is next opened, which can be long after playback ended, and the other app may start playing at that moment. iOS lets an
+app activate a session in the background only if it is the Now Playing app, so this keeps a playlist that unloads between
+items going. For the same reason a `play()` from the background of a source that was only prepared can be refused unless
+the app is the Now Playing app (`MPNowPlayingInfoCenter` and remote commands). An app extension counts as in the
+foreground.
+
+A pause or the end of a track keeps the hold: call `unload()` when the music of others should return. A `prepare` that
+replaces a loaded source keeps the hold, so nothing is heard between two tracks. Deactivating also stops audio the app
+plays on its own outside the suite. Such an app passes `managesAudioSession = false` to its players and recorder:
+`resumeOtherApps = false` only keeps the player from asking, and a recording with `PAUSE` or `DUCK` still does.
+Whether the other app really resumes is up to that app.
+
+Activating a session is synchronous and can take about a second on a Bluetooth hands-free route. A `play()` does it on
+the main thread, and waits there while a recorder of the suite is activating one. Deactivating, on the `unload()` or
+`release()` that lets the last hold go, runs on the main thread too.
 
 The coordinator sees only the suite's own modules. An app that runs its own `AVAudioEngine`,
 recorder or other audio next to a player passes `managesAudioSession = false` and owns the session,
-otherwise a load still switches the category under it:
+otherwise a play still switches the category under it:
 
 ```kotlin
 val player: AudioPlayer = createAudioPlayer(managesAudioSession = false)
@@ -263,7 +292,7 @@ abandoned load of a stalled stream does not keep its `AVPlayer` and item alive u
 A `release()` that lands while a load is in flight ends that `load` at once with an `IllegalStateException`, also while the
 main thread is busy and also after the load's main-thread work finished but before its caller resumed: `load` never returns
 normally for a source `release()` already freed (a `release()` after that check is ordered after the load, like any later call).
-A `load` released or cancelled before the main thread starts its work does not switch or activate the audio session.
+A `load` never switches or activates the audio session.
 A cancelled `load` returns to its caller at once, even while the main thread is busy: the main-thread work runs as its own
 coroutine and its cleanup happens when the main queue next turns (a load cancelled before that never creates a session).
 Notifications are attributed to the load they belong to: no completion and no failure is reported for a source until `load` has
@@ -385,9 +414,8 @@ resumes nothing. The player keeps queued, beyond 60 ms, as much audio as the out
 hundred milliseconds, AirPlay seconds), measured at start and on a route change; `flush` drops it.
 `LivePlaybackConfig.otherApps` becomes options of that hold: `DUCK` is `duckOthers`, `MIX` is `mixWithOthers`,
 and `null`, `STOP` and `PAUSE` leave the session non-mixable, which stops the audio of other apps.
-Lowered or paused audio gets its turn back (the session is deactivated) with `DUCK`, `PAUSE` and a
-`VOICE_COMMUNICATION` player with `null`, only when the player is released and no other holder of the suite is left,
-not on `pause`. The session is shared: a mix or duck asked by any holder applies to all of them. With an app-owned
+Other audio gets its turn back (the session is deactivated) with `null`, `DUCK` and `PAUSE`, never with `STOP`, only
+when the player is released and no other holder of the suite is left, not on `pause`. The session is shared: a mix or duck asked by any holder applies to all of them. With an app-owned
 session (`managesAudioSession = false`) only `null` is taken. A call interrupts a `MIX` player too.
 `builtInOutput = EARPIECE` puts the session into `PlayAndRecord` (no microphone is opened) without the
 loudspeaker default; this has not been observed on a device.

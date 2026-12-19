@@ -67,6 +67,8 @@ import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionRefusedException
 import platform.AVFAudio.AVAudioSessionInterruptionReasonKey
 import platform.AVFAudio.AVAudioSessionInterruptionReasonBuiltInMicMuted
 import kotlin.test.Test
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionNeed
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionHold
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.launch
@@ -98,6 +100,13 @@ internal class Control : AudioSessionControl {
         log += "activate"
     }
     override fun deactivate() { log += "deactivate" }
+    override fun deactivateQuietly() { log += "deactivateQuietly" }
+    var quietAlerts: Boolean = false
+    override fun prefersNoSystemAlertInterruptions(): Boolean = quietAlerts
+    override fun setPrefersNoSystemAlertInterruptions(prefers: Boolean) {
+        quietAlerts = prefers
+        log += "alerts $prefers"
+    }
     override fun restore(snapshot: SessionSnapshot) { log += "restore" }
     /** Runs inside [setPreferredInput], to land a call in the middle of a move. */
     var onPrefer: () -> Unit = {}
@@ -241,7 +250,9 @@ class AvEngineCaptureTest {
         pause: PauseBehavior = PauseBehavior.RELEASE_INPUT,
         playback: PlaybackPolicy = PlaybackPolicy(),
         inputSignal: InputSignal = InputSignal.AUTO,
+        quietAlerts: Boolean = false,
     ): RecordingRequest = RecordingRequest(
+        preferNoSystemAlertInterruptions = quietAlerts,
         inputSignal = inputSignal,
         playback = playback,
         outputs = RecordingOutputs(files = listOf(WavOutput(path = "/tmp/a.wav"))),
@@ -264,6 +275,91 @@ class AvEngineCaptureTest {
             null,
             mapOf<Any?, Any>(AVAudioSessionInterruptionTypeKey to type, AVAudioSessionInterruptionOptionKey to options),
         )
+    }
+
+    @Test
+    fun aRecordingThatPausedOrDuckedOthersGivesThemBackOverAPlayerToldToLeaveThemStopped() = runTest {
+        for ((others, resumed) in listOf(
+            OtherAppsAudio.PAUSE to true,
+            OtherAppsAudio.DUCK to true,
+            OtherAppsAudio.STOP to false,
+            OtherAppsAudio.MIX to false,
+        )) {
+            val control = Control()
+            val session = newAudioSessionCoordinator(control, NSNotificationCenter())
+            val capture = AvEngineCapture(
+                session = session,
+                host = newAudioEngineHost(Port()),
+                platform = CaptureFake(),
+                managesAudioSession = true,
+                eventDispatcher = UnconfinedTestDispatcher(),
+            )
+            val player: AudioSessionHold = session.acquire(
+                AudioSessionNeed(
+                    input = false,
+                    mode = AudioSessionMode.DEFAULT,
+                    owner = "player",
+                    leavesOthersStopped = true,
+                ),
+            )
+            capture.open(EngineOpenSpec(request(playback = PlaybackPolicy(otherApps = others)), 1), SinkFake())
+            capture.close()
+            player.release()
+
+            assertEquals(resumed, "deactivate" in control.log, "$others")
+        }
+    }
+
+    @Test
+    fun noSystemAlertInterruptions_holdsOnlyWhileRecording_withEitherPause() = runTest {
+        for (pause in PauseBehavior.entries) {
+            val engine: AvEngineCapture = engine()
+            control.log.clear()
+
+            engine.open(EngineOpenSpec(request(pause = pause, quietAlerts = true), 1), sink)
+            assertEquals(false, control.quietAlerts, "prepared, not recording: $pause")
+            engine.start()
+            assertEquals(true, control.quietAlerts, "recording: $pause")
+            engine.pause()
+            assertEquals(false, control.quietAlerts, "paused: $pause")
+            engine.resume()
+            assertEquals(true, control.quietAlerts, "resumed: $pause")
+            engine.stop()
+            assertEquals(false, control.quietAlerts, "stopped: $pause")
+            engine.close()
+            assertEquals(false, control.quietAlerts, "closed: $pause")
+        }
+    }
+
+    @Test
+    fun noSystemAlertInterruptions_closeWhileRecordingPutsTheAppsValueBack() = runTest {
+        control.quietAlerts = true
+        val engine: AvEngineCapture = engine()
+        engine.open(EngineOpenSpec(request(quietAlerts = true), 1), sink)
+        engine.start()
+
+        engine.close()
+
+        assertEquals(true, control.quietAlerts)
+    }
+
+    @Test
+    fun noSystemAlertInterruptions_notAsked_leavesThePreferenceAlone() = runTest {
+        val engine: AvEngineCapture = engine()
+        engine.open(EngineOpenSpec(request(), 1), sink)
+        engine.start()
+        engine.close()
+
+        assertTrue(control.log.none { it.startsWith("alerts") }, "${control.log}")
+    }
+
+    @Test
+    fun noSystemAlertInterruptions_isRefusedWhereTheAppOwnsTheSession() = runTest {
+        val result = engine(manages = false).open(EngineOpenSpec(request(quietAlerts = true), 1), sink)
+
+        val error = assertIs<RecorderError.UnsupportedCaptureOption>(assertIs<EngineOpenResult.Refused>(result).error)
+        assertEquals(CaptureOption.NO_SYSTEM_ALERT_INTERRUPTIONS, error.option)
+        assertTrue(control.log.isEmpty(), "${control.log}")
     }
 
     @Test

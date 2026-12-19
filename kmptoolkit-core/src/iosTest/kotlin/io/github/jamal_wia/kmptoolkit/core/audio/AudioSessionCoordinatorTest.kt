@@ -33,6 +33,9 @@ import platform.AVFAudio.AVAudioSessionMediaServicesWereResetNotification
 import platform.AVFAudio.AVAudioSessionRouteChangeNotification
 import platform.AVFAudio.AVAudioSessionRouteChangeReasonKey
 import platform.Foundation.NSNotificationCenter
+import platform.UIKit.UIApplicationDidBecomeActiveNotification
+import platform.UIKit.UIApplicationDidEnterBackgroundNotification
+import platform.UIKit.UIApplicationWillEnterForegroundNotification
 import platform.darwin.DISPATCH_TIME_NOW
 import platform.darwin.NSEC_PER_SEC
 import platform.darwin.dispatch_async
@@ -110,6 +113,15 @@ private class FakeControl : AudioSessionControl {
         record("deactivate")
     }
 
+    var quietAlerts: Boolean = false
+
+    override fun prefersNoSystemAlertInterruptions(): Boolean = quietAlerts
+
+    override fun setPrefersNoSystemAlertInterruptions(prefers: Boolean) {
+        quietAlerts = prefers
+        record("alerts", " $prefers")
+    }
+
     override fun deactivateQuietly() {
         record("deactivateQuietly")
     }
@@ -149,10 +161,14 @@ class AudioSessionCoordinatorTest {
     private val control = FakeControl()
     private val center = NSNotificationCenter()
     private var contended: Boolean = false
-    private val coordinator = DefaultAudioSessionCoordinator(control, center) {
-        contended = true
-        dispatch_semaphore_signal(control.progressed)
-    }
+    private val coordinator = DefaultAudioSessionCoordinator(
+        control,
+        center,
+        onContended = {
+            contended = true
+            dispatch_semaphore_signal(control.progressed)
+        },
+    )
 
     private fun recorder(
         mode: AudioSessionMode = AudioSessionMode.DEFAULT,
@@ -163,6 +179,13 @@ class AudioSessionCoordinatorTest {
         mode: AudioSessionMode = AudioSessionMode.DEFAULT,
         options: AudioSessionOptions = AudioSessionOptions(),
     ) = AudioSessionNeed(input = false, mode = mode, options = options, owner = "player")
+
+    private fun interrupting() = AudioSessionNeed(
+        input = false,
+        mode = AudioSessionMode.DEFAULT,
+        owner = "file",
+        interruptsOthers = true,
+    )
 
     private fun lastCategory(): AudioSessionCategory = control.configurations.last().first
     private fun lastMode(): AudioSessionMode = control.configurations.last().second
@@ -344,13 +367,60 @@ class AudioSessionCoordinatorTest {
     }
 
     @Test
-    fun `a playback hold released after the input hold never deactivates`() {
+    fun `what a recording interrupted is given back when the playback hold that outlives it goes`() {
         val input = coordinator.acquire(recorder())
         val playback = coordinator.acquire(player())
 
         input.release()
+        assertEquals(0, control.count("deactivate"))
         playback.release()
 
+        assertEquals(1, control.count("deactivate"))
+        assertEquals(listOf("restore", "deactivate"), control.log.takeLast(2))
+        coordinator.acquire(player()).release()
+        assertEquals(1, control.count("deactivate"), "the next epoch inherited the recording")
+    }
+
+    @Test
+    fun `a player that interrupted others gives them back and a mixing one does not deactivate`() {
+        coordinator.acquire(interrupting()).release()
+        assertEquals(1, control.count("deactivate"))
+
+        coordinator.acquire(player(options = AudioSessionOptions(mixWithOthers = true))).release()
+        assertEquals(1, control.count("deactivate"))
+    }
+
+    @Test
+    fun `a wish to leave others stopped outweighs an interrupting player in either order`() {
+        val stopping = AudioSessionNeed(
+            input = false,
+            mode = AudioSessionMode.DEFAULT,
+            owner = "live",
+            leavesOthersStopped = true,
+        )
+        val first = coordinator.acquire(stopping)
+        val second = coordinator.acquire(interrupting())
+        first.release()
+        second.release()
+        val third = coordinator.acquire(interrupting())
+        val fourth = coordinator.acquire(stopping)
+        third.release()
+        fourth.release()
+
+        assertEquals(2, control.count("deactivateQuietly"))
+        assertEquals(0, control.count("deactivate"))
+    }
+
+    @Test
+    fun `a recording that leaves others stopped is not overruled by a player that follows it`() {
+        val input = coordinator.acquire(
+            AudioSessionNeed(input = true, mode = AudioSessionMode.DEFAULT, owner = "rec", leavesOthersStopped = true),
+        )
+        val playback = coordinator.acquire(interrupting())
+        input.release()
+        playback.release()
+
+        assertEquals(1, control.count("deactivateQuietly"))
         assertEquals(0, control.count("deactivate"))
     }
 
@@ -399,6 +469,146 @@ class AudioSessionCoordinatorTest {
 
         coordinator.acquire(player()).release()
         assertEquals(1, control.count("deactivate"))
+    }
+
+    // --- the background ---
+
+    private fun toBackground() = center.postNotificationName(UIApplicationDidEnterBackgroundNotification, null)
+    private fun toForeground() = center.postNotificationName(UIApplicationWillEnterForegroundNotification, null)
+
+    @Test
+    fun `a player let go in the background keeps the session until the app comes back`() {
+        val playback = coordinator.acquire(interrupting())
+        toBackground()
+
+        playback.release()
+        assertEquals(0, control.count("restore"))
+        assertEquals(0, control.count("deactivate"))
+        toForeground()
+
+        assertEquals(listOf("restore", "deactivate"), control.log.takeLast(2))
+        toForeground()
+        assertEquals(1, control.count("deactivate"))
+    }
+
+    @Test
+    fun `the next track in the background takes over the open session`() {
+        val first = coordinator.acquire(interrupting())
+        toBackground()
+        first.release()
+
+        val second = coordinator.acquire(interrupting())
+        assertEquals(1, control.count("snapshot"), "what the app had before was overwritten")
+        second.release()
+        toForeground()
+
+        assertEquals(1, control.count("restore"))
+        assertEquals(1, control.count("deactivate"))
+    }
+
+    @Test
+    fun `a session left open is closed by a later release in the foreground and not while a hold lives`() {
+        val first = coordinator.acquire(interrupting())
+        toBackground()
+        first.release()
+        val second = coordinator.acquire(interrupting())
+        toForeground()
+        assertEquals(0, control.count("deactivate"), "a hold is live")
+
+        second.release()
+
+        assertEquals(1, control.count("deactivate"))
+    }
+
+    @Test
+    fun `a recording and a holder that lowered others let go at once in the background`() {
+        toBackground()
+
+        coordinator.acquire(recorder()).release()
+        assertEquals(1, control.count("deactivate"))
+        coordinator.acquire(
+            AudioSessionNeed(input = false, mode = AudioSessionMode.DEFAULT, owner = "duck", resumesOthers = true),
+        ).release()
+
+        assertEquals(2, control.count("deactivate"))
+    }
+
+    @Test
+    fun `a refused acquire leaves the session that the background left open`() {
+        val first = coordinator.acquire(interrupting())
+        toBackground()
+        first.release()
+        control.refuseActivate = true
+
+        assertFailsWith<AudioSessionRefusedException> { coordinator.acquire(interrupting()) }
+        assertEquals(0, control.count("restore"))
+        toForeground()
+
+        assertEquals(1, control.count("restore"))
+    }
+
+    @Test
+    fun `a coordinator made while the app is in the background keeps the session until it is shown`() {
+        for (shown in listOf(UIApplicationWillEnterForegroundNotification, UIApplicationDidBecomeActiveNotification)) {
+            val control = FakeControl()
+            val late = DefaultAudioSessionCoordinator(control, center, startsInBackground = { true })
+
+            late.acquire(interrupting()).release()
+            assertEquals(0, control.count("deactivate"), "$shown")
+            center.postNotificationName(shown, null)
+
+            assertEquals(1, control.count("deactivate"), "$shown")
+        }
+    }
+
+    @Test
+    fun `a process with no application to ask counts as in the foreground`() {
+        assertFalse(isApplicationInBackground())
+    }
+
+    // --- the preference for no system alerts ---
+
+    @Test
+    fun `the alert preference is set while a hold asks and then put back`() {
+        val input = coordinator.acquire(recorder())
+        val playback = coordinator.acquire(player())
+
+        input.setPrefersNoSystemAlertInterruptions(true)
+        playback.setPrefersNoSystemAlertInterruptions(true)
+        input.setPrefersNoSystemAlertInterruptions(false)
+        assertTrue(control.quietAlerts, "the other hold still asks")
+        playback.release()
+
+        assertFalse(control.quietAlerts)
+        assertEquals(listOf("alerts true", "alerts false"), control.log.filter { it.startsWith("alerts") })
+    }
+
+    @Test
+    fun `the value the app had is put back and a released hold asks for nothing`() {
+        control.quietAlerts = true
+        val input = coordinator.acquire(recorder())
+
+        input.setPrefersNoSystemAlertInterruptions(true)
+        input.release()
+        input.setPrefersNoSystemAlertInterruptions(false)
+
+        assertTrue(control.quietAlerts)
+        assertEquals(listOf("alerts true", "alerts true"), control.log.filter { it.startsWith("alerts") })
+    }
+
+    @Test
+    fun `after a media services reset the preference is set again and nothing stale is put back`() {
+        control.quietAlerts = true
+        val input = coordinator.acquire(recorder())
+        input.setPrefersNoSystemAlertInterruptions(true)
+
+        center.postNotificationName(AVAudioSessionMediaServicesWereResetNotification, null, null)
+        control.quietAlerts = false
+        input.reactivate()
+        assertTrue(control.quietAlerts)
+        input.release()
+
+        assertFalse(control.quietAlerts)
     }
 
     // --- restore ---

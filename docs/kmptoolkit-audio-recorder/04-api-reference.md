@@ -96,7 +96,7 @@ applied. `AudioInputs.support` and `AudioRecorder.support` answer `No` for an `I
   `UnsupportedFormat(requested, reason)`, `EngineFailure(operation, cause)`, `MicrophoneBusy(owner)`,
   `UnsupportedProcessing(feature, reason)`, `UnsupportedSource(reason)`, `UnsupportedCodec(output, reason)`,
   `InputUnavailable(reason)`, `OutputOpenFailed(output, error)`, `UnsupportedPlayback(reason)`,
-  `UnsupportedCaptureOption(option, reason)` (`CaptureOption`: `PRIVACY_SENSITIVE`, `INPUT_SIGNAL`),
+  `UnsupportedCaptureOption(option, reason)` (`CaptureOption`: `PRIVACY_SENSITIVE`, `INPUT_SIGNAL`, `NO_SYSTEM_ALERT_INTERRUPTIONS`),
   `StartRefused(reason)`.
 - `RecorderOperation`: `PREPARE`, `START`, `PAUSE`, `RESUME`, `STOP`, `CANCEL`.
 - `InterruptionReason`: `AudioSessionInterrupted(wasSuspended)`, `BuiltInMicrophoneMuted` (iOS), `MicrophoneSilenced`,
@@ -136,6 +136,7 @@ applied. `AudioInputs.support` and `AudioRecorder.support` answer `No` for an `I
 | `privacySensitive` | `false`: the platform's choice. `true` keeps other apps from recording beside this one (Android 11+; iOS always does); `SupportReport.privacySensitive` answers |
 | `playback` | null: the platform's own behaviour (iOS: headset or loudspeaker, other apps stopped) |
 | `inputSignal` | `InputSignal.AUTO`: the library picks (Android: `UNPROCESSED` where declared, else `VOICE_RECOGNITION`, `VOICE_COMMUNICATION` with echo cancellation or noise suppression). `RAW`, `SPEECH` and `STANDARD` choose exactly and are refused, never replaced, where the platform cannot (`SupportReport.inputSignals` answers) |
+| `preferNoSystemAlertInterruptions` | `false`. iOS 14.5+: while recording, ringtones and system alerts do not interrupt (banner call display only; the call still interrupts when answered). Ignored by Android and desktop; refused with an app-owned session. *Since 8.0.0.* |
 | `silencedGrace` | 400 ms: how long the system must keep the input silenced before that ends the recording under `InterruptionPolicy.STOP` (Android 10+; no effect elsewhere; `Duration.INFINITE`: a silencing never ends it) |
 
 `RecordingStorage(directoryPath, directoryName, fileNamePrefix)`: see its KDoc for the rules of the three.

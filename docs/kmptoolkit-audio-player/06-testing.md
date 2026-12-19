@@ -66,6 +66,7 @@ deterministic.
 |---|---|
 | `FakePlaybackEngine(durationMs)` / `var durationMs` | Set the duration a load reports. `0` models a source whose length the platform never reports (unknown); a negative duration is refused (constructor and setter). |
 | `var loadFailure: Throwable?` | Make the next `prepare` fail with exactly this cause. Set back to `null` to let the next one succeed. |
+| `var startRefusal: PlaybackRefusedException?` | While set, `play()` does not start: the player ends `Paused` with it in `playRefusalFlow`. Set back to `null` to let the next one start. *Since 8.0.0.* |
 | `var loadDelayMs: Long` | Give the test a window in which to cancel the coroutine that called `prepare`. |
 | `advancePositionTo(ms)` / `advancePositionBy(ms)` | Move the playhead, as playback would between two polls; `advancePositionBy` saturates, so a huge amount lands on `durationMs`. `0` = unknown: `advancePositionBy` is not clamped then; neither call produces a negative position. A load, failed or not, stops what was playing before it. |
 | `completePlayback()` | Play to the end: playhead to `durationMs`, then `onCompleted`. On an unknown length (`0`) the playhead stays where it is, as on the real engines, and the player completes there. While `isLooping` is `true` it rewinds the playhead to `0` and reports nothing, as a looping platform does (changed in 7.0.0). |

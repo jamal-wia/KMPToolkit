@@ -176,7 +176,7 @@ class AvPlayerNodeLiveEngineTest {
         }
 
         val expected: List<Triple<OtherAppsAudio?, AudioSessionOptions, Boolean>> = listOf(
-            Triple(null, AudioSessionOptions(), false),
+            Triple(null, AudioSessionOptions(), true),
             Triple(OtherAppsAudio.STOP, AudioSessionOptions(), false),
             Triple(OtherAppsAudio.PAUSE, AudioSessionOptions(), true),
             Triple(OtherAppsAudio.DUCK, AudioSessionOptions(duckOthers = true), true),
@@ -383,6 +383,6 @@ class AvPlayerNodeLiveEngineTest {
 
         assertEquals(3, source.rendered)
         assertTrue(last.closed)
-        assertEquals("restore", control.log.last())
+        assertEquals(listOf("restore", "deactivate"), control.log.toList().takeLast(2))
     }
 }

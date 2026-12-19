@@ -3,6 +3,7 @@ package io.github.jamal_wia.kmptoolkit.audio.player.testing
 import io.github.jamal_wia.kmptoolkit.audio.player.AudioSource
 import io.github.jamal_wia.kmptoolkit.audio.player.PlaybackEngine
 import io.github.jamal_wia.kmptoolkit.audio.player.PlaybackEngineListener
+import io.github.jamal_wia.kmptoolkit.audio.player.PlaybackRefusedException
 import kotlinx.coroutines.delay
 
 /**
@@ -72,6 +73,15 @@ public class FakePlaybackEngine(
      * effect until set back to `null`.
      */
     public var loadFailure: Throwable? = null
+
+    /**
+     * When non-`null`, [PlaybackEngine.start] does not start and reports it through
+     * [PlaybackEngineListener.onStartRefused], as iOS does when the audio session is refused. Stays in effect until
+     * set back to `null`.
+     *
+     * @since 8.0.0
+     */
+    public var startRefusal: PlaybackRefusedException? = null
 
     /**
      * Simulated loading time, in milliseconds of virtual time. Leave at `0` for an instant load;
@@ -145,7 +155,13 @@ public class FakePlaybackEngine(
     }
 
     override fun start() {
-        isPlaying = true
+        val refusal: PlaybackRefusedException? = startRefusal
+        if (refusal == null) {
+            isPlaying = true
+        } else {
+            isPlaying = false
+            listener?.onStartRefused(refusal)
+        }
     }
 
     override fun pause() {

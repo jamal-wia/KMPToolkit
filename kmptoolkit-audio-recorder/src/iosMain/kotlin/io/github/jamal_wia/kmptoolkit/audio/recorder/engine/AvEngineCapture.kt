@@ -45,6 +45,7 @@ import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionEvent
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionHold
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionMode
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionNeed
+import io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureOption
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionRefusedException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -201,6 +202,15 @@ internal class AvEngineCapture(
             return refused(RecorderError.UnsupportedProcessing(it.key, it.value))
         }
         signalRefusal(request)?.let { return refused(it) }
+        // The preference is the session's, which is the app's where it manages it.
+        if (request.preferNoSystemAlertInterruptions && !managesAudioSession) {
+            return refused(
+                RecorderError.UnsupportedCaptureOption(
+                    CaptureOption.NO_SYSTEM_ALERT_INTERRUPTIONS,
+                    Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED),
+                ),
+            )
+        }
         if (platform.permission() != PermissionState.GRANTED) return refused(RecorderError.PermissionDenied)
         val selection: InputSelection = checkNotNull(request.sources.microphoneInput)
         if (!managesAudioSession) {
@@ -256,7 +266,8 @@ internal class AvEngineCapture(
                 capture.forgetGap()
                 capture.interrupted
             }
-            (if (interrupted) capture.reactivate() else null) ?: capture.startInput(RecorderOperation.START)
+            ((if (interrupted) capture.reactivate() else null) ?: capture.startInput(RecorderOperation.START))
+                .also { if (it == null) capture.preferQuietAlerts(true) }
         }
         return if (failure == null) {
             lock.exclusive { capture.interrupted = false }
@@ -275,14 +286,20 @@ internal class AvEngineCapture(
                 it.forgetGap()
             }
         } ?: return EngineCallResult.Failure(RecorderError.EngineFailure(RecorderOperation.PAUSE))
-        if (capture.request.pause == PauseBehavior.RELEASE_INPUT) capture.releaseInput()
+        if (capture.request.pause == PauseBehavior.RELEASE_INPUT) {
+            capture.releaseInput()
+        } else {
+            attachments.exclusive { capture.preferQuietAlerts(false) }
+        }
         return EngineCallResult.Success
     }
 
     override fun resume(): EngineCallResult {
         val capture: Capture = lock.exclusive { current }
             ?: return EngineCallResult.Failure(RecorderError.EngineFailure(RecorderOperation.RESUME))
-        val failure: RecorderError? = attachments.exclusive { resumeAttached(capture) }
+        val failure: RecorderError? = attachments.exclusive {
+            resumeAttached(capture).also { if (it == null) capture.preferQuietAlerts(true) }
+        }
         if (failure != null) {
             lock.exclusive { capture.delivering = false }
             return EngineCallResult.Failure(failure)
@@ -501,6 +518,12 @@ internal class AvEngineCapture(
             return failure
         }
 
+        /** While recording only, where the request asks for it; the hold's release withdraws it too. */
+        fun preferQuietAlerts(recording: Boolean) {
+            if (!request.preferNoSystemAlertInterruptions) return
+            lock.exclusive { hold }?.setPrefersNoSystemAlertInterruptions(recording)
+        }
+
         private fun takeSession(): RecorderError? {
             val taken: AudioSessionHold = acquireSession()
             // A hold left from a lease the retry lost is given up only now, so the session stays active.
@@ -530,6 +553,7 @@ internal class AvEngineCapture(
          */
         private fun acquireSession(): AudioSessionHold {
             val options: AudioSessionOptions = iosRouteOptions(selection, request.playback)
+            val others: OtherAppsAudio = request.playbackOrDefault.otherApps
             fun need(asked: AudioSessionOptions, stops: Boolean) = AudioSessionNeed(
                 input = true,
                 // Measurement keeps the system's own processing away from the signal.
@@ -540,6 +564,7 @@ internal class AvEngineCapture(
                 },
                 options = asked,
                 owner = SESSION_OWNER,
+                resumesOthers = others == OtherAppsAudio.PAUSE || others == OtherAppsAudio.DUCK,
                 leavesOthersStopped = stops,
             )
             val stops: Boolean = request.playback?.otherApps == OtherAppsAudio.STOP

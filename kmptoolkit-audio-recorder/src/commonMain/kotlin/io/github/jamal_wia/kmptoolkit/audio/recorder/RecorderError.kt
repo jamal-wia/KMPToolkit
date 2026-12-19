@@ -159,6 +159,9 @@ public enum class CaptureOption {
 
     /** [RecordingRequest.inputSignal]: the explicit signal asked for cannot be opened. */
     INPUT_SIGNAL,
+
+    /** [RecordingRequest.preferNoSystemAlertInterruptions]: iOS with an app-owned audio session. */
+    NO_SYSTEM_ALERT_INTERRUPTIONS,
 }
 
 /**

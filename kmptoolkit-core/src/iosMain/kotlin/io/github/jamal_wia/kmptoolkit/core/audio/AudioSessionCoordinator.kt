@@ -29,6 +29,12 @@ import platform.AVFAudio.AVAudioSessionRouteDescription
 import platform.Foundation.NSNotification
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSNumber
+import platform.Foundation.NSThread
+import platform.UIKit.UIApplicationDidBecomeActiveNotification
+import platform.UIKit.UIApplicationDidEnterBackgroundNotification
+import platform.UIKit.UIApplicationWillEnterForegroundNotification
+import platform.darwin.dispatch_async
+import platform.darwin.dispatch_get_main_queue
 
 /** The session modes the suite uses. */
 @ToolkitInternalApi
@@ -62,7 +68,8 @@ public class AudioSessionNeed(
     public val preferredIoBufferSeconds: Double? = null,
     /**
      * True when other apps that this holder paused or lowered are to get their audio back: the session is then
-     * deactivated once the last hold of the epoch is released, a playback hold included.
+     * deactivated once the last hold of the epoch is released, a playback hold included. It outweighs
+     * [leavesOthersStopped] of another hold.
      */
     public val resumesOthers: Boolean = false,
     /**
@@ -75,6 +82,14 @@ public class AudioSessionNeed(
      * is used only by an input hold.
      */
     public val playAndRecord: Boolean = false,
+    /**
+     * True for a playback holder that stops the audio of other apps without having been asked what becomes of it:
+     * they may go on once the last hold of the epoch is released, unless a hold of the epoch asked with
+     * [leavesOthersStopped] that they stay stopped. An input hold counts the same way without setting it.
+     *
+     * @since 8.0.0
+     */
+    public val interruptsOthers: Boolean = false,
 )
 
 /** A refusal of the system (or of the coordinator's single-input rule). Nothing is swallowed into a log. */
@@ -158,6 +173,21 @@ public interface AudioSessionControl {
      */
     public fun setPreferredIoBufferDuration(seconds: Double?) {
     }
+
+    /**
+     * `prefersNoInterruptionsFromSystemAlerts` as it is now; false where the system has no such preference.
+     *
+     * @since 8.0.0
+     */
+    public fun prefersNoSystemAlertInterruptions(): Boolean = false
+
+    /**
+     * `setPrefersNoInterruptionsFromSystemAlerts`. A wish the system may not grant; never throws.
+     *
+     * @since 8.0.0
+     */
+    public fun setPrefersNoSystemAlertInterruptions(prefers: Boolean) {
+    }
 }
 
 /**
@@ -174,12 +204,23 @@ public interface AudioSessionControl {
  * - `setCategory` runs only when the merged configuration differs from the one last applied, or nothing
  *   is known to be applied (first use, after the last release, after a media-services reset). The session
  *   is activated on every [acquire], because the system may have deactivated it meanwhile.
+ * - The session prefers not to be interrupted by system alerts while any live hold asks for it with
+ *   [AudioSessionHold.setPrefersNoSystemAlertInterruptions]; then the value found before is put back.
  * - Only one input hold may live at a time.
  * - Before the first hold the current category, mode and options are saved; the last release puts them
- *   back, and then deactivates the session if the released hold was an input one, or if any hold released
- *   since the first one asked for it with [AudioSessionNeed.resumesOthers]; a hold that asked for
- *   [AudioSessionNeed.leavesOthersStopped] makes it a deactivation without notification. Otherwise a playback hold that
- *   is released last never deactivates it.
+ *   back, and then deactivates the session if any hold since the first one was an input one, or had
+ *   [AudioSessionNeed.interruptsOthers] or [AudioSessionNeed.resumesOthers], whatever the order of the releases:
+ *   what other apps lost to a recording is given back also when a playback hold outlives it. Other apps are told
+ *   that they may go on, unless a hold asked for [AudioSessionNeed.leavesOthersStopped] and none asked with
+ *   [AudioSessionNeed.resumesOthers]. An epoch with none of these (a mixing player, say) never deactivates it;
+ *   one in which only [AudioSessionNeed.leavesOthersStopped] speaks for other apps does not either.
+ * - While the app is in the background, a last release that is neither an input hold nor one with
+ *   [AudioSessionNeed.resumesOthers] leaves the session as it is, active and configured, if it would have
+ *   deactivated it: iOS lets an app activate a session in the background only if it is the Now Playing one, so the
+ *   next track of a playlist could not start. The session is restored and deactivated when the app comes to the
+ *   foreground with no hold live, or by a later last release. The background is read from the application when the
+ *   coordinator is created and learnt from its notifications afterwards; an app extension counts as in the
+ *   foreground.
  * - A refused [acquire] counts nothing and re-applies what the remaining holds need.
  */
 @ToolkitInternalApi
@@ -228,12 +269,26 @@ public interface AudioSessionHold {
      * with `PREFERRED_INPUT` when the system refuses.
      */
     public fun setPreferredInput(port: String?)
+
+    /**
+     * Whether this hold asks, for now, that ringtones and system alerts do not interrupt the session. Releasing the
+     * hold withdraws the wish. Ignored after [release], and where the system has no such preference (before
+     * iOS 14.5). Never throws.
+     *
+     * @since 8.0.0
+     */
+    public fun setPrefersNoSystemAlertInterruptions(prefers: Boolean) {
+    }
 }
 
 /** The process-wide coordinator over the real `AVAudioSession`. */
 @ToolkitInternalApi
 public val SharedAudioSession: AudioSessionCoordinator =
-    DefaultAudioSessionCoordinator(PlatformAudioSessionControl, NSNotificationCenter.defaultCenter)
+    DefaultAudioSessionCoordinator(
+        PlatformAudioSessionControl,
+        NSNotificationCenter.defaultCenter,
+        startsInBackground = ::isApplicationInBackground,
+    )
 
 /**
  * A coordinator over another [control], for the tests of the modules that share [SharedAudioSession]. The
@@ -277,12 +332,14 @@ private fun merge(needs: List<AudioSessionNeed>): SessionConfiguration {
 
 /**
  * The coordinator. [onContended] is called, for tests, when a caller finds the lock taken and is about
- * to block on it.
+ * to block on it. [startsInBackground] tells whether the application is in the background now; it is asked once, on
+ * the main thread, as no notification says so to whoever starts to listen later.
  */
 internal class DefaultAudioSessionCoordinator(
     private val control: AudioSessionControl,
     notificationCenter: NSNotificationCenter,
     private val onContended: () -> Unit = {},
+    startsInBackground: () -> Boolean = { false },
 ) : AudioSessionCoordinator {
 
     /**
@@ -315,8 +372,19 @@ internal class DefaultAudioSessionCoordinator(
     private var preferredPort: String? = null
     private var restoreFailures: Int = 0
     private var appliedIoBuffer: Double? = null
+    private val quietAlerts: MutableSet<Hold> = mutableSetOf()
+
+    /** What the session preferred before the first hold asked for no alerts; null while none does. */
+    private var alertsBefore: Boolean? = null
     private var othersToResume: Boolean = false
     private var othersStopped: Boolean = false
+    private var othersInterrupted: Boolean = false
+
+    /** The last hold went in the background: the epoch is still to be restored and deactivated. */
+    private var endPending: Boolean = false
+
+    /** Set by observers that do not take [lock]. */
+    private val inBackground: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
     /** Set by the reset observer, which must not take [lock]; consumed under it. */
     private val resetPending: MutableStateFlow<Boolean> = MutableStateFlow(false)
@@ -336,6 +404,12 @@ internal class DefaultAudioSessionCoordinator(
 
     init {
         observe(notificationCenter)
+        // On main, where the notifications arrive too: whichever writes last saw the later state.
+        if (NSThread.isMainThread) {
+            inBackground.value = startsInBackground()
+        } else {
+            dispatch_async(dispatch_get_main_queue()) { inBackground.value = startsInBackground() }
+        }
     }
 
     override fun acquire(need: AudioSessionNeed): AudioSessionHold = lock.exclusive {
@@ -349,15 +423,20 @@ internal class DefaultAudioSessionCoordinator(
             )
         }
         consumeReset()
-        if (holds.isEmpty()) saved = control.snapshot()
+        // Not where an epoch the background left open still has what the app had before it.
+        if (saved == null) saved = control.snapshot()
         try {
             apply(merge(holds.map { it.need } + need))
             control.activate()
         } catch (refusal: Throwable) {
-            if (holds.isEmpty()) restoreSaved() else runCatching { apply(merge(holds.map { it.need })) }
+            when {
+                holds.isNotEmpty() -> runCatching { apply(merge(holds.map { it.need })) }
+                !endPending -> restoreSaved()
+            }
             throw refusal
         }
         Hold(need).also {
+            endPending = false
             holds.add(it)
             applyIoBuffer()
         }
@@ -368,6 +447,7 @@ internal class DefaultAudioSessionCoordinator(
             if (!holds.remove(hold)) return@exclusive
             if (hold.need.resumesOthers) othersToResume = true
             if (hold.need.leavesOthersStopped) othersStopped = true
+            if (hold.need.input || hold.need.interruptsOthers) othersInterrupted = true
             consumeReset()
             if (preferredBy === hold) {
                 preferredBy = null
@@ -375,19 +455,33 @@ internal class DefaultAudioSessionCoordinator(
                 runCatching { control.setPreferredInput(null) }
             }
             applyIoBuffer()
+            quietAlerts.remove(hold)
+            applyAlertPreference()
             if (holds.isNotEmpty()) {
                 runCatching { apply(merge(holds.map { it.need })) }
+                return@exclusive
+            }
+            val deactivates: Boolean = othersInterrupted || othersToResume
+            if (deactivates && inBackground.value && !hold.need.input && !hold.need.resumesOthers) {
+                endPending = true
             } else {
-                restoreSaved()
-                if (hold.need.input || othersToResume) {
-                    runCatching {
-                        if (othersStopped && !othersToResume) control.deactivateQuietly() else control.deactivate()
-                    }
-                }
-                othersToResume = false
-                othersStopped = false
+                endEpoch()
             }
         }
+    }
+
+    /** Restores what the epoch started with and deactivates where other apps are owed that. Call under [lock]. */
+    private fun endEpoch() {
+        restoreSaved()
+        if (othersInterrupted || othersToResume) {
+            runCatching {
+                if (othersStopped && !othersToResume) control.deactivateQuietly() else control.deactivate()
+            }
+        }
+        endPending = false
+        othersToResume = false
+        othersStopped = false
+        othersInterrupted = false
     }
 
     private fun setPreferredInput(hold: Hold, port: String?) {
@@ -399,6 +493,29 @@ internal class DefaultAudioSessionCoordinator(
         }
     }
 
+    private fun setQuietAlerts(hold: Hold, prefers: Boolean) {
+        lock.exclusive {
+            if (hold !in holds) return@exclusive
+            consumeReset()
+            if (prefers) quietAlerts.add(hold) else quietAlerts.remove(hold)
+            applyAlertPreference()
+        }
+    }
+
+    /** Sets or puts back the alert preference as the live holds ask. Call under [lock]. */
+    private fun applyAlertPreference() {
+        val before: Boolean? = alertsBefore
+        if (quietAlerts.isNotEmpty() && before == null) {
+            runCatching {
+                alertsBefore = control.prefersNoSystemAlertInterruptions()
+                control.setPrefersNoSystemAlertInterruptions(true)
+            }
+        } else if (quietAlerts.isEmpty() && before != null) {
+            alertsBefore = null
+            runCatching { control.setPrefersNoSystemAlertInterruptions(before) }
+        }
+    }
+
     private fun reactivate(hold: Hold, again: Boolean) {
         lock.exclusive {
             if (hold !in holds) return@exclusive
@@ -407,6 +524,8 @@ internal class DefaultAudioSessionCoordinator(
             if (again) applied = null
             apply(merge(holds.map { it.need }))
             control.activate()
+            // A reset of the media services took the preference with it.
+            applyAlertPreference()
             if (preferredBy !== hold) return@exclusive
             try {
                 control.setPreferredInput(preferredPort)
@@ -444,12 +563,31 @@ internal class DefaultAudioSessionCoordinator(
     }
 
     private fun consumeReset() {
-        if (resetPending.compareAndSet(expect = true, update = false)) applied = null
+        if (!resetPending.compareAndSet(expect = true, update = false)) return
+        applied = null
+        // The new session has its own defaults: nothing of the old one is left to put back.
+        alertsBefore = null
     }
 
     // The coordinator lives as long as its center, so the observers are never removed. Each block
     // catches everything: an exception must not cross back into the notification center.
+    private fun enteredForeground() {
+        // Before the lock: a release that read the old value has left the epoch open for this to close.
+        inBackground.value = false
+        lock.exclusive {
+            consumeReset()
+            if (endPending && holds.isEmpty()) endEpoch()
+        }
+    }
+
     private fun observe(center: NSNotificationCenter) {
+        center.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, null) { _: NSNotification? ->
+            inBackground.value = true
+        }
+        // Becoming active too: an application launched with scenes can read as in the background before it is shown.
+        for (name in listOf(UIApplicationWillEnterForegroundNotification, UIApplicationDidBecomeActiveNotification)) {
+            center.addObserverForName(name, null, null) { _: NSNotification? -> runCatching { enteredForeground() } }
+        }
         center.addObserverForName(AVAudioSessionInterruptionNotification, null, null) { notification: NSNotification? ->
             runCatching { interruptionOf(notification)?.let { eventFlow.tryEmit(it) } }
         }
@@ -506,6 +644,10 @@ internal class DefaultAudioSessionCoordinator(
 
         override fun setPreferredInput(port: String?) {
             setPreferredInput(this, port)
+        }
+
+        override fun setPrefersNoSystemAlertInterruptions(prefers: Boolean) {
+            setQuietAlerts(this, prefers)
         }
     }
 

@@ -2,6 +2,7 @@ package io.github.jamal_wia.kmptoolkit.sample.lab
 
 import io.github.jamal_wia.kmptoolkit.audio.player.AudioPlayer
 import io.github.jamal_wia.kmptoolkit.audio.player.AudioSource
+import io.github.jamal_wia.kmptoolkit.audio.player.PlaybackRefusedException
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveAudioFormat
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveAudioPlayer
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LivePlaybackConfig
@@ -139,6 +140,7 @@ public class LabController(
     private val recordingFormat: MutableStateFlow<LiveAudioFormat?> = MutableStateFlow(null)
     private val livePlayer: MutableStateFlow<Pair<LiveAudioPlayer, LiveAudioFormat>?> = MutableStateFlow(null)
     private val filePlayer: MutableStateFlow<AudioPlayer?> = MutableStateFlow(null)
+    private val filePlayerRefusals: MutableStateFlow<Job?> = MutableStateFlow(null)
     private val secondRecorder: MutableStateFlow<AudioRecorder?> = MutableStateFlow(null)
     private val collectors: MutableStateFlow<List<Job>> = MutableStateFlow(emptyList())
     private val slowJob: MutableStateFlow<Job?> = MutableStateFlow(null)
@@ -438,6 +440,7 @@ public class LabController(
 
     public fun releasePlayers() {
         releaseLivePlayer()
+        filePlayerRefusals.value?.cancel()
         filePlayer.value?.release()
         filePlayer.value = null
         note("players released")
@@ -448,12 +451,20 @@ public class LabController(
         val path: String = lastWavPath() ?: return
         scope.launch {
             val player: AudioPlayer? = filePlayer.value
-                ?: platform.createFilePlayer(_settings.value.managesAudioSession)?.also { filePlayer.value = it }
+                ?: platform.createFilePlayer(_settings.value.managesAudioSession)?.also { created: AudioPlayer ->
+                    filePlayer.value = created
+                    // A refusal can arrive after play() has returned, so it is logged from the flow.
+                    filePlayerRefusals.value = scope.launch {
+                        created.playRefusalFlow.collect { refusal: PlaybackRefusedException? ->
+                            if (refusal != null) note("play refused: $refusal")
+                        }
+                    }
+                }
             if (player != null) {
                 try {
                     player.prepare(AudioSource.File(path))
                     player.play()
-                    note("playing $path: ${player.stateFlow.value}")
+                    note("play asked for $path: ${player.stateFlow.value}")
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {

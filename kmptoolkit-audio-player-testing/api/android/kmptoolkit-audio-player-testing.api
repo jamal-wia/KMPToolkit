@@ -40,6 +40,7 @@ public final class io/github/jamal_wia/kmptoolkit/audio/player/testing/FakePlayb
 	public final fun getLoadedSources ()Ljava/util/List;
 	public final fun getPositionMs ()J
 	public final fun getReleaseCount ()I
+	public final fun getStartRefusal ()Lio/github/jamal_wia/kmptoolkit/audio/player/PlaybackRefusedException;
 	public fun getSupportedSpeedRange ()Lkotlin/ranges/ClosedFloatingPointRange;
 	public final fun isLooping ()Z
 	public final fun isPlaying ()Z
@@ -55,6 +56,7 @@ public final class io/github/jamal_wia/kmptoolkit/audio/player/testing/FakePlayb
 	public final fun setLoadFailure (Ljava/lang/Throwable;)V
 	public fun setLooping (Z)V
 	public fun setSpeed (F)V
+	public final fun setStartRefusal (Lio/github/jamal_wia/kmptoolkit/audio/player/PlaybackRefusedException;)V
 	public fun setVolume (F)V
 	public fun start ()V
 }

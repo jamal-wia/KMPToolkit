@@ -14,6 +14,8 @@ import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionRefusedException
 import io.github.jamal_wia.kmptoolkit.core.audio.SessionSnapshot
 import io.github.jamal_wia.kmptoolkit.core.audio.newAudioSessionCoordinator
 import kotlin.test.Test
+import platform.AVFoundation.currentItem
+import kotlin.test.assertNull
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -52,7 +54,10 @@ private class VideoRecordingControl : AudioSessionControl {
         }
     }
 
+    var onDeactivate: () -> Unit = {}
+
     override fun deactivate() {
+        onDeactivate()
         record("deactivate")
     }
 
@@ -167,6 +172,27 @@ class AvPlayerVideoEngineAudioSessionTest {
         assertEquals(0, control.count("deactivate"))
         recording.release()
         assertEquals(1, control.count("deactivate"))
+    }
+
+    @Test
+    fun `the session is turned off only behind the teardown of the video`() {
+        val recording: AudioSessionHold = coordinator.acquire(
+            AudioSessionNeed(input = true, mode = AudioSessionMode.DEFAULT, owner = "recorder"),
+        )
+        val engine: AvPlayerVideoEngine = engine()
+        var itemAtDeactivation: Any? = "never deactivated"
+        control.onDeactivate = { itemAtDeactivation = engine.player.currentItem }
+
+        onMain {
+            engine.load(VideoSource.File(movie))
+            recording.release()
+            assertEquals(0, control.count("deactivate"), "the video still holds the session")
+            engine.release()
+        }
+        onMain {}
+
+        assertEquals(1, control.count("deactivate"))
+        assertNull(itemAtDeactivation)
     }
 
     @Test

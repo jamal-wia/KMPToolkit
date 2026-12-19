@@ -31,9 +31,12 @@ import platform.AVFAudio.availableInputs
 import platform.AVFAudio.preferredIOBufferDuration
 import platform.AVFAudio.setPreferredIOBufferDuration
 import platform.AVFAudio.setActive
+import platform.Foundation.NSBundle
 import platform.Foundation.NSError
 import platform.Foundation.NSOperatingSystemVersion
 import platform.Foundation.NSProcessInfo
+import platform.UIKit.UIApplication
+import platform.UIKit.UIApplicationState
 
 /**
  * `AVAudioSessionCategoryOptionBluetoothHighQualityRecording`, as the value of the SDK header: it exists
@@ -43,12 +46,25 @@ private const val BLUETOOTH_HIGH_QUALITY_RECORDING: ULong = 0x80000uL
 
 private const val HIGH_QUALITY_RECORDING_MAJOR_VERSION: Long = 26L
 
+private const val QUIET_ALERTS_MAJOR_VERSION: Long = 14L
+private const val QUIET_ALERTS_MINOR_VERSION: Long = 5L
+
 /**
  * What to put back once the suite's wish for a short IO cycle ends. With no preference set, the system reports 0,
  * and asking for 0 would ask for the shortest cycle there is, so the cycle it actually ran is put back.
  */
 internal fun ioBufferToRestore(preferred: Double, actual: Double): Double? =
     preferred.takeIf { it > 0.0 } ?: actual.takeIf { it > 0.0 }
+
+/**
+ * Whether the application is in the background. Main thread. False where there is no application to ask: an app
+ * extension, which may not even name it, or a bare test process.
+ */
+internal fun isApplicationInBackground(): Boolean {
+    if (NSBundle.mainBundle.bundlePath.endsWith(".appex")) return false
+    return runCatching { UIApplication.sharedApplication.applicationState == UIApplicationState.UIApplicationStateBackground }
+        .getOrDefault(false)
+}
 
 /** The category-option bits of [this]; [highQualityAvailable] says whether the system knows the iOS 26 bit. */
 internal fun AudioSessionOptions.toCategoryOptionBits(highQualityAvailable: Boolean): ULong {
@@ -146,6 +162,21 @@ internal object PlatformAudioSessionControl : AudioSessionControl {
             session.setPreferredIOBufferDuration(before, error = null)
         }
     }
+
+    override fun prefersNoSystemAlertInterruptions(): Boolean =
+        hasQuietAlerts() && session.prefersNoInterruptionsFromSystemAlerts
+
+    override fun setPrefersNoSystemAlertInterruptions(prefers: Boolean) {
+        if (hasQuietAlerts()) session.setPrefersNoInterruptionsFromSystemAlerts(prefers, error = null)
+    }
+
+    private fun hasQuietAlerts(): Boolean = NSProcessInfo.processInfo.isOperatingSystemAtLeastVersion(
+        cValue<NSOperatingSystemVersion> {
+            majorVersion = QUIET_ALERTS_MAJOR_VERSION
+            minorVersion = QUIET_ALERTS_MINOR_VERSION
+            patchVersion = 0
+        },
+    )
 
     private fun setCategory(category: String?, mode: String?, options: ULong) {
         refusing(AudioSessionRefusedException.Stage.SET_CATEGORY, "configured") { errorRef ->

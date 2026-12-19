@@ -105,6 +105,8 @@ internal class AvEngineMonitor(
                         owner = "audio-recorder-monitor",
                         // The system's usual cycle of some 23 ms each way is heard as an echo of oneself.
                         preferredIoBufferSeconds = MONITOR_IO_BUFFER_SECONDS,
+                        // Monitoring alone stops the music of other apps too; they get it back.
+                        interruptsOthers = true,
                     ),
                 )
             }
