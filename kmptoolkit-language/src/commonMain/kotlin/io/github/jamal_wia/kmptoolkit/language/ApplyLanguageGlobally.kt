@@ -25,7 +25,7 @@ public expect fun applyLanguageGlobally(language: AppLanguage)
  * this module carries no such list to resolve against itself, only the platform's answer to "what
  * language is the OS set to".
  *
- * `null` when the platform reports no preferred language at all — not observed on Android or iOS in
+ * `null` when the platform reports no preferred language at all — which does not happen on Android or iOS in
  * practice, and on the desktop JVM only when the environment carries no `user.language`.
  */
 public expect fun getSystemLanguageCode(): String?

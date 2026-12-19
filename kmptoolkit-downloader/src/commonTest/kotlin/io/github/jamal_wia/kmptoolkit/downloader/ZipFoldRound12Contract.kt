@@ -174,7 +174,7 @@ abstract class ZipFoldRound12Contract {
 
     @Test
     fun `a segment of 127 two byte characters is laid out`() = runTest {
-        // 254 bytes fit NAME_MAX of every volume; the 256-byte spelling is not tested because APFS counts characters, ext4 bytes.
+        // 254 bytes fit NAME_MAX of every volume; the case stops short of 256 bytes because APFS counts characters, ext4 bytes.
         val ok: Outcome = commit("seg254b", listOf(ZipEntryRound6("\u00e9".repeat(127), "p")))
         assertExtracted(ok, "254-byte name of two-byte characters")
     }

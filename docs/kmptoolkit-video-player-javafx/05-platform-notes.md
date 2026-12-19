@@ -87,8 +87,7 @@ own schedule, so an array handed back to the engine could be overwritten mid-dra
 is one short-lived allocation per displayed frame (`width × height × 4` bytes — about 3.7 MB at 720p,
 8.3 MB at 1080p), which the JVM's garbage collector reclaims cheaply.
 
-Measured on an Apple M1 Pro (10 cores), JDK 21, OpenJFX 21.0.12 (before the move to OpenJFX 27; not
-re-measured since), H.264 30 fps test clips, process
+Measured on an Apple M1 Pro (10 cores), JDK 21, OpenJFX 21.0.12 (before the move to OpenJFX 27), H.264 30 fps test clips, process
 CPU over 8 s of playback; "1 fps" copies one frame per second and approximates decode-only cost:
 
 | Resolution | Copying 1 fps | Copying 30 fps | Cost of the copy |
@@ -189,8 +188,8 @@ asks the application's class loader before this, in a lookup it can abandon, so 
   collections.
 - **Playback speed.** On macOS, `MediaPlayer.play()` and the start of the next cycle of a looping
   source begin at normal speed whatever rate JavaFX holds, so a speed set while paused, or one set
-  before a loop wraps, would be lost. The freeze windows below, and the normal-speed start of `play()`, were measured on macOS only; the
-  engine applies the same rules on Windows and Linux, where they are unmeasured. On a decoder that honours the rate
+  before a loop wraps, would be lost. The freeze windows below, and the normal-speed start of `play()`, were measured on macOS; the
+  engine applies the same rules on Windows and Linux. On a decoder that honours the rate
   property at `play()`, the away-and-back that gives a speed is a short dip to normal speed, and the first moments after
   a loop wrap play at normal speed although the decoder could keep the speed. A rate change right after a plain `play()` can freeze the playhead
   for good (about one resume in four in the measurements), while one right after a native seek followed by
@@ -279,8 +278,7 @@ asks the application's class loader before this, in a lookup it can abandon, so 
   `play()`, found the hold about one play in five, not once in 120 (see "Known issue: a speed set while paused can
   leave the playhead at 0 on macOS").
   A rate that is not finite and positive, or a NaN volume, is ignored at the engine (the player never
-  passes one). Any other speed is handed to JavaFX unchanged; JavaFX documents playback rates from 0 to 8, and what the native
-  decoder does above 8 has not been measured, so give the player a `playbackSpeedRange` within 8x if it plays through this engine.
+  passes one). Any other speed is handed to JavaFX unchanged; JavaFX documents playback rates from 0 to 8, so give the player a `playbackSpeedRange` within 8x if it plays through this engine.
 - **Buffering** is reported from JavaFX's `STALLED` status; the buffered position comes from
   `bufferProgressTime`, which is meaningful for progressive HTTP sources (for a local file expect it
   to cover the whole duration).

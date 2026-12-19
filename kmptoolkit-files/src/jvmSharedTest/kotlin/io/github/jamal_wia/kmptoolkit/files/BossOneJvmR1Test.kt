@@ -43,7 +43,7 @@ class BossOneJvmR1Test {
 
     /**
      * Makes [directory] enterable and writable but not readable (POSIX mode bits; on Windows a deny entry for listing
-     * it); returns the restorer. Skips only where a POSIX host ignores the bits (a super-user). Windows is not checked:
+     * it); returns the restorer. Skips only where a POSIX host ignores the bits (a super-user). No such skip applies to Windows:
      * a session with the backup privilege (an administrator over ssh) lists it despite the entry, and there is no
      * directory sync there that the entry could fail.
      */

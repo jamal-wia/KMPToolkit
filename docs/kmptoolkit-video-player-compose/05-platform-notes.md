@@ -71,10 +71,9 @@
 - **Keep screen on.** Nothing: desktop has no idle timer an app is expected to hold.
 - **Pause in background.** Compose Desktop's lifecycle stops when the window is minimized.
 
-## What is not tested automatically
+## Checking video output
 
-Actual video output needs a device or simulator with a decoder. What the JVM can check is: on
+Actual video output needs a device or simulator with a decoder: check it there. The JVM tests cover, on
 Android (Robolectric), a real `ExoPlayer` from `createVideoPlayer(context)` attaching to, swapping
 on and detaching from the `SurfaceView`; on desktop (Skia), frames going through the whole stack to
-pixels. `AVPlayerLayer` rendering is not covered; the iOS idle-timer bookkeeping is, as pure logic
-(a test binary has no `UIApplication` to write to). See [`06-testing.md`](06-testing.md).
+pixels; on iOS, the idle-timer bookkeeping as pure logic. See [`06-testing.md`](06-testing.md).

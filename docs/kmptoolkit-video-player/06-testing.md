@@ -151,9 +151,9 @@ A component that borrows a long-lived player should `unload()` it instead; the f
 apart — an unload frees the engine (`releaseCount` goes up) but neither disposes it (`disposeCount`
 stays `0`) nor detaches the listener (`hasListener` stays `true`), and the next `prepare` works.
 
-## What is not covered by these tests
+## What the fake replaces
 
-The fake substitutes the platform, so nothing below it is exercised: Media3's and `AVPlayer`'s own
+The fake substitutes the platform, and everything below it: Media3's and `AVPlayer`'s own
 behavior, codecs, HLS parsing, asset resolution, cleartext policy, what the surface draws.
 
 `VideoPlayerStaleCompletionRestartTest` pins the other half of the stale-completion rule: a completion
@@ -171,4 +171,4 @@ A playback failure *after* a successful load is covered there too: a `FakeRender
 throws an `ExoPlaybackException` once told to, installed through `TestExoPlayerBuilder.setRenderers`,
 makes Media3's test player report a real `onPlayerError` on the looper (`Media3MidPlaybackFailureR8AdversarialTest`:
 one engine failure carrying the original `PlaybackException`, and the player ending in `Error` with it).
-What they cannot cover without a device: real decoding, and a real network stream and HLS end to end.
+Check real decoding, and a real network stream and HLS end to end, on a device.

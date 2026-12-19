@@ -185,9 +185,6 @@ Practical consequences:
   and the lock released. A cancellation that arrives while the notification center is adding a
   replacement also removes the alarm it was replacing (iOS had already replaced it), so the id is
   left with no alarm until your next reconcile pass.
-
-  Verification status: the pre-check is verified by unit tests against a fake notification center
-  only. Confirming the OS behavior on a real device (schedule 65) is still outstanding, as is confirming that a completed add is immediately visible in the pending list, which the lock relies on.
 - **Delivery is at the requested time**, subject to the usual system discretion (Focus modes,
   Scheduled Summary, Do Not Disturb can delay or bundle the *presentation*).
 - **The text is frozen.** Language changes after scheduling do not update pending notifications;

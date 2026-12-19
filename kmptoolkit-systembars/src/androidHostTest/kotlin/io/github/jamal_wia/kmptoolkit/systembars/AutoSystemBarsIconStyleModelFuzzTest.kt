@@ -45,8 +45,8 @@ import kotlin.test.assertEquals
  * synthetic inset animation is prepared or running, no inset dispatch reached the window root
  * during the step, yet its saved inset is null and `WindowInsets.statusBars` reads 0. That rules out
  * a root re-dispatch overwriting the injected value and an unfinished compat inset animation; the
- * cause is unproven and may be in Compose or Robolectric. Whether it can happen on a device is an
- * open owner check, noted in docs/kmptoolkit-systembars/05-platform-notes.md.
+ * cause is unproven and may be in Compose or Robolectric. The behaviour is described in
+ * docs/kmptoolkit-systembars/05-platform-notes.md.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [30, 35])

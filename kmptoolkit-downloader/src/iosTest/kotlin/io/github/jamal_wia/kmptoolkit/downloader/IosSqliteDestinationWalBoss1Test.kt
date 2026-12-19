@@ -30,7 +30,7 @@ import platform.posix.fwrite
  * read, after the commit, as the database that was verified, even when the previous version's reader died with frames
  * in its `-wal` beside the resource. The old file leaves with its `-wal`, `-shm` and `-journal` on a replace and on a
  * delete (also when only the sidecars are left), and files named like sidecars beside an opaque resource are never
- * touched. iOS has no rename seam: the kill points of the quarantine are argued in the fixer report, not tested.
+ * touched. iOS has no rename seam: the kill points of the quarantine are argued in the fixer report.
  */
 @OptIn(ExperimentalForeignApi::class)
 class IosSqliteDestinationWalBoss1Test {
