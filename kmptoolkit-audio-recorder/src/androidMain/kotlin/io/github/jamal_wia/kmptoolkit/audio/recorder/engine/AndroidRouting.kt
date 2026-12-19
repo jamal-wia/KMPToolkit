@@ -201,7 +201,8 @@ internal class AndroidRouting(
     /**
      * Requests [headset] and waits for its link: until then the pinned input delivers silence, or the platform records
      * from the built-in microphone. Either signal alone is enough after the wait, so that a platform that never sends
-     * one of them does not lose Bluetooth altogether.
+     * one of them does not lose Bluetooth altogether. Without [holdMode] being routed says nothing about the link, so a
+     * classic headset then needs its call link up.
      */
     private suspend fun connectHeadset(headset: PlatformDevice, holdMode: Boolean): CommunicationLink {
         val link: CommunicationLink = try {
@@ -213,7 +214,9 @@ internal class AndroidRouting(
         var up = false
         try {
             withTimeoutOrNull(SCO_WAIT) { link.state.first { it.routed && (!classic || it.scoConnected) } }
-            up = link.state.value.let { it.routed || classic && it.scoConnected }
+            up = link.state.value.let {
+                if (classic && !holdMode) it.scoConnected else it.routed || classic && it.scoConnected
+            }
         } finally {
             if (!up) link.close()
         }

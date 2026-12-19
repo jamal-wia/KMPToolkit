@@ -64,12 +64,15 @@ internal class FakeBluetooth(private val log: CallLog) : BluetoothPort {
     /** Whether each request asked for the communication mode too. */
     val modes: MutableList<Boolean> = mutableListOf()
 
+    /** A link of its own for a device that must not share [link]. */
+    val links: MutableMap<Int, MutableStateFlow<LinkState>> = mutableMapOf()
+
     override fun request(deviceId: Int, holdMode: Boolean): CommunicationLink {
         if (refuses) throw CommunicationDeviceRefusedException(CommunicationDeviceRefusal.REFUSED)
         modes.add(holdMode)
         log.add("communication($deviceId)")
         return object : CommunicationLink {
-            override val state: StateFlow<LinkState> = link
+            override val state: StateFlow<LinkState> = links[deviceId] ?: link
 
             override fun reassert() = log.add("communication($deviceId).reassert")
 
@@ -405,6 +408,19 @@ class AndroidRoutingTest {
     fun `a headset that does not come up without the call mode is refused like any other`() = runTest {
         bluetooth.offered = listOf(SCO)
         bluetooth.link.value = LinkState(routed = false, scoConnected = false)
+
+        val error = refused {
+            open(FakeCatalog(BUILT_IN, SCO), InputSelection.BluetoothHeadset(callMode = BluetoothCallMode.AVOID))
+        }
+
+        assertEquals(UnsupportedCode.HARDWARE_ABSENT, error.reason?.code)
+        assertEquals("communication(4).close", log.calls.last())
+    }
+
+    @Test
+    fun `a classic headset without the call mode is not up by being routed alone`() = runTest {
+        bluetooth.offered = listOf(SCO)
+        bluetooth.link.value = LinkState(routed = true, scoConnected = false)
 
         val error = refused {
             open(FakeCatalog(BUILT_IN, SCO), InputSelection.BluetoothHeadset(callMode = BluetoothCallMode.AVOID))

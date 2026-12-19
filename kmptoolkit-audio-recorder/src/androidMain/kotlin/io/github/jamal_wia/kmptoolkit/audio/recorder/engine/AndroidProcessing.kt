@@ -48,7 +48,7 @@ internal fun sourceSignal(source: Int?): ActualSignal = when (source) {
     MediaRecorder.AudioSource.UNPROCESSED -> ActualSignal.RAW
     MediaRecorder.AudioSource.VOICE_RECOGNITION -> ActualSignal.SPEECH
     MediaRecorder.AudioSource.VOICE_COMMUNICATION -> ActualSignal.COMMUNICATION
-    MediaRecorder.AudioSource.MIC -> ActualSignal.DEFAULT
+    MediaRecorder.AudioSource.MIC -> ActualSignal.STANDARD
     else -> ActualSignal.UNKNOWN
 }
 
@@ -59,7 +59,7 @@ internal fun sourceSignal(source: Int?): ActualSignal = when (source) {
  * a feature the source inserts by itself can be turned off.
  *
  * An explicit [InputSignal.RAW] opens `UNPROCESSED`, [InputSignal.SPEECH] `VOICE_RECOGNITION` and
- * [InputSignal.DEFAULT] `MIC`, and nothing else:
+ * [InputSignal.STANDARD] `MIC`, and nothing else:
  * where the device cannot, the answer is a refusal, and a feature asked next to them is refused, because the features
  * need another source or an effect on top.
  *
@@ -97,7 +97,7 @@ internal class AndroidProcessing(
     }
 
     override fun signalSupport(signal: InputSignal): Support = when (signal) {
-        InputSignal.AUTO, InputSignal.SPEECH, InputSignal.DEFAULT -> Support.Supported
+        InputSignal.AUTO, InputSignal.SPEECH, InputSignal.STANDARD -> Support.Supported
         // Declared by the device, or there is no raw signal to open.
         InputSignal.RAW ->
             if (unprocessedSupported()) Support.Supported else Support.No(Unsupported(UnsupportedCode.HARDWARE_ABSENT))
@@ -106,7 +106,7 @@ internal class AndroidProcessing(
     override fun source(request: ProcessingRequest, signal: InputSignal): Int = when {
         signal == InputSignal.RAW -> MediaRecorder.AudioSource.UNPROCESSED
         signal == InputSignal.SPEECH -> MediaRecorder.AudioSource.VOICE_RECOGNITION
-        signal == InputSignal.DEFAULT -> MediaRecorder.AudioSource.MIC
+        signal == InputSignal.STANDARD -> MediaRecorder.AudioSource.MIC
         communication(request) -> MediaRecorder.AudioSource.VOICE_COMMUNICATION
         requested(request).isNotEmpty() -> MediaRecorder.AudioSource.VOICE_RECOGNITION
         unprocessedSupported() -> MediaRecorder.AudioSource.UNPROCESSED

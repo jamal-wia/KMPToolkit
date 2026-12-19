@@ -131,13 +131,13 @@ internal class AudioRecordEngine(
                 signalSupport(
                     raw = no(UnsupportedCode.COMBINATION_NOT_OFFERED),
                     speech = no(UnsupportedCode.COMBINATION_NOT_OFFERED),
-                    default = no(UnsupportedCode.COMBINATION_NOT_OFFERED),
+                    standard = no(UnsupportedCode.COMBINATION_NOT_OFFERED),
                 )
             } else {
                 signalSupport(
                     raw = processing.signalSupport(InputSignal.RAW),
                     speech = processing.signalSupport(InputSignal.SPEECH),
-                    default = processing.signalSupport(InputSignal.DEFAULT),
+                    standard = processing.signalSupport(InputSignal.STANDARD),
                 )
             },
         )
@@ -470,6 +470,7 @@ internal class AudioRecordEngine(
 
         fun pause(): EngineCallResult {
             paused.value = true
+            route?.paused()
             if (request.pause == PauseBehavior.RELEASE_INPUT) {
                 tracks.forEach { it.halt() }
                 tracks.forEach { it.release() }
@@ -487,16 +488,19 @@ internal class AudioRecordEngine(
                     return EngineCallResult.Failure(SESSION_REFUSED)
                 }
                 paused.value = false
+                route?.unpaused()
                 return EngineCallResult.Success
             }
             route?.resumed()
             if (!holdFocus() || !holdMode()) {
+                route?.paused()
                 releasePlayback()
                 return EngineCallResult.Failure(SESSION_REFUSED)
             }
             try {
                 tracks.forEach { it.create() }
             } catch (refused: CaptureRefusedException) {
+                route?.paused()
                 tracks.forEach { it.release() }
                 releaseMode()
                 return EngineCallResult.Failure(refused.error)
@@ -504,6 +508,7 @@ internal class AudioRecordEngine(
             paused.value = false
             val failure: RecorderError? = tracks.firstNotNullOfOrNull { it.start(RecorderOperation.RESUME) }
             if (failure != null) {
+                route?.paused()
                 tracks.forEach { it.halt() }
                 tracks.forEach { it.release() }
                 releaseMode()
@@ -692,6 +697,7 @@ internal class AudioRecordEngine(
                     bestEffort {
                         record.setSilenceListener { silenced ->
                             emit(index, EngineEvent.Silenced(silenced))
+                            if (silenced) route?.silenced()
                             // Told on every change of the record's configuration, not only when silencing ends.
                             if (wasSilenced.getAndUpdate { silenced } && !silenced) route?.unsilenced()
                             attached?.let { refreshProcessing(it, record) }
@@ -707,6 +713,7 @@ internal class AudioRecordEngine(
                 // A silenced start has no configuration change to wait for.
                 if (isMicrophone && bestEffort { record.isSilenced } == true) {
                     wasSilenced.value = true
+                    route?.silenced()
                     emit(index, EngineEvent.Silenced(true))
                 }
                 attached?.let { refreshProcessing(it, record) }
@@ -834,7 +841,7 @@ internal class AudioRecordEngine(
                         EngineEvent.InterruptionEnded(shouldResume = true)
                     }
                     emit(index, event)
-                    if (!calling) route?.unsilenced()
+                    if (calling) route?.silenced() else route?.unsilenced()
                 }
 
                 /** Reads into [samples] and returns the number of values, or the platform's negative error code. */

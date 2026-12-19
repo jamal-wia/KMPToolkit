@@ -118,17 +118,17 @@ class AndroidInputSignalTest {
         harness.records.unprocessed = true
 
         val opened = assertIs<EngineOpenResult.Opened>(
-            open(harness.engine(processing)) { inputSignal = InputSignal.DEFAULT },
+            open(harness.engine(processing)) { inputSignal = InputSignal.STANDARD },
         )
 
         assertEquals(listOf<Int?>(MediaRecorder.AudioSource.MIC), sourcesBuilt())
-        assertEquals(ActualSignal.DEFAULT, opened.input?.signal)
+        assertEquals(ActualSignal.STANDARD, opened.input?.signal)
     }
 
     @Test
     fun `an explicit default with a required feature is refused like any explicit signal`() = runTest {
         val result = open(harness.engine(processing)) {
-            inputSignal = InputSignal.DEFAULT
+            inputSignal = InputSignal.STANDARD
             this.processing = ProcessingRequest(echoCancellation = Toggle.ON)
         }
 
