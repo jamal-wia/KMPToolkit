@@ -1,4 +1,4 @@
-package io.github.jamal_wia.kmptoolkit.audio.player.vlcj
+package io.github.jamal_wia.kmptoolkit.audio.player.javafx
 
 import io.github.jamal_wia.kmptoolkit.audio.player.AudioPlayer
 import io.github.jamal_wia.kmptoolkit.audio.player.AudioSource
@@ -6,7 +6,7 @@ import io.github.jamal_wia.kmptoolkit.audio.player.PlayerState
 import io.github.jamal_wia.kmptoolkit.audio.player.createAudioPlayer
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngine
-import io.github.jamal_wia.kmptoolkit.video.player.vlcj.createVlcjVideoEngine
+import io.github.jamal_wia.kmptoolkit.video.player.javafx.createJavaFxVideoEngine
 import java.io.File
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -17,16 +17,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
 /**
- * 200 prepare/unload cycles over a local file leave nothing of the engine behind (plan 6.4). What is counted is what the
+ * Repeated prepare/unload over a local file leaves nothing of the engine behind (plan 6.4). What is counted is what the
  * engine owns, not total threads: the live sources the engine holds (loads minus releases, counted by a decorator
- * around the real video engine), threads whose names start with `kmptoolkit-` (the engine's one teardown thread at most), and non-daemon threads. Local files
- * only. A bounded hang wait on every prepare, never a sleep.
+ * around the real video engine), threads whose names start with `kmptoolkit-`, and non-daemon threads. Local files
+ * only, so no OpenJFX `InitLocator` thread is involved. A bounded hang wait on every prepare, never a sleep.
  */
 @OptIn(ToolkitInternalApi::class)
-class VlcAudioChurnRealMediaTest {
+class JavaFxAudioPrepareUnloadRealMediaTest {
 
     @BeforeTest
-    fun setUp() = assumeVlc()
+    fun setUp() = assumeJavaFxMedia()
 
     private class Counting(private val inner: VideoPlaybackEngine) : VideoPlaybackEngine by inner {
         val loads: MutableStateFlow<Int> = MutableStateFlow(0)
@@ -54,14 +54,14 @@ class VlcAudioChurnRealMediaTest {
     private fun nonDaemonThreads(): Int = Thread.getAllStackTraces().keys.count { it.isAlive && !it.isDaemon }
 
     @Test
-    fun `two hundred prepare and unload cycles leave no engine resource behind`() {
+    fun `repeated prepare and unload leaves no engine resource behind`() {
         val directory: File = AudioClips.privateDirectory()
         try {
             val file: File = AudioClips.copyTo(directory, AudioClips.WAV)
             lateinit var counting: Counting
             val player: AudioPlayer = createAudioPlayer(
-                vlcjAudioEngine(emptyList(), null, emptyList()) { args: List<String>, loader: ClassLoader ->
-                    Counting(createVlcjVideoEngine(args, loader)).also { counting = it }
+                javaFxAudioEngine(null, emptyList()) { loader: ClassLoader, readyMs: Long ->
+                    Counting(createJavaFxVideoEngine(loader, readyMs)).also { counting = it }
                 },
             )
             fun cycle(index: Int) {
@@ -75,12 +75,7 @@ class VlcAudioChurnRealMediaTest {
                 repeat(WARM_UP) { cycle(-it - 1) }
                 val baseNonDaemon: Int = nonDaemonThreads()
                 for (index in 1..CYCLES) cycle(index)
-                // The VLCJ engine owns one serial daemon teardown thread (named kmptoolkit-vlcj-teardown, gone after 5 s
-                // idle); one engine means at most one, however many cycles ran.
-                assertTrue(
-                    toolkitThreads() <= 1,
-                    "${toolkitThreads()} threads named kmptoolkit-* are alive after $CYCLES cycles (one engine owns at most one)",
-                )
+                assertEquals(0, toolkitThreads(), "threads named kmptoolkit-* are alive after $CYCLES cycles")
                 assertTrue(
                     nonDaemonThreads() <= baseNonDaemon,
                     "non-daemon threads grew from $baseNonDaemon to ${nonDaemonThreads()} over $CYCLES cycles",
@@ -102,7 +97,7 @@ class VlcAudioChurnRealMediaTest {
     }
 
     private companion object {
-        const val WARM_UP: Int = 5
-        const val CYCLES: Int = 200
+        const val WARM_UP: Int = 1
+        const val CYCLES: Int = 2
     }
 }

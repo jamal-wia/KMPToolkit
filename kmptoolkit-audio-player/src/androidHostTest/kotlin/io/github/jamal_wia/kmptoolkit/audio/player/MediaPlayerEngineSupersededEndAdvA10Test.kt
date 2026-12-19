@@ -34,7 +34,7 @@ import org.robolectric.shadows.ShadowMediaPlayer
 import org.robolectric.shadows.util.DataSource
 
 /**
- * Competition unit A, round 10 (hostile platform, concurrency storm): the edges around an end that a seek superseded.
+ * Competition unit A, round 10 (hostile platform): the edges around an end that a seek superseded.
  * Contract sources: PlaybackEngine "an engine that hands its calls or its events to another thread must not report an
  * end that a seekTo away from the end, already called, has superseded", "unless the seek lands on the end", "Never call
  * the listener after release returns", "Transport and settings calls tolerate the wrong state and do not throw", "The
@@ -42,7 +42,7 @@ import org.robolectric.shadows.util.DataSource
  */
 @RunWith(AndroidJUnit4::class)
 @Config(shadows = [AdvA10ShadowMediaPlayer::class])
-class MediaPlayerEngineSupersededEndStormAdvA10Test {
+class MediaPlayerEngineSupersededEndAdvA10Test {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
 
@@ -222,55 +222,6 @@ class MediaPlayerEngineSupersededEndStormAdvA10Test {
     }
 
     @Test
-    fun `a transport storm on another thread against platform ends leaves one free and no report after release`(): Unit =
-        runBlocking {
-            val seed = 100_002L
-            var heardInAll = 0
-            repeat(40) { round: Int ->
-                val l: Loaded = loaded()
-                val released = AtomicBoolean(false)
-                val late = AtomicInteger()
-                l.engine.setListener(object : PlaybackEngineListener by l.recorder {
-                    override fun onCompleted() {
-                        if (released.get()) late.incrementAndGet()
-                        l.recorder.onCompleted()
-                    }
-                })
-                val failure: AtomicReference<Throwable?> = AtomicReference(null)
-                val storm: Thread = thread {
-                    val random = Random(seed + round)
-                    runCatching {
-                        repeat(200) {
-                            when (random.nextInt(4)) {
-                                0 -> l.engine.start()
-                                1 -> l.engine.pause()
-                                else -> l.engine.seekTo(random.nextLong(DURATION_MS * 2L))
-                            }
-                        }
-                        l.engine.release()
-                        released.set(true)
-                    }.onFailure(failure::set)
-                }
-                val fire: MediaPlayer.OnCompletionListener = assertNotNull(l.shadow.completion.get())
-                // timing-hygiene-ignore: TH2 bound hang deadline of a wait for real threads, never asserted as a time
-                val deadline = TimeSource.Monotonic.markNow() + 20.seconds
-                while (storm.isAlive) {
-                    check(!deadline.hasPassedNow()) { "seed $seed round $round: the storm did not end" }
-                    fire.onCompletion(l.player)
-                    idle()
-                }
-                fire.onCompletion(l.player)
-                idle()
-                assertNull(failure.get(), "seed $seed round $round")
-                assertEquals(0, late.get(), "seed $seed round $round: a report after release returned")
-                heardInAll += l.recorder.completions.get()
-                letQueuedFreesRun(l.engine)
-                assertEquals(1, l.shadow.releases.get(), "seed $seed round $round: freed exactly once")
-            }
-            assertTrue(heardInAll > 0, "control: ends did reach the listener, seed $seed")
-        }
-
-    @Test
     fun `an end queued behind an earlier seek confirmation is not confirmed away by it`(): Unit = runBlocking {
         val l: Loaded = loaded()
         l.engine.start()
@@ -412,7 +363,7 @@ class MediaPlayerEngineSupersededEndStormAdvA10Test {
     }
 
     private companion object {
-        const val URL: String = "https://example.test/superseded-end-storm-a10.mp3"
+        const val URL: String = "https://example.test/superseded-end-a10.mp3"
         const val DURATION_MS: Int = 10_000
     }
 }

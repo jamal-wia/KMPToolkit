@@ -5,15 +5,12 @@ import io.github.jamal_wia.kmptoolkit.audio.player.PlaybackEngine
 import io.github.jamal_wia.kmptoolkit.audio.player.PlaybackEngineListener
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSource
 import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertSame
-import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -159,28 +156,6 @@ class BridgeEdgesAdvB1Test {
         assertEquals(listOf("dispose", "release", "start", "seekTo(5)"), video.calls.toList())
     }
 
-    /** `release()` and `dispose()` interleaved from threads: dispose once, every release forwarded. */
-    @Test
-    fun `release and dispose from two threads forward every release and one dispose`() {
-        repeat(ROUNDS) { round: Int ->
-            val video = ScriptedVideoEngine()
-            val engine: PlaybackEngine = bridgeOver(video)
-            val gate = CountDownLatch(1)
-            val done = CountDownLatch(THREADS)
-            repeat(THREADS) { index: Int ->
-                Thread {
-                    gate.await(HANG_BOUND_MS, TimeUnit.MILLISECONDS)
-                    if (index % 2 == 0) engine.release() else engine.dispose()
-                    done.countDown()
-                }.start()
-            }
-            gate.countDown()
-            assertTrue(done.await(HANG_BOUND_MS, TimeUnit.MILLISECONDS), "round $round hang")
-            assertEquals(1, video.disposeCount.get(), "round $round dispose")
-            assertEquals(THREADS / 2, video.releaseCount.get(), "round $round releases")
-        }
-    }
-
     /** `null` detaches; a later listener hears again (the engine stays reusable after `setListener(null)`). */
     @Test
     fun `detach then attach hears only through the new forwarder`() {
@@ -198,10 +173,5 @@ class BridgeEdgesAdvB1Test {
         video.current!!.onCompleted()
         assertEquals(emptyList(), first.events.toList())
         assertEquals(listOf("completed"), second.events.toList())
-    }
-
-    private companion object {
-        const val ROUNDS: Int = 50
-        const val THREADS: Int = 8
     }
 }

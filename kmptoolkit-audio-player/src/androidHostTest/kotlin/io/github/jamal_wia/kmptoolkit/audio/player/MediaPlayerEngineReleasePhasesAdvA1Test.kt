@@ -4,7 +4,6 @@ import android.content.Context
 import android.media.MediaPlayer
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -37,7 +36,7 @@ import org.robolectric.shadows.util.DataSource
  */
 @RunWith(AndroidJUnit4::class)
 @Config(shadows = [AdvA1ShadowMediaPlayer::class])
-class MediaPlayerEngineReleaseStormAdvA1Test {
+class MediaPlayerEngineReleasePhasesAdvA1Test {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val created: MutableStateFlow<List<MediaPlayer>> = MutableStateFlow(emptyList())
@@ -72,7 +71,7 @@ class MediaPlayerEngineReleaseStormAdvA1Test {
     }
 
     /**
-     * Seeded (seed [SEED]) storm: the load is never cancelled, `engine.release()` ends it in phase 0 (open parked before
+     * In every phase the load is never cancelled, `engine.release()` ends it in phase 0 (open parked before
      * `setDataSource`), 1 (parked after it), 2 (parked in `prepareAsync`), 4 (the platform reports an error while
      * preparing). Phases 0, 1, 2 and 4 must end the load with a throwable (a load must not report success for a
      * released source); every created player is released exactly once; nothing is reachable.
@@ -81,10 +80,8 @@ class MediaPlayerEngineReleaseStormAdvA1Test {
     fun `release in every phase of a load ends the load with a failure and frees every player once`() =
         runTest(timeout = 300.seconds) {
             coroutineScope {
-                val random = Random(SEED)
-                repeat(ITERATIONS) { iteration: Int ->
-                    val phase: Int = listOf(0, 1, 2, 4)[random.nextInt(4)]
-                    val message = "seed=$SEED iteration=$iteration phase=$phase"
+                for (phase in listOf(0, 1, 2, 4)) {
+                    val message = "phase=$phase"
                     val before: Int = created.value.size
                     val parked: OpenGate = gate()
                     val loading: Deferred<Throwable?>
@@ -180,9 +177,7 @@ class MediaPlayerEngineReleaseStormAdvA1Test {
         }
 
     private companion object {
-        const val URL: String = "https://example.test/adv-a1-storm.mp3"
-        const val NEVER_URL: String = "https://example.test/adv-a1-storm-never.mp3"
-        const val SEED: Int = 1127
-        const val ITERATIONS: Int = 40
+        const val URL: String = "https://example.test/adv-a1-phases.mp3"
+        const val NEVER_URL: String = "https://example.test/adv-a1-phases-never.mp3"
     }
 }

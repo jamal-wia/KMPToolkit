@@ -85,7 +85,7 @@ val testPackage: String = "io.github.jamal_wia.kmptoolkit.audio.player.vlcj"
 
 val realMediaClasses: List<String> = listOf(
     "VlcAudioPlaybackRealMediaTest",
-    "VlcAudioChurnRealMediaTest",
+    "VlcAudioPrepareUnloadRealMediaTest",
     "VlcAudioLoadTimeoutRealMediaTest",
     "VlcAudioFakeVersusRealMediaTest",
     "VlcAudioRefusedOptionRealMediaTest",

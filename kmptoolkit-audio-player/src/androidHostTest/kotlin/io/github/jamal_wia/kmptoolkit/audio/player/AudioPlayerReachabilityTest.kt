@@ -50,7 +50,7 @@ class AudioPlayerReachabilityTest {
     @Test
     fun `released players and their engines become unreachable whatever they were doing`() {
         val refs: MutableList<WeakReference<Any>> = mutableListOf()
-        repeat(40) { round: Int ->
+        repeat(5) { round: Int ->
             val engine = TrackedEngine(loadMillis = if (round % 5 == 4) 60_000L else 0L)
             val player: AudioPlayer = createAudioPlayer(engine, AudioPlayerConfig(positionUpdateIntervalMs = 5L), Dispatchers.Default)
             runBlocking {

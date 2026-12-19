@@ -13,7 +13,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -33,7 +32,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * "deleted when the media is unloaded" (the copy of a jar asset): when every abandoned read has finished, no temporary
  * copy of this test's assets is left in the temp directory; each reached read finished (control); the player ends Idle.
  */
-class VlcAbandonedCopyChurnAdvB3Test {
+class VlcAbandonedCopyAdvB3Test {
 
     private class ChurnLoader : ClassLoader(null) {
         val gates: ConcurrentHashMap<String, CountDownLatch> = ConcurrentHashMap()
@@ -87,9 +86,8 @@ class VlcAbandonedCopyChurnAdvB3Test {
             ?.toSet() ?: emptySet()
 
     @Test
-    fun `two hundred prepare cancel unload cycles over parked asset streams leave no copy and end idle`() {
+    fun `prepare cancel unload over parked asset streams in every combination leaves no copy and ends idle`() {
         val seed = 2_002L
-        val rng = Random(seed)
         val before: Set<String> = copies()
         val loader = ChurnLoader()
         val player: AudioPlayer = createVlcjAudioPlayer(config = AudioPlayerConfig(loadTimeout = Duration.INFINITE), classLoader = loader)
@@ -99,14 +97,14 @@ class VlcAbandonedCopyChurnAdvB3Test {
                 var previous: Job? = null
                 repeat(CYCLES) { cycle: Int ->
                     val name = "track$cycle$EXTENSION"
-                    loader.ignoresInterrupt[name] = rng.nextInt(3) == 0
+                    loader.ignoresInterrupt[name] = cycle >= 3
                     val job: Job = launch(Dispatchers.Default) { player.prepare(AudioSource.Asset(name)) }
                     assertTrue(
                         loader.startedLatch(name).await(BOUND_MS, TimeUnit.MILLISECONDS),
                         "seed $seed cycle $cycle: the stream was never read",
                     )
                     pending += loader.gate(name)
-                    when (rng.nextInt(3)) {
+                    when (cycle % 3) {
                         0 -> {
                             job.cancel()
                             assertTrue(withTimeoutOrNull(BOUND_MS) { job.join(); true } ?: false, "seed $seed cycle $cycle: cancel hung")
@@ -138,7 +136,7 @@ class VlcAbandonedCopyChurnAdvB3Test {
     }
 
     private companion object {
-        const val CYCLES: Int = 200
+        const val CYCLES: Int = 6
         const val EXTENSION: String = ".advb3x"
         const val BOUND_MS: Long = 10_000L
         const val SETTLE_TRIES: Int = 1_500

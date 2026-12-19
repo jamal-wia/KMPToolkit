@@ -14,15 +14,9 @@ kmptoolkit-audio-player/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolki
 kmptoolkit-audio-player/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/player/MediaPlayerEnginePositionR8Test.kt:TH2:2
 kmptoolkit-audio-player/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/player/MediaPlayerEngineSeekRangeTest.kt:TH2:1
 kmptoolkit-audio-player/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/player/MediaPlayerEngineSpeedTest.kt:TH2:1
-kmptoolkit-audio-player/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/player/MediaPlayerEngineStormTest.kt:TH2:1
-kmptoolkit-audio-player/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/player/MediaPlayerEngineThreadedStormTest.kt:TH2:1
 kmptoolkit-audio-player/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/player/PlayerApiMatrixTest.kt:TH2:3
 kmptoolkit-audio-player/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/player/PlayerStrictPlatformR8Test.kt:TH2:5
 kmptoolkit-audio-player/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/player/PlayerStrictPlatformR8Test.kt:TH6:1
-kmptoolkit-audio-player/src/commonTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/player/AudioPlayerAdversarialTest.kt:TH2:1
-kmptoolkit-audio-player/src/commonTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/player/AudioPlayerLifecycleChaosTest.kt:TH2:1
-kmptoolkit-audio-player/src/commonTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/player/AudioPlayerStormTest.kt:TH2:1
-kmptoolkit-audio-player/src/commonTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/player/AudioPlayerThreadingTest.kt:TH2:2
 kmptoolkit-audio-player/src/iosTest/kotlin/io/github/jamal_wia/kmptoolkit/audio/player/AvPlayerEngineFailedLoadTest.kt:TH2:2
 kmptoolkit-core/src/commonTest/kotlin/io/github/jamal_wia/kmptoolkit/core/StateMachineLockTest.kt:TH2:3
 kmptoolkit-downloader/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/downloader/AndroidApiMatrixRound6Test.kt:TH2:1

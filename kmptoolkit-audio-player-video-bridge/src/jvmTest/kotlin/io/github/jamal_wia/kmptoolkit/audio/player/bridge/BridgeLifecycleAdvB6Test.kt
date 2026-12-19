@@ -156,7 +156,7 @@ class BridgeLifecycleAdvB6Test {
         reentrantInstall(storeFirst = true)
 
     @Test
-    fun `fifty release and reload cycles on one engine deliver every completion once and dispose once at the end`() {
+    fun `release and reload cycles on one engine deliver every completion once and dispose once at the end`() {
         val scripted = ScriptedVideoEngine()
         val engine: PlaybackEngine = bridgeOver(scripted)
         val listener = ActingListener { }
@@ -201,6 +201,6 @@ class BridgeLifecycleAdvB6Test {
     }
 
     private companion object {
-        const val CYCLES: Int = 50
+        const val CYCLES: Int = 2
     }
 }

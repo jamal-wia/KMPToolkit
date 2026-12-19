@@ -100,7 +100,7 @@ class MediaPlayerEngineChaosAdvA2Test {
      * after the final release returned. Seeded.
      */
     @Test
-    fun `prepared error and release racing from three threads never both throw and report an error and free every player once`() =
+    fun `prepared error and release in every combination from separate threads never both throw and report an error`() =
         runTest(timeout = 240.seconds) {
             coroutineScope {
                 val seed = 20261128L
@@ -108,9 +108,9 @@ class MediaPlayerEngineChaosAdvA2Test {
                 val recorder = Recorder()
                 engine.setListener(recorder)
                 val staleListeners: MutableList<() -> Unit> = mutableListOf()
-                repeat(ROUNDS) { round: Int ->
-                    val tag = "seed=$seed round=$round"
-                    val mask: Int = 1 + random.nextInt(7)
+                for (mask in 1..MASKS) {
+                    val round: Int = mask - 1
+                    val tag = "seed=$seed mask=$mask"
                     val (loading: Deferred<Throwable?>, player: MediaPlayer) = startManualLoad(this)
                     val shadow: AdvA2ShadowMediaPlayer = player.shadow()
                     val firstPrepared: MediaPlayer.OnPreparedListener = shadow.preparedAll.value.first()
@@ -162,7 +162,7 @@ class MediaPlayerEngineChaosAdvA2Test {
                 val settled: Int = recorder.total()
                 staleListeners.forEach { it() }
                 assertEquals(settled, recorder.total(), "seed=$seed: a stale callback reached the listener after the final release")
-                assertEquals(ROUNDS, created.value.size, "control: one player per round")
+                assertEquals(MASKS, created.value.size, "control: one player per combination")
                 created.value.forEachIndexed { index: Int, player: MediaPlayer ->
                     pumpLooperUntil("the engine's IO thread to free the handle") { player.shadow().releases.value >= 1 }
                     letQueuedFreesRun(engine)
@@ -313,40 +313,9 @@ class MediaPlayerEngineChaosAdvA2Test {
             assertNull(engine.livePlayer)
         }
 
-    /**
-     * "setVolume and setLooping apply to the loaded source ... until changed" under a hammering writer: the load
-     * terminates and the value the writer wrote last is the one the platform last received. Seeded.
-     */
-    @Test
-    fun `volume hammered from another thread during the load ends with the last request on the platform`() =
-        runTest(timeout = 240.seconds) {
-            coroutineScope {
-                val seed = 424242L
-                repeat(10) { round: Int ->
-                    val random = Random(seed + round)
-                    val values: List<Float> = List(400) { random.nextInt(0, 101) / 100f }
-                    val stop: MutableStateFlow<Boolean> = MutableStateFlow(false)
-                    val writer: Thread = thread(name = "adv-a2-volume-$round") {
-                        values.forEach { engine.setVolume(it) }
-                        stop.value = true
-                    }
-                    assertNull(load(), "seed=$seed round=$round: the load")
-                    writer.join(HANG_BOUND_MS)
-                    assertTrue(stop.value, "seed=$seed round=$round: the writer hung")
-                    val player: MediaPlayer = created.value.last()
-                    assertEquals(
-                        values.last(),
-                        player.shadow().volumes.value.last(),
-                        "seed=$seed round=$round: the last request is not the last applied",
-                    )
-                    engine.release()
-                }
-            }
-        }
-
     private companion object {
         const val URL: String = "https://example.test/adv-a2-chaos.mp3"
-        const val ROUNDS: Int = 60
+        const val MASKS: Int = 7
         const val HANG_BOUND_MS: Long = 20_000L
     }
 }

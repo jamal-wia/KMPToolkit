@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 class NoJavaFxChurnAdvB4Test {
 
     @Test
-    fun `without OpenJFX five hundred create prepare release cycles leave no thread and no player behind`() {
+    fun `without OpenJFX create prepare release cycles leave no thread and no player behind`() {
         val entries: List<String> = System.getProperty("java.class.path").split(File.pathSeparator)
         val kept: List<String> = entries.filterNot { File(it).name.startsWith("javafx-") }
         assertTrue(kept.size < entries.size, "control: the OpenJFX jars were on the test classpath")

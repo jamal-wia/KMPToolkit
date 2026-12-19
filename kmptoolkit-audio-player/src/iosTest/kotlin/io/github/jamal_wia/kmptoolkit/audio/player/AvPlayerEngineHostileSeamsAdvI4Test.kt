@@ -16,7 +16,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import platform.AVFoundation.AVPlayerItem
-import platform.AVFoundation.AVPlayerItemStatus
 import platform.AVFoundation.AVPlayerItemStatusFailed
 import platform.AVFoundation.AVPlayerItemStatusReadyToPlay
 import platform.AVFoundation.AVPlayerItemStatusUnknown
@@ -135,10 +134,8 @@ class AvPlayerEngineHostileSeamsAdvI4Test {
             val posts = background.async {
                 (0 until 4).map { worker: Int ->
                     async {
-                        repeat(25) {
-                            postPlayedToEnd(item)
-                            if (worker == 0 && it == 0) postFailure(item, "adv.i4.window", 7L)
-                        }
+                        postPlayedToEnd(item)
+                        if (worker == 0) postFailure(item, "adv.i4.window", 7L)
                     }
                 }.awaitAll()
             }

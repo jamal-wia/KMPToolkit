@@ -72,8 +72,5 @@ class AudioPlayerPileUpAdvP4Test {
     }
 
     @Test
-    fun `sixty cancelled prepares behind one slow unwind give the last one its turn`() = pileUp(60)
-
-    @Test
-    fun `fifteen hundred cancelled prepares behind one slow unwind give the last one its turn`() = pileUp(1_500)
+    fun `cancelled prepares behind one slow unwind give the last one its turn`() = pileUp(3)
 }

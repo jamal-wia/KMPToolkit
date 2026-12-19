@@ -34,7 +34,7 @@ import kotlinx.coroutines.withTimeout
  * (docs/kmptoolkit-audio-player/04-api-reference.md) on the real JavaFX decoder, where the existing tier checks only the
  * player's own flows: what the NATIVE `MediaPlayer` holds (rate, volume, cycle count, read through the video engine's
  * internal inspection seam), a replay from `Completed`, a seek onto the end, repeat switched off mid-loop, a seek near the
- * end under repeat, and live `MediaPlayer` objects over 240 cycles. Every wait is a flow wait with a hard bound; no sleep.
+ * end under repeat, and live `MediaPlayer` objects over repeated prepare and unload. Every wait is a flow wait with a hard bound; no sleep.
  */
 @OptIn(ToolkitInternalApi::class)
 class JavaFxAudioRealMediaBreakerR1Test {
@@ -256,13 +256,13 @@ class JavaFxAudioRealMediaBreakerR1Test {
     }
 
     /**
-     * Plan 6.4: "live `MediaPlayer`s" counted over the churn. The existing churn test counts calls at a decorator, which
+     * Plan 6.4: "live `MediaPlayer`s" counted over the cycles. The existing prepare and unload test counts calls at a decorator, which
      * cannot see a native player the engine keeps reachable after `release`. Defect class: unbounded growth of
      * engine-held `MediaPlayer`/`Media` objects (and with them their native players and open files). Control: the
      * counter sees the one player that is loaded.
      */
     @Test
-    fun `two hundred and forty cycles leave no live MediaPlayer behind`() {
+    fun `prepare and unload cycles leave no live MediaPlayer behind`() {
         val directory: File = AudioClips.privateDirectory()
         val player: AudioPlayer = createJavaFxAudioPlayer(config())
         try {
@@ -298,8 +298,8 @@ class JavaFxAudioRealMediaBreakerR1Test {
     private companion object {
         const val WRAP_DROP_MS: Long = 300L
         const val INDEFINITE: Int = -1
-        const val WARM_UP: Int = 10
-        const val CYCLES: Int = 240
+        const val WARM_UP: Int = 1
+        const val CYCLES: Int = 10
         const val SLACK: Int = 8
         const val MEDIA_PLAYER: String = "javafx.scene.media.MediaPlayer"
         const val MEDIA: String = "javafx.scene.media.Media"

@@ -32,7 +32,7 @@ import org.robolectric.shadows.util.DataSource
  * wait of the load that loaded it. The engine's `preparing` cell holds the suspended load so that `release()` can end it;
  * once the wait is over, by prepared, error, release or cancellation, the cell must be empty again, otherwise the finished
  * load (and through it its caller's coroutine context) stays reachable from a loaded, playing engine (docs
- * 05-platform-notes: nothing of a load outlives it; PlayerSoakR11Test: the player retains "no source or error").
+ * 05-platform-notes: nothing of a load outlives it).
  * White-box on purpose: the retention cannot be observed through the public surface under Robolectric.
  */
 @RunWith(AndroidJUnit4::class)
