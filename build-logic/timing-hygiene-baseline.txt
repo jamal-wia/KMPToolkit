@@ -114,7 +114,7 @@ kmptoolkit-permission/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/
 kmptoolkit-permission/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/permission/PermissionContentionRound12Test.kt:TH1:1
 kmptoolkit-permission/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/permission/PermissionContentionRound12Test.kt:TH2:2
 kmptoolkit-permission/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/permission/PermissionRequestFlowCancelStormTest.kt:TH2:2
-kmptoolkit-permission/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/permission/PermissionRequestFlowRationaleStormTest.kt:TH2:2
+kmptoolkit-permission/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/permission/PermissionRequestFlowExplanationStormTest.kt:TH2:2
 kmptoolkit-permission/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/permission/PermissionRequestFlowStormTest.kt:TH2:2
 kmptoolkit-permission/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/permission/SpecialAccessScreenLaunchTest.kt:TH6:1
 kmptoolkit-permission/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/permission/StaleDialogStarvationTest.kt:TH2:2
