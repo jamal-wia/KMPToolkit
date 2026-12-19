@@ -35,6 +35,9 @@ public sealed interface ExplanationMoment {
 
     /** The device has no hardware for the capability. */
     public data object HardwareAbsent : ExplanationMoment
+
+    /** The app's notification channel is switched off, or its channel group is ([groupBlocked]). */
+    public data class NotificationChannelDisabled(public val groupBlocked: Boolean) : ExplanationMoment
 }
 
 /**
@@ -105,6 +108,9 @@ public enum class AvailabilityHandling {
  *   never asked included, the flow reports the service without asking, stopping for it or not as
  *   [settingsOnly] says.
  * @param hardwareAbsent what to do when the device lacks the hardware.
+ * @param notificationChannelDisabled what to do when the channel of a
+ *   [CommonPermission.NotificationChannel] is switched off. Looked at only on a usable grant: a missing
+ *   grant is asked for first, since the app-wide switch overrides every channel.
  */
 public data class ExplanationPolicy(
     public val beforeFirstRequest: Boolean = false,
@@ -116,6 +122,7 @@ public data class ExplanationPolicy(
     public val restricted: Boolean = false,
     public val serviceDisabled: AvailabilityHandling = AvailabilityHandling.Ignore,
     public val hardwareAbsent: AvailabilityHandling = AvailabilityHandling.End,
+    public val notificationChannelDisabled: AvailabilityHandling = AvailabilityHandling.Ignore,
     // A new moment adds its property last and keeps the previous constructor and copy() as
     // @Deprecated(level = HIDDEN) overloads for binary compatibility, as UploaderDatabaseConfig does.
 )
@@ -150,6 +157,9 @@ public sealed interface NotGrantedReason {
 
     /** The device-wide [service] is off. */
     public data class ServiceDisabled(public val service: DeviceService) : NotGrantedReason
+
+    /** The app's notification channel is switched off, or its channel group is ([groupBlocked]). */
+    public data class NotificationChannelDisabled(public val groupBlocked: Boolean) : NotGrantedReason
 
     /** The permission does not exist here ([PermissionStatus.Unavailable]). */
     public data object Unavailable : NotGrantedReason

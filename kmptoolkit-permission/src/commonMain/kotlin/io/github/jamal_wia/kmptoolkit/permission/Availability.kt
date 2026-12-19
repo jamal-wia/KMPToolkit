@@ -11,6 +11,9 @@ public enum class DeviceService {
 
     /** The Bluetooth radio switch. */
     Bluetooth,
+
+    /** The NFC switch. Android only: iOS has none. */
+    Nfc,
 }
 
 /**
@@ -42,6 +45,15 @@ public sealed interface PermissionAvailability {
         public val canOpenSettings: Boolean,
         public val readsAsRefusal: Boolean = false,
     ) : PermissionAvailability
+
+    /**
+     * The app's notification channel behind a [CommonPermission.NotificationChannel] is switched off, or
+     * its channel group is. Android 8+ only.
+     *
+     * @param groupBlocked whether the channel's group is off (Android 9+). Reported before the channel's
+     *   own switch, which does nothing while the group is off.
+     */
+    public data class NotificationChannelDisabled(public val groupBlocked: Boolean) : PermissionAvailability
 }
 
 /**

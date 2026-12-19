@@ -199,7 +199,7 @@ internal class IosPermissionController(
     /** iOS has a public link to the app's own page only; there is none to the Bluetooth switch. */
     override fun openServiceSettings(service: DeviceService): Boolean = when (service) {
         DeviceService.Location -> openSettingsPage(UIApplicationOpenSettingsURLString)
-        DeviceService.Bluetooth -> false
+        DeviceService.Bluetooth, DeviceService.Nfc -> false
     }
 
     override fun openSettings(permission: Permission): Boolean {

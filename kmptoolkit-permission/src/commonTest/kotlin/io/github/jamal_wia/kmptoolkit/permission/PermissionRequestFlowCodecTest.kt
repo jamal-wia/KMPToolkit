@@ -15,6 +15,8 @@ class PermissionRequestFlowCodecTest {
         ExplanationMoment.PartialGrant,
         ExplanationMoment.Restricted,
         ExplanationMoment.HardwareAbsent,
+        ExplanationMoment.NotificationChannelDisabled(groupBlocked = false),
+        ExplanationMoment.NotificationChannelDisabled(groupBlocked = true),
     ) + DeviceService.entries.map { ExplanationMoment.ServiceDisabled(it) }
 
     private val allMoments: List<ExplanationMoment> =
@@ -28,6 +30,8 @@ class PermissionRequestFlowCodecTest {
         NotGrantedReason.HardwareAbsent,
         NotGrantedReason.Unavailable,
         NotGrantedReason.SettingsUnavailable,
+        NotGrantedReason.NotificationChannelDisabled(groupBlocked = false),
+        NotGrantedReason.NotificationChannelDisabled(groupBlocked = true),
     ) + DeviceService.entries.map { NotGrantedReason.ServiceDisabled(it) } +
         allMoments.map { NotGrantedReason.Declined(it) } +
         allMoments.map { NotGrantedReason.StillMissingAfterSettings(it) }
@@ -90,7 +94,7 @@ class PermissionRequestFlowCodecTest {
         listOf(
             "", "v1", "v1|", "idle", "v2|idle", "v1|idle|x", "v1|Idle", "v1|requesting", "v1|explain",
             "v1|explain|settingsOnly", "v1|explain|settingsOnly|later", "v1|explain|later|appSettings",
-            "v1|return", "v1|return|", "v1|return|settingsOnly|x", "v1|return|serviceDisabled:nfc",
+            "v1|return", "v1|return|", "v1|return|settingsOnly|x", "v1|return|serviceDisabled:wifi",
             "v1|return|stillMissing:", "v1|return|" + "stillMissing:".repeat(100_000) + "settingsOnly",
             "v1|notGranted", "v1|notGranted|declined:", "v1|notGranted|because",
         ).forEach { assertNull(PermissionFlowState.fromSavedString(it), it.take(80)) }

@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.StateFlow
  * | status `Restricted` | restricted |
  * | a service off, status usable or `PermanentlyDenied` (unless ignored) | service |
  * | a service off that reads as refusal ([PermissionAvailability.ServiceDisabled.readsAsRefusal]), status not usable, whatever the policy | service |
+ * | notification channel or its group off, status usable (unless ignored) | channel |
  * | status `Granted` | none |
  * | status `Limited` | partial grant |
  * | status `PermanentlyDenied`, or nothing would show | settings only |
@@ -78,7 +79,7 @@ import kotlinx.coroutines.flow.StateFlow
  * | `AwaitingExplanation` | `refresh()`, the obstacle changed | what the fresh read decides; `Idle` where that would be a request |
  * | `Idle` | `refresh()`, usable and nothing blocks it | `Granted` / `Limited` (`NotGranted(PartialOnly)` if full access is required), else unchanged |
  * | `Granted` / `Limited` | `refresh()` | the current grant; `Idle` if revoked or blocked |
- * | `NotGranted` | `refresh()` | `Granted` / `Limited` if now usable; `Idle` if the reason was a fact (`Restricted`, `HardwareAbsent`, `ServiceDisabled`, `Unavailable`) that no longer holds; else unchanged |
+ * | `NotGranted` | `refresh()` | `Granted` / `Limited` if now usable; `Idle` if the reason was a fact (`Restricted`, `HardwareAbsent`, `ServiceDisabled`, `NotificationChannelDisabled`, `Unavailable`) that no longer holds; else unchanged |
  * | any but `Requesting` | `reset()` | `Idle` |
  * | `Idle` | `restore(saved)` | `saved` |
  *
@@ -307,6 +308,8 @@ public class PermissionRequestFlow(
         NotGrantedReason.HardwareAbsent -> reading.availability != PermissionAvailability.HardwareAbsent
         is NotGrantedReason.ServiceDisabled ->
             (reading.availability as? PermissionAvailability.ServiceDisabled)?.service != service
+        is NotGrantedReason.NotificationChannelDisabled ->
+            (reading.availability as? PermissionAvailability.NotificationChannelDisabled)?.groupBlocked != groupBlocked
         else -> false
     }
 

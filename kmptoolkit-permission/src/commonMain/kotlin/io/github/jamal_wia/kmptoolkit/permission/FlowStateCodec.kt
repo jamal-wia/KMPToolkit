@@ -8,6 +8,8 @@ private const val SEPARATOR: Char = '|'
 private const val STILL_MISSING_PREFIX: String = "stillMissing:"
 private const val SERVICE_DISABLED_PREFIX: String = "serviceDisabled:"
 private const val DECLINED_PREFIX: String = "declined:"
+private const val CHANNEL_DISABLED: String = "notificationChannelDisabled"
+private const val GROUP_DISABLED: String = "notificationGroupDisabled"
 
 /** What is left of [state] once the process that drove it is gone. */
 internal fun settledForSaving(state: PermissionFlowState): PermissionFlowState = when {
@@ -53,6 +55,7 @@ internal fun decodeFlowState(value: String): PermissionFlowState? {
 private fun encode(service: DeviceService): String = when (service) {
     DeviceService.Location -> "location"
     DeviceService.Bluetooth -> "bluetooth"
+    DeviceService.Nfc -> "nfc"
 }
 
 private fun decodeService(token: String): DeviceService? = DeviceService.entries.firstOrNull { encode(it) == token }
@@ -75,6 +78,7 @@ private fun encode(moment: ExplanationMoment): String = when (moment) {
     ExplanationMoment.Restricted -> "restricted"
     is ExplanationMoment.ServiceDisabled -> SERVICE_DISABLED_PREFIX + encode(moment.service)
     ExplanationMoment.HardwareAbsent -> "hardwareAbsent"
+    is ExplanationMoment.NotificationChannelDisabled -> if (moment.groupBlocked) GROUP_DISABLED else CHANNEL_DISABLED
 }
 
 private fun decodeMoment(token: String): ExplanationMoment? {
@@ -96,6 +100,8 @@ private fun decodeMoment(token: String): ExplanationMoment? {
         name == "partialGrant" -> ExplanationMoment.PartialGrant
         name == "restricted" -> ExplanationMoment.Restricted
         name == "hardwareAbsent" -> ExplanationMoment.HardwareAbsent
+        name == CHANNEL_DISABLED -> ExplanationMoment.NotificationChannelDisabled(groupBlocked = false)
+        name == GROUP_DISABLED -> ExplanationMoment.NotificationChannelDisabled(groupBlocked = true)
         name.startsWith(SERVICE_DISABLED_PREFIX) ->
             ExplanationMoment.ServiceDisabled(decodeService(name.removePrefix(SERVICE_DISABLED_PREFIX)) ?: return null)
         else -> return null
@@ -114,6 +120,7 @@ private fun encode(reason: NotGrantedReason): String = when (reason) {
     is NotGrantedReason.ServiceDisabled -> SERVICE_DISABLED_PREFIX + encode(reason.service)
     NotGrantedReason.Unavailable -> "unavailable"
     NotGrantedReason.SettingsUnavailable -> "settingsUnavailable"
+    is NotGrantedReason.NotificationChannelDisabled -> if (reason.groupBlocked) GROUP_DISABLED else CHANNEL_DISABLED
 }
 
 private fun decodeReason(token: String): NotGrantedReason? = when {
@@ -124,6 +131,8 @@ private fun decodeReason(token: String): NotGrantedReason? = when {
     token == "hardwareAbsent" -> NotGrantedReason.HardwareAbsent
     token == "unavailable" -> NotGrantedReason.Unavailable
     token == "settingsUnavailable" -> NotGrantedReason.SettingsUnavailable
+    token == CHANNEL_DISABLED -> NotGrantedReason.NotificationChannelDisabled(groupBlocked = false)
+    token == GROUP_DISABLED -> NotGrantedReason.NotificationChannelDisabled(groupBlocked = true)
     token.startsWith(DECLINED_PREFIX) ->
         decodeMoment(token.removePrefix(DECLINED_PREFIX))?.let(NotGrantedReason::Declined)
     token.startsWith(STILL_MISSING_PREFIX) ->

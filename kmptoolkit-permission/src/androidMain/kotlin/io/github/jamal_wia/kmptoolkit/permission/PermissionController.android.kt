@@ -693,6 +693,8 @@ internal class AndroidPermissionController(
                 Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE),
                 Intent(Settings.ACTION_BLUETOOTH_SETTINGS),
             )
+
+            DeviceService.Nfc -> emptyList()
         }
         return openScreen(SystemScreenRequest(candidates, context, ServiceSettingsScreen(service)), service)
     }

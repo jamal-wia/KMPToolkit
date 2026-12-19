@@ -97,7 +97,8 @@ public interface PermissionController {
 
     /**
      * Opens the most specific Settings screen there is for [permission]: the app's notification
-     * settings for [CommonPermission.Notifications], a special access's own screen, the default-apps
+     * settings for [CommonPermission.Notifications], the channel's page for a
+     * [CommonPermission.NotificationChannel] that is switched off (Android), a special access's own screen, the default-apps
      * screen for a role, and otherwise the app's own page in system settings.
      *
      * The app is backgrounded by this; nothing tells you what the user did there. [observe] — or
@@ -112,7 +113,7 @@ public interface PermissionController {
 
     /**
      * Whether the capability behind [permission] can be used on this device right now, the grant aside:
-     * missing hardware, or a device-wide service that is off. Never shows UI and never throws.
+     * missing hardware, a device-wide service that is off, or a switched-off notification channel. Never shows UI and never throws.
      *
      * The default is [PermissionAvailability.Available]: the right answer for a controller that knows
      * nothing more, such as a test double.
