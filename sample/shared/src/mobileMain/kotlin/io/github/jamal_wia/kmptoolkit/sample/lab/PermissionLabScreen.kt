@@ -44,6 +44,9 @@ public class PermissionScenario(
     public val requiresFullAccess: Boolean = false,
 )
 
+/** The channel of the "Notification channel" scenario; the Android application creates it. */
+public const val LAB_CHANNEL_ID: String = "lab-orders"
+
 private val SCENARIOS: List<PermissionScenario> = listOf(
     PermissionScenario("Camera", CommonPermission.Camera),
     PermissionScenario("Location (full access needed)", CommonPermission.Location, requiresFullAccess = true),
@@ -51,6 +54,8 @@ private val SCENARIOS: List<PermissionScenario> = listOf(
     PermissionScenario("Photos", CommonPermission.PhotoLibrary),
     PermissionScenario("Bluetooth", CommonPermission.BluetoothConnect),
     PermissionScenario("Motion activity", CommonPermission.MotionActivity),
+    PermissionScenario("Notification channel", CommonPermission.NotificationChannel(LAB_CHANNEL_ID)),
+    PermissionScenario("NFC", CommonPermission.Nfc),
 )
 
 /** Every moment stops, so that each explanation can be seen. */
@@ -64,6 +69,7 @@ private val EVERY_MOMENT: ExplanationPolicy = ExplanationPolicy(
     restricted = true,
     serviceDisabled = AvailabilityHandling.Explain,
     hardwareAbsent = AvailabilityHandling.Explain,
+    notificationChannelDisabled = AvailabilityHandling.Explain,
 )
 
 /** The permission screen: each explanation moment of the flow, and the checklist to walk them. */

@@ -1,5 +1,10 @@
 package io.github.jamal_wia.kmptoolkit.sample.lab
 
+import android.app.NotificationChannel
+import android.app.NotificationChannelGroup
+import android.app.NotificationManager
+import android.content.Context
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -25,6 +30,7 @@ class PermissionLabActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        createLabChannel()
         val lab: PermissionLab = PermissionLab.get(application as SampleApplication)
         setContent {
             KMPToolkitTheme {
@@ -41,6 +47,18 @@ class PermissionLabActivity : ComponentActivity() {
         }
     }
 }
+
+/** The channel and group the channel checks switch off. Creating them again changes nothing. */
+private fun Context.createLabChannel() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    val manager: NotificationManager = getSystemService(NotificationManager::class.java)
+    manager.createNotificationChannelGroup(NotificationChannelGroup(LAB_GROUP_ID, "Lab"))
+    val channel = NotificationChannel(LAB_CHANNEL_ID, "Lab orders", NotificationManager.IMPORTANCE_DEFAULT)
+    channel.group = LAB_GROUP_ID
+    manager.createNotificationChannel(channel)
+}
+
+private const val LAB_GROUP_ID: String = "lab"
 
 /** One per process: the controller outlives a recreated activity, and the checklist file has one writer. */
 private class PermissionLab(application: SampleApplication) {
