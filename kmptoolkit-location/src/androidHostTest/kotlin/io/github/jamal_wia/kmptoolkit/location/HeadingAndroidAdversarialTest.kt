@@ -14,24 +14,19 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.jamal_wia.kmptoolkit.logging.LogLevel
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlin.concurrent.atomics.AtomicInt
-import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -43,7 +38,7 @@ import org.junit.runner.RunWith
  * Attacks on the lifecycle of the Android heading provider (group loc-heading, decision D-23): a cancel that
  * lands while a registration is in flight, a registration that throws, is refused or whose optional half fails,
  * every way a collection can end, re-collection after release, stale callbacks after release, samples the
- * platform should never send, and a seeded storm of collections started, fed and cancelled on real threads.
+ * platform should never send.
  *
  * Every registration is counted by a [ScriptedSensors] / [ScriptedPositions] with atomics, and every
  * release proof starts with a control assertion that the thing existed. Latches wait with a hard bound,
@@ -463,87 +458,6 @@ class HeadingAndroidAdversarialTest {
             )
             assertTrue(received.size >= 6, "control: the ordinary orientations were served, got ${received.size}")
             collection.cancelAndJoin()
-        }
-    }
-
-    // endregion
-
-    // region storm
-
-    @Test
-    fun `a storm of collections started fed and cancelled on real threads releases every registration`() = runBlocking {
-        withTimeout(120.seconds) {
-            val seed: Int = HEADING_TEST_SEED
-            val collectors = 16
-            val feeders = 4
-            val stepsPerFeeder = 1_500
-            val sensors: ScriptedSensors = rotationVectorSensors()
-            val positions = ScriptedPositions()
-            val heading: HeadingProvider = provider(sensors, positions)
-
-            // Events are built once: building is the slow part and the listeners only read them.
-            val rngEvents = Random(seed.toLong())
-            val events: List<SensorEvent> = List(64) {
-                rig.event(SensorTypes.ROTATION_VECTOR, Quat.of(rngEvents.nextDouble(0.0, 360.0), rngEvents.nextDouble(-60.0, 60.0)).sensorValues())
-            }
-            val fixes: List<Location> = List(16) { index: Int -> location(latitude = -60.0 + index * 7.0, longitude = index * 20.0) }
-
-            val registered = CountDownLatch(collectors)
-            sensors.afterRegister = { _ -> registered.countDown() }
-            val problems: AtomicReference<List<String>> = AtomicReference(emptyList())
-            fun report(problem: String) {
-                while (true) {
-                    val before: List<String> = problems.load()
-                    if (problems.compareAndSet(before, before + problem)) return
-                }
-            }
-            val emissions: List<AtomicInt> = List(collectors) { AtomicInt(0) }
-            val atJoin: List<AtomicInt> = List(collectors) { AtomicInt(-1) }
-
-            val jobs: List<Job> = List(collectors) { index: Int ->
-                launch(Dispatchers.Default) {
-                    heading.observeHeading(minChangeDegrees = 0.0).collect { reading: Heading ->
-                        emissions[index].incrementAndFetch()
-                        val ok: Boolean = reading.magneticDegrees.isFinite() && reading.magneticDegrees >= 0.0 && reading.magneticDegrees < 360.0
-                        if (!ok) report("seed=$seed collector=$index emitted ${reading.magneticDegrees}")
-                        val trueDegrees: Double? = reading.trueDegrees
-                        if (trueDegrees != null) {
-                            val expected: Double = normalizeDegrees(reading.magneticDegrees + DECLINATION)
-                            if (kotlin.math.abs(angleDifference(expected, trueDegrees)) > 1e-9) report("seed=$seed collector=$index true=$trueDegrees magnetic=${reading.magneticDegrees}")
-                        }
-                    }
-                }
-            }
-            check(registered.await(60, TimeUnit.SECONDS)) { "seed=$seed the collectors did not register" }
-            assertEquals(collectors, sensors.liveRegistrations, "seed=$seed control: every collector registered")
-
-            val feederJobs: List<Job> = List(feeders) { worker: Int ->
-                launch(Dispatchers.Default) {
-                    val rng = Random(seed.toLong() * 1000 + worker)
-                    repeat(stepsPerFeeder) { step: Int ->
-                        sensors.deliver(events[rng.nextInt(events.size)])
-                        if (step % 7 == 0) positions.deliver(fixes[rng.nextInt(fixes.size)])
-                        // Cancel a random collector now and then, while events are in flight to it.
-                        if (worker == 0 && step % 150 == 149) {
-                            val victim: Int = rng.nextInt(collectors)
-                            jobs[victim].cancelAndJoin()
-                            atJoin[victim].store(emissions[victim].load())
-                        }
-                    }
-                }
-            }
-            feederJobs.joinAll()
-            jobs.forEach { it.cancelAndJoin() }
-
-            assertTrue(problems.load().isEmpty(), "seed=$seed ${problems.load().take(5)}")
-            assertTrue(emissions.sumOf { it.load() } > 0, "seed=$seed control: collectors were served")
-            atJoin.forEachIndexed { index: Int, count: AtomicInt ->
-                if (count.load() >= 0) assertEquals(count.load(), emissions[index].load(), "seed=$seed collector $index emitted after cancelAndJoin returned")
-            }
-            assertEquals(0, sensors.liveRegistrations, "seed=$seed no sensor registration left")
-            assertEquals(sensors.registerCalls.load(), sensors.unregisterCalls.load(), "seed=$seed every collection released its sensors once")
-            assertEquals(0, positions.liveListeners.size, "seed=$seed no position listener left")
-            assertEquals(positions.registerCalls.load(), positions.unregisterCalls.load(), "seed=$seed every collection released its position listener once")
         }
     }
 

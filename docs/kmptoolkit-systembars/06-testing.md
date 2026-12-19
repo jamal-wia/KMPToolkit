@@ -107,7 +107,7 @@ prove:
   release after three consecutive attempts that read nothing, cancellation (a read parked forever
   while the host drops below `STARTED` or the composable leaves), a late completion after
   cancellation, and that reads never overlap. `AutoSystemBarsIconStyleLifecycleTest` keeps every
-  assertion and takes the same kind of fake in its setup only; the churn, fuzz, insets and
+  assertion and takes the same kind of fake in its setup only; the start/stop, toggle, fuzz, insets and
   zero-interval probe classes run as before. The fake
   asserts that `onSampled` fires after a suspended read finished, never while it is parked; it does
   not assert a duration lower bound, because the production clock is the wall clock and cannot be

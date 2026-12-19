@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.systembars
 
+import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -32,4 +33,23 @@ internal class RecordingSystemBarsController(
     fun forceReapply() {
         reapplyToPlatform()
     }
+}
+
+/** A state flow that runs [afterNextRead] once, right after the next read: a competing writer lands at an exact point. */
+@OptIn(ExperimentalForInheritanceCoroutinesApi::class)
+internal class HookedFlow<T>(private val inner: MutableStateFlow<T>) : MutableStateFlow<T> by inner {
+    var afterNextRead: (() -> Unit)? = null
+
+    override var value: T
+        get() {
+            val read: T = inner.value
+            afterNextRead?.let { hook ->
+                afterNextRead = null
+                hook()
+            }
+            return read
+        }
+        set(value) {
+            inner.value = value
+        }
 }

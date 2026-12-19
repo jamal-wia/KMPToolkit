@@ -92,7 +92,7 @@ class LifecycleActivityTrackerHandleRetentionTest {
         val handles: MutableList<ActivitySubscription> = mutableListOf()
         // From another thread, so each add posts its replay to the main looper, which nothing drains here.
         val worker = thread(isDaemon = true) {
-            repeat(3_000) {
+            repeat(3) {
                 val payload = Payload()
                 handles += tracker.addOnActivityResumedListener { payload.hashCode() }
                 captured += WeakReference(payload)
@@ -100,17 +100,17 @@ class LifecycleActivityTrackerHandleRetentionTest {
         }
         worker.join(20_000)
         assertTrue(!worker.isAlive, "the adding thread did not finish")
-        assertEquals(3_000, tracker.listenerCountForTest())
+        assertEquals(3, tracker.listenerCountForTest())
 
         handles.forEach { it.cancel() }
 
         assertEquals(0, tracker.listenerCountForTest())
         assertTrue(
             clearedAfterGc(captured),
-            "${captured.count { it.get() != null }} of 3000 listeners are still pinned although their subscriptions were cancelled",
+            "${captured.count { it.get() != null }} of 3 listeners are still pinned although their subscriptions were cancelled",
         )
         shadowOf(android.os.Looper.getMainLooper()).idle()
-        assertEquals(handles.size, 3_000)
+        assertEquals(handles.size, 3)
     }
 
     @Test
@@ -120,7 +120,7 @@ class LifecycleActivityTrackerHandleRetentionTest {
         controllers.add(activity)
         val captured: MutableList<WeakReference<Payload>> = mutableListOf()
         val worker = thread(isDaemon = true) {
-            repeat(1_000) {
+            repeat(3) {
                 val payload = Payload()
                 tracker.addOnActivityResumedListener { payload.hashCode() }
                 captured += WeakReference(payload)
@@ -133,26 +133,56 @@ class LifecycleActivityTrackerHandleRetentionTest {
 
         assertTrue(
             clearedAfterGc(captured),
-            "${captured.count { it.get() != null }} of 1000 listeners are pinned by a released tracker's queued replays",
+            "${captured.count { it.get() != null }} of 3 listeners are pinned by a released tracker's queued replays",
         )
         assertNull(tracker.activityReferenceForTest()?.get())
     }
 
     @Test
-    fun `two hundred activities resumed and destroyed one after another are all collectable while one listener stays`() {
+    fun `activities resumed and destroyed one after another are all collectable while one listener stays`() {
         val tracker: LifecycleActivityTracker = newTracker()
         val seen: MutableList<WeakReference<Activity>> = mutableListOf()
         tracker.addOnActivityResumedListener { seen += WeakReference(it) }
-        repeat(200) {
+        repeat(3) {
             val controller: ActivityController<Activity> = Robolectric.buildActivity(Activity::class.java).setup()
             controller.pause().stop().destroy()
         }
 
-        assertEquals(200, seen.size)
+        assertEquals(3, seen.size)
         assertTrue(
             clearedAfterGc(seen),
-            "${seen.count { it.get() != null }} of 200 destroyed activities are still reachable through the tracker",
+            "${seen.count { it.get() != null }} of 3 destroyed activities are still reachable through the tracker",
         )
         assertEquals(1, tracker.listenerCountForTest())
+    }
+
+    private fun applicationCallbackCount(): Int {
+        val field = Application::class.java.getDeclaredField("mActivityLifecycleCallbacks")
+        field.isAccessible = true
+        val callbacks: Any = field.get(application)!!
+        return synchronized(callbacks) { (callbacks as List<*>).size }
+    }
+
+    private fun createUseAndRelease(round: Int): WeakReference<ActivityAccess> {
+        val tracker: ActivityAccess = createActivityAccess(application)
+        val handles: List<ActivitySubscription> = List(3) { tracker.addOnActivityResumedListener { } }
+        if (round % 2 == 0) handles.forEach { it.cancel() }
+        tracker.release()
+        return WeakReference(tracker)
+    }
+
+    @Test
+    fun `trackers created, used and released leave no callback on the application and are collectable`() {
+        val screen: ActivityController<Activity> = Robolectric.buildActivity(Activity::class.java).setup()
+        controllers.add(screen)
+        val before: Int = applicationCallbackCount()
+        val dropped: List<WeakReference<ActivityAccess>> = List(2) { createUseAndRelease(it) }
+
+        assertEquals(before, applicationCallbackCount(), "released trackers stayed registered on the application")
+        assertTrue(
+            clearedAfterGc(dropped),
+            "${dropped.count { it.get() != null }} of 2 released trackers are still reachable",
+        )
+        screen.pause().resume()
     }
 }

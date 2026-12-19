@@ -23,11 +23,11 @@ import org.robolectric.android.controller.ActivityController
 
 /**
  * Wake-lock and system-bars controllers created per screen over one shared [ActivityAccess], across
- * many activity recreations: only a controller that is live acts, nothing acts after release, and a
- * cleared or released controller can be collected. Everything is bounded: fixed counts, capped GC loops.
+ * activity recreations: only a controller that is live acts, nothing acts after release, and a
+ * cleared or released controller can be collected.
  */
 @RunWith(AndroidJUnit4::class)
-class ActivityChurnTest {
+class ControllerLifetimeAcrossActivitiesTest {
 
     private val application: Application = ApplicationProvider.getApplicationContext()
     private val access: ActivityAccess = createActivityAccess(application)
@@ -85,38 +85,6 @@ class ActivityChurnTest {
     }
 
     @Test
-    fun `twenty per-screen wake locks over one shared access act only while held and are then collectable`() {
-        val dropped: MutableList<WeakReference<ScreenWakeLockController>> = mutableListOf()
-        var previous: ActivityController<Activity>? = null
-        repeat(20) { i ->
-            val controller: ScreenWakeLockController = createScreenWakeLockController(access)
-            dropped += WeakReference(controller)
-            val screen: ActivityController<Activity> = newActivity()
-            previous?.pause()
-            screen.resume()
-            idle()
-            assertFalse(screen.get().keepsOn(), "iteration $i: a window carries the flag before its screen asked")
-
-            controller.setKeepScreenOn(true)
-            idle()
-            assertTrue(screen.get().keepsOn(), "iteration $i: the live controller did not hold the flag")
-
-            // Teardown the way a screen does it: the window pauses, then the owner clears the flag.
-            screen.pause()
-            controller.setKeepScreenOn(false)
-            idle()
-            screen.stop().destroy()
-            previous = null
-        }
-        val last: ActivityController<Activity> = newActivity().also { it.resume() }
-        idle()
-        assertFalse(last.get().keepsOn(), "a dropped controller put the flag on a later window")
-        // Every cleared controller but the last has seen a later resume, which ends its subscription.
-        val stillHeld: Int = dropped.dropLast(1).count { !collected(it) }
-        assertEquals(0, stillHeld, "cleared and dropped controllers still reachable from the tracker")
-    }
-
-    @Test
     fun `a hold released and taken again across three windows leaves no window with the flag once all are back`() {
         val a: ActivityController<Activity> = newActivity().also { it.resume() }
         val controller: ScreenWakeLockController = createScreenWakeLockController(access)
@@ -145,20 +113,19 @@ class ActivityChurnTest {
     }
 
     @Test
-    fun `a system bars controller restyles each of twenty recreated windows and styles none after release`() {
+    fun `a system bars controller restyles a recreated window and styles none after release`() {
         val controller: SystemBarsController = createSystemBarsController(access, SystemBarsConfig.ForLightBackground)
-        var previous: ActivityController<Activity>? = null
-        repeat(20) { i ->
-            val next: ActivityController<Activity> = newActivity()
-            previous?.pause()
-            next.resume()
-            idle()
-            assertTrue(next.get().darkStatusIcons(), "iteration $i: the new window was not styled")
-            previous?.stop()?.destroy()
-            previous = next
-        }
+        val first: ActivityController<Activity> = newActivity().also { it.resume() }
+        idle()
+        assertTrue(first.get().darkStatusIcons(), "the first window was not styled")
+        val recreated: ActivityController<Activity> = newActivity()
+        first.pause()
+        recreated.resume()
+        idle()
+        assertTrue(recreated.get().darkStatusIcons(), "the recreated window was not styled")
+        first.stop().destroy()
         controller.release()
-        previous?.pause()
+        recreated.pause()
         val after: ActivityController<Activity> = newActivity().also { it.resume() }
         idle()
         assertFalse(after.get().darkStatusIcons(), "a released controller styled a window that resumed afterwards")

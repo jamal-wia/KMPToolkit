@@ -1,6 +1,5 @@
 package io.github.jamal_wia.kmptoolkit.systembars
 
-import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -14,24 +13,6 @@ import kotlin.test.assertEquals
  * competing push happens between `release()`'s read of the state and its write.
  */
 class ReleaseAtomicityTest {
-
-    @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
-    private class HookedFlow<T>(private val inner: MutableStateFlow<T>) : MutableStateFlow<T> by inner {
-        var afterNextRead: (() -> Unit)? = null
-
-        override var value: T
-            get() {
-                val read: T = inner.value
-                afterNextRead?.let { hook ->
-                    afterNextRead = null
-                    hook()
-                }
-                return read
-            }
-            set(value) {
-                inner.value = value
-            }
-    }
 
     @Test
     fun `a push landing during release does not make its id available again`() {

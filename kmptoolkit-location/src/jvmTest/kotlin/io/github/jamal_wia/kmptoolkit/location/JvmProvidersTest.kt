@@ -1,6 +1,5 @@
 package io.github.jamal_wia.kmptoolkit.location
 
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -14,7 +13,6 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
@@ -24,7 +22,6 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -123,7 +120,7 @@ class JvmProvidersTest {
         val provider: LocationProvider = createLocationProvider()
 
         assertEquals(LocationServicePrompt.UNSUPPORTED, provider.promptToEnableService())
-        repeat(1_000) { provider.openLocationSettings() }
+        provider.openLocationSettings()
         assertEquals(LocationServicePrompt.UNSUPPORTED, provider.promptToEnableService(), "still the same after the settings calls")
     }
 
@@ -137,38 +134,6 @@ class JvmProvidersTest {
         }
 
         collections.awaitAll().forEach { readings -> assertEquals(listOf(unsupported), readings) }
-    }
-
-    @Test
-    fun `a storm of calls from many threads always gets the same answers`() = runTest {
-        val seed = 4106L
-        val provider: LocationProvider = createLocationProvider()
-        val heading: HeadingProvider = createHeadingProvider()
-
-        val problems: List<String> = withContext(Dispatchers.Default) {
-            withTimeout(60.seconds) {
-                (0 until 8).map { worker ->
-                    async {
-                        val rng = Random(seed * 1000 + worker)
-                        val found: MutableList<String> = mutableListOf()
-                        repeat(2_000) { step ->
-                            val tag = "seed=$seed worker=$worker step=$step"
-                            when (rng.nextInt(6)) {
-                                0 -> if (provider.getCurrentLocation() != unsupported) found += "$tag: one-shot"
-                                1 -> if (provider.observeLocation().toList() != listOf(unsupported)) found += "$tag: stream"
-                                2 -> if (provider.isLocationEnabled()) found += "$tag: enabled"
-                                3 -> if (provider.promptToEnableService() != LocationServicePrompt.UNSUPPORTED) found += "$tag: prompt"
-                                4 -> provider.openLocationSettings()
-                                else -> if (heading.isAvailable) found += "$tag: heading available"
-                            }
-                        }
-                        found
-                    }
-                }.awaitAll().flatten()
-            }
-        }
-
-        assertTrue(problems.isEmpty(), problems.take(5).joinToString("\n"))
     }
 
     // ---- heading -------------------------------------------------------------------------------

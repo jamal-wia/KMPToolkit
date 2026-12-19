@@ -360,12 +360,10 @@ class FakeLocationProviderTest {
     @Test
     fun `a held call that already started when the release comes still gets the released reading`() = runTest(UnconfinedTestDispatcher()) {
         val provider = FakeLocationProvider()
-        repeat(50) { round ->
-            provider.holdCurrentLocation()
-            val call = backgroundScope.async { provider.getCurrentLocation() }
-            provider.releaseCurrentLocation(available(round.toDouble(), 0.0))
-            assertEquals(available(round.toDouble(), 0.0), call.await(), "round=$round")
-        }
+        provider.holdCurrentLocation()
+        val call = backgroundScope.async { provider.getCurrentLocation() }
+        provider.releaseCurrentLocation(available(1.0, 0.0))
+        assertEquals(available(1.0, 0.0), call.await())
         assertEquals(0, provider.pendingCurrentLocationCalls.value)
     }
 

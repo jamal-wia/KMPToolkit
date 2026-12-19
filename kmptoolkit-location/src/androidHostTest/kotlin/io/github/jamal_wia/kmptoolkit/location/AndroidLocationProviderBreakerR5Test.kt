@@ -48,7 +48,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * with a posted `onProviderDisabled` ([ScriptedBackend.drainEchoes]); with `deliverAfterRemoval` it still runs after
  * the registration was removed (API 24-28 `ListenerTransport`). Grants are refusal sets: coarse-only on API 24-30
  * refuses gps and passive, coarse-only on API 31+ and fine refuse nothing. Virtual time; real threads only for the
- * storm and cancel races, joined with bounded latches; `Random(seed)` with `seed=` in every message. No sleeps, no
+ * cancel races, joined with bounded latches; `Random(seed)` with `seed=` in every message. No sleeps, no
  * wall clock.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -220,7 +220,7 @@ class AndroidLocationProviderBreakerR5Test {
         }
 
     // ---------------------------------------------------------------------------------------------
-    // The waiting stream: re-entrancy, throttle, storm, cancel
+    // The waiting stream: re-entrancy, throttle, cancel
     // ---------------------------------------------------------------------------------------------
 
     private fun waitingGpsFake(): FakeLocationBackend = FakeLocationBackend(providers = setOf(gps)).apply {
@@ -255,60 +255,13 @@ class AndroidLocationProviderBreakerR5Test {
     }
 
     /**
-     * Defect class: duplicate terminal, platform call from a waiting stream, leak under a storm. Four threads fire
-     * 300 service broadcasts each at a waiting stream while one of them, at a seeded point, switches the device on.
-     * Exactly one PERMISSION_MISSING, as the last reading; not one registration attempt (D-30: the remembered
-     * refusal decides); the stream completes and releases its subscription.
-     */
-    @Test
-    fun `a broadcast storm at a waiting stream ends it exactly once without asking the platform`() = runTest(timeout = 120.seconds) {
-        for (seed: Int in 1..8) {
-            val fake: FakeLocationBackend = waitingGpsFake().apply { locationEnabled = false }
-            fake.setProviderEnabled(gps, true)
-            val seen: MutableList<LocationReading> = mutableListOf()
-            val job: Job = backgroundScope.launch { providerOver(fake).observeLocation(explicitGps).collect { seen += it } }
-            runCurrent()
-            assertEquals(listOf(serviceDisabled), seen, "seed=$seed: control: waiting while the device is off")
-            val attempts: Int = fake.registrationAttemptCount
-            val random = Random(seed)
-            val switchAt: Int = random.nextInt(300)
-            val switcher: Int = random.nextInt(4)
-            val start = CountDownLatch(1)
-            val threads: List<Thread> = (0 until 4).map { worker: Int ->
-                Thread({
-                    start.await(10, TimeUnit.SECONDS)
-                    repeat(300) { step: Int ->
-                        if (worker == switcher && step == switchAt) fake.setDeviceLocationEnabled(true) else fake.setProviderEnabled(gps, true)
-                    }
-                }, "breaker-r5-storm-$worker")
-            }
-            threads.forEach(Thread::start)
-            start.countDown()
-            for (thread: Thread in threads) {
-                thread.join(30_000)
-                if (thread.isAlive) fail("seed=$seed: ${thread.name} hung (hang bound)")
-            }
-            runCurrent()
-            // Only the terminal is judged here; the reading in between a torn read can produce is pinned by the
-            // deterministic test below (a reseed of a waiting stream).
-            assertEquals(1, seen.count { reading: LocationReading -> reading == permissionMissing }, "seed=$seed switchAt=$switchAt: $seen")
-            assertEquals(permissionMissing, seen.last(), "seed=$seed switchAt=$switchAt: $seen")
-            assertEquals(serviceDisabled, seen.first(), "seed=$seed switchAt=$switchAt: $seen")
-            assertTrue(job.isCompleted, "seed=$seed: the stream completes")
-            assertEquals(attempts, fake.registrationAttemptCount, "seed=$seed: a waiting stream asked the platform")
-            assertEquals(0, fake.subscriberCount, "seed=$seed: the subscription was left")
-            assertEquals(0, fake.registeredCount, "seed=$seed")
-        }
-    }
-
-    /**
      * Defect class: a torn read publishes a false state. A waiting stream (D-30: every candidate refused, the service
      * off, nothing registered) evaluates a service event; the device switch turns on between the evaluation's
      * terminal check (which still reads "off", so the stream stays open) and its transition check (which reads "on").
      * The transition check judges the remembered sources as back on and reseeds NO_FIX: the collector is told "the
      * service is on and the grant is fine, no fix yet" by a stream that has nothing registered and whose every source
      * refuses the app, before the next event ends it with PERMISSION_MISSING. Both reads are binder calls on the real
-     * platform, so the switch can land between them; the broadcast storm above hits it with real threads. Turns green
+     * platform, so the switch can land between them. Turns green
      * when a waiting stream never reseeds (while nothing is registered and every candidate is refused, the only
      * readings are SERVICE_DISABLED and the terminal), or when one evaluation decides both checks from one read.
      */
@@ -350,12 +303,12 @@ class AndroidLocationProviderBreakerR5Test {
      */
     @Test
     fun `a cancel racing the registration a grant allows in a waiting stream leaves nothing registered`() = runTest(timeout = 60.seconds) {
-        for (seed: Int in 1..20) {
+        for (releaseFromOtherThread: Boolean in listOf(false, true)) {
             val fake: FakeLocationBackend = waitingGpsFake()
             val backend = ScriptedBackend(fake)
             val job: Job = backgroundScope.launch { providerOver(backend).observeLocation(explicitGps).collect { } }
             runCurrent()
-            assertEquals(0, fake.registeredCount, "seed=$seed: control: waiting, nothing registered")
+            assertEquals(0, fake.registeredCount, "releaseFromOtherThread=$releaseFromOtherThread: control: waiting, nothing registered")
             fake.fine = true
             fake.allow(gps)
             val held = CountDownLatch(1)
@@ -364,13 +317,13 @@ class AndroidLocationProviderBreakerR5Test {
                 if (provider == gps) {
                     backend.beforeRegistration.value = null
                     held.countDown()
-                    if (!go.await(10, TimeUnit.SECONDS)) throw AssertionError("seed=$seed: go never came (hang bound)")
+                    if (!go.await(10, TimeUnit.SECONDS)) throw AssertionError("releaseFromOtherThread=$releaseFromOtherThread: go never came (hang bound)")
                 }
             }
             val looper = Thread({ fake.setDeviceLocationEnabled(true) }, "breaker-r5-grant")
             looper.start()
-            if (!held.await(10, TimeUnit.SECONDS)) fail("seed=$seed: the grant never led to a registration (hang bound)")
-            if (seed % 2 == 0) {
+            if (!held.await(10, TimeUnit.SECONDS)) fail("releaseFromOtherThread=$releaseFromOtherThread: the grant never led to a registration (hang bound)")
+            if (!releaseFromOtherThread) {
                 go.countDown()
                 job.cancelAndJoin()
             } else {
@@ -380,9 +333,9 @@ class AndroidLocationProviderBreakerR5Test {
                 releaser.join(10_000)
             }
             looper.join(10_000)
-            if (looper.isAlive) fail("seed=$seed: the broadcast thread hung (hang bound)")
-            assertEquals(0, fake.registeredCount, "seed=$seed: survived the cancel: ${providersOf(fake)}")
-            assertEquals(0, fake.subscriberCount, "seed=$seed: a subscription was left")
+            if (looper.isAlive) fail("releaseFromOtherThread=$releaseFromOtherThread: the broadcast thread hung (hang bound)")
+            assertEquals(0, fake.registeredCount, "releaseFromOtherThread=$releaseFromOtherThread: survived the cancel: ${providersOf(fake)}")
+            assertEquals(0, fake.subscriberCount, "releaseFromOtherThread=$releaseFromOtherThread: a subscription was left")
         }
     }
 

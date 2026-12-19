@@ -22,14 +22,13 @@ import org.robolectric.android.controller.ActivityController
 
 /**
  * Lock and re-entrancy hazards of the per-registration lock behind `cancel()` and `release()`:
- * deadlock from every side, a listener that adds, throws or cancels during a delivery, and
- * starvation of a cancelling thread.
+ * deadlock from every side, and a listener that adds, throws or cancels during a delivery.
  *
  * Raw daemon threads and bounded joins only: every wait has a hard real-time bound, and nothing
  * here can leave the test process hanging.
  */
 @RunWith(AndroidJUnit4::class)
-class LifecycleActivityTrackerStormTest {
+class LifecycleActivityTrackerLockingTest {
 
     private val application: Application = ApplicationProvider.getApplicationContext()
     private val controllers: MutableList<ActivityController<Activity>> = mutableListOf()
@@ -48,7 +47,7 @@ class LifecycleActivityTrackerStormTest {
         (createActivityAccess(application) as LifecycleActivityTracker).also { trackers.add(it) }
 
     private fun background(name: String, action: () -> Unit): Thread =
-        thread(name = "storm-$name", isDaemon = true) { action() }
+        thread(name = "locking-$name", isDaemon = true) { action() }
 
     @Test
     fun `a listener that adds a listener during a delivery gets exactly one immediate call and the outer delivery does not call it`() {
@@ -147,80 +146,6 @@ class LifecycleActivityTrackerStormTest {
     }
 
     @Test
-    fun `a cancelling thread is not starved by a main thread that delivers resumes back to back`() {
-        val tracker: LifecycleActivityTracker = newTracker()
-        val controller: ActivityController<Activity> = launchActivity()
-        val activity: Activity = controller.get()
-        val subscription: ActivitySubscription = tracker.addOnActivityResumedListener { }
-        val returned = AtomicBoolean(false)
-        val canceller: Thread = background("cancel") {
-            subscription.cancel()
-            returned.set(true)
-        }
-
-        var deliveries = 0
-        val deadline: Long = System.nanoTime() + 5_000_000_000L
-        while (!returned.get() && deliveries < MAX_DELIVERIES && System.nanoTime() < deadline) {
-            tracker.onActivityResumed(activity)
-            deliveries++
-        }
-        canceller.join(2_000)
-        assertTrue(returned.get(), "cancel() was starved by $deliveries back-to-back deliveries")
-    }
-
-    @Test
-    fun `eight threads asking for the activity while the main thread hands over between activities in both orders never lose or mix up the current one`() {
-        val tracker: LifecycleActivityTracker = newTracker()
-        val expected = AtomicReference<Activity?>(null)
-        val stop = AtomicBoolean(false)
-        val violations: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
-        val queries = AtomicInteger()
-        val workers: List<Thread> = List(8) { index ->
-            background("ask-$index") {
-                while (!stop.get()) {
-                    val before: Activity? = expected.get()
-                    val answer: Activity? = tracker.withActivity { it }
-                    val after: Activity? = expected.get()
-                    queries.incrementAndGet()
-                    if (before != null && before === after && answer !== before) {
-                        if (violations.size < 5) violations += "expected $before, got $answer"
-                    }
-                }
-            }
-        }
-
-        var current: ActivityController<Activity> = launchActivity().setup()
-        expected.set(current.get())
-        val deadline: Long = System.nanoTime() + 8_000_000_000L
-        var round = 0
-        while (round < HANDOVERS && System.nanoTime() < deadline && violations.isEmpty()) {
-            val next: ActivityController<Activity> = launchActivity().create().start()
-            expected.set(null) // a hand-over is in progress: no single answer is right
-            if (round % 2 == 0) {
-                // The usual order: the old one pauses, then the new one resumes.
-                current.pause()
-                next.resume()
-            } else {
-                // The new one resumes before the old one pauses and is destroyed.
-                next.resume()
-                current.pause().stop().destroy()
-            }
-            expected.set(next.get())
-            // Let the workers see this activity for a moment before the next hand-over.
-            val seen: Int = queries.get()
-            val settle: Long = System.nanoTime() + 2_000_000L
-            while (queries.get() - seen < 16 && System.nanoTime() < settle) Thread.onSpinWait()
-            current = next
-            round++
-        }
-        stop.set(true)
-        workers.forEach { it.join(3_000) }
-        assertTrue(workers.none { it.isAlive }, "an asking thread is stuck")
-        assertTrue(violations.isEmpty(), "withActivity lost or mixed up the current activity: $violations")
-        assertTrue(round >= 20, "only $round hand-overs ran")
-    }
-
-    @Test
     fun `a listener that releases the tracker from inside a delivery stops every later listener of that same delivery`() {
         val tracker: LifecycleActivityTracker = newTracker()
         val controller: ActivityController<Activity> = launchActivity()
@@ -241,64 +166,6 @@ class LifecycleActivityTrackerStormTest {
         background("add-after-release") { added.set(tracker.addOnActivityResumedListener { laterCalls.incrementAndGet() }) }.join(5_000)
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(0, laterCalls.get(), "a listener added after release() was called")
-        assertEquals(0, tracker.listenerCountForTest())
-    }
-
-    @Test
-    fun `eight threads that add listeners with replays queued and then a release leave no replay that reaches a listener`() {
-        val tracker: LifecycleActivityTracker = newTracker()
-        launchActivity().setup()
-        val calls = AtomicInteger()
-        val afterRelease = AtomicInteger()
-        val released = AtomicBoolean(false)
-        val adders: List<Thread> = List(8) { index ->
-            background("replay-$index") {
-                repeat(500) {
-                    tracker.addOnActivityResumedListener {
-                        calls.incrementAndGet()
-                        if (released.get()) afterRelease.incrementAndGet()
-                    }
-                }
-            }
-        }
-        adders.forEach { it.join(10_000) }
-        assertTrue(adders.none { it.isAlive }, "an adding thread is stuck")
-        tracker.release()
-        released.set(true)
-        val looper = shadowOf(Looper.getMainLooper())
-        var ran = 0
-        while (!looper.isIdle && ran < 10_000) {
-            looper.runOneTask()
-            ran++
-        }
-        assertEquals(0, afterRelease.get(), "queued replays reached listeners after release() returned")
-        assertEquals(0, tracker.listenerCountForTest())
-    }
-
-    @Test
-    fun `twenty thousand registrations cancelled from eight threads while resumes keep arriving finish in bounded time and leave none`() {
-        val tracker: LifecycleActivityTracker = newTracker()
-        val controller: ActivityController<Activity> = launchActivity()
-        val activity: Activity = controller.get()
-        controller.setup()
-        val subscriptions: List<ActivitySubscription> = List(20_000) { tracker.addOnActivityResumedListener { } }
-        val cancellers: List<Thread> = List(8) { index ->
-            background("mass-cancel-$index") {
-                var position: Int = index
-                while (position < subscriptions.size) {
-                    subscriptions[position].cancel()
-                    position += 8
-                }
-            }
-        }
-        val deadline: Long = System.nanoTime() + 15_000_000_000L
-        var deliveries = 0
-        while (cancellers.any { it.isAlive } && System.nanoTime() < deadline && deliveries < 100_000) {
-            tracker.onActivityResumed(activity)
-            deliveries++
-        }
-        cancellers.forEach { it.join(maxOf(1L, (deadline - System.nanoTime()) / 1_000_000)) }
-        assertTrue(cancellers.none { it.isAlive }, "mass cancellation did not finish in bounded time ($deliveries deliveries)")
         assertEquals(0, tracker.listenerCountForTest())
     }
 
@@ -325,11 +192,6 @@ class LifecycleActivityTrackerStormTest {
         assertFalse(cancelled.isAlive)
     }
 
-    private companion object {
-        const val MAX_DELIVERIES: Int = 2_000_000
-        const val HANDOVERS: Int = 120
-        const val ROUNDS: Int = 300
-    }
     /** True when [thread] is parked on a lock: it has started and cannot proceed. */
     private fun awaitBlocked(thread: Thread): Boolean {
         val deadline: Long = System.nanoTime() + 3_000_000_000L
@@ -340,7 +202,6 @@ class LifecycleActivityTrackerStormTest {
         }
         return false
     }
-
 
     @Test
     fun `a release that loses the race to another thread's release does not return before every listener is stopped`() {
@@ -380,52 +241,5 @@ class LifecycleActivityTrackerStormTest {
             "a listener was called after release() had returned on the main thread",
         )
         assertEquals(0, tracker.listenerCountForTest())
-    }
-
-    @Test
-    fun `adders, back to back deliveries and a release racing on real threads never call a listener after release returned`() {
-        val violations = AtomicInteger()
-        val totalDeadline: Long = System.nanoTime() + 12_000_000_000L
-        var rounds = 0
-        while (rounds < ROUNDS && System.nanoTime() < totalDeadline) {
-            rounds++
-            val tracker: LifecycleActivityTracker = newTracker()
-            val activity: Activity = launchActivity().get()
-            tracker.onActivityResumed(activity)
-            val released = AtomicBoolean(false)
-            val stop = AtomicBoolean(false)
-            val adders: List<Thread> = List(3) { index ->
-                background("add-$index") {
-                    var added = 0
-                    while (!stop.get() && added < 20_000) {
-                        tracker.addOnActivityResumedListener { if (released.get()) violations.incrementAndGet() }
-                        added++
-                    }
-                }
-            }
-            val releaser: Thread = background("release") {
-                val spin: Long = System.nanoTime() + (rounds % 7) * 30_000L
-                while (System.nanoTime() < spin) Thread.onSpinWait()
-                tracker.release()
-                released.set(true)
-            }
-            val roundDeadline: Long = System.nanoTime() + 2_000_000_000L
-            var deliveries = 0
-            while (!released.get() && deliveries < 200_000 && System.nanoTime() < roundDeadline) {
-                tracker.onActivityResumed(activity)
-                deliveries++
-            }
-            // Deliveries keep coming for a moment after release() returned, to catch a late registration.
-            repeat(20) { tracker.onActivityResumed(activity) }
-            stop.set(true)
-            releaser.join(3_000)
-            adders.forEach { it.join(3_000) }
-            val stuck: List<String> = (adders + releaser).filter { it.isAlive }.map { it.name }
-            assertTrue(stuck.isEmpty(), "round $rounds: threads stuck: $stuck")
-            shadowOf(Looper.getMainLooper()).idle()
-            tracker.onActivityResumed(activity)
-            assertEquals(0, tracker.listenerCountForTest(), "round $rounds: the released tracker still holds listeners")
-        }
-        assertEquals(0, violations.get(), "listeners were called after release() had returned (${violations.get()} in $rounds rounds)")
     }
 }

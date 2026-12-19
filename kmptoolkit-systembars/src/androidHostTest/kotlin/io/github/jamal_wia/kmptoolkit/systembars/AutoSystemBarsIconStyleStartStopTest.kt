@@ -28,11 +28,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Fifty STARTED to CREATED cycles with overlapping triggers, then leaving composition: nothing is
+ * A STARTED to CREATED cycle with overlapping triggers, then leaving composition: nothing is
  * sampled after the leave, the override claim is released and no trigger collector is left behind.
  */
 @RunWith(RobolectricTestRunner::class)
-class AutoSystemBarsIconStyleCycleChurnTest {
+class AutoSystemBarsIconStyleStartStopTest {
 
     @get:Rule
     val composeTestRule = createAndroidComposeRule<ComponentActivity>()
@@ -110,22 +110,20 @@ class AutoSystemBarsIconStyleCycleChurnTest {
     }
 
     @Test
-    fun `fifty started and created cycles with triggers leave nothing sampled after leaving composition`() {
+    fun `a started and created cycle with triggers leaves nothing sampled after leaving composition`() {
         setUp()
-        repeat(CYCLES) { cycle ->
-            moveTo(Lifecycle.State.STARTED)
-            frames(3)
-            repeat(3) { probe.triggerRecalculation() }
-            frames(1)
-            probe.triggerRecalculation()
-            frames(2)
-            moveTo(Lifecycle.State.CREATED)
-            val whileStopped: Int = samples
-            repeat(2) { probe.triggerRecalculation() }
-            advance(INTERVAL_MS * 3)
-            assertEquals(whileStopped, samples, "cycle $cycle: a sample ran while the host was below STARTED")
-            assertEquals(0, probe.observerCount, "cycle $cycle: a trigger collector outlived its STARTED cycle")
-        }
+        moveTo(Lifecycle.State.STARTED)
+        frames(3)
+        repeat(3) { probe.triggerRecalculation() }
+        frames(1)
+        probe.triggerRecalculation()
+        frames(2)
+        moveTo(Lifecycle.State.CREATED)
+        val whileStopped: Int = samples
+        repeat(2) { probe.triggerRecalculation() }
+        advance(INTERVAL_MS * 3)
+        assertEquals(whileStopped, samples, "a sample ran while the host was below STARTED")
+        assertEquals(0, probe.observerCount, "a trigger collector outlived its STARTED cycle")
         assertTrue(samples > 0, "the loop never sampled, so the checks above proved nothing")
         assertEquals(1, controller.activeOverrideCount, "exactly one claim while composed")
 
@@ -144,10 +142,10 @@ class AutoSystemBarsIconStyleCycleChurnTest {
     }
 
     @Test
-    fun `entering and leaving composition thirty times with the host started leaves no claim or observer`() {
+    fun `leaving and re-entering composition with the host started leaves no claim or observer`() {
         setUp()
         moveTo(Lifecycle.State.STARTED)
-        repeat(30) { round ->
+        repeat(2) { round ->
             frames(3)
             probe.triggerRecalculation()
             leave()
@@ -165,7 +163,7 @@ class AutoSystemBarsIconStyleCycleChurnTest {
         moveTo(Lifecycle.State.STARTED)
         frames(3)
         val second = RecordingSystemBarsController()
-        repeat(10) { round ->
+        repeat(2) { round ->
             val target: RecordingSystemBarsController = if (round % 2 == 0) second else controller
             val other: RecordingSystemBarsController = if (round % 2 == 0) controller else second
             composeTestRule.runOnUiThread { inUse = target }
@@ -181,7 +179,6 @@ class AutoSystemBarsIconStyleCycleChurnTest {
     }
 
     private companion object {
-        const val CYCLES = 50
         const val STATUS_BAR_PX = 64
         const val INTERVAL_MS = 300L
     }

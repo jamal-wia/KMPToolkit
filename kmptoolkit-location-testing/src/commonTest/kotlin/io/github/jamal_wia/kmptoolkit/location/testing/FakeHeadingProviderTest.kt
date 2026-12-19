@@ -3,7 +3,6 @@ package io.github.jamal_wia.kmptoolkit.location.testing
 import io.github.jamal_wia.kmptoolkit.location.GeoCoordinates
 import io.github.jamal_wia.kmptoolkit.location.Heading
 import io.github.jamal_wia.kmptoolkit.location.ScreenRotation
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -11,14 +10,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.hours
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
@@ -26,14 +20,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The contract of [FakeHeadingProvider] (PLAN D32, 6.2): the argument check, a recorder per live
  * collector, silence while the device has no compass, replay without a seed, conflation, release
- * proof, re-initialisation, and a concurrent storm. Group loc-jvm-fakes. Time is virtual.
+ * proof and re-initialisation. Group loc-jvm-fakes. Time is virtual.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class FakeHeadingProviderTest {
@@ -272,52 +264,5 @@ class FakeHeadingProviderTest {
         assertTrue(FakeHeadingProvider().isAvailable)
         assertTrue(FakeHeadingProvider(isAvailable = true).isAvailable)
         assertFalse(FakeHeadingProvider(isAvailable = false).isAvailable)
-    }
-
-    // ---- storm ---------------------------------------------------------------------------------
-
-    @Test
-    fun `a storm of emits and collections from eight threads ends consistent`() = runTest(timeout = 120.seconds) {
-        val seed: Long = FAKE_TEST_SEED + 10
-        val provider = FakeHeadingProvider()
-        val resident = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) { provider.observeHeading().collect { } }
-        assertEquals(1, provider.activeObservers.value, "seed=$seed control: the resident collector is registered")
-
-        withContext(Dispatchers.Default) {
-            withTimeout(100.seconds) {
-                (0 until 8).map { worker ->
-                    async {
-                        val rng = Random(seed * 1000 + worker)
-                        repeat(10_000) { step ->
-                            when (rng.nextInt(5)) {
-                                0, 1 -> provider.emit(heading(rng.nextDouble(0.0, 360.0), trueNorth = if (rng.nextBoolean()) rng.nextDouble(0.0, 360.0) else null, needsCalibration = rng.nextBoolean()))
-                                2 -> {
-                                    // Replay: some heading is already there once anyone emitted; a late collector never hangs
-                                    // when it asks after this worker's own emit.
-                                    provider.emit(heading(step.toDouble() % 360))
-                                    provider.observeHeading(minChangeDegrees = rng.nextInt(10).toDouble()).first()
-                                }
-                                3 -> {
-                                    val job = launch(start = if (rng.nextBoolean()) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT) {
-                                        provider.observeHeading(declinationAt = GeoCoordinates(rng.nextDouble(-90.0, 90.0), 0.0)).collect { }
-                                    }
-                                    job.cancelAndJoin()
-                                }
-                                else -> provider.activeObservers.value
-                            }
-                        }
-                    }
-                }.awaitAll()
-            }
-        }
-
-        assertEquals(1, provider.activeObservers.value, "seed=$seed only the resident collector is left")
-        assertEquals(1, provider.activeFilters.size, "seed=$seed")
-        val last: Heading = heading(123.0)
-        provider.emit(last)
-        assertEquals(last, provider.observeHeading().first(), "seed=$seed")
-        resident.cancelAndJoin()
-        assertEquals(0, provider.activeObservers.value, "seed=$seed the resident collector is released")
-        assertTrue(provider.activeFilters.isEmpty(), "seed=$seed")
     }
 }

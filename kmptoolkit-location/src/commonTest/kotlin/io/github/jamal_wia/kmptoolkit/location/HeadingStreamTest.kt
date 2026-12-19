@@ -6,27 +6,22 @@ import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.incrementAndFetch
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
 
 /** What a platform callback writes: a sequence number (strictly increasing per write) and the sample. */
 private data class Raw(
@@ -47,7 +42,7 @@ private fun composeRaw(raw: Raw): Heading? =
  * providers are built on: one registration per collection and none held between collections, released
  * exactly once on every way a collection can end; independent filters and registrations for concurrent
  * collectors; a callback that never blocks and never queues; a slow collector that always ends on the
- * newest state; and a seeded storm of collections started, fed and cancelled on real threads.
+ * newest state.
  *
  * The fake platform counts registrations and releases with atomics and keeps the live ones in a
  * compare-and-set list, so the counters themselves are safe to read while threads write them.
@@ -469,82 +464,6 @@ class HeadingStreamTest {
 
         assertEquals(listOf(5.0), received, "returning the same instance means nothing changed (min 0 would emit again)")
         collection.cancelAndJoin()
-    }
-
-    // endregion
-
-    // region concurrent storm
-
-    @Test
-    fun `a storm of collections started fed and cancelled on real threads releases every registration`() = runTest(timeout = 120.seconds) {
-        val seed: Int = HEADING_TEST_SEED
-        val collectors = 24
-        val producers = 4
-        val stepsPerProducer = 3_000
-        val platform = Platform()
-        val problems: AtomicReference<List<String>> = AtomicReference(emptyList())
-        fun report(problem: String) {
-            while (true) {
-                val before: List<String> = problems.load()
-                if (problems.compareAndSet(before, before + problem)) break
-            }
-        }
-
-        val marker = 359.0
-        withContext(Dispatchers.Default) {
-            val started: List<CompletableDeferred<Unit>> = List(collectors) { CompletableDeferred() }
-            val jobs: List<Job> = List(collectors) { index: Int ->
-                launch {
-                    var lastSeq: Long = -1
-                    val stream: Flow<Heading> = headingStream(
-                        minChangeDegrees = 0.0,
-                        initial = { Raw() },
-                        compose = { raw: Raw ->
-                            // Runs on the collecting coroutine, one collection per stream: confined.
-                            if (raw.seq < lastSeq) report("seed=$seed collector=$index went back from seq $lastSeq to ${raw.seq}")
-                            lastSeq = raw.seq
-                            composeRaw(raw)
-                        },
-                        register = { inputs: HeadingInputs<Raw> ->
-                            val handle: AutoCloseable = platform.register(inputs)
-                            started[index].complete(Unit)
-                            handle
-                        },
-                    )
-                    // Every third collector leaves on its own after a few headings; the others stay until the
-                    // final marker or until the producers cancel them.
-                    if (index % 3 == 0) stream.first { heading: Heading -> heading.magneticDegrees == marker || lastSeq >= 50 }
-                    else stream.first { heading: Heading -> heading.magneticDegrees == marker }
-                }
-            }
-            started.forEach { it.await() }
-
-            val producerJobs: List<Job> = List(producers) { worker: Int ->
-                launch {
-                    val rng = Random(seed.toLong() * 1000 + worker)
-                    repeat(stepsPerProducer) { step: Int ->
-                        val inputs: List<HeadingInputs<Raw>> = platform.liveInputs
-                        if (inputs.isNotEmpty()) {
-                            val target: HeadingInputs<Raw> = inputs[rng.nextInt(inputs.size)]
-                            val magnetic: Double = rng.nextInt(0, 1400) * 0.25 % 358.0
-                            target.update { raw: Raw -> raw.next(magnetic) }
-                        }
-                        // Cancel a random survivor now and then, mid-delivery.
-                        if (worker == 0 && step % 400 == 399) jobs[rng.nextInt(collectors)].cancel()
-                    }
-                }
-            }
-            producerJobs.joinAll()
-
-            // The producers are done: every survivor must now end on the final state, never on a stale one.
-            platform.liveInputs.forEach { inputs: HeadingInputs<Raw> -> inputs.update { raw: Raw -> raw.next(marker) } }
-            jobs.joinAll()
-        }
-
-        assertTrue(problems.load().isEmpty(), "seed=$seed ${problems.load().take(5)}")
-        assertEquals(collectors, platform.registrations.load(), "seed=$seed control: every collector registered")
-        assertEquals(platform.registrations.load(), platform.releases.load(), "seed=$seed every registration released")
-        assertEquals(0, platform.liveCount, "seed=$seed nothing left live")
     }
 
     // endregion

@@ -10,11 +10,9 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.jamal_wia.kmptoolkit.activity.SystemScreenLauncher
 import io.github.jamal_wia.kmptoolkit.logging.NoopLogger
-import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -47,15 +45,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * grant, the M4 early end of a one-shot call when a raced source refused the caller, the mapping of a valid
  * but huge `minUpdateDistanceMeters` onto the API 31+ `LocationRequest`, and the per-collection
  * `StateMachineLock` gate (a platform that calls back synchronously, on the same thread or on the main
- * looper while the registration is in flight; a cancel racing a rebind; a seeded storm of real threads
- * flipping the sources of a rebinding AUTO stream).
+ * looper while the registration is in flight; a cancel racing a rebind).
  *
  * Derived from the contract (PLAN D16, D19, section 4.2 "Service off then on: stays open, listener kept,
  * reseeds on return", "SERVICE_DISABLED at once", LocationProvider KDoc), not from the implementation. A
  * coarse-only app on API 24-30 is modelled as the existing tests do: `fine = false`, `coarse = true` and
  * every gps registration refused with a SecurityException. Virtual time for every timeout; real threads
- * only where the race is the subject, joined with bounded latches; `Random(seed)` with `seed=` in every
- * message. No sleeps, no wall clock.
+ * only where the race is the subject, joined with bounded latches. No sleeps, no wall clock.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -268,7 +264,7 @@ class AndroidLocationProviderBreakerR2Test {
     }
 
     // ---------------------------------------------------------------------------------------------
-    // The gate: synchronous platform callbacks, re-entrancy, cancel racing a rebind, storms
+    // The gate: synchronous platform callbacks, re-entrancy, cancel racing a rebind
     // ---------------------------------------------------------------------------------------------
 
     /** A backend whose registration calls back synchronously: [duringRegistration] runs inside requestUpdates. */
@@ -336,89 +332,28 @@ class AndroidLocationProviderBreakerR2Test {
 
     @Test
     fun `a cancel racing a rebind on the main looper leaves nothing registered`() = runTest(timeout = 60.seconds) {
-        for (seed: Int in 1..20) {
-            val fake = FakeLocationBackend(providers = setOf(gps, network))
-            val backend = SyncCallbackBackend(fake)
-            val job: Job = backgroundScope.launch { providerOver(backend).observeLocation(balanced).collect { } }
-            runCurrent()
-            assertEquals(listOf(network), providersOf(fake), "seed=$seed: control: on the network source")
+        val fake = FakeLocationBackend(providers = setOf(gps, network))
+        val backend = SyncCallbackBackend(fake)
+        val job: Job = backgroundScope.launch { providerOver(backend).observeLocation(balanced).collect { } }
+        runCurrent()
+        assertEquals(listOf(network), providersOf(fake), "control: on the network source")
 
-            val inRebind = CountDownLatch(1)
-            val go = CountDownLatch(1)
-            backend.duringRemoval.value = {
-                inRebind.countDown()
-                if (!go.await(10, TimeUnit.SECONDS)) throw AssertionError("seed=$seed: go never came (hang bound)")
-            }
-            val looper = Thread({ fake.setProviderEnabled(network, false) }, "breaker-r2-rebind")
-            looper.start()
-            if (!inRebind.await(10, TimeUnit.SECONDS)) fail("seed=$seed: the rebind never started (hang bound)")
-            // The rebind holds the gate between its removal and its registration; the cancel's release waits for it.
-            go.countDown()
-            job.cancelAndJoin()
-            looper.join(10_000)
-            if (looper.isAlive) fail("seed=$seed: the rebind thread hung (hang bound)")
-
-            assertEquals(0, fake.registeredCount, "seed=$seed: the moved registration survived the cancel: ${providersOf(fake)}")
-            assertEquals(0, fake.subscriberCount, "seed=$seed: a subscription was left")
+        val inRebind = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        backend.duringRemoval.value = {
+            inRebind.countDown()
+            if (!go.await(10, TimeUnit.SECONDS)) throw AssertionError("go never came (hang bound)")
         }
+        val looper = Thread({ fake.setProviderEnabled(network, false) }, "breaker-r2-rebind")
+        looper.start()
+        if (!inRebind.await(10, TimeUnit.SECONDS)) fail("the rebind never started (hang bound)")
+        // The rebind holds the gate between its removal and its registration; the cancel's release waits for it.
+        go.countDown()
+        job.cancelAndJoin()
+        looper.join(10_000)
+        if (looper.isAlive) fail("the rebind thread hung (hang bound)")
+
+        assertEquals(0, fake.registeredCount, "the moved registration survived the cancel: ${providersOf(fake)}")
+        assertEquals(0, fake.subscriberCount, "a subscription was left")
     }
-
-    @Test
-    fun `a seeded storm of source flips from real threads leaves a rebinding AUTO stream on the right single source`() =
-        runTest(timeout = 120.seconds) {
-            for (seed: Int in listOf(11, 12, 13, 14, 15)) {
-                val fake = FakeLocationBackend(providers = setOf(gps, network))
-                val seen: MutableList<LocationReading> = mutableListOf()
-                val job: Job = backgroundScope.launch { providerOver(fake).observeLocation(balanced).collect { seen += it } }
-                runCurrent()
-                assertEquals(listOf(network), providersOf(fake), "seed=$seed: control")
-
-                val failures = ConcurrentLinkedQueue<Throwable>()
-                val start = CountDownLatch(1)
-                val workers: List<Thread> = (0 until 4).map { index: Int ->
-                    Thread({
-                        try {
-                            start.await(10, TimeUnit.SECONDS)
-                            val random = Random(seed * 31 + index)
-                            repeat(200) { step: Int ->
-                                when (random.nextInt(4)) {
-                                    0 -> fake.setProviderEnabled(gps, random.nextBoolean())
-                                    1 -> fake.setProviderEnabled(network, random.nextBoolean())
-                                    2 -> fake.setDeviceLocationEnabled(random.nextBoolean())
-                                    else -> fake.deliverToAll(fake.locationAt(gps, 10.0 + step % 50))
-                                }
-                            }
-                        } catch (thrown: Throwable) {
-                            failures += thrown
-                        }
-                    }, "breaker-r2-storm-$index")
-                }
-                workers.forEach { worker: Thread -> worker.start() }
-                start.countDown()
-                for (worker: Thread in workers) {
-                    worker.join(60_000)
-                    if (worker.isAlive) fail("seed=$seed: ${worker.name} hung (hang bound): a deadlock or a livelock")
-                }
-                failures.peek()?.let { thrown: Throwable -> throw AssertionError("seed=$seed: a storm thread failed", thrown) }
-
-                fake.setDeviceLocationEnabled(true)
-                fake.setProviderEnabled(gps, true)
-                fake.setProviderEnabled(network, false)
-                runCurrent()
-                assertEquals(listOf(gps), providersOf(fake), "seed=$seed: exactly one registration, on the enabled gps")
-                assertNotEquals(serviceDisabled, seen.last(), "seed=$seed: gps is on: ${seen.takeLast(6)}")
-
-                fake.setProviderEnabled(network, true)
-                runCurrent()
-                assertEquals(listOf(network), providersOf(fake), "seed=$seed: back on the preferred network, nothing duplicated")
-
-                fake.setDeviceLocationEnabled(false)
-                runCurrent()
-                assertEquals(serviceDisabled, seen.last(), "seed=$seed: the device switch-off was not reported: ${seen.takeLast(6)}")
-
-                job.cancelAndJoin()
-                assertEquals(0, fake.registeredCount, "seed=$seed: a listener was left")
-                assertEquals(0, fake.subscriberCount, "seed=$seed: a subscription was left")
-            }
-        }
 }

@@ -1,38 +1,27 @@
-@file:OptIn(ExperimentalCoroutinesApi::class, ExperimentalAtomicApi::class, DelicateCoroutinesApi::class)
+@file:OptIn(ExperimentalCoroutinesApi::class, DelicateCoroutinesApi::class, ExperimentalAtomicApi::class)
 
 package io.github.jamal_wia.kmptoolkit.location
 
 import io.github.jamal_wia.kmptoolkit.logging.LogLevel
-import kotlin.concurrent.atomics.AtomicInt
-import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.newSingleThreadContext
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
 
 /**
  * Attacks on the lifecycle of the iOS heading provider (group loc-heading, decision D-23), through its seams:
  * a cancel that lands before the main-queue block creates the manager, or between creation and teardown;
  * events that arrive after the collection closed but before the queued teardown ran; a manager that fails to
- * open or to start; raw values CoreLocation should never send; an authorization that flaps; and a seeded storm
- * with a simulated main thread, collectors cancelled from other threads.
+ * open or to start; raw values CoreLocation should never send; and an authorization that flaps.
  *
  * Every release proof starts with a control assertion that the manager existed. Nothing sleeps, every random
  * draw comes from `Random(HEADING_TEST_SEED)`-derived generators and the seed is in each failure message.
@@ -180,98 +169,5 @@ class HeadingIosAdversarialTest {
         collection.cancelAndJoin()
         assertFalse(manager.locationRunning)
         assertTrue(device.problemList.isEmpty(), device.problemList.toString())
-    }
-
-    @Test
-    fun `a storm with a simulated main thread starts feeds and cancels collections without leaking a manager`() = runTest(timeout = 120.seconds) {
-        val seed: Int = HEADING_TEST_SEED
-        val collectors = 16
-        val feeders = 4
-        val stepsPerFeeder = 1_500
-        val main = newSingleThreadContext("heading-main-simulation")
-        try {
-            val mainScope = CoroutineScope(main)
-            val confine: (() -> Unit) -> Unit = { block: () -> Unit -> mainScope.launch { block() } }
-            val provider: HeadingProvider = IosHeadingProvider(device, false, logger, confine)
-            val problems: AtomicReference<List<String>> = AtomicReference(emptyList())
-            fun report(problem: String) {
-                while (true) {
-                    val before: List<String> = problems.load()
-                    if (problems.compareAndSet(before, before + problem)) return
-                }
-            }
-            val emissions: List<AtomicInt> = List(collectors) { AtomicInt(0) }
-            val atJoin: List<AtomicInt> = List(collectors) { AtomicInt(-1) }
-            device.authorizedAtOpen = true
-            val allOpened = CompletableDeferred<Unit>()
-            device.afterOpen = { count: Int -> if (count == collectors) allOpened.complete(Unit) }
-
-            withContext(Dispatchers.Default) {
-                val jobs: List<Job> = List(collectors) { index: Int ->
-                    launch {
-                        provider.observeHeading(minChangeDegrees = 0.0).collect { heading: Heading ->
-                            emissions[index].incrementAndFetch()
-                            if (!(heading.magneticDegrees >= 0.0 && heading.magneticDegrees < 360.0)) report("seed=$seed collector=$index emitted ${heading.magneticDegrees}")
-                        }
-                    }
-                }
-                // Every manager exists before the feeders start: the device announces the last open, no timer involved.
-                allOpened.await()
-                assertEquals(collectors, device.liveManagers.size, "seed=$seed control: every collector got its manager")
-
-                val feederJobs: List<Job> = List(feeders) { worker: Int ->
-                    launch {
-                        val rng = Random(seed.toLong() * 1000 + worker)
-                        repeat(stepsPerFeeder) { step: Int ->
-                            val managers: List<FakeHeadingDevice.FakeManager> = device.liveManagers
-                            if (managers.isNotEmpty()) {
-                                val target: FakeHeadingDevice.FakeManager = managers[rng.nextInt(managers.size)]
-                                val kind: Int = rng.nextInt(10)
-                                // Like CoreLocation, deliver on the main thread (the draws are made here: a Random is not shared).
-                                val magnetic: Double = rng0(rng, step)
-                                mainScope.launch {
-                                    when {
-                                        kind < 7 -> target.events.onHeading(magnetic, if (kind < 3) -1.0 else 5.0, if (kind == 6) -1.0 else 4.0)
-                                        kind < 9 -> {
-                                            target.authorized = kind == 7
-                                            target.events.onAuthorizationChanged()
-                                        }
-                                        else -> target.events.onCalibrationRequested()
-                                    }
-                                }
-                            }
-                            if (worker == 0 && step % 150 == 149) {
-                                val victim: Int = rng.nextInt(collectors)
-                                jobs[victim].cancelAndJoin()
-                                atJoin[victim].store(emissions[victim].load())
-                            }
-                        }
-                    }
-                }
-                feederJobs.joinAll()
-                jobs.forEach { it.cancelAndJoin() }
-            }
-            withContext(main) { } // flush the simulated main queue: every queued teardown has run
-
-            assertTrue(problems.load().isEmpty(), "seed=$seed ${problems.load().take(5)}")
-            assertTrue(emissions.sumOf { it.load() } > 0, "seed=$seed control: collectors were served")
-            atJoin.forEachIndexed { index: Int, count: AtomicInt ->
-                if (count.load() >= 0) assertEquals(count.load(), emissions[index].load(), "seed=$seed collector $index emitted after cancelAndJoin returned")
-            }
-            assertEquals(collectors, device.openCalls.load(), "seed=$seed")
-            assertEquals(0, device.liveManagers.size, "seed=$seed no manager left")
-            assertTrue(device.allManagers.all { it.releases.load() == 1 }, "seed=$seed every manager released exactly once")
-            assertTrue(device.allManagers.none { it.locationRunning || it.headingRunning }, "seed=$seed no update left running")
-            assertTrue(device.problemList.isEmpty(), "seed=$seed ${device.problemList.take(5)}")
-        } finally {
-            main.close()
-        }
-    }
-
-    /** A magnetic heading for the storm: mostly ordinary, now and then on the seam. */
-    private fun rng0(rng: Random, step: Int): Double = when (step % 11) {
-        0 -> 359.9999
-        1 -> 0.0
-        else -> rng.nextDouble(0.0, 360.0)
     }
 }

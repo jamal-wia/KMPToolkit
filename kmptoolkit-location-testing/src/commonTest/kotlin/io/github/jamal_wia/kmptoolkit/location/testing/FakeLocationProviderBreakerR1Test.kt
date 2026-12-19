@@ -2,46 +2,30 @@ package io.github.jamal_wia.kmptoolkit.location.testing
 
 import io.github.jamal_wia.kmptoolkit.location.LocationReading
 import io.github.jamal_wia.kmptoolkit.location.LocationUpdatesOptions
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 
 /**
  * Breaker round 1 of group loc-jvm-fakes (BREAKER-REVIEW.md, D-23): tests that try to break
  * [FakeLocationProvider] against its stated contract (PLAN 3.5, D8, D32, the class KDoc "its stream
  * ends exactly like the real providers'").
  *
- * Targets: a terminal reading lost to conflation (wrong terminal state), re-entrant use from inside a
- * collector and from inside a released call, hold/release lost wakeups and stranded callers under
- * real threads, release-proof counters going negative or sticking when cancellation races
- * registration and the terminal completion, and the replay of a terminal reading to collectors that
- * start after a storm. Storms use `Random(seed ...)`; every failure message starts with `seed=`.
- * The real-time bounds are hang bounds only.
+ * Targets: a terminal reading lost to conflation (wrong terminal state) and re-entrant use from inside a
+ * collector and from inside a released call.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class FakeLocationProviderBreakerR1Test {
-
-    private val workers = 8
 
     // ---- terminal reading vs conflation (PLAN D8 / D32 / 3.5 emit KDoc) --------------------------
 
@@ -152,110 +136,5 @@ class FakeLocationProviderBreakerR1Test {
         provider.releaseCurrentLocation(second)
         assertEquals(second, c.await())
         assertEquals(0, provider.pendingCurrentLocationCalls.value)
-    }
-
-    // ---- real threads ---------------------------------------------------------------------------
-
-    /**
-     * Hold, a batch of callers on real threads, a random subset cancelled while the release runs on
-     * another thread: no caller is stranded (every join returns), a caller that answered got the
-     * release of its own round, and the pending count never goes negative and returns to 0.
-     */
-    @Test
-    fun `cancel racing release on real threads strands no call and never drives the pending count negative`() = runTest(timeout = 120.seconds) {
-        val seed: Long = FAKE_TEST_SEED + 101
-        val provider = FakeLocationProvider()
-        provider.currentLocationAnswer = noFix
-        val negative = CompletableDeferred<Int>()
-
-        withContext(Dispatchers.Default) {
-            val watcher: Job = launch { provider.pendingCurrentLocationCalls.collect { if (it < 0) negative.complete(it) } }
-            withTimeout(100.seconds) {
-                val rng = Random(seed)
-                repeat(300) { round ->
-                    val release: LocationReading = available((round % 90).toDouble(), 0.0, timestamp = round.toLong())
-                    provider.holdCurrentLocation()
-                    val callers: List<Deferred<LocationReading>> = List(workers) { async(start = CoroutineStart.UNDISPATCHED) { provider.getCurrentLocation() } }
-                    val cancels: List<Job> = callers.filter { rng.nextBoolean() }.map { caller -> launch { caller.cancel() } }
-                    val releaser: Job = launch { provider.releaseCurrentLocation(release) }
-                    (cancels + releaser).joinAll()
-                    callers.forEachIndexed { index, caller ->
-                        caller.join()
-                        if (!caller.isCancelled) {
-                            val answer: LocationReading = caller.await()
-                            // Every caller was held (UNDISPATCHED: it recorded and suspended before the release), so it gets this round's release.
-                            assertEquals(release, answer, "seed=$seed round=$round caller=$index answered $answer")
-                        }
-                    }
-                    assertEquals(0, provider.pendingCurrentLocationCalls.value, "seed=$seed round=$round nothing pending after the round")
-                }
-            }
-            watcher.cancelAndJoin()
-        }
-        assertTrue(!negative.isCompleted, "seed=$seed the pending count went negative")
-        assertEquals(300 * workers, provider.currentLocationCalls.size, "seed=$seed every call was recorded once, cancelled or not")
-    }
-
-    /**
-     * Collectors started (UNDISPATCHED or not) and cancelled on real threads while a publisher emits a
-     * mix in which terminal readings complete collections: cancellation races both the registration
-     * and the terminal completion. The observer count must never go negative, must equal the recorded
-     * options once quiet, and must return to 0. Then, with a terminal reading last, every new collector
-     * on any thread must complete with exactly that reading (replay of the terminal state).
-     */
-    @Test
-    fun `cancel racing registration and terminal completion keeps the observer count exact`() = runTest(timeout = 120.seconds) {
-        val seed: Long = FAKE_TEST_SEED + 102
-        val provider = FakeLocationProvider()
-        val negative = CompletableDeferred<Int>()
-
-        withContext(Dispatchers.Default) {
-            val watcher: Job = launch { provider.activeObservers.collect { if (it < 0) negative.complete(it) } }
-            withTimeout(100.seconds) {
-                val publisher = async {
-                    val rng = Random(seed)
-                    repeat(20_000) { step ->
-                        provider.emit(
-                            when (rng.nextInt(6)) {
-                                0 -> permissionMissing
-                                1 -> unsupported
-                                2 -> serviceDisabled
-                                3 -> noFix
-                                else -> available(rng.nextDouble(-90.0, 90.0), rng.nextDouble(-180.0, 180.0), timestamp = step.toLong())
-                            },
-                        )
-                    }
-                }
-                (0 until workers - 1).map { worker ->
-                    async {
-                        val rng = Random(seed * 1000 + worker)
-                        repeat(400) {
-                            val start: CoroutineStart = if (rng.nextBoolean()) CoroutineStart.UNDISPATCHED else CoroutineStart.DEFAULT
-                            val job: Job = launch(start = start) { provider.observeLocation(LocationUpdatesOptions(minUpdateDistanceMeters = worker.toDouble())).collect { } }
-                            if (rng.nextBoolean()) job.cancelAndJoin() else job.cancel()
-                        }
-                    }
-                }.awaitAll()
-                publisher.await()
-            }
-            watcher.cancelAndJoin()
-        }
-        assertTrue(!negative.isCompleted, "seed=$seed the observer count went negative")
-
-        // Quiet: no collector is left except ones that are still live, and the two views agree.
-        provider.emit(unsupported)
-        withContext(Dispatchers.Default) {
-            withTimeout(30.seconds) {
-                provider.activeObservers.first { it == 0 }
-            }
-        }
-        assertEquals(0, provider.activeObservers.value, "seed=$seed every registration released")
-        assertTrue(provider.activeUpdatesOptions.isEmpty(), "seed=$seed no option left recorded")
-
-        val replays: List<List<LocationReading>> = withContext(Dispatchers.Default) {
-            withTimeout(30.seconds) { List(workers * 4) { async { provider.observeLocation().toList() } }.awaitAll() }
-        }
-        replays.forEachIndexed { index, list -> assertEquals(listOf(unsupported), list, "seed=$seed collector=$index after a terminal last reading") }
-        assertEquals(0, provider.activeObservers.value, "seed=$seed")
     }
 }

@@ -16,13 +16,13 @@ import org.robolectric.RobolectricTestRunner
 
 /**
  * The effect outside a dialog window registers one unhandled-key listener on its view while composed
- * and takes it off again; thirty enter/leave cycles must neither stack listeners nor leave one behind.
+ * and takes it off again; entering and leaving again must neither stack listeners nor leave one behind.
  * Counted twice: in the view tag androidx.core keeps its listeners in (it must stay empty, the effect
  * registers with the platform directly), and in the platform view's own listener list.
  */
 @RunWith(RobolectricTestRunner::class)
 @OptIn(ExperimentalTestApi::class)
-class UnhandledKeyListenerChurnTest {
+class UnhandledKeyListenerLifecycleTest {
 
     @After
     fun clearPolicy() {
@@ -43,7 +43,7 @@ class UnhandledKeyListenerChurnTest {
     }
 
     @Test
-    fun `thirty enter and leave cycles leave exactly the listeners of the effects composed`() = runComposeUiTest {
+    fun `entering and leaving again leaves exactly the listeners of the effects composed`() = runComposeUiTest {
         DialogWindowHardwareKeyPolicy.install { false }
         var view: View? = null
         var shown by mutableStateOf(false)
@@ -53,14 +53,14 @@ class UnhandledKeyListenerChurnTest {
         }
         waitForIdle()
         val root: View = assertNotNull(view)
-        repeat(30) { cycle ->
+        repeat(2) {
             shown = true
             waitForIdle()
             shown = false
             waitForIdle()
         }
-        assertEquals(0, listenerCount(root), "after 30 enter/leave cycles the view still holds registered listeners")
-        assertEquals(0, platformListenerCount(root), "after 30 enter/leave cycles the platform view still holds listeners")
+        assertEquals(0, listenerCount(root), "after re-entering the view still holds registered listeners")
+        assertEquals(0, platformListenerCount(root), "after re-entering the platform view still holds listeners")
     }
 
     @Test

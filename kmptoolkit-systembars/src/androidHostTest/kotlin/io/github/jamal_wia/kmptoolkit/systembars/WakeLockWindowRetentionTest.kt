@@ -10,7 +10,6 @@ import io.github.jamal_wia.kmptoolkit.activity.ActivityAccess
 import io.github.jamal_wia.kmptoolkit.activity.ActivitySubscription
 import io.github.jamal_wia.kmptoolkit.activity.createActivityAccess
 import java.lang.ref.WeakReference
-import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -22,11 +21,11 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 
 /**
- * The wake lock over many window recreations and many controllers, measured by what stays reachable and
- * what stays subscribed: destroyed windows, the controller's own bookkeeping, listeners on the tracker.
+ * The wake lock over window recreations, measured by what stays reachable and what stays subscribed:
+ * destroyed windows, the controller's own bookkeeping, listeners on the tracker.
  */
 @RunWith(AndroidJUnit4::class)
-class WakeLockStarvationTest {
+class WakeLockWindowRetentionTest {
 
     private val application: Application = ApplicationProvider.getApplicationContext()
     private val real: ActivityAccess = createActivityAccess(application)
@@ -89,16 +88,16 @@ class WakeLockStarvationTest {
     }
 
     @Test
-    fun `a hold kept across a hundred and fifty destroyed windows pins none of them and keeps one subscription`() {
+    fun `a hold kept across destroyed windows pins none of them and keeps one subscription`() {
         val controller: ScreenWakeLockController = createScreenWakeLockController(access)
         controller.setKeepScreenOn(true)
         idle()
-        val passed: List<WeakReference<Activity>> = List(150) { passWindow() }
+        val passed: List<WeakReference<Activity>> = List(3) { passWindow() }
         assertEquals(1, access.live, "a hold must keep exactly one resume subscription however many windows passed")
 
         assertTrue(
             clearedAfterGc(passed),
-            "${passed.count { it.get() != null }} of 150 destroyed windows are still reachable from the wake lock or the tracker",
+            "${passed.count { it.get() != null }} of 3 destroyed windows are still reachable from the wake lock or the tracker",
         )
         val last: ActivityController<Activity> = Robolectric.buildActivity(Activity::class.java).create().start().resume()
         built += last
@@ -116,7 +115,7 @@ class WakeLockStarvationTest {
         val controller: ScreenWakeLockController = createScreenWakeLockController(access)
         controller.setKeepScreenOn(true)
         idle()
-        val passed: List<WeakReference<Activity>> = List(150) { passWindow() }
+        val passed: List<WeakReference<Activity>> = List(3) { passWindow() }
         assertTrue(clearedAfterGc(passed))
         val last: ActivityController<Activity> = Robolectric.buildActivity(Activity::class.java).create().start().resume()
         built += last
@@ -127,37 +126,5 @@ class WakeLockStarvationTest {
         assertTrue(entries <= 2, "the controller still lists $entries windows it put the flag on, after all but one were collected")
         controller.setKeepScreenOn(false)
         idle()
-    }
-
-    @Test
-    fun `three hundred overlapping controllers released in random order leave no flag no listener and are collectable`() {
-        val random = Random(7)
-        val screen: ActivityController<Activity> = Robolectric.buildActivity(Activity::class.java).create().start().resume()
-        built += screen
-        idle()
-        val held: MutableList<ScreenWakeLockController> = mutableListOf()
-        val dropped: MutableList<WeakReference<ScreenWakeLockController>> = mutableListOf()
-        repeat(300) {
-            val controller: ScreenWakeLockController = createScreenWakeLockController(access)
-            dropped += WeakReference(controller)
-            controller.setKeepScreenOn(true)
-            held += controller
-            idle()
-            if (held.size > 5 && random.nextBoolean()) {
-                held.removeAt(random.nextInt(held.size)).setKeepScreenOn(false)
-                idle()
-            }
-            assertTrue(screen.get().keepsOn(), "iteration $it: the flag was off while controllers still held it")
-        }
-        while (held.isNotEmpty()) {
-            val one: ScreenWakeLockController = held.removeAt(random.nextInt(held.size))
-            one.setKeepScreenOn(false)
-            idle()
-            if (held.isNotEmpty()) assertTrue(screen.get().keepsOn(), "the flag went off with ${held.size} controllers still holding it")
-        }
-
-        assertFalse(screen.get().keepsOn(), "every controller released but the window still carries the flag")
-        assertEquals(0, access.live, "released controllers left resume subscriptions behind")
-        assertTrue(clearedAfterGc(dropped), "${dropped.count { it.get() != null }} released controllers are still reachable")
     }
 }

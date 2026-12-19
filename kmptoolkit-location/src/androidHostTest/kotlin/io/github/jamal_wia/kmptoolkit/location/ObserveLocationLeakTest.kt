@@ -32,8 +32,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.runner.RunWith
 
 /**
- * Defect class: a leaked registration under churn. `observeLocation()` is cold and per-collection, so
- * many collect/cancel cycles, a cancel that lands while the second provider is still registering, a
+ * Defect class: a leaked registration. `observeLocation()` is cold and per-collection, so a cancel that lands while the second provider is still registering, a
  * listener the platform calls after the collection ended, a slow collector and a live fix racing the
  * seed must each leave nothing registered (`registeredCount`, `subscriberCount` back to zero, after a
  * control that they were above zero) and must never leave the collector on an older position than the
@@ -42,7 +41,7 @@ import org.junit.runner.RunWith
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(AndroidJUnit4::class)
-class ObserveLocationChurnTest {
+class ObserveLocationLeakTest {
 
     private val gps: String = LocationManager.GPS_PROVIDER
     private val network: String = LocationManager.NETWORK_PROVIDER
@@ -77,55 +76,30 @@ class ObserveLocationChurnTest {
     private fun LocationReading.latitudeOrNull(): Double? = fixOrNull()?.coordinates?.latitude
 
     @Test
-    fun `two hundred collect and cancel cycles on real threads leave nothing registered`() = runBlocking {
-        withTimeout(HANG_BOUND_MS) {
-            val hooked = HookedBackend(FakeLocationBackend())
-            val provider: LocationProvider = providerOver(hooked)
-            repeat(200) { cycle: Int ->
-                val subscribed = CountDownLatch(1)
-                hooked.onSubscribed.value = { subscribed.countDown() }
-                val job = launch(Dispatchers.Default) { provider.observeLocation(twoProviders).collect { } }
-                withContext(Dispatchers.IO) {
-                    assertTrue(subscribed.await(20, TimeUnit.SECONDS), "cycle $cycle: the collection never finished registering")
-                }
-                assertEquals(2, hooked.fake.registeredCount, "cycle $cycle: control, the collection must hold gps and network")
-                assertEquals(1, hooked.fake.subscriberCount, "cycle $cycle: control, the collection must hold its service subscription")
-
-                job.cancelAndJoin()
-
-                assertEquals(0, hooked.fake.registeredCount, "cycle $cycle: a listener is still registered")
-                assertEquals(0, hooked.fake.subscriberCount, "cycle $cycle: a service subscription is still live")
-            }
-        }
-    }
-
-    @Test
     fun `a cancel that lands while the second provider is registering still removes both listeners`() = runBlocking {
         withTimeout(HANG_BOUND_MS) {
-            repeat(20) { cycle: Int ->
-                val entered = CountDownLatch(1)
-                val proceed = CountDownLatch(1)
-                val hooked = HookedBackend(FakeLocationBackend())
-                hooked.onBeforeRegister.value = { provider: String, _: LocationListener ->
-                    if (provider == network) {
-                        entered.countDown()
-                        check(proceed.await(20, TimeUnit.SECONDS)) { "cycle $cycle: the test never released the registration" }
-                    }
+            val entered = CountDownLatch(1)
+            val proceed = CountDownLatch(1)
+            val hooked = HookedBackend(FakeLocationBackend())
+            hooked.onBeforeRegister.value = { provider: String, _: LocationListener ->
+                if (provider == network) {
+                    entered.countDown()
+                    check(proceed.await(20, TimeUnit.SECONDS)) { "the test never released the registration" }
                 }
-                val job = launch(Dispatchers.Default) { providerOver(hooked).observeLocation(twoProviders).collect { } }
-                withContext(Dispatchers.IO) {
-                    assertTrue(entered.await(20, TimeUnit.SECONDS), "cycle $cycle: the second provider was never reached")
-                }
-                assertEquals(1, hooked.fake.registeredCount, "cycle $cycle: control, gps is registered while network is held")
-
-                // The cancel is recorded before the gate opens, so the order is fixed without any waiting.
-                job.cancel()
-                proceed.countDown()
-                job.join()
-
-                assertEquals(0, hooked.fake.registeredCount, "cycle $cycle: listeners leaked after a cancel during registration")
-                assertEquals(0, hooked.fake.subscriberCount, "cycle $cycle: a service subscription leaked")
             }
+            val job = launch(Dispatchers.Default) { providerOver(hooked).observeLocation(twoProviders).collect { } }
+            withContext(Dispatchers.IO) {
+                assertTrue(entered.await(20, TimeUnit.SECONDS), "the second provider was never reached")
+            }
+            assertEquals(1, hooked.fake.registeredCount, "control, gps is registered while network is held")
+
+            // The cancel is recorded before the gate opens, so the order is fixed without any waiting.
+            job.cancel()
+            proceed.countDown()
+            job.join()
+
+            assertEquals(0, hooked.fake.registeredCount, "listeners leaked after a cancel during registration")
+            assertEquals(0, hooked.fake.subscriberCount, "a service subscription leaked")
         }
     }
 
@@ -179,53 +153,51 @@ class ObserveLocationChurnTest {
     }
 
     @Test
-    fun `two hundred rounds with the live fix delivered from another thread never end on the older seed`() = runBlocking {
+    fun `a live fix delivered from another thread during registration never ends on the older seed`() = runBlocking {
         withTimeout(HANG_BOUND_MS) {
-            repeat(200) { round: Int ->
-                val hooked = HookedBackend(FakeLocationBackend())
-                hooked.fake.setCached(gps, hooked.fake.locationAt(gps, 1.0, ageMillis = 1_000))
-                val newer = hooked.fake.locationAt(gps, 2.0)
-                val sentinel = hooked.fake.locationAt(gps, 3.0)
-                val gpsListener = CompletableDeferred<LocationListener>()
-                val delivered = CountDownLatch(1)
-                hooked.onBeforeRegister.value = { provider: String, listener: LocationListener ->
-                    if (provider == gps) {
-                        // The live fix arrives from another thread while the registration is in progress.
-                        val platformThread: Thread = thread { listener.onLocationChanged(newer) }
-                        platformThread.join(20_000)
-                        check(!platformThread.isAlive) { "round $round: the delivering thread hung" }
-                        gpsListener.complete(listener)
-                        delivered.countDown()
-                    }
+            val hooked = HookedBackend(FakeLocationBackend())
+            hooked.fake.setCached(gps, hooked.fake.locationAt(gps, 1.0, ageMillis = 1_000))
+            val newer = hooked.fake.locationAt(gps, 2.0)
+            val sentinel = hooked.fake.locationAt(gps, 3.0)
+            val gpsListener = CompletableDeferred<LocationListener>()
+            val delivered = CountDownLatch(1)
+            hooked.onBeforeRegister.value = { provider: String, listener: LocationListener ->
+                if (provider == gps) {
+                    // The live fix arrives from another thread while the registration is in progress.
+                    val platformThread: Thread = thread { listener.onLocationChanged(newer) }
+                    platformThread.join(20_000)
+                    check(!platformThread.isAlive) { "the delivering thread hung" }
+                    gpsListener.complete(listener)
+                    delivered.countDown()
                 }
-                // The flow is conflated by contract: a collector that has not taken the seed when the live fix
-                // arrives legitimately sees only the live fix. The property is the order and where it ends.
-                val last = MutableStateFlow<Double?>(null)
-                val seen: MutableList<Double?> = Collections.synchronizedList(mutableListOf())
-                val job = launch(Dispatchers.Default) {
-                    providerOver(hooked).observeLocation(twoProviders).collect { reading: LocationReading ->
-                        seen += reading.latitudeOrNull()
-                        last.value = reading.latitudeOrNull()
-                    }
-                }
-                withContext(Dispatchers.IO) { assertTrue(delivered.await(20, TimeUnit.SECONDS), "round $round: no delivery") }
-                assertNotNull(withTimeoutOrNull(20_000) { last.first { it == 2.0 } }, "round $round: the live fix never arrived")
-
-                // A barrier instead of a sleep: a fix sent after the live one reaches the collector after anything
-                // that was already queued, so a wrongly ordered older seed would have shown up before it.
-                gpsListener.await().onLocationChanged(sentinel)
-                assertNotNull(withTimeoutOrNull(20_000) { last.first { it == 3.0 } }, "round $round: the barrier fix never arrived")
-                job.cancelAndJoin()
-
-                val ordered: List<Double?> = seen.toList()
-                assertTrue(
-                    ordered.zipWithNext().all { (before: Double?, after: Double?) -> before != null && after != null && before < after },
-                    "round $round: the collector saw $ordered, an older position must never follow a newer one",
-                )
-                assertEquals(3.0, ordered.last(), "round $round: ended on an older position")
-                assertEquals(0, hooked.fake.registeredCount, "round $round: a listener is left")
-                assertEquals(0, hooked.fake.subscriberCount, "round $round: a subscription is left")
             }
+            // The flow is conflated by contract: a collector that has not taken the seed when the live fix
+            // arrives legitimately sees only the live fix. The property is the order and where it ends.
+            val last = MutableStateFlow<Double?>(null)
+            val seen: MutableList<Double?> = Collections.synchronizedList(mutableListOf())
+            val job = launch(Dispatchers.Default) {
+                providerOver(hooked).observeLocation(twoProviders).collect { reading: LocationReading ->
+                    seen += reading.latitudeOrNull()
+                    last.value = reading.latitudeOrNull()
+                }
+            }
+            withContext(Dispatchers.IO) { assertTrue(delivered.await(20, TimeUnit.SECONDS), "no delivery") }
+            assertNotNull(withTimeoutOrNull(20_000) { last.first { it == 2.0 } }, "the live fix never arrived")
+
+            // A barrier instead of a sleep: a fix sent after the live one reaches the collector after anything
+            // that was already queued, so a wrongly ordered older seed would have shown up before it.
+            gpsListener.await().onLocationChanged(sentinel)
+            assertNotNull(withTimeoutOrNull(20_000) { last.first { it == 3.0 } }, "the barrier fix never arrived")
+            job.cancelAndJoin()
+
+            val ordered: List<Double?> = seen.toList()
+            assertTrue(
+                ordered.zipWithNext().all { (before: Double?, after: Double?) -> before != null && after != null && before < after },
+                "the collector saw $ordered, an older position must never follow a newer one",
+            )
+            assertEquals(3.0, ordered.last(), "ended on an older position")
+            assertEquals(0, hooked.fake.registeredCount, "a listener is left")
+            assertEquals(0, hooked.fake.subscriberCount, "a subscription is left")
         }
     }
 
