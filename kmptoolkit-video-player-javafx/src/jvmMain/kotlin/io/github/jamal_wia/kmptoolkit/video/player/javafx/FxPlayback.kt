@@ -577,6 +577,8 @@ internal class FxPlayback private constructor(
             // !atLoopRestart, so the flag is already false); kept as a guard so that every native seek site clears it.
             atLoopRestart = false
         }
+        // Read before play(): a PLAYING left over from before (JavaFX reports a pause late) says nothing about this play.
+        val readPlayingBefore: Boolean = native.status == NativeStatus.PLAYING
         native.play()
         seekedSincePlay = false
         clearPlayStamps()
@@ -590,7 +592,8 @@ internal class FxPlayback private constructor(
         if (isSettledSeek()) {
             scheduleTimedNudge()
         } else {
-            host.postLater { host.postLater { giveNudge() } }
+            val playedAt: Long = host.nanoTime()
+            host.postLater { host.postLater { giveNudgeRightAfterPlay(playedAt, readPlayingBefore) } }
         }
     }
 
@@ -626,6 +629,29 @@ internal class FxPlayback private constructor(
         pendingNudgeTimed = pendingNudge != null
         val generation: Long = playGeneration
         host.after(SEEK_RATE_SETTLE_NANOS / NANOS_PER_MILLI) { if (generation == playGeneration) giveNudge() }
+    }
+
+    /**
+     * [giveNudge] for the nudge that is only safe right after its play(), while the native player has not started playing:
+     * the two tasks it is posted behind can run late on a busy FX thread. Once the status has turned PLAYING, or
+     * [NUDGE_AFTER_PLAY_NANOS] have passed, a rate change can leave the playhead standing at the seek target (macOS), so the speed goes to the settle
+     * path instead, which gives it once the playhead has moved (see [applyResumeRate]). A PLAYING read before the
+     * play() does not count: just after the end of a clip the status can still read it.
+     */
+    private fun giveNudgeRightAfterPlay(playedAt: Long, readPlayingBefore: Boolean) {
+        val late: Boolean = host.nanoTime() - playedAt >= NUDGE_AFTER_PLAY_NANOS ||
+            (!readPlayingBefore && native.status == NativeStatus.PLAYING)
+        val rate: Double? = pendingNudge
+        // A disposed, paused or newly delayed playback is left to [giveNudge].
+        if (late && rate != null && !disposed && playIssued && !delayedPlayPending) {
+            pendingNudge = null
+            pendingNudgeTimed = false
+            settleNudge = rate
+            settleNotBeforeNanos = null
+            resumeGauge.reset()
+            return
+        }
+        giveNudge()
     }
 
     /**
@@ -1231,6 +1257,9 @@ internal class FxPlayback private constructor(
          * (none of 16 for a seek 0 or 50 ms before the play).
          */
         private const val PLAY_AFTER_SEEK_SETTLED_NANOS: Long = 100_000_000L
+
+        /** How long after its play() the nudge of the seek path of [start] still counts as given right after it: a bare MediaPlayer froze with one given 50 ms after. */
+        private const val NUDGE_AFTER_PLAY_NANOS: Long = 30_000_000L
 
         /** How long after a play() that followed a settled seek a speed is held back: a bare MediaPlayer froze with one given within 150 ms, never with one given 250 ms after. */
         private const val SETTLED_PLAY_RATE_HOLD_NANOS: Long = 200_000_000L

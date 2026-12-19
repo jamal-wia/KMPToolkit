@@ -172,6 +172,32 @@ class RateGivingModelTest {
         }
     }
 
+    /**
+     * The FX thread is busy right after the play() of a resume, so the two tasks the nudge waits behind run late, when a
+     * rate change can leave the macOS playhead standing: the speed is then given only after the playhead has moved.
+     */
+    @Test
+    fun aNudgeThatRunsLateWaitsForThePlayheadToMove() {
+        runAll(listOf(50L, 200L, 600L), { "FX thread busy for $it ms" }) { busyMs: Long ->
+            fxModel {
+                withEngine {
+                    engine.setSpeed(2f)
+                    advanceBy(300)
+                    val calledAt: Double = nowMs()
+                    engine.start()
+                    host.postLater { host.stall(busyMs) }
+                    advanceBy(3_000)
+
+                    val rates: List<NativeCallEntry> = native.rateWritesFrom(calledAt)
+                    assertEquals(listOf(1.0, 2.0), rates.map { it.arg }, "away and back, once\n${native.log}")
+                    assertTrue(rates.first().tMs >= calledAt + busyMs + 200.0, "after the playhead has moved\n${native.log}")
+                    assertFalse(hazards.frozen, native.log.tail())
+                    assertEquals(2.0, hazards.effectiveRate, "the speed reached the decoder\n${native.log}")
+                }
+            }
+        }
+    }
+
     // ---- 2: a resume that is paused again at once ----
 
     /**
