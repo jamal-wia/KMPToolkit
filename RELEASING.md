@@ -403,6 +403,12 @@ Run on API 29-30 and on a current device from two vendors (A19 also on API 24-25
 | A27 | "Connected headset": switch a Bluetooth headset on and off mid-recording; once have it on before "Prepare". Include an API 30 or older phone. | The phone records until the headset's microphone is up, then it takes over; switched off, the phone records again. No error. After Stop, routing is normal. |
 | A28 | "Connected headset": wired and Bluetooth together, remove each in turn; repeat with priority "Bluetooth, wired, USB" and "no Bluetooth". | The first connected kind of the chosen priority records; without Bluetooth in the list the headset stays as it was. |
 | A29 | "Connected headset": pause, change headsets, resume; once without "Pause keeps input". | The new headset records after the resume. After release, calls and music sound normal. |
+| A30 | "Connected headset" with "stay with the one in use": record on one headset, connect a preferred one; then remove the first. With a dual-mode LE headset, note what the input line shows. | The input does not move until the headset in use leaves. |
+| A31 | "Connected headset": a slow Bluetooth headset (switch it on just before "Start", so that its link takes over 4 s). | The phone records; the headset takes over after a retry (about 10 or 30 s); no flapping of other apps' sound. |
+| A32 | "Android Bluetooth: no call mode" with "Bluetooth headset" and "Connected headset", while music plays, on several makers and API 30, 31, 34. | Note whether the headset really records and where the music goes; where it does not come up, the usual fallback or refusal. |
+| A33 | "Input signal" `STANDARD` against `AUTO` and against a 7.0 build, same speech. | `STANDARD` sounds and levels like 7.0; `ActualInput.signal` is `STANDARD`. |
+| A34 | "Silence grace" 5000, no "Continue after interruption": invoke the voice assistant for 2 s, then keep another recorder on for over 5 s. | The short silencing does not end the recording; the long one does. |
+| A35 | Connect a headset during a recording while the screen animates (scroll the lab). | No visible freeze of the screen. |
 
 ### iOS
 
@@ -452,8 +458,10 @@ Run on the oldest supported and the current iOS.
 | I29 | "Connected headset": put AirPods in and out mid-recording (connected after "Start" once). Repeat with a Bluetooth speaker without a microphone. | The AirPods record when connected, the phone otherwise; the speaker keeps playing as it did. |
 | I30 | "Connected headset": wired and AirPods together, remove each; repeat with "Bluetooth, wired, USB" and "no Bluetooth". | The first connected kind of the priority records. |
 | I31 | "Connected headset": pause, change headsets, resume; once without "Pause keeps input". | The new headset records after the resume. |
-| I32 | Music playing in another app: record, stop, "Play last WAV", then release the players. Again with only a recording, and with only "Play last WAV". | The music stays off while the player is loaded and returns when it is released; after a recording alone it returns at once. |
-| I33 | Press "Play last WAV" during a phone call, and again after the call. | During the call the log says `play refused`, not an `Error` state; after it the same file plays. |
+| I32 | "Connected headset" with "stay with the one in use": record on AirPods, plug a wired headset; then remove the AirPods. | AirPods keep recording until they leave. |
+| I33 | "Input signal" `STANDARD` against `AUTO`, same speech. | Both record; `ActualInput.signal` is `STANDARD` and `RAW`; note the level difference. |
+| I34 | Music playing in another app: record, stop, "Play last WAV", then release the players. Again with only a recording, and with only "Play last WAV". | The music stays off while the player is loaded and returns when it is released; after a recording alone it returns at once. |
+| I35 | Press "Play last WAV" during a phone call, and again after the call. | During the call the log says `play refused`, not an `Error` state; after it the same file plays. |
 
 ### macOS, 14.2 or newer
 

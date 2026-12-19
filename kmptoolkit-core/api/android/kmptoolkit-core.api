@@ -20,6 +20,11 @@ public abstract interface annotation class io/github/jamal_wia/kmptoolkit/core/T
 public abstract interface annotation class io/github/jamal_wia/kmptoolkit/core/ToolkitInternalApi : java/lang/annotation/Annotation {
 }
 
+public final class io/github/jamal_wia/kmptoolkit/core/audio/AudioEventThread {
+	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/core/audio/AudioEventThread;
+	public final fun getHandler ()Landroid/os/Handler;
+}
+
 public final class io/github/jamal_wia/kmptoolkit/core/audio/AudioFocusClaim {
 	public fun <init> (IIII)V
 	public final fun getContentType ()I

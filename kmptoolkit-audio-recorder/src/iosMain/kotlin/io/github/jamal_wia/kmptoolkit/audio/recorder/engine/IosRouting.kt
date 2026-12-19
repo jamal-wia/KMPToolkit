@@ -6,6 +6,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PlaybackPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.StartRefusal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind
+import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetSwitching
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
@@ -78,7 +79,12 @@ internal sealed interface IosRoute {
 }
 
 /** Picks the port among [inputs], which the system lists only after the session has the selection's options. */
-internal fun iosRoute(selection: InputSelection, inputs: List<AudioDeviceInfo>): IosRoute {
+internal fun iosRoute(
+    selection: InputSelection,
+    inputs: List<AudioDeviceInfo>,
+    /** The port asked for last, of a followed headset that may stay. */
+    inUse: String? = null,
+): IosRoute {
     fun required(vararg kinds: InputKind): IosRoute = inputs.firstOrNull { it.kind in kinds }
         ?.let { IosRoute.Port(it) }
         ?: IosRoute.Unavailable(RecorderError.InputUnavailable(Unsupported(UnsupportedCode.HARDWARE_ABSENT)))
@@ -95,11 +101,21 @@ internal fun iosRoute(selection: InputSelection, inputs: List<AudioDeviceInfo>):
             required(InputKind.BLUETOOTH_SCO, InputKind.BLUETOOTH_HIGH_QUALITY, InputKind.BLUETOOTH_LE)
         is InputSelection.ConnectedHeadset -> IosRoute.Port(
             // Never unavailable: without a headset the built-in microphone records.
-            selection.priority.firstNotNullOfOrNull { kind: HeadsetKind -> inputs.firstOrNull { it.kind in kind.ports() } }
+            selection.staying(inputs, inUse)
+                ?: selection.priority.firstNotNullOfOrNull { kind: HeadsetKind -> inputs.firstOrNull { it.kind in kind.ports() } }
                 ?: inputs.firstOrNull { it.kind == InputKind.BUILT_IN },
         )
         else -> IosRoute.Port(null)
     }
+}
+
+/** The headset in use, while it is listed and the selection keeps it. */
+private fun InputSelection.ConnectedHeadset.staying(
+    inputs: List<AudioDeviceInfo>,
+    inUse: String?,
+): AudioDeviceInfo? {
+    if (switching != HeadsetSwitching.STAY_WITH_CURRENT || inUse == null) return null
+    return inputs.firstOrNull { port -> port.id.value == inUse && priority.any { port.kind in it.ports() } }
 }
 
 /** The port kinds of one kind of headset. */

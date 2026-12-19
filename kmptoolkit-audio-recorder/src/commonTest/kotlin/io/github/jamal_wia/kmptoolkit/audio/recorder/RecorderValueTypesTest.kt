@@ -162,6 +162,13 @@ class RecorderValueTypesTest {
     }
 
     @Test
+    fun aNegativeSilenceGraceIsRefused() {
+        assertFailsWith<IllegalArgumentException> {
+            RecordingRequest(outputs = outputs, silencedGrace = (-1).milliseconds)
+        }
+    }
+
+    @Test
     fun requestEqualityCoversEveryField() {
         fun request(
             out: RecordingOutputs = outputs,
@@ -180,9 +187,10 @@ class RecorderValueTypesTest {
             storage: RecordingStorage = RecordingStorage(),
             free: Long = 1,
             signal: InputSignal = InputSignal.AUTO,
+            grace: Duration = 400.milliseconds,
         ): RecordingRequest = RecordingRequest(
             out, sources, format, processing, recordingId, interruption, deviceLoss, pause, preRoll, trigger, split,
-            monitoring, level, storage, free, inputSignal = signal,
+            monitoring, level, storage, free, inputSignal = signal, silencedGrace = grace,
         )
         assertValue(
             { request() },
@@ -198,6 +206,7 @@ class RecorderValueTypesTest {
             request(trigger = StartTrigger.OnSound()),
             request(split = SplitPolicy(maxBytes = 65_536)),
             request(monitoring = Monitoring()),
+            request(grace = 1.seconds),
             request(level = LevelSettings(window = 1.seconds)),
             request(signal = InputSignal.RAW),
             request(signal = InputSignal.SPEECH),

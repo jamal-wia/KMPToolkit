@@ -169,6 +169,7 @@ internal class CombinedInputEngine(
             playback = if (microphone) playback else null,
             privacySensitive = microphone && privacySensitive,
             inputSignal = if (microphone) inputSignal else InputSignal.AUTO,
+            silencedGrace = silencedGrace,
         )
     }
 }

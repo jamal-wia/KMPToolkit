@@ -18,6 +18,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.EncodedOutput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind
+import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetSwitching
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
@@ -30,6 +31,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderOperation
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest
 import io.github.jamal_wia.kmptoolkit.audio.recorder.StartRefusal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
+import io.github.jamal_wia.kmptoolkit.audio.recorder.signalSupport
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
@@ -168,6 +170,12 @@ internal class DesktopCaptureEngine(
             },
             pauseKeepInput = Support.Supported,
             silenceReporting = Support.Unknown,
+            // The default line is the only signal there is, so it is the one that can be asked for.
+            inputSignals = signalSupport(
+                raw = no(UnsupportedCode.PLATFORM_CANNOT),
+                speech = no(UnsupportedCode.PLATFORM_CANNOT),
+                standard = if (microphone == null) no(UnsupportedCode.COMBINATION_NOT_OFFERED) else Support.Supported,
+            ),
             captureTimestamps = if (javaSoundOnly) no(UnsupportedCode.UNSUPPORTED_RUNTIME) else Support.Unknown,
             playback = playbackSupport(request.playback),
         )
@@ -542,6 +550,16 @@ internal class DesktopCaptureEngine(
             private val endNanos: MutableStateFlow<Long?> = MutableStateFlow(null)
             private val switched: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
+            /** The headset that records, where the selection stays with it and it is still there. */
+            private fun staying(priority: List<HeadsetKind>): String? {
+                if (followed?.switching != HeadsetSwitching.STAY_WITH_CURRENT) return null
+                val id: String = deviceId.value ?: return null
+                val kinds: List<DesktopDeviceKind> = priority.map { it.toDesktop() }
+                return id.takeIf {
+                    id !in failed.value && host.devices.value.any { it.id == id && it.isInput && it.kind in kinds }
+                }
+            }
+
             /** The first device of the wanted kinds, else the built-in microphone, else `null` for the default. */
             private fun bestOf(priority: List<HeadsetKind>): String? {
                 val usable: List<DesktopDevice> = host.devices.value.filter { it.isInput && it.id !in failed.value }
@@ -559,7 +577,7 @@ internal class DesktopCaptureEngine(
                 val current: DesktopCaptureStream = stream.value ?: return
                 failed.update { it.intersect(host.devices.value.map { device -> device.id }.toSet()) }
                 while (true) {
-                    val best: String? = bestOf(priority)
+                    val best: String? = staying(priority) ?: bestOf(priority)
                     if (best == deviceId.value) return
                     if (switchTo(current, best) || stream.value !== current) return
                     failed.update { it + (best ?: return) }
@@ -630,7 +648,7 @@ internal class DesktopCaptureEngine(
                     inputDevice(AudioDeviceId(id))
                 }
                 val kind: InputKind = chosen?.kind?.toInputKind() ?: InputKind.OTHER
-                ActualInput(chosen?.toInfo(), kind, null, ActualSignal.DEFAULT)
+                ActualInput(chosen?.toInfo(), kind, null, ActualSignal.STANDARD)
             }
 
             fun applied(): Map<DesktopVoiceFeature, Boolean> = stream.value?.applied?.value.orEmpty()
@@ -641,7 +659,7 @@ internal class DesktopCaptureEngine(
                 if (chosen == InputSelection.SystemDefault || chosen is InputSelection.Device) return null
                 if (chosen is InputSelection.ConnectedHeadset) {
                     failed.value = emptySet()
-                    deviceId.value = bestOf(chosen.priority)
+                    deviceId.value = staying(chosen.priority) ?: bestOf(chosen.priority)
                     return null
                 }
                 val device: DesktopDevice? = ofKind(chosen.wantedKinds())
@@ -951,7 +969,7 @@ internal class DesktopCaptureEngine(
                 override fun onRouteChanged(device: DesktopDevice) {
                     if (current()) {
                         emit(index, EngineEvent.InputChanged(
-                            ActualInput(device.toInfo(), device.kind.toInputKind(), null, ActualSignal.DEFAULT),
+                            ActualInput(device.toInfo(), device.kind.toInputKind(), null, ActualSignal.STANDARD),
                         ))
                     }
                 }

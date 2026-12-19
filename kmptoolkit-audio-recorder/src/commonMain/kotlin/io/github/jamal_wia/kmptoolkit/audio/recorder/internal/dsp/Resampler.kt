@@ -6,14 +6,18 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 private const val PHASES: Int = 256
-private const val BASE_TAPS: Int = 32
+private const val BASE_TAPS: Int = 96
 private const val KAISER_BETA: Double = 8.0
-/** Puts the end of the transition band at the lower Nyquist frequency, so that nothing above it folds back. */
-private const val CUTOFF_MARGIN: Double = 0.84
+/**
+ * Puts the end of the transition band at the lower Nyquist frequency, so that nothing above it folds back. With
+ * [BASE_TAPS] taps the band is about a tenth of that frequency wide: at a 16 kHz output the response is flat to
+ * 7 kHz and 80 dB down from 8 kHz.
+ */
+private const val CUTOFF_MARGIN: Double = 0.93
 
 /**
  * A streaming windowed-sinc (Kaiser) sample-rate converter for interleaved audio: 256 phases with linear
- * interpolation between them, 32 taps at the lower of the two rates. Output frame `n` is the input at time
+ * interpolation between them, 96 taps at the lower of the two rates (3 ms of delay at 48 kHz to 16 kHz). Output frame `n` is the input at time
  * `n * inputRate / outputRate`, computed in whole numbers, so positions never drift however the input is cut into
  * calls. One owner; not thread-safe.
  */
@@ -30,7 +34,7 @@ internal class Resampler(
     // Longer when decimating, so that the transition band stays the same at the output rate.
     private val taps: Int = BASE_TAPS * ((inputRate + outputRate - 1) / outputRate).coerceAtLeast(1)
     private val half: Int = taps / 2
-    private val table: Array<DoubleArray> = buildTable()
+    private val table: Array<FloatArray> = buildTable()
 
     /** Input frames from index [base] of the stream, starting with the silence before it. */
     private var buffer: FloatArray = FloatArray(half * channelCount)
@@ -102,7 +106,8 @@ internal class Resampler(
         base += drop
     }
 
-    private fun buildTable(): Array<DoubleArray> {
+    // Kept in single precision: half the memory, and its rounding lies far below the stopband.
+    private fun buildTable(): Array<FloatArray> {
         val cutoff: Double = minOf(1.0, outputRate.toDouble() / inputRate) * CUTOFF_MARGIN
         val norm: Double = bessel(KAISER_BETA)
         return Array(PHASES + 1) { phase ->
@@ -117,8 +122,7 @@ internal class Resampler(
             }
             // Unit gain at DC for every phase.
             val sum: Double = row.sum()
-            for (tap in row.indices) row[tap] /= sum
-            row
+            FloatArray(taps) { tap -> (row[tap] / sum).toFloat() }
         }
     }
 

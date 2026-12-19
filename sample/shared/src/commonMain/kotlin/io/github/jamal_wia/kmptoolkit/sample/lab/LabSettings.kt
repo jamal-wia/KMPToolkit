@@ -1,6 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.sample.lab
 
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceId
+import io.github.jamal_wia.kmptoolkit.audio.recorder.BluetoothCallMode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioProcessor
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureFormat
@@ -9,7 +10,9 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.EncodedOutput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.FileOutput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind
+import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetSwitching
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSignal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Monitoring
 import io.github.jamal_wia.kmptoolkit.audio.recorder.OutputId
@@ -69,6 +72,10 @@ public data class LabSettings(
     public val input: InputChoice = InputChoice.SYSTEM,
     public val pickedDevice: String = "",
     public val preferHighQuality: Boolean = true,
+    public val stayWithHeadset: Boolean = false,
+    public val avoidCallMode: Boolean = false,
+    public val inputSignal: InputSignal = InputSignal.AUTO,
+    public val silencedGraceMillis: String = "400",
     public val headsetOrder: HeadsetOrder = HeadsetOrder.DEFAULT,
     public val noiseSuppression: Boolean = false,
     public val echoCancellation: Boolean = false,
@@ -98,13 +105,21 @@ public data class LabSettings(
     public val otherApps: OtherAppsAudio = OtherAppsAudio.MIX,
     public val privacySensitive: Boolean = false,
 ) {
+    private fun callMode(): BluetoothCallMode =
+        if (avoidCallMode) BluetoothCallMode.AVOID else BluetoothCallMode.HOLD
+
     /** The microphone selection the form describes. */
     public fun inputSelection(): InputSelection = when (input) {
         InputChoice.SYSTEM -> InputSelection.SystemDefault
         InputChoice.BUILT_IN -> InputSelection.BuiltIn
         InputChoice.WIRED -> InputSelection.PreferWired
-        InputChoice.BLUETOOTH -> InputSelection.BluetoothHeadset(preferHighQuality)
-        InputChoice.CONNECTED_HEADSET -> InputSelection.ConnectedHeadset(headsetOrder.priority, preferHighQuality)
+        InputChoice.BLUETOOTH -> InputSelection.BluetoothHeadset(preferHighQuality, callMode())
+        InputChoice.CONNECTED_HEADSET -> InputSelection.ConnectedHeadset(
+            headsetOrder.priority,
+            preferHighQuality,
+            if (stayWithHeadset) HeadsetSwitching.STAY_WITH_CURRENT else HeadsetSwitching.TO_PREFERRED,
+            callMode(),
+        )
         InputChoice.BUILT_IN_WITH_BLUETOOTH_OUTPUT -> InputSelection.BuiltInWithBluetoothOutput
         InputChoice.DEVICE -> {
             require(pickedDevice.isNotBlank()) { "pick a device in the device list first" }
@@ -185,6 +200,8 @@ public data class LabSettings(
             monitoring = if (monitoring) Monitoring(requireHeadphones = monitorNeedsHeadphones) else null,
             playback = builtInOutput?.let { PlaybackPolicy(builtInOutput = it, otherApps = otherApps) },
             privacySensitive = privacySensitive,
+            inputSignal = inputSignal,
+            silencedGrace = number("silence grace ms", silencedGraceMillis).milliseconds,
         )
     }
 

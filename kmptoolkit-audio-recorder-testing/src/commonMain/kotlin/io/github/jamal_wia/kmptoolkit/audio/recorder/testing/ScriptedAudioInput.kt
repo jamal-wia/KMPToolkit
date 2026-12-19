@@ -7,6 +7,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind
+import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetSwitching
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceId
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualSignal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
@@ -116,6 +117,7 @@ public class ScriptedAudioInput(
 
     /** The priority of the open recording when it follows headsets. */
     private var priority: List<HeadsetKind>? = null
+    private var stays: Boolean = false
     private var recordingRate: Int? = null
 
     /** The kind last reported as the input; `null` is the built-in microphone. */
@@ -142,7 +144,8 @@ public class ScriptedAudioInput(
 
     private fun follow() {
         val order: List<HeadsetKind> = priority ?: return
-        val now: HeadsetKind? = winner(order)
+        val held: HeadsetKind? = chosen?.takeIf { stays && it in connectedHeadsets }
+        val now: HeadsetKind? = held ?: winner(order)
         if (now == chosen) return
         chosen = now
         sink?.onEvent(generation, 0, EngineEvent.InputChanged(inputOf(now)))
@@ -203,7 +206,9 @@ public class ScriptedAudioInput(
         gaps.clear()
         openedAt = timeSource?.markNow()
         stopped = false
-        priority = (spec.request.sources.microphoneInput as? InputSelection.ConnectedHeadset)?.priority
+        val followed = spec.request.sources.microphoneInput as? InputSelection.ConnectedHeadset
+        priority = followed?.priority
+        stays = followed?.switching == HeadsetSwitching.STAY_WITH_CURRENT
         recordingRate = spec.request.format.sampleRate
         chosen = priority?.let { winner(it) }
         return EngineOpenResult.Opened(

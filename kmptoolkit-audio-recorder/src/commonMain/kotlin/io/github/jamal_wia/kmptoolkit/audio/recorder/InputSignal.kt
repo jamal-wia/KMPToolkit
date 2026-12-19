@@ -6,7 +6,7 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder
  * ([CaptureOption.INPUT_SIGNAL]), and [SupportReport.inputSignals] answers in advance. [ActualInput.signal] tells
  * which signal really opens.
  *
- * [RAW] and [SPEECH] choose the signal exactly and layer nothing on top of it, so a [ProcessingRequest] feature asked
+ * [RAW], [SPEECH] and [STANDARD] choose the signal exactly and layer nothing on top of it, so a [ProcessingRequest] feature asked
  * with [Toggle.ON] next to them (echo cancellation, noise suppression, gain control) is refused with
  * [RecorderError.UnsupportedProcessing]; a feature asked with [Toggle.IF_AVAILABLE] is left off instead. Features
  * that need another signal belong with [AUTO].
@@ -35,6 +35,16 @@ public enum class InputSignal {
      * it) and on iOS and macOS; use [AUTO] where an app must run everywhere.
      */
     SPEECH,
+
+    /**
+     * The platform's plain default microphone signal (not what a request asks by default, which is [AUTO]), with whatever tuning and level the device maker gives it:
+     * Android `MediaRecorder.AudioSource.MIC`, the iOS audio session mode `default` (refused when the app manages the
+     * session itself), on desktop the default line, which is all desktop records. It is what releases before 8.0.0
+     * recorded, on Android.
+     *
+     * @since 8.0.0
+     */
+    STANDARD,
 }
 
 /**
@@ -52,8 +62,11 @@ public enum class ActualSignal {
     /** The call-tuned signal (Android `VOICE_COMMUNICATION`; an iOS session in voice-chat mode). */
     COMMUNICATION,
 
-    /** The plain system default, with no named tuning: what desktop platforms record. */
-    DEFAULT,
+    /**
+     * The plain system default, with no named tuning: Android `MIC`, an iOS session in the `default` mode, and what
+     * desktop platforms record.
+     */
+    STANDARD,
 
     /**
      * The platform does not tell, or the input is no microphone (device audio, a broadcast), or the audio session

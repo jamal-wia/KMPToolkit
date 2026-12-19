@@ -2,8 +2,10 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
+import io.github.jamal_wia.kmptoolkit.audio.recorder.BluetoothCallMode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind
+import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetSwitching
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior
@@ -16,6 +18,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -513,6 +516,306 @@ class FollowingRouteTest {
             unplug(SCO)
             bluetooth.link.value = DOWN
         }
+    }
+
+    @Test
+    fun `a link that comes up too late is asked for again and then used`() = runTest {
+        bluetooth.link.value = DOWN
+        follow()
+        plug(SCO)
+        advanceTimeBy(4_001)
+        assertEquals(BUILT_IN.id, record.preferred)
+
+        bluetooth.link.value = UP
+        advanceTimeBy(9_000)
+        assertEquals(listOf("communication(4)", "communication(4).close"), held())
+        advanceTimeBy(1_001)
+
+        assertEquals(SCO.id, record.preferred)
+        assertEquals(listOf("communication(4)", "communication(4).close", "communication(4)"), held())
+    }
+
+    @Test
+    fun `a link that never comes up is asked for twice more and then left alone`() = runTest {
+        bluetooth.link.value = DOWN
+        follow()
+        plug(SCO)
+
+        advanceTimeBy(600_000)
+        catalog.changed()
+        runCurrent()
+
+        assertEquals(3, held().count { it == "communication(4)" })
+        assertEquals("communication(4).close", held().last())
+        assertEquals(BUILT_IN.id, record.preferred)
+    }
+
+    @Test
+    fun `a link that was up and is given up is not asked for again`() = runTest {
+        follow()
+        plug(SCO)
+        link(DOWN)
+
+        advanceTimeBy(600_000)
+
+        assertEquals(listOf("communication(4)", "communication(4).close"), held())
+    }
+
+    @Test
+    fun `a waiting retry ends with its headset and with the recording`() = runTest {
+        bluetooth.link.value = DOWN
+        val route = follow()
+        plug(SCO)
+        advanceTimeBy(4_001)
+
+        unplug(SCO)
+        advanceTimeBy(60_000)
+        assertEquals(2, held().size)
+        plug(SCO)
+        advanceTimeBy(4_001)
+        route.close()
+        advanceTimeBy(60_000)
+
+        assertEquals(4, held().size)
+    }
+
+    @Test
+    fun `a followed headset is taken without the call mode where asked`() = runTest {
+        follow(InputSelection.ConnectedHeadset(callMode = BluetoothCallMode.AVOID))
+
+        plug(SCO)
+
+        assertEquals(SCO.id, record.preferred)
+        assertEquals(listOf(false), bluetooth.modes)
+    }
+
+    @Test
+    fun `a retry never takes the route from another headset that records`() = runTest {
+        bluetooth.links[BLE.id] = MutableStateFlow(DOWN)
+        follow()
+        plug(BLE, SCO)
+        advanceTimeBy(4_001)
+        assertEquals(SCO.id, record.preferred)
+
+        advanceTimeBy(600_000)
+
+        assertEquals(SCO.id, record.preferred)
+        assertEquals(listOf("communication(5)", "communication(5).close", "communication(4)"), held())
+        // The one that waits is asked for once the other is gone.
+        unplug(SCO)
+        assertEquals("communication(5)", held().last { !it.endsWith(".close") })
+    }
+
+    @Test
+    fun `nothing is retried while the input is silenced`() = runTest {
+        bluetooth.link.value = DOWN
+        val route = follow()
+        plug(SCO)
+        advanceTimeBy(4_001)
+
+        route.silenced()
+        advanceTimeBy(600_000)
+        assertEquals(2, held().size)
+        bluetooth.link.value = UP
+        route.unsilenced()
+        runCurrent()
+
+        assertEquals(SCO.id, record.preferred)
+    }
+
+    @Test
+    fun `nothing is retried while the recording is paused`() = runTest {
+        bluetooth.link.value = DOWN
+        val route = follow()
+        plug(SCO)
+        advanceTimeBy(4_001)
+
+        route.paused()
+        route.unbind()
+        advanceTimeBy(600_000)
+        assertEquals(2, held().size)
+        bluetooth.link.value = UP
+        route.resumed()
+        runCurrent()
+
+        assertEquals("communication(4)", held().last())
+    }
+
+    @Test
+    fun `a retry that fell into a pause that kept the input is made when it ends`() = runTest {
+        bluetooth.link.value = DOWN
+        val route = follow()
+        plug(SCO)
+        advanceTimeBy(4_001)
+
+        route.paused()
+        advanceTimeBy(60_000)
+        assertEquals(2, held().size)
+        bluetooth.link.value = UP
+        route.unpaused()
+        runCurrent()
+
+        assertEquals(SCO.id, record.preferred)
+    }
+
+    @Test
+    fun `the engine tells the route of a silencing and of a pause`() = runTest {
+        bluetooth.link.value = DOWN
+        catalog.present.add(SCO)
+        bluetooth.offered = listOf(SCO)
+        for (cut in listOf("silence", "pause")) {
+            log.calls.clear()
+            val harness = CaptureHarness()
+            val engine = harness.engine(routing = routing())
+            engine.open(
+                EngineOpenSpec(
+                    request {
+                        pause = PauseBehavior.KEEP_INPUT
+                        selection = InputSelection.ConnectedHeadset()
+                    },
+                    1,
+                ),
+                harness.sink,
+            )
+            engine.start()
+            advanceTimeBy(4_001)
+
+            if (cut == "pause") engine.pause() else checkNotNull(harness.records.built.single().silence)(true)
+            advanceTimeBy(600_000)
+
+            assertEquals(listOf("communication(4)", "communication(4).close"), held(), cut)
+            engine.close()
+        }
+    }
+
+    @Test
+    fun `a silencing that ends while start reads it leaves nothing held back`() = runTest {
+        bluetooth.link.value = DOWN
+        catalog.present.add(SCO)
+        bluetooth.offered = listOf(SCO)
+        val harness = CaptureHarness()
+        val engine = harness.engine(routing = routing())
+        engine.open(EngineOpenSpec(request { selection = InputSelection.ConnectedHeadset() }, 1), harness.sink)
+        val built: FakeRecord = harness.records.built.single()
+        built.silenced = true
+        built.afterSilencedRead = {
+            built.silenced = false
+            checkNotNull(built.silence)(false)
+        }
+
+        engine.start()
+        advanceTimeBy(20_000)
+
+        assertEquals(2, held().count { it == "communication(4)" })
+        assertEquals(
+            EngineEvent.Silenced(false),
+            harness.sink.events.map { it.second }.last { it is EngineEvent.Silenced },
+        )
+        engine.close()
+    }
+
+    @Test
+    fun `staying takes a slow link on a retry while a cable stands in for it`() = runTest {
+        bluetooth.link.value = DOWN
+        catalog.present.addAll(listOf(WIRED, SCO))
+        bluetooth.offered = listOf(SCO)
+        follow(staying(HeadsetKind.BLUETOOTH, HeadsetKind.WIRED))
+        advanceTimeBy(4_001)
+        assertEquals(WIRED.id, record.preferred)
+
+        bluetooth.link.value = UP
+        advanceTimeBy(10_001)
+
+        assertEquals(SCO.id, record.preferred)
+    }
+
+    @Test
+    fun `staying keeps the cable once the slow link is given up for good`() = runTest {
+        bluetooth.link.value = DOWN
+        catalog.present.addAll(listOf(WIRED, SCO))
+        bluetooth.offered = listOf(SCO)
+        follow(staying(HeadsetKind.BLUETOOTH, HeadsetKind.WIRED))
+
+        advanceTimeBy(600_000)
+        catalog.changed()
+        runCurrent()
+
+        assertEquals(WIRED.id, record.preferred)
+        assertEquals(3, held().count { it == "communication(4)" })
+        assertEquals("communication(4).close", held().last())
+    }
+
+    private fun staying(vararg priority: HeadsetKind = arrayOf(HeadsetKind.WIRED, HeadsetKind.BLUETOOTH)) =
+        InputSelection.ConnectedHeadset(priority.toList(), switching = HeadsetSwitching.STAY_WITH_CURRENT)
+
+    @Test
+    fun `staying keeps a recording bluetooth headset when a higher kind or an le one arrives`() = runTest {
+        follow(staying())
+        plug(SCO)
+        assertEquals(SCO.id, record.preferred)
+
+        plug(WIRED)
+        plug(BLE)
+
+        assertEquals(SCO.id, record.preferred)
+        assertEquals(listOf("communication(4)"), held())
+        unplug(SCO)
+        assertEquals(WIRED.id, record.preferred)
+    }
+
+    @Test
+    fun `staying keeps a recording cable and asks for no bluetooth link beside it`() = runTest {
+        follow(staying(HeadsetKind.BLUETOOTH, HeadsetKind.WIRED, HeadsetKind.USB))
+        plug(USB_HEADSET)
+
+        plug(WIRED)
+        plug(SCO)
+
+        assertEquals(USB_HEADSET.id, record.preferred)
+        assertTrue(held().isEmpty())
+        unplug(USB_HEADSET)
+        assertEquals(SCO.id, record.preferred)
+    }
+
+    @Test
+    fun `staying lets a headset that arrives take over from the phone`() = runTest {
+        follow(staying())
+
+        plug(WIRED)
+
+        assertEquals(WIRED.id, record.preferred)
+    }
+
+    @Test
+    fun `staying still takes the headset whose link was coming up when a cable stands in`() = runTest {
+        bluetooth.link.value = DOWN
+        catalog.present.addAll(listOf(WIRED, SCO))
+        bluetooth.offered = listOf(SCO)
+        follow(staying(HeadsetKind.BLUETOOTH, HeadsetKind.WIRED))
+        assertEquals(WIRED.id, record.preferred)
+
+        link(UP)
+
+        assertEquals(SCO.id, record.preferred)
+    }
+
+    @Test
+    fun `staying waits a dropped link out and then stays with what took over`() = runTest {
+        follow(staying(HeadsetKind.BLUETOOTH, HeadsetKind.WIRED))
+        plug(SCO)
+        plug(WIRED)
+        assertEquals(SCO.id, record.preferred)
+
+        link(DOWN)
+        assertEquals(WIRED.id, record.preferred)
+        link(UP)
+        assertEquals(SCO.id, record.preferred)
+        link(DOWN)
+        advanceTimeBy(4_001)
+        bluetooth.link.value = UP
+        plug(BLE)
+
+        assertEquals(WIRED.id, record.preferred)
     }
 
     @Test

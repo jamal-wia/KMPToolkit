@@ -59,7 +59,18 @@ player joins the audio player, and the iOS audio and video modules share one aud
 - `kmptoolkit-audio-player`: `PlaybackRefusedException`, `AudioPlayer.playRefusalFlow`,
   `PlaybackEngineListener.onStartRefused` and `FakePlaybackEngine.startRefusal`: a play the system refuses is told apart
   from a file that cannot be played, and the source stays loaded.
-- `kmptoolkit-audio-recorder`: `InputSelection.ConnectedHeadset(priority, preferHighQuality)` and `HeadsetKind`: record
+- `kmptoolkit-audio-recorder`: the guide shows how shared code asks for a speech signal with a fallback.
+- `kmptoolkit-audio-recorder` (Android): `BluetoothCallMode.AVOID` on `BluetoothHeadset` and `ConnectedHeadset` asks for
+  the headset without `MODE_IN_COMMUNICATION`, so that other apps' sound is not moved to the call path. Off by default.
+- `kmptoolkit-audio-recorder`: the library resampler (`RateConversion.ALLOW_LIBRARY_RESAMPLER`, desktop, a second track
+  at another rate) has a steeper anti-alias filter: a 16 kHz output is flat to 7 kHz (it was 11 dB down there) and still
+  80 dB down from 8 kHz. It delays a 48 kHz input by 3 ms (was 1 ms) and costs about three times the CPU, which is
+  still small.
+- `kmptoolkit-audio-recorder`: `RecordingRequest.silencedGrace` (default 400 ms): how long a system silencing must last
+  before it ends a recording under `InterruptionPolicy.STOP`. A followed Bluetooth headset whose link comes up late is
+  asked for again (after 10 s and after 30 s) and used when it comes up.
+- `kmptoolkit-audio-recorder`: `InputSelection.ConnectedHeadset(priority, preferHighQuality, switching)`, `HeadsetKind` and `HeadsetSwitching`
+  (`STAY_WITH_CURRENT` keeps the headset in use when a better one arrives): record
   from whichever headset is connected (by default wired, then USB, then Bluetooth; the order and the kinds taken are the
   app's), else the built-in microphone, following arrivals and removals for the whole recording without restarting it.
   Android, iOS and the native desktop hosts. `kmptoolkit-audio-recorder-testing`: `ScriptedAudioInput.connectHeadset` /
@@ -102,16 +113,17 @@ player joins the audio player, and the iOS audio and video modules share one aud
   holds by design; desktop refuses it), answered by `SupportReport.privacySensitive` and refused with the new
   `RecorderError.UnsupportedCaptureOption` (an exhaustive `when` over `RecorderError` needs a branch). The Android
   factory takes `attributionTag` (Android 12) for the system privacy records.
-- `kmptoolkit-audio-recorder`: `RecordingRequest.inputSignal` (`InputSignal`: `AUTO`, `RAW`, `SPEECH`) chooses the
-  signal of the microphone, and `ActualInput.signal` (`ActualSignal`: `RAW`, `SPEECH`, `COMMUNICATION`, `DEFAULT`,
+- `kmptoolkit-audio-recorder`: `RecordingRequest.inputSignal` (`InputSignal`: `AUTO`, `RAW`, `SPEECH`, `STANDARD`) chooses the
+  signal of the microphone, and `ActualInput.signal` (`ActualSignal`: `RAW`, `SPEECH`, `COMMUNICATION`, `STANDARD`,
   `UNKNOWN`) tells the one that really opened. `AUTO` is today's behaviour (Android: `UNPROCESSED` where the device
   declares it, else `VOICE_RECOGNITION`; the call-tuned source with echo cancellation or noise suppression) and reports
-  `SPEECH`, never `RAW`, when it has to fall back. `RAW` and `SPEECH` never fall back: what the platform cannot open is
+  `SPEECH`, never `RAW`, when it has to fall back. `RAW`, `SPEECH` and `STANDARD` never fall back: what the platform cannot open is
   refused with `RecorderError.UnsupportedCaptureOption(CaptureOption.INPUT_SIGNAL, reason)` (a new `CaptureOption`
   entry), and a feature asked `ON` next to them with `UnsupportedProcessing(feature, COMBINATION_NOT_OFFERED)`.
   `SupportReport.inputSignals` answers in advance. Android offers both (`RAW` where the device declares
   `UNPROCESSED`); iOS and macOS offer `RAW` while the library holds the audio session (measurement mode) and report
-  `COMMUNICATION` under voice processing; desktop only `AUTO` and reports `DEFAULT`. `kmptoolkit-audio-recorder-testing`:
+  `COMMUNICATION` under voice processing; desktop `AUTO` and `STANDARD` and reports `STANDARD`. `STANDARD` is the plain
+  microphone: Android `MIC` (what 7.0 recorded), the iOS session mode `default`. `kmptoolkit-audio-recorder-testing`:
   `ScriptedAudioInput.actualInput` scripts the signal, and `FakeAudioRecorder` and `ScriptedAudioInput` refuse an
   explicit signal their `SupportReport.inputSignals` marks unsupported.
 - `kmptoolkit-audio-recorder`: `RecordingRequest.playback` (`PlaybackPolicy?`): the loudspeaker or the earpiece when
@@ -216,6 +228,9 @@ player joins the audio player, and the iOS audio and video modules share one aud
   is now told it may continue once the suite lets go of the session (`unload`, `release`, the end of the recording),
   whatever the order the holders are released in. The file player takes `resumeOtherApps` (default `true`); the live
   player does the same for `otherApps = null`. A `prepare` that replaces a source keeps the session.
+- `kmptoolkit-audio-recorder` (Android): a headset connecting or a route changing no longer runs system calls (device
+  lists, the call mode, the communication device) on the main looper; the callbacks are heard on a thread of their own.
+  This includes the built-in output routing of `kmptoolkit-core`, which the players use too.
 - `kmptoolkit-core` (Android 12 and newer, used by `kmptoolkit-audio-recorder` and `kmptoolkit-audio-player`): the last
   release of the communication device no longer drops the choice the app made before the suite's first request. The
   device in force then is remembered and, at the last release, requested again when it was an external one (a

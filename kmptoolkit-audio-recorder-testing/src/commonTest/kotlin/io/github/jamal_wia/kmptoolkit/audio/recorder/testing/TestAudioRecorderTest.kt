@@ -9,6 +9,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureOption
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind
+import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetSwitching
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSignal
@@ -81,6 +82,30 @@ class TestAudioRecorderTest {
             RecorderError.UnsupportedCaptureOption(CaptureOption.INPUT_SIGNAL, refusal.reason),
             (recorder.prepare(asking(InputSignal.RAW)) as RecorderResult.Failure).error,
         )
+        recorder.release()
+    }
+
+    @Test
+    fun theScriptedInputStaysWithItsHeadsetWhereTheSelectionAsks() = runTest {
+        val input = ScriptedAudioInput(emptyList())
+        input.connectHeadset(HeadsetKind.BLUETOOTH)
+        val recorder: AudioRecorder = createTestAudioRecorder(input, testTimeSource, StandardTestDispatcher(testScheduler))
+        recorder.prepare(
+            RecordingRequest(
+                outputs = RecordingOutputs(stream = StreamOutput()),
+                sources = AudioSources.microphone(
+                    InputSelection.ConnectedHeadset(switching = HeadsetSwitching.STAY_WITH_CURRENT),
+                ),
+            ),
+        )
+
+        input.connectHeadset(HeadsetKind.WIRED)
+        runCurrent()
+        assertEquals(InputKind.BLUETOOTH_SCO, recorder.input.value?.kind)
+        input.disconnectHeadset(HeadsetKind.BLUETOOTH)
+        runCurrent()
+
+        assertEquals(InputKind.WIRED_HEADSET, recorder.input.value?.kind)
         recorder.release()
     }
 
