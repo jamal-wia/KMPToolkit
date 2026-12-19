@@ -143,17 +143,28 @@ internal class AndroidBluetooth(private val context: Context) : BluetoothPort {
     override fun startSco(): ScoLink {
         val state = MutableStateFlow(false)
         val watching: AutoCloseable = watchSco { state.value = it }
-        val mode: AudioModeHold = sharedAudioModeOwner(context).acquire(AudioManager.MODE_IN_COMMUNICATION)
-        audioManager.startBluetoothSco()
+        var mode: AudioModeHold? = null
+        var started = false
+        try {
+            mode = sharedAudioModeOwner(context).acquire(AudioManager.MODE_IN_COMMUNICATION)
+            audioManager.startBluetoothSco()
+            started = true
+        } finally {
+            if (!started) {
+                mode?.release()
+                watching.close()
+            }
+        }
+        val held: AudioModeHold = checkNotNull(mode)
         return object : ScoLink {
             override val connected: StateFlow<Boolean> = state
 
-            override fun reassert() = mode.reassert()
+            override fun reassert() = held.reassert()
 
             override fun close() {
                 audioManager.stopBluetoothSco()
                 watching.close()
-                mode.release()
+                held.release()
             }
         }
     }

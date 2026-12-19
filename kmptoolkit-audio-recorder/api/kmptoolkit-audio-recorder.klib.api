@@ -93,6 +93,18 @@ final enum class io.github.jamal_wia.kmptoolkit.audio.recorder/DeviceLossPolicy 
     final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.audio.recorder/DeviceLossPolicy> // io.github.jamal_wia.kmptoolkit.audio.recorder/DeviceLossPolicy.values|values#static(){}[0]
 }
 
+final enum class io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetKind : kotlin/Enum<io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetKind> { // io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetKind|null[0]
+    enum entry BLUETOOTH // io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetKind.BLUETOOTH|null[0]
+    enum entry USB // io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetKind.USB|null[0]
+    enum entry WIRED // io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetKind.WIRED|null[0]
+
+    final val entries // io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetKind.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetKind> // io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetKind.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetKind // io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetKind.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetKind> // io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetKind.values|values#static(){}[0]
+}
+
 final enum class io.github.jamal_wia.kmptoolkit.audio.recorder/InputKind : kotlin/Enum<io.github.jamal_wia.kmptoolkit.audio.recorder/InputKind> { // io.github.jamal_wia.kmptoolkit.audio.recorder/InputKind|null[0]
     enum entry BLUETOOTH_HIGH_QUALITY // io.github.jamal_wia.kmptoolkit.audio.recorder/InputKind.BLUETOOTH_HIGH_QUALITY|null[0]
     enum entry BLUETOOTH_LE // io.github.jamal_wia.kmptoolkit.audio.recorder/InputKind.BLUETOOTH_LE|null[0]
@@ -1523,6 +1535,19 @@ abstract class io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection { //
         final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.BluetoothHeadset.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.BluetoothHeadset.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.BluetoothHeadset.toString|toString(){}[0]
+    }
+
+    final class ConnectedHeadset : io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection { // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.ConnectedHeadset|null[0]
+        constructor <init>(kotlin.collections/List<io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetKind> = ..., kotlin/Boolean = ...) // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.ConnectedHeadset.<init>|<init>(kotlin.collections.List<io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind>;kotlin.Boolean){}[0]
+
+        final val preferHighQuality // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.ConnectedHeadset.preferHighQuality|{}preferHighQuality[0]
+            final fun <get-preferHighQuality>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.ConnectedHeadset.preferHighQuality.<get-preferHighQuality>|<get-preferHighQuality>(){}[0]
+        final val priority // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.ConnectedHeadset.priority|{}priority[0]
+            final fun <get-priority>(): kotlin.collections/List<io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetKind> // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.ConnectedHeadset.priority.<get-priority>|<get-priority>(){}[0]
+
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.ConnectedHeadset.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.ConnectedHeadset.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.ConnectedHeadset.toString|toString(){}[0]
     }
 
     final class Device : io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection { // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.Device|null[0]
