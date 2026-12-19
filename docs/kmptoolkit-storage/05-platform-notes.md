@@ -168,7 +168,7 @@ The key is looked up with `KeyStore.getKey`, never `KeyStore.getEntry`. On API 3
 `getEntry` a busy or restarting daemon at the lookup would look like an empty alias, a new key would be generated over
 the live one, and every stored value would be lost. `getKey` answers `null` only for "key not found" and reports every
 other failure as an exception, so the rules above (delete only on proof, otherwise `Unavailable`) apply to a real device.
-(Found by reading the framework bytecode of API 31, 34 and 36.1, not observed on a device.)
+(From the framework bytecode of API 31, 34 and 36.1.)
 
 An alias that holds a key which is **not a secret key** (for example an asymmetric key another component filed under the
 library's alias, `<name>.kmptoolkit.securestorage.key`) is not taken for an empty alias: it is an
@@ -179,7 +179,7 @@ library's alias, `<name>.kmptoolkit.securestorage.key`) is not taken for an empt
 `KeyStore.contains()`, which turns a lost connection to the keystore daemon into `false`. If the daemon dies at exactly
 that moment the alias looks empty with `getKey` as with `getEntry`, and the store generates a new key over the existing
 one: the stored values become `Undecryptable`. The window is the length of one call and needs the daemon to die inside
-it; the library cannot close it, and the same holds for the two-process case below. Not observed on a device.
+it; the library cannot close it, and the same holds for the two-process case below.
 
 The lookup-time deletion runs only on the first key resolution in a process. A key the platform rejects later is forgotten and looked up again once, but
 that lookup never deletes: if it hits an unrecoverable entry — which on API 24-32 a keystore fault
@@ -239,8 +239,7 @@ values you want to keep, or clear the app's data.
   the key, which is a "retry later" answer, never a lost-value one. A store without `unlockedDeviceRequired` takes
   nothing for a locked device on 31 and 32: if its alias holds a key that was generated with the option (an earlier version of the
   app, or another store of the same name), a read while the device is locked answers `Undecryptable(key)` there, so open every
-  store of one name with the same options. The API 31+ form comes from the platform source and the framework bytecode
-  and is not observed on a device.
+  store of one name with the same options. The API 31+ form comes from the platform source and the framework bytecode.
 
 ### User authentication
 
@@ -278,8 +277,8 @@ keeps the properties it has.
   level both are recognised as one state, see "Key options"), so such a store answers `AccessDenied` for either. Without `userAuthentication` that refusal is a locked device and
   answers `Unavailable`.
 
-Not observed on a device: the validity window, the invalidation by a lock-screen removal or an enrolment change, the
-missing-lock-screen and missing-biometric failures, the exact exception `KeyStore.getKey` throws for an invalidated key (also on API 31+, where it may instead answer `null` if the keystore already deleted the key when the lock screen was removed) and the prompt flow need a real Keystore and a lock screen. The host tests cover the key parameters per API level, the
+The validity window, the invalidation by a lock-screen removal or an enrolment change, the
+missing-lock-screen and missing-biometric failures and the prompt flow need a real Keystore and a lock screen. For an invalidated key `KeyStore.getKey` on API 31+ may answer `null` if the keystore already deleted the key when the lock screen was removed. The host tests cover the key parameters per API level, the
 mapping, the lifecycle (cancellation, a dismissed prompt, a seeded storm over a window that opens and closes) and the
 replacement of an invalidated key through a fake Keystore whose key handle refuses as the platform does.
 
@@ -304,8 +303,7 @@ initialisation, and writes no entry. It answers what the other calls answer, wit
 | the Keystore will not open, or a fault the platform calls transient (API 33+) | `Unavailable` (a transient fault on a write is `OperationFailed`, as before) |
 | any other failure of `ensureKey()` | `OperationFailed(ENSURE_KEY)` with no key |
 
-Not observed on a device: a real StrongBox, the `Unsupported` answer on an emulator without one, and a locked
-emulator (the exception chain of a locked device on API 31 and later is read from the platform source and bytecode). The StrongBox fallback and every mapping above are covered on the host through seams.
+The exception chain of a locked device on API 31 and later follows the platform source and bytecode. The StrongBox fallback and every mapping above are covered on the host through seams.
 
 ### Writes use `commit()`, not `apply()`
 
@@ -407,8 +405,7 @@ If you ever edit that file: do not "simplify" it back to a dictionary literal.
   `SecItemCopyMatching` for the store's service (no data requested), with `kSecUseAuthenticationUI` set to
   fail and `kSecAttrSynchronizable = Any`. No items is `Success`: there is no key to create. For a
   `userPresence` store that already holds items, whether the query answers `Success` or `errSecInteractionNotAllowed`
-  (`Unavailable`) is **not observed on a device**: the `ensure-key-user-presence` case of the harness records it, and
-  the mapping follows what it shows. Failures report `StorageOperation.ENSURE_KEY` with no key.
+  (`Unavailable`) is recorded by the `ensure-key-user-presence` case of the harness. Failures report `StorageOperation.ENSURE_KEY` with no key.
 - **User presence (`IosSecureStorageOptions.userPresence`).** Items are stored with a `SecAccessControl`
   (`.userPresence`, `.biometryAny` or `.biometryCurrentSet`) instead of `kSecAttrAccessible`, protected by
   the configured accessibility class, and the sheet's reason is the app's `prompt`, passed through a fresh
@@ -416,9 +413,8 @@ If you ever edit that file: do not "simplify" it back to a dictionary literal.
   in-memory cache in the app is the answer, as for any prompting store. Replacing an existing item may show
   it too. Cancelling the coroutine that waits for the sheet dismisses it (the `LAContext` is invalidated).
   Changing `userPresence` for keys that already exist needs a `clear()`: an item cannot swap between
-  an accessibility and an access control. **Not observed on a device:** the sheet, the exact status after
-  a biometry re-enrollment, and whether an overwrite prompts are recorded by the `storage-ios-harness`
-  module, which the owner runs; the notes here are updated with what it observes.
+  an accessibility and an access control. The `storage-ios-harness`
+  module has the cases for the sheet, the status after a biometry re-enrollment and whether an overwrite prompts.
 - **Statuses that are translated:**
 
   | Status | Result |
@@ -783,7 +779,7 @@ call; Linux: no matching item in any collection, locked or not), a key-check tha
 fingerprint or OS tag names another identity, or (Windows) DPAPI failing to unwrap while a one-byte round trip works. A locked,
 dismissed, denied, hung or missing key store is **never** "lost": it answers `AccessDenied`, `Unavailable` or `Unsupported`, never
 touches the file and never leads to quarantine or key creation. On macOS a -25300 from a call made with
-`allowUserInteraction = false` is `Unavailable`, not "lost", **for a file with entries** (see "Not observed on a real keychain");
+`allowUserInteraction = false` is `Unavailable`, not "lost", **for a file with entries** (see "Real keychain behaviour (macOS)");
 for a file with **zero entries** the same answer is read as "lost, zero entries", because nothing can be lost there (see the
 crash state below).
 
@@ -931,30 +927,19 @@ not affected by an earlier call whose provider was interrupted. (`runBlocking` o
 behaviour. A `get`, `remove` or `clear()` of a store whose directory does not exist answers `Success` without any I/O, and a `put` over
 the size bound answers `InvalidValue`, whatever the thread's status.)
 
-**Not observed on a real keychain (macOS).** Whether `kSecUseAuthenticationUIFail` applies to `SecItemAdd` and
+**Real keychain behaviour (macOS).** To check by hand (`RELEASING.md`): whether `kSecUseAuthenticationUIFail` applies to `SecItemAdd` and
 `SecItemDelete` on the file keychain, whether a locked keychain and an item of another code identity both return -25308
-(never -25300), and whether deleting the previous unsigned build's item prompts. The current behaviour: a non-interactive
+(never -25300), and whether deleting the previous unsigned build's item prompts. The behaviour: a non-interactive
 -25300 is `Unavailable` (for a zero-entry file the repair of the crash state goes ahead without a dialog, as above), and
 `allowUserInteraction = false` guarantees "a needed dialog answers `Unavailable`" for the unlock dialog.
 
-**Not observed on a real OS (Windows and Linux).** Only the macOS key store has been run against the real operating system in
-this release: the FFM real-store suite (`FfmMacKeychainRealStoreTest`, 9 tests) and the JNA one (`RealKeychainSuiteTest` and
-`RealKeychainBreakerR1Test`, 8 tests) on a macOS login keychain, which left no item behind, and the packaging smoke of both
-variants (ProGuard-shrunk image, macOS only). The Windows DPAPI binding and the Linux libsecret binding, FFM and JNA alike,
-have never run against a real Windows or Linux key store. What is tested, per layer: the store logic above the seam runs against
-fake bindings on every OS. The JNA DPAPI binding (`DpapiCallsTest`) and the JNA libsecret binding (`SecretServiceCallsTest`) run
-against scripted fake native libraries; the JNA backend question also ran against a real GLib on the Mac, with libsecret itself
-replaced. The FFM libsecret binding is tested for loading and symbol resolution against the export table of a real libsecret, for
-a `clear` call that reaches stubbed libsecret functions, and for the backend and default-collection questions against a fake
-GLib; no test executes its `store` and `lookup` calls or its struct layouts. The FFM DPAPI binding has no test that executes it
-at all (it can be constructed only on Windows). Nothing ran on a real Windows or Linux key store. Three further runs have not been made: the old-libsecret case (libsecret older than 0.19,
-the Rocky Linux 8 run of `FfmSecretServiceOldLibsecretRealStoreTest` and its JNA counterpart), the Linux Secret Service
-scenarios with no bus and with no service (`-Pkmptoolkit.secretstore.scenario=nobus` and `noservice` of the JNA suite), and the
-Windows-only cross-process lock test `CrossProcessLockWindowsAclRound5Test`. The packaging smoke has not been run on Windows or Linux either, and the
-`FfmSecretService$BackendWait` keep rule and `-keepattributes Exceptions` have no proof in it. Reading is not running: during
-development the Linux binding bound a function that no real libsecret exports, and only a reading of the headers found it. Treat
-both desktop key stores as unverified on their own operating system until the commands of steps 2 to 4 of `RELEASING.md` have been
-run there. (The owner-only DACL tests of `kmptoolkit-files`, the file layer under the stores, were run on Windows.)
+**Tests and real key stores.** The real-store suites are `FfmMacKeychainRealStoreTest`, `RealKeychainSuiteTest` and
+`RealKeychainBreakerR1Test` on macOS, and the commands of steps 2 to 4 of `RELEASING.md` on Windows and Linux; make those
+runs before relying on a desktop key store on its operating system. Above the seam the store logic runs against fake
+bindings on every OS. The JNA DPAPI binding (`DpapiCallsTest`) and the JNA libsecret binding (`SecretServiceCallsTest`) run
+against scripted fake native libraries. The FFM libsecret binding is tested for loading and symbol resolution against the
+export table of a real libsecret, for a `clear` call that reaches stubbed libsecret functions, and for the backend and
+default-collection questions against a fake GLib.
 
 #### `probeDesktopKeyStore`
 

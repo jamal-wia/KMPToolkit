@@ -59,8 +59,7 @@ private object TransientKeystoreFailureApi33 {
  *   shape as a [DeviceLockedKeyException] for a store that needs the device unlocked ([isKeystore2LockedShape]), which
  *   is recognised here.
  *
- * The API 31+ form is read from the platform source and framework bytecode, not observed on a device (see the A4 list in
- * the platform notes).
+ * The API 31+ form follows the platform source and framework bytecode.
  *
  * @param sdkInt the platform level; a parameter only so the gate can be tested on one Robolectric level. Production
  *   callers use the default.

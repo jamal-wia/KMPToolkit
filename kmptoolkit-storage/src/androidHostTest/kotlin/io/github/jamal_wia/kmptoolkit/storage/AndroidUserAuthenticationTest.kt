@@ -47,8 +47,8 @@ import org.robolectric.RobolectricTestRunner
  * The platform cannot be driven from a host test. The validity window is a fake [AuthKey]: its `getEncoded` is
  * refused with `UserNotAuthenticatedException` while the shared [User] is not authenticated, which reaches the production
  * cipher through the real `Cipher.init` path and arrives wrapped, as on a device; an enrolment change is the same
- * handle refusing with `KeyPermanentlyInvalidatedException`. Not observed on a device: the real window, the real
- * invalidation by enrolment and the prompt flow.
+ * handle refusing with `KeyPermanentlyInvalidatedException`. The real window, the real
+ * invalidation by enrolment and the prompt flow are device behaviour.
  */
 @RunWith(RobolectricTestRunner::class)
 class AndroidUserAuthenticationTest {

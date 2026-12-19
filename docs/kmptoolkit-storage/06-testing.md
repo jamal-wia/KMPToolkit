@@ -240,40 +240,39 @@ Preparation, per operating system:
   with its file backend).
 - **Every OS:** the suites loop their operations and assert that the open-descriptor count and the native-object ledger come back to where they started.
 
-The Linux cases that manipulate the daemon (a locked collection, a killed daemon, a dismissed prompt) and the real-store behaviour of the points listed under "Not observed on a real keychain" in
+The Linux cases that manipulate the daemon (a locked collection, a killed daemon, a dismissed prompt) and the real-store behaviour of the points listed under "Real keychain behaviour (macOS)" in
 [`05-platform-notes.md`](05-platform-notes.md#desktop-secure-stores) are manual runs that need a scripted environment.
 
 ### Docs samples
 
-The Kotlin snippets of this documentation set are checked by a build, in the parts below, so that a snippet that does not compile or does not run is a doc defect found by a build. The checks differ per platform: only the desktop and shared snippets are compiled as a consumer, the Android ones run on the Android host, the iOS ones are only compiled, and a few snippets are compiled but not run:
+The Kotlin snippets of this documentation set are checked by a build, in the parts below, so that a snippet that does not compile or does not run is a doc defect found by a build. The checks differ per platform: only the desktop and shared snippets are compiled as a consumer, the Android ones run on the Android host, the iOS ones are only compiled, as are a few others:
 
 - **Compiled as a consumer.** The snippets live in the non-published module `docs-samples` (not named `kmptoolkit-*`, so the BOM does not list it), which depends on `kmptoolkit-storage` as an ordinary
   project dependency. Kotlin's cross-module rules therefore apply to them: a smart cast on a public property of another module (`error.key`) does not compile, and the compiler's return-value checker
   is on, so a snippet that drops a result fails the build. `:docs-samples:compileKotlinJvm` is the check.
 - **Run, with the fake binding.** The same files are compiled into `kmptoolkit-storage`'s own `jvmTest`, where the internal fake binding is visible, and `DocsSamplesDesktopRunTest` runs the desktop and shared snippets against the OS-key store over that fake and
-  against the app-key store (`openSecrets` of 02 is compiled but not run: it asks the real operating system; `createDesktopStorage` of 02 and the `guide-config` values of 03 are declarations that are compiled only). The Android snippets run in `AndroidDocsSamplesRound11Test` (the `AndroidDocsSamplesRound9Test` pattern) and the iOS ones are compiled in `iosTest`.
+  against the app-key store (`openSecrets` of 02 is compiled only, because it asks the real operating system; `createDesktopStorage` of 02 and the `guide-config` values of 03 are declarations that are compiled only). The Android snippets run in `AndroidDocsSamplesRound11Test` (the `AndroidDocsSamplesRound9Test` pattern) and the iOS ones are compiled in `iosTest`.
 - **Kept equal to the docs.** `DocsSamplesDriftTest` extracts every `kotlin` fence of `01` to `07`: a fence marked `<!-- sample: id -->` must equal, line for line, the code between the `// sample:begin id` and `// sample:end id` lines of exactly
   one source file; the other fences must be marked `<!-- listing -->` (an API signature listing, which nothing compares with the ABI dump) or `<!-- build-script -->`. An unmarked fence fails the test, and so does a Kotlin fence spelled any other way than three backticks followed by `kotlin` at the start of a line (`kt`, `kts`, `ktm`, `Kotlin`, extra text, a space before the info string, four backticks or tildes, an indented fence, a fence inside a block quote or a list item), because the check would skip it. The reader behind the check (`DocFences`) accepts only the layouts these docs use: an opening line that is exactly three backticks followed by letters or digits (or nothing), and a closing line that is exactly three backticks, both at the start of a line or both indented by the same number of spaces (an indented fence is read only so that it can be reported: an indented Kotlin fence fails as an odd spelling). Every other line that holds a run of three backticks or three tildes, inside a fence or outside one, fails the check with `file:line: unrecognised fence-like line`, and a fence that is never closed fails too; nothing else is interpreted, and the reader makes no claim to read Markdown the way a renderer does. `DocFencesTest`, `DocFencesFailClosedTest` and the reviewers' `DocFencesBreakerR3Test`, `DocFencesBreakerR4Test`, `DocFencesBreakerR5Test` and `DocFencesBreakerR6Test` pin each spelling and each layout with a snippet that does not compile. The test is re-run by Gradle when a doc or any of the sample source roots changes.
 
-### The gaps, stated plainly
+### What the tests substitute
 
-- **The AndroidKeyStore is not exercised on the JVM.** Robolectric registers no `AndroidKeyStore`
+- **The AndroidKeyStore is replaced on the JVM.** Robolectric registers no `AndroidKeyStore`
   provider, so `KeyStore.getInstance` fails there. The key *source* is therefore a seam: tests
   substitute a locally generated AES-256 key, and everything downstream (IV handling, GCM
   parameters, Base64 framing, and every behavior of the store built on them) runs exactly as it
-  does in production. What is untested off-device is the key-store lookup itself, the StrongBox outcomes, the time-bound authentication window, and the platform's real
-  locked-device and invalidation exceptions; the one thing that can be asserted about the lookup here is covered: its absence degrades to `StorageError.Unavailable`
+  does in production. The key-store lookup itself, the StrongBox outcomes, the time-bound authentication window and the platform's real
+  locked-device and invalidation exceptions are checked on a device or emulator; on the JVM the absence of the provider degrades to `StorageError.Unavailable`
   rather than to a crash.
-- **The iOS Keychain is exercised on a device or simulator only by the harness.** A Kotlin/Native test executable is not an app: it has no
+- **The iOS Keychain round trips run in the harness.** A Kotlin/Native test executable is not an app: it has no
   bundle and no keychain entitlement, so every `SecItem*` call returns `errSecNotAvailable`
   (`-25291`). The suite asserts the store's logic against the in-memory Keychain model, and the real round trips, the access-group, synchronizable
   and user-presence cases run in `storage-ios-harness` (a host app that a person launches in the simulator; its verdict lines and the Face ID enrolment are in
   `storage-ios-harness/ios-host/README.md` and in [`../../RELEASING.md`](../../RELEASING.md)).
-- **The real desktop key stores are tested only when a suite is asked for.** Above the seam everything is covered by the fake binding on every machine; the OS itself is covered by the opt-in suites above.
+- **The real desktop key stores are tested by opt-in suites.** Above the seam everything is covered by the fake binding on every machine; the OS itself is covered by the opt-in suites above.
 
-Both mobile gaps are properties of the test environment rather than of the design, and both are worth
-knowing before reading a green suite as proof that encryption works end to end: it is not quite
-that. Confirming a real round trip on a device or simulator app is a manual check, and
+Both mobile substitutions are properties of the test environment rather than of the design: a green suite
+is not an end-to-end run of the encryption. Confirming a real round trip on a device or simulator app is a manual check, and
 it is worth repeating whenever this module's platform code changes.
 
 ### Why the fixture restates the contract

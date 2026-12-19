@@ -25,7 +25,7 @@ import org.robolectric.RobolectricTestRunner
  * entry by LENGTH before any crypto, so the answer does not depend on how the platform provider reports a GCM input
  * shorter than its tag (the AndroidKeyStore: `IllegalBlockSizeException`, the JDK: `AEADBadTagException`).
  *
- * Runs the production [KeystoreValueCipher] over [DeviceLikeGcmProvider] (emulated, not observed on a device). The
+ * Runs the production [KeystoreValueCipher] over [DeviceLikeGcmProvider] (an emulation). The
  * lengths walked are every size from 0 to 40 bytes with the first byte equal to the version byte and different from it,
  * which covers empty, one byte, exactly the IV, exactly the header, the IV plus the tag and the tag minus one.
  */

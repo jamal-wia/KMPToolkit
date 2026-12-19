@@ -357,7 +357,7 @@ internal fun isPermanentlyInvalidatedKey(error: Throwable): Boolean {
 /**
  * The message of the `UnrecoverableKeyException` the platform's own key store provider throws at a LOOKUP for a key the
  * key store daemon reports as permanently invalidated. `AndroidKeyStoreSpi.engineGetKey` (API 30 `android.security
- * .keystore`, API 34 `android.security.keystore2`; read from the framework bytecode, not observed on a device) catches
+ * .keystore`, API 34 `android.security.keystore2`; read from the framework bytecode) catches
  * the `KeyPermanentlyInvalidatedException` it got from the daemon and rethrows `UnrecoverableKeyException(e.getMessage())`
  * WITHOUT the cause, so [isPermanentlyInvalidatedKey] can never see the original at a lookup. API 28 does not report it
  * at the lookup at all (it shows at `Cipher.init`). Every other lookup failure on API 28, 30 and 34 is

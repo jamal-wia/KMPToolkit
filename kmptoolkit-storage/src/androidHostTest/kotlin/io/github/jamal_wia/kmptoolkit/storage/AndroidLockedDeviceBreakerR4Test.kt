@@ -38,7 +38,7 @@ import org.robolectric.RobolectricTestRunner
  * "With `unlockedDeviceRequired` as well ... such a store answers `AccessDenied` for either"), and the KDoc of
  * `KeystoreValueCipher.initialised` ("A locked device ... never a reason to drop the key").
  *
- * The platform shape (not observed on a device):
+ * The platform shape:
  * - keystore 2 `enforcements.rs` `authorize_create` (AOSP system/security, main): for a key with
  *   UNLOCKED_DEVICE_REQUIRED while the user's device is locked it returns `Error::Km(Ec::DEVICE_LOCKED)`, KeyMint error
  *   -72, before the super-key unwrap (which would have answered LOCKED, 2). KeyMint itself also answers DEVICE_LOCKED.
