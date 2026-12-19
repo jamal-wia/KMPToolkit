@@ -41,7 +41,7 @@ import kotlin.test.assertNull
  *     After the last operation it starts the clip if it is paused and plays 2.5 s with no input (10 s under the stress read,
  *     see [FINAL_PLAY_AT_TICK_MS]). The ORACLE is the contract of the core: the decoder ends at the last speed asked for; the
  *     monitors never fired; the hazard monitor reports no violated
- *     window (W-IDLE, W-PLAY, W-SEEK-RUN, W-WRAP) and the decoder is not frozen.
+ *     window (W-IDLE, W-PLAY, W-SEEK-RUN, W-WRAP, W-RATE) and the decoder is not frozen.
  *
  *  Two fixed chains run through the same driver: the O-1 chain and the E2 chain (the second also checks one play() per start).
  *

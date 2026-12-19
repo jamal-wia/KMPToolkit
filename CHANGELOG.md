@@ -225,7 +225,7 @@ player joins the audio player, and the iOS audio and video modules share one aud
 ### Fixed
 
 - `kmptoolkit-video-player-javafx` (macOS): a speed other than 1 given by a resume or replay is no longer written to a native player that has already started because the FX application thread ran late, which could leave the player `Playing` with the playhead standing still; it is now given once the playhead has moved.
-- `kmptoolkit-video-player-javafx` and `kmptoolkit-audio-player-javafx` (macOS): a second speed change soon after the last one on a playing player no longer leaves the player `Playing` with the playhead standing still; a speed changed again within 450 ms is now given once that time has passed.
+- `kmptoolkit-video-player-javafx` and `kmptoolkit-audio-player-javafx` (macOS): a second speed change soon after the last one on a playing player no longer leaves the player `Playing` with the playhead standing still; a speed changed again within 450 ms is now given once that time has passed and the playhead is moving.
 - `kmptoolkit-audio-player` (iOS): the file player claims the audio session at `play`, not at `prepare`, so a file loads
   during a phone call. A refused session no longer fails the load; it leaves the player `Paused` and is reported through
   `playRefusalFlow`.

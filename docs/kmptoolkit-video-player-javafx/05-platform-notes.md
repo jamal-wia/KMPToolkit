@@ -200,7 +200,8 @@ asks the application's class loader before this, in a lookup it can abandon, so 
   seek on a player that is already playing can freeze it too (both below), and one after the playhead had moved on
   for a while did not in any run. A second change soon after one on a playing player can freeze it as well (a bare
   `MediaPlayer`, 5 to 300 ms apart, in up to half of the runs; none 400 or 500 ms apart), so a speed given within 450 ms of
-  the last change is held until that time has passed, and the newest one wins.
+  the last change is held until that time has passed, and the newest one wins; where the playhead has not yet moved about
+  200 ms since the last `play()`, seek, wrap or stall, it also waits for that movement.
   A native seek is no cure for a resume
   that was paused part-way through a key-frame interval, though: it lands on the key frame at or before
   the position, so the clip would resume from there. So the engine gives the speed to a resume in one of

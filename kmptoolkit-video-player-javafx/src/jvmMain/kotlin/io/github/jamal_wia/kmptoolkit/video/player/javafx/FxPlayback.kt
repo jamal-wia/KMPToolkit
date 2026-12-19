@@ -259,8 +259,18 @@ internal class FxPlayback private constructor(
     /** Counts the movement of the playhead for [deferredRate], the way [resumeGauge] does for [settleNudge] (see [MovementGauge]). */
     private val deferredGauge: MovementGauge = MovementGauge()
 
-    /** Whether [deferredRate] waits only for [RATE_CHANGE_GAP_NANOS] after the last change (see [setSpeed]), not for movement. */
+    /**
+     * Whether [deferredRate] is held only because of a change just made (see [setSpeed]): on a playhead that has already
+     * moved ([playheadMoved]) the time alone ends that hold.
+     */
     private var deferredForRateChange: Boolean = false
+
+    /**
+     * Whether the playhead has really moved since the last play(), pause, seek, wrap or stall: false while the native player
+     * may still be starting, where a rate change can leave the macOS playhead standing whatever time has passed.
+     */
+    private var playheadMoved: Boolean = false
+    private val playheadGauge: MovementGauge = MovementGauge()
 
     /** Whether [deferredRate] waits for the playhead to wrap to the start of a looping source first. */
     private var deferredAfterWrap: Boolean = false
@@ -367,6 +377,7 @@ internal class FxPlayback private constructor(
 
             override fun onStatus(status: NativeStatus) {
                 setBuffering(status == NativeStatus.STALLED)
+                if (status == NativeStatus.STALLED) forgetMovement()
                 // JavaFX reports PLAYING some time after play(): a pulse in between may already have
                 // stopped, and a stall longer than the refresh window stops it too.
                 if (status == NativeStatus.PLAYING) {
@@ -375,6 +386,7 @@ internal class FxPlayback private constructor(
             }
 
             override fun onCurrentTime() {
+                countMovement()
                 applyDeferredRate()
                 applyResumeRate()
                 reportTimes()
@@ -616,6 +628,9 @@ internal class FxPlayback private constructor(
      */
     private fun stampPlay(seeked: Boolean) {
         val now: Long = host.nanoTime()
+        // Movement counted before this play() says nothing about the time after it (also a play() on a playing player).
+        deferredGauge.reset()
+        forgetMovement()
         playIssuedAtNanos = if (seeked) null else now
         settledPlayNanos = if (seeked && isSettledSeek()) now else null
     }
@@ -707,6 +722,19 @@ internal class FxPlayback private constructor(
         return RATE_CHANGE_GAP_NANOS - (host.nanoTime() - changedAt)
     }
 
+    /** Counts a tick for [playheadMoved]. */
+    private fun countMovement() {
+        if (playheadMoved || disposed || !nativePlayIssued || native.status != NativeStatus.PLAYING) return
+        val position: Double = native.currentTimeMs
+        if (position.isNaN()) return
+        playheadMoved = playheadGauge.moved(position, host.nanoTime(), native.rate, RESUME_RATE_SETTLE_MS)
+    }
+
+    private fun forgetMovement() {
+        playheadMoved = false
+        playheadGauge.reset()
+    }
+
     fun pause(): Unit = host.post {
         if (disposed) return@post
         stopNativePlay()
@@ -733,8 +761,8 @@ internal class FxPlayback private constructor(
         // or the movement counted before the pause would complete the wait on that reading and the speed would be written
         // right after the play (W-PLAY).
         deferredGauge.reset()
-        // Nor does its timer apply to the next play(), where the speed waits for movement like any held one.
         deferredForRateChange = false
+        forgetMovement()
         if (!endedUnpaused) native.pause()
         // A1: the held speed is written after the pause, never before it. OpenJFX forwards a rate change and a pause()
         // synchronously and in order, so a write ahead of the pause() lands on a decoder that is still running (the
@@ -800,6 +828,7 @@ internal class FxPlayback private constructor(
                     resumeGauge.reset()
                     settleNotBeforeNanos = host.nanoTime() + SEEK_RATE_SETTLE_NANOS
                 }
+                forgetMovement()
                 if (deferredRate != null) {
                     deferredForRateChange = false
                     // The playhead jumped without the native player having settled, and a rate change within about
@@ -841,9 +870,11 @@ internal class FxPlayback private constructor(
             }
             rate != native.rate && nativePlayIssued && isRateChangeRecent() -> {
                 // A second change this soon after the first can leave the macOS player PLAYING with its playhead standing:
-                // it is given once that time has passed, on a timer (and on a tick of the playhead, see [applyDeferredRate]).
+                // it is given once that time has passed: on a timer, or, where the playhead has not moved yet (a player still
+                // starting, or a later play()), on a tick once it has (see [applyDeferredRate]).
                 deferredRate = rate
                 deferredForRateChange = true
+                deferredGauge.reset()
                 deferredAfterWrap = false
                 deferredNotBeforeNanos = null
                 host.after(rateChangeGapLeftNanos() / NANOS_PER_MILLI + 1.0) { applyDeferredRate() }
@@ -967,6 +998,7 @@ internal class FxPlayback private constructor(
         settleNudge = null
         deferredRate = if (rate == 1.0) null else rate
         deferredForRateChange = false
+        forgetMovement()
         // The new cycle starts the decoder afresh: a change made in the cycle before says nothing about the next one.
         runningRateChangeNanos = null
         if (rate != 1.0) {
@@ -1003,7 +1035,7 @@ internal class FxPlayback private constructor(
         // command then, whatever the status says.
         if (native.status != NativeStatus.PLAYING || !nativePlayIssued) return
         if (isBefore(deferredNotBeforeNanos) || isRateChangeRecent()) return
-        if (deferredForRateChange) {
+        if (deferredForRateChange && playheadMoved) {
             deferredRate = null
             writeRate(rate)
             return
