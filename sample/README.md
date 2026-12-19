@@ -5,7 +5,7 @@
 
 ## Permission explanations
 
-The *Permission explanations* button (Android), or the switch at the top of the iOS host, opens a screen with one flow per
+The *Permission explanations* button (Android), or *Open permission explanations* at the top of the iOS host, opens a screen with one flow per
 permission and a dialog for every explanation moment, followed by a checklist with one row per moment. Android and iOS
 only: `kmptoolkit-permission` has no desktop target.
 

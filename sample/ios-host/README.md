@@ -1,7 +1,7 @@
 # Audio Lab (iOS host)
 
 The iOS host of the Audio Lab screen (`:sample:shared`), for the audio device checks and
-the permission explanation checks (the switch at the top). Two targets:
+the permission explanation checks (*Open permission explanations* at the top). Two targets:
 
 - `AudioLab`, the app: framework `SampleShared`, built by `:sample:shared`.
 - `AudioLabBroadcast`, the broadcast upload extension (device audio of other apps): framework `SampleBroadcast`, built by
