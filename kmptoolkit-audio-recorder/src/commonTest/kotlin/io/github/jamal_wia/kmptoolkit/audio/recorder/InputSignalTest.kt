@@ -47,7 +47,8 @@ class InputSignalTest {
             )
         }
 
-    private val supported: Map<InputSignal, Support> = signalSupport(Support.Supported, Support.Supported)
+    private val supported: Map<InputSignal, Support> =
+        signalSupport(Support.Supported, Support.Supported, Support.Supported)
 
     @Test
     fun theDefaultIsAutomaticAndNeverRefused() = runTest {
@@ -64,7 +65,7 @@ class InputSignalTest {
         val harness = Harness(this)
         val missing = Support.No(Unsupported(UnsupportedCode.HARDWARE_ABSENT))
         harness.engine.supportAnswer = {
-            ScriptedEngine.report(inputSignals = signalSupport(raw = missing, speech = Support.Supported))
+            ScriptedEngine.report(inputSignals = signalSupport(raw = missing, speech = Support.Supported, default = Support.Supported))
         }
 
         assertEquals(
@@ -81,7 +82,7 @@ class InputSignalTest {
     fun theDefaultReportOffersNoExplicitSignal() = runTest {
         val harness = Harness(this)
 
-        for (signal in listOf(InputSignal.RAW, InputSignal.SPEECH)) {
+        for (signal in listOf(InputSignal.RAW, InputSignal.SPEECH, InputSignal.DEFAULT)) {
             assertEquals(
                 RecorderError.UnsupportedCaptureOption(
                     CaptureOption.INPUT_SIGNAL,

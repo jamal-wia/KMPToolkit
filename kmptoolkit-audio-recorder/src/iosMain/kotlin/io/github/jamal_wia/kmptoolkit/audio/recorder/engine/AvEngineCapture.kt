@@ -167,6 +167,12 @@ internal class AvEngineCapture(
                     Support.No(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED))
                 },
                 speech = Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
+                // The session's default mode, which only the holder of the session can set.
+                default = if (selection != null && managesAudioSession) {
+                    Support.Supported
+                } else {
+                    Support.No(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED))
+                },
             ),
             pauseKeepInput = Support.Supported,
             silenceReporting = Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
@@ -340,11 +346,11 @@ internal class AvEngineCapture(
         return ActualInput(device = port, kind = port.kind, sampleRate = deviceRate, signal = signal)
     }
 
-    /** Only the raw signal can be chosen here, and only where the library holds the session: see [signalSupport]. */
+    /** Only the raw and default signals can be chosen here, and only where the library holds the session. */
     private fun signalRefusal(request: RecordingRequest): RecorderError? = when (request.inputSignal) {
         InputSignal.AUTO -> null
         InputSignal.SPEECH -> inputSignalRefusal(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
-        InputSignal.RAW -> if (managesAudioSession) {
+        InputSignal.RAW, InputSignal.DEFAULT -> if (managesAudioSession) {
             explicitSignalProcessingRefusal(request)
         } else {
             inputSignalRefusal(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED))
@@ -365,6 +371,7 @@ internal class AvEngineCapture(
         val signal: ActualSignal = when {
             !managesAudioSession -> ActualSignal.UNKNOWN
             plan.voiceProcessing -> ActualSignal.COMMUNICATION
+            spec.request.inputSignal == InputSignal.DEFAULT -> ActualSignal.DEFAULT
             else -> ActualSignal.RAW
         }
 
@@ -525,7 +532,11 @@ internal class AvEngineCapture(
             fun need(asked: AudioSessionOptions, stops: Boolean) = AudioSessionNeed(
                 input = true,
                 // Measurement keeps the system's own processing away from the signal.
-                mode = if (plan.voiceProcessing) AudioSessionMode.VOICE_CHAT else AudioSessionMode.MEASUREMENT,
+                mode = when {
+                    plan.voiceProcessing -> AudioSessionMode.VOICE_CHAT
+                    request.inputSignal == InputSignal.DEFAULT -> AudioSessionMode.DEFAULT
+                    else -> AudioSessionMode.MEASUREMENT
+                },
                 options = asked,
                 owner = SESSION_OWNER,
                 leavesOthersStopped = stops,

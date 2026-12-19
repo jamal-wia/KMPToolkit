@@ -57,7 +57,8 @@ written as the audio arrives.
   the source as above and reports it: `UNPROCESSED` is `RAW`, `VOICE_RECOGNITION` is `SPEECH`, `VOICE_COMMUNICATION`
   is `COMMUNICATION`. A device that declares `UNPROCESSED` and cannot open it records from `VOICE_RECOGNITION` under
   `AUTO`, and then says `SPEECH`, never `RAW`. `RAW` opens `UNPROCESSED` and `SPEECH` opens `VOICE_RECOGNITION`, and
-  nothing else: a device that does not declare `UNPROCESSED` refuses `RAW` with `UnsupportedCaptureOption(INPUT_SIGNAL,
+  nothing else, and `DEFAULT` opens `MIC` (reported `DEFAULT`), whose tuning and level are the device maker's (the
+  difference from the other sources is not observed on a device): a device that does not declare `UNPROCESSED` refuses `RAW` with `UnsupportedCaptureOption(INPUT_SIGNAL,
   HARDWARE_ABSENT)` (`SupportReport.inputSignals` says so in advance), one that declares it and cannot build the
   record refuses with `PLATFORM_CANNOT`. Neither is combined with a feature asked `ON` (echo cancellation and noise
   suppression need the communication source, gain control an effect on top): `UnsupportedProcessing(feature,
@@ -179,7 +180,8 @@ written as the audio arrives.
   (`managesAudioSession = false` leaves it to you). Mode is `measurement` without processing, `voiceChat` with it.
 - **Input signal.** `ActualInput.signal` is `RAW` in the measurement mode, `COMMUNICATION` in the voice-chat mode, and
   `UNKNOWN` with `managesAudioSession = false` (the mode is yours). `InputSignal.RAW` is offered while the library holds
-  the session and refuses a feature asked `ON` next to it (they switch the mode); `InputSignal.SPEECH` is refused
+  the session and refuses a feature asked `ON` next to it (they switch the mode); `InputSignal.DEFAULT` is the session
+  mode `default` (reported `DEFAULT`) under the same two conditions; `InputSignal.SPEECH` is refused
   with `UnsupportedCaptureOption(INPUT_SIGNAL, PLATFORM_CANNOT)`, since no session mode is tuned for speech recognition
   instead of the measurement one. The behaviour of the session itself is unchanged.
 - Echo cancellation and noise suppression come only together, gain control only with both; anything else is
@@ -232,7 +234,8 @@ written as the audio arrives.
 ## Desktop (JVM)
 
 Capture goes through Java Sound (`javax.sound.sampled`), part of JDK 21, on macOS, Windows and Linux. The microphone
-signal is the system default: `ActualInput.signal` is `DEFAULT`, and `InputSignal.RAW` and `SPEECH` are refused with
+signal is the system default: `ActualInput.signal` is `DEFAULT`, `InputSignal.DEFAULT` is accepted, and `RAW` and
+`SPEECH` are refused with
 `UnsupportedCaptureOption(INPUT_SIGNAL, PLATFORM_CANNOT)`.
 With JDK 22+, `DesktopAudioBackend.AUTO` and `NATIVE` use a native host instead: CoreAudio on macOS, WASAPI on Windows,
 and PulseAudio on Linux with a running PulseAudio or PipeWire server (see "macOS native", "Windows native" and "Linux

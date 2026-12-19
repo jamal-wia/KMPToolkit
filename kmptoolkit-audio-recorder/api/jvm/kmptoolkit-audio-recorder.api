@@ -368,6 +368,7 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/InputSelection$
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/InputSignal : java/lang/Enum {
 	public static final field AUTO Lio/github/jamal_wia/kmptoolkit/audio/recorder/InputSignal;
+	public static final field DEFAULT Lio/github/jamal_wia/kmptoolkit/audio/recorder/InputSignal;
 	public static final field RAW Lio/github/jamal_wia/kmptoolkit/audio/recorder/InputSignal;
 	public static final field SPEECH Lio/github/jamal_wia/kmptoolkit/audio/recorder/InputSignal;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;

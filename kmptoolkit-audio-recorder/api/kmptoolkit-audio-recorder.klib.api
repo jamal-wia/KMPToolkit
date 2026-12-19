@@ -126,6 +126,7 @@ final enum class io.github.jamal_wia.kmptoolkit.audio.recorder/InputKind : kotli
 
 final enum class io.github.jamal_wia.kmptoolkit.audio.recorder/InputSignal : kotlin/Enum<io.github.jamal_wia.kmptoolkit.audio.recorder/InputSignal> { // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSignal|null[0]
     enum entry AUTO // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSignal.AUTO|null[0]
+    enum entry DEFAULT // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSignal.DEFAULT|null[0]
     enum entry RAW // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSignal.RAW|null[0]
     enum entry SPEECH // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSignal.SPEECH|null[0]
 

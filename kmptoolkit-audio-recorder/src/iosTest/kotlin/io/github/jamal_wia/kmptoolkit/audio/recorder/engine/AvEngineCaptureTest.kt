@@ -503,6 +503,24 @@ class AvEngineCaptureTest {
     }
 
     @Test
+    fun anExplicitDefaultSignalIsTheDefaultModeWhereTheLibraryHoldsTheSession() = runTest {
+        val opened = engine().opened(request(inputSignal = InputSignal.DEFAULT))
+        assertEquals(ActualSignal.DEFAULT, opened.input?.signal)
+        assertEquals("configure PLAY_AND_RECORD DEFAULT hfp=false", control.log.first())
+
+        control.log.clear()
+        assertEquals(
+            RecorderError.UnsupportedCaptureOption(
+                CaptureOption.INPUT_SIGNAL,
+                Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED),
+            ),
+            engine(manages = false).refusal(request(inputSignal = InputSignal.DEFAULT)),
+        )
+        assertEquals(emptyList(), control.log)
+        assertEquals(Support.Supported, engine().support(request()).inputSignals[InputSignal.DEFAULT])
+    }
+
+    @Test
     fun anExplicitRawSignalIsRefusedWithAFeatureAndWithASessionThatIsTheApps() = runTest {
         val withFeature = engine().refusal(
             request(ProcessingRequest.VoiceCommunicationStrict, inputSignal = InputSignal.RAW),

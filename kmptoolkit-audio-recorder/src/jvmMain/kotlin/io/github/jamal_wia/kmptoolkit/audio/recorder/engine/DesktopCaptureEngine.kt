@@ -30,6 +30,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderOperation
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest
 import io.github.jamal_wia.kmptoolkit.audio.recorder.StartRefusal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
+import io.github.jamal_wia.kmptoolkit.audio.recorder.signalSupport
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
@@ -168,6 +169,12 @@ internal class DesktopCaptureEngine(
             },
             pauseKeepInput = Support.Supported,
             silenceReporting = Support.Unknown,
+            // The default line is the only signal there is, so it is the one that can be asked for.
+            inputSignals = signalSupport(
+                raw = no(UnsupportedCode.PLATFORM_CANNOT),
+                speech = no(UnsupportedCode.PLATFORM_CANNOT),
+                default = if (microphone == null) no(UnsupportedCode.COMBINATION_NOT_OFFERED) else Support.Supported,
+            ),
             captureTimestamps = if (javaSoundOnly) no(UnsupportedCode.UNSUPPORTED_RUNTIME) else Support.Unknown,
             playback = playbackSupport(request.playback),
         )

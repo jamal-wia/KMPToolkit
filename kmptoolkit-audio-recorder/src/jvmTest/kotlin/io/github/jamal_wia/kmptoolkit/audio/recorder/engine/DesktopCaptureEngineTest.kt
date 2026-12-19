@@ -17,6 +17,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSignal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingFeature
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingRequest
@@ -283,6 +284,15 @@ class DesktopCaptureEngineTest {
         assertTrue(host.captures.isEmpty())
         val report = engine().support(asked)
         assertTrue(report.processing.values.all { it is Support.No })
+    }
+
+    @Test
+    fun `the default line is the one signal desktop offers by name`() = runTest {
+        val signals = engine().support(request(files = emptyList())).inputSignals
+
+        assertEquals(Support.Supported, signals[InputSignal.DEFAULT])
+        assertIs<Support.No>(signals[InputSignal.RAW])
+        assertIs<Support.No>(signals[InputSignal.SPEECH])
     }
 
     @Test

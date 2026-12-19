@@ -131,11 +131,13 @@ internal class AudioRecordEngine(
                 signalSupport(
                     raw = no(UnsupportedCode.COMBINATION_NOT_OFFERED),
                     speech = no(UnsupportedCode.COMBINATION_NOT_OFFERED),
+                    default = no(UnsupportedCode.COMBINATION_NOT_OFFERED),
                 )
             } else {
                 signalSupport(
                     raw = processing.signalSupport(InputSignal.RAW),
                     speech = processing.signalSupport(InputSignal.SPEECH),
+                    default = processing.signalSupport(InputSignal.DEFAULT),
                 )
             },
         )
