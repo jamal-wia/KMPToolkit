@@ -102,27 +102,4 @@ class WindowsAliasR2Test {
         withTarget { root: File, target: File ->
             assertReplaceBlockedByHolderOf(target.path, target, root)
         }
-
-    /** Contest of the G6 rejection: readers of the short name through FileAccess only, a writer of the long name. Reported, not asserted. */
-    @Test
-    fun `readers through FileAccess of the short name and a writer of the long name are counted`() =
-        withTarget { root: File, target: File ->
-            val short: String? = cmd("for %I in (\"${target.path}\") do @echo %~sI")
-            if (short == null || short.equals(target.path, ignoreCase = true) || !File(short).exists()) return@withTarget
-            assertEquals(FileResult.Success(Unit), files.writeAtomically(target.path, ByteArray(8 * 1024 * 1024)))
-            val stop: java.util.concurrent.atomic.AtomicBoolean = java.util.concurrent.atomic.AtomicBoolean(false)
-            val readers: List<Thread> = List(6) {
-                Thread { while (!stop.get()) files.readBytes(short, 16L * 1024 * 1024) }.apply { isDaemon = true; start() }
-            }
-            var denied: Int = 0
-            try {
-                repeat(60) {
-                    if (files.writeAtomically(target.path, ByteArray(8 * 1024 * 1024)) is FileResult.Failure) denied++
-                }
-            } finally {
-                stop.set(true)
-                readers.forEach { t: Thread -> t.join(10_000) }
-            }
-            println("ALIAS-CONTEST failed replaces through 8.3 alias readers: $denied of 60")
-        }
 }

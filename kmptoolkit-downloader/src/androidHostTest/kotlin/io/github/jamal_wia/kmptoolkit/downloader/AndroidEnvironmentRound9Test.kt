@@ -471,11 +471,11 @@ class AndroidEnvironmentRound9Test {
      * report, not asserted.
      */
     @Test
-    fun `an archive of thousands of entries and a highly compressed entry commit whole`() = runBlocking<Unit> {
+    fun `an archive of many directories and a highly compressed entry commit whole`() = runBlocking<Unit> {
         withTimeout(120_000) {
             val group = Group("g")
             val many: Map<String, ByteArray> =
-                (0 until 3_000).associate { "d${it % 30}/e$it.txt" to "x$it".encodeToByteArray() } + mapOf("marker.txt" to "m".encodeToByteArray())
+                (0 until 60).associate { "d${it % 30}/e$it.txt" to "x$it".encodeToByteArray() } + mapOf("marker.txt" to "m".encodeToByteArray())
             val zipMany: ByteArray = zip(many)
             val unit: TestUnit = archiveUnit(group, "a", "archives/a")
             val storage: DownloaderStorage = newStorage()

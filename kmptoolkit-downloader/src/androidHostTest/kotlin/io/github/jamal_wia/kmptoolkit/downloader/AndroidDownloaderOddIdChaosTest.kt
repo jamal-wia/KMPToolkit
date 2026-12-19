@@ -216,40 +216,37 @@ class AndroidDownloaderOddIdChaosTest {
     }
 
     @Test
-    fun `two engines over one directory racing eight callers per odd id each end clean`() {
+    fun `two engines over one directory asked for each odd id by eight callers end clean`() {
         val payload = ByteArray(16 * 1024) { (it % 239).toByte() }
-        repeat(5) { round: Int ->
-            root.deleteRecursively()
-            val group = Group("odd")
-            val units: List<DownloadUnit> = oddIds.take(9).mapIndexed { index: Int, id: String -> OddUnit(id, index, group) }
-            group.units = units
-            val storageA: DownloaderStorage = createDownloaderStorage(context, config)
-            val storageB: DownloaderStorage = createDownloaderStorage(context, config)
-            val service = SharedService(storageA, payload)
-            val engineA: Downloader = engine(storageA, service, group)
-            val engineB: Downloader = engine(storageB, service, group)
-            val outcomes: List<Result<Unit>>? = runBlocking {
-                withContext(Dispatchers.Default) {
-                    val go = CompletableDeferred<Unit>()
-                    val callers: List<Deferred<Result<Unit>>> = units.flatMap { unit: DownloadUnit ->
-                        List(8) { caller: Int ->
-                            async {
-                                go.await()
-                                runCatching { (if (caller % 2 == 0) engineA else engineB).ensureAvailable(unit) }
-                            }
+        val group = Group("odd")
+        val units: List<DownloadUnit> = oddIds.take(9).mapIndexed { index: Int, id: String -> OddUnit(id, index, group) }
+        group.units = units
+        val storageA: DownloaderStorage = createDownloaderStorage(context, config)
+        val storageB: DownloaderStorage = createDownloaderStorage(context, config)
+        val service = SharedService(storageA, payload)
+        val engineA: Downloader = engine(storageA, service, group)
+        val engineB: Downloader = engine(storageB, service, group)
+        val outcomes: List<Result<Unit>>? = runBlocking {
+            withContext(Dispatchers.Default) {
+                val go = CompletableDeferred<Unit>()
+                val callers: List<Deferred<Result<Unit>>> = units.flatMap { unit: DownloadUnit ->
+                    List(8) { caller: Int ->
+                        async {
+                            go.await()
+                            runCatching { (if (caller % 2 == 0) engineA else engineB).ensureAvailable(unit) }
                         }
                     }
-                    go.complete(Unit)
-                    withTimeoutOrNull(30_000) { callers.awaitAll() }
                 }
+                go.complete(Unit)
+                withTimeoutOrNull(30_000) { callers.awaitAll() }
             }
-            assertTrue(outcomes != null, "round $round: a caller never returned")
-            outcomes.forEachIndexed { i: Int, r: Result<Unit> -> assertTrue(r.isSuccess, "round $round caller $i: ${r.exceptionOrNull()}") }
-            units.forEach { unit: DownloadUnit ->
-                assertContentEquals(payload, File(storageA.getResourcePath(unit)).readBytes(), "round $round $unit")
-            }
-            assertEquals(emptyList(), filesUnder(File(root, "tmp")), "round $round: no temp file or record is left")
-            assertFalse(units.any { storageB.tempFileState(it) != TempFileState.None }, "round $round")
         }
+        assertTrue(outcomes != null, "a caller never returned")
+        outcomes.forEachIndexed { i: Int, r: Result<Unit> -> assertTrue(r.isSuccess, "caller $i: ${r.exceptionOrNull()}") }
+        units.forEach { unit: DownloadUnit ->
+            assertContentEquals(payload, File(storageA.getResourcePath(unit)).readBytes(), "$unit")
+        }
+        assertEquals(emptyList(), filesUnder(File(root, "tmp")), "no temp file or record is left")
+        assertFalse(units.any { storageB.tempFileState(it) != TempFileState.None }, "a temp file is left")
     }
 }

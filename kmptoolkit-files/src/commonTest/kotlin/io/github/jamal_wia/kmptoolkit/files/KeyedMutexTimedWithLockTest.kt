@@ -217,7 +217,7 @@ class KeyedMutexTimedWithLockTest {
     }
 
     @Test
-    fun `seeded storm of timed and untimed callers never overlaps and leaves no registry entry`() = runTest {
+    fun `seeded timed and untimed callers never overlap and leaves no registry entry`() = runTest {
         val seed: Long = 20261115L
         val mutex: KeyedMutex<String> = KeyedMutex()
         val inside: IntArray = IntArray(3)

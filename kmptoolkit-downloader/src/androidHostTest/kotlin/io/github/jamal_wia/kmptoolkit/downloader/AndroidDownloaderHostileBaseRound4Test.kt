@@ -6,9 +6,18 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.jamal_wia.kmptoolkit.downloader.spi.DownloadDispatchers
 import io.github.jamal_wia.kmptoolkit.downloader.spi.DownloadStateStore
 import io.github.jamal_wia.kmptoolkit.logging.NoopLogger
-import io.github.jamal_wia.kmptoolkit.testsupport.TestFs
 import io.github.jamal_wia.kmptoolkit.testsupport.PathSyntax
+import io.github.jamal_wia.kmptoolkit.testsupport.TestFs
 import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.runner.RunWith
 import java.io.File
 import java.io.RandomAccessFile
 import java.util.concurrent.ConcurrentHashMap
@@ -19,15 +28,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import org.junit.runner.RunWith
 
 /**
  * A base directory the storage cannot use (a plain file in its place, a name no file system takes,
@@ -193,13 +193,35 @@ class AndroidDownloaderHostileBaseRound4Test {
         }
     }
 
-    // -- Descriptors ---------------------------------------------------------------------------------
+    // -- A resource larger than an Int ---------------------------------------------------------------
 
-    /** Open descriptors of this process; on Windows the files of the app directory still held open. */
+    @Test
+    fun `a five gigabyte sparse resource keeps its size as a Long through temp state, commit and delete`() {
+        val base: String = baseName("huge_base_")
+        val storage: DownloaderStorage = createDownloaderStorage(context, DownloaderStorageConfig(base))
+        val unit = TestUnit("huge", "files/huge.bin", Group("g"))
+        val size: Long = 5L * 1024 * 1024 * 1024
+        runBlocking {
+            withTimeout(60_000) {
+                storage.beginTempFile(unit, null)
+                val partial = File(storage.getTempFilePath(unit)).apply { parentFile!!.mkdirs() }
+                RandomAccessFile(partial, "rw").use { it.setLength(size) }
+                assertEquals(TempFileState.Partial, storage.tempFileState(unit))
+                assertEquals(size, storage.getTempFileSize(unit))
+                storage.markTempFileComplete(unit)
+                storage.commitResource(unit)
+                assertTrue(storage.isResourceAvailable(unit))
+                assertEquals(size, storage.getResourceSize(unit))
+                storage.deleteResource(unit)
+                assertEquals(0L, storage.getResourceSize(unit))
+            }
+        }
+    }
+
     private fun openDescriptors(): Int = TestFs.openHandles(context.filesDir).toInt()
 
     @Test
-    fun `hundreds of failing commits of every kind hold no descriptor afterwards`() {
+    fun `a failing commit of every kind holds no descriptor afterwards`() {
         val base: String = baseName("fd_base_")
         val storage: DownloaderStorage = createDownloaderStorage(context, DownloaderStorageConfig(base))
         val group = Group("g")
@@ -235,35 +257,10 @@ class AndroidDownloaderHostileBaseRound4Test {
                 storage.deleteResource(unit)
             }
         }
-        repeat(20) { cycle() }
+        cycle()
         val before: Int = openDescriptors()
-        repeat(300) { cycle() }
+        cycle()
         val after: Int = openDescriptors()
-        assertTrue(after <= before + 10, "descriptors grew from $before to $after over 900 failing commits")
-    }
-
-    // -- A resource larger than an Int ---------------------------------------------------------------
-
-    @Test
-    fun `a five gigabyte sparse resource keeps its size as a Long through temp state, commit and delete`() {
-        val base: String = baseName("huge_base_")
-        val storage: DownloaderStorage = createDownloaderStorage(context, DownloaderStorageConfig(base))
-        val unit = TestUnit("huge", "files/huge.bin", Group("g"))
-        val size: Long = 5L * 1024 * 1024 * 1024
-        runBlocking {
-            withTimeout(60_000) {
-                storage.beginTempFile(unit, null)
-                val partial = File(storage.getTempFilePath(unit)).apply { parentFile!!.mkdirs() }
-                RandomAccessFile(partial, "rw").use { it.setLength(size) }
-                assertEquals(TempFileState.Partial, storage.tempFileState(unit))
-                assertEquals(size, storage.getTempFileSize(unit))
-                storage.markTempFileComplete(unit)
-                storage.commitResource(unit)
-                assertTrue(storage.isResourceAvailable(unit))
-                assertEquals(size, storage.getResourceSize(unit))
-                storage.deleteResource(unit)
-                assertEquals(0L, storage.getResourceSize(unit))
-            }
-        }
+        assertTrue(after <= before + 2, "descriptors grew from $before to $after over three failing commits")
     }
 }

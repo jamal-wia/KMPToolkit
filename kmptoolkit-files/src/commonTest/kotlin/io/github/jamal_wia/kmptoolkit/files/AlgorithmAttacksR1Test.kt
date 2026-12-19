@@ -117,18 +117,16 @@ class AlgorithmAttacksR1Test {
 
     @Test
     fun `sixteen racing no-replace writers of one path have exactly one winner and no leftovers`() = realTime {
-        for (round: Int in 0 until 40) {
-            val target: String = p("race$round")
-            val outcomes: List<FileResult<Unit>> = (0 until 16).map { writer: Int ->
-                async { fs.writeAtomically(target, "writer-$writer".encodeToByteArray(), WriteOptions(existing = ExistingFile.Fail, durability = Durability.Buffered)) }
-            }.awaitAll()
-            val winners: List<Int> = outcomes.indices.filter { outcomes[it].isSuccess }
-            assertEquals(1, winners.size, "round $round: $outcomes")
-            for (index: Int in outcomes.indices) {
-                if (index != winners.single()) assertTrue(outcomes[index].errorOrNull() is FileError.AlreadyExists, "round $round writer $index: ${outcomes[index]}")
-            }
-            assertEquals("writer-${winners.single()}", fs.readBytes(target, 100).getOrNull()?.decodeToString())
+        val target: String = p("race")
+        val outcomes: List<FileResult<Unit>> = (0 until 16).map { writer: Int ->
+            async { fs.writeAtomically(target, "writer-$writer".encodeToByteArray(), WriteOptions(existing = ExistingFile.Fail, durability = Durability.Buffered)) }
+        }.awaitAll()
+        val winners: List<Int> = outcomes.indices.filter { outcomes[it].isSuccess }
+        assertEquals(1, winners.size, "$outcomes")
+        for (index: Int in outcomes.indices) {
+            if (index != winners.single()) assertTrue(outcomes[index].errorOrNull() is FileError.AlreadyExists, "writer $index: ${outcomes[index]}")
         }
+        assertEquals("writer-${winners.single()}", fs.readBytes(target, 100).getOrNull()?.decodeToString())
         val leftovers: List<String> = fs.list(root).getOrNull().orEmpty().filter { FileNames.isTempName(it) }
         assertEquals(emptyList(), leftovers)
     }

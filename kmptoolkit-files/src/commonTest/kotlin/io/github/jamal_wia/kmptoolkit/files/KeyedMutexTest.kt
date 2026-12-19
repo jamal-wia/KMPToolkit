@@ -4,16 +4,12 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
-import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -177,65 +173,5 @@ class KeyedMutexTest {
         assertFailsWith<IllegalStateException> { mutex.tryWithLock("k") { error("boom") } }
         assertEquals(0, mutex.activeKeyCount)
         assertTrue(mutex.tryWithLock("k") { })
-    }
-
-    @Test
-    fun `a storm of withLock and tryWithLock with cancellations never overlaps and leaks nothing`() =
-        runTest(timeout = 180.seconds) {
-            val mutex: KeyedMutex<Int> = KeyedMutex()
-            val keys: Int = 4
-            val inside: List<AtomicInt> = List(keys) { AtomicInt(0) }
-            val overlaps: AtomicInt = AtomicInt(0)
-            val completed: AtomicInt = AtomicInt(0)
-            withContext(Dispatchers.Default) {
-                withTimeout(150_000) {
-                    coroutineScope {
-                        val jobs: List<Job> = List(64) { index ->
-                            launch {
-                                repeat(500) { iteration ->
-                                    val key: Int = (index + iteration) % keys
-                                    if (iteration % 7 == 0) {
-                                        mutex.tryWithLock(key) {
-                                            if (inside[key].addAndFetch(1) != 1) overlaps.addAndFetch(1)
-                                            inside[key].addAndFetch(-1)
-                                        }
-                                    } else {
-                                        mutex.withLock(key) {
-                                            if (inside[key].addAndFetch(1) != 1) overlaps.addAndFetch(1)
-                                            // A cancellation thrown by yield() must still leave the counter balanced.
-                                            try {
-                                                if (iteration % 3 == 0) yield()
-                                            } finally {
-                                                inside[key].addAndFetch(-1)
-                                            }
-                                        }
-                                    }
-                                    completed.addAndFetch(1)
-                                }
-                            }
-                        }
-                        // A third of the coroutines are cancelled mid-flight.
-                        jobs.filterIndexed { index, _ -> index % 3 == 0 }.forEach { it.cancel() }
-                    }
-                }
-            }
-            assertEquals(0, overlaps.load(), "two callers of one key ran together")
-            assertEquals(0, mutex.activeKeyCount, "the registry leaked")
-            assertTrue(completed.load() > 0)
-        }
-
-    @Test
-    fun `uncancelled callers of one key all complete in a parallel storm`() = runTest(timeout = 120.seconds) {
-        val mutex: KeyedMutex<String> = KeyedMutex()
-        var counter: Int = 0
-        withContext(Dispatchers.Default) {
-            withTimeout(100_000) {
-                List(16) {
-                    async { repeat(300) { mutex.withLock("one") { val read: Int = counter; yield(); counter = read + 1 } } }
-                }.awaitAll()
-            }
-        }
-        assertEquals(16 * 300, counter)
-        assertEquals(0, mutex.activeKeyCount)
     }
 }

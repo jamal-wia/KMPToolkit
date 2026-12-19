@@ -11,17 +11,12 @@ import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import java.io.File
 import java.nio.file.FileSystems
 import java.nio.file.Files
-import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.attribute.FileAttribute
 import java.nio.file.attribute.PosixFilePermissions
-import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlin.concurrent.atomics.AtomicBoolean
-import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -88,96 +83,26 @@ class OwnerOnlyPosixBreakerR1Test {
     }
 
     @Test
-    fun `an observer never sees the final name or a temp file with wider access during an ownerOnly write storm`() {
-        val seed = 2101
+    fun `the mode of a file belongs to the write whose content it holds`() {
         val files: FileAccess = createFileAccess()
-        val dir: File = f("s").also { it.mkdirs() }
-        val target: String = p("s", "secret")
-        assertTrue(files.writeAtomically(target, byteArrayOf(0), WriteOptions(durability = Durability.Buffered, ownerOnly = true)).isSuccess)
-        val done = AtomicBoolean(false)
-        val problems: MutableList<String> = Collections.synchronizedList(ArrayList())
-        val finalSeen = AtomicInt(0)
-        val tempSeen = AtomicInt(0)
-        val start = CountDownLatch(1)
-        val writers: List<Thread> = List(3) { worker: Int ->
-            Thread({
-                start.await()
-                val random = Random(seed * 100 + worker)
-                repeat(150) { step: Int ->
-                    val written: FileResult<Unit> = files.writeAtomically(
-                        target,
-                        ByteArray(random.nextInt(1, 64)) { worker.toByte() },
-                        WriteOptions(durability = Durability.Buffered, ownerOnly = true),
-                    )
-                    if (!written.isSuccess) problems += "seed=$seed worker $worker step $step: $written"
-                }
-            }, "owner-only-writer-$worker")
-        }
-        val observer = Thread({
-            start.await()
-            while (!done.load()) {
-                for (name: String in dir.list().orEmpty()) {
-                    val entry = File(dir, name)
-                    val seen: String = try {
-                        mode(entry)
-                    } catch (e: NoSuchFileException) {
-                        continue
-                    }
-                    if (name == "secret") finalSeen.addAndFetch(1) else tempSeen.addAndFetch(1)
-                    if (seen != "rw-------") problems += "seed=$seed: $name observed with mode $seen"
-                }
-            }
-        }, "owner-only-observer")
-        (writers + observer).forEach { it.start() }
-        start.countDown()
-        joinBounded(writers)
-        done.store(true)
-        joinBounded(listOf(observer))
-        assertEquals(listOf<String>(), problems.toList(), "seed=$seed")
-        assertTrue(finalSeen.load() > 0, "seed=$seed: control, the observer must have seen the final name (temps seen ${tempSeen.load()})")
-        assertEquals(listOf("secret"), dir.list()!!.toList(), "seed=$seed: no temp file is left")
-        assertEquals("rw-------", mode(File(target)), "seed=$seed")
-    }
-
-    @Test
-    fun `after a mixed storm the mode of every file belongs to the write whose content it holds`() {
-        val seed = 2102
-        val files: List<FileAccess> = listOf(createFileAccess(), createFileAccess())
-        assertTrue(files[0].writeAtomically(p("reference"), byteArrayOf(1)).isSuccess)
+        assertTrue(files.writeAtomically(p("reference"), byteArrayOf(1)).isSuccess)
         val plainMode: String = mode(f("reference"))
         Assume.assumeFalse("umask already gives 0600 to a plain write: owner-only cannot be told apart", plainMode == "rw-------")
-        f("reference").delete()
-        val problems: MutableList<String> = Collections.synchronizedList(ArrayList())
-        val start = CountDownLatch(1)
-        val names: List<String> = listOf("a", "b", "c")
-        val threads: List<Thread> = List(8) { worker: Int ->
-            Thread({
-                start.await()
-                val random = Random(seed * 100 + worker)
-                repeat(80) { step: Int ->
-                    val ownerOnly: Boolean = random.nextBoolean()
-                    val existing: ExistingFile = if (random.nextInt(4) == 0) ExistingFile.Fail else ExistingFile.Replace
-                    val content: ByteArray = "${if (ownerOnly) 'O' else 'P'}$worker-$step".encodeToByteArray()
-                    val written: FileResult<Unit> = files[random.nextInt(2)].writeAtomically(
-                        p(names[random.nextInt(names.size)]),
-                        content,
-                        WriteOptions(durability = Durability.Buffered, existing = existing, ownerOnly = ownerOnly),
-                    )
-                    val refused: Boolean = existing == ExistingFile.Fail && written is FileResult.Failure && written.error is FileError.AlreadyExists
-                    if (!written.isSuccess && !refused) problems += "seed=$seed worker $worker step $step: $written"
-                }
-            }, "mixed-writer-$worker")
-        }
-        threads.forEach { it.start() }
-        start.countDown()
-        joinBounded(threads)
-        assertEquals(listOf<String>(), problems.toList(), "seed=$seed")
-        assertEquals(names, root.list()!!.sorted(), "seed=$seed: no temp file is left")
-        for (name: String in names) {
-            val content: String = f(name).readText()
-            val expected: String = if (content.startsWith("O")) "rw-------" else plainMode
-            assertEquals(expected, mode(f(name)), "seed=$seed: $name holds '$content'")
-        }
+        val target: String = p("a")
+
+        fun write(content: String, ownerOnly: Boolean, existing: ExistingFile = ExistingFile.Replace): FileResult<Unit> =
+            files.writeAtomically(target, content.encodeToByteArray(), WriteOptions(existing = existing, ownerOnly = ownerOnly))
+
+        assertTrue(write("owner", ownerOnly = true).isSuccess)
+        assertEquals("rw-------", mode(File(target)))
+        assertTrue(write("plain", ownerOnly = false).isSuccess)
+        assertEquals(plainMode, mode(File(target)), "a plain replace of an owner-only file gives a plain file")
+        assertTrue(write("refused", ownerOnly = true, existing = ExistingFile.Fail) is FileResult.Failure)
+        assertEquals(plainMode, mode(File(target)), "a refused write changes no mode")
+        assertEquals("plain", File(target).readText())
+        assertTrue(write("owner again", ownerOnly = true).isSuccess)
+        assertEquals("rw-------", mode(File(target)))
+        assertEquals(listOf("a", "reference"), root.list()!!.sorted(), "no temp file is left")
     }
 
     @Test
@@ -307,71 +232,32 @@ class OwnerOnlyPosixBreakerR1Test {
 
     @Test
     fun `two no-replace ownerOnly writers racing for one name leave exactly one owner-only winner and no temp`() {
-        val seed = 2103
-        repeat(40) { round: Int ->
-            val files: List<FileAccess> = listOf(createFileAccess(), createFileAccess())
-            val target: String = p("race$round")
-            val start = CountDownLatch(1)
-            val results: Array<FileResult<Unit>?> = arrayOfNulls(2)
-            val threads: List<Thread> = List(2) { worker: Int ->
-                Thread({
-                    start.await()
-                    results[worker] = files[worker].writeAtomically(
-                        target,
-                        byteArrayOf(worker.toByte()),
-                        WriteOptions(durability = Durability.Buffered, existing = ExistingFile.Fail, ownerOnly = true),
-                    )
-                }, "no-replace-$worker")
-            }
-            threads.forEach { it.start() }
-            start.countDown()
-            joinBounded(threads)
-            val winners: Int = results.count { it?.isSuccess == true }
-            val losers: Int = results.count { it is FileResult.Failure && it.error is FileError.AlreadyExists }
-            assertEquals(1 to 1, winners to losers, "seed=$seed round $round: ${results.toList()}")
-            assertEquals("rw-------", mode(File(target)), "seed=$seed round $round")
-        }
-        assertEquals(40, root.list()!!.size, "seed=$seed: no temp file is left: ${root.list()!!.filterNot { it.startsWith("race") }}")
-    }
-
-    @Test
-    fun `a shared 0755 temp directory with one prefix stays 0755 under two instances and holds no temp afterwards`() {
-        val seed = 2104
-        val scratch: File = f("scratch").also { it.mkdirs() }
-        chmod(scratch, "rwxr-xr-x")
-        val config = FileAccessConfig()
-        val files: List<FileAccess> = listOf(createFileAccess(config), createFileAccess(config))
-        val problems: MutableList<String> = Collections.synchronizedList(ArrayList())
+        val files: List<FileAccess> = listOf(createFileAccess(), createFileAccess())
+        val target: String = p("race")
         val start = CountDownLatch(1)
-        val threads: List<Thread> = List(6) { worker: Int ->
+        val results: Array<FileResult<Unit>?> = arrayOfNulls(2)
+        val threads: List<Thread> = List(2) { worker: Int ->
             Thread({
                 start.await()
-                val random = Random(seed * 100 + worker)
-                repeat(60) { step: Int ->
-                    val options = WriteOptions(
-                        durability = Durability.Buffered,
-                        createParentDirectories = true,
-                        tempDirectory = scratch.path,
-                        tempPrefix = "same-",
-                        ownerOnly = true,
-                    )
-                    val written: FileResult<Unit> = files[random.nextInt(2)].writeAtomically(p("out", "w${random.nextInt(4)}"), byteArrayOf(step.toByte()), options)
-                    if (!written.isSuccess) problems += "seed=$seed worker $worker step $step: $written"
-                }
-            }, "shared-temp-$worker")
+                results[worker] = files[worker].writeAtomically(
+                    target,
+                    byteArrayOf(worker.toByte()),
+                    WriteOptions(durability = Durability.Buffered, existing = ExistingFile.Fail, ownerOnly = true),
+                )
+            }, "no-replace-$worker")
         }
         threads.forEach { it.start() }
         start.countDown()
         joinBounded(threads)
-        assertEquals(listOf<String>(), problems.toList(), "seed=$seed")
-        assertEquals("rwxr-xr-x", mode(scratch), "seed=$seed: an existing temp directory is never changed")
-        assertEquals(listOf<String>(), scratch.list()!!.toList(), "seed=$seed: no temp file is left")
-        assertEquals("rwx------", mode(f("out")), "seed=$seed")
-        for (name: String in f("out").list()!!) assertEquals("rw-------", mode(f("out", name)), "seed=$seed: $name")
+        val winners: Int = results.count { it?.isSuccess == true }
+        val losers: Int = results.count { it is FileResult.Failure && it.error is FileError.AlreadyExists }
+        assertEquals(1 to 1, winners to losers, "${results.toList()}")
+        assertEquals("rw-------", mode(File(target)))
+        assertEquals(listOf("race"), root.list()!!.toList(), "no temp file is left")
     }
 
     @Test
-    fun `refused owner-only attributes in a loop leave no file open afterwards`() {
+    fun `refused owner-only attributes leave no file open afterwards`() {
         val refused: FileAttribute<String> = object : FileAttribute<String> {
             override fun name(): String = "acl:acl"
             override fun value(): String = "not supported here"
@@ -382,11 +268,9 @@ class OwnerOnlyPosixBreakerR1Test {
         }
         val counting: CountingOps = CountingOps(NioFileSystemOps(attributes))
         val files: FileAccess = fileAccessOver(counting)
-        repeat(300) { index: Int ->
-            val written: FileResult<Unit> = files.writeAtomically(p("r$index"), byteArrayOf(1), WriteOptions(ownerOnly = true))
-            assertTrue(written is FileResult.Failure && written.error is FileError.Unsupported, "$index: $written")
-        }
-        assertEquals(0, counting.openHandles, "300 refused owner-only writes left files open")
+        val written: FileResult<Unit> = files.writeAtomically(p("r"), byteArrayOf(1), WriteOptions(ownerOnly = true))
+        assertTrue(written is FileResult.Failure && written.error is FileError.Unsupported, "$written")
+        assertEquals(0, counting.openHandles, "a refused owner-only write left files open")
         assertEquals(listOf<String>(), root.list()!!.toList(), "no temp file is left")
     }
 

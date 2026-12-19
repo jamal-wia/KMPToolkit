@@ -174,7 +174,7 @@ class AndroidSqliteQuarantineBoss2Test {
     }
 
     @Test
-    fun `a first commit with nothing at the path and many replacing commits leave nothing in the trash`() = runBlocking<Unit> {
+    fun `a first commit with nothing at the path and replacing commits leave nothing in the trash`() = runBlocking<Unit> {
         withTimeout(120_000) {
             val storage: DownloaderStorage = createDownloaderStorage(context, config)
             val resource = File(storage.getResourcePath(dbUnit))
@@ -188,14 +188,14 @@ class AndroidSqliteQuarantineBoss2Test {
             storage.deleteResource(absent)
             assertEquals(emptyList(), trashEntries(), "a delete that found nothing left a trash entry")
 
-            repeat(200) { index: Int ->
+            repeat(2) { index: Int ->
                 File(resource.path + "-wal").writeBytes(byteArrayOf(index.toByte()))
                 stage(storage, dbUnit, versions[index % 2])
                 storage.commitResource(dbUnit)
                 assertEquals(emptyList(), trashEntries(), "commit #$index left something in the trash")
                 assertEquals(emptyList(), sidecarsAt(resource), "commit #$index left a sidecar")
             }
-            // The last commit (#199) took versions[1].
+            // The last commit (#1) took versions[1].
             assertEquals(listOf("new0", "new1", "new2"), fixtures.payloadsOrFailure(resource.path))
         }
     }

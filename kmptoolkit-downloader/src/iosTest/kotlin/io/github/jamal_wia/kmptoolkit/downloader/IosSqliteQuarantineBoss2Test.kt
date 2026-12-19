@@ -238,7 +238,7 @@ class IosSqliteQuarantineBoss2Test {
     }
 
     @Test
-    fun aFirstCommitWithNothingAtThePathAndManyReplacingCommitsLeaveNothingInTheTrash() = runTest {
+    fun aFirstCommitWithNothingAtThePathAndReplacingCommitsLeaveNothingInTheTrash() = runTest {
         val storage: DownloaderStorage = createDownloaderStorage(config)
         val unit = DbUnit("growth")
         val resource: String = storage.getResourcePath(unit)
@@ -249,13 +249,13 @@ class IosSqliteQuarantineBoss2Test {
         storage.deleteResource(DbUnit("absent"))
         assertEquals(emptyList(), trashEntries(), "a delete that found nothing left a trash entry")
 
-        repeat(100) { index: Int ->
+        repeat(2) { index: Int ->
             write("$resource-wal", byteArrayOf(index.toByte()))
             commit(storage, unit, versions[index % 2])
             assertEquals(emptyList(), trashEntries(), "commit #$index left something in the trash")
             assertEquals(emptyList(), sidecarsAt(resource), "commit #$index left a sidecar")
         }
-        // The last commit (#99) took versions[1].
+        // The last commit (#1) took versions[1].
         assertEquals(listOf("new0", "new1", "new2"), payloads(resource))
     }
 

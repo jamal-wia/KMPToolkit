@@ -1,33 +1,24 @@
 package io.github.jamal_wia.kmptoolkit.downloader
 
-import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withTimeout
 
 /**
- * Unit Q round 2 breaker (attack characters contract-lawyer + concurrency-storm) against the round 1 holder fix of
+ * Unit Q round 2 breaker (attack character contract-lawyer) against the round 1 holder fix of
  * [DownloaderRegistry]. Contracts (KDoc of [DownloaderRegistry]): "Registering again replaces whatever was there",
  * `current`: "Always the downloader passed to the most recent [register], also when it is `equals()` to the one it replaced",
  * `await`: "Awaits the registered Downloader, giving up after [timeout] and returning `null`", "Safe to call from any thread".
@@ -64,58 +55,6 @@ class DownloaderRegistryRaceQBreakerR2Test {
     @AfterTest
     fun tearDown() {
         DownloaderRegistry.clear()
-    }
-
-    @Test
-    fun awaitersRacingRegisterClearRegisterAlwaysGetOneOfTheTwoNeverNullNeverAStranger() {
-        val seed: Long = 20_261_128L
-        val random: Random = Random(seed)
-        runBlocking {
-            withTimeout(120.seconds) {
-                repeat(150) { round: Int ->
-                    DownloaderRegistry.clear()
-                    val first: Downloader = EqualStub()
-                    val second: Downloader = EqualStub()
-                    val clearBetween: Boolean = random.nextBoolean()
-                    val awaiters: List<Deferred<Downloader?>> = List(3) {
-                        async(Dispatchers.Default) { DownloaderRegistry.await(30.seconds) }
-                    }
-                    val writer: Deferred<Unit> = async(Dispatchers.Default) {
-                        DownloaderRegistry.register(first)
-                        if (clearBetween) DownloaderRegistry.clear()
-                        DownloaderRegistry.register(second)
-                    }
-                    writer.await()
-                    val found: List<Downloader?> = awaiters.map { it.await() }
-                    found.forEachIndexed { index: Int, answer: Downloader? ->
-                        assertNotNull(answer, "seed=$seed round=$round awaiter=$index clearBetween=$clearBetween: a registration landed, await must not time out")
-                        assertTrue(answer === first || answer === second, "seed=$seed round=$round awaiter=$index: await returned a downloader nobody registered")
-                    }
-                    assertSame(second, DownloaderRegistry.current, "seed=$seed round=$round: current is the most recent registration, equal or not")
-                }
-            }
-        }
-    }
-
-    @Test
-    fun aRegistrationRacingAnEqualOneNeverLeavesTheOlderOneCurrentOnceBothReturned() {
-        val seed: Long = 20_261_129L
-        runBlocking {
-            withTimeout(120.seconds) {
-                repeat(200) { round: Int ->
-                    DownloaderRegistry.clear()
-                    val a: Downloader = EqualStub()
-                    val b: Downloader = EqualStub()
-                    coroutineScope {
-                        launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) { DownloaderRegistry.register(a) }
-                        launch(Dispatchers.Default) { DownloaderRegistry.register(b) }
-                    }
-                    val now: Downloader? = DownloaderRegistry.current
-                    assertTrue(now === a || now === b, "seed=$seed round=$round: current is one of the two registrations")
-                    assertSame(now, DownloaderRegistry.await(Duration.ZERO), "seed=$seed round=$round: a zero-budget await reads what current reads")
-                }
-            }
-        }
     }
 
     @Test

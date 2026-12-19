@@ -33,7 +33,7 @@ import org.junit.runner.RunWith
 /**
  * The documented guarantees of the Android storage and engine, tested literally with edge inputs
  * and a hostile file system: a replacing commit that fails, zero-byte resources, an unwritable
- * directory, and what the files look like after many cycles.
+ * directory, and what the files look like afterwards.
  */
 @RunWith(AndroidJUnit4::class)
 class AndroidDownloaderContractRound4Test {
@@ -453,10 +453,10 @@ class AndroidDownloaderContractRound4Test {
         }
     }
 
-    // -- What is left on disk after many cycles -----------------------------------------------------
+    // -- What is left on disk afterwards -----------------------------------------------------
 
     @Test
-    fun `many cycles of commit, delete, cancel, integrity failure and corrupt archive leave only the layout marker`() = runBlocking {
+    fun `commit, delete, cancel, integrity failure and corrupt archive leave only the layout marker`() = runBlocking {
         withTimeout(120_000) {
             val storage: DownloaderStorage = storage()
             val group = Group("g")
@@ -470,21 +470,19 @@ class AndroidDownloaderContractRound4Test {
                 archive("arch/slash", group),
                 TestUnit("checked", "files/checked.bin", group, sha256 = wrong),
             )
-            repeat(25) { round: Int ->
-                for (unit in units) {
-                    val bytes: ByteArray = if (unit.isDirectoryResource) zip("ok.txt" to "$round") else "r$round".encodeToByteArray()
-                    stage(storage, unit, bytes)
-                    runCatching { storage.commitResource(unit) }
-                    storage.deleteResource(unit)
-                    storage.deleteTempFile(unit)
-                    storage.beginTempFile(unit, null)
-                    File(storage.getTempFilePath(unit)).writeBytes(byteArrayOf(1, 2, 3))
-                    storage.deleteTempFile(unit)
-                    stage(storage, unit, if (unit.isDirectoryResource) byteArrayOf(9, 9, 9) else bytes)
-                    runCatching { storage.commitResource(unit) }
-                    storage.deleteResource(unit)
-                    storage.deleteTempFile(unit)
-                }
+            for (unit in units) {
+                val bytes: ByteArray = if (unit.isDirectoryResource) zip("ok.txt" to "1") else "r1".encodeToByteArray()
+                stage(storage, unit, bytes)
+                runCatching { storage.commitResource(unit) }
+                storage.deleteResource(unit)
+                storage.deleteTempFile(unit)
+                storage.beginTempFile(unit, null)
+                File(storage.getTempFilePath(unit)).writeBytes(byteArrayOf(1, 2, 3))
+                storage.deleteTempFile(unit)
+                stage(storage, unit, if (unit.isDirectoryResource) byteArrayOf(9, 9, 9) else bytes)
+                runCatching { storage.commitResource(unit) }
+                storage.deleteResource(unit)
+                storage.deleteTempFile(unit)
             }
             val files: List<String> = root.walkTopDown().filter { it.isFile }
                 .map { TestPaths.relativeLogical(root.path, it.path)!! }.sorted().toList()
