@@ -41,6 +41,7 @@ public object PermissionChecklist {
         ChecklistRow("P14", "Android 8+: Notification channel granted, switch the lab-orders channel off in settings, Start: NotificationChannelDisabled, Continue opens the channel page; switch on, come back: Granted. iOS: Granted (no channel switch)"),
         ChecklistRow("P14a", "Android 9+: switch the Lab group off, Start: NotificationChannelDisabled (group), Continue opens the app's notification page. iOS: N/A"),
         ChecklistRow("P14b", "Library default policy, channel off, Start: Granted. iOS: N/A"),
+        ChecklistRow("P14c", "Android: switch the lab-orders channel and the app notifications off, Start: SettingsOnly (or a dialog), Continue opens the app notification page, not the channel page; switch notifications on, come back: NotificationChannelDisabled. iOS: N/A"),
         ChecklistRow("P15", "Android: NFC off, Start: ServiceDisabled(Nfc), Continue shows the NFC panel (Android 10+) or NFC settings; switch on, come back: Granted. iOS: N/A (no switch)"),
         ChecklistRow("P15a", "No NFC reader (iPad, Simulator, a phone without NFC): HardwareAbsent; N/A if the device has one"),
     )

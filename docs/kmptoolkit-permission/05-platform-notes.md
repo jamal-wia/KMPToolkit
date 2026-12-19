@@ -131,7 +131,8 @@ with the grant missing then reports the service instead of asking or sending the
 **Notification channels and NFC.** Neither read needs a permission. The channel is never created by this
 module. Opening settings for a switched-off channel opens its page
 (`ACTION_CHANNEL_NOTIFICATION_SETTINGS`); Android has no page for a group, so a switched-off group opens
-the app's notification page.
+the app's notification page. So does any channel value while the app may not post at all: the missing grant
+is changed there.
 
 **iOS, NFC.** The module does not link CoreNFC: it asks `NFCReaderSession.readingAvailable` at run time,
 so an app that reads no tags carries no NFC framework. If the answer cannot be read it is `Available`

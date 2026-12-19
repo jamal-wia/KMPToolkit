@@ -629,11 +629,12 @@ internal class AndroidPermissionController(
     }
 
     /**
-     * The channel's own page when the channel is what is switched off. Otherwise the app's notification
-     * page: a group has no page of its own, and a missing grant is changed there.
+     * The channel's own page when the channel is what is switched off and the app may post at all.
+     * Otherwise the app's notification page: a missing grant is changed there, and a group has no page of
+     * its own.
      */
     private fun channelSettings(channelId: String): List<Intent> {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || readChannel(channelId) != ChannelState.Off) {
+        if (sdkInt < Build.VERSION_CODES.O || !canPostNotifications() || readChannel(channelId) != ChannelState.Off) {
             return notificationSettings()
         }
         val channelPage: Intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
@@ -641,6 +642,11 @@ internal class AndroidPermissionController(
             .putExtra(Settings.EXTRA_CHANNEL_ID, channelId)
         return listOf(channelPage) + notificationSettings()
     }
+
+    /** Whether the notification grant is usable; writes nothing. */
+    private fun canPostNotifications(): Boolean =
+        notificationsEnabled() &&
+            (sdkInt < Build.VERSION_CODES.TIRAMISU || isGranted(Manifest.permission.POST_NOTIFICATIONS))
 
     /** Read as on when the read throws; a missing channel is logged once. Android 8+ only. */
     private fun readChannel(channelId: String): ChannelState {

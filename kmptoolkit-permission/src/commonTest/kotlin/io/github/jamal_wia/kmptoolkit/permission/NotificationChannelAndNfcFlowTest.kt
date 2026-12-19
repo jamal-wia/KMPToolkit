@@ -109,6 +109,22 @@ class NotificationChannelAndNfcFlowTest {
     }
 
     @Test
+    fun `a settings only trip with the channel also off comes back to the channel moment`() = runTest {
+        controller.status = PermissionStatus.PermanentlyDenied
+        controller.availability = channelOff
+        val flow = channelFlow()
+        assertEquals(
+            PermissionFlowState.AwaitingExplanation(ExplanationMoment.SettingsOnly, ExplanationNext.AppSettings),
+            flow.start(),
+        )
+        flow.explanationAccepted()
+
+        controller.status = PermissionStatus.Granted
+
+        assertEquals(asked(false), flow.refresh())
+    }
+
+    @Test
     fun `accepting opens the permission's settings and a channel left off is still missing`() = runTest {
         controller.availability = channelOff
         val flow = channelFlow()

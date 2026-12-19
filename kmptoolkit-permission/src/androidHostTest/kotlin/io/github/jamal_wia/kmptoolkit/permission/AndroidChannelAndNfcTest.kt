@@ -190,6 +190,7 @@ class AndroidChannelAndNfcTest {
     @Test
     fun `openSettings goes to the channel page only when the channel is what is off`() = runTest {
         val launched: MutableList<SystemScreenRequest> = mutableListOf()
+        shadowOf(application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         val controller: AndroidPermissionController = controller(launched = launched)
         fun actions(): List<String?> {
             assertTrue(controller.openSettings(orders))
@@ -218,6 +219,40 @@ class AndroidChannelAndNfcTest {
         createGroup(blocked = true)
         createChannel(importance = NotificationManager.IMPORTANCE_NONE, group = "shop")
         assertEquals(appPage, actions(), "group off")
+    }
+
+    @Test
+    fun `openSettings goes to the app page while the notification grant is missing`() = runTest {
+        createChannel(importance = NotificationManager.IMPORTANCE_NONE)
+        val cases: List<Triple<Int, Boolean, Boolean>> = listOf(
+            // level, app switch on, POST_NOTIFICATIONS granted
+            Triple(Build.VERSION_CODES.S, false, false),
+            Triple(Build.VERSION_CODES.TIRAMISU, true, false),
+            Triple(Build.VERSION_CODES.TIRAMISU, false, true),
+        )
+        for ((sdk, enabled, granted) in cases) {
+            if (granted) {
+                shadowOf(application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                shadowOf(application).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            val launched: MutableList<SystemScreenRequest> = mutableListOf()
+            val controller: AndroidPermissionController = testController(
+                application,
+                storage,
+                sdkInt = sdk,
+                notificationsEnabled = { enabled },
+                launchScreen = { launched += it; true },
+            )
+
+            assertTrue(controller.openSettings(orders))
+
+            assertEquals(
+                Settings.ACTION_APP_NOTIFICATION_SETTINGS,
+                launched.single().candidates.first().action,
+                "API $sdk, app switch $enabled, granted $granted",
+            )
+        }
     }
 
     @Test
