@@ -10,10 +10,13 @@ import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.RouteBluetooth
 import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.coroutineContext
+import kotlin.time.Duration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -31,7 +34,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * stays pinned. The link (with its communication mode) is held only while its headset is the chosen source, and is
  * watched while it is up: one that goes down is given up like one that never came up. [wish], the recording's wish for
  * a built-in output, is told whether a headset is held, so that nothing else takes Bluetooth. A link that goes down
- * is waited for once more, with the fallback microphone pinned, before its headset is given up. Every
+ * is waited for once more, with the fallback microphone pinned, before its headset is given up. A headset whose link
+ * never came up is asked for again after [LINK_RETRY_DELAYS]; one that was up and went down is not, so that the route
+ * is not taken back from whoever took it. Every
  * decision is made under [lock]; platform callbacks come on their own thread and wait for it, and events leave it in
  * order, outside of it.
  */
@@ -64,6 +69,10 @@ internal class FollowingRoute(
 
     /** Headsets whose link could not be brought up; forgotten when they leave or the input is taken again. */
     private val failed: MutableSet<Int> = mutableSetOf()
+
+    /** The waits after which a failed headset is asked for again, and how many each headset has had. */
+    private val retries: MutableMap<Int, Job> = mutableMapOf()
+    private val attempts: MutableMap<Int, Int> = mutableMapOf()
 
     private var observing: AutoCloseable? = null
 
@@ -111,7 +120,7 @@ internal class FollowingRoute(
     override fun resumed() {
         lock.exclusive {
             link?.hold?.reassert()
-            failed.clear()
+            forgetFailures()
             follow()
         }
         flush()
@@ -122,7 +131,7 @@ internal class FollowingRoute(
         // Handed off: the caller may be the thread that reads the audio, and a request is a call into the system.
         scope.launch {
             lock.submit {
-                failed.clear()
+                forgetFailures()
                 follow()
             }
             flush()
@@ -155,7 +164,10 @@ internal class FollowingRoute(
     private fun follow() {
         if (closed) return
         val headsets: List<PlatformDevice> = bluetoothHeadsets()
-        failed.retainAll(headsets.map { it.id }.toSet())
+        val present: Set<Int> = headsets.map { it.id }.toSet()
+        failed.retainAll(present)
+        attempts.keys.retainAll(present)
+        retries.keys.filter { it !in present }.forEach { retries.remove(it)?.cancel() }
         var wanted: PlatformDevice? = null
         var cable: PlatformDevice? = null
         // The headset that records stays: a Bluetooth one once its link was up, a cable unless it only stands in for
@@ -310,9 +322,37 @@ internal class FollowingRoute(
             pending.used = true
         } else {
             failed.add(pending.headset.id)
+            if (!pending.used) retryLater(pending.headset.id)
             dropLink()
         }
         follow()
+    }
+
+    // Lock held.
+    private fun retryLater(headset: Int) {
+        val had: Int = attempts[headset] ?: 0
+        val wait: Duration = LINK_RETRY_DELAYS.getOrNull(had) ?: return
+        attempts[headset] = had + 1
+        retries[headset] = scope.launch {
+            delay(wait)
+            val own: Job? = coroutineContext[Job]
+            lock.submit {
+                // Forgotten or replaced meanwhile: the headset left, or everything is tried anew.
+                if (closed || retries[headset] !== own) return@submit
+                retries.remove(headset)
+                failed.remove(headset)
+                follow()
+            }
+            flush()
+        }
+    }
+
+    // Lock held.
+    private fun forgetFailures() {
+        failed.clear()
+        attempts.clear()
+        retries.values.forEach { it.cancel() }
+        retries.clear()
     }
 
     // Lock held.

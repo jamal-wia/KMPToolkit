@@ -25,6 +25,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.internal.outputs.FileSinkSp
 import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.PcmFormat
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlin.coroutines.CoroutineContext
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.microseconds
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CancellationException
@@ -338,7 +339,9 @@ internal fun request(
     monitoring: Monitoring? = null,
     sources: AudioSources = AudioSources.microphone(),
     minimumFreeSpaceBytes: Long = 8L * 1024 * 1024,
+    silencedGrace: Duration = 400.milliseconds,
 ): RecordingRequest = RecordingRequest(
+    silencedGrace = silencedGrace,
     sources = sources,
     minimumFreeSpaceBytes = minimumFreeSpaceBytes,
     outputs = RecordingOutputs(stream = StreamOutput(1_000), files = files, processors = processors),

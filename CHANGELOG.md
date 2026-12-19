@@ -56,6 +56,9 @@ player joins the audio player, and the iOS audio and video modules share one aud
 
 ### Added
 
+- `kmptoolkit-audio-recorder`: `RecordingRequest.silencedGrace` (default 400 ms): how long a system silencing must last
+  before it ends a recording under `InterruptionPolicy.STOP`. A followed Bluetooth headset whose link comes up late is
+  asked for again (after 10 s and after 30 s) and used when it comes up.
 - `kmptoolkit-audio-recorder`: `InputSelection.ConnectedHeadset(priority, preferHighQuality, switching)`, `HeadsetKind` and `HeadsetSwitching`
   (`STAY_WITH_CURRENT` keeps the headset in use when a better one arrives): record
   from whichever headset is connected (by default wired, then USB, then Bluetooth; the order and the kinds taken are the

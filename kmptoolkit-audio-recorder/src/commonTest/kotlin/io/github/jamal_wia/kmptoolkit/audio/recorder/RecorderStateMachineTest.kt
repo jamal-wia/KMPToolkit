@@ -15,6 +15,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -376,6 +377,19 @@ class RecorderStateMachineTest {
         harness.settle()
         assertEquals(InterruptionReason.EngineDied(3), harness.interrupted.reason)
         assertNull(harness.owners.current)
+    }
+
+    @Test
+    fun theSilenceGraceOfTheRequestDecidesHowLongASilencingMayLast() = runTest {
+        val harness = Harness(this)
+        harness.record(request(silencedGrace = 3.seconds))
+        harness.engine.event(EngineEvent.Silenced(true))
+        advanceTimeBy(2_900.milliseconds)
+        harness.settle()
+        assertTrue(harness.state is RecorderState.Recording)
+        advanceTimeBy(101.milliseconds)
+        harness.settle()
+        assertEquals(InterruptionReason.MicrophoneSilenced, harness.interrupted.reason)
     }
 
     @Test

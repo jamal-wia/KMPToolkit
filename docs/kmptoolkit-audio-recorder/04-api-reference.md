@@ -136,6 +136,7 @@ applied. `AudioInputs.support` and `AudioRecorder.support` answer `No` for an `I
 | `privacySensitive` | `false`: the platform's choice. `true` keeps other apps from recording beside this one (Android 11+; iOS always does); `SupportReport.privacySensitive` answers |
 | `playback` | null: the platform's own behaviour (iOS: headset or loudspeaker, other apps stopped) |
 | `inputSignal` | `InputSignal.AUTO`: the library picks (Android: `UNPROCESSED` where declared, else `VOICE_RECOGNITION`, `VOICE_COMMUNICATION` with echo cancellation or noise suppression). `RAW`, `SPEECH` and `DEFAULT` choose exactly and are refused, never replaced, where the platform cannot (`SupportReport.inputSignals` answers) |
+| `silencedGrace` | 400 ms: how long the system must keep the input silenced before that ends the recording under `InterruptionPolicy.STOP` (Android 10+; no effect elsewhere) |
 
 `RecordingStorage(directoryPath, directoryName, fileNamePrefix)`: see its KDoc for the rules of the three.
 

@@ -516,6 +516,67 @@ class FollowingRouteTest {
         }
     }
 
+    @Test
+    fun `a link that comes up too late is asked for again and then used`() = runTest {
+        bluetooth.link.value = DOWN
+        follow()
+        plug(SCO)
+        advanceTimeBy(4_001)
+        assertEquals(BUILT_IN.id, record.preferred)
+
+        bluetooth.link.value = UP
+        advanceTimeBy(9_000)
+        assertEquals(listOf("communication(4)", "communication(4).close"), held())
+        advanceTimeBy(1_001)
+
+        assertEquals(SCO.id, record.preferred)
+        assertEquals(listOf("communication(4)", "communication(4).close", "communication(4)"), held())
+    }
+
+    @Test
+    fun `a link that never comes up is asked for twice more and then left alone`() = runTest {
+        bluetooth.link.value = DOWN
+        follow()
+        plug(SCO)
+
+        advanceTimeBy(600_000)
+        catalog.changed()
+        runCurrent()
+
+        assertEquals(3, held().count { it == "communication(4)" })
+        assertEquals("communication(4).close", held().last())
+        assertEquals(BUILT_IN.id, record.preferred)
+    }
+
+    @Test
+    fun `a link that was up and is given up is not asked for again`() = runTest {
+        follow()
+        plug(SCO)
+        link(DOWN)
+
+        advanceTimeBy(600_000)
+
+        assertEquals(listOf("communication(4)", "communication(4).close"), held())
+    }
+
+    @Test
+    fun `a waiting retry ends with its headset and with the recording`() = runTest {
+        bluetooth.link.value = DOWN
+        val route = follow()
+        plug(SCO)
+        advanceTimeBy(4_001)
+
+        unplug(SCO)
+        advanceTimeBy(60_000)
+        assertEquals(2, held().size)
+        plug(SCO)
+        advanceTimeBy(4_001)
+        route.close()
+        advanceTimeBy(60_000)
+
+        assertEquals(4, held().size)
+    }
+
     private fun staying(vararg priority: HeadsetKind = arrayOf(HeadsetKind.WIRED, HeadsetKind.BLUETOOTH)) =
         InputSelection.ConnectedHeadset(priority.toList(), switching = HeadsetSwitching.STAY_WITH_CURRENT)
 

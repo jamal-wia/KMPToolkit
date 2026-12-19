@@ -33,6 +33,12 @@ internal val ROUTE_WAIT: Duration = 500.milliseconds
 /** How long the Bluetooth call link is given to come up. */
 internal val SCO_WAIT: Duration = 4.seconds
 
+/**
+ * When a followed headset whose link did not come up is asked for again, counted from each giving up: some links are
+ * slower than [SCO_WAIT]. Bounded, because each attempt takes the call mode while it waits.
+ */
+internal val LINK_RETRY_DELAYS: List<Duration> = listOf(10.seconds, 30.seconds)
+
 /** Input types that are no microphone. 28 is the echo reference, which has no public constant on older versions. */
 private val NOT_MICROPHONES: Set<Int> = setOf(
     PlatformDeviceType.TYPE_FM,

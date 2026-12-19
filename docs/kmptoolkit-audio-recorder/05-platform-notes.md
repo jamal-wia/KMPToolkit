@@ -133,7 +133,10 @@ written as the audio arrives.
   classic headset needs its call link up, being routed is not enough). A link that goes down (its call button, another
   app taking the communication device) is waited for another 4 s while the cable or phone records. A headset whose link
   was refused or did not come up or back is left alone until it reconnects, a releasing pause ends or a silencing (a
-  call) is over. Where Bluetooth is not in the list, or no headset is held, the built-in output is requested while the
+  call) is over. One whose link never came up (not refused, only slow) is also asked for again 10 s and then 30 s
+  after being given up, so that a late link is still used; a link that was up and was lost is not asked for again.
+  Explicit `BluetoothHeadset` waits 4 s once and fails `prepare`; call `prepare` again for a slow headset.
+  Where Bluetooth is not in the list, or no headset is held, the built-in output is requested while the
   call mode is held, so that echo cancellation does not move the call to a headset; an LE headset is left to a live
   `VoiceCommunication` player that is using it.
   While it is up, the whole app's call audio and, on most devices, its media output move to the headset in call
@@ -453,7 +456,7 @@ capture, playback, following the default output, device removal and server loss.
 ## When the system ends a recording
 
 See [the guide](03-guide.md#when-the-system-ends-a-recording). Android: silencing ends a recording after the input has
-stayed silenced for 400 ms. iOS: an app suspended while recording is told on return, so stop on backgrounding if you
+stayed silenced for `RecordingRequest.silencedGrace` (400 ms by default). iOS: an app suspended while recording is told on return, so stop on backgrounding if you
 have no background mode. Desktop: a stream of exact zeros is only reported (`InputSilenced`), it never ends a recording.
 
 ## Verified on a device
