@@ -4,6 +4,7 @@ package io.github.jamal_wia.kmptoolkit.permission
 
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.AVFAudio.AVAudioSession
+import platform.AVFAudio.inputAvailable
 import platform.AVFAudio.AVAudioSessionRecordPermission
 import platform.AVFoundation.AVAuthorizationStatus
 import platform.AVFoundation.AVCaptureDevice
@@ -13,6 +14,7 @@ import platform.AVFoundation.requestAccessForMediaType
 import platform.AppTrackingTransparency.ATTrackingManagerAuthorizationStatus
 import platform.Contacts.CNAuthorizationStatus
 import platform.CoreBluetooth.CBManagerAuthorization
+import platform.CoreBluetooth.CBManagerState
 import platform.CoreLocation.CLAuthorizationStatus
 import platform.CoreMotion.CMAuthorizationStatus
 import platform.EventKit.EKAuthorizationStatus
@@ -70,6 +72,21 @@ internal interface IosAuthorizationPort {
     suspend fun requestWhenInUse(): CLAuthorizationStatus
 
     suspend fun requestAlways(): CLAuthorizationStatus
+
+    /** Whether Location Services are on device-wide. Read off the main thread, as CoreLocation asks. */
+    suspend fun locationServicesEnabled(): Boolean
+
+    /** Whether the device has a camera that captures video. */
+    fun hasVideoCaptureDevice(): Boolean
+
+    /** Whether the audio session has an input path. */
+    fun isAudioInputAvailable(): Boolean
+
+    /**
+     * The first state the Bluetooth radio reports other than "unknown", or `null` when none arrives in
+     * time. Raises no prompt and no power alert, but only once Bluetooth is authorized: the callers check.
+     */
+    suspend fun bluetoothPowerState(): CBManagerState?
 
     /**
      * Asks iOS for temporary full location accuracy under [purposeKey] and suspends until the user has
@@ -176,6 +193,14 @@ internal object SystemIosAuthorizations : IosAuthorizationPort {
     override suspend fun requestWhenInUse(): CLAuthorizationStatus = LocationAuthorization.requestWhenInUse()
 
     override suspend fun requestAlways(): CLAuthorizationStatus = LocationAuthorization.requestAlways()
+
+    override suspend fun locationServicesEnabled(): Boolean = LocationAuthorization.servicesEnabled()
+
+    override fun hasVideoCaptureDevice(): Boolean = AVCaptureDevice.defaultDeviceWithMediaType(AVMediaTypeVideo) != null
+
+    override fun isAudioInputAvailable(): Boolean = AVAudioSession.sharedInstance().inputAvailable
+
+    override suspend fun bluetoothPowerState(): CBManagerState? = BluetoothPower.current()
 
     override suspend fun requestTemporaryFullAccuracy(purposeKey: String) =
         LocationAuthorization.requestTemporaryFullAccuracy(purposeKey)

@@ -43,12 +43,13 @@ class IosControllerSurvivorsRound9Test {
     }
 
     @Test
-    fun `a device without motion hardware reads motion activity as unavailable and a request raises nothing`() = runTest {
+    fun `a device without motion hardware reports it as availability and a request raises nothing`() = runTest {
         val port = FakeIosAuthorizationPort().apply { motionAvailable = false }
         val controller: PermissionController = IosPermissionController(NoopLogger, IosPermissionOptions(), { true }, port)
 
-        assertEquals(PermissionStatus.Unavailable, controller.check(CommonPermission.MotionActivity))
-        assertEquals(PermissionStatus.Unavailable, controller.request(CommonPermission.MotionActivity))
+        assertEquals(PermissionAvailability.HardwareAbsent, controller.availability(CommonPermission.MotionActivity))
+        assertEquals(PermissionStatus.NotDetermined, controller.check(CommonPermission.MotionActivity))
+        assertEquals(PermissionStatus.NotDetermined, controller.request(CommonPermission.MotionActivity))
         assertEquals(0, port.count("requestMotionActivity"))
     }
 
