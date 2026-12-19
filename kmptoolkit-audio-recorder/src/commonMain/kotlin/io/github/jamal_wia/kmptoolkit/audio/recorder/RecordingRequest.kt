@@ -2,6 +2,7 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder
 
 import kotlin.jvm.JvmInline
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
@@ -54,12 +55,18 @@ public value class RecordingId(public val value: String) {
  *   a recording with voice processing as sensitive on its own. Refused with [RecorderError.UnsupportedCaptureOption]
  *   where it cannot be asked; [SupportReport.privacySensitive] answers in advance.
  * @param inputSignal which signal of the microphone records: [InputSignal.AUTO] lets the library pick (the default),
- *   [InputSignal.RAW] and [InputSignal.SPEECH] choose it exactly. An explicit choice that cannot be honoured is refused
+ *   [InputSignal.RAW], [InputSignal.SPEECH] and [InputSignal.STANDARD] choose it exactly. An explicit choice that cannot be honoured is refused
  *   with [RecorderError.UnsupportedCaptureOption] ([CaptureOption.INPUT_SIGNAL]), never replaced by another signal, and
  *   an explicit choice together with a [ProcessingRequest] feature asked with [Toggle.ON] is refused with
  *   [RecorderError.UnsupportedProcessing] (those features need another signal or an effect on top). The signal that
  *   really opens is [ActualInput.signal]; [SupportReport.inputSignals] answers in advance.
- * @throws IllegalArgumentException when [preRoll] or [minimumFreeSpaceBytes] is out of range.
+ * @param silencedGrace how long the system must keep the input silenced, while recording, before that ends the
+ *   recording under [InterruptionPolicy.STOP]; a shorter silencing (an assistant listening, another app taking the
+ *   microphone for a moment) is only reported as [RecordingEvent.InputSilenced]. 400 ms by default. It matters where
+ *   the system silences an input at all (Android 10, API 29, and newer); iOS tells an interruption instead, which ends
+ *   the recording at once, and desktop silence never ends one. Not used under [InterruptionPolicy.CONTINUE].
+ *   [Duration.INFINITE] means a silencing never ends the recording.
+ * @throws IllegalArgumentException when [preRoll], [minimumFreeSpaceBytes] or [silencedGrace] is out of range.
  * @since 8.0.0
  */
 public class RecordingRequest(
@@ -81,12 +88,14 @@ public class RecordingRequest(
     public val playback: PlaybackPolicy? = null,
     public val privacySensitive: Boolean = false,
     public val inputSignal: InputSignal = InputSignal.AUTO,
+    public val silencedGrace: Duration = 400.milliseconds,
 ) {
     init {
         require(preRoll >= Duration.ZERO && preRoll <= 60.seconds) { "preRoll must be in 0..60s, was $preRoll" }
         require(minimumFreeSpaceBytes >= 0) {
             "minimumFreeSpaceBytes must not be negative, was $minimumFreeSpaceBytes"
         }
+        require(silencedGrace >= Duration.ZERO) { "silencedGrace must not be negative, was $silencedGrace" }
     }
 
     /** A copy with [processing]; every constructor parameter has to be passed on here. */
@@ -109,6 +118,7 @@ public class RecordingRequest(
         playback = playback,
         privacySensitive = privacySensitive,
         inputSignal = inputSignal,
+        silencedGrace = silencedGrace,
     )
 
     /** A copy with another [playback]. */
@@ -131,11 +141,12 @@ public class RecordingRequest(
         playback = playback,
         privacySensitive = privacySensitive,
         inputSignal = inputSignal,
+        silencedGrace = silencedGrace,
     )
 
     private fun fields(): List<Any?> = listOf(
         outputs, sources, format, processing, id, interruption, deviceLoss, pause, preRoll, trigger, split,
-        monitoring, level, storage, minimumFreeSpaceBytes, playback, privacySensitive, inputSignal,
+        monitoring, level, storage, minimumFreeSpaceBytes, playback, privacySensitive, inputSignal, silencedGrace,
     )
 
     override fun equals(other: Any?): Boolean =
@@ -148,7 +159,7 @@ public class RecordingRequest(
             "interruption=$interruption, deviceLoss=$deviceLoss, pause=$pause, preRoll=$preRoll, " +
             "trigger=$trigger, split=$split, monitoring=$monitoring, level=$level, storage=$storage, " +
             "minimumFreeSpaceBytes=$minimumFreeSpaceBytes, playback=$playback, privacySensitive=$privacySensitive, " +
-            "inputSignal=$inputSignal)"
+            "inputSignal=$inputSignal, silencedGrace=$silencedGrace)"
 }
 
 /** What the platform engines follow: the app's wish, or the default where it expressed none. */

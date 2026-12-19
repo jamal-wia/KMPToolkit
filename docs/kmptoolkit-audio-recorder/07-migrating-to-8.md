@@ -58,6 +58,9 @@ The iOS factory was `createAudioRecorder(config, coroutineContext)` and is now
 - iOS: one recorder of the process holds the microphone (`MicrophoneBusy` for a second). Players no longer switch the session to `Playback`
   during a recording, and releasing the last holder restores the category found before.
 - Android: M4A is now encoded from PCM with `MediaCodec`, with different encoder settings.
+- Android: 7.0 recorded from `MediaRecorder.AudioSource.MIC`. The default `InputSignal.AUTO` records from
+  `UNPROCESSED` or `VOICE_RECOGNITION` instead, which on most devices is quieter and tuned differently. For the sound
+  of 7.0 set `inputSignal = InputSignal.STANDARD`.
 - `release()` returns before the files of an active recording are closed.
 - `elapsed` excludes the pre-roll.
 

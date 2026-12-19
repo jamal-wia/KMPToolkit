@@ -6,6 +6,7 @@ import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * The device list, true whether or not a recording is open: [value] asks the platform, and every collector observes
@@ -21,10 +22,11 @@ internal class DeviceListFlow<T>(
 
     override suspend fun collect(collector: FlowCollector<List<T>>): Nothing {
         val latest: MutableStateFlow<List<T>> = MutableStateFlow(list())
-        val observation: AutoCloseable = observe { latest.value = list() }
+        // Changes come on a thread of their own: an update reads the list again when another write got in between.
+        val observation: AutoCloseable = observe { latest.update { list() } }
         try {
             // A change between the first read and the registration is not lost.
-            latest.value = list()
+            latest.update { list() }
             latest.collect(collector)
         } finally {
             observation.close()

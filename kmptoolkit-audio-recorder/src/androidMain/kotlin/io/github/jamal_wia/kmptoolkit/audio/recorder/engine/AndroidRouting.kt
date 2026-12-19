@@ -5,7 +5,9 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 import android.media.AudioDeviceInfo as PlatformDeviceType
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
+import io.github.jamal_wia.kmptoolkit.audio.recorder.BluetoothCallMode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
+import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetSwitching
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
@@ -31,6 +33,12 @@ internal val ROUTE_WAIT: Duration = 500.milliseconds
 
 /** How long the Bluetooth call link is given to come up. */
 internal val SCO_WAIT: Duration = 4.seconds
+
+/**
+ * When a followed headset whose link did not come up is asked for again, counted from each giving up: some links are
+ * slower than [SCO_WAIT]. Bounded, because each attempt takes the call mode while it waits.
+ */
+internal val LINK_RETRY_DELAYS: List<Duration> = listOf(10.seconds, 30.seconds)
 
 /** Input types that are no microphone. 28 is the echo reference, which has no public constant on older versions. */
 private val NOT_MICROPHONES: Set<Int> = setOf(
@@ -124,13 +132,13 @@ internal interface BluetoothPort {
     fun communicationDevices(): List<PlatformDevice>
 
     /**
-     * API 31: communication mode and that communication device, both withdrawn on close. Throws
+     * API 31: that communication device and, with [holdMode], the communication mode, both withdrawn on close. Throws
      * [CommunicationDeviceRefusedException].
      */
-    fun request(deviceId: Int): CommunicationLink
+    fun request(deviceId: Int, holdMode: Boolean): CommunicationLink
 
-    /** Below API 31: communication mode and the SCO link, both withdrawn on close. */
-    fun startSco(): ScoLink
+    /** Below API 31: the SCO link and, with [holdMode], the communication mode, both withdrawn on close. */
+    fun startSco(holdMode: Boolean): ScoLink
 }
 
 /** Picks and follows the microphone. */
@@ -159,7 +167,11 @@ internal class AndroidRouting(
     ): MicrophoneRoute {
         // Never waits and never fails: a headset is followed, and [deviceLoss] does not apply to it.
         if (selection is InputSelection.ConnectedHeadset) {
-            return FollowingRoute(selection.priority, sdk, devices, bluetooth, ::builtIn, wish, linkContext)
+            val stays: Boolean = selection.switching == HeadsetSwitching.STAY_WITH_CURRENT
+            val holdMode: Boolean = selection.callMode == BluetoothCallMode.HOLD
+            return FollowingRoute(
+                selection.priority, stays, holdMode, sdk, devices, bluetooth, ::builtIn, wish, linkContext,
+            )
         }
         var held: BluetoothHold? = null
         val pinned: PlatformDevice? = when (selection) {
@@ -169,13 +181,14 @@ internal class AndroidRouting(
             is InputSelection.Device -> deviceWithId(selection) ?: unavailable(null)
             is InputSelection.BluetoothHeadset -> {
                 val type: Int
+                val holdMode: Boolean = selection.callMode == BluetoothCallMode.HOLD
                 if (sdk >= 31) {
                     val headset: PlatformDevice = communicationHeadset() ?: absent()
                     type = headset.type
-                    held = connectHeadset(headset)
+                    held = connectHeadset(headset, holdMode)
                 } else {
                     type = PlatformDeviceType.TYPE_BLUETOOTH_SCO
-                    held = connectSco()
+                    held = connectSco(holdMode)
                 }
                 // The record is pinned to the input side of the same headset, when the platform lists one.
                 devices.inputs().firstOrNull { it.type == type }
@@ -188,11 +201,12 @@ internal class AndroidRouting(
     /**
      * Requests [headset] and waits for its link: until then the pinned input delivers silence, or the platform records
      * from the built-in microphone. Either signal alone is enough after the wait, so that a platform that never sends
-     * one of them does not lose Bluetooth altogether.
+     * one of them does not lose Bluetooth altogether. Without [holdMode] being routed says nothing about the link, so a
+     * classic headset then needs its call link up.
      */
-    private suspend fun connectHeadset(headset: PlatformDevice): CommunicationLink {
+    private suspend fun connectHeadset(headset: PlatformDevice, holdMode: Boolean): CommunicationLink {
         val link: CommunicationLink = try {
-            bluetooth.request(headset.id)
+            bluetooth.request(headset.id, holdMode)
         } catch (@Suppress("SwallowedException") refused: CommunicationDeviceRefusedException) {
             unavailable(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
         }
@@ -200,7 +214,9 @@ internal class AndroidRouting(
         var up = false
         try {
             withTimeoutOrNull(SCO_WAIT) { link.state.first { it.routed && (!classic || it.scoConnected) } }
-            up = link.state.value.let { it.routed || classic && it.scoConnected }
+            up = link.state.value.let {
+                if (classic && !holdMode) it.scoConnected else it.routed || classic && it.scoConnected
+            }
         } finally {
             if (!up) link.close()
         }
@@ -208,8 +224,8 @@ internal class AndroidRouting(
         return link
     }
 
-    private suspend fun connectSco(): ScoLink {
-        val link: ScoLink = bluetooth.startSco()
+    private suspend fun connectSco(holdMode: Boolean): ScoLink {
+        val link: ScoLink = bluetooth.startSco(holdMode)
         var connected = false
         try {
             connected = withTimeoutOrNull(SCO_WAIT) { link.connected.first { it } } != null

@@ -35,7 +35,6 @@ import io.github.jamal_wia.kmptoolkit.files.FileError
 import kotlin.coroutines.CoroutineContext
 import kotlin.math.ceil
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
@@ -75,7 +74,6 @@ import kotlinx.coroutines.withContext
  * the two and not by timing.
  *
  * @param workerContext where the pipeline and everything slow runs. A [Job] in it is ignored.
- * @param silenceDebounce how long the input must stay silenced before it ends a recording.
  * @param ingestCapacity how many engine blocks may wait for the pipeline before audio is reported lost.
  * @param requestPermission asks the user for the microphone, where the platform library may do that (desktop); an
  *   application asks itself on the mobile platforms.
@@ -97,7 +95,6 @@ internal class DefaultAudioRecorder(
      */
     private val captureClock: (() -> Long)? = null,
     private val freeSpacePollInterval: Duration = DEFAULT_FREE_SPACE_POLL_INTERVAL,
-    private val silenceDebounce: Duration = DEFAULT_SILENCE_DEBOUNCE,
     private val owners: MicrophoneOwners = MicrophoneOwners.process,
     private val ingestCapacity: Int = DEFAULT_INGEST_CAPACITY,
     private val requestPermission: (suspend () -> Unit)? = null,
@@ -1172,7 +1169,7 @@ internal class DefaultAudioRecorder(
         if (session.silence != null) return
         val epoch: Long = session.silenceEpoch
         session.silence = timers.launch {
-            delay(silenceDebounce)
+            delay(session.request.silencedGrace)
             gate.submit {
                 if (released || finalizing != null || current !== session || epoch != session.silenceEpoch) {
                     return@submit
@@ -1281,8 +1278,6 @@ internal class DefaultAudioRecorder(
     }
 }
 
-/** How long the input must stay silenced before it ends a recording. */
-internal val DEFAULT_SILENCE_DEBOUNCE: Duration = 400.milliseconds
 
 /** How often, at most, the watchdog looks at free space while recording. */
 internal val DEFAULT_FREE_SPACE_POLL_INTERVAL: Duration = 2.seconds

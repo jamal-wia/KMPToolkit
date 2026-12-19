@@ -10,10 +10,13 @@ import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.RouteBluetooth
 import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.coroutineContext
+import kotlin.time.Duration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -31,11 +34,18 @@ import kotlinx.coroutines.withTimeoutOrNull
  * stays pinned. The link (with its communication mode) is held only while its headset is the chosen source, and is
  * watched while it is up: one that goes down is given up like one that never came up. [wish], the recording's wish for
  * a built-in output, is told whether a headset is held, so that nothing else takes Bluetooth. A link that goes down
- * is waited for once more, with the fallback microphone pinned, before its headset is given up. Every
- * decision is made under [lock]; platform callbacks only submit to it, and events leave it in order, outside of it.
+ * is waited for once more, with the fallback microphone pinned, before its headset is given up. A headset whose link
+ * never came up is asked for again after [LINK_RETRY_DELAYS]; one that was up and went down is not, so that the route
+ * is not taken back from whoever took it. Every
+ * decision is made under [lock]; platform callbacks hand over to a coroutine that waits for it, and events leave it in
+ * order, outside of it.
  */
 internal class FollowingRoute(
     private val priority: List<HeadsetKind>,
+    /** Whether the headset that records stays when a better one arrives. */
+    private val stays: Boolean,
+    /** Whether a Bluetooth headset is taken with the communication mode. */
+    private val holdMode: Boolean,
     private val sdk: Int,
     private val devices: DeviceCatalog,
     private val bluetooth: BluetoothPort,
@@ -62,14 +72,25 @@ internal class FollowingRoute(
     /** Headsets whose link could not be brought up; forgotten when they leave or the input is taken again. */
     private val failed: MutableSet<Int> = mutableSetOf()
 
+    /** The waits after which a failed headset is asked for again, and how many each headset has had. */
+    private val retries: MutableMap<Int, Job> = mutableMapOf()
+    private val attempts: MutableMap<Int, Int> = mutableMapOf()
+
+    /** Headsets whose wait is over: asked for once no link is held and the recording neither pauses nor is silenced. */
+    private val due: MutableSet<Int> = mutableSetOf()
+
+    /** The headset a cable records in place of, while its link is brought up or retried. */
+    private var standsFor: Int? = null
+
+    // Set on the engine's own threads without waiting for [lock]; read under it.
+    private val paused: MutableStateFlow<Boolean> = MutableStateFlow(false)
+    private val silenced: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
     private var observing: AutoCloseable? = null
 
     init {
         lock.exclusive {
-            observing = devices.observe {
-                lock.submit { follow() }
-                flush()
-            }
+            observing = devices.observe { post { follow() } }
             follow()
         }
     }
@@ -82,8 +103,17 @@ internal class FollowingRoute(
         }
         // What was submitted while the lock was held ran inside it: its events leave here.
         flush()
-        record.setRoutingListener {
-            lock.submit { onRouting(bound) }
+        record.setRoutingListener { post { onRouting(bound) } }
+    }
+
+    /**
+     * Runs [action] under [lock] on a coroutine of the route, which waits for it. Never submitted: a caller that holds
+     * the lock, the main thread among them, would take it over with every system call it leads to; and the thread that
+     * reports platform events is shared, so it does not wait for one route.
+     */
+    private fun post(action: () -> Unit) {
+        scope.launch {
+            lock.exclusive(action)
             flush()
         }
     }
@@ -104,23 +134,36 @@ internal class FollowingRoute(
 
     /** A pause released the input: a headset given up on is tried again, and the call mode asked for once more. */
     override fun resumed() {
+        paused.value = false
+        silenced.value = false
         lock.exclusive {
             link?.hold?.reassert()
-            failed.clear()
+            forgetFailures()
             follow()
         }
         flush()
     }
 
+    override fun paused() {
+        paused.value = true
+    }
+
+    override fun unpaused() {
+        paused.value = false
+        post { follow() }
+    }
+
+    override fun silenced() {
+        silenced.value = true
+    }
+
     /** A call may have taken the headset's link: it is tried again. */
     override fun unsilenced() {
+        silenced.value = false
         // Handed off: the caller may be the thread that reads the audio, and a request is a call into the system.
-        scope.launch {
-            lock.submit {
-                failed.clear()
-                follow()
-            }
-            flush()
+        post {
+            forgetFailures()
+            follow()
         }
     }
 
@@ -150,16 +193,39 @@ internal class FollowingRoute(
     private fun follow() {
         if (closed) return
         val headsets: List<PlatformDevice> = bluetoothHeadsets()
-        failed.retainAll(headsets.map { it.id }.toSet())
+        val present: Set<Int> = headsets.map { it.id }.toSet()
+        failed.retainAll(present)
+        attempts.keys.retainAll(present)
+        retries.keys.filter { it !in present }.forEach { retries.remove(it)?.cancel() }
+        due.retainAll(present)
+        // A retry takes nothing from a link that is held, and nothing while the recording does not listen.
+        val held: Link? = link
+        if ((held == null || held.headset.id !in present) && !paused.value && !silenced.value) {
+            failed.removeAll(due)
+            due.clear()
+        }
         var wanted: PlatformDevice? = null
         var cable: PlatformDevice? = null
-        // The first connected kind wins. A Bluetooth headset ahead of a cable is brought up while the cable records.
-        for (kind: HeadsetKind in priority) {
-            if (kind == HeadsetKind.BLUETOOTH) {
-                wanted = headsets.firstOrNull { it.id !in failed }
-            } else {
-                cable = cable(kind)
-                if (cable != null) break
+        // The headset that records stays: a Bluetooth one once its link was up, a cable unless it only stands in for
+        // a link that is still coming up or retried.
+        val bluetoothInUse: PlatformDevice? = held?.takeIf { stays && it.used }?.headset
+            ?.takeIf { headset -> headsets.any { it.id == headset.id } }
+        val cableInUse: PlatformDevice? = if (stays && held == null) pinnedCable() else null
+        if (bluetoothInUse != null) {
+            wanted = bluetoothInUse
+            cable = priority.filter { it != HeadsetKind.BLUETOOTH }.firstNotNullOfOrNull { cable(it) }
+        } else if (cableInUse != null) {
+            cable = cableInUse
+            wanted = headsets.firstOrNull { it.id == standsFor && it.id !in failed }
+        } else {
+            // The first connected kind wins. A Bluetooth headset ahead of a cable is brought up while it records.
+            for (kind: HeadsetKind in priority) {
+                if (kind == HeadsetKind.BLUETOOTH) {
+                    wanted = headsets.firstOrNull { it.id !in failed }
+                } else {
+                    cable = cable(kind)
+                    if (cable != null) break
+                }
             }
         }
         // The next headset is asked for before the last one is let go, so that the mode and route do not flap.
@@ -172,6 +238,7 @@ internal class FollowingRoute(
         replaced?.hold?.close()
         wish?.bluetooth(if (link != null) RouteBluetooth.HELD else RouteBluetooth.AVOID)
         val current: Link? = link
+        if (current != null) standsFor = current.headset.id.takeIf { !current.used && cable != null }
         val target: PlatformDevice? = if (current != null && current.up) {
             devices.inputs().firstOrNull { it.type == current.headset.type }
         } else {
@@ -180,14 +247,23 @@ internal class FollowingRoute(
         move(target)
     }
 
-    private fun cable(kind: HeadsetKind): PlatformDevice? {
+    // Lock held. The cable that records, while it is still connected.
+    private fun pinnedCable(): PlatformDevice? {
+        val id: Int = pinned?.id ?: return null
+        return priority.filter { it != HeadsetKind.BLUETOOTH }
+            .firstNotNullOfOrNull { kind -> cables(kind).firstOrNull { it.id == id } }
+    }
+
+    private fun cable(kind: HeadsetKind): PlatformDevice? = cables(kind).firstOrNull()
+
+    private fun cables(kind: HeadsetKind): List<PlatformDevice> {
         val types: List<Int> = if (kind == HeadsetKind.WIRED) {
             listOf(PlatformDeviceType.TYPE_WIRED_HEADSET)
         } else {
             listOf(PlatformDeviceType.TYPE_USB_HEADSET, PlatformDeviceType.TYPE_USB_DEVICE)
         }
         val inputs: List<PlatformDevice> = devices.inputs()
-        return types.firstNotNullOfOrNull { type -> inputs.firstOrNull { it.type == type } }
+        return types.flatMap { type -> inputs.filter { it.type == type } }
     }
 
     /** LE before classic. Below API 31 there is no list of them: the platform lists the classic headset itself. */
@@ -208,7 +284,7 @@ internal class FollowingRoute(
         // Before the request takes the call mode, on which the wished output would be requested over the headset.
         wish?.bluetooth(RouteBluetooth.HELD)
         val hold: BluetoothHold = try {
-            if (sdk >= 31) bluetooth.request(headset.id) else bluetooth.startSco()
+            if (sdk >= 31) bluetooth.request(headset.id, holdMode) else bluetooth.startSco(holdMode)
         } catch (@Suppress("SwallowedException", "TooGenericExceptionCaught") refused: RuntimeException) {
             failed.add(headset.id)
             // The next one, when there is one.
@@ -219,15 +295,15 @@ internal class FollowingRoute(
         link = pending
         pending.waiting = scope.launch {
             var up: Boolean = awaitUp(pending, needsRouted = false)
-            lock.submit { connected(pending, up) }
+            lock.exclusive { connected(pending, up) }
             flush()
             while (up) {
                 val wasRouted: Boolean = awaitDown(pending)
-                lock.submit { down(pending) }
+                lock.exclusive { down(pending) }
                 flush()
                 // Down is not gone: a link renegotiates. It gets the same time to come back as to come up.
                 up = awaitUp(pending, needsRouted = wasRouted)
-                lock.submit { connected(pending, up) }
+                lock.exclusive { connected(pending, up) }
                 flush()
             }
         }
@@ -280,11 +356,43 @@ internal class FollowingRoute(
         if (closed || link !== pending) return
         if (up) {
             pending.up = true
+            pending.used = true
         } else {
             failed.add(pending.headset.id)
+            val again: Boolean = !pending.used && retryLater(pending.headset.id)
+            if (!again && standsFor == pending.headset.id) standsFor = null
             dropLink()
         }
         follow()
+    }
+
+    // Lock held.
+    private fun retryLater(headset: Int): Boolean {
+        val had: Int = attempts[headset] ?: 0
+        val wait: Duration = LINK_RETRY_DELAYS.getOrNull(had) ?: return false
+        attempts[headset] = had + 1
+        retries[headset] = scope.launch {
+            delay(wait)
+            val own: Job? = coroutineContext[Job]
+            lock.exclusive {
+                // Forgotten or replaced meanwhile: the headset left, or everything is tried anew.
+                if (closed || retries[headset] !== own) return@exclusive
+                retries.remove(headset)
+                due.add(headset)
+                follow()
+            }
+            flush()
+        }
+        return true
+    }
+
+    // Lock held.
+    private fun forgetFailures() {
+        failed.clear()
+        due.clear()
+        attempts.clear()
+        retries.values.forEach { it.cancel() }
+        retries.clear()
     }
 
     // Lock held.
@@ -344,6 +452,9 @@ internal class FollowingRoute(
 
     private class Link(val headset: PlatformDevice, val hold: BluetoothHold) {
         var up: Boolean = false
+
+        /** Whether the headset has recorded: its link was up at least once. */
+        var used: Boolean = false
         var waiting: Job? = null
     }
 }

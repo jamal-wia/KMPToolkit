@@ -70,6 +70,15 @@ internal interface MicrophoneRoute {
     /** The input is about to be taken again after a pause that released it. */
     fun resumed() {}
 
+    /** The recording paused: nothing is retried until [resumed] or [unpaused]. */
+    fun paused() {}
+
+    /** The recording goes on after a pause that kept the input. */
+    fun unpaused() {}
+
+    /** The system silences the microphone, as during a call: nothing is retried until [unsilenced]. */
+    fun silenced() {}
+
     /** The system gave the microphone back after silencing it, as after a call. */
     fun unsilenced() {}
 

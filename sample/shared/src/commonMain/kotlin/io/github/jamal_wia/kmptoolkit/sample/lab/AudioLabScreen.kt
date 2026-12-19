@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LivePlaybackUsage
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSignal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioRecorder
 import io.github.jamal_wia.kmptoolkit.audio.recorder.SampleFormat
 import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
@@ -174,6 +175,12 @@ private fun RequestForm(controller: LabController, settings: LabSettings) {
         }
     }
     Switch("Bluetooth: prefer high quality", settings.preferHighQuality) { on -> change { it.copy(preferHighQuality = on) } }
+    Switch("Connected headset: stay with the one in use", settings.stayWithHeadset) { on -> change { it.copy(stayWithHeadset = on) } }
+    Switch("Android Bluetooth: no call mode (experimental)", settings.avoidCallMode) { on -> change { it.copy(avoidCallMode = on) } }
+    Choice("Input signal", InputSignal.entries, settings.inputSignal, { it.name }) { signal ->
+        change { it.copy(inputSignal = signal) }
+    }
+    Field("Silence grace, ms", settings.silencedGraceMillis) { text -> change { it.copy(silencedGraceMillis = text) } }
     Text("Processing", style = MaterialTheme.typography.labelMedium)
     Buttons {
         Switch("Noise suppression", settings.noiseSuppression) { on -> change { it.copy(noiseSuppression = on) } }
