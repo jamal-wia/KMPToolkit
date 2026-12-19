@@ -54,7 +54,7 @@ class AndroidNotifierLongRunMemoryAdversarialTest {
         assertEquals(0, coalescer.latestCountForTest())
         assertEquals(0, coalescer.claimCountForTest())
         assertEquals(0, inFlightCount(coalescer))
-        assertTrue(notifier.sweptLegacyCountForTest() <= 256, "sweep cache: ${notifier.sweptLegacyCountForTest()}")
+        assertEquals(0, notifier.sweptLegacyCountForTest())
     }
 
     @Test

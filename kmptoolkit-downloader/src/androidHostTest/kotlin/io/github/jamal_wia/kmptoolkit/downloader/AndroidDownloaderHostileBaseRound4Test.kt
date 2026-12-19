@@ -261,6 +261,6 @@ class AndroidDownloaderHostileBaseRound4Test {
         val before: Int = openDescriptors()
         cycle()
         val after: Int = openDescriptors()
-        assertTrue(after <= before + 2, "descriptors grew from $before to $after over three failing commits")
+        assertTrue(after <= before, "descriptors grew from $before to $after over three failing commits")
     }
 }
