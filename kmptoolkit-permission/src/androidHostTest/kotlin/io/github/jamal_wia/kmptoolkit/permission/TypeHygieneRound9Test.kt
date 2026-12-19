@@ -30,15 +30,43 @@ class TypeHygieneRound9Test {
 
     private fun describe(state: PermissionFlowState): String = when (state) {
         PermissionFlowState.Idle -> "idle"
-        PermissionFlowState.Requesting -> "requesting"
-        PermissionFlowState.AwaitingRationale -> "rationale"
-        PermissionFlowState.AwaitingSettings -> "settings"
+        is PermissionFlowState.Requesting -> "requesting-" + state.surface.name
+        is PermissionFlowState.AwaitingExplanation -> "explain-" + describe(state.moment) + "-" + state.next.name
+        is PermissionFlowState.AwaitingReturnFromSettings -> "away-" + describe(state.trip)
         PermissionFlowState.Granted -> "granted"
         PermissionFlowState.Limited -> "limited"
-        PermissionFlowState.Denied -> "denied"
-        PermissionFlowState.Unavailable -> "unavailable"
+        is PermissionFlowState.NotGranted -> "not-granted-" + describe(state.reason)
     }
 
+    private fun describe(moment: ExplanationMoment): String = when (moment) {
+        ExplanationMoment.BeforeFirstRequest -> "first"
+        ExplanationMoment.AfterRefusal -> "refusal"
+        ExplanationMoment.SettingsOnly -> "settings"
+        is ExplanationMoment.StillMissingAfterSettings -> "still-" + moment.trip
+        ExplanationMoment.BeforeSettingsScreen -> "screen"
+        ExplanationMoment.PartialGrant -> "partial"
+        ExplanationMoment.Restricted -> "restricted"
+        is ExplanationMoment.ServiceDisabled -> "service-" + moment.service.name
+        ExplanationMoment.HardwareAbsent -> "hardware"
+    }
+
+    private fun describe(reason: NotGrantedReason): String = when (reason) {
+        NotGrantedReason.RefusedInSystemUi -> "refused"
+        is NotGrantedReason.Declined -> "declined-" + describe(reason.at)
+        NotGrantedReason.PermanentlyDenied -> "permanent"
+        is NotGrantedReason.StillMissingAfterSettings -> "still-" + describe(reason.trip)
+        NotGrantedReason.PartialOnly -> "partial"
+        NotGrantedReason.Restricted -> "restricted"
+        NotGrantedReason.HardwareAbsent -> "hardware"
+        is NotGrantedReason.ServiceDisabled -> "service-" + reason.service.name
+        NotGrantedReason.Unavailable -> "unavailable"
+        NotGrantedReason.SettingsUnavailable -> "no-screen"
+    }
+
+    /**
+     * 7.x state to what is listed for it: `AwaitingRationale` / `AwaitingSettings` are the two
+     * `AwaitingExplanation`s, `Denied` / `Unavailable` are `NotGranted`, `Requesting` has a surface.
+     */
     @Test
     fun `every status and flow state has its own description and its own string form`() {
         val statuses: List<PermissionStatus> = listOf(
@@ -50,9 +78,15 @@ class TypeHygieneRound9Test {
         assertEquals(statuses.size, statuses.map { it.toString() }.toSet().size)
         assertTrue(PermissionStatus.Denied(true).toString().contains("true"))
         val states: List<PermissionFlowState> = listOf(
-            PermissionFlowState.Idle, PermissionFlowState.Requesting, PermissionFlowState.AwaitingRationale,
-            PermissionFlowState.AwaitingSettings, PermissionFlowState.Granted, PermissionFlowState.Limited,
-            PermissionFlowState.Denied, PermissionFlowState.Unavailable,
+            PermissionFlowState.Idle,
+            PermissionFlowState.Requesting(RequestSurface.SystemDialog),
+            PermissionFlowState.Requesting(RequestSurface.SystemScreen),
+            PermissionFlowState.AwaitingExplanation(ExplanationMoment.AfterRefusal, ExplanationNext.SystemDialog),
+            PermissionFlowState.AwaitingExplanation(ExplanationMoment.SettingsOnly, ExplanationNext.AppSettings),
+            PermissionFlowState.AwaitingReturnFromSettings(ExplanationMoment.SettingsOnly),
+            PermissionFlowState.Granted, PermissionFlowState.Limited,
+            PermissionFlowState.NotGranted(NotGrantedReason.RefusedInSystemUi),
+            PermissionFlowState.NotGranted(NotGrantedReason.Unavailable),
         )
         assertEquals(states.size, states.map { describe(it) }.toSet().size)
         assertEquals(states.size, states.map { it.toString() }.toSet().size)

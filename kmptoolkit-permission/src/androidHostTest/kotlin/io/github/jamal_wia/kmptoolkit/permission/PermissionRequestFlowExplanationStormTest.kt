@@ -13,10 +13,16 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
 /**
- * The rationale transitions of [PermissionRequestFlow] from real threads: an acknowledge and a dismiss
- * of the same rationale racing, with starts feeding the next rationale. Bounded in real time.
+ * The explanation transitions of [PermissionRequestFlow] from real threads: an accept and a decline
+ * of the same explanation racing, with starts feeding the next one. Bounded in real time.
+ *
+ * | 7.x | now |
+ * |---|---|
+ * | `rationaleAcknowledged()` | `explanationAccepted()` |
+ * | `rationaleDismissed()` | `explanationDeclined()` |
+ * | `Requesting` | `Requesting(SystemDialog)` |
  */
-class PermissionRequestFlowRationaleStormTest {
+class PermissionRequestFlowExplanationStormTest {
 
     private fun spinFor(nanos: Long) {
         val end: Long = System.nanoTime() + nanos
@@ -24,7 +30,7 @@ class PermissionRequestFlowRationaleStormTest {
     }
 
     @Test
-    fun `acknowledging and dismissing a rationale from real threads never leave a request in flight under another state`() = runBlocking {
+    fun `accepting and declining an explanation from real threads never leave a request in flight under another state`() = runBlocking {
         val controller = ScriptedPermissionController(
             status = PermissionStatus.Denied(explainFirst = true),
             requestOutcome = PermissionStatus.Denied(explainFirst = true),
@@ -38,15 +44,15 @@ class PermissionRequestFlowRationaleStormTest {
             requests.incrementAndGet()
             maxInFlight.accumulateAndGet(inFlight.incrementAndGet()) { a, b -> maxOf(a, b) }
             spinFor(40_000L)
-            if (flow.state.value != PermissionFlowState.Requesting) stateMoved.incrementAndGet()
+            if (flow.state.value != PermissionFlowState.Requesting(RequestSurface.SystemDialog)) stateMoved.incrementAndGet()
             inFlight.decrementAndGet()
         }
         val stop = AtomicBoolean(false)
 
         val workers: List<Job> =
             List(1) { launch(Dispatchers.Default) { while (!stop.get()) flow.start() } } +
-                List(2) { launch(Dispatchers.Default) { while (!stop.get()) flow.rationaleAcknowledged() } } +
-                List(3) { launch(Dispatchers.Default) { while (!stop.get()) flow.rationaleDismissed() } }
+                List(2) { launch(Dispatchers.Default) { while (!stop.get()) flow.explanationAccepted() } } +
+                List(3) { launch(Dispatchers.Default) { while (!stop.get()) flow.explanationDeclined() } }
         delay(3_000)
         stop.set(true)
         workers.forEach { withTimeout(5_000) { it.join() } }

@@ -81,6 +81,7 @@ class ActivityResultPermissionRequestHostAdversarialTest {
 
     private fun declareCamera() {
         shadowOf(application).denyPermissions(camera)
+        shadowOf(application.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true)
         application.declareInManifest(camera)
     }
 
@@ -128,12 +129,12 @@ class ActivityResultPermissionRequestHostAdversarialTest {
 
             val start = async { flow.start() }
             assertFalse(start.isCompleted)
-            assertEquals(PermissionFlowState.Requesting, flow.state.value)
+            assertEquals(PermissionFlowState.Requesting(RequestSurface.SystemDialog), flow.state.value)
             val request: ShadowActivity.PermissionsRequest = lastRequest(screen.get())
 
             screen.recreate()
             assertFalse(start.isCompleted, "the rotation alone ended the request")
-            assertEquals(PermissionFlowState.Requesting, flow.state.value, "the flow left Requesting on a rotation")
+            assertEquals(PermissionFlowState.Requesting(RequestSurface.SystemDialog), flow.state.value, "the flow left Requesting on a rotation")
 
             answer(screen.get(), request, granted = true)
 
