@@ -452,6 +452,8 @@ Run on the oldest supported and the current iOS.
 | I29 | "Connected headset": put AirPods in and out mid-recording (connected after "Start" once). Repeat with a Bluetooth speaker without a microphone. | The AirPods record when connected, the phone otherwise; the speaker keeps playing as it did. |
 | I30 | "Connected headset": wired and AirPods together, remove each; repeat with "Bluetooth, wired, USB" and "no Bluetooth". | The first connected kind of the priority records. |
 | I31 | "Connected headset": pause, change headsets, resume; once without "Pause keeps input". | The new headset records after the resume. |
+| I32 | Music playing in another app: record, stop, "Play last WAV", then release the players. Again with only a recording, and with only "Play last WAV". | The music stays off while the player is loaded and returns when it is released; after a recording alone it returns at once. |
+| I33 | Press "Play last WAV" during a phone call, and again after the call. | During the call the log says `play refused`, not an `Error` state; after it the same file plays. |
 
 ### macOS, 14.2 or newer
 

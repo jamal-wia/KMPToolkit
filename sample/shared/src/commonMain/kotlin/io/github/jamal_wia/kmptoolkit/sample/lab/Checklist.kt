@@ -89,6 +89,8 @@ public object Checklist {
         ChecklistRow("I29", "Connected headset: AirPods on and off mid-recording; A2DP-only speaker stays stereo"),
         ChecklistRow("I30", "Connected headset: wired and AirPods at once, each removed; then Bluetooth first"),
         ChecklistRow("I31", "Connected headset: switch headsets during a pause, then resume"),
+        ChecklistRow("I32", "Music on, record, Play last WAV, release the players: the music returns then"),
+        ChecklistRow("I33", "Play last WAV during a call: refused, not an error; plays after the call"),
         ChecklistRow("M1", "Java Sound (JDK 21) record and play; denied mic reports InputSilenced"),
         ChecklistRow("M1a", "Unplug a USB mic or headset while recording and while the live player drains"),
         ChecklistRow("M1b", "Bluetooth headset: start recording while the live player plays, no false loss"),

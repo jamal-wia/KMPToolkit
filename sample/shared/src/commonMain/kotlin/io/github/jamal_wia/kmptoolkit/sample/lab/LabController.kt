@@ -2,6 +2,7 @@ package io.github.jamal_wia.kmptoolkit.sample.lab
 
 import io.github.jamal_wia.kmptoolkit.audio.player.AudioPlayer
 import io.github.jamal_wia.kmptoolkit.audio.player.AudioSource
+import io.github.jamal_wia.kmptoolkit.audio.player.PlaybackRefusedException
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveAudioFormat
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LiveAudioPlayer
 import io.github.jamal_wia.kmptoolkit.audio.player.live.LivePlaybackConfig
@@ -453,7 +454,8 @@ public class LabController(
                 try {
                     player.prepare(AudioSource.File(path))
                     player.play()
-                    note("playing $path: ${player.stateFlow.value}")
+                    val refusal: PlaybackRefusedException? = player.playRefusalFlow.value
+                    note(if (refusal == null) "playing $path: ${player.stateFlow.value}" else "play refused: $refusal")
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
