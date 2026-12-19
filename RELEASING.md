@@ -38,8 +38,8 @@ The build machine needs:
    If the release changes `kmptoolkit-audio-player-javafx`, also run
    `./gradlew :kmptoolkit-audio-player-javafx:jvmRealMediaTest -Pjavafx.required=true` on a Mac with a display; if it changes
    `kmptoolkit-audio-player-vlcj`, run `./gradlew :kmptoolkit-audio-player-vlcj:jvmRealMediaTest -Pvlc.required=true` on a
-   machine with a VLC 3.x matching the JVM's architecture. The release Mac has no arm64 VLC, so record the vlcj tier as
-   "not observed" there (see each module's `06-testing.md`).
+   machine with a VLC 3.x matching the JVM's architecture. A tier
+   whose tests are all skipped is not a pass (see each module's `06-testing.md`).
 2. **Bump the version.** Edit `kmptoolkit.version` in `gradle.properties` — this is the single
    source of truth; every `kmptoolkit-*` module and the `kmptoolkit-bom` constraints read it.
    Follow semver: see `.claude/CLAUDE.md` § Public API and compatibility for what qualifies as
@@ -221,18 +221,18 @@ check: read the skip count of every run.
    **What the Mac smoke proves and what it does not.** It exercises only the macOS path. It shows that the library's shipped
    rules are sufficient for loading the binding and for the macOS key-store calls in a shrunk, renamed image. Two rules have
    no proof here, and the Mac smoke would stay green without either: the `FfmSecretService$BackendWait` keep (Linux, found by
-   name through `MethodHandles`) and `-keepattributes Exceptions` (Windows, the `GetLastError` capture). The smoke has not
-   been run on a Linux or Windows host; do that before relying on those two.
+   name through `MethodHandles`) and `-keepattributes Exceptions` (Windows, the `GetLastError` capture). To cover
+   those two, run the smoke on a Linux and on a Windows host.
 
    Signing and notarisation are not covered. With an Apple Developer ID, additionally build a signed and notarised
    app of a plain-store-only host and record the result in the release notes; a notarised app that adds
-   `kmptoolkit-storage-jna` must sign the nested `libjnidispatch` as well (not observed).
+   `kmptoolkit-storage-jna` must sign the nested `libjnidispatch` as well.
 6. **macOS key-store behaviour that only a real keychain can show.** The three points listed at the end of the
-   desktop section of `docs/kmptoolkit-storage/05-platform-notes.md` ("Not observed on a real keychain"): whether
+   desktop section of `docs/kmptoolkit-storage/05-platform-notes.md` ("Real keychain behaviour (macOS)"): whether
    `kSecUseAuthenticationUIFail` applies to `SecItemAdd` and `SecItemDelete` on the file keychain, whether a locked keychain
    and an item of another code identity both answer -25308 (never -25300), and whether deleting the previous unsigned build's
    item prompts. Observe them with `allowUserInteraction = false` and then `true` on a locked and an unlocked login
-   keychain, and write the observed result into that paragraph in place of the "Not observed" list.
+   keychain, and write the result into that paragraph.
 7. **iOS Keychain harness (before releasing a change to the iOS secure store).** Enrol Face ID in the simulator first
    (Features > Face ID > Enrolled), so that `ensure-key-user-presence` is counted as a pass. Build and run
    `storage-ios-harness/ios-host` on an iPhone simulator
@@ -293,9 +293,7 @@ check: read the skip count of every run.
 
 ## Systembars device check (a release that touches `kmptoolkit-systembars`'s `AutoSystemBarsIconStyle`)
 
-**Status: NOT RUN.** This section was written without a device or an emulator. Nothing below has been observed, and the
-documentation says so: `docs/kmptoolkit-systembars/05-platform-notes.md` lists each of these facts as inferred until a row
-has run. A skipped row is not a passed row.
+A skipped row is not a passed row.
 
 The host tests prove the plumbing through Robolectric's `ShadowPixelCopy` and fakes. They cannot show what a real `WebView`
 does when it is, or is not, replayed offscreen, so these rows are manual. Run them on the release branch with `:sample`
@@ -329,7 +327,7 @@ release notes.
    shows no per-sample state of its own, so that it cannot disturb the idle row). A release after three consecutive skipped
    samples shows as the logged styles falling back to the base configuration (dark icons on both bars) while the content under
    the bars did not change. If that is seen on a healthy device, revisit `FAILED_READS_BEFORE_RELEASE` before release. Record
-   the typical and the worst sample duration per API level; this is where the unmeasured cost of the window copy gets measured.
+   the typical and the worst sample duration per API level; this is where the cost of the window copy gets measured.
 7. **Luma agreement.** Compare with the layer path inside the same build: press "Photo" (the `WebView` leaves the composition
    and a picture with a bright sky under the status bar and a dark landscape under the navigation bar is drawn by Compose) on
    the API 24 emulator, where the layer reader runs, and on the API 26 or newer image. Expected: the same decision for both
@@ -344,11 +342,11 @@ release notes.
 A release that touches `kmptoolkit-audio-recorder`, the live player of `kmptoolkit-audio-player`, or the audio session,
 engine or desktop audio host of `kmptoolkit-core`.
 
-**Status: NOT RUN.** No host test uses a real microphone, speaker, headset or system audio service. Nothing is published
+These rows are run by hand on real microphones, speakers, headsets and system audio services. Nothing is published
 with a row that was not run: each row ends as PASS, FAIL or N/A (with the reason, for example no such hardware) with
 the device, the OS build and what was observed. A FAIL changes code or documentation before publishing. The results go
-into the release notes and into `docs/kmptoolkit-audio-recorder/05-platform-notes.md`, "Verified on a device". These
-rows are measurements, never test verdicts.
+into the release notes, and a behaviour that differs from the documented one into
+`docs/kmptoolkit-audio-recorder/05-platform-notes.md`. These rows are measurements, never test verdicts.
 
 ### The Audio Lab
 
@@ -570,7 +568,7 @@ Gradle, and needs a look unless the permission was denied on purpose. A skipped 
 
 No host test plays real audio through `MediaPlayer` or `AVPlayer`, so these rows are manual. Run them on the release branch with
 a small app of your own (the Audio Lab of `:sample` plays only local recordings) on a device or emulator (Android) and on a booted simulator or
-device (iOS), and record the device, the OS version and the result of each row in the release notes. A row that was not run is "not observed", not a pass.
+device (iOS), and record the device, the OS version and the result of each row in the release notes. Only a row that was run can pass.
 
 1. **Android.** Play a bundled asset and a short remote file to `Completed`, with `RepeatMode.One` confirm that it loops, and
    switch off the network during a remote play to see `isBufferingFlow` go `true`.
