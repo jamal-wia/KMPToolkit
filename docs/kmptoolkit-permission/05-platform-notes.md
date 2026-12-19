@@ -35,6 +35,8 @@ would terminate the app at the request.
 | `BluetoothConnect` | `BLUETOOTH_CONNECT` (API 31+) and `BLUETOOTH` with `android:maxSdkVersion="30"` | `NSBluetoothAlwaysUsageDescription` |
 | `BluetoothScan` | `BLUETOOTH_SCAN` (API 31+) **with `android:usesPermissionFlags="neverForLocation"`**; below API 31 `BLUETOOTH` and `BLUETOOTH_ADMIN` with `android:maxSdkVersion="30"`, plus the two `Location` permissions | `NSBluetoothAlwaysUsageDescription` |
 | `BluetoothAdvertise` | `BLUETOOTH_ADVERTISE` (API 31+) | `NSBluetoothAlwaysUsageDescription` |
+| `NotificationChannel(id)` | as `Notifications` | none |
+| `Nfc` | `NFC` | `NFCReaderUsageDescription`, plus the NFC tag reading entitlement |
 
 All Android names are `android.permission.*`. Where a row lists several Android strings, the
 controller asks only for the ones your manifest declares — `Contacts` without `WRITE_CONTACTS` asks for
@@ -106,6 +108,8 @@ strength of that alone. If it does, add the strings — they are shown only if a
 | `BluetoothScan` | as `BluetoothConnect`; below API 31 location services off also count | as `BluetoothConnect` |
 | `MotionActivity` | `Available` | no motion hardware (the Simulator): `HardwareAbsent` |
 | `NearbyWifiDevices` | API 28 to 32: location services off: `ServiceDisabled(Location, true)` | — |
+| `NotificationChannel(id)` | API 28+ group switched off: `NotificationChannelDisabled(groupBlocked = true)`; API 26+ channel switched off: `NotificationChannelDisabled(false)`; below API 26, or no such channel (logged once): `Available` | always `Available` |
+| `Nfc` | no `FEATURE_NFC` or no adapter: `HardwareAbsent`; switched off: `ServiceDisabled(Nfc, true)` | no NFC reader (iPad, the Simulator): `HardwareAbsent` |
 
 A platform read that throws reads `Available` and is logged once.
 
@@ -123,6 +127,15 @@ undetermined) while the services are off. The controller reports the service sep
 `readsAsRefusal`, and a [`PermissionRequestFlow`](03-guide.md#services-switched-off-and-missing-hardware)
 with the grant missing then reports the service instead of asking or sending the user to the app's page.
 `openServiceSettings(Location)` opens the app's page: iOS has no public link to the system switch.
+
+**Notification channels and NFC.** Neither read needs a permission. The channel is never created by this
+module. Opening settings for a switched-off channel opens its page
+(`ACTION_CHANNEL_NOTIFICATION_SETTINGS`); Android has no page for a group, so a switched-off group opens
+the app's notification page.
+
+**iOS, NFC.** The module does not link CoreNFC: it asks `NFCReaderSession.readingAvailable` at run time,
+so an app that reads no tags carries no NFC framework. If the answer cannot be read it is `Available`
+and logged once. The entitlement is not checked.
 
 **Motion on iOS without the hardware.** `check` reads the real CoreMotion authorization (typically
 `NotDetermined`), and `request` shows nothing. Check `availability` first: it reads `HardwareAbsent`.
@@ -338,7 +351,8 @@ The details are in
 `openServiceSettings(service)` hands the launcher one request with kind
 `ServiceSettingsScreen(service)`: for `Location`, `ACTION_LOCATION_SOURCE_SETTINGS`; for `Bluetooth`,
 `BluetoothAdapter.ACTION_REQUEST_ENABLE` (the in-place prompt) and then `ACTION_BLUETOOTH_SETTINGS`. The
-prompt needs `BLUETOOTH_CONNECT` from API 31; without it the settings screen is opened.
+prompt needs `BLUETOOTH_CONNECT` from API 31; without it the settings screen is opened. For `Nfc`,
+`Settings.Panel.ACTION_NFC` (API 29+) and then `ACTION_NFC_SETTINGS`.
 
 ### Answers arrive before the resume
 
@@ -505,6 +519,8 @@ iOS 18 limited contacts status — are reached behind a runtime OS check.
 | `CalendarWriteOnly` | the same status + `requestWriteOnlyAccessToEvents` (iOS 17+) or `requestAccess(to: .event)` | **Folded.** Write-only or full access is `Granted`. Below iOS 17 there is no write-only access: the request asks for, and grants, full access. |
 | `MotionActivity` | `CMMotionActivityManager.authorizationStatus()`; the request is an empty activity query, which raises the prompt | **Clean, indirectly requested.** No motion hardware (`isActivityAvailable() == false`, every simulator) is `availability` `HardwareAbsent`, and a request shows nothing. |
 | `BluetoothConnect`, `BluetoothScan`, `BluetoothAdvertise` | `CBManager.authorization` + a `CBCentralManager` created to raise the prompt | **One authorization.** iOS has no "request Bluetooth permission" call: the prompt appears when the app first creates a manager, which `request` does with the power alert turned off. All three entries report the same status, and a request for one answers all three. |
+| `NotificationChannel(id)` | as `Notifications` | **Same as `Notifications`.** iOS has no per-category switch. |
+| `Nfc` | none; `availability` reads `NFCReaderSession.readingAvailable` | **No authorization.** `Granted` with the purpose string, `Unavailable` without; a request shows nothing. |
 | `Tracking` | `ATTrackingManager.trackingAuthorizationStatus` + `requestTrackingAuthorization` | **Clean.** Shown only while the app is active; with "Allow Apps to Request to Track" off, a refusal without a prompt. |
 | `SpeechRecognition` | `SFSpeechRecognizer.authorizationStatus()` + `requestAuthorization` | **Clean.** |
 | `Reminders` | `EKEventStore.authorizationStatus(for: .reminder)` + `requestFullAccessToReminders` (iOS 17+) or `requestAccess(to: .reminder)` | **Clean.** |

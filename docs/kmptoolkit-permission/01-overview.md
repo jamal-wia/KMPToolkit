@@ -38,8 +38,9 @@ moments stop it is an [`ExplanationPolicy`](03-guide.md#which-moments-stop-the-f
 | `BeforeSettingsScreen` | granted on a system screen, so asking leaves the app | yes |
 | `PartialGrant` | granted narrower than asked | no |
 | `Restricted` | withheld by parental controls or a device policy | no (ends the flow) |
-| `ServiceDisabled` | location or Bluetooth is switched off | no (ignored), except [iOS location](03-guide.md#services-switched-off-and-missing-hardware) |
+| `ServiceDisabled` | location, Bluetooth or NFC is switched off | no (ignored), except [iOS location](03-guide.md#services-switched-off-and-missing-hardware) |
 | `HardwareAbsent` | the device lacks the hardware | no (ends the flow) |
+| `NotificationChannelDisabled` | the app's notification channel, or its group, is switched off (Android) | no (ignored) |
 
 The flow ends either usable (`Granted`, `Limited`) or at `NotGranted(reason)`.
 
@@ -78,7 +79,7 @@ two features asking at once never put two prompts on screen.
 
 | Type | Where it is visible | What it holds |
 |---|---|---|
-| `CommonPermission` | `commonMain` | the 15 permissions both platforms have, under a name neither owns: notifications, microphone, camera, location (foreground and background), the audio library, photos (read, and add-only), contacts, calendar (full and write-only), motion activity, and Bluetooth (connect, scan, advertise) |
+| `CommonPermission` | `commonMain` | the 16 permissions both platforms have, under a name neither owns: notifications, microphone, camera, location (foreground and background), the audio library, photos (read, and add-only), contacts, calendar (full and write-only), motion activity, Bluetooth (connect, scan, advertise) and NFC; plus `NotificationChannel(channelId)`, notifications on one channel of the app |
 | `AndroidPermission` | `androidMain` | Android-only runtime permissions (nearby Wi-Fi devices, local network, body sensors), 13 special accesses, roles, device admins, and `Runtime(name)` for any other permission by its manifest name |
 | `IosPermission` | `iosMain` | App Tracking Transparency, speech recognition, reminders, Focus status |
 
@@ -110,6 +111,9 @@ the product:
 - **The grant is not the whole story.** A granted location is useless with location services off, a
   camera permission on a device without a camera. `availability` reads that apart from the grant, and
   on iOS it is what stops a switched-off Location Services from looking like a refusal.
+- **Two more switches the grant says nothing about.** A notification channel (or its group) the user
+  turned off swallows posts while notifications are granted, and NFC has no grant at all, only a
+  switch. `CommonPermission.NotificationChannel` and `CommonPermission.Nfc` report both.
 - **The interesting outcomes get dropped.** Real code calls `request()`, gets a denial back, and
   does nothing with it. `PermissionRequestFlow` makes each outcome a state with a reason, which you
   render or visibly choose not to.
@@ -124,7 +128,7 @@ the product:
 - **Not a copy provider.** It ships no strings, in any language. It also knows nothing of *why* your
   app wants a permission: a flow is built where the purpose is known. See
   [`../01-architecture.md`](../01-architecture.md#no-user-facing-text).
-- **Not a check of your app's other preconditions.** Network, NFC, a signed-in account and anything
+- **Not a check of your app's other preconditions.** Network, a signed-in account and anything
   else that is not about the permission are yours to check before `start()`.
 - **Not a settings screen.** `openSettings(permission)` hands the user to the most specific page the
   OS has for that permission — a special access's own toggle, the app's notification page, the

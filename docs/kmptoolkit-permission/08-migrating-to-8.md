@@ -58,6 +58,13 @@ when (val state = flow.start()) {
   the app. So do the other requests that open a screen.
 - **Switched-off services are ignored** unless the policy says otherwise, as before.
 
+## New cases
+
+8.0 adds `CommonPermission.NotificationChannel` and `CommonPermission.Nfc`, `DeviceService.Nfc`,
+`PermissionAvailability.NotificationChannelDisabled` and the moment and reason of the same name. An
+exhaustive `when` without `else` over `CommonPermission`, `DeviceService`, `PermissionAvailability`,
+`ExplanationMoment` or `NotGrantedReason` has to handle them.
+
 ## Custom controllers
 
 `availability`, `requestSurface` and `openServiceSettings` have default bodies, so your own
