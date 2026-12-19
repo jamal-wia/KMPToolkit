@@ -10,10 +10,10 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.cinterop.ExperimentalForeignApi
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
@@ -212,18 +212,16 @@ class IosAvailabilityTest {
     }
 
     @Test
-    fun `a cancelled availability read leaves the controller usable`() = runTest {
-        val port = FakeIosAuthorizationPort().apply {
-            bluetooth = CBManagerAuthorizationAllowedAlways
-            gates["bluetoothPowerState"] = CompletableDeferred()
+    fun `a caller that blocks the main thread still gets the timeout`() = runBlocking {
+        var opened = false
+        val answer: CBManagerState? = BluetoothPower.awaitFirstState {
+            BluetoothPower.onMainQueue {
+                opened = true
+                val release: () -> Unit = {}
+                release
+            }
         }
-        val controller: PermissionController = controller(port)
-        val read: Deferred<PermissionAvailability> = async { controller.availability(CommonPermission.BluetoothScan) }
-        runCurrent()
-        read.cancel()
-        runCurrent()
-
-        port.gates.clear()
-        assertEquals(PermissionAvailability.Available, controller.availability(CommonPermission.BluetoothScan))
+        assertNull(answer)
+        assertFalse(opened, "the test has to hold the main thread for this to mean anything")
     }
 }

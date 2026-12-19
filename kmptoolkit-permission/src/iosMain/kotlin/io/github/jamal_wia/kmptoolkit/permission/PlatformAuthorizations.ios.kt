@@ -521,8 +521,8 @@ private class BluetoothStateDelegate(
  */
 internal object BluetoothPower {
 
-    suspend fun current(): CBManagerState? = withContext(Dispatchers.Main) {
-        awaitFirstState { onState: (CBManagerState) -> Unit ->
+    suspend fun current(): CBManagerState? = awaitFirstState { onState: (CBManagerState) -> Unit ->
+        onMainQueue {
             val delegate = BluetoothPowerDelegate(onState)
             val manager = CBCentralManager(
                 delegate = delegate,
@@ -535,6 +535,16 @@ internal object BluetoothPower {
             }
             release
         }
+    }
+
+    /**
+     * Runs [open], and later the release it returned, on the main queue, in that order. Neither is waited
+     * for, so the caller's time limit holds even while the main thread is blocked.
+     */
+    fun onMainQueue(open: () -> () -> Unit): () -> Unit {
+        var release: (() -> Unit)? = null
+        dispatch_async(dispatch_get_main_queue()) { release = open() }
+        return { dispatch_async(dispatch_get_main_queue()) { release?.invoke() } }
     }
 
     /**

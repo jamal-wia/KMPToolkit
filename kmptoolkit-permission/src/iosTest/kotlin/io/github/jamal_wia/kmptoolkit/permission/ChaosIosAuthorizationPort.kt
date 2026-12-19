@@ -29,6 +29,7 @@ import platform.CoreBluetooth.CBManagerAuthorizationAllowedAlways
 import platform.CoreBluetooth.CBManagerAuthorizationDenied
 import platform.CoreBluetooth.CBManagerAuthorizationNotDetermined
 import platform.CoreBluetooth.CBManagerState
+import platform.CoreBluetooth.CBManagerStatePoweredOff
 import platform.CoreBluetooth.CBManagerStatePoweredOn
 import platform.CoreLocation.CLAuthorizationStatus
 import platform.CoreLocation.kCLAuthorizationStatusAuthorizedAlways
@@ -518,6 +519,23 @@ fun ChaosIosAuthorizationPort.setState(permission: Permission, state: Int) {
         }
         else -> error("no script for $permission")
     }
+}
+
+/** The availability the controller must report for [permission]: all hardware is present on this port. */
+fun ChaosIosAuthorizationPort.expectedAvailability(permission: Permission): PermissionAvailability = when (permission) {
+    CommonPermission.Location, CommonPermission.LocationBackground ->
+        if (locationServicesOn.value) {
+            PermissionAvailability.Available
+        } else {
+            PermissionAvailability.ServiceDisabled(DeviceService.Location, canOpenSettings = true)
+        }
+    CommonPermission.BluetoothConnect, CommonPermission.BluetoothScan, CommonPermission.BluetoothAdvertise ->
+        if (bluetooth.value == CBManagerAuthorizationAllowedAlways && bluetoothPower.value == CBManagerStatePoweredOff) {
+            PermissionAvailability.ServiceDisabled(DeviceService.Bluetooth, canOpenSettings = false)
+        } else {
+            PermissionAvailability.Available
+        }
+    else -> PermissionAvailability.Available
 }
 
 /** The status the controller must report for [permission] given what the platform holds now (reduced accuracy never set). */

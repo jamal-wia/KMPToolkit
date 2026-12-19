@@ -138,11 +138,12 @@ internal class IosPermissionController(
             if (port.locationServicesEnabled()) {
                 PermissionAvailability.Available
             } else {
-                // iOS reports "denied" for every app while the services are off, so this is also what
-                // tells that apart from a refusal.
+                // While the services are off iOS reports "denied" (or leaves the status undetermined), so
+                // this read is what tells "off" apart from a refusal.
                 PermissionAvailability.ServiceDisabled(DeviceService.Location, canOpenSettings = true)
             }
         CommonPermission.Camera -> availableIf(port.hasVideoCaptureDevice())
+        // The audio session's current input route: every current iPhone and iPad has a built-in microphone.
         CommonPermission.Microphone -> availableIf(port.isAudioInputAvailable())
         CommonPermission.BluetoothConnect, CommonPermission.BluetoothScan, CommonPermission.BluetoothAdvertise ->
             bluetoothAvailability(permission)
@@ -169,12 +170,14 @@ internal class IosPermissionController(
         }
     }
 
+    /**
+     * The missing purpose string is not looked at: [check] already reads such a permission
+     * [PermissionStatus.Unavailable], from which nothing shows.
+     */
     override fun requestSurface(permission: Permission, status: PermissionStatus): RequestSurface {
         if (usageDescriptionKeys(permission) == null || !asksFrom(permission, status)) return RequestSurface.None
-        // Provisional alone, already provisional: there is nothing more to ask for.
         val nothingToUpgrade: Boolean = permission == CommonPermission.Notifications &&
-            status == PermissionStatus.Limited &&
-            options.notificationOptions.all { it == IosNotificationOption.Provisional }
+            notificationOptionsToAsk(upgrading = status == PermissionStatus.Limited).isEmpty()
         return if (nothingToUpgrade) RequestSurface.None else RequestSurface.SystemDialog
     }
 
@@ -382,14 +385,16 @@ internal class IosPermissionController(
             }
         }
 
+    /** Empty when there is nothing more to ask for: provisional alone, already provisional. */
+    private fun notificationOptionsToAsk(upgrading: Boolean): Set<IosNotificationOption> =
+        if (upgrading) options.notificationOptions - IosNotificationOption.Provisional else options.notificationOptions
+
     /**
      * Asks with [options]' notification options — without provisional when [upgrading] from a
      * provisional grant, since asking for provisional again would show nothing.
      */
     private suspend fun requestNotifications(upgrading: Boolean): PermissionStatus {
-        val asked: Set<IosNotificationOption> =
-            if (upgrading) options.notificationOptions - IosNotificationOption.Provisional else options.notificationOptions
-        // Provisional alone, already provisional: nothing more to ask for.
+        val asked: Set<IosNotificationOption> = notificationOptionsToAsk(upgrading)
         if (asked.isEmpty()) return checkNotifications()
         suspendCancellableCoroutine { continuation ->
             port.requestNotifications(authorizationOptions(asked)) { error: NSError? ->

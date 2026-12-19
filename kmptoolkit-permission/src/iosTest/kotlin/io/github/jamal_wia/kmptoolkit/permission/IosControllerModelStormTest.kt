@@ -21,6 +21,8 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import platform.CoreBluetooth.CBManagerStatePoweredOff
+import platform.CoreBluetooth.CBManagerStatePoweredOn
 
 /**
  * Round 9 (E1, bm): a seeded random driver over the iOS controller (every operation in every order: single and batch
@@ -101,9 +103,13 @@ class IosControllerModelStormTest {
                         10 -> {
                             val permission: Permission = permissions.random(rnd)
                             port.locationServicesOn.value = rnd.nextBoolean()
+                            port.bluetoothPower.value =
+                                if (rnd.nextBoolean()) CBManagerStatePoweredOn else CBManagerStatePoweredOff
                             launch {
-                                runCatching { controller.availability(permission) }
-                                    .onFailure { if (it !is kotlinx.coroutines.CancellationException) failures += it }
+                                runCatching {
+                                    val answer: PermissionAvailability = controller.availability(permission)
+                                    assertEquals(port.expectedAvailability(permission), answer, "$permission")
+                                }.onFailure { if (it !is kotlinx.coroutines.CancellationException) failures += it }
                             }
                         }
                         else -> port.hold.value = rnd.nextBoolean()
@@ -130,6 +136,7 @@ class IosControllerModelStormTest {
                 runCurrent()
                 permissions.forEach { permission ->
                     assertEquals(port.expectedStatus(permission), controller.check(permission), "seed $seed $permission")
+                    assertEquals(port.expectedAvailability(permission), controller.availability(permission), "seed $seed $permission")
                 }
                 observers.forEach { (permission, tracked) ->
                     if (tracked.first.isActive) {

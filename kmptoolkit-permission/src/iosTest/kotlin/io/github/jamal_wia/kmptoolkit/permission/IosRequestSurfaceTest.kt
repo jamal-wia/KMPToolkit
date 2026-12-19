@@ -6,7 +6,11 @@ import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.logging.NoopLogger
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.convert
+import kotlinx.coroutines.test.runTest
+import platform.Speech.SFSpeechRecognizerAuthorizationStatus
 
 /** `requestSurface` of the iOS controller: it promises a dialog exactly where `request` asks iOS for one. */
 class IosRequestSurfaceTest {
@@ -64,6 +68,62 @@ class IosRequestSurfaceTest {
         statuses.forEach { status: PermissionStatus ->
             assertEquals(RequestSurface.None, controller.requestSurface(CommonPermission.MotionActivity, status), "$status")
         }
+    }
+
+    @Test
+    fun `from every platform state the surface is a dialog exactly when request asks the platform`() = runTest {
+        val accuracy = IosPermissionOptions(temporaryFullAccuracyPurposeKey = "Precise")
+        val provisional = IosPermissionOptions(notificationOptions = setOf(IosNotificationOption.Provisional))
+        val variants: List<IosPermissionOptions> = listOf(IosPermissionOptions(), accuracy, provisional)
+        var dialogs = 0
+        variants.forEach { options: IosPermissionOptions ->
+            for (raw in 0..5) {
+                listOf(false, true).forEach { flag: Boolean ->
+                    entries.forEach { permission: Permission ->
+                        val port = FakeIosAuthorizationPort().apply { script(raw, flag) }
+                        val controller: PermissionController = controller(options, port)
+                        val status: PermissionStatus = controller.check(permission)
+                        val surface: RequestSurface = controller.requestSurface(permission, status)
+
+                        controller.request(permission)
+
+                        val asked: Boolean = port.calls.any { it.startsWith("request") }
+                        assertEquals(
+                            asked,
+                            surface == RequestSurface.SystemDialog,
+                            "$permission from $status, raw $raw, flag $flag, $options: ${port.calls}",
+                        )
+                        if (asked) dialogs++
+                    }
+                }
+            }
+        }
+        assertTrue(dialogs > 0)
+    }
+
+    /** Every authorization set to the raw value [raw]; [flag] turns on reduced accuracy and the rarer branches. */
+    private fun FakeIosAuthorizationPort.script(raw: Int, flag: Boolean) {
+        temporaryPurposeKeys = setOf("Precise")
+        temporaryFullAccuracyAccepted = false
+        locationReduced = flag
+        alwaysUpgradeAsked = flag
+        motionAvailable = !flag
+        notification = raw.convert()
+        recordState = raw.convert()
+        camera = raw.convert()
+        location = raw.convert()
+        mediaLibrary = raw.convert()
+        bluetooth = raw.convert()
+        photoReadWrite = raw.convert()
+        photoAddOnly = raw.convert()
+        contacts = raw.convert()
+        calendar = raw.convert()
+        reminders = raw.convert()
+        motion = raw.convert()
+        tracking = raw.convert()
+        speech = SFSpeechRecognizerAuthorizationStatus.entries.firstOrNull { it.value.toInt() == raw }
+            ?: SFSpeechRecognizerAuthorizationStatus.SFSpeechRecognizerAuthorizationStatusNotDetermined
+        focus = raw.convert()
     }
 
     @Test

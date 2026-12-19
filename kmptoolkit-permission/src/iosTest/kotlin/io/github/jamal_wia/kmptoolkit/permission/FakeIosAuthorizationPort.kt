@@ -194,7 +194,6 @@ class FakeIosAuthorizationPort : IosAuthorizationPort {
 
     override suspend fun bluetoothPowerState(): CBManagerState? {
         record("bluetoothPowerState")
-        gates["bluetoothPowerState"]?.await()
         return bluetoothPower
     }
 
