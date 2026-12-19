@@ -1,18 +1,23 @@
 package io.github.jamal_wia.kmptoolkit.permission
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Application
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.pm.PermissionInfo
+import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.location.LocationManagerCompat
 import io.github.jamal_wia.kmptoolkit.activity.ActivityAccess
 import io.github.jamal_wia.kmptoolkit.activity.ActivitySubscription
 import io.github.jamal_wia.kmptoolkit.activity.SystemScreenKind
@@ -109,10 +114,11 @@ private const val LEGACY_ASKED: String = "true"
  *   `SystemScreenLauncher.SeparateTask` or its own launcher — see `kmptoolkit-activity`.
  *
  * Every screen the controller opens — a special access's page, a page from
- * [PermissionController.openSettings] — reaches [systemScreenLauncher] as exactly one
- * [SystemScreenRequest] whose `kind` is a [PermissionScreen] naming the permission, with one or more
- * candidate intents, most specific first, without launch flags. A launcher that returns `false` or
- * throws is logged, and the call reports nothing opened.
+ * [PermissionController.openSettings] or [PermissionController.openServiceSettings] — reaches
+ * [systemScreenLauncher] as exactly one [SystemScreenRequest], with one or more candidate intents,
+ * most specific first, without launch flags. Its `kind` is a [PermissionScreen] naming the
+ * permission, or for a device service a [ServiceSettingsScreen] naming the service. A launcher that
+ * returns `false` or throws is logged, and the call reports nothing opened.
  *
  * The controller declares no permission of its own; every permission it can request must be in
  * **your** `AndroidManifest.xml`, or it reads [PermissionStatus.Unavailable] and a request shows
@@ -179,6 +185,36 @@ public data class PermissionScreen(
     /** The permission whose Settings screen this is. */
     public val permission: Permission,
 ) : SystemScreenKind
+
+/**
+ * The screen that turns [service] on, as the `kind` of the [SystemScreenRequest] that
+ * [PermissionController.openServiceSettings] hands the `SystemScreenLauncher`.
+ *
+ * For [DeviceService.Location] the candidate is the location settings screen. For
+ * [DeviceService.Bluetooth] the candidates are the in-place "turn on Bluetooth" prompt
+ * (`BluetoothAdapter.ACTION_REQUEST_ENABLE`) and then the Bluetooth settings screen.
+ */
+public data class ServiceSettingsScreen(
+    /** The device service this screen turns on. */
+    public val service: DeviceService,
+) : SystemScreenKind
+
+/** The Bluetooth radio's switch, as far as [AndroidPermissionController.availability] reads it. */
+internal enum class BluetoothState { On, Off }
+
+/** The radio's state, or `null` when the device has no Bluetooth adapter. */
+@SuppressLint("MissingPermission") // BLUETOOTH below API 31 is the app's to declare; a refusal is caught.
+private fun Context.bluetoothState(): BluetoothState? {
+    val adapter: BluetoothAdapter = (getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+        ?: return null
+    return if (adapter.isEnabled) BluetoothState.On else BluetoothState.Off
+}
+
+/** `true` when there is no location manager to ask: nothing then says the service is off. */
+private fun Context.isLocationServiceEnabled(): Boolean {
+    val manager: LocationManager = getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return true
+    return LocationManagerCompat.isLocationEnabled(manager)
+}
 
 /**
  * The permissions this app's manifest declares, or `null` when they cannot be read — in which case
@@ -340,6 +376,12 @@ internal class AndroidPermissionController(
      * own launch is attempted; see [staleDialog].
      */
     private val staleDialogTimeout: Duration = STALE_DIALOG_TIMEOUT,
+    /** Whether the device has a `PackageManager.FEATURE_*`. May throw. */
+    private val hasSystemFeature: (String) -> Boolean = { feature -> context.packageManager.hasSystemFeature(feature) },
+    /** Whether location services are on. May throw. */
+    private val locationEnabled: () -> Boolean = { context.isLocationServiceEnabled() },
+    /** The Bluetooth radio's state, `null` with no adapter. May throw. */
+    private val bluetoothState: () -> BluetoothState? = { context.bluetoothState() },
 ) : PermissionController {
 
     /**
@@ -527,6 +569,89 @@ internal class AndroidPermissionController(
             return false
         }
         return openScreen(SystemScreenRequest(candidates, context, PermissionScreen(permission)), permission)
+    }
+
+    override suspend fun availability(permission: Permission): PermissionAvailability = when (permission) {
+        CommonPermission.Location, CommonPermission.LocationBackground ->
+            if (lacks(PackageManager.FEATURE_LOCATION)) PermissionAvailability.HardwareAbsent else locationService()
+
+        CommonPermission.Camera -> hardware(PackageManager.FEATURE_CAMERA_ANY)
+        CommonPermission.Microphone -> hardware(PackageManager.FEATURE_MICROPHONE)
+        CommonPermission.BluetoothConnect -> bluetooth(PackageManager.FEATURE_BLUETOOTH)
+        CommonPermission.BluetoothAdvertise -> bluetooth(PackageManager.FEATURE_BLUETOOTH_LE)
+        CommonPermission.BluetoothScan -> {
+            val radio: PermissionAvailability = bluetooth(PackageManager.FEATURE_BLUETOOTH)
+            // Below API 31 a scan delivers nothing while location services are off.
+            if (radio == PermissionAvailability.Available && sdkInt < Build.VERSION_CODES.S) locationService() else radio
+        }
+
+        else -> PermissionAvailability.Available
+    }
+
+    /** `false` when the lookup throws: nothing then says the hardware is missing. */
+    private fun lacks(feature: String): Boolean =
+        !platformRead("system feature $feature", true) { hasSystemFeature(feature) }
+
+    private fun hardware(feature: String): PermissionAvailability =
+        if (lacks(feature)) PermissionAvailability.HardwareAbsent else PermissionAvailability.Available
+
+    private fun locationService(): PermissionAvailability =
+        if (platformRead("location service switch", true) { locationEnabled() }) {
+            PermissionAvailability.Available
+        } else {
+            PermissionAvailability.ServiceDisabled(DeviceService.Location, canOpenSettings = true)
+        }
+
+    private fun bluetooth(feature: String): PermissionAvailability {
+        if (lacks(feature)) return PermissionAvailability.HardwareAbsent
+        // Read as on when the read throws; `null` from a read that worked means there is no adapter.
+        return when (platformRead<BluetoothState?>("Bluetooth switch", BluetoothState.On) { bluetoothState() }) {
+            null -> PermissionAvailability.HardwareAbsent
+            BluetoothState.Off -> PermissionAvailability.ServiceDisabled(DeviceService.Bluetooth, canOpenSettings = true)
+            BluetoothState.On -> PermissionAvailability.Available
+        }
+    }
+
+    /**
+     * A role and a runtime dialog show over the app; a special access, a device admin and, from
+     * API 30, background location take the user to a screen. A background permission whose
+     * foreground one is not granted shows nothing, as [request] does.
+     */
+    override fun requestSurface(permission: Permission, status: PermissionStatus): RequestSurface {
+        if (!status.mayShowDialog()) return RequestSurface.None
+        return when (val source: Permission = permission.statusSource()) {
+            is AndroidPermission.SpecialAccess, is AndroidPermission.DeviceAdmin -> RequestSurface.SystemScreen
+            is AndroidPermission.Role -> RequestSurface.SystemDialog
+            else -> {
+                val dialog: RuntimeRule.Dialog? = ruleOf(source) as? RuntimeRule.Dialog
+                val foreground: Permission? = foregroundOf(source)
+                when {
+                    dialog == null || (foreground != null && !isHeld(foreground)) -> RequestSurface.None
+                    sdkInt >= Build.VERSION_CODES.R &&
+                        Manifest.permission.ACCESS_BACKGROUND_LOCATION in dialog.androidPermissions ->
+                        RequestSurface.SystemScreen
+
+                    else -> RequestSurface.SystemDialog
+                }
+            }
+        }
+    }
+
+    /** Whether the grants of [permission], a runtime entry, make it usable right now; writes nothing. */
+    private fun isHeld(permission: Permission): Boolean {
+        val dialog: RuntimeRule.Dialog = ruleOf(permission.statusSource()) as? RuntimeRule.Dialog ?: return true
+        return dialog.grantOf(declaredQuietly(dialog.androidPermissions).associateWith(::isGranted)) != Grant.None
+    }
+
+    override fun openServiceSettings(service: DeviceService): Boolean {
+        val candidates: List<Intent> = when (service) {
+            DeviceService.Location -> listOf(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+            DeviceService.Bluetooth -> listOf(
+                Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE),
+                Intent(Settings.ACTION_BLUETOOTH_SETTINGS),
+            )
+        }
+        return openScreen(SystemScreenRequest(candidates, context, ServiceSettingsScreen(service)), service)
     }
 
     // --- requests -------------------------------------------------------------------------------
@@ -801,14 +926,15 @@ internal class AndroidPermissionController(
     /** Wraps an [ActivitySubscription] so a cell compares it by identity, whatever the consumer's `equals` does. */
     private class ListenerHandle(val subscription: ActivitySubscription)
 
-    private fun openScreen(request: SystemScreenRequest, permission: Permission): Boolean {
+    /** [what] the screen is for, a permission or a device service, is only for the log. */
+    private fun openScreen(request: SystemScreenRequest, what: Any): Boolean {
         val opened: Boolean = try {
             launchScreen(request)
         } catch (cause: Exception) {
-            logger.w(cause) { "The system screen launcher threw while opening settings for $permission" }
+            logger.w(cause) { "The system screen launcher threw while opening settings for $what" }
             return false
         }
-        if (!opened) logger.w { "Could not open settings for $permission" }
+        if (!opened) logger.w { "Could not open settings for $what" }
         return opened
     }
 
