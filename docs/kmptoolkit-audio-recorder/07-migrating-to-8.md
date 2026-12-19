@@ -74,3 +74,8 @@ In 7.0 an audio player activated the session and never deactivated it, so music 
 docs advised the app to deactivate the session itself. In 8.0 the library does it when the last holder lets go; remove
 that call from the app. For the 7.0 behaviour pass `createAudioPlayer(resumeOtherApps = false)`. Details:
 [audio player platform notes](../kmptoolkit-audio-player/05-platform-notes.md).
+
+## iOS: the audio player claims the session at play
+
+7.0 activated the session while loading and ignored a refusal; 8.0 activates it at `play()`. Other apps keep playing
+until then, and a play refused during a phone call leaves the player `Paused` with the reason in `playRefusalFlow`.

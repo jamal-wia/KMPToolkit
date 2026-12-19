@@ -169,16 +169,20 @@ The default is the main bundle and no subdirectories. The donor implementation h
 
 **The audio session** is the one piece of process-wide state involved. With
 `managesAudioSession = true` (the default), a player holds the shared `AVAudioSession` for playback
-from a load until the source is released (`unload()`, `release()`, or a load that fails or is
+from the first `play()` until the source is released (`unload()`, `release()`, or a load that fails or is
 cancelled), through the coordinator the suite's recorder and video player share. Alone, that sets
 `AVAudioSessionCategoryPlayback` and activates the session, which is what makes audio play with the
 ringer switch silenced. It does not by itself keep audio going once the app is in the background or
 the screen locks — that needs the `audio` background mode, below.
 
-While a recorder of the suite holds the input, a load leaves the category at `PlayAndRecord`, so it
+A `prepare` claims nothing (since 8.0.0), so a file loads, with its duration, during a phone call, and other apps keep
+playing until `play()`. Every `play()` activates the session again. A session the system refuses then leaves the source
+loaded: the state goes back to `Paused` and `playRefusalFlow` carries a `PlaybackRefusedException` with the system's
+error domain and code. Call `play()` again when the call has ended. A file that cannot be loaded is `PlayerState.Error`.
+
+While a recorder of the suite holds the input, a play leaves the category at `PlayAndRecord`, so it
 cannot take the input away from the recording. When the last hold of the process is given back, the
-category, mode and options found before the first one are restored. A session the system refuses (during a
-phone call, for example) fails the load: the state is `PlayerState.Error`.
+category, mode and options found before the first one are restored.
 
 **Music of other apps (8.0.0).** Activating the session stops the audio of other apps. Once the last holder of the suite
 lets go, the session is deactivated with `notifyOthersOnDeactivation` and they are told that they may go on. Do not
@@ -197,15 +201,14 @@ under a recording stops it. What decides it:
 A pause or the end of a track keeps the hold: call `unload()` when the music of others should return. A `prepare` that
 replaces a loaded source keeps the hold, so nothing is heard between two tracks. Deactivating also stops audio the app
 plays on its own outside the suite; such an app passes `resumeOtherApps = false`, or `managesAudioSession = false`.
-Whether the other app really resumes is up to that app; this has not been observed on a device.
+Whether the other app really resumes is up to that app.
 
-Activating a session is synchronous and can take about a second on a Bluetooth hands-free route. A load does it on the
-main thread, and waits there while a recorder of the suite is activating one; load before recording starts where a
-stall of the interface would be seen.
+Activating a session is synchronous and can take about a second on a Bluetooth hands-free route. A `play()` does it on
+the main thread, and waits there while a recorder of the suite is activating one.
 
 The coordinator sees only the suite's own modules. An app that runs its own `AVAudioEngine`,
 recorder or other audio next to a player passes `managesAudioSession = false` and owns the session,
-otherwise a load still switches the category under it:
+otherwise a play still switches the category under it:
 
 ```kotlin
 val player: AudioPlayer = createAudioPlayer(managesAudioSession = false)
@@ -279,7 +282,7 @@ abandoned load of a stalled stream does not keep its `AVPlayer` and item alive u
 A `release()` that lands while a load is in flight ends that `load` at once with an `IllegalStateException`, also while the
 main thread is busy and also after the load's main-thread work finished but before its caller resumed: `load` never returns
 normally for a source `release()` already freed (a `release()` after that check is ordered after the load, like any later call).
-A `load` released or cancelled before the main thread starts its work does not switch or activate the audio session.
+A `load` never switches or activates the audio session.
 A cancelled `load` returns to its caller at once, even while the main thread is busy: the main-thread work runs as its own
 coroutine and its cleanup happens when the main queue next turns (a load cancelled before that never creates a session).
 Notifications are attributed to the load they belong to: no completion and no failure is reported for a source until `load` has

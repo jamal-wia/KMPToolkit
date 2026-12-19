@@ -21,8 +21,10 @@ import kotlin.coroutines.CoroutineContext
  * @param assetSubdirectories bundle subdirectories searched, in order, after the bundle root — for
  *   example `listOf("compose-resources")` for a Compose Multiplatform app, or `listOf("sounds")` for
  *   a resource folder copied with its directory structure preserved.
- * @param managesAudioSession whether the player holds the shared `AVAudioSession` for playback from a
- *   load until the source is released, through the coordinator the suite's audio modules share. Left
+ * @param managesAudioSession whether the player holds the shared `AVAudioSession` for playback from the
+ *   first `play` until the source is released, through the coordinator the suite's audio modules share. A `prepare`
+ *   claims nothing, so it works during a phone call; a play the system refuses is reported through
+ *   [AudioPlayer.playRefusalFlow] and leaves the source loaded. Left
  *   `true` because without it playback is silent under the ringer switch and stops at screen lock,
  *   which is almost never what a caller wants. Set it to `false` when the app configures the session
  *   itself, for example for its own recording or audio engine. When the player lets go (`unload`, `release`) and no

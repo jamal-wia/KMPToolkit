@@ -226,6 +226,20 @@ one. *Since 7.0.0.*
 
 ---
 
+## `PlaybackRefusedException`
+
+```kotlin
+public class PlaybackRefusedException(domain: String? = null, code: Long? = null, cause: Throwable? = null) :
+    IllegalStateException
+```
+
+The system refused to start a loaded source; read it from `AudioPlayer.playRefusalFlow`. The source stays loaded and the
+state is `Paused`, so `play()` may be tried again. `val playRefusalFlow: StateFlow<PlaybackRefusedException?>` is set
+before that state is published and is `null` again on the next `play`, `prepare`, `unload` and `release`. Only the iOS
+player reports it today. *Since 8.0.0.*
+
+---
+
 ## `RepeatMode`
 
 ```kotlin
@@ -358,13 +372,16 @@ public interface PlaybackEngineListener {
     public fun onCompleted()
     public fun onFailed(cause: Throwable)
     public fun onBufferingChanged(isBuffering: Boolean)   // abstract, since 7.0.0
+    public fun onStartRefused(refusal: PlaybackRefusedException)   // default: ignores, since 8.0.0
 }
 ```
 
 For what an engine cannot report by returning. Failures raised *while loading* are thrown from `load` instead
 (`onFailed` is also honoured when it arrives after `load` returned but before the player published `Ready`; the player
 then ends in `Error`, never `Ready`). `onCompleted` is never reported while looping. `onBufferingChanged` feeds
-`isBufferingFlow`; a stall reported while the source is still loading is held until the load settles.
+`isBufferingFlow`; a stall reported while the source is still loading is held until the load settles. An engine whose
+platform does not let `start()` begin reports `onStartRefused` instead of throwing; the player then pauses the engine and
+settles on `Paused`.
 
 ### The engine contract
 

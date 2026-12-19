@@ -246,6 +246,9 @@ private class EngineAudioPlayer(
     private val _isBufferingFlow: MutableStateFlow<Boolean> = MutableStateFlow(false)
     override val isBufferingFlow: StateFlow<Boolean> = _isBufferingFlow.asStateFlow()
 
+    private val _playRefusalFlow: MutableStateFlow<PlaybackRefusedException?> = MutableStateFlow(null)
+    override val playRefusalFlow: StateFlow<PlaybackRefusedException?> = _playRefusalFlow.asStateFlow()
+
     /**
      * A stall the engine reported while [prepare] was still publishing the load: kept for [prepare]'s last step,
      * which publishes it with `Ready` (the engine reports each change once). Cleared with every source reset.
@@ -347,6 +350,7 @@ private class EngineAudioPlayer(
     private fun settleIdle(stillOwner: () -> Boolean) {
         establishing(PlayerState.Idle) {
             preparingBuffering = false
+            if (stillOwner()) clearRefusal()
             if (stillOwner()) publish(_isBufferingFlow, false)
             if (stillOwner()) publish(_playbackPositionFlow, 0L)
             if (stillOwner()) {
@@ -423,6 +427,7 @@ private class EngineAudioPlayer(
                 // prepare is a request of its own and goes on unless it was replaced or the player released.
                 establishing(PlayerState.Preparing) {
                     preparingBuffering = false
+                    clearRefusal()
                     publish(_isBufferingFlow, false)
                     publish(_playbackPositionFlow, 0L)
                     if (!isCurrent(load)) {
@@ -877,6 +882,39 @@ private class EngineAudioPlayer(
         }
     }
 
+    override fun onStartRefused(refusal: PlaybackRefusedException) {
+        val stamp: Long = sourceEpoch.value
+        gate.submit { if (stamp == sourceEpoch.value) startRefusedLocked(refusal) }
+    }
+
+    /**
+     * Lock held. The engine did not start: the player that said `Playing` goes back to `Paused`, and the engine is
+     * paused too, so that a start queued behind the refused one does not leave it playing under a paused state.
+     */
+    private fun startRefusedLocked(refusal: PlaybackRefusedException) {
+        val current: PlayerState = effectiveState()
+        if (released || current !is PlayerState.Playing) return
+        val entry: Long = writes
+        stopPositionUpdates()
+        try {
+            establishing(PlayerState.Paused(current.duration, _playbackPositionFlow.value)) {
+                engine.pause()
+                if (interrupted(entry)) return
+                val position: Long = engine.positionMs()
+                if (interrupted(entry)) return
+                val closing: PlayerState = PlayerState.Paused(duration = current.duration, currentPosition = position)
+                establishing(closing) {
+                    if (!publish(_playRefusalFlow, refusal)) return
+                    if (!publish(_playbackPositionFlow, position)) return
+                    publish(_stateFlow, closing)
+                }
+            }
+        } catch (@Suppress("TooGenericExceptionCaught") cause: Throwable) {
+            // A submitted action must not throw (StateMachineLock).
+            failedLocked(cause)
+        }
+    }
+
     // A stall describes a loaded source. One that arrives while prepare still publishes the load is kept for its
     // last step; one when nothing is loaded is stale and must not leave an idle player "buffering".
     override fun onBufferingChanged(isBuffering: Boolean) {
@@ -902,6 +940,7 @@ private class EngineAudioPlayer(
         if (released) return
         val current: PlayerState = effectiveState()
         if (!current.isPlayable || current is PlayerState.Playing) return
+        if (!clearRefusal()) return
 
         val entry: Long = writes
         val duration: Long = freshDuration(current.duration ?: 0L)
@@ -1154,9 +1193,12 @@ private class EngineAudioPlayer(
 
     /** Lock held. Resets everything that describes a source, never the settings. False as [resetBuffering]. */
     private fun resetSourceFlows(): Boolean {
-        if (!resetBuffering()) return false
+        if (!clearRefusal() || !resetBuffering()) return false
         return publish(_playbackPositionFlow, 0L)
     }
+
+    /** Lock held. A refusal describes one play, so the next one and the next source start without it. False as [resetBuffering]. */
+    private fun clearRefusal(): Boolean = _playRefusalFlow.value == null || publish(_playRefusalFlow, null)
 
     private fun isCurrent(load: Load): Boolean = !released && currentLoad.value === load
 

@@ -1,7 +1,9 @@
 package io.github.jamal_wia.kmptoolkit.audio.player
 
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInheritanceApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * A headless audio player: load one source, control the transport, observe typed state.
@@ -134,6 +136,17 @@ public interface AudioPlayer : AutoCloseable {
      * @since 7.0.0
      */
     public val isBufferingFlow: StateFlow<Boolean>
+
+    /**
+     * The refusal of the latest [play] the system did not let start, or `null`. After one the state is
+     * [PlayerState.Paused] with the source still loaded, and the value is set before that state is published.
+     * Back to `null` on the next [play], [prepare], [unload] and [release].
+     *
+     * The default is for implementations that never report a refusal.
+     *
+     * @since 8.0.0
+     */
+    public val playRefusalFlow: StateFlow<PlaybackRefusedException?> get() = NeverRefused
 
     /**
      * The playback rate in effect.
@@ -331,3 +344,8 @@ public interface AudioPlayer : AutoCloseable {
 
 /** Skip amount used by [AudioPlayer.seekForward] and [AudioPlayer.seekBackward] by default. */
 public const val DEFAULT_SEEK_AMOUNT_MS: Long = 10_000L
+
+/** The [AudioPlayer.playRefusalFlow] of an implementation that reports no refusal. */
+private val NeverRefused: StateFlow<PlaybackRefusedException?> =
+    MutableStateFlow<PlaybackRefusedException?>(null).asStateFlow()
+

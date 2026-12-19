@@ -11,6 +11,7 @@ import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionCoordinator
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionHoldSlot
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionMode
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionNeed
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionRefusedException
 import io.github.jamal_wia.kmptoolkit.core.audio.SharedAudioSession
 import io.github.jamal_wia.kmptoolkit.core.newReentrantLock
 import kotlinx.cinterop.CValue
@@ -97,8 +98,9 @@ import platform.darwin.dispatch_get_main_queue
  * @param assetBundle bundle searched for [AudioSource.Asset]; see `createAudioPlayer` in this
  *   source set.
  * @param assetSubdirectories bundle subdirectories searched after the bundle root.
- * @param managesAudioSession whether to hold the shared `AVAudioSession` for playback, from a load until the
- *   source is released.
+ * @param managesAudioSession whether to hold the shared `AVAudioSession` for playback, from the first [start]
+ *   until the source is released. A [load] does not claim it, so a source loads while the system would refuse to
+ *   let it play.
  * @param audioSession the coordinator the hold is taken from; another one is injected only by tests.
  * @param resumeOtherApps whether the apps the hold stopped may go on once the session is let go.
  */
@@ -145,7 +147,7 @@ internal class AvPlayerEngine(
     }
 
     /** One loaded source: its AVFoundation objects, observers, and the values the getters return. */
-    private class Session(val player: AVPlayer, val item: AVPlayerItem) {
+    private class Session(val player: AVPlayer, val item: AVPlayerItem, val owner: Any) {
         /** Ends what [AppAudioBus.follow] began for [item]. Main thread only. */
         var untap: () -> Unit = {}
 
@@ -313,7 +315,7 @@ internal class AvPlayerEngine(
             tearDownObserverCell.value = Slot(value)
         }
 
-    /** The session hold of the loaded or loading source; null when the app owns the session. */
+    /** The session hold of the source that was played; null when the app owns the session. */
     private val sessionHold: AudioSessionHoldSlot? =
         if (managesAudioSession) AudioSessionHoldSlot(audioSession) else null
 
@@ -324,15 +326,21 @@ internal class AvPlayerEngine(
     override suspend fun load(source: AudioSource) {
         releaseSource()
         val epoch: Int = releases.load()
-        // The hold of the source before is kept until this load has its own, and given back if it fails.
+        // The hold of the source before is kept for this one, and given back if the load fails.
         val owner = Any()
         sessionHold?.adopt(owner)
         try {
             loadSource(source, epoch, owner)
         } catch (failure: Throwable) {
-            sessionHold?.release(owner)
+            letGo(owner)
             throw failure
         }
+    }
+
+    /** Gives back the hold [owner] has, behind the teardowns already posted to the main queue. */
+    private fun letGo(owner: Any) {
+        val slot: AudioSessionHoldSlot = sessionHold ?: return
+        onMain { slot.release(owner) }
     }
 
     private suspend fun loadSource(source: AudioSource, epoch: Int, owner: Any) {
@@ -345,36 +353,34 @@ internal class AvPlayerEngine(
         // down by the completion handler below.
         // A cell (nothing collects it): the body publishes its session here, a cancelled caller on any thread reads it.
         val installed: MutableStateFlow<Session?> = MutableStateFlow(null)
+        // Set, and looked at by the body before it publishes, under callbackLock: once the caller has left, a body
+        // already running on main can no longer make its session the engine one.
+        val abandoned: MutableStateFlow<Boolean> = MutableStateFlow(false)
         // Published before the epoch is looked at again: a release() either sees this signal and completes it, or has
         // already counted and is seen here, so no release can slip between the epoch read above and the publication.
         val aborted: CompletableDeferred<Unit> = CompletableDeferred()
         val abortSlot: Slot<CompletableDeferred<Unit>?> = Slot(aborted)
         loadAbort.value = abortSlot
         if (releases.load() != epoch) aborted.complete(Unit)
-        val caller: Job? = currentCoroutineContext()[Job]
         val body: Deferred<Session> = mainScope.async {
-            // Not for a load that is already dead when main gets to it: activating the audio session interrupts other
-            // apps' audio, and nothing would undo it. The caller's job is asked too, because a caller on the main
-            // thread that was cancelled resumes, and cancels this body, only after the body has run.
-            val wanted: Boolean = releases.load() == epoch && caller?.isActive != false
-            if (wanted) {
-                sessionHold?.acquire(sessionNeed, owner)
-                // A release() from another thread while the session was being acquired found nothing to give back.
-                if (releases.load() != epoch) sessionHold?.release(owner)
-            }
-
             val item = itemOf(url)
             val created = AVPlayer(playerItem = item)
             created.volume = volume
-            val loading = Session(created, item)
+            val loading = Session(created, item, owner)
             // App-audio capture hears an AVPlayer only through a tap on its item.
             loading.untap = AppAudioBus.follow(item)
-            session.value = loading
-            installed.value = loading
+            // A release() from another thread that ran before the session was visible swapped nothing out; the epoch
+            // tells this load it was released anyway.
+            val published: Boolean = withCallbackLock {
+                val wanted: Boolean = !abandoned.value && releases.load() == epoch
+                if (wanted) {
+                    session.value = loading
+                    installed.value = loading
+                }
+                wanted
+            }
             try {
-                // A release() from another thread that ran before the session was visible swapped nothing out;
-                // the epoch tells this load it was released anyway.
-                check(releases.load() == epoch) { RELEASED_WHILE_LOADING }
+                check(published) { RELEASED_WHILE_LOADING }
                 observeNotifications(loading)
                 awaitReadyToPlay(loading)
                 refresh(loading)
@@ -393,9 +399,7 @@ internal class AvPlayerEngine(
                 // A load that throws or is cancelled leaves nothing playable behind (see PlaybackEngine).
                 // compareAndSet so a concurrent release() that already took the session tears it down
                 // exactly once.
-                if (session.compareAndSet(loading, null)) tearDown(loading)
-                // The caller may have left before this body took the hold, so the body gives it back too.
-                sessionHold?.release(owner)
+                if (!published || session.compareAndSet(loading, null)) tearDown(loading)
                 throw failure
             }
         }
@@ -404,6 +408,7 @@ internal class AvPlayerEngine(
         // its session is swapped out here, unless release() or the body's own catch already took it (compareAndSet:
         // torn down exactly once). Nothing here waits for main.
         fun abandon(cancelBody: Boolean) {
+            withCallbackLock { abandoned.value = true }
             if (cancelBody) body.cancel()
             // The swap is atomic and needs no main thread, so the engine holds nothing the moment load returns; only the
             // teardown of the native objects is posted to main.
@@ -414,7 +419,6 @@ internal class AvPlayerEngine(
                 if (cause == null) {
                     val orphan: Session = body.getCompleted()
                     if (session.compareAndSet(orphan, null)) onMain { tearDown(orphan) }
-                    sessionHold?.release(owner)
                 }
             }
         }
@@ -426,7 +430,7 @@ internal class AvPlayerEngine(
             } ?: run {
                 // A body that already published its session is cancelled so its polling ends now (release() swapped the
                 // session out and posted its teardown). One that has not started is left to run: when main turns it finds
-                // the engine released, leaves the audio session alone and tears down whatever it created exactly once.
+                // the engine released and tears down whatever it created exactly once.
                 abandon(cancelBody = installed.value != null)
                 throw IllegalStateException(RELEASED_WHILE_LOADING)
             }
@@ -455,6 +459,8 @@ internal class AvPlayerEngine(
         onMain {
             val current: Session = session.value ?: return@onMain
             current.wantsToPlay = true
+            // Every start claims again: the system may have deactivated the session since the last one.
+            if (!claimSession(current)) return@onMain
             if (looping && restsAtEnd(current)) {
                 // The end of a looping source the app seeked onto: AVPlayer may have posted it already and does not
                 // post it again, so waiting for it could leave the source standing there. It goes round from here.
@@ -470,6 +476,27 @@ internal class AvPlayerEngine(
             }
             refresh(current)
         }
+    }
+
+    /**
+     * Main thread. Takes or renews the session hold for [current]. False when the system refused it: nothing plays,
+     * the source stays loaded and the listener has been told.
+     */
+    private fun claimSession(current: Session): Boolean {
+        val slot: AudioSessionHoldSlot = sessionHold ?: return true
+        try {
+            slot.acquire(sessionNeed, current.owner)
+        } catch (refusal: AudioSessionRefusedException) {
+            current.wantsToPlay = false
+            current.player.pause()
+            refresh(current)
+            ifCurrent(current) {
+                onStartRefused(PlaybackRefusedException(refusal.errorDomain, refusal.errorCode, refusal))
+            }
+            return false
+        }
+        // A release() on another thread meanwhile has posted the release of the hold behind this block.
+        return session.value === current
     }
 
     override fun pause() {

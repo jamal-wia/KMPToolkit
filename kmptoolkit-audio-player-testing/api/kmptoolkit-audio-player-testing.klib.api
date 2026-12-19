@@ -66,6 +66,9 @@ final class io.github.jamal_wia.kmptoolkit.audio.player.testing/FakePlaybackEngi
         final fun <get-positionMs>(): kotlin/Long // io.github.jamal_wia.kmptoolkit.audio.player.testing/FakePlaybackEngine.positionMs.<get-positionMs>|<get-positionMs>(){}[0]
     final var releaseCount // io.github.jamal_wia.kmptoolkit.audio.player.testing/FakePlaybackEngine.releaseCount|{}releaseCount[0]
         final fun <get-releaseCount>(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.player.testing/FakePlaybackEngine.releaseCount.<get-releaseCount>|<get-releaseCount>(){}[0]
+    final var startRefusal // io.github.jamal_wia.kmptoolkit.audio.player.testing/FakePlaybackEngine.startRefusal|{}startRefusal[0]
+        final fun <get-startRefusal>(): io.github.jamal_wia.kmptoolkit.audio.player/PlaybackRefusedException? // io.github.jamal_wia.kmptoolkit.audio.player.testing/FakePlaybackEngine.startRefusal.<get-startRefusal>|<get-startRefusal>(){}[0]
+        final fun <set-startRefusal>(io.github.jamal_wia.kmptoolkit.audio.player/PlaybackRefusedException?) // io.github.jamal_wia.kmptoolkit.audio.player.testing/FakePlaybackEngine.startRefusal.<set-startRefusal>|<set-startRefusal>(io.github.jamal_wia.kmptoolkit.audio.player.PlaybackRefusedException?){}[0]
 
     final fun advancePositionBy(kotlin/Long) // io.github.jamal_wia.kmptoolkit.audio.player.testing/FakePlaybackEngine.advancePositionBy|advancePositionBy(kotlin.Long){}[0]
     final fun advancePositionTo(kotlin/Long) // io.github.jamal_wia.kmptoolkit.audio.player.testing/FakePlaybackEngine.advancePositionTo|advancePositionTo(kotlin.Long){}[0]

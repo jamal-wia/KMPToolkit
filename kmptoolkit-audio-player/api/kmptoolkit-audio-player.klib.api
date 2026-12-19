@@ -99,6 +99,8 @@ abstract interface io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer : kot
         abstract fun <get-stateFlow>(): kotlinx.coroutines.flow/StateFlow<io.github.jamal_wia.kmptoolkit.audio.player/PlayerState> // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.stateFlow.<get-stateFlow>|<get-stateFlow>(){}[0]
     abstract val volumeFlow // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.volumeFlow|{}volumeFlow[0]
         abstract fun <get-volumeFlow>(): kotlinx.coroutines.flow/StateFlow<kotlin/Float> // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.volumeFlow.<get-volumeFlow>|<get-volumeFlow>(){}[0]
+    open val playRefusalFlow // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.playRefusalFlow|{}playRefusalFlow[0]
+        open fun <get-playRefusalFlow>(): kotlinx.coroutines.flow/StateFlow<io.github.jamal_wia.kmptoolkit.audio.player/PlaybackRefusedException?> // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.playRefusalFlow.<get-playRefusalFlow>|<get-playRefusalFlow>(){}[0]
     open val playbackSpeed // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.playbackSpeed|{}playbackSpeed[0]
         open fun <get-playbackSpeed>(): kotlin/Float // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayer.playbackSpeed.<get-playbackSpeed>|<get-playbackSpeed>(){}[0]
 
@@ -141,6 +143,7 @@ abstract interface io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngineLis
     abstract fun onBufferingChanged(kotlin/Boolean) // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngineListener.onBufferingChanged|onBufferingChanged(kotlin.Boolean){}[0]
     abstract fun onCompleted() // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngineListener.onCompleted|onCompleted(){}[0]
     abstract fun onFailed(kotlin/Throwable) // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngineListener.onFailed|onFailed(kotlin.Throwable){}[0]
+    open fun onStartRefused(io.github.jamal_wia.kmptoolkit.audio.player/PlaybackRefusedException) // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackEngineListener.onStartRefused|onStartRefused(io.github.jamal_wia.kmptoolkit.audio.player.PlaybackRefusedException){}[0]
 }
 
 sealed interface <#A: out kotlin/Any?> io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult { // io.github.jamal_wia.kmptoolkit.audio.player.live/LiveResult|null[0]
@@ -586,6 +589,15 @@ final class io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerLoadTimeoutEx
 
 final class io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerReleasedException : kotlin/IllegalStateException { // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerReleasedException|null[0]
     constructor <init>() // io.github.jamal_wia.kmptoolkit.audio.player/AudioPlayerReleasedException.<init>|<init>(){}[0]
+}
+
+final class io.github.jamal_wia.kmptoolkit.audio.player/PlaybackRefusedException : kotlin/IllegalStateException { // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackRefusedException|null[0]
+    constructor <init>(kotlin/String? = ..., kotlin/Long? = ..., kotlin/Throwable? = ...) // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackRefusedException.<init>|<init>(kotlin.String?;kotlin.Long?;kotlin.Throwable?){}[0]
+
+    final val code // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackRefusedException.code|{}code[0]
+        final fun <get-code>(): kotlin/Long? // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackRefusedException.code.<get-code>|<get-code>(){}[0]
+    final val domain // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackRefusedException.domain|{}domain[0]
+        final fun <get-domain>(): kotlin/String? // io.github.jamal_wia.kmptoolkit.audio.player/PlaybackRefusedException.domain.<get-domain>|<get-domain>(){}[0]
 }
 
 final const val io.github.jamal_wia.kmptoolkit.audio.player/DEFAULT_SEEK_AMOUNT_MS // io.github.jamal_wia.kmptoolkit.audio.player/DEFAULT_SEEK_AMOUNT_MS|{}DEFAULT_SEEK_AMOUNT_MS[0]

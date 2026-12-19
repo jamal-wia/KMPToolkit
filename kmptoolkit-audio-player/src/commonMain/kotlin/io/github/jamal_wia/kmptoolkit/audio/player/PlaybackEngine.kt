@@ -112,7 +112,10 @@ public interface PlaybackEngine {
      */
     public suspend fun load(source: AudioSource)
 
-    /** Starts or resumes output at the current playhead. */
+    /**
+     * Starts or resumes output at the current playhead. A platform that does not let output start leaves the source
+     * loaded and reports [PlaybackEngineListener.onStartRefused], from inside this call or later; it does not throw.
+     */
     public fun start()
 
     /** Suspends output, leaving the playhead in place. */
@@ -224,6 +227,15 @@ public interface PlaybackEngineListener {
      * @since 7.0.0
      */
     public fun onBufferingChanged(isBuffering: Boolean)
+
+    /**
+     * The platform did not let a [PlaybackEngine.start] begin; the source stays loaded and nothing is playing. The
+     * player pauses the engine, settles on [PlayerState.Paused] and publishes [refusal] through
+     * [AudioPlayer.playRefusalFlow]. The default ignores it.
+     *
+     * @since 8.0.0
+     */
+    public fun onStartRefused(refusal: PlaybackRefusedException) {}
 }
 
 /**

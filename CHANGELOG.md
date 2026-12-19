@@ -51,11 +51,14 @@ player joins the audio player, and the iOS audio and video modules share one aud
 - `kmptoolkit-audio-recorder`, `kmptoolkit-audio-player`, `kmptoolkit-video-player` (iOS): one coordinator now owns the
   audio session. A player loading during a recording keeps `PlayAndRecord` instead of switching to `Playback`, and
   releasing the last holder restores the category, mode and options found before (a player used to leave the session in
-  `Playback`). A session the system refuses to configure or activate now fails the load (`PlayerState.Error`,
-  `VideoPlayerState.Error`) instead of being ignored.
+  `Playback`). A session the system refuses to configure or activate is no longer ignored: a video load fails
+  (`VideoPlayerState.Error`), an audio play is refused (`AudioPlayer.playRefusalFlow`).
 
 ### Added
 
+- `kmptoolkit-audio-player`: `PlaybackRefusedException`, `AudioPlayer.playRefusalFlow`,
+  `PlaybackEngineListener.onStartRefused` and `FakePlaybackEngine.startRefusal`: a play the system refuses is told apart
+  from a file that cannot be played, and the source stays loaded.
 - `kmptoolkit-audio-recorder`: `InputSelection.ConnectedHeadset(priority, preferHighQuality)` and `HeadsetKind`: record
   from whichever headset is connected (by default wired, then USB, then Bluetooth; the order and the kinds taken are the
   app's), else the built-in microphone, following arrivals and removals for the whole recording without restarting it.
@@ -206,6 +209,9 @@ player joins the audio player, and the iOS audio and video modules share one aud
 
 ### Fixed
 
+- `kmptoolkit-audio-player` (iOS): the file player claims the audio session at `play`, not at `prepare`, so a file loads
+  during a phone call. A refused session no longer fails the load; it leaves the player `Paused` and is reported through
+  `playRefusalFlow`.
 - `kmptoolkit-audio-player` (iOS): music of other apps stopped by a player, or by a recording followed by playback,
   is now told it may continue once the suite lets go of the session (`unload`, `release`, the end of the recording),
   whatever the order the holders are released in. The file player takes `resumeOtherApps` (default `true`); the live

@@ -70,6 +70,18 @@ A failure *after* loading succeeded — a stream that dies mid-track — arrives
 Recovering means preparing again. There is no `retry()`: the source you want to retry with is
 information only you have.
 
+### A play the system refuses
+
+On iOS the system may refuse to start a loaded source, during a phone call for example. That is not an `Error`: the
+player is `Paused`, the source stays loaded, and `playRefusalFlow` holds the `PlaybackRefusedException`. Offer `play()`
+again.
+
+```kotlin
+player.playRefusalFlow.collect { refusal: PlaybackRefusedException? ->
+    if (refusal != null) showCannotPlayNow()
+}
+```
+
 ## The release contract
 
 A player owns a native handle and a polling coroutine, and garbage collection reclaims neither.
