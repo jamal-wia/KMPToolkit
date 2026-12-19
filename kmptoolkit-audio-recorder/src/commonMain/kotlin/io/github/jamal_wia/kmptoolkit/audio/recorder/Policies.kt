@@ -14,7 +14,8 @@ import kotlin.time.Duration.Companion.seconds
 public enum class InterruptionPolicy { STOP, CONTINUE }
 
 /**
- * What the loss of the input device does to a recording.
+ * What the loss of the input device does to a recording. It does not apply to [InputSelection.ConnectedHeadset],
+ * which follows the headsets instead.
  *
  * @since 8.0.0
  */
@@ -34,7 +35,8 @@ public enum class DeviceLossPolicy { FOLLOW_SYSTEM, STOP }
  * [RecordingEvent.OutputChanged].
  *
  * A connected headset normally carries the playback, and a Bluetooth headset keeps its music quality unless the
- * input selection takes its microphone ([InputSelection.BluetoothHeadset]); with echo cancellation on, the system
+ * input selection takes its microphone ([InputSelection.BluetoothHeadset], or [InputSelection.ConnectedHeadset] while
+ * a Bluetooth headset is the input); with echo cancellation on, the system
  * may narrow the routes to those fit for a call, so check the reported output. [builtInOutput] matters only when
  * no headset is connected. Playback the device plays aloud is heard by the microphone unless echo cancellation is
  * on. Echo cancellation can lower other audio whatever is asked here.

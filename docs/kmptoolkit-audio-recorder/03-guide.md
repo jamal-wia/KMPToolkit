@@ -302,7 +302,8 @@ Ask for 8, 12, 16, 24 or 48 kHz, mono or stereo. AAC stays unavailable on Linux:
 | `ProjectionStopped` | the Android projection stopped or the broadcast ended |
 
 With `InterruptionPolicy.CONTINUE` the first two carry on when the system allows it; the gap is reported. The default
-`DeviceLossPolicy.FOLLOW_SYSTEM` keeps recording from whatever the system chooses.
+`DeviceLossPolicy.FOLLOW_SYSTEM` keeps recording from whatever the system chooses. Neither value applies to
+`InputSelection.ConnectedHeadset`, below: there losing a headset is no loss.
 
 ## Watching events
 
@@ -310,6 +311,38 @@ With `InterruptionPolicy.CONTINUE` the first two carry on when the system allows
 `InputSilenced`, `OutputChanged`, `AudioLost`, `Interrupted`, `InterruptionEnded`, `ProcessingChanged`, `SilenceChanged`,
 `MonitoringStopped`, `TriggerFired`, `OutputFailed`, `PartCompleted`, `ExtensionFileFailed`, `EventsLost`. Collect before `prepare` to see
 everything.
+
+## Whichever headset is connected
+
+For a user who never thinks about microphones (reading aloud, dictation, a voice message, a lesson):
+
+```kotlin
+val request = RecordingRequest(
+    outputs = RecordingOutputs(files = listOf(WavOutput())),
+    sources = AudioSources.microphone(InputSelection.ConnectedHeadset()),
+)
+```
+
+A wired or USB headset records if there is one, else a Bluetooth headset, else the phone. Headsets may be put on and
+taken off at any time, also during a pause; the recording goes on in the same files and stream with the same format,
+and `input` / `InputChanged` say what records now. Audio lost at a switch is reported as `AudioLost`, as far as the
+platform can tell.
+
+The order is yours. The first connected kind of the list records, a kind that is not listed is never taken, and the
+phone's microphone is always the last resort:
+
+```kotlin
+InputSelection.ConnectedHeadset(listOf(HeadsetKind.BLUETOOTH, HeadsetKind.WIRED, HeadsetKind.USB))  // earbuds first
+InputSelection.ConnectedHeadset(listOf(HeadsetKind.WIRED, HeadsetKind.USB))                          // never Bluetooth
+```
+
+A higher kind that arrives takes over, a lower one does not. An empty list, or a kind twice, is an
+`IllegalArgumentException`.
+
+A Bluetooth headset is brought up without holding the recording: it goes on from the current microphone until the link
+is up, and if the link cannot be made it simply stays there. While a Bluetooth headset is the input, playback goes
+through its call link, in **call quality**, and follows back when it leaves; a playback policy's built-in output
+applies only while no headset is connected.
 
 ## Recording in the background
 

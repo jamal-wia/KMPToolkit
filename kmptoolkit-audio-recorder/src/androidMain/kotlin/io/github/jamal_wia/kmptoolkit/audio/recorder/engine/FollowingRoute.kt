@@ -75,6 +75,8 @@ internal class FollowingRoute(
             binding = bound
             pin(record, pinned)
         }
+        // What was submitted while the lock was held ran inside it: its events leave here.
+        flush()
         record.setRoutingListener {
             lock.submit { onRouting(bound) }
             flush()
@@ -92,7 +94,7 @@ internal class FollowingRoute(
         val known: PlatformDevice? = lock.exclusive { current(record) }
         val device: PlatformDevice? = known
             ?: withTimeoutOrNull(ROUTE_WAIT) { find(routed.filterNotNull().first()) }
-        return lock.exclusive { describe(device, record).also { reported = it } }
+        return lock.exclusive { describe(device, record).also { reported = it } }.also { flush() }
     }
 
     /** A pause released the input: a headset given up on is tried again, and the call mode asked for once more. */

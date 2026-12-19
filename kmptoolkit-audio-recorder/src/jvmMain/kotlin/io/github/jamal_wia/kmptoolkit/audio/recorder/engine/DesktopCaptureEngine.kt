@@ -343,8 +343,9 @@ internal class DesktopCaptureEngine(
         private val over: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
         /**
-         * Orders the moves of a followed headset against the calls of the recorder. A device or stream callback only
-         * submits to it: a callback that waited could stand in the way of the stream it is being stopped with.
+         * Orders the moves of a followed headset against the opening and starting of streams. A move stops a stream,
+         * which waits for its callbacks, so nothing a callback can reach may wait for this lock: callbacks only submit,
+         * and [stop], [pause] and [dispose] stay lock-free, safe by the compare-and-set of the stream.
          */
         private val switching: StateMachineLock = StateMachineLock()
 
@@ -433,19 +434,20 @@ internal class DesktopCaptureEngine(
             return if (failure == null) EngineCallResult.Success else EngineCallResult.Failure(failure)
         }
 
-        fun pause(): EngineCallResult = switching.exclusive { pauseNow() }
-
-        private fun pauseNow(): EngineCallResult {
+        fun pause(): EngineCallResult {
             paused.value = true
             if (request.pause == PauseBehavior.RELEASE_INPUT) tracks.forEach { it.release() }
             return EngineCallResult.Success
         }
 
-        fun resume(): EngineCallResult = switching.exclusive { resumeNow() }
+        fun resume(): EngineCallResult {
+            // Also after an interruption that paused nothing, such as a suspension: the streams that run are kept.
+            // Looked at before the lock: such a resume may come from a stream callback.
+            if (!paused.value) return EngineCallResult.Success
+            return switching.exclusive { resumeNow() }
+        }
 
         private fun resumeNow(): EngineCallResult {
-            // Also after an interruption that paused nothing, such as a suspension: the streams that run are kept.
-            if (!paused.value) return EngineCallResult.Success
             tracks.forEach { it.forgetDelivery() }
             if (request.pause == PauseBehavior.KEEP_INPUT) {
                 tracks.forEach { it.announceNextAudio() }
@@ -472,14 +474,14 @@ internal class DesktopCaptureEngine(
 
         fun stop() {
             stopped.value = true
-            switching.exclusive { tracks.forEach { it.halt() } }
+            tracks.forEach { it.halt() }
         }
 
         fun dispose() {
             if (!disposed.compareAndSet(expect = false, update = true)) return
             stop()
             watchers.cancel()
-            switching.exclusive { tracks.forEach { it.release() } }
+            tracks.forEach { it.release() }
         }
 
         private fun emit(track: Int, event: EngineEvent) {
