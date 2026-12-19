@@ -92,30 +92,44 @@ class AndroidDownloaderCancelAllRound3Test {
         var activeAfterCancel = 0
         var portBusyAfterCancel = 0
         var reached = 0
+        // How long the last observed request took from its call to its transfer, on this machine.
+        var requestNanos = 0L
         repeat(3000) { round: Int ->
+            val calling = CountDownLatch(1)
+            val enqueuedBefore: Int = port.enqueues.get()
+            val calledAt: Long = System.nanoTime()
             val caller = thread(name = "caller") {
+                calling.countDown()
                 runCatching { runBlocking { engine.ensureAvailable(unit) } }
             }
-            // A few microseconds, so the cancel lands at different points of the request.
-            val until: Long = System.nanoTime() + (round % 60) * 1_000L
-            while (System.nanoTime() < until) Thread.onSpinWait()
+            assertTrue(calling.await(10, TimeUnit.SECONDS), "round $round: the caller never started")
+            if (round % 2 == 0) {
+                // The request has its transfer, so this cancel certainly has a request to reach.
+                awaitProgress("round $round: the request never reached the port") { port.enqueues.get() > enqueuedBefore }
+                requestNanos = System.nanoTime() - calledAt
+            } else {
+                // The cancel lands at different points of the request, scaled to how long one takes here.
+                val until: Long = System.nanoTime() + requestNanos * (round % 60) / 50
+                while (System.nanoTime() < until) Thread.onSpinWait()
+            }
             runBlocking { engine.cancelAllDownloads() }
+            val enqueuedAtReturn: Int = port.enqueues.get()
             val active: Boolean = runBlocking { engine.hasActiveUnitDownload() }
             val portBusy: Boolean = unit.id in port.inProgress
-            // A request the cancel reached ends at once. One that only started after the cancel is a new
-            // request and keeps waiting: its state says nothing about the cancel, so it is not counted.
-            caller.join(300)
-            if (!caller.isAlive) {
+            // A request the cancel reached ends by itself and never enqueues after it. One that only started after
+            // the cancel is a new request and enqueues its own transfer: its state says nothing about the cancel,
+            // so it is not counted. One of the two always happens, so neither is judged by how long it takes.
+            awaitProgress("round $round: the request neither ended nor started its transfer") {
+                !caller.isAlive || port.enqueues.get() > enqueuedAtReturn
+            }
+            if (port.enqueues.get() == enqueuedAtReturn) {
                 reached++
                 if (active) activeAfterCancel++
                 if (portBusy) portBusyAfterCancel++
             } else {
-                val deadline: Long = System.currentTimeMillis() + 10_000
-                while (caller.isAlive && System.currentTimeMillis() < deadline) {
-                    runBlocking { engine.cancelAllDownloads() }
-                    caller.join(5)
-                }
-                assertTrue(!caller.isAlive, "round $round: a request never ended after repeated cancels")
+                runBlocking { engine.cancelAllDownloads() }
+                caller.join(10_000)
+                assertTrue(!caller.isAlive, "round $round: a request never ended after its cancel")
             }
         }
         assertTrue(reached > 100, "only $reached requests were reached by the cancel: the race is not exercised")
@@ -124,6 +138,15 @@ class AndroidDownloaderCancelAllRound3Test {
             activeAfterCancel to portBusyAfterCancel,
             "of $reached races: hasActiveUnitDownload true after the cancel in $activeAfterCancel, port still holding the transfer in $portBusyAfterCancel",
         )
+    }
+
+    /** Yields until [done]; the bound only turns a request that never moves into a failure. */
+    private fun awaitProgress(stuck: String, done: () -> Boolean) {
+        val deadline: Long = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (!done()) {
+            assertTrue(System.nanoTime() < deadline, stuck)
+            Thread.yield()
+        }
     }
 
     /** A port whose enqueueDownload parks inside the call until [release] is counted down. */
