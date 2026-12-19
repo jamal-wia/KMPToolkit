@@ -50,6 +50,7 @@ abstract interface io.github.jamal_wia.kmptoolkit.video.player/VideoPlaybackEngi
     abstract fun onCompleted() // io.github.jamal_wia.kmptoolkit.video.player/VideoPlaybackEngineListener.onCompleted|onCompleted(){}[0]
     abstract fun onFailed(kotlin/Throwable) // io.github.jamal_wia.kmptoolkit.video.player/VideoPlaybackEngineListener.onFailed|onFailed(kotlin.Throwable){}[0]
     abstract fun onVideoSizeChanged(io.github.jamal_wia.kmptoolkit.video.player/VideoSize?) // io.github.jamal_wia.kmptoolkit.video.player/VideoPlaybackEngineListener.onVideoSizeChanged|onVideoSizeChanged(io.github.jamal_wia.kmptoolkit.video.player.VideoSize?){}[0]
+    open fun onStartRefused(io.github.jamal_wia.kmptoolkit.video.player/PlaybackRefusedException) // io.github.jamal_wia.kmptoolkit.video.player/VideoPlaybackEngineListener.onStartRefused|onStartRefused(io.github.jamal_wia.kmptoolkit.video.player.PlaybackRefusedException){}[0]
 }
 
 abstract interface io.github.jamal_wia.kmptoolkit.video.player/VideoPlayer : kotlin/AutoCloseable { // io.github.jamal_wia.kmptoolkit.video.player/VideoPlayer|null[0]
@@ -73,6 +74,8 @@ abstract interface io.github.jamal_wia.kmptoolkit.video.player/VideoPlayer : kot
         abstract fun <get-videoSizeFlow>(): kotlinx.coroutines.flow/StateFlow<io.github.jamal_wia.kmptoolkit.video.player/VideoSize?> // io.github.jamal_wia.kmptoolkit.video.player/VideoPlayer.videoSizeFlow.<get-videoSizeFlow>|<get-videoSizeFlow>(){}[0]
     abstract val volumeFlow // io.github.jamal_wia.kmptoolkit.video.player/VideoPlayer.volumeFlow|{}volumeFlow[0]
         abstract fun <get-volumeFlow>(): kotlinx.coroutines.flow/StateFlow<kotlin/Float> // io.github.jamal_wia.kmptoolkit.video.player/VideoPlayer.volumeFlow.<get-volumeFlow>|<get-volumeFlow>(){}[0]
+    open val playRefusalFlow // io.github.jamal_wia.kmptoolkit.video.player/VideoPlayer.playRefusalFlow|{}playRefusalFlow[0]
+        open fun <get-playRefusalFlow>(): kotlinx.coroutines.flow/StateFlow<io.github.jamal_wia.kmptoolkit.video.player/PlaybackRefusedException?> // io.github.jamal_wia.kmptoolkit.video.player/VideoPlayer.playRefusalFlow.<get-playRefusalFlow>|<get-playRefusalFlow>(){}[0]
 
     abstract fun pause() // io.github.jamal_wia.kmptoolkit.video.player/VideoPlayer.pause|pause(){}[0]
     abstract fun play() // io.github.jamal_wia.kmptoolkit.video.player/VideoPlayer.play|play(){}[0]
@@ -215,6 +218,15 @@ sealed interface io.github.jamal_wia.kmptoolkit.video.player/VideoSource { // io
     }
 }
 
+final class io.github.jamal_wia.kmptoolkit.video.player/PlaybackRefusedException : kotlin/IllegalStateException { // io.github.jamal_wia.kmptoolkit.video.player/PlaybackRefusedException|null[0]
+    constructor <init>(kotlin/String? = ..., kotlin/Long? = ..., kotlin/Throwable? = ...) // io.github.jamal_wia.kmptoolkit.video.player/PlaybackRefusedException.<init>|<init>(kotlin.String?;kotlin.Long?;kotlin.Throwable?){}[0]
+
+    final val code // io.github.jamal_wia.kmptoolkit.video.player/PlaybackRefusedException.code|{}code[0]
+        final fun <get-code>(): kotlin/Long? // io.github.jamal_wia.kmptoolkit.video.player/PlaybackRefusedException.code.<get-code>|<get-code>(){}[0]
+    final val domain // io.github.jamal_wia.kmptoolkit.video.player/PlaybackRefusedException.domain|{}domain[0]
+        final fun <get-domain>(): kotlin/String? // io.github.jamal_wia.kmptoolkit.video.player/PlaybackRefusedException.domain.<get-domain>|<get-domain>(){}[0]
+}
+
 final class io.github.jamal_wia.kmptoolkit.video.player/VideoPlayerConfig { // io.github.jamal_wia.kmptoolkit.video.player/VideoPlayerConfig|null[0]
     constructor <init>(kotlin/Long = ..., kotlin/Float = ..., kotlin/Float = ...) // io.github.jamal_wia.kmptoolkit.video.player/VideoPlayerConfig.<init>|<init>(kotlin.Long;kotlin.Float;kotlin.Float){}[0]
 
@@ -273,4 +285,4 @@ final val io.github.jamal_wia.kmptoolkit.video.player/progress // io.github.jama
 
 final fun (io.github.jamal_wia.kmptoolkit.video.player/VideoPlayer).io.github.jamal_wia.kmptoolkit.video.player/avPlayerOrNull(): platform.AVFoundation/AVPlayer? // io.github.jamal_wia.kmptoolkit.video.player/avPlayerOrNull|avPlayerOrNull@io.github.jamal_wia.kmptoolkit.video.player.VideoPlayer(){}[0]
 final fun io.github.jamal_wia.kmptoolkit.video.player/createVideoPlayer(io.github.jamal_wia.kmptoolkit.video.player/VideoPlaybackEngine, io.github.jamal_wia.kmptoolkit.video.player/VideoPlayerConfig = ..., kotlin.coroutines/CoroutineContext = ...): io.github.jamal_wia.kmptoolkit.video.player/VideoPlayer // io.github.jamal_wia.kmptoolkit.video.player/createVideoPlayer|createVideoPlayer(io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngine;io.github.jamal_wia.kmptoolkit.video.player.VideoPlayerConfig;kotlin.coroutines.CoroutineContext){}[0]
-final fun io.github.jamal_wia.kmptoolkit.video.player/createVideoPlayer(io.github.jamal_wia.kmptoolkit.video.player/VideoPlayerConfig = ..., platform.Foundation/NSBundle = ..., kotlin.collections/List<kotlin/String> = ..., kotlin/Boolean = ..., kotlin.coroutines/CoroutineContext = ...): io.github.jamal_wia.kmptoolkit.video.player/VideoPlayer // io.github.jamal_wia.kmptoolkit.video.player/createVideoPlayer|createVideoPlayer(io.github.jamal_wia.kmptoolkit.video.player.VideoPlayerConfig;platform.Foundation.NSBundle;kotlin.collections.List<kotlin.String>;kotlin.Boolean;kotlin.coroutines.CoroutineContext){}[0]
+final fun io.github.jamal_wia.kmptoolkit.video.player/createVideoPlayer(io.github.jamal_wia.kmptoolkit.video.player/VideoPlayerConfig = ..., platform.Foundation/NSBundle = ..., kotlin.collections/List<kotlin/String> = ..., kotlin/Boolean = ..., kotlin.coroutines/CoroutineContext = ..., kotlin/Boolean = ...): io.github.jamal_wia.kmptoolkit.video.player/VideoPlayer // io.github.jamal_wia.kmptoolkit.video.player/createVideoPlayer|createVideoPlayer(io.github.jamal_wia.kmptoolkit.video.player.VideoPlayerConfig;platform.Foundation.NSBundle;kotlin.collections.List<kotlin.String>;kotlin.Boolean;kotlin.coroutines.CoroutineContext;kotlin.Boolean){}[0]

@@ -6,6 +6,7 @@ import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionCoordinator
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionHoldSlot
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionMode
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionNeed
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionRefusedException
 import io.github.jamal_wia.kmptoolkit.core.audio.SharedAudioSession
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -20,6 +21,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
@@ -102,9 +104,11 @@ import platform.darwin.dispatch_get_main_queue
  *
  * @param assetBundle bundle searched for [VideoSource.Asset].
  * @param assetSubdirectories bundle subdirectories searched, in order, after the bundle root.
- * @param managesAudioSession whether to hold the shared `AVAudioSession` for movie playback, from a load until the
- *   source is released.
+ * @param managesAudioSession whether to hold the shared `AVAudioSession` for movie playback, from the first [start]
+ *   until the source is released. A [load] does not claim it, so a source loads while the system would refuse to
+ *   let it play.
  * @param audioSession the coordinator the hold is taken from; another one is injected only by tests.
+ * @param resumeOtherApps whether the apps the hold stopped may go on once the session is let go.
  */
 @OptIn(ExperimentalForeignApi::class, ExperimentalAtomicApi::class, ToolkitInternalApi::class)
 internal class AvPlayerVideoEngine(
@@ -112,17 +116,27 @@ internal class AvPlayerVideoEngine(
     private val assetSubdirectories: List<String>,
     managesAudioSession: Boolean,
     audioSession: AudioSessionCoordinator,
-) : VideoPlaybackEngine {
+    resumeOtherApps: Boolean = true,
+) : VideoPlaybackEngine, SourceReplacingEngine {
 
     /** The engine over the process-wide audio session. */
     constructor(
         assetBundle: NSBundle,
         assetSubdirectories: List<String>,
         managesAudioSession: Boolean,
-    ) : this(assetBundle, assetSubdirectories, managesAudioSession, SharedAudioSession)
+        resumeOtherApps: Boolean = true,
+    ) : this(assetBundle, assetSubdirectories, managesAudioSession, SharedAudioSession, resumeOtherApps)
+
+    private val sessionNeed: AudioSessionNeed = AudioSessionNeed(
+        input = false,
+        mode = AudioSessionMode.MOVIE_PLAYBACK,
+        owner = "kmptoolkit-video-player",
+        leavesOthersStopped = !resumeOtherApps,
+        interruptsOthers = resumeOtherApps,
+    )
 
     /** One loaded source: its AVFoundation objects, observers, and the values the getters return. */
-    private class Session(val asset: AVURLAsset, val item: AVPlayerItem) {
+    private class Session(val asset: AVURLAsset, val item: AVPlayerItem, val owner: Any) {
         /** Ends what [AppAudioBus.follow] began for [item]. Main thread only. */
         var untap: () -> Unit = {}
 
@@ -147,6 +161,9 @@ internal class AvPlayerVideoEngine(
         var isBuffering: Boolean = false
         var videoSize: VideoSize? = null
         var hasFailed: Boolean = false
+
+        /** Whether the app last asked to play ([start] without a later [pause]); a looping restart honours it. */
+        var wantsToPlay: Boolean = false
     }
 
     // A cell (MutableStateFlow, nothing collects it): release() is non-suspending and may run on any
@@ -218,7 +235,7 @@ internal class AvPlayerVideoEngine(
             }
         }
 
-    /** The session hold of the loaded or loading source; null when the app owns the session. */
+    /** The session hold of the source that was played; null when the app owns the session. */
     private val sessionHold: AudioSessionHoldSlot? =
         if (managesAudioSession) AudioSessionHoldSlot(audioSession) else null
 
@@ -236,13 +253,18 @@ internal class AvPlayerVideoEngine(
     override suspend fun load(source: VideoSource) {
         releaseSource()
         val epoch: Int = releases.value
-        // The hold of the source before is kept until this load has its own, and given back if it fails.
+        // The hold of the source before is kept for this one, and given back if the load fails (not if it is cancelled).
         val owner = Any()
-        sessionHold?.adopt(owner)
+        // On main: behind a start already queued there, whose claim would otherwise stay with the source before.
+        sessionHold?.let { slot: AudioSessionHoldSlot -> onMain { slot.adopt(owner) } }
         try {
             loadSource(source, epoch, owner)
         } catch (failure: Throwable) {
-            sessionHold?.let { slot: AudioSessionHoldSlot -> onMain { slot.release(owner) } }
+            // A cancelled load keeps the hold: the load that replaced it takes it over, and a caller that gave up makes
+            // the player release the engine, which lets it go.
+            if (currentCoroutineContext().isActive) {
+                sessionHold?.let { slot: AudioSessionHoldSlot -> onMain { slot.release(owner) } }
+            }
             throw failure
         }
     }
@@ -276,7 +298,7 @@ internal class AvPlayerVideoEngine(
         check(releases.value == epoch) { "The engine was released while loading" }
         val asset = AVURLAsset(uRL = url, options = options)
         val item = AVPlayerItem(asset = asset)
-        val loading = Session(asset, item)
+        val loading = Session(asset, item, owner)
         onCreated(loading)
         // App-audio capture hears an AVPlayer only through a tap on its item.
         loading.untap = AppAudioBus.follow(item)
@@ -285,9 +307,6 @@ internal class AvPlayerVideoEngine(
             // A release() counts itself before it swaps the session: one that came before the line above
             // is seen here, a later one takes this session itself.
             check(releases.value == epoch) { "The engine was released while loading" }
-            sessionHold?.acquire(SESSION_NEED, owner)
-            // A release() from another thread while the session was being acquired found nothing to give back.
-            if (releases.value != epoch) sessionHold?.release(owner)
             observeNotifications(loading)
             val current: AVPlayer = player
             current.volume = volume
@@ -314,6 +333,9 @@ internal class AvPlayerVideoEngine(
     override fun start() {
         onMain {
             val current: Session = session.value ?: return@onMain
+            current.wantsToPlay = true
+            // Every start claims again: the system may have deactivated the session since the last one.
+            if (!claimSession(current)) return@onMain
             val avPlayer: AVPlayer = player
             avPlayer.play()
             // Right after play() the player is usually still waiting to reach its rate, so the rate
@@ -323,9 +345,33 @@ internal class AvPlayerVideoEngine(
         }
     }
 
+    /**
+     * Main thread. Takes or renews the session hold for [current]. False when the system refused it: nothing plays,
+     * the source stays loaded and the listener has been told.
+     */
+    private fun claimSession(current: Session): Boolean {
+        val slot: AudioSessionHoldSlot = sessionHold ?: return true
+        try {
+            slot.acquire(sessionNeed, current.owner)
+        } catch (@Suppress("TooGenericExceptionCaught") failure: Throwable) {
+            // Anything else would end the process from this main-queue block; it is a play that did not start too.
+            val refused: AudioSessionRefusedException? = failure as? AudioSessionRefusedException
+            current.wantsToPlay = false
+            player.pause()
+            refresh(current)
+            ifCurrent(current) {
+                onStartRefused(PlaybackRefusedException(refused?.errorDomain, refused?.errorCode, failure))
+            }
+            return false
+        }
+        // A release() on another thread meanwhile has posted the release of the hold behind this block.
+        return session.value === current
+    }
+
     override fun pause() {
         onMain {
             val current: Session = session.value ?: return@onMain
+            current.wantsToPlay = false
             player.pause()
             refresh(current)
         }
@@ -391,6 +437,11 @@ internal class AvPlayerVideoEngine(
         // Behind the teardown: the release of the last hold may deactivate the session, not under a running player.
         val slot: AudioSessionHoldSlot = sessionHold ?: return
         onMain { slot.releaseAll() }
+    }
+
+    override fun releaseForReplacement() {
+        releases.update { it + 1 }
+        releaseSource()
     }
 
     /** Takes the loaded or loading source out of service, leaving the session hold alone. */
@@ -471,9 +522,13 @@ internal class AvPlayerVideoEngine(
             val seek: PendingSeekSlot.Token = current.pendingSeek.begin(0L)
             current.positionMs.value = 0L
             seekPlayer(current, seek)
-            val avPlayer: AVPlayer = player
-            avPlayer.play()
-            avPlayer.rate = speed
+            // Only a source the app is playing restarts: a pause that ran before this notification stays a pause,
+            // and a source that was never started has no session hold.
+            if (current.wantsToPlay) {
+                val avPlayer: AVPlayer = player
+                avPlayer.play()
+                avPlayer.rate = speed
+            }
         } else {
             refresh(current)
             ifCurrent(current) { onCompleted() }
@@ -576,12 +631,6 @@ internal class AvPlayerVideoEngine(
     }
 
     private companion object {
-        val SESSION_NEED: AudioSessionNeed = AudioSessionNeed(
-            input = false,
-            mode = AudioSessionMode.MOVIE_PLAYBACK,
-            owner = "kmptoolkit-video-player",
-        )
-
         const val MILLIS_PER_SECOND: Double = 1000.0
 
         /** `CMTime` timescale of 1/1000 s, i.e. millisecond resolution. */

@@ -462,6 +462,8 @@ Run on the oldest supported and the current iOS.
 | I35 | Press "Play last WAV" during a phone call, and again after the call. | During the call the log says `play refused`, not an `Error` state; after it the same file plays. |
 | I36 | iOS 14.5+, incoming calls shown as "Banner", "no interruptions from system alerts" on: call the phone during a recording and decline; again and answer. Repeat with "Full Screen", then take a call after the recording stopped. | Banner: no ringtone, the recording goes on after a decline and is interrupted by an answer. Full screen: interrupted as without the option. After the stop the call rings as usual. |
 | I37 | Music playing in another app, and an app with a playlist that unloads each item before the next (a small one of your own: the lab cannot act while the screen is locked): start it, lock the screen, let it move to the next item, then unlock and open the app. | With the screen locked the next item plays and the music stays off; the music returns when the app is in the foreground with no player left. Also open the app again much later: note whether the other app starts then, and whether that disturbs pressing play. |
+| I38 | A small app of your own with the video player (the lab has no video): music playing in another app, `prepare`, then `play`, pause, `unload`; again with two videos prepared one after the other. | The music goes on after `prepare`, stops at `play`, stays off at pause and between the videos, and returns after `unload`. |
+| I39 | The same app during a phone call: `prepare`, `play`; after the call `play` again. | The video is `Ready` during the call, `play` sets `playRefusalFlow` and leaves it `Paused`, not `Error`; after the call it plays. |
 
 ### macOS, 14.2 or newer
 

@@ -31,6 +31,10 @@ import io.github.jamal_wia.kmptoolkit.video.player.VideoPlayerConfig
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlayerState
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSize
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSource
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -169,6 +173,32 @@ abstract class VideoPlayerUiTests {
         assertEquals(VideoPlayerState.Ready(TestPlayer.DEFAULT_DURATION_MS), player.state)
         assertEquals(listOf(SOURCE_A, SOURCE_B), player.fake.loadedSources, "nothing loaded again")
     }
+
+    @Test
+    fun `a source change while the previous one loads replaces it without letting the player go idle`() =
+        runComposeUiTest {
+            val factory = RecordingFactory { TestPlayer().apply { fake.suspendLoads = true } }
+            var source: VideoSource by mutableStateOf(SOURCE_A)
+            setContent { TestHost(factory = factory) { rememberVideoPlayer(source) } }
+            waitForIdle()
+            val player: TestPlayer = factory.created.single()
+            val seen: MutableList<VideoPlayerState> = mutableListOf()
+            // Unconfined: every state is recorded as it is written, a passing Idle included.
+            val watching: Job = CoroutineScope(Dispatchers.Unconfined).launch { player.player.stateFlow.collect { seen += it } }
+
+            // Idle would mean the prepare was cancelled by its caller, which lets the iOS audio session go.
+            source = SOURCE_B
+            waitForIdle()
+            source = SOURCE_A
+            waitForIdle()
+            player.fake.finishLoad()
+            waitForIdle()
+
+            assertEquals(listOf(SOURCE_A, SOURCE_B, SOURCE_A), player.fake.loadedSources)
+            assertEquals(VideoPlayerState.Ready(TestPlayer.DEFAULT_DURATION_MS), player.state)
+            assertTrue(VideoPlayerState.Idle !in seen, "went idle between two sources: $seen")
+            watching.cancel()
+        }
 
     @Test
     fun `autoPlay plays once the prepare succeeds`() = runComposeUiTest {

@@ -169,8 +169,8 @@ The default is the main bundle and no subdirectories. The donor implementation h
 
 **The audio session** is the one piece of process-wide state involved. With
 `managesAudioSession = true` (the default), a player holds the shared `AVAudioSession` for playback
-from the first `play()` until the source is released (`unload()`, `release()`, or a load that fails or is
-cancelled), through the coordinator the suite's recorder and video player share. Alone, that sets
+from the first `play()` until the source is released (`unload()`, `release()`, or a `prepare` that fails or that its caller
+cancels; one replaced by another `prepare` keeps the hold), through the coordinator the suite's recorder and video player share. Alone, that sets
 `AVAudioSessionCategoryPlayback` and activates the session, which is what makes audio play with the
 ringer switch silenced. It does not by itself keep audio going once the app is in the background or
 the screen locks — that needs the `audio` background mode, below.
@@ -196,7 +196,8 @@ under a recording stops it. What decides it:
 | A recording, then playback with a player still loaded | when that player is unloaded or released |
 | A recording alone | when it ends |
 | Any holder that asked for others to stay stopped (`resumeOtherApps = false`, `OtherAppsAudio.STOP`) | no, unless another holder paused or lowered them and wants them back, as a recording with `PAUSE` (its default) or `DUCK` does |
-| Only holders that mix with others (`OtherAppsAudio.MIX`), or only the video player | never deactivated |
+| A video player alone | as an audio player alone |
+| Only holders that mix with others (`OtherAppsAudio.MIX`) | never deactivated |
 
 **In the background** the last player to let go leaves the session active, and other apps are told when the app comes
 back to the foreground (a recording, and a holder that paused or ducked them, let go at once). That is when this app
@@ -206,7 +207,7 @@ items going. For the same reason a `play()` from the background of a source that
 the app is the Now Playing app (`MPNowPlayingInfoCenter` and remote commands). An app extension counts as in the
 foreground.
 
-A pause or the end of a track keeps the hold: call `unload()` when the music of others should return. A `prepare` that
+A pause, the end of a track and an `Error` during playback keep the hold: call `unload()` when the music of others should return. A `prepare` that
 replaces a loaded source keeps the hold, so nothing is heard between two tracks. Deactivating also stops audio the app
 plays on its own outside the suite. Such an app passes `managesAudioSession = false` to its players and recorder:
 `resumeOtherApps = false` only keeps the player from asking, and a recording with `PAUSE` or `DUCK` still does.

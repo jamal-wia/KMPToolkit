@@ -326,14 +326,16 @@ internal class AvPlayerEngine(
     override suspend fun load(source: AudioSource) {
         releaseSource()
         val epoch: Int = releases.load()
-        // The hold of the source before is kept for this one, and given back if the load fails.
+        // The hold of the source before is kept for this one, and given back if the load fails (not if it is cancelled).
         val owner = Any()
         // On main: behind a start already queued there, whose claim would otherwise stay with the source before.
         sessionHold?.let { slot: AudioSessionHoldSlot -> onMain { slot.adopt(owner) } }
         try {
             loadSource(source, epoch, owner)
         } catch (failure: Throwable) {
-            letGo(owner)
+            // A cancelled load keeps the hold: the load that replaced it takes it over, and a caller that gave up makes
+            // the player release the engine, which lets it go.
+            if (currentCoroutineContext().isActive) letGo(owner)
             throw failure
         }
     }

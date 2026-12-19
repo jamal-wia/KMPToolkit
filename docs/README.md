@@ -49,7 +49,7 @@ check the "What this is not" section for a pointer to the right one instead.
 | `kmptoolkit-audio-player` | Audio playback on Android, iOS and desktop, live PCM playback included; [migrating to 7.0](kmptoolkit-audio-player/07-migrating-to-7.md), [to 8.0](kmptoolkit-audio-player/08-migrating-to-8.md) | [`kmptoolkit-audio-player/`](kmptoolkit-audio-player/01-overview.md) |
 | `kmptoolkit-audio-player-javafx` | Desktop audio engine (JavaFX) | [`kmptoolkit-audio-player-javafx/`](kmptoolkit-audio-player-javafx/01-overview.md) |
 | `kmptoolkit-audio-player-vlcj` | Desktop audio engine (VLCJ) | [`kmptoolkit-audio-player-vlcj/`](kmptoolkit-audio-player-vlcj/01-overview.md) |
-| `kmptoolkit-video-player` | Video playback, headless | [`kmptoolkit-video-player/`](kmptoolkit-video-player/01-overview.md) |
+| `kmptoolkit-video-player` | Video playback, headless; [migrating to 8.0](kmptoolkit-video-player/07-migrating-to-8.md) | [`kmptoolkit-video-player/`](kmptoolkit-video-player/01-overview.md) |
 | `kmptoolkit-video-player-compose` | Video surface and replaceable controls | [`kmptoolkit-video-player-compose/`](kmptoolkit-video-player-compose/01-overview.md) |
 | `kmptoolkit-video-player-vlcj` | Desktop video engine (VLCJ) | [`kmptoolkit-video-player-vlcj/`](kmptoolkit-video-player-vlcj/01-overview.md) |
 | `kmptoolkit-video-player-javafx` | Desktop video engine (JavaFX) | [`kmptoolkit-video-player-javafx/`](kmptoolkit-video-player-javafx/01-overview.md) |

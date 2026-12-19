@@ -11,13 +11,24 @@ import platform.Foundation.NSBundle
  *
  * @param assetBundle / [assetSubdirectories] where [VideoSource.Asset] is looked up: the bundle root
  *   first, then each subdirectory in order (Compose Multiplatform apps pass `listOf("compose-resources")`).
- * @param managesAudioSession whether the player holds the shared `AVAudioSession` for movie playback from
- *   a load until the source is released, through the coordinator the suite's audio modules share. A
- *   player never deactivates the session, and the last hold of the process puts the previous category
- *   back; an app that wants other apps' audio to resume deactivates it itself once no player is running.
+ * @param managesAudioSession whether the player holds the shared `AVAudioSession` for movie playback from the
+ *   first `play` until the source is released, through the coordinator the suite's audio modules share. A
+ *   `prepare` claims nothing, so it works during a phone call; a play the system refuses is reported through
+ *   [VideoPlayer.playRefusalFlow] and leaves the source loaded. Left `true` because without it the sound is muted
+ *   by the ringer switch. Set it to `false` when the app configures the session itself, for example for its own
+ *   recording or audio engine. When the player lets go (`unload`, `release`) and no other module of the suite holds
+ *   the session, the previous category is put back and the session is deactivated, see [resumeOtherApps]; a source
+ *   replaced by the next `prepare` keeps the hold. See `docs/kmptoolkit-video-player/05-platform-notes.md`.
  * @param coroutineContext hosts the position-polling coroutine. A [kotlinx.coroutines.Job] in it is
  *   ignored: the player runs under a job of its own, so releasing it never cancels a job that belongs
  *   to the caller.
+ * @param resumeOtherApps what becomes of the music or podcast of another app that this player stopped. `true`
+ *   (the default) deactivates the session with `notifyOthersOnDeactivation` once the suite lets go of it, so the other
+ *   app may go on; `false` leaves it stopped. Another module's wish outweighs `true` where it asked for others to stay
+ *   stopped, and `false` where it lowered or paused them and wants them back. Without [managesAudioSession] it has no
+ *   effect. It only keeps this player from asking: an app that plays audio of its own outside the suite, which
+ *   deactivating the session stops, passes `managesAudioSession = false` here and to the recorder. In the background
+ *   the deactivation of a player waits for the foreground. Since 8.0.0.
  */
 @OptIn(ToolkitInternalApi::class)
 public fun createVideoPlayer(
@@ -26,11 +37,13 @@ public fun createVideoPlayer(
     assetSubdirectories: List<String> = emptyList(),
     managesAudioSession: Boolean = true,
     coroutineContext: CoroutineContext = Dispatchers.Default,
+    resumeOtherApps: Boolean = true,
 ): VideoPlayer = createVideoPlayer(
     engine = AvPlayerVideoEngine(
         assetBundle = assetBundle,
         assetSubdirectories = assetSubdirectories,
         managesAudioSession = managesAudioSession,
+        resumeOtherApps = resumeOtherApps,
     ),
     config = config,
     coroutineContext = coroutineContext,

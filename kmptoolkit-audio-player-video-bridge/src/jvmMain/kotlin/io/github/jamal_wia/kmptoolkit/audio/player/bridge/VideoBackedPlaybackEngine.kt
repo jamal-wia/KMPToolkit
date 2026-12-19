@@ -3,8 +3,10 @@ package io.github.jamal_wia.kmptoolkit.audio.player.bridge
 import io.github.jamal_wia.kmptoolkit.audio.player.AudioSource
 import io.github.jamal_wia.kmptoolkit.audio.player.PlaybackEngine
 import io.github.jamal_wia.kmptoolkit.audio.player.PlaybackEngineListener
+import io.github.jamal_wia.kmptoolkit.audio.player.PlaybackRefusedException
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngine
+import io.github.jamal_wia.kmptoolkit.video.player.PlaybackRefusedException as VideoRefusedException
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngineListener
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSize
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSource
@@ -361,6 +363,12 @@ internal class VideoBackedPlaybackEngine(
 
         override fun onVideoSizeChanged(size: VideoSize?) {
             // An audio source has no picture.
+        }
+
+        override fun onStartRefused(refusal: VideoRefusedException) {
+            // The video type stays out: the consumer has no video type on its compile classpath.
+            if (!active.value) return
+            target.onStartRefused(PlaybackRefusedException(refusal.domain, refusal.code, refusal.cause))
         }
     }
 

@@ -3,6 +3,7 @@ package io.github.jamal_wia.kmptoolkit.audio.player.bridge
 import io.github.jamal_wia.kmptoolkit.audio.player.AudioSource
 import io.github.jamal_wia.kmptoolkit.audio.player.PlaybackEngine
 import io.github.jamal_wia.kmptoolkit.audio.player.PlaybackEngineListener
+import io.github.jamal_wia.kmptoolkit.audio.player.PlaybackRefusedException
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.testsupport.stateCell
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngine
@@ -51,6 +52,10 @@ internal class RecordingListener : PlaybackEngineListener {
 
     override fun onBufferingChanged(isBuffering: Boolean) {
         events += "buffering=$isBuffering"
+    }
+
+    override fun onStartRefused(refusal: PlaybackRefusedException) {
+        events += "refused ${refusal.domain} ${refusal.code}"
     }
 }
 
