@@ -27,6 +27,8 @@ import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
  * are global there: they are put back once, at the last withdrawal, and only while they still have the value written
  * here. A process that dies meanwhile leaves them as they are.
  *
+ * A wish can also keep the owner off Bluetooth ([RouteBluetooth]), for a recording that decides about Bluetooth itself.
+ *
  * Obtained from [sharedCommunicationRouteOwner]. Safe to call from any thread.
  */
 @ToolkitInternalApi
@@ -36,6 +38,23 @@ public interface CommunicationRouteOwner {
      * one, whichever came first.
      */
     public fun wish(output: BuiltInOutput, fallback: Boolean = false): CommunicationRouteWish
+
+    /** A wish that says about Bluetooth from its first moment, so that nothing is requested in between. */
+    public fun wish(output: BuiltInOutput, bluetooth: RouteBluetooth): CommunicationRouteWish =
+        wish(output).also { it.bluetooth(bluetooth) }
+}
+
+/** What a live wish says about Bluetooth devices; it holds for the whole owner while the wish is live. */
+@ToolkitInternalApi
+public enum class RouteBluetooth {
+    /** The owner routes as described at [CommunicationRouteOwner]. */
+    FOLLOW,
+
+    /** No Bluetooth device is requested or left to the system: the wished built-in output is, unless a cable is there. */
+    AVOID,
+
+    /** The caller has its own communication device request for a headset: the owner requests nothing. */
+    HELD,
 }
 
 /** One wish for a built-in output. */
@@ -46,6 +65,9 @@ public interface CommunicationRouteWish {
 
     /** Gives the wish back; idempotent. */
     public fun release()
+
+    /** Changes what this wish says about Bluetooth; nothing once released. */
+    public fun bluetooth(use: RouteBluetooth) {}
 }
 
 /** The process-wide [CommunicationRouteOwner]; only the application context of [context] is kept. */
@@ -59,7 +81,8 @@ internal enum class RouteTarget { SPEAKER, EARPIECE, CLASSIC_BLUETOOTH }
 
 /** The platform side of the route, behind a seam so a test needs no device. */
 internal interface RoutePlatform {
-    fun headset(): CallHeadset
+    /** With [bluetooth] false, what is connected besides Bluetooth headsets. */
+    fun headset(bluetooth: Boolean): CallHeadset
 
     /** Routes call audio to [target] until closed; `null` when the system refuses. */
     fun route(target: RouteTarget): AutoCloseable?
@@ -85,8 +108,13 @@ internal class DefaultCommunicationRouteOwner(
         mode.observe { apply() }
     }
 
-    override fun wish(output: BuiltInOutput, fallback: Boolean): CommunicationRouteWish = lock.exclusive {
-        val wish = Wish(output, fallback)
+    override fun wish(output: BuiltInOutput, fallback: Boolean): CommunicationRouteWish =
+        add(Wish(output, fallback, RouteBluetooth.FOLLOW))
+
+    override fun wish(output: BuiltInOutput, bluetooth: RouteBluetooth): CommunicationRouteWish =
+        add(Wish(output, fallback = false, bluetooth))
+
+    private fun add(wish: Wish): Wish = lock.exclusive {
         wishes.add(wish)
         if (watching == null) watching = platform.observeDevices { apply() }
         applyLocked()
@@ -124,7 +152,8 @@ internal class DefaultCommunicationRouteOwner(
     private fun wanted(): RouteTarget? {
         val wish: Wish = leading() ?: return null
         if (!mode.communicating) return null
-        return when (platform.headset()) {
+        if (wishes.any { it.use == RouteBluetooth.HELD }) return null
+        return when (platform.headset(bluetooth = wishes.none { it.use == RouteBluetooth.AVOID })) {
             CallHeadset.SYSTEM_ROUTED -> null
             CallHeadset.CLASSIC_BLUETOOTH -> RouteTarget.CLASSIC_BLUETOOTH
             CallHeadset.NONE -> builtIn(wish)
@@ -143,7 +172,18 @@ internal class DefaultCommunicationRouteOwner(
         }
     }
 
-    private inner class Wish(val output: BuiltInOutput, val fallback: Boolean) : CommunicationRouteWish {
+    private inner class Wish(
+        val output: BuiltInOutput,
+        val fallback: Boolean,
+        /** Guarded by [lock]. */
+        var use: RouteBluetooth,
+    ) : CommunicationRouteWish {
+        override fun bluetooth(use: RouteBluetooth): Unit = lock.exclusive {
+            if (this !in wishes || this.use == use) return@exclusive
+            this.use = use
+            applyLocked()
+        }
+
         override val refused: Boolean get() = lock.exclusive { this in wishes && failed }
 
         override fun release() {
@@ -176,8 +216,9 @@ internal class AndroidRoutePlatform(
     private var scoRoutes: Int = 0
     private var scoBefore: Boolean = false
 
-    override fun headset(): CallHeadset {
+    override fun headset(bluetooth: Boolean): CallHeadset {
         val types: List<Int> = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type }
+            .filter { bluetooth || it != AudioDeviceInfo.TYPE_BLE_HEADSET && it != AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
         return when {
             types.any { it in SYSTEM_ROUTED_HEADSETS } -> CallHeadset.SYSTEM_ROUTED
             AudioDeviceInfo.TYPE_BLUETOOTH_SCO in types -> CallHeadset.CLASSIC_BLUETOOTH

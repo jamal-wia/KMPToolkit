@@ -9,6 +9,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.RouteBluetooth
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -32,13 +33,25 @@ class FollowingRouteTest {
     private val events: MutableList<EngineEvent> = mutableListOf()
     private val record = FakeRecord(RecordSpec(48_000, 1, PcmEncoding.FLOAT32, 6, null), 0, log)
 
+    /** What the recording's wish for a built-in output was told about Bluetooth. */
+    private val wished: MutableList<RouteBluetooth> = mutableListOf()
+    private val wish: RouteWish = object : RouteWish {
+        override val refused: Boolean = false
+
+        override fun bluetooth(use: RouteBluetooth) {
+            if (wished.lastOrNull() != use) wished.add(use)
+        }
+
+        override fun close() = Unit
+    }
+
     private fun TestScope.routing(sdk: Int = 34) =
         AndroidRouting(sdk, catalog, bluetooth, StandardTestDispatcher(testScheduler))
 
     private suspend fun TestScope.follow(
         selection: InputSelection = InputSelection.ConnectedHeadset(),
         sdk: Int = 34,
-    ): MicrophoneRoute = routing(sdk).open(selection, DeviceLossPolicy.STOP).also {
+    ): MicrophoneRoute = routing(sdk).open(selection, DeviceLossPolicy.STOP, wish).also {
         it.bind(record) { event -> events.add(event) }
         it.actualInput(record)
     }
@@ -178,7 +191,7 @@ class FollowingRouteTest {
         link(LinkState(routed = true, scoConnected = false))
 
         assertEquals(BLE.id, record.preferred)
-        assertEquals(listOf("communication(4)", "communication(4).close", "communication(5)"), held())
+        assertEquals(listOf("communication(4)", "communication(5)", "communication(4).close"), held())
     }
 
     @Test
@@ -334,5 +347,149 @@ class FollowingRouteTest {
 
         assertEquals("communication(4).close", held().last { it.startsWith("communication") })
         assertTrue(catalog.observers.isEmpty())
+    }
+
+    @Test
+    fun `a link that goes down after it was up is given up for the phone`() = runTest {
+        follow()
+        plug(SCO)
+        assertEquals(SCO.id, record.preferred)
+
+        link(LinkState(routed = true, scoConnected = false))
+
+        assertEquals(BUILT_IN.id, record.preferred)
+        assertEquals(listOf(InputKind.BLUETOOTH_SCO, InputKind.BUILT_IN), kinds())
+        assertEquals("communication(4).close", held().last())
+        link(UP)
+        assertEquals(BUILT_IN.id, record.preferred)
+    }
+
+    @Test
+    fun `an le headset that loses the communication device and an sco link that drops are given up`() = runTest {
+        val route = follow()
+        plug(BLE)
+        link(LinkState(routed = false, scoConnected = false))
+        assertEquals(BUILT_IN.id, record.preferred)
+        assertEquals("communication(5).close", held().last())
+        route.close()
+
+        record.preferred = null
+        unplug(BLE)
+        follow(sdk = 30)
+        plug(SCO)
+        bluetooth.sco.value = true
+        runCurrent()
+        assertEquals(SCO.id, record.preferred)
+        bluetooth.sco.value = false
+        runCurrent()
+
+        assertEquals(BUILT_IN.id, record.preferred)
+        assertEquals("sco.stop", held().last())
+    }
+
+    @Test
+    fun `a routed classic headset without a call link is not taken`() = runTest {
+        bluetooth.link.value = LinkState(routed = true, scoConnected = false)
+        follow()
+        plug(SCO)
+
+        advanceTimeBy(4_001)
+
+        assertEquals(BUILT_IN.id, record.preferred)
+        assertEquals("communication(4).close", held().last())
+    }
+
+    @Test
+    fun `a call that ends lets a given up headset be tried again`() = runTest {
+        val route = follow()
+        plug(SCO)
+        link(DOWN)
+        assertEquals(BUILT_IN.id, record.preferred)
+
+        bluetooth.link.value = UP
+        route.unsilenced()
+        runCurrent()
+
+        assertEquals(SCO.id, record.preferred)
+    }
+
+    @Test
+    fun `the next headset is asked for before the last is let go`() = runTest {
+        follow()
+        plug(SCO)
+
+        plug(BLE)
+
+        assertEquals(listOf("communication(4)", "communication(5)", "communication(4).close"), held())
+    }
+
+    @Test
+    fun `the wish for the built-in output avoids bluetooth unless a headset is held`() = runTest {
+        bluetooth.link.value = DOWN
+        follow()
+        assertEquals(listOf(RouteBluetooth.AVOID), wished)
+        plug(SCO)
+        assertEquals(RouteBluetooth.HELD, wished.last())
+
+        advanceTimeBy(4_001)
+
+        assertEquals(listOf(RouteBluetooth.AVOID, RouteBluetooth.HELD, RouteBluetooth.AVOID), wished)
+    }
+
+    @Test
+    fun `a selection without bluetooth never holds it`() = runTest {
+        follow(InputSelection.ConnectedHeadset(listOf(HeadsetKind.WIRED, HeadsetKind.USB)))
+
+        plug(SCO)
+        plug(BLE)
+
+        assertEquals(listOf(RouteBluetooth.AVOID), wished)
+        assertTrue(held().isEmpty())
+    }
+
+    @Test
+    fun `a stopped recording follows nothing and holds nothing`() = runTest {
+        val harness = CaptureHarness()
+        val engine = harness.engine(routing = routing())
+        engine.open(EngineOpenSpec(request { selection = InputSelection.ConnectedHeadset() }, 1), harness.sink)
+        engine.start()
+
+        engine.stop()
+        plug(SCO)
+
+        assertTrue(held().isEmpty())
+        assertTrue(catalog.observers.isEmpty())
+        engine.close()
+    }
+
+    @Test
+    fun `pause and release while the link comes up leave nothing behind`() = runTest {
+        bluetooth.link.value = DOWN
+        for (behaviour in PauseBehavior.entries) {
+            log.calls.clear()
+            val harness = CaptureHarness()
+            val engine = harness.engine(routing = routing())
+            engine.open(
+                EngineOpenSpec(
+                    request {
+                        pause = behaviour
+                        selection = InputSelection.ConnectedHeadset()
+                    },
+                    1,
+                ),
+                harness.sink,
+            )
+            engine.start()
+            plug(SCO)
+
+            engine.pause()
+            engine.close()
+            link(UP)
+
+            assertEquals(listOf("communication(4)", "communication(4).close"), held(), "$behaviour")
+            assertTrue(catalog.observers.isEmpty())
+            unplug(SCO)
+            bluetooth.link.value = DOWN
+        }
     }
 }

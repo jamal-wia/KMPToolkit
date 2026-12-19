@@ -152,10 +152,14 @@ internal class AndroidRouting(
         else -> Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
     }
 
-    override suspend fun open(selection: InputSelection, deviceLoss: DeviceLossPolicy): MicrophoneRoute {
+    override suspend fun open(
+        selection: InputSelection,
+        deviceLoss: DeviceLossPolicy,
+        wish: RouteWish?,
+    ): MicrophoneRoute {
         // Never waits and never fails: a headset is followed, and [deviceLoss] does not apply to it.
         if (selection is InputSelection.ConnectedHeadset) {
-            return FollowingRoute(selection.priority, sdk, devices, bluetooth, ::builtIn, linkContext)
+            return FollowingRoute(selection.priority, sdk, devices, bluetooth, ::builtIn, wish, linkContext)
         }
         var held: BluetoothHold? = null
         val pinned: PlatformDevice? = when (selection) {

@@ -124,8 +124,11 @@ written as the audio arrives.
   microphone, `BLUETOOTH` an LE headset before a classic one. A cable is taken as the preferred device; a Bluetooth
   headset asks for the communication device and mode (below Android 12: SCO) through the same shared owners as
   `BluetoothHeadset`, only while it is the chosen source, and they are given back when it leaves, a higher kind takes
-  over or the recorder is done with the input. The link is waited for at most 4 s without holding the recording; a
-  headset whose link was refused or never came up is left alone until it reconnects or a pause releases the input.
+  over or the recording stops; a pause keeps them. The link is waited for at most 4 s without holding the recording (a
+  classic headset needs its call link up, being routed is not enough); a headset whose link was refused, never came up
+  or went down again (its call button, another app taking the communication device) is left alone until it reconnects,
+  a releasing pause ends or a call is over. Where Bluetooth is not in the list, or no headset is held, the built-in
+  output is requested while the call mode is held, so that echo cancellation does not move the call to a headset.
   While it is up, the whole app's call audio and, on most devices, its media output move to the headset in call
   quality. Switching during a recording has not been observed on a device.
 - **Playback (`RecordingRequest.playback`).** Without a policy the recording behaves as `PlaybackPolicy()`: a recording
@@ -237,7 +240,7 @@ What works: the live stream, levels, custom processors, pause and resume, the de
 default or a named device (`InputSelection.Device`), monitoring with `requireHeadphones = false`.
 
 **`InputSelection.ConnectedHeadset`** needs a native host: Java Sound tells no device kinds, so there the support query
-says `PLATFORM_CANNOT` and `prepare` fails with `InputUnavailable`. On the native hosts the device list is followed and
+says `UNSUPPORTED_RUNTIME` and `prepare` fails with `InputUnavailable`. On the native hosts the device list is followed and
 the stream is reopened on the headset that wins, at the same rate (a device that cannot deliver it is left alone); the
 few missing milliseconds are reported as far as the capture times tell. `WIRED` and `USB` are what the host reports: a
 USB headset is `USB`, and some systems report the headset jack as built-in. Playback stays with the default output of

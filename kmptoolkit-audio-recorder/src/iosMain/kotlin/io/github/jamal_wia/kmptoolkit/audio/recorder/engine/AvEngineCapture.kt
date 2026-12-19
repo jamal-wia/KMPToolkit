@@ -211,7 +211,8 @@ internal class AvEngineCapture(
         val capture = Capture(spec, sink, plan, selection)
         lock.exclusive { current = capture }
         capture.observeSession()
-        val failure: RecorderError? = capture.acquire(RecorderOperation.PREPARE)
+        // As on a resume: a route change waits, so a followed headset is not chosen over a newer list of ports.
+        val failure: RecorderError? = attachments.exclusive { capture.acquire(RecorderOperation.PREPARE) }
         if (failure != null) {
             close()
             return refused(failure)
@@ -837,7 +838,8 @@ internal class AvEngineCapture(
                 }
                 if (!ask) return@exclusive
                 runCatching { held.setPreferredInput(id) }
-                if (moved) takeStereo(wanted)
+                // A stop that came in from within the call released the input: nothing more is asked for it.
+                if (moved && lock.exclusive { hold === held }) takeStereo(wanted)
             }
         }
 

@@ -245,7 +245,7 @@ internal class FakeRouting(private val log: CallLog) : CaptureRouting {
 
     override fun support(selection: InputSelection): Support = Support.Supported
 
-    override suspend fun open(selection: InputSelection, deviceLoss: DeviceLossPolicy): MicrophoneRoute {
+    override suspend fun open(selection: InputSelection, deviceLoss: DeviceLossPolicy, wish: RouteWish?): MicrophoneRoute {
         log.add("route.open")
         return object : MicrophoneRoute {
             override fun bind(record: AudioRecordPort, emit: (EngineEvent) -> Unit) {

@@ -13,6 +13,7 @@ import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
 import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
+import io.github.jamal_wia.kmptoolkit.core.audio.RouteBluetooth
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import kotlin.test.Test
@@ -43,7 +44,7 @@ private class FakePlayback : PlaybackPort {
 
     override fun hasEarpiece(): Boolean = earpiece
 
-    override fun wishBuiltIn(output: BuiltInOutput): RouteWish {
+    override fun wishBuiltIn(output: BuiltInOutput, bluetooth: RouteBluetooth): RouteWish {
         wished = output
         return object : RouteWish {
             override val refused: Boolean get() = refuseRoute

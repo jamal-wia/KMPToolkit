@@ -77,7 +77,7 @@ public abstract class InputSelection internal constructor() {
      * @since 8.0.0
      */
     public class ConnectedHeadset(
-        priority: List<HeadsetKind> = HeadsetKind.entries,
+        priority: List<HeadsetKind> = listOf(HeadsetKind.WIRED, HeadsetKind.USB, HeadsetKind.BLUETOOTH),
         /** Ask for the high quality Bluetooth recording mode. Only iOS has one: Android and desktop ignore it. */
         public val preferHighQuality: Boolean = true,
     ) : InputSelection() {

@@ -98,7 +98,13 @@ internal class Control : AudioSessionControl {
     }
     override fun deactivate() { log += "deactivate" }
     override fun restore(snapshot: SessionSnapshot) { log += "restore" }
-    override fun setPreferredInput(port: String?) { log += "prefer $port" }
+    /** Runs inside [setPreferredInput], to land a call in the middle of a move. */
+    var onPrefer: () -> Unit = {}
+
+    override fun setPreferredInput(port: String?) {
+        log += "prefer $port"
+        onPrefer()
+    }
 }
 
 internal class Instance : AudioEngineInstance {
@@ -996,4 +1002,45 @@ class AvEngineCaptureTest {
         assertEquals(Support.Supported, engine().support(headset()).input)
     }
 
+
+    @Test
+    fun followedHeadset_movesNoPreferenceAfterAStopOrAReleasingPause() = runTest {
+        val engine: AvEngineCapture = engine()
+        engine.opened(headset())
+        engine.start()
+
+        engine.pause()
+        routeTo(jack, mic, jack)
+        assertEquals(listOf("prefer mic"), preferred().filter { it != "prefer null" })
+        engine.resume()
+        assertEquals("prefer jack", preferred().last())
+
+        engine.stop()
+        val asked: Int = preferred().size
+        routeTo(usb, mic, usb)
+        assertEquals(asked, preferred().size)
+        engine.close()
+    }
+
+    @Test
+    fun followedHeadset_releasesTheSessionWhereAStopOrAPauseComesInTheMiddleOfAMove() = runTest {
+        for (cut in listOf<(AvEngineCapture) -> Unit>({ it.stop() }, { it.pause() })) {
+            control.log.clear()
+            platform.ports = listOf(mic)
+            platform.current = mic
+            val engine: AvEngineCapture = engine()
+            engine.opened(headset())
+            engine.start()
+            control.onPrefer = {
+                control.onPrefer = {}
+                cut(engine)
+            }
+
+            routeTo(jack, mic, jack)
+
+            assertTrue("deactivate" in control.log)
+            assertEquals(listOf("prefer mic", "prefer jack"), preferred().filter { it != "prefer null" })
+            engine.close()
+        }
+    }
 }

@@ -243,10 +243,8 @@ internal class DesktopCaptureEngine(
         // The list is refreshed only while watched, so a missing id is not yet a "no"; opening tells.
         selection is InputSelection.Device ->
             if (inputDevice(selection.id) != null) Support.Supported else Support.Unknown
-        // Java Sound cannot tell a headset from another microphone, so there is nothing to follow.
-        selection is InputSelection.ConnectedHeadset ->
-            if (javaSoundOnly) no(UnsupportedCode.PLATFORM_CANNOT) else Support.Supported
         javaSoundOnly -> no(UnsupportedCode.UNSUPPORTED_RUNTIME)
+        selection is InputSelection.ConnectedHeadset -> Support.Supported
         // Without a wired microphone this is the system's choice.
         selection == InputSelection.PreferWired -> Support.Supported
         ofKind(selection.wantedKinds()) != null -> Support.Supported

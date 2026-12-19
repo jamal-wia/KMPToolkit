@@ -1058,10 +1058,37 @@ class DesktopCaptureEngineTest {
 
     @Test
     fun `java sound cannot follow a headset`() = runTest {
-        val refusal = Unsupported(UnsupportedCode.PLATFORM_CANNOT)
+        val refusal = Unsupported(UnsupportedCode.UNSUPPORTED_RUNTIME)
 
         assertEquals(Support.No(refusal), engine().support(following()).input)
         assertEquals(RecorderError.InputUnavailable(refusal), engine().refused(following()))
     }
 
+
+    @Test
+    fun `a stop, a close or a releasing pause in the middle of a switch leaves no stream running`() = runTest {
+        val cuts: List<Pair<String, (AudioInputEngine) -> Unit>> = listOf(
+            "stop" to { it.stop() },
+            "close" to { it.close() },
+            "pause" to { it.pause() },
+        )
+        for ((name, cut) in cuts) {
+            val host = native(builtin)
+            val engine = engine(host)
+            engine.opened(following())
+            engine.start()
+            host.onOpenCapture = {
+                host.onOpenCapture = {}
+                cut(engine)
+            }
+
+            host.devices.value = listOf(builtin, jack)
+
+            assertEquals(2, host.captures.size, name)
+            assertTrue(host.captures.none { it.running }, name)
+            // A stop keeps the streams open until the close.
+            engine.close()
+            assertTrue(host.captures.all { it.closed }, name)
+        }
+    }
 }
