@@ -13,7 +13,6 @@ import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionOptions
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionRefusedException
 import io.github.jamal_wia.kmptoolkit.core.audio.SessionSnapshot
 import io.github.jamal_wia.kmptoolkit.core.audio.newAudioSessionCoordinator
-import kotlin.concurrent.AtomicInt
 import kotlin.test.Test
 import platform.AVFoundation.AVPlayerItemDidPlayToEndTimeNotification
 import platform.AVFoundation.currentItem
@@ -34,11 +33,13 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import platform.Foundation.NSBundle
 import platform.Foundation.NSNotificationCenter
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
-import platform.posix.usleep
 
 /** A session that only records what the coordinator did to it. Read it from any thread. */
 @OptIn(ToolkitInternalApi::class)
@@ -252,16 +253,11 @@ class AvPlayerVideoEngineAudioSessionTest {
     /** Runs [work] off the main thread and keeps the main thread in the claim until it is done. */
     private fun duringTheClaim(work: suspend () -> Unit) {
         control.onActivate = {
-            val done = AtomicInt(0)
-            CoroutineScope(Dispatchers.Default).launch { runCatching { work() } }
-                .invokeOnCompletion { done.value = 1 }
-            var waitedUs = 0L
-            // A bound that only turns a hang into a failure.
-            while (done.value == 0 && waitedUs < HANG_BOUND_US) {
-                usleep(1_000u)
-                waitedUs += 1_000L
-            }
-            assertEquals(1, done.value, "hang: the call off main did not return")
+            val call: Job = CoroutineScope(Dispatchers.Default).launch { runCatching { work() } }
+            // runBlocking keeps the main thread here without turning its run loop. The timeout only turns a hang into
+            // a failure.
+            val returned: Unit? = runBlocking { withTimeoutOrNull(HANG_BOUND_MS) { call.join() } }
+            assertNotNull(returned, "hang: the call off main did not return")
         }
     }
 
@@ -385,6 +381,6 @@ class AvPlayerVideoEngineAudioSessionTest {
 
     private companion object {
         const val WAIT_MS: Long = 5_000L
-        const val HANG_BOUND_US: Long = 30_000_000L
+        const val HANG_BOUND_MS: Long = 30_000L
     }
 }
