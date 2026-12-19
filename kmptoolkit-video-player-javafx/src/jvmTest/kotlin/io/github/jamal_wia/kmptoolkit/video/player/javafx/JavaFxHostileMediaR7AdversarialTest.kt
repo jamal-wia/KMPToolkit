@@ -167,8 +167,11 @@ class JavaFxHostileMediaR7AdversarialTest {
         }
         val problems: MutableList<String> = mutableListOf()
         for (file: File in links) {
-            val player: VideoPlayer = newPlayer()
-            val state: VideoPlayerState = settle(player, file)
+            // Valid clips: built again after the transient decoder error of Windows, like every real-media test.
+            val player: VideoPlayer = realMediaPlayer().also { players += it }
+            // The hang bound only: not [settle]'s, which is for a source that has to be refused quickly.
+            runBlocking { withTimeout(REAL_MEDIA_RETRY_BUDGET_MS + READY_TIMEOUT_MS * 5) { player.prepare(VideoSource.File(file.path)) } }
+            val state: VideoPlayerState = player.stateFlow.value
             if (state !is VideoPlayerState.Ready) {
                 problems += "${file.name}: $state"
             } else {
