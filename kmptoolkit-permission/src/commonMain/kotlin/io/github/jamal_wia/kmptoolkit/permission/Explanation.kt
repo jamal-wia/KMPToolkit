@@ -55,7 +55,7 @@ public enum class ExplanationNext {
     ServiceSettings,
 
     /** Nothing more can be done: the explanation is informational and accepting ends the flow. */
-    Nothing,
+    None,
 }
 
 /** Whether the flow stops for an explanation before asking again after a refusal. */

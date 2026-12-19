@@ -81,8 +81,8 @@ internal val Obstacle.moment: ExplanationMoment?
 /** What accepting an explanation of this obstacle does. */
 internal val Obstacle.next: ExplanationNext
     get() = when (this) {
-        Obstacle.Unavailable, Obstacle.Usable, Obstacle.Hardware, Obstacle.Restricted -> ExplanationNext.Nothing
-        is Obstacle.Service -> if (canOpenSettings) ExplanationNext.ServiceSettings else ExplanationNext.Nothing
+        Obstacle.Unavailable, Obstacle.Usable, Obstacle.Hardware, Obstacle.Restricted -> ExplanationNext.None
+        is Obstacle.Service -> if (canOpenSettings) ExplanationNext.ServiceSettings else ExplanationNext.None
         is Obstacle.Partial ->
             if (surface == RequestSurface.SystemDialog) ExplanationNext.SystemDialog else ExplanationNext.AppSettings
         Obstacle.SettingsOnly -> ExplanationNext.AppSettings
@@ -145,7 +145,7 @@ internal val ExplanationMoment.underlying: ExplanationMoment
 internal fun endingOf(asked: PermissionFlowState.AwaitingExplanation, requiresFullAccess: Boolean): PermissionFlowState {
     val moment: ExplanationMoment = asked.moment.underlying
     if (moment == ExplanationMoment.PartialGrant) return partialOutcome(requiresFullAccess)
-    val fact: NotGrantedReason? = if (asked.next != ExplanationNext.Nothing) {
+    val fact: NotGrantedReason? = if (asked.next != ExplanationNext.None) {
         null
     } else {
         when (moment) {

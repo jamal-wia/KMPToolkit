@@ -297,7 +297,7 @@ public sealed interface ExplanationMoment {
     public data object HardwareAbsent : ExplanationMoment
 }
 
-public enum class ExplanationNext { SystemDialog, SystemScreen, AppSettings, ServiceSettings, Nothing }
+public enum class ExplanationNext { SystemDialog, SystemScreen, AppSettings, ServiceSettings, None }
 public enum class AfterRefusalExplanation { Always, WhenAdvised, Never }
 public enum class AvailabilityHandling { Explain, End, Ignore }
 
@@ -386,7 +386,7 @@ obstacle:
 | `AwaitingExplanation` | `explanationAccepted()`, the obstacle changed | what the fresh read decides |
 | `AwaitingExplanation`, next `SystemDialog` / `SystemScreen` | `explanationAccepted()` | `Requesting`, then the answer |
 | `AwaitingExplanation`, next `AppSettings` / `ServiceSettings` | `explanationAccepted()` | `AwaitingReturnFromSettings`, and the screen is opened; if it cannot be, `NotGranted(SettingsUnavailable)` |
-| `AwaitingExplanation`, next `Nothing` | `explanationAccepted()` | the ending of the moment |
+| `AwaitingExplanation`, next `None` | `explanationAccepted()` | the ending of the moment |
 | `AwaitingExplanation` | `explanationDeclined()` | the ending of the moment |
 | `Requesting` | answer usable | `Granted` / `Limited`, or what a missing service or hardware decides |
 | `Requesting` | answer `PermanentlyDenied` | as for "settings only", or for a service or hardware found missing |
@@ -406,7 +406,7 @@ obstacle:
 | `Idle` | `restore(saved)` | `saved` |
 
 The **ending** of a moment is `Limited` (or `NotGranted(PartialOnly)`) for a partial grant, the fact
-itself (`Restricted`, `HardwareAbsent`, `ServiceDisabled`) where `next` is `Nothing`, and
+itself (`Restricted`, `HardwareAbsent`, `ServiceDisabled`) where `next` is `None`, and
 `NotGranted(Declined(moment))` otherwise.
 
 Any method that does not apply to the current state is a **no-op returning the unchanged state**. If a

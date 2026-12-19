@@ -62,7 +62,7 @@ import kotlinx.coroutines.flow.StateFlow
  * | `AwaitingExplanation` | `explanationAccepted()`, the obstacle changed | what the fresh read decides |
  * | `AwaitingExplanation`, next `SystemDialog` / `SystemScreen` | `explanationAccepted()` | `Requesting`, then the answer |
  * | `AwaitingExplanation`, next `AppSettings` / `ServiceSettings` | `explanationAccepted()` | `AwaitingReturnFromSettings`, and the screen is opened; if it cannot be, `NotGranted(SettingsUnavailable)` |
- * | `AwaitingExplanation`, next `Nothing` | `explanationAccepted()` | the ending of the moment |
+ * | `AwaitingExplanation`, next `None` | `explanationAccepted()` | the ending of the moment |
  * | `AwaitingExplanation` | `explanationDeclined()` | the ending of the moment |
  * | `Requesting` | answer usable | `Granted` / `Limited`, or what a missing service or hardware decides |
  * | `Requesting` | answer `PermanentlyDenied` | as for "settings only", or for a service or hardware found missing |
@@ -198,8 +198,8 @@ public class PermissionRequestFlow(
                 val service: DeviceService = (moment as ExplanationMoment.ServiceDisabled).service
                 leaveFor(before, moment) { controller.openServiceSettings(service) }
             }
-            ExplanationNext.Nothing ->
-                moveFrom(before, endingOf(asked.copy(next = ExplanationNext.Nothing), requiresFullAccess))
+            ExplanationNext.None ->
+                moveFrom(before, endingOf(asked.copy(next = ExplanationNext.None), requiresFullAccess))
         }
     }
 

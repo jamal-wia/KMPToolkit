@@ -62,7 +62,7 @@ private fun encode(next: ExplanationNext): String = when (next) {
     ExplanationNext.SystemScreen -> "systemScreen"
     ExplanationNext.AppSettings -> "appSettings"
     ExplanationNext.ServiceSettings -> "serviceSettings"
-    ExplanationNext.Nothing -> "nothing"
+    ExplanationNext.None -> "none"
 }
 
 private fun encode(moment: ExplanationMoment): String = when (moment) {

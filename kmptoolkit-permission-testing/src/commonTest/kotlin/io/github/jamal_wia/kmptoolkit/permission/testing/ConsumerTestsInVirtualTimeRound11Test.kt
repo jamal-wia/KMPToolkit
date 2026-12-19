@@ -261,7 +261,7 @@ class ConsumerTestsInVirtualTimeRound11Test {
         val controller = FakePermissionController(defaultStatus = PermissionStatus.Restricted)
         val flow = PermissionRequestFlow(CommonPermission.Camera, controller, ExplanationPolicy(restricted = true))
 
-        assertEquals(asks(ExplanationMoment.Restricted, ExplanationNext.Nothing), flow.start())
+        assertEquals(asks(ExplanationMoment.Restricted, ExplanationNext.None), flow.start())
         assertEquals(PermissionFlowState.NotGranted(NotGrantedReason.Restricted), flow.explanationAccepted())
     }
 
@@ -298,7 +298,7 @@ class ConsumerTestsInVirtualTimeRound11Test {
             PermissionRequestFlow(CommonPermission.Camera, controller).start(),
         )
         assertEquals(
-            asks(ExplanationMoment.HardwareAbsent, ExplanationNext.Nothing),
+            asks(ExplanationMoment.HardwareAbsent, ExplanationNext.None),
             PermissionRequestFlow(
                 CommonPermission.Camera,
                 controller,

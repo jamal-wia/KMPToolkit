@@ -76,7 +76,7 @@ class FlowTableFuzzTest {
         fun classify(status: PermissionStatus): Obstacle {
             val availability: PermissionAvailability = controller.availability
             val surface: RequestSurface = surfaceFor(status)
-            val nothing: ExplanationNext = ExplanationNext.Nothing
+            val nothing: ExplanationNext = ExplanationNext.None
             return when {
                 status == PermissionStatus.Unavailable -> Obstacle(Kind.Unavailable, null, nothing)
                 availability == PermissionAvailability.HardwareAbsent && policy.hardwareAbsent != AvailabilityHandling.Ignore ->
@@ -154,7 +154,7 @@ class FlowTableFuzzTest {
             val moment: ExplanationMoment = underlying(asked.moment)
             if (moment == ExplanationMoment.PartialGrant) return partialRest()
             val fact: NotGrantedReason? = when {
-                asked.next != ExplanationNext.Nothing -> null
+                asked.next != ExplanationNext.None -> null
                 moment == ExplanationMoment.Restricted -> NotGrantedReason.Restricted
                 moment == ExplanationMoment.HardwareAbsent -> NotGrantedReason.HardwareAbsent
                 moment is ExplanationMoment.ServiceDisabled -> NotGrantedReason.ServiceDisabled(moment.service)
@@ -194,7 +194,7 @@ class FlowTableFuzzTest {
             }
             PermissionStatus.PermanentlyDenied -> decide(classify(answer), answer) ?: PermissionFlowState.Idle
             PermissionStatus.Restricted -> checkNotNull(
-                decide(Obstacle(Kind.Restricted, ExplanationMoment.Restricted, ExplanationNext.Nothing), answer),
+                decide(Obstacle(Kind.Restricted, ExplanationMoment.Restricted, ExplanationNext.None), answer),
             )
             PermissionStatus.Unavailable -> PermissionFlowState.NotGranted(NotGrantedReason.Unavailable)
             is PermissionStatus.Denied, PermissionStatus.NotDetermined -> when {
@@ -354,9 +354,9 @@ class FlowTableFuzzTest {
                                 reached += "T7"
                                 if (!failRead) request(RequestSurface.SystemScreen)
                             }
-                            fresh.next == ExplanationNext.Nothing -> {
+                            fresh.next == ExplanationNext.None -> {
                                 reached += "T10"
-                                expected = oracle.ending(asked.copy(next = ExplanationNext.Nothing))
+                                expected = oracle.ending(asked.copy(next = ExplanationNext.None))
                             }
                             else -> {
                                 val app: Boolean = fresh.next == ExplanationNext.AppSettings

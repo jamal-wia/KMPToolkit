@@ -54,5 +54,5 @@ Also call `refresh()` when the screen resumes, for example with `LifecycleResume
 `PermissionExplanationHost` calls its content only while the flow is in `AwaitingExplanation`, with a
 `PermissionExplanationRequest`: the `permission`, the `moment`, `next` (to label the button), `accept()`
 and `decline()`. The first answer counts: a double tap, a dismiss after a confirm, or an answer to a
-question the flow has left, do nothing. Where `next` is `ExplanationNext.Nothing`, show a single
+question the flow has left, do nothing. Where `next` is `ExplanationNext.None`, show a single
 acknowledging button.

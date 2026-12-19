@@ -74,7 +74,7 @@ class DocSamplesCompileAndRunTest {
         private fun startRecording() { recording = true }
         private fun showYourOwnExplanation(moment: ExplanationMoment, next: ExplanationNext) {
             explained = moment
-            check(next != ExplanationNext.Nothing)
+            check(next != ExplanationNext.None)
         }
     }
 

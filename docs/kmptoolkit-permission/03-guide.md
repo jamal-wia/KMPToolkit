@@ -69,7 +69,7 @@ double-tapped button therefore asks once, not twice, and nothing throws.
 | `SystemScreen` | opens the system screen that grants it; the request returns when the user is back | "Open settings" |
 | `AppSettings` | opens the app's settings page | "Open settings" |
 | `ServiceSettings` | opens the screen that turns the service on | "Turn on" |
-| `Nothing` | ends the flow | a single "OK": the explanation is informational |
+| `None` | ends the flow | a single "OK": the explanation is informational |
 
 `next` is a fact of the platform, not something you configure. To show only a message, render it for
 any moment and call `explanationDeclined()` when the user closes it.
@@ -148,7 +148,7 @@ Set `serviceDisabled = AvailabilityHandling.Explain` to get the moment:
 
 - The grant is asked first, the service checked after a usable answer, as Android apps usually do.
 - The explanation has `next = ServiceSettings` where a screen can turn the service on. iOS has no
-  screen for the Bluetooth switch, so there `next = Nothing`.
+  screen for the Bluetooth switch, so there `next = None`.
 - On return, `refresh()` reads the switch again.
 
 **The iOS exception.** While Location Services are off, iOS reports the location permission as refused.

@@ -440,7 +440,7 @@ public final class io/github/jamal_wia/kmptoolkit/permission/ExplanationMoment$S
 
 public final class io/github/jamal_wia/kmptoolkit/permission/ExplanationNext : java/lang/Enum {
 	public static final field AppSettings Lio/github/jamal_wia/kmptoolkit/permission/ExplanationNext;
-	public static final field Nothing Lio/github/jamal_wia/kmptoolkit/permission/ExplanationNext;
+	public static final field None Lio/github/jamal_wia/kmptoolkit/permission/ExplanationNext;
 	public static final field ServiceSettings Lio/github/jamal_wia/kmptoolkit/permission/ExplanationNext;
 	public static final field SystemDialog Lio/github/jamal_wia/kmptoolkit/permission/ExplanationNext;
 	public static final field SystemScreen Lio/github/jamal_wia/kmptoolkit/permission/ExplanationNext;

@@ -123,7 +123,7 @@ private fun label(next: ExplanationNext): String = when (next) {
     ExplanationNext.SystemScreen -> "Open system screen"
     ExplanationNext.AppSettings -> "Open app settings"
     ExplanationNext.ServiceSettings -> "Turn on"
-    ExplanationNext.Nothing -> "OK"
+    ExplanationNext.None -> "OK"
 }
 
 @Composable

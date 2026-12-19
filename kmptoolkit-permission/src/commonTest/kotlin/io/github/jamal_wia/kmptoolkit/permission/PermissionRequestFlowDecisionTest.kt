@@ -122,7 +122,7 @@ class PermissionRequestFlowDecisionTest {
             serviceDisabled = AvailabilityHandling.End,
             hardwareAbsent = AvailabilityHandling.End,
         )
-        val nothing = ExplanationNext.Nothing
+        val nothing = ExplanationNext.None
 
         for (full in listOf(false, true)) {
             assertDecides(end(NotGrantedReason.Unavailable), Obstacle.Unavailable, all, full)

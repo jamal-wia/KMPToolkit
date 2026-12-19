@@ -83,7 +83,7 @@ class PermissionRequestFlowTableTest {
             controller.status = PermissionStatus.Restricted
             val flow = if (from == PermissionFlowState.Idle) flow(everyStop) else at(from)
 
-            assertEquals(asked(ExplanationMoment.Restricted, ExplanationNext.Nothing), flow.start(), "from=$from")
+            assertEquals(asked(ExplanationMoment.Restricted, ExplanationNext.None), flow.start(), "from=$from")
         }
         assertEquals(0, controller.requestCount)
     }
@@ -122,7 +122,7 @@ class PermissionRequestFlowTableTest {
 
         controller.status = PermissionStatus.Restricted
         assertEquals(
-            asked(ExplanationMoment.Restricted, ExplanationNext.Nothing),
+            asked(ExplanationMoment.Restricted, ExplanationNext.None),
             at(settingsOnly).explanationAccepted(),
         )
         assertEquals(0, controller.openedSettings.size)
@@ -196,18 +196,18 @@ class PermissionRequestFlowTableTest {
         controller.status = PermissionStatus.Restricted
         assertEquals(
             ended(NotGrantedReason.Restricted),
-            at(asked(ExplanationMoment.Restricted, ExplanationNext.Nothing)).explanationAccepted(),
+            at(asked(ExplanationMoment.Restricted, ExplanationNext.None)).explanationAccepted(),
         )
         controller.status = PermissionStatus.Granted
         controller.availability = PermissionAvailability.HardwareAbsent
         assertEquals(
             ended(NotGrantedReason.HardwareAbsent),
-            at(asked(ExplanationMoment.HardwareAbsent, ExplanationNext.Nothing)).explanationAccepted(),
+            at(asked(ExplanationMoment.HardwareAbsent, ExplanationNext.None)).explanationAccepted(),
         )
         controller.availability = PermissionAvailability.ServiceDisabled(DeviceService.Location, canOpenSettings = false)
         assertEquals(
             ended(NotGrantedReason.ServiceDisabled(DeviceService.Location)),
-            at(asked(serviceMoment, ExplanationNext.Nothing)).explanationAccepted(),
+            at(asked(serviceMoment, ExplanationNext.None)).explanationAccepted(),
         )
     }
 
@@ -219,10 +219,10 @@ class PermissionRequestFlowTableTest {
             beforeFirst to ended(NotGrantedReason.Declined(ExplanationMoment.BeforeFirstRequest)),
             asked(serviceMoment, ExplanationNext.ServiceSettings) to
                 ended(NotGrantedReason.Declined(serviceMoment)),
-            asked(serviceMoment, ExplanationNext.Nothing) to
+            asked(serviceMoment, ExplanationNext.None) to
                 ended(NotGrantedReason.ServiceDisabled(DeviceService.Location)),
-            asked(ExplanationMoment.Restricted, ExplanationNext.Nothing) to ended(NotGrantedReason.Restricted),
-            asked(ExplanationMoment.HardwareAbsent, ExplanationNext.Nothing) to ended(NotGrantedReason.HardwareAbsent),
+            asked(ExplanationMoment.Restricted, ExplanationNext.None) to ended(NotGrantedReason.Restricted),
+            asked(ExplanationMoment.HardwareAbsent, ExplanationNext.None) to ended(NotGrantedReason.HardwareAbsent),
             partial to PermissionFlowState.Limited,
             asked(
                 ExplanationMoment.StillMissingAfterSettings(ExplanationMoment.PartialGrant),
@@ -576,7 +576,7 @@ class PermissionRequestFlowTableTest {
         controller.status = PermissionStatus.NotDetermined
         controller.requestOutcome = PermissionStatus.Restricted
         assertEquals(
-            asked(ExplanationMoment.Restricted, ExplanationNext.Nothing),
+            asked(ExplanationMoment.Restricted, ExplanationNext.None),
             flow(ExplanationPolicy(restricted = true)).start(),
         )
     }
