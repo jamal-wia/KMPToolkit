@@ -37,7 +37,7 @@ class JavaFxHugePictureR7AdversarialTest {
     private fun play(count: Int): List<Pair<JavaFxVideoEngine, VideoPlayer>> {
         assumeJavaFxMedia()
         return List(count) {
-            val engine = JavaFxVideoEngine(readyTimeoutMs = 30_000L)
+            val engine = realMediaEngine(readyTimeoutMs = 30_000L)
             val player: VideoPlayer = createVideoPlayer(engine)
             players += player
             engine to player
@@ -69,7 +69,7 @@ class JavaFxHugePictureR7AdversarialTest {
             }
             try {
                 runBlocking {
-                    withTimeout(40_000L) { pairs.forEach { (_, p) -> p.prepare(VideoSource.Asset("red-4096x2304-2s.mp4")) } }
+                    withTimeout(REAL_MEDIA_RETRY_BUDGET_MS * count + 30_000L) { pairs.forEach { (_, p) -> p.prepare(VideoSource.Asset("red-4096x2304-2s.mp4")) } }
                 }
                 for ((n, pair) in pairs.withIndex()) {
                     val state: VideoPlayerState = pair.second.stateFlow.value

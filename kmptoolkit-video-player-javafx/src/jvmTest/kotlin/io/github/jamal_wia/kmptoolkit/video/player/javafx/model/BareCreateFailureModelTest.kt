@@ -88,6 +88,14 @@ class BareCreateFailureModelTest {
     }
 
     @Test
+    fun theSpecificMediaErrorWinsWhenTheMediaHoldsItButHasNotReportedIt() = fxModel {
+        val (thrown, _) = openFailing(
+            StatusScript().failAt(5.0, specific, FailureVia.MEDIA_UNREPORTED).failAt(20.0, bare, FailureVia.PLAYER),
+        )
+        assertFailedWith(specific, thrown)
+    }
+
+    @Test
     fun aGenericErrorWithNothingBehindItStillFailsTheLoadWithItself() = fxModel {
         val (thrown, elapsed) = openFailing(StatusScript().failAt(5.0, bare, FailureVia.PLAYER))
         assertFailedWith(bare, thrown)

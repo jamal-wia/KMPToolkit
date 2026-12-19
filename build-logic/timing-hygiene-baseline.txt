@@ -33,7 +33,6 @@ kmptoolkit-core/src/commonTest/kotlin/io/github/jamal_wia/kmptoolkit/core/StateM
 kmptoolkit-downloader/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/downloader/AndroidApiMatrixRound6Test.kt:TH2:1
 kmptoolkit-downloader/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/downloader/AndroidDownloaderArchiveCancelRound3Test.kt:TH1:1
 kmptoolkit-downloader/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/downloader/AndroidDownloaderArchiveCancelRound3Test.kt:TH3:1
-kmptoolkit-downloader/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/downloader/AndroidDownloaderCancelAllRound3Test.kt:TH2:4
 kmptoolkit-downloader/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/downloader/AndroidDownloaderHostileBaseRound4Test.kt:TH2:1
 kmptoolkit-downloader/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/downloader/AndroidDownloaderReRequestRound3Test.kt:TH1:4
 kmptoolkit-downloader/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/downloader/AndroidDownloaderReRequestRound3Test.kt:TH2:3
