@@ -227,6 +227,16 @@ public interface PlaybackEngineListener {
 }
 
 /**
+ * A built-in engine that keeps something alive across sources while it is in use, such as the audio session on iOS:
+ * the player calls [releaseForReplacement] instead of [PlaybackEngine.release] when its next call is a load.
+ */
+internal interface SourceReplacingEngine {
+
+    /** [PlaybackEngine.release] of the source alone. A later `release` still lets everything go. */
+    fun releaseForReplacement()
+}
+
+/**
  * The largest position the player hands to [PlaybackEngine.seekTo], `Long.MAX_VALUE / 1_000_000`: about 292
  * years, which still fits a `Long` in nanoseconds, so platforms that convert to microseconds or add offsets of
  * their own do not wrap around.

@@ -308,6 +308,7 @@ public fun createAudioPlayer(
     assetSubdirectories: List<String> = emptyList(),
     managesAudioSession: Boolean = true,
     coroutineContext: CoroutineContext = Dispatchers.Main,
+    resumeOtherApps: Boolean = true,
 ): AudioPlayer
 ```
 
@@ -319,6 +320,8 @@ Backed by `AVFoundation.AVPlayer`.
 - `managesAudioSession` — whether to hold the shared `AVAudioSession` for playback while a source is loaded.
   See [`05-platform-notes.md`](05-platform-notes.md) before turning it off, and before leaving it on
   in an app that also records.
+- `resumeOtherApps` (iOS, since 8.0.0) — whether another app's music that the player stopped is told it may go on
+  once the player lets go of the session. See [platform notes](05-platform-notes.md).
 - `coroutineContext` — hosts the position-polling coroutine. Defaults to `Dispatchers.Main` (it was
   `Dispatchers.Default` before 4.0.0): `AVPlayer` is created on the main thread and documents no
   thread safety, so it is read from the same thread that should drive it. Call the transport

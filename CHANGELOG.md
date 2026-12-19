@@ -206,6 +206,10 @@ player joins the audio player, and the iOS audio and video modules share one aud
 
 ### Fixed
 
+- `kmptoolkit-audio-player` (iOS): music of other apps stopped by a player, or by a recording followed by playback,
+  is now told it may continue once the suite lets go of the session (`unload`, `release`, the end of the recording),
+  whatever the order the holders are released in. The file player takes `resumeOtherApps` (default `true`); the live
+  player does the same for `otherApps = null`. A `prepare` that replaces a source keeps the session.
 - `kmptoolkit-core` (Android 12 and newer, used by `kmptoolkit-audio-recorder` and `kmptoolkit-audio-player`): the last
   release of the communication device no longer drops the choice the app made before the suite's first request. The
   device in force then is remembered and, at the last release, requested again when it was an external one (a

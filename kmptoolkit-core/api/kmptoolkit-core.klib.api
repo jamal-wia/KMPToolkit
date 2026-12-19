@@ -281,10 +281,12 @@ final class io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionHoldSlot { // 
 }
 
 final class io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed { // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed|null[0]
-    constructor <init>(kotlin/Boolean, io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionMode, io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions = ..., kotlin/String, kotlin/Double? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ...) // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.<init>|<init>(kotlin.Boolean;io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionMode;io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionOptions;kotlin.String;kotlin.Double?;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean){}[0]
+    constructor <init>(kotlin/Boolean, io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionMode, io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionOptions = ..., kotlin/String, kotlin/Double? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ...) // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.<init>|<init>(kotlin.Boolean;io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionMode;io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionOptions;kotlin.String;kotlin.Double?;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean){}[0]
 
     final val input // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.input|{}input[0]
         final fun <get-input>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.input.<get-input>|<get-input>(){}[0]
+    final val interruptsOthers // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.interruptsOthers|{}interruptsOthers[0]
+        final fun <get-interruptsOthers>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.interruptsOthers.<get-interruptsOthers>|<get-interruptsOthers>(){}[0]
     final val leavesOthersStopped // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.leavesOthersStopped|{}leavesOthersStopped[0]
         final fun <get-leavesOthersStopped>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.leavesOthersStopped.<get-leavesOthersStopped>|<get-leavesOthersStopped>(){}[0]
     final val mode // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionNeed.mode|{}mode[0]

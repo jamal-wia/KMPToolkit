@@ -62,7 +62,8 @@ public class AudioSessionNeed(
     public val preferredIoBufferSeconds: Double? = null,
     /**
      * True when other apps that this holder paused or lowered are to get their audio back: the session is then
-     * deactivated once the last hold of the epoch is released, a playback hold included.
+     * deactivated once the last hold of the epoch is released, a playback hold included. It outweighs
+     * [leavesOthersStopped] of another hold.
      */
     public val resumesOthers: Boolean = false,
     /**
@@ -75,6 +76,14 @@ public class AudioSessionNeed(
      * is used only by an input hold.
      */
     public val playAndRecord: Boolean = false,
+    /**
+     * True for a playback holder that stops the audio of other apps without having been asked what becomes of it:
+     * they may go on once the last hold of the epoch is released, unless a hold of the epoch asked with
+     * [leavesOthersStopped] that they stay stopped. An input hold counts the same way without setting it.
+     *
+     * @since 8.0.0
+     */
+    public val interruptsOthers: Boolean = false,
 )
 
 /** A refusal of the system (or of the coordinator's single-input rule). Nothing is swallowed into a log. */
@@ -176,10 +185,12 @@ public interface AudioSessionControl {
  *   is activated on every [acquire], because the system may have deactivated it meanwhile.
  * - Only one input hold may live at a time.
  * - Before the first hold the current category, mode and options are saved; the last release puts them
- *   back, and then deactivates the session if the released hold was an input one, or if any hold released
- *   since the first one asked for it with [AudioSessionNeed.resumesOthers]; a hold that asked for
- *   [AudioSessionNeed.leavesOthersStopped] makes it a deactivation without notification. Otherwise a playback hold that
- *   is released last never deactivates it.
+ *   back, and then deactivates the session if any hold since the first one was an input one, or had
+ *   [AudioSessionNeed.interruptsOthers] or [AudioSessionNeed.resumesOthers], whatever the order of the releases:
+ *   what other apps lost to a recording is given back also when a playback hold outlives it. Other apps are told
+ *   that they may go on, unless a hold asked for [AudioSessionNeed.leavesOthersStopped] and none asked with
+ *   [AudioSessionNeed.resumesOthers]. An epoch with none of these (a mixing player, say) never deactivates it;
+ *   one in which only [AudioSessionNeed.leavesOthersStopped] speaks for other apps does not either.
  * - A refused [acquire] counts nothing and re-applies what the remaining holds need.
  */
 @ToolkitInternalApi
@@ -317,6 +328,7 @@ internal class DefaultAudioSessionCoordinator(
     private var appliedIoBuffer: Double? = null
     private var othersToResume: Boolean = false
     private var othersStopped: Boolean = false
+    private var othersInterrupted: Boolean = false
 
     /** Set by the reset observer, which must not take [lock]; consumed under it. */
     private val resetPending: MutableStateFlow<Boolean> = MutableStateFlow(false)
@@ -368,6 +380,7 @@ internal class DefaultAudioSessionCoordinator(
             if (!holds.remove(hold)) return@exclusive
             if (hold.need.resumesOthers) othersToResume = true
             if (hold.need.leavesOthersStopped) othersStopped = true
+            if (hold.need.input || hold.need.interruptsOthers) othersInterrupted = true
             consumeReset()
             if (preferredBy === hold) {
                 preferredBy = null
@@ -379,13 +392,14 @@ internal class DefaultAudioSessionCoordinator(
                 runCatching { apply(merge(holds.map { it.need })) }
             } else {
                 restoreSaved()
-                if (hold.need.input || othersToResume) {
+                if (othersInterrupted || othersToResume) {
                     runCatching {
                         if (othersStopped && !othersToResume) control.deactivateQuietly() else control.deactivate()
                     }
                 }
                 othersToResume = false
                 othersStopped = false
+                othersInterrupted = false
             }
         }
     }

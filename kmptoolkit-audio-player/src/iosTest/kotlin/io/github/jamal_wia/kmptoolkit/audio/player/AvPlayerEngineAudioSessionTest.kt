@@ -86,15 +86,15 @@ class AvPlayerEngineAudioSessionTest {
         movie.delete()
     }
 
-    private fun engine(managesAudioSession: Boolean = true): AvPlayerEngine =
-        AvPlayerEngine(NSBundle.mainBundle, emptyList(), managesAudioSession, coordinator)
+    private fun engine(managesAudioSession: Boolean = true, resumeOtherApps: Boolean = true): AvPlayerEngine =
+        AvPlayerEngine(NSBundle.mainBundle, emptyList(), managesAudioSession, coordinator, resumeOtherApps)
 
     private fun source(): AudioSource = AudioSource.File(movie.path)
 
     private val missing: AudioSource = AudioSource.Asset("missing.mov")
 
     @Test
-    fun aLoadHoldsPlaybackAndReleaseGivesItBackWithoutDeactivating() {
+    fun aLoadHoldsPlaybackAndReleaseTellsOtherAppsThatTheyMayGoOn() {
         val engine: AvPlayerEngine = engine()
 
         runPumped { engine.load(source()) }
@@ -102,7 +102,48 @@ class AvPlayerEngineAudioSessionTest {
 
         engine.release()
         engine.release()
+        assertEquals(listOf("configure PLAYBACK DEFAULT", "activate", "restore", "deactivate"), control.calls.value)
+    }
+
+    @Test
+    fun aPlayerToldToLeaveOtherAppsStoppedNeverDeactivates() {
+        val engine: AvPlayerEngine = engine(resumeOtherApps = false)
+
+        runPumped { engine.load(source()) }
+        engine.release()
+
         assertEquals(listOf("configure PLAYBACK DEFAULT", "activate", "restore"), control.calls.value)
+    }
+
+    @Test
+    fun preparingTheNextSourceKeepsTheSessionAndUnloadLetsItGo() {
+        val player: AudioPlayer = createAudioPlayer(engine = engine())
+
+        runPumped {
+            player.prepare(source())
+            player.prepare(source())
+        }
+        assertEquals(0, control.count("restore"), "the session was let go between two sources")
+
+        player.unload()
+        assertEquals(1, control.count("deactivate"))
+        player.release()
+        assertEquals(1, control.count("deactivate"))
+    }
+
+    @Test
+    fun whatARecordingInterruptedIsGivenBackWhenThePlayerIsReleasedAfterIt() {
+        val recording: AudioSessionHold = coordinator.acquire(
+            AudioSessionNeed(input = true, mode = AudioSessionMode.DEFAULT, owner = "recorder"),
+        )
+        val engine: AvPlayerEngine = engine()
+        runPumped { engine.load(source()) }
+
+        recording.release()
+        assertEquals(0, control.count("deactivate"))
+        engine.release()
+
+        assertEquals(1, control.count("deactivate"))
     }
 
     @Test
@@ -165,8 +206,9 @@ class AvPlayerEngineAudioSessionTest {
             val loading: Deferred<Throwable?> = async { runCatching { engine.load(source()) }.exceptionOrNull() }
             waiting.first { it }
             engine.release()
-            assertEquals(1, control.count("restore"))
             assertIs<IllegalStateException>(loading.await())
+            // The hold goes behind the teardown on the main queue; this body runs off it.
+            awaitCondition("the hold was not given back") { control.count("restore") == 1 }
         }
         assertEquals(1, control.count("restore"))
     }

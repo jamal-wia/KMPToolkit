@@ -177,11 +177,27 @@ the screen locks — that needs the `audio` background mode, below.
 
 While a recorder of the suite holds the input, a load leaves the category at `PlayAndRecord`, so it
 cannot take the input away from the recording. When the last hold of the process is given back, the
-category, mode and options found before the first one are restored. A player never deactivates the
-session: an app that wants other apps' audio, which the activation interrupted, to resume
-deactivates it itself with `setActive(false, withOptions: .notifyOthersOnDeactivation)`, or passes
-`managesAudioSession = false` and owns the session entirely. A session the system refuses (during a
+category, mode and options found before the first one are restored. A session the system refuses (during a
 phone call, for example) fails the load: the state is `PlayerState.Error`.
+
+**Music of other apps (8.0.0).** Activating the session stops the audio of other apps. Once the last holder of the suite
+lets go, the session is deactivated with `notifyOthersOnDeactivation` and they are told that they may go on. Do not
+deactivate the session yourself while the library manages it: the app cannot see the other holders, and deactivating
+under a recording stops it. What decides it:
+
+| Situation | Other apps are told to go on |
+|---|---|
+| A player alone, `resumeOtherApps = true` (default) | when it is unloaded or released |
+| A player alone, `resumeOtherApps = false` | no |
+| A recording, then playback with a player still loaded | when that player is unloaded or released |
+| A recording alone | when it ends |
+| Any holder that asked for others to stay stopped (`resumeOtherApps = false`, `OtherAppsAudio.STOP`) | no, unless another holder paused or lowered them and wants them back |
+| Only holders that mix with others (`OtherAppsAudio.MIX`), or only the video player | never deactivated |
+
+A pause or the end of a track keeps the hold: call `unload()` when the music of others should return. A `prepare` that
+replaces a loaded source keeps the hold, so nothing is heard between two tracks. Deactivating also stops audio the app
+plays on its own outside the suite; such an app passes `resumeOtherApps = false`, or `managesAudioSession = false`.
+Whether the other app really resumes is up to that app; this has not been observed on a device.
 
 Activating a session is synchronous and can take about a second on a Bluetooth hands-free route. A load does it on the
 main thread, and waits there while a recorder of the suite is activating one; load before recording starts where a
@@ -385,9 +401,8 @@ resumes nothing. The player keeps queued, beyond 60 ms, as much audio as the out
 hundred milliseconds, AirPlay seconds), measured at start and on a route change; `flush` drops it.
 `LivePlaybackConfig.otherApps` becomes options of that hold: `DUCK` is `duckOthers`, `MIX` is `mixWithOthers`,
 and `null`, `STOP` and `PAUSE` leave the session non-mixable, which stops the audio of other apps.
-Lowered or paused audio gets its turn back (the session is deactivated) with `DUCK`, `PAUSE` and a
-`VOICE_COMMUNICATION` player with `null`, only when the player is released and no other holder of the suite is left,
-not on `pause`. The session is shared: a mix or duck asked by any holder applies to all of them. With an app-owned
+Other audio gets its turn back (the session is deactivated) with `null`, `DUCK` and `PAUSE`, never with `STOP`, only
+when the player is released and no other holder of the suite is left, not on `pause`. The session is shared: a mix or duck asked by any holder applies to all of them. With an app-owned
 session (`managesAudioSession = false`) only `null` is taken. A call interrupts a `MIX` player too.
 `builtInOutput = EARPIECE` puts the session into `PlayAndRecord` (no microphone is opened) without the
 loudspeaker default; this has not been observed on a device.

@@ -67,3 +67,10 @@ Request a stream and a `WavOutput` with `CaptureFormat(16_000, 1, SampleFormat.I
 library resamples where the hardware does not open at that rate) and collect `audio`: silencing is `RecordingEvent.InputSilenced`, a slow reader
 sees `droppedFrames` instead of a silent drop, the WAV holds the same values as the stream, and headset routing is
 `InputSelection.PreferWired` or `BluetoothHeadset`.
+
+## iOS: other apps' music after playback
+
+In 7.0 an audio player activated the session and never deactivated it, so music it had stopped stayed stopped, and the
+docs advised the app to deactivate the session itself. In 8.0 the library does it when the last holder lets go; remove
+that call from the app. For the 7.0 behaviour pass `createAudioPlayer(resumeOtherApps = false)`. Details:
+[audio player platform notes](../kmptoolkit-audio-player/05-platform-notes.md).

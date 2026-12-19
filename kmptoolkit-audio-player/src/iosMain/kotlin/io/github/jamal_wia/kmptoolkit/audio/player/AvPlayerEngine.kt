@@ -100,6 +100,7 @@ import platform.darwin.dispatch_get_main_queue
  * @param managesAudioSession whether to hold the shared `AVAudioSession` for playback, from a load until the
  *   source is released.
  * @param audioSession the coordinator the hold is taken from; another one is injected only by tests.
+ * @param resumeOtherApps whether the apps the hold stopped may go on once the session is let go.
  */
 @OptIn(ExperimentalForeignApi::class, ExperimentalAtomicApi::class, ToolkitInternalApi::class, ExperimentalCoroutinesApi::class)
 internal class AvPlayerEngine(
@@ -107,14 +108,24 @@ internal class AvPlayerEngine(
     private val assetSubdirectories: List<String>,
     managesAudioSession: Boolean,
     audioSession: AudioSessionCoordinator,
-) : PlaybackEngine {
+    resumeOtherApps: Boolean = true,
+) : PlaybackEngine, SourceReplacingEngine {
 
     /** The engine over the process-wide audio session. */
     constructor(
         assetBundle: NSBundle,
         assetSubdirectories: List<String>,
         managesAudioSession: Boolean,
-    ) : this(assetBundle, assetSubdirectories, managesAudioSession, SharedAudioSession)
+        resumeOtherApps: Boolean = true,
+    ) : this(assetBundle, assetSubdirectories, managesAudioSession, SharedAudioSession, resumeOtherApps)
+
+    private val sessionNeed: AudioSessionNeed = AudioSessionNeed(
+        input = false,
+        mode = AudioSessionMode.DEFAULT,
+        owner = "kmptoolkit-audio-player",
+        leavesOthersStopped = !resumeOtherApps,
+        interruptsOthers = resumeOtherApps,
+    )
 
     /**
      * Holder of a value stored in a cell, without `equals`: every set creates a new one, so the cell always sees a
@@ -347,7 +358,7 @@ internal class AvPlayerEngine(
             // thread that was cancelled resumes, and cancels this body, only after the body has run.
             val wanted: Boolean = releases.load() == epoch && caller?.isActive != false
             if (wanted) {
-                sessionHold?.acquire(SESSION_NEED, owner)
+                sessionHold?.acquire(sessionNeed, owner)
                 // A release() from another thread while the session was being acquired found nothing to give back.
                 if (releases.load() != epoch) sessionHold?.release(owner)
             }
@@ -528,7 +539,14 @@ internal class AvPlayerEngine(
 
     override fun release() {
         releaseSource()
-        sessionHold?.releaseAll()
+        // Behind the teardown: deactivating the session while the player still runs is refused by the system, and the
+        // apps it stopped would then hear nothing of it.
+        val slot: AudioSessionHoldSlot = sessionHold ?: return
+        onMain { slot.releaseAll() }
+    }
+
+    override fun releaseForReplacement() {
+        releaseSource()
     }
 
     /** Takes the loaded or loading source out of service, leaving the session hold alone. */
@@ -808,12 +826,6 @@ internal class AvPlayerEngine(
     }
 
     private companion object {
-        val SESSION_NEED: AudioSessionNeed = AudioSessionNeed(
-            input = false,
-            mode = AudioSessionMode.DEFAULT,
-            owner = "kmptoolkit-audio-player",
-        )
-
         const val RELEASED_WHILE_LOADING: String = "The engine was released while loading"
         const val MILLIS_PER_SECOND: Double = 1000.0
         const val MAX_SEEK_MS: Long = Int.MAX_VALUE.toLong()

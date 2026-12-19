@@ -142,6 +142,9 @@ private class EngineAudioPlayer(
         fun durationMs(): Long = counted { platform.durationMs() }
         fun positionMs(): Long = counted { platform.positionMs() }
         fun release(): Unit = counted { platform.release() }
+        fun releaseForReplacement(): Unit = counted {
+            (platform as? SourceReplacingEngine)?.releaseForReplacement() ?: platform.release()
+        }
         fun dispose(): Unit = counted { platform.dispose() }
 
         private inline fun <T> counted(call: () -> T): T {
@@ -401,7 +404,7 @@ private class EngineAudioPlayer(
                     try {
                         // The old source is being dropped: a prepare the engine starts from inside its release finds the
                         // player preparing, not playing the source that is going away.
-                        establishing(PlayerState.Preparing) { freeEngineSource() }
+                        establishing(PlayerState.Preparing) { freeEngineSource(replacing = true) }
                     } catch (@Suppress("TooGenericExceptionCaught") cause: Throwable) {
                         // prepare never throws on failure: an engine that cannot drop its source settles on Error
                         // (the epoch moved, so whatever it reports is stale).
@@ -1124,10 +1127,13 @@ private class EngineAudioPlayer(
      * to a dropped source and is stale, so the epoch moves — also when the engine's release throws, and also for a
      * report the engine makes from inside the release itself (it read the old epoch, and acts after this).
      * Lock held.
+     *
+     * @param replacing true when a load into the same engine follows at once, so that what the engine keeps across
+     *   sources while it is in use (the audio session on iOS) is not let go in between.
      */
-    private fun freeEngineSource() {
+    private fun freeEngineSource(replacing: Boolean = false) {
         try {
-            engine.release()
+            if (replacing) engine.releaseForReplacement() else engine.release()
         } finally {
             engineHoldsSource = false
             sourceEpoch.update { it + 1 }

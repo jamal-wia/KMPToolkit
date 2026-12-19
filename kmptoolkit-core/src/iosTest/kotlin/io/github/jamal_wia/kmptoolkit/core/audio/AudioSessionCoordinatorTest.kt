@@ -164,6 +164,13 @@ class AudioSessionCoordinatorTest {
         options: AudioSessionOptions = AudioSessionOptions(),
     ) = AudioSessionNeed(input = false, mode = mode, options = options, owner = "player")
 
+    private fun interrupting() = AudioSessionNeed(
+        input = false,
+        mode = AudioSessionMode.DEFAULT,
+        owner = "file",
+        interruptsOthers = true,
+    )
+
     private fun lastCategory(): AudioSessionCategory = control.configurations.last().first
     private fun lastMode(): AudioSessionMode = control.configurations.last().second
     private fun lastOptions(): AudioSessionOptions = control.configurations.last().third
@@ -344,13 +351,60 @@ class AudioSessionCoordinatorTest {
     }
 
     @Test
-    fun `a playback hold released after the input hold never deactivates`() {
+    fun `what a recording interrupted is given back when the playback hold that outlives it goes`() {
         val input = coordinator.acquire(recorder())
         val playback = coordinator.acquire(player())
 
         input.release()
+        assertEquals(0, control.count("deactivate"))
         playback.release()
 
+        assertEquals(1, control.count("deactivate"))
+        assertEquals(listOf("restore", "deactivate"), control.log.takeLast(2))
+        coordinator.acquire(player()).release()
+        assertEquals(1, control.count("deactivate"), "the next epoch inherited the recording")
+    }
+
+    @Test
+    fun `a player that interrupted others gives them back and a mixing one does not deactivate`() {
+        coordinator.acquire(interrupting()).release()
+        assertEquals(1, control.count("deactivate"))
+
+        coordinator.acquire(player(options = AudioSessionOptions(mixWithOthers = true))).release()
+        assertEquals(1, control.count("deactivate"))
+    }
+
+    @Test
+    fun `a wish to leave others stopped outweighs an interrupting player in either order`() {
+        val stopping = AudioSessionNeed(
+            input = false,
+            mode = AudioSessionMode.DEFAULT,
+            owner = "live",
+            leavesOthersStopped = true,
+        )
+        val first = coordinator.acquire(stopping)
+        val second = coordinator.acquire(interrupting())
+        first.release()
+        second.release()
+        val third = coordinator.acquire(interrupting())
+        val fourth = coordinator.acquire(stopping)
+        third.release()
+        fourth.release()
+
+        assertEquals(2, control.count("deactivateQuietly"))
+        assertEquals(0, control.count("deactivate"))
+    }
+
+    @Test
+    fun `a recording that leaves others stopped is not overruled by a player that follows it`() {
+        val input = coordinator.acquire(
+            AudioSessionNeed(input = true, mode = AudioSessionMode.DEFAULT, owner = "rec", leavesOthersStopped = true),
+        )
+        val playback = coordinator.acquire(interrupting())
+        input.release()
+        playback.release()
+
+        assertEquals(1, control.count("deactivateQuietly"))
         assertEquals(0, control.count("deactivate"))
     }
 
