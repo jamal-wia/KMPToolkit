@@ -689,6 +689,32 @@ class FollowingRouteTest {
     }
 
     @Test
+    fun `a silencing that ends while start reads it leaves nothing held back`() = runTest {
+        bluetooth.link.value = DOWN
+        catalog.present.add(SCO)
+        bluetooth.offered = listOf(SCO)
+        val harness = CaptureHarness()
+        val engine = harness.engine(routing = routing())
+        engine.open(EngineOpenSpec(request { selection = InputSelection.ConnectedHeadset() }, 1), harness.sink)
+        val built: FakeRecord = harness.records.built.single()
+        built.silenced = true
+        built.afterSilencedRead = {
+            built.silenced = false
+            checkNotNull(built.silence)(false)
+        }
+
+        engine.start()
+        advanceTimeBy(20_000)
+
+        assertEquals(2, held().count { it == "communication(4)" })
+        assertEquals(
+            EngineEvent.Silenced(false),
+            harness.sink.events.map { it.second }.last { it is EngineEvent.Silenced },
+        )
+        engine.close()
+    }
+
+    @Test
     fun `staying takes a slow link on a retry while a cable stands in for it`() = runTest {
         bluetooth.link.value = DOWN
         catalog.present.addAll(listOf(WIRED, SCO))

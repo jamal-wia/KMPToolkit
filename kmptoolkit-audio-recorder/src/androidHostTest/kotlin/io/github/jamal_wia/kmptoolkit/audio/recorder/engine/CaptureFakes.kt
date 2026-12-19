@@ -61,7 +61,11 @@ internal class FakeRecord(
     override val isRecording: Boolean get() = recording
     override val routedDeviceId: Int? get() = routed
     override var deviceSampleRate: Int? = null
-    override val isSilenced: Boolean? get() = silenced
+    /** Runs once, after the next read of [isSilenced] took its value: what another thread does right then. */
+    var afterSilencedRead: (() -> Unit)? = null
+
+    override val isSilenced: Boolean?
+        get() = silenced.also { afterSilencedRead.also { afterSilencedRead = null }?.invoke() }
     override var activeEffects: Set<ProcessingFeature> = emptySet()
 
     override fun setRoutingListener(listener: (() -> Unit)?) {

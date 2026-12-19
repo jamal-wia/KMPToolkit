@@ -7,6 +7,8 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 
@@ -287,7 +289,17 @@ internal class AndroidRoutePlatform(
 
             override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = onChange()
         }
-        audioManager.registerAudioDeviceCallback(callback, AudioEventThread.handler)
+        // Applying a route waits for the owner's lock: on a thread of its own, so that no other observer waits too.
+        audioManager.registerAudioDeviceCallback(callback, AudioRouteThread.handler)
         return AutoCloseable { audioManager.unregisterAudioDeviceCallback(callback) }
+    }
+}
+
+/** The thread that re-applies the route after a device change; it starts with the first observation and stays. */
+internal object AudioRouteThread {
+    val handler: Handler by lazy {
+        val thread = HandlerThread("kmptoolkit-audio-route")
+        thread.start()
+        Handler(thread.looper)
     }
 }

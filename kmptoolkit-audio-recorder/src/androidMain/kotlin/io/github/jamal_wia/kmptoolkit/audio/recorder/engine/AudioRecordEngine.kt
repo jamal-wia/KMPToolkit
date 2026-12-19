@@ -712,9 +712,16 @@ internal class AudioRecordEngine(
                 if (!record.isRecording) return startRefusal()
                 // A silenced start has no configuration change to wait for.
                 if (isMicrophone && bestEffort { record.isSilenced } == true) {
-                    wasSilenced.value = true
+                    wasSilenced.compareAndSet(expect = false, update = true)
                     route?.silenced()
                     emit(index, EngineEvent.Silenced(true))
+                    // It may have ended meanwhile, reported before the lines above: looked at again, so that neither
+                    // the recording nor the route stays silenced.
+                    if (bestEffort { record.isSilenced } == false) {
+                        wasSilenced.value = false
+                        emit(index, EngineEvent.Silenced(false))
+                        route?.unsilenced()
+                    }
                 }
                 attached?.let { refreshProcessing(it, record) }
                 val stopping = MutableStateFlow(false)

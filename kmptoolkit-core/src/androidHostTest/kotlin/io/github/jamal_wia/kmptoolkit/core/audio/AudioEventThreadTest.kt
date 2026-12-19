@@ -22,4 +22,12 @@ class AudioEventThreadTest {
         assertNotSame(Looper.getMainLooper(), looper)
         assertSame(looper, AudioEventThread.handler.looper)
     }
+
+    @Test
+    fun `route changes are applied on neither the main looper nor the shared event thread`() {
+        val looper: Looper = AudioRouteThread.handler.looper
+
+        assertNotSame(Looper.getMainLooper(), looper)
+        assertNotSame(AudioEventThread.handler.looper, looper)
+    }
 }
