@@ -16,7 +16,7 @@ import kotlinx.coroutines.test.runTest
 /**
  * A seeded random driver over [FakePermissionController] against a model written from its documented
  * contract (06-testing): an unscripted permission reads the default, a request from NotDetermined or
- * Denied (and from Limited only when an outcome is scripted) resolves to the scripted outcome or to
+ * Denied (and from Limited only when a surface is scripted) resolves to the scripted outcome or to
  * Granted and the next check agrees, every other status comes back unchanged, a batch answers every
  * distinct permission in order, recordings keep the order of the calls and `observe` emits the status
  * on collection and then only a different one. A scripted surface decides whether a request shows UI (and an
@@ -55,7 +55,7 @@ class FakePermissionControllerModelTest {
         val serviceTrips: MutableList<DeviceService> = mutableListOf()
         fun surfaceOf(p: Permission, s: PermissionStatus): RequestSurface = when (s) {
             PermissionStatus.NotDetermined, is PermissionStatus.Denied -> surfaces[p] ?: RequestSurface.SystemDialog
-            PermissionStatus.Limited -> surfaces[p] ?: if (p in scripts) RequestSurface.SystemDialog else RequestSurface.None
+            PermissionStatus.Limited -> surfaces[p] ?: RequestSurface.None
             else -> RequestSurface.None
         }
         val checks: MutableList<Permission> = mutableListOf()

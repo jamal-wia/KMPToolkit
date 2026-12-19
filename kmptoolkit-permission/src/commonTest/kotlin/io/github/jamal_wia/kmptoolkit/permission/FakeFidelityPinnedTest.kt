@@ -39,8 +39,10 @@ class FakeFidelityPinnedTest {
 
     @Test
     fun `the fake plays the device scenarios as the API reference describes the real controllers`() = runTest {
-        val got: Map<String, List<String>> =
-            FidelityScenarios.runDeviceScenarios { FakeDeviceWorld(FakeWorld { testScheduler.runCurrent() }) }
+        val worlds: MutableList<FakeWorld> = mutableListOf()
+        val got: Map<String, List<String>> = FidelityScenarios.runDeviceScenarios {
+            FakeDeviceWorld(FakeWorld { testScheduler.runCurrent() }.also { worlds += it })
+        }
         val off = "ServiceDisabled(service=Location, canOpenSettings=true)"
         val moment = "ServiceDisabled(service=Location)"
         val explain = "AwaitingExplanation(moment=$moment, next=ServiceSettings)"
@@ -80,6 +82,24 @@ class FakeFidelityPinnedTest {
         assertEquals(listOf("accept:NotGranted(reason=SettingsUnavailable)"), got.getValue("serviceSettingsCannotOpen"))
         assertEquals(listOf("end:NotGranted(reason=$moment)", "ignore:Granted"), got.getValue("serviceEnds"))
         assertEquals(listOf("start:NotGranted(reason=HardwareAbsent)"), got.getValue("cameraAbsentFlow"))
+        // The service journeys open the service's screen, never the app's page.
+        assertEquals(emptyList(), worlds.flatMap { it.fake.openedSettings })
+        assertEquals(setOf(DeviceService.Location), worlds.flatMap { it.fake.openedServiceSettings }.toSet())
+
+        // Scripted as iOS reads it, only the status while off and the ignoring policy differ.
+        val refused: Map<String, List<String>> = FidelityScenarios.runDeviceScenarios {
+            FakeDeviceWorld(FakeWorld { testScheduler.runCurrent() }, refusedWhileOff = true)
+        }
+        assertEquals(
+            got + mapOf(
+                "availability" to got.getValue("availability").map { if (it.startsWith("statusWhileOff")) "statusWhileOff:notGranted" else it },
+                "serviceEnds" to listOf(
+                    "end:NotGranted(reason=$moment)",
+                    "ignore:AwaitingExplanation(moment=SettingsOnly, next=AppSettings)",
+                ),
+            ),
+            refused,
+        )
     }
 
     @Test

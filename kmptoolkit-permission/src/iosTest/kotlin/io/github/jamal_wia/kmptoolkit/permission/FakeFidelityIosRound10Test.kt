@@ -4,6 +4,7 @@ package io.github.jamal_wia.kmptoolkit.permission
 
 import io.github.jamal_wia.kmptoolkit.logging.NoopLogger
 import io.github.jamal_wia.kmptoolkit.permission.FidelityScenarios.runAll
+import io.github.jamal_wia.kmptoolkit.permission.testing.FakePermissionController
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -16,7 +17,9 @@ import platform.AVFAudio.AVAudioSessionRecordPermissionGranted
 import platform.AVFoundation.AVAuthorizationStatusAuthorized
 import platform.AVFoundation.AVAuthorizationStatusDenied
 import platform.AVFoundation.AVAuthorizationStatusRestricted
+import platform.CoreLocation.CLAuthorizationStatus
 import platform.CoreLocation.kCLAuthorizationStatusAuthorizedWhenInUse
+import platform.CoreLocation.kCLAuthorizationStatusDenied
 import platform.Photos.PHAuthorizationStatusLimited
 
 /** The real iOS controller, through its port, as a [FidelityWorld]. */
@@ -87,8 +90,16 @@ class IosWorld(private val scope: TestScope) : DeviceWorld {
 
     override val settingsOpened: Int get() = port.openedUrls.size
 
+    private var storedLocation: CLAuthorizationStatus = port.location
+
+    /** iOS reports "denied" while Location Services are off device-wide, whatever the app was granted. */
+    private fun showLocation() {
+        port.location = if (port.locationServicesOn) storedLocation else kCLAuthorizationStatusDenied
+    }
+
     override fun locationService(on: Boolean) {
         port.locationServicesOn = on
+        showLocation()
     }
 
     override fun cameraPresent(present: Boolean) {
@@ -97,7 +108,8 @@ class IosWorld(private val scope: TestScope) : DeviceWorld {
 
     override fun grantInSettings(permission: Permission) {
         if (permission == CommonPermission.Location) {
-            port.location = kCLAuthorizationStatusAuthorizedWhenInUse
+            storedLocation = kCLAuthorizationStatusAuthorizedWhenInUse
+            showLocation()
         } else if (permission == CommonPermission.Camera) {
             port.camera = AVAuthorizationStatusAuthorized
         } else {
@@ -147,17 +159,53 @@ class FakeFidelityIosRound10Test {
     fun `availability surfaces and service settings read the same on the iOS controller and on the fake`() = runTest {
         val scope: TestScope = this
         val fake: Map<String, List<String>> =
-            FidelityScenarios.runDeviceScenarios { FakeDeviceWorld(FakeWorld { scope.testScheduler.runCurrent() }) }
+            FidelityScenarios.runDeviceScenarios {
+                FakeDeviceWorld(FakeWorld { scope.testScheduler.runCurrent() }, refusedWhileOff = true)
+            }
         val real: Map<String, List<String>> = FidelityScenarios.runDeviceScenarios { IosWorld(scope) }
         assertTranscripts(fake, real, "iOS")
     }
 
     @Test
-    fun `a limited photo library has no dialog to widen it on the iOS controller and on the unscripted fake`() = runTest {
+    fun `a refused location with the services off is explained as the service on iOS and on the fake`() = runTest {
+        val world = IosWorld(this)
+        world.port.location = kCLAuthorizationStatusDenied
+        world.port.locationServicesOn = false
+        val fake = FakePermissionController()
+        fake.setStatus(CommonPermission.Location, PermissionStatus.PermanentlyDenied)
+        fake.setAvailability(
+            CommonPermission.Location,
+            PermissionAvailability.ServiceDisabled(DeviceService.Location, canOpenSettings = true),
+        )
+        val policy = ExplanationPolicy(serviceDisabled = AvailabilityHandling.Explain)
+        val real = PermissionRequestFlow(CommonPermission.Location, world.controller, policy)
+        val scripted = PermissionRequestFlow(CommonPermission.Location, fake, policy)
+        val moment = ExplanationMoment.ServiceDisabled(DeviceService.Location)
+
+        for (flow: PermissionRequestFlow in listOf(real, scripted)) {
+            assertEquals(PermissionFlowState.AwaitingExplanation(moment, ExplanationNext.ServiceSettings), flow.start())
+            assertEquals(PermissionFlowState.AwaitingReturnFromSettings(moment), flow.explanationAccepted())
+        }
+        // The services come back on, and with them the refusal they were hiding.
+        world.port.locationServicesOn = true
+        fake.setAvailability(CommonPermission.Location, PermissionAvailability.Available)
+        for (flow: PermissionRequestFlow in listOf(real, scripted)) {
+            assertEquals(
+                PermissionFlowState.AwaitingExplanation(ExplanationMoment.SettingsOnly, ExplanationNext.AppSettings),
+                flow.refresh(),
+            )
+        }
+    }
+
+    @Test
+    fun `a limited photo library has no dialog to widen it on the iOS controller and on the fake`() = runTest {
         val scope: TestScope = this
         val world = IosWorld(scope)
         world.port.photoReadWrite = PHAuthorizationStatusLimited
-        for (controller: PermissionController in listOf(world.controller, FakeWorld { }.controller)) {
+        // Scripting what the user picked first must not give the fake a widening dialog iOS does not have.
+        val picked = FakeWorld { }.fake
+        picked.scriptRequest(CommonPermission.PhotoLibrary, PermissionStatus.Limited)
+        for (controller: PermissionController in listOf(world.controller, FakeWorld { }.controller, picked)) {
             assertEquals(
                 RequestSurface.None,
                 controller.requestSurface(CommonPermission.PhotoLibrary, PermissionStatus.Limited),

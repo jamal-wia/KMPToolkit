@@ -34,8 +34,9 @@ import kotlinx.coroutines.sync.withLock
  * - **A request that the OS would not show is not shown here either.** When the current status is
  *   [PermissionStatus.Granted], [PermissionStatus.PermanentlyDenied], [PermissionStatus.Restricted]
  *   or [PermissionStatus.Unavailable], [request] returns it untouched and ignores the script, as both
- *   real controllers do. From [PermissionStatus.Limited] a scripted outcome applies — the platforms
- *   that show something there — and an unscripted request stays [PermissionStatus.Limited].
+ *   real controllers do. From [PermissionStatus.Limited] nothing is shown unless [setRequestSurface] says
+ *   otherwise: only some platforms and permissions can widen a limited grant, so a [scriptRequest] alone
+ *   does not open a dialog over it.
  * - **Requests are serialized**, as the real controllers' are: a request made while another is in
  *   flight waits for it. Set [holdRequests] to keep a request suspended — to test what your code does
  *   while the system UI is up, or when it is cancelled then — and clear it to let them finish.
@@ -54,8 +55,9 @@ import kotlinx.coroutines.sync.withLock
  * - **The device is scripted apart from the grant.** [availability] answers what [setAvailability] or
  *   [defaultAvailability] says (a missing camera, location services switched off) and changes no status.
  * - **[requestSurface] agrees with [request].** A status that shows no system UI reads [RequestSurface.None];
- *   otherwise it is what [setRequestSurface] scripted, or else [RequestSurface.SystemDialog] where the request
- *   would show one. A permission scripted [RequestSurface.None] shows nothing when requested.
+ *   otherwise it is what [setRequestSurface] scripted, or else [RequestSurface.SystemDialog] from
+ *   [PermissionStatus.NotDetermined] and [PermissionStatus.Denied] and [RequestSurface.None] from
+ *   [PermissionStatus.Limited]. A permission scripted [RequestSurface.None] shows nothing when requested.
  * - **Recording is independent of the answer.** A call is recorded whatever it returns; the question a
  *   recording answers is "did my code ask?", not "did the user say yes?".
  *
@@ -133,7 +135,10 @@ public class FakePermissionController(
     /** Every service passed to [openServiceSettings] so far, including calls that returned `false`. A snapshot. */
     public val openedServiceSettings: List<DeviceService> get() = recordedServiceSettings.toList()
 
-    /** What [openServiceSettings] reports. */
+    /**
+     * What [openServiceSettings] reports, for every service. iOS has no screen for
+     * [DeviceService.Bluetooth] and always answers `false` for it: set this to `false` to test that.
+     */
     public var serviceSettingsAvailable: Boolean = true
 
     /**
@@ -173,7 +178,8 @@ public class FakePermissionController(
 
     /**
      * Sets what every subsequent [request] for [permission] resolves to, standing in for the user's
-     * answer to the system UI. Without a script, a request from [PermissionStatus.NotDetermined] or
+     * answer to the system UI. From [PermissionStatus.Limited] it applies only with a [setRequestSurface] other
+     * than [RequestSurface.None]. Without a script, a request from [PermissionStatus.NotDetermined] or
      * [PermissionStatus.Denied] resolves to [PermissionStatus.Granted], because a test that does not
      * care about the answer is nearly always testing the happy path.
      */
@@ -183,7 +189,10 @@ public class FakePermissionController(
 
     /**
      * Sets what [availability] reports for [permission] from now on. The status is left alone: the grant and the
-     * device are independent, as on Android, where location can be granted with the location services off.
+     * device are independent, as on Android, where location can be granted with the location services off. iOS
+     * instead reports a location permission as refused while the services are off: to test that shape, also
+     * [setStatus] to [PermissionStatus.PermanentlyDenied], and back when they are on. Each permission is scripted
+     * on its own, although a real device shares one switch between several.
      */
     public fun setAvailability(permission: Permission, availability: PermissionAvailability) {
         availabilities[permission] = availability
@@ -194,8 +203,8 @@ public class FakePermissionController(
      * [RequestSurface.SystemScreen] for a special access, [RequestSurface.None] for a request that shows
      * nothing. A status that shows none ([PermissionStatus.Granted], [PermissionStatus.PermanentlyDenied],
      * [PermissionStatus.Restricted], [PermissionStatus.Unavailable]) reads [RequestSurface.None] regardless.
-     * From [PermissionStatus.Limited] a surface other than `None` makes [request] show UI; without a
-     * [scriptRequest] the grant stays limited.
+     * From [PermissionStatus.Limited] nothing shows unless this says so — a surface other than `None` models a
+     * platform that can widen the grant there, and without a [scriptRequest] the grant stays limited.
      */
     public fun setRequestSurface(permission: Permission, surface: RequestSurface) {
         surfaces[permission] = surface
@@ -252,8 +261,7 @@ public class FakePermissionController(
     override fun requestSurface(permission: Permission, status: PermissionStatus): RequestSurface {
         val mayShow: Boolean = status.canPrompt || status is PermissionStatus.Limited
         if (!mayShow) return RequestSurface.None
-        return surfaces[permission]
-            ?: if (status.canPrompt || permission in requestOutcomes) RequestSurface.SystemDialog else RequestSurface.None
+        return surfaces[permission] ?: if (status.canPrompt) RequestSurface.SystemDialog else RequestSurface.None
     }
 
     override fun openServiceSettings(service: DeviceService): Boolean {

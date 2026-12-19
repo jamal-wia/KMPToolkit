@@ -249,6 +249,7 @@ class ConsumerTestsInVirtualTimeRound11Test {
         val photos = PermissionRequestFlow(CommonPermission.Camera, controller, policy)
         assertEquals(asks(ExplanationMoment.PartialGrant, ExplanationNext.AppSettings), photos.start())
 
+        controller.setRequestSurface(CommonPermission.Location, RequestSurface.SystemDialog)
         controller.scriptRequest(CommonPermission.Location, PermissionStatus.Granted)
         val location = PermissionRequestFlow(CommonPermission.Location, controller, policy)
         assertEquals(asks(ExplanationMoment.PartialGrant, ExplanationNext.SystemDialog), location.start())

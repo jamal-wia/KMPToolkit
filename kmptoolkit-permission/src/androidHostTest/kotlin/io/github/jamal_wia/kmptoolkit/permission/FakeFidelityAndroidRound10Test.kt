@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.Application
 import android.content.pm.PackageManager
 import android.location.LocationManager
+import io.github.jamal_wia.kmptoolkit.activity.SystemScreenKind
+import io.github.jamal_wia.kmptoolkit.activity.SystemScreenRequest
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -25,7 +27,7 @@ class AndroidWorld(private val app: Application) : DeviceWorld {
     private val pending: MutableList<Pair<List<String>, (Map<String, Boolean>) -> Unit>> = mutableListOf()
     private var holding: Boolean = false
     private var canOpen: Boolean = true
-    private val screens: MutableList<Any> = mutableListOf()
+    private val screens: MutableList<SystemScreenRequest> = mutableListOf()
     private val resumes: ResumeListeners = ResumeListeners()
     val host: RecordingHost = object : RecordingHost() {
         override fun launch(androidPermissions: List<String>, onResult: (Map<String, Boolean>) -> Unit): Boolean {
@@ -114,6 +116,9 @@ class AndroidWorld(private val app: Application) : DeviceWorld {
     }
 
     override val settingsOpened: Int get() = screens.size
+
+    /** Which screens the controller asked for, oldest first. */
+    val screenKinds: List<SystemScreenKind> get() = screens.map { it.kind }
 
     override fun grantInSettings(permission: Permission) {
         if (permission == CommonPermission.Location) {
@@ -212,11 +217,17 @@ class FakeFidelityAndroidRound10Test {
                 denyAll()
                 val fake: Map<String, List<String>> =
                     FidelityScenarios.runDeviceScenarios { FakeDeviceWorld(FakeWorld { repeat(20) { yield() } }) }
+                val worlds: MutableList<AndroidWorld> = mutableListOf()
                 val real: Map<String, List<String>> = FidelityScenarios.runDeviceScenarios {
                     denyAll()
-                    AndroidWorld(app)
+                    AndroidWorld(app).also { worlds += it }
                 }
                 assertTranscripts(fake, real, "Android")
+                assertEquals(
+                    setOf<SystemScreenKind>(ServiceSettingsScreen(DeviceService.Location)),
+                    worlds.flatMap { it.screenKinds }.toSet(),
+                    "the service scenarios must open the location switch, not another screen",
+                )
                 val refused = AndroidWorld(app)
                 denyAll()
                 refused.setUp(CommonPermission.Camera, PreState.DeniedWithRationale)
@@ -254,6 +265,7 @@ class FakeFidelityAndroidRound10Test {
             val real: PermissionController = AndroidWorld(app).controller
             val fake = FakePermissionController()
             fake.setStatus(CommonPermission.Location, PermissionStatus.Limited)
+            fake.setRequestSurface(CommonPermission.Location, RequestSurface.SystemDialog)
             fake.scriptRequest(CommonPermission.Location, PermissionStatus.Granted)
 
             for (controller: PermissionController in listOf(real, fake)) {

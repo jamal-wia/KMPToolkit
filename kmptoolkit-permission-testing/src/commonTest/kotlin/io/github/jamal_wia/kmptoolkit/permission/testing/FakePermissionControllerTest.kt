@@ -293,13 +293,15 @@ class FakePermissionControllerTest {
     }
 
     @Test
-    fun `a limited permission stays limited unless a request outcome is scripted`() = runTest {
+    fun `a limited permission stays limited unless a dialog and its outcome are scripted`() = runTest {
         val controller = FakePermissionController()
         controller.setStatus(CommonPermission.Location, PermissionStatus.Limited)
 
         assertEquals(PermissionStatus.Limited, controller.request(CommonPermission.Location))
 
         controller.scriptRequest(CommonPermission.Location, PermissionStatus.Granted)
+        assertEquals(PermissionStatus.Limited, controller.request(CommonPermission.Location))
+        controller.setRequestSurface(CommonPermission.Location, RequestSurface.SystemDialog)
         assertEquals(PermissionStatus.Granted, controller.request(CommonPermission.Location))
     }
 
@@ -412,7 +414,7 @@ class FakePermissionControllerTest {
         assertEquals(RequestSurface.SystemDialog, controller.requestSurface(camera, PermissionStatus.Denied(explainFirst = false)))
         assertEquals(RequestSurface.None, controller.requestSurface(camera, PermissionStatus.Limited))
         controller.scriptRequest(camera, PermissionStatus.Granted)
-        assertEquals(RequestSurface.SystemDialog, controller.requestSurface(camera, PermissionStatus.Limited))
+        assertEquals(RequestSurface.None, controller.requestSurface(camera, PermissionStatus.Limited))
 
         controller.setRequestSurface(camera, RequestSurface.SystemScreen)
         assertEquals(RequestSurface.SystemScreen, controller.requestSurface(camera, PermissionStatus.NotDetermined))

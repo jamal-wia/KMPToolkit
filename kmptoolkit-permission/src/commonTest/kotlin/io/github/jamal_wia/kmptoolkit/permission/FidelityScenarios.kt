@@ -58,9 +58,35 @@ interface DeviceWorld : FidelityWorld {
     fun cameraPresent(present: Boolean)
 }
 
-/** [FakeWorld] as a [DeviceWorld]. */
-class FakeDeviceWorld(private val world: FakeWorld) : DeviceWorld, FidelityWorld by world {
+/**
+ * [FakeWorld] as a [DeviceWorld]. With [refusedWhileOff] it is scripted the way the fake's docs describe iOS, where
+ * a location permission reads refused while the services are off.
+ */
+class FakeDeviceWorld(private val world: FakeWorld, private val refusedWhileOff: Boolean = false) :
+    DeviceWorld, FidelityWorld by world {
+
+    private var servicesOn: Boolean = true
+    private var stored: PermissionStatus = PermissionStatus.NotDetermined
+
+    private fun showLocation() {
+        world.fake.setStatus(
+            CommonPermission.Location,
+            if (refusedWhileOff && !servicesOn) PermissionStatus.PermanentlyDenied else stored,
+        )
+    }
+
+    override fun grantInSettings(permission: Permission) {
+        if (permission == CommonPermission.Location) {
+            stored = PermissionStatus.Granted
+            showLocation()
+        } else {
+            world.grantInSettings(permission)
+        }
+    }
+
     override fun locationService(on: Boolean) {
+        servicesOn = on
+        showLocation()
         world.fake.setAvailability(
             CommonPermission.Location,
             if (on) {
