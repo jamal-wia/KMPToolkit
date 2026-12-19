@@ -31,9 +31,12 @@ import platform.AVFAudio.availableInputs
 import platform.AVFAudio.preferredIOBufferDuration
 import platform.AVFAudio.setPreferredIOBufferDuration
 import platform.AVFAudio.setActive
+import platform.Foundation.NSBundle
 import platform.Foundation.NSError
 import platform.Foundation.NSOperatingSystemVersion
 import platform.Foundation.NSProcessInfo
+import platform.UIKit.UIApplication
+import platform.UIKit.UIApplicationState
 
 /**
  * `AVAudioSessionCategoryOptionBluetoothHighQualityRecording`, as the value of the SDK header: it exists
@@ -52,6 +55,16 @@ private const val QUIET_ALERTS_MINOR_VERSION: Long = 5L
  */
 internal fun ioBufferToRestore(preferred: Double, actual: Double): Double? =
     preferred.takeIf { it > 0.0 } ?: actual.takeIf { it > 0.0 }
+
+/**
+ * Whether the application is in the background. Main thread. False where there is no application to ask: an app
+ * extension, which may not even name it, or a bare test process.
+ */
+internal fun isApplicationInBackground(): Boolean {
+    if (NSBundle.mainBundle.bundlePath.endsWith(".appex")) return false
+    return runCatching { UIApplication.sharedApplication.applicationState == UIApplicationState.UIApplicationStateBackground }
+        .getOrDefault(false)
+}
 
 /** The category-option bits of [this]; [highQualityAvailable] says whether the system knows the iOS 26 bit. */
 internal fun AudioSessionOptions.toCategoryOptionBits(highQualityAvailable: Boolean): ULong {

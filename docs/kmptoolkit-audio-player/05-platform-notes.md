@@ -199,11 +199,12 @@ under a recording stops it. What decides it:
 | Only holders that mix with others (`OtherAppsAudio.MIX`), or only the video player | never deactivated |
 
 **In the background** the last player to let go leaves the session active, and other apps are told when the app comes
-back to the foreground (a recording, and a holder that paused or ducked them, let go at once). iOS lets an app activate
-a session in the background only if it is the Now Playing app, so this keeps a playlist that unloads between items
-going. For the same reason a `play()` from the background of a source that was only prepared can be refused unless the
-app is the Now Playing app (`MPNowPlayingInfoCenter` and remote commands). A process the system launched into the
-background counts as in the foreground until it has been there.
+back to the foreground (a recording, and a holder that paused or ducked them, let go at once). That is when this app
+is next opened, which can be long after playback ended, and the other app may start playing at that moment. iOS lets an
+app activate a session in the background only if it is the Now Playing app, so this keeps a playlist that unloads between
+items going. For the same reason a `play()` from the background of a source that was only prepared can be refused unless
+the app is the Now Playing app (`MPNowPlayingInfoCenter` and remote commands). An app extension counts as in the
+foreground.
 
 A pause or the end of a track keeps the hold: call `unload()` when the music of others should return. A `prepare` that
 replaces a loaded source keeps the hold, so nothing is heard between two tracks. Deactivating also stops audio the app

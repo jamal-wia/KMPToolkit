@@ -33,6 +33,7 @@ import platform.AVFAudio.AVAudioSessionMediaServicesWereResetNotification
 import platform.AVFAudio.AVAudioSessionRouteChangeNotification
 import platform.AVFAudio.AVAudioSessionRouteChangeReasonKey
 import platform.Foundation.NSNotificationCenter
+import platform.UIKit.UIApplicationDidBecomeActiveNotification
 import platform.UIKit.UIApplicationDidEnterBackgroundNotification
 import platform.UIKit.UIApplicationWillEnterForegroundNotification
 import platform.darwin.DISPATCH_TIME_NOW
@@ -160,10 +161,14 @@ class AudioSessionCoordinatorTest {
     private val control = FakeControl()
     private val center = NSNotificationCenter()
     private var contended: Boolean = false
-    private val coordinator = DefaultAudioSessionCoordinator(control, center) {
-        contended = true
-        dispatch_semaphore_signal(control.progressed)
-    }
+    private val coordinator = DefaultAudioSessionCoordinator(
+        control,
+        center,
+        onContended = {
+            contended = true
+            dispatch_semaphore_signal(control.progressed)
+        },
+    )
 
     private fun recorder(
         mode: AudioSessionMode = AudioSessionMode.DEFAULT,
@@ -540,6 +545,25 @@ class AudioSessionCoordinatorTest {
         toForeground()
 
         assertEquals(1, control.count("restore"))
+    }
+
+    @Test
+    fun `a coordinator made while the app is in the background keeps the session until it is shown`() {
+        for (shown in listOf(UIApplicationWillEnterForegroundNotification, UIApplicationDidBecomeActiveNotification)) {
+            val control = FakeControl()
+            val late = DefaultAudioSessionCoordinator(control, center, startsInBackground = { true })
+
+            late.acquire(interrupting()).release()
+            assertEquals(0, control.count("deactivate"), "$shown")
+            center.postNotificationName(shown, null)
+
+            assertEquals(1, control.count("deactivate"), "$shown")
+        }
+    }
+
+    @Test
+    fun `a process with no application to ask counts as in the foreground`() {
+        assertFalse(isApplicationInBackground())
     }
 
     // --- the preference for no system alerts ---

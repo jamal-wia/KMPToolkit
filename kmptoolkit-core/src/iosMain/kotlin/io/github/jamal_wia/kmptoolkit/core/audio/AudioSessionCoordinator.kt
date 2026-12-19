@@ -29,8 +29,12 @@ import platform.AVFAudio.AVAudioSessionRouteDescription
 import platform.Foundation.NSNotification
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSNumber
+import platform.Foundation.NSThread
+import platform.UIKit.UIApplicationDidBecomeActiveNotification
 import platform.UIKit.UIApplicationDidEnterBackgroundNotification
 import platform.UIKit.UIApplicationWillEnterForegroundNotification
+import platform.darwin.dispatch_async
+import platform.darwin.dispatch_get_main_queue
 
 /** The session modes the suite uses. */
 @ToolkitInternalApi
@@ -214,8 +218,9 @@ public interface AudioSessionControl {
  *   [AudioSessionNeed.resumesOthers] leaves the session as it is, active and configured, if it would have
  *   deactivated it: iOS lets an app activate a session in the background only if it is the Now Playing one, so the
  *   next track of a playlist could not start. The session is restored and deactivated when the app comes to the
- *   foreground with no hold live, or by a later last release. The background is learnt from the application's
- *   notifications: a process launched into it counts as in the foreground until it has been there.
+ *   foreground with no hold live, or by a later last release. The background is read from the application when the
+ *   coordinator is created and learnt from its notifications afterwards; an app extension counts as in the
+ *   foreground.
  * - A refused [acquire] counts nothing and re-applies what the remaining holds need.
  */
 @ToolkitInternalApi
@@ -279,7 +284,11 @@ public interface AudioSessionHold {
 /** The process-wide coordinator over the real `AVAudioSession`. */
 @ToolkitInternalApi
 public val SharedAudioSession: AudioSessionCoordinator =
-    DefaultAudioSessionCoordinator(PlatformAudioSessionControl, NSNotificationCenter.defaultCenter)
+    DefaultAudioSessionCoordinator(
+        PlatformAudioSessionControl,
+        NSNotificationCenter.defaultCenter,
+        startsInBackground = ::isApplicationInBackground,
+    )
 
 /**
  * A coordinator over another [control], for the tests of the modules that share [SharedAudioSession]. The
@@ -323,12 +332,14 @@ private fun merge(needs: List<AudioSessionNeed>): SessionConfiguration {
 
 /**
  * The coordinator. [onContended] is called, for tests, when a caller finds the lock taken and is about
- * to block on it.
+ * to block on it. [startsInBackground] tells whether the application is in the background now; it is asked once, on
+ * the main thread, as no notification says so to whoever starts to listen later.
  */
 internal class DefaultAudioSessionCoordinator(
     private val control: AudioSessionControl,
     notificationCenter: NSNotificationCenter,
     private val onContended: () -> Unit = {},
+    startsInBackground: () -> Boolean = { false },
 ) : AudioSessionCoordinator {
 
     /**
@@ -393,6 +404,12 @@ internal class DefaultAudioSessionCoordinator(
 
     init {
         observe(notificationCenter)
+        // On main, where the notifications arrive too: whichever writes last saw the later state.
+        if (NSThread.isMainThread) {
+            inBackground.value = startsInBackground()
+        } else {
+            dispatch_async(dispatch_get_main_queue()) { inBackground.value = startsInBackground() }
+        }
     }
 
     override fun acquire(need: AudioSessionNeed): AudioSessionHold = lock.exclusive {
@@ -554,19 +571,22 @@ internal class DefaultAudioSessionCoordinator(
 
     // The coordinator lives as long as its center, so the observers are never removed. Each block
     // catches everything: an exception must not cross back into the notification center.
+    private fun enteredForeground() {
+        // Before the lock: a release that read the old value has left the epoch open for this to close.
+        inBackground.value = false
+        lock.exclusive {
+            consumeReset()
+            if (endPending && holds.isEmpty()) endEpoch()
+        }
+    }
+
     private fun observe(center: NSNotificationCenter) {
         center.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, null) { _: NSNotification? ->
             inBackground.value = true
         }
-        center.addObserverForName(UIApplicationWillEnterForegroundNotification, null, null) { _: NSNotification? ->
-            runCatching {
-                // Before the lock: a release that read the old value has left the epoch open for this to close.
-                inBackground.value = false
-                lock.exclusive {
-                    consumeReset()
-                    if (endPending && holds.isEmpty()) endEpoch()
-                }
-            }
+        // Becoming active too: an application launched with scenes can read as in the background before it is shown.
+        for (name in listOf(UIApplicationWillEnterForegroundNotification, UIApplicationDidBecomeActiveNotification)) {
+            center.addObserverForName(name, null, null) { _: NSNotification? -> runCatching { enteredForeground() } }
         }
         center.addObserverForName(AVAudioSessionInterruptionNotification, null, null) { notification: NSNotification? ->
             runCatching { interruptionOf(notification)?.let { eventFlow.tryEmit(it) } }
