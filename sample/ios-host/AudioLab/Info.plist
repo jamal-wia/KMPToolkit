@@ -29,6 +29,19 @@
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Audio Lab records the microphone for the device checks.</string>
+	<!-- The permission explanation screen asks for these. -->
+	<key>NSCameraUsageDescription</key>
+	<string>The sample asks for the camera to check the permission explanations.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>The sample asks for the location to check the permission explanations.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>The sample asks for the background location to check the permission explanations.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>The sample asks for the photo library to check the permission explanations.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>The sample asks for the Bluetooth to check the permission explanations.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>The sample asks for the motion activity to check the permission explanations.</string>
 	<!-- Background and lock-screen recording (rows I10, I16, I19). Remove it to see row I10 without the mode. -->
 	<key>UIBackgroundModes</key>
 	<array>
