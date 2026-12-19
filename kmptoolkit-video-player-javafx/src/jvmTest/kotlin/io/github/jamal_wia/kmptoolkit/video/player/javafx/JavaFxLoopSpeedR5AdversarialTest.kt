@@ -22,7 +22,7 @@ class JavaFxLoopSpeedR5AdversarialTest {
 
     @BeforeTest
     fun setUp() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
     }
 
     @AfterTest

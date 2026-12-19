@@ -31,7 +31,7 @@ class JavaFxFxThreadNudgeR8FixerTest {
 
     @BeforeTest
     fun setUp() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
     }
 
     @AfterTest

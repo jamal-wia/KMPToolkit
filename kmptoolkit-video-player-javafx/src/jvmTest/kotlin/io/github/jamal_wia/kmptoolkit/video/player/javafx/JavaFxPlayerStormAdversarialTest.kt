@@ -115,7 +115,7 @@ class JavaFxPlayerStormAdversarialTest {
         val engine = realMediaEngine(readyTimeoutMs = 15_000L)
         try {
             Platform.runLater { Thread.sleep(1_200L) }
-            runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) } }
+            runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.AUDIO_ASSET)) } }
             assertTrue(isJavaFxMediaAvailable())
             Platform.runLater { Thread.sleep(1_200L) }
             assertTrue(isJavaFxMediaAvailable(), "a 1.2 s stall was taken for an exit")
@@ -132,14 +132,14 @@ class JavaFxPlayerStormAdversarialTest {
             val stalled = CountDownLatch(1)
             Platform.runLater { Thread.sleep(2_600L); stalled.countDown() }
             val outcome: Result<Unit> =
-                runCatching { runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) } } }
+                runCatching { runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.AUDIO_ASSET)) } } }
             outcome.exceptionOrNull()?.let {
                 assertTrue(it is JavaFxVideoPlayerException.RuntimeUnavailable, "unexpected $it")
             }
             assertTrue(stalled.await(10L, TimeUnit.SECONDS))
             drainFxThread()
             engine.release()
-            runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) } }
+            runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.AUDIO_ASSET)) } }
             assertTrue(isJavaFxMediaAvailable(), "a recovered thread must count as running again")
         } finally {
             engine.release()
@@ -149,6 +149,7 @@ class JavaFxPlayerStormAdversarialTest {
 
     @Test
     fun `eight players alternating a video and an audio only source under the same storm end clean`() {
+        assumeRealVideo()
         // Real video players created and disposed at this rate can hit the OpenJFX macOS display link race
         // (see `docs/kmptoolkit-video-player-javafx/05-platform-notes.md`, section "Known issue: releasing a video player on macOS can crash the JVM"), so the scenario runs in a child JVM; a known CoreVideo
         // crash of the child is retried (up to 3 attempts), anything else fails.

@@ -24,7 +24,7 @@ class JavaFxTempFilesR6AdversarialTest {
 
     @BeforeTest
     fun setUp() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
     }
 
     private fun tempNames(): Set<String> =

@@ -266,6 +266,7 @@ class JavaFxEnduranceR16RealMediaTest {
 
     @Test
     fun aSeededRandomSessionKeepsEveryDocumentedSentence() {
+        assumeRealVideo()
         val seeds: List<Long> = (System.getProperty("kmptoolkit.test.endurance.seeds") ?: "16001,16002,16003")
             .split(',').mapNotNull { it.trim().toLongOrNull() }
         val seconds: Long = knob("fuzzSeconds", 90L)
@@ -385,6 +386,7 @@ class JavaFxEnduranceR16RealMediaTest {
 
     @Test
     fun aThousandPauseAndStartCyclesAtTwiceTheSpeedNeverFreezeOrDrift() {
+        assumeRealVideo()
         val cycles: Long = knob("pauseCycles", 1_000L)
         val engine = realMediaEngine(readyTimeoutMs = 15_000L)
         val player: VideoPlayer = createVideoPlayer(engine, config(), Dispatchers.Default)
@@ -439,6 +441,7 @@ class JavaFxEnduranceR16RealMediaTest {
 
     @Test
     fun loopingAtTwoAndFourTimesReturnsToTheAskedSpeedOnEveryWrap() {
+        assumeRealVideo()
         val seconds: Long = knob("loopSeconds", 90L)
         for (speed: Float in listOf(2f, 4f)) {
             val player: VideoPlayer = realMediaPlayer(config())

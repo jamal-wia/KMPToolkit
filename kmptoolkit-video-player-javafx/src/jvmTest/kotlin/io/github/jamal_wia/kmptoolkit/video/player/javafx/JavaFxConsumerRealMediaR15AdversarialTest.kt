@@ -35,7 +35,7 @@ class JavaFxConsumerRealMediaR15AdversarialTest {
 
     @BeforeTest
     fun setUp() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
     }
 
     private fun newPlayer(): VideoPlayer =

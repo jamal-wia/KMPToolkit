@@ -41,7 +41,7 @@ class JavaFxEngineBoundaryAdversarialTest {
 
     @Test
     fun `a rate that is not finite and positive never reaches the JavaFX player`() = runBlocking<Unit> {
-        withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) }
+        withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.AUDIO_ASSET)) }
         val hostile: List<Float> = listOf(
             Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, 0f, -1f,
         )
@@ -58,7 +58,7 @@ class JavaFxEngineBoundaryAdversarialTest {
 
     @Test
     fun `a volume that is NaN never reaches the JavaFX player`() = runBlocking<Unit> {
-        withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) }
+        withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.AUDIO_ASSET)) }
         engine.setVolume(0.5f)
         engine.setVolume(Float.NaN)
         val seen: Double = withTimeout(5_000L) { checkNotNull(engine.inspectPlayback()).volume }
@@ -69,7 +69,7 @@ class JavaFxEngineBoundaryAdversarialTest {
     fun `a NaN rate or volume set before the load is not applied by the load`() = runBlocking<Unit> {
         engine.setSpeed(Float.NaN)
         engine.setVolume(Float.NaN)
-        withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) }
+        withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.AUDIO_ASSET)) }
         val seen: FxPlayback.Inspection = withTimeout(5_000L) { checkNotNull(engine.inspectPlayback()) }
         assertEquals(1.0, seen.rate, "the rate the load applied")
         assertEquals(1.0, seen.volume, "the volume the load applied")
@@ -126,7 +126,7 @@ class JavaFxEngineBoundaryAdversarialTest {
     }
 
     private suspend fun stallDuringLoad() {
-        val uri: String = TestClip.copyToTempFile().toURI().toString()
+        val uri: String = TestClip.copyAudioToTempFile().toURI().toString()
         val startedAt: Long = System.nanoTime()
         val playback: FxPlayback = withTimeout(20_000L) {
             FxPlayback.open(uri, QuietSink(), maxFrameRate = 30, readyTimeoutMs = 15_000L, backend = JavaFxBackend, onCreated = {

@@ -649,7 +649,7 @@ class JavaFxNativePlayerConformanceTest {
 
             if (hostile.isNotEmpty()) {
                 // The control is created after every hostile player, so each of them has been alive at least as long as it took.
-                val (control: Rig, _) = createReady(clipUri()) { }
+                val (control: Rig, _) = createReady(TestClip.copyAudioToTempFile().toURI().toString()) { }
 
                 val futures: Array<CompletableFuture<ReadyReading>> = hostile.map { it.rig.events.readyWatch.future }.toTypedArray()
                 try {
@@ -801,7 +801,7 @@ class JavaFxNativePlayerConformanceTest {
     // ---- harness -------------------------------------------------------------------------------------------------
 
     private fun clipUri(): String {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         FxThread.startToolkit()
         return TestClip.copyToTempFile().toURI().toString()
     }

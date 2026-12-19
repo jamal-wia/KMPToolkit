@@ -27,7 +27,7 @@ class JavaFxSpeedInReadyThroughCoreR6AdversarialTest {
 
     @BeforeTest
     fun setUp() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         engine = realMediaEngine(readyTimeoutMs = 15_000L)
         player = createVideoPlayer(engine)
     }

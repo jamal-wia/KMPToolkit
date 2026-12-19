@@ -62,6 +62,23 @@ internal fun assumeJavaFxMedia() {
 
 internal const val JAVAFX_REQUIRED_PROPERTY: String = "kmptoolkit.javafx.required"
 
+/**
+ * Gate of every test that decodes or releases real video through the real OpenJFX engine. Those tests fail because of
+ * OpenJFX itself (on Windows loads stall or the playhead jumps to the end after `play()`; on macOS releasing a video
+ * player can crash the JVM), so they run only when asked for: `-Pkmptoolkit.test.realVideo=true`. Without it they are
+ * reported as skipped. With it, [assumeJavaFxMedia] applies as well. A test that needs no real video (the model tier,
+ * audio-only media, a source that never decodes) calls [assumeJavaFxMedia] or nothing, and always runs.
+ */
+internal fun assumeRealVideo() {
+    Assume.assumeTrue(
+        "real OpenJFX video is opt-in: run with -P$REAL_VIDEO_PROPERTY=true",
+        System.getProperty(REAL_VIDEO_PROPERTY).toBoolean(),
+    )
+    assumeJavaFxMedia()
+}
+
+internal const val REAL_VIDEO_PROPERTY: String = "kmptoolkit.test.realVideo"
+
 /** Directory the build points the JVM crash logs at (the system property is set by the module's test task). */
 internal const val HS_ERR_DIR_PROPERTY: String = "kmptoolkit.test.hsErrDir"
 

@@ -27,7 +27,7 @@ class JavaFxJarAssetR6AdversarialTest {
 
     @BeforeTest
     fun setUp() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
     }
 
     @AfterTest

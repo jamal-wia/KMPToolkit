@@ -48,6 +48,7 @@ class JavaFxReleaseAtLoopPointAdversarialTest {
 
     @Test
     fun `releasing a looping source at random moments around its loop point throws nothing on the FX thread`() {
+        assumeRealVideo()
         val random = Random(5)
         repeat(60) {
             val engine = realMediaEngine(readyTimeoutMs = 15_000L)

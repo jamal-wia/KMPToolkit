@@ -22,7 +22,7 @@ class JavaFxDocumentedBehaviourAdversarialTest {
 
     @BeforeTest
     fun setUp() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         engine.setListener(listener)
         runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) } }
     }

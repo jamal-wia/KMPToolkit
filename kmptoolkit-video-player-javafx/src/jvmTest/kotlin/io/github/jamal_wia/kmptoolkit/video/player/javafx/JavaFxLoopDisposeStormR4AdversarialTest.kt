@@ -154,7 +154,7 @@ class JavaFxLoopDisposeStormR4AdversarialTest {
     @Test
     fun `finite extreme rates and volumes give JavaFX a rate and volume it holds without an error`() = runBlocking<Unit> {
         val engine = realMediaEngine(readyTimeoutMs = 15_000L)
-        loadBounded(engine, VideoSource.Asset(TestClip.ASSET))
+        loadBounded(engine, VideoSource.Asset(TestClip.AUDIO_ASSET))
         val seen: MutableList<String> = mutableListOf()
         for (rate: Float in listOf(Float.MIN_VALUE, 1e-10f, 0.03f, 8.5f, 1e30f, Float.MAX_VALUE)) {
             engine.setSpeed(rate)

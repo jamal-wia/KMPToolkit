@@ -35,6 +35,9 @@ The build machine needs:
    release (see `.claude/CLAUDE.md` § Verification). If the release changes
    `kmptoolkit-video-player-javafx`, also run its real-media soak on a Mac with a display, in the split
    commands of `docs/kmptoolkit-video-player-javafx/06-testing.md` (`jvmRealMediaTest`). The `ResumeAtWrapD2Boss1B6RealMediaTest` class does not fit one 10-minute command (about 12.6 minutes): run it per method with `--tests`.
+   For such a release also run the tests of real video, which no other step runs (they are skipped unless asked for):
+   `./gradlew :kmptoolkit-video-player-javafx:jvmTest -Pjavafx.required=true -Pkmptoolkit.test.realVideo=true --rerun`
+   on a Mac with a display, split with `--tests` as `06-testing.md` shows. A run that skips them is not that pass.
    If the release changes `kmptoolkit-audio-player-javafx`, also run
    `./gradlew :kmptoolkit-audio-player-javafx:jvmRealMediaTest -Pjavafx.required=true` on a Mac with a display; if it changes
    `kmptoolkit-audio-player-vlcj`, run `./gradlew :kmptoolkit-audio-player-vlcj:jvmRealMediaTest -Pvlc.required=true` on a

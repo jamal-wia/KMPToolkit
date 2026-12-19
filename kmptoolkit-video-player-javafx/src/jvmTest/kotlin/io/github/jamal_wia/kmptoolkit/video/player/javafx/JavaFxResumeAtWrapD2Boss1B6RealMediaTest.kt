@@ -41,7 +41,7 @@ class JavaFxResumeAtWrapD2Boss1B6RealMediaTest {
 
     @BeforeTest
     fun setUp() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
     }
 
     @AfterTest

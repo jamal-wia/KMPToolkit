@@ -151,7 +151,7 @@ class FxThreadExitDetectionR4AdversarialTest {
                 repeat(3) {
                     val engine = realMediaEngine(readyTimeoutMs = 15_000L)
                     try {
-                        runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) } }
+                        runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.AUDIO_ASSET)) } }
                         engine.start()
                         Thread.sleep(150L)
                         engine.seekTo(500L)

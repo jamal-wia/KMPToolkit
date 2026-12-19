@@ -91,7 +91,7 @@ class JavaFxSpeedAfterSeekFreezeAdversarialTest {
 
     @Test
     fun `a speed given right after a replay of a playing clip on the FX thread never freezes the playhead`() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         val failures: List<String> = rounds("fx", seedBase = 100) { player: VideoPlayer, rnd: Random ->
             val target: Float = speed(rnd)
             onFxThread {
@@ -105,7 +105,7 @@ class JavaFxSpeedAfterSeekFreezeAdversarialTest {
 
     @Test
     fun `a speed given right after a replay of a playing clip from a plain thread never freezes the playhead`() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         val failures: List<String> = rounds("thread", seedBase = 200) { player: VideoPlayer, rnd: Random ->
             val target: Float = speed(rnd)
             player.replay()
@@ -119,7 +119,7 @@ class JavaFxSpeedAfterSeekFreezeAdversarialTest {
 
     @Test
     fun `a speed given long after a replay of a playing clip never freezes the playhead`() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         val failures: List<String> = rounds("settled", seedBase = 300) { player: VideoPlayer, rnd: Random ->
             val target: Float = speed(rnd)
             onFxThread {
@@ -179,14 +179,14 @@ class JavaFxSpeedAfterSeekFreezeAdversarialTest {
 
     @Test
     fun `a stop then play then speed then double replay then speed sequence never freezes the playhead`() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         assertEquals(emptyList(), recorded("tail", reps = 12, ops = stopPlaySpeedReplayTail()))
     }
 
     /** All 22 calls of the fuzz class's seed 3, with its own pauses, copied without the randomness. */
     @Test
     fun `the recorded seed three call sequence of the fuzz never freezes the playhead`() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         val ops: List<Op> = listOf(
             fx(1L) { it.stop() },
             fx(900L) { it.pause() },

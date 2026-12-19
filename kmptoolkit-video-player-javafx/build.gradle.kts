@@ -104,6 +104,7 @@ tasks.withType<Test>().configureEach {
 
 // Test tiers (docs/kmptoolkit-video-player-javafx/06-testing.md): `jvmTest` is the default gate and runs everything
 // except the real-media soak classes below and the opt-in hazard probes; `jvmRealMediaTest` runs exactly those.
+// In the gate, a test of real OpenJFX video is skipped (assumeRealVideo()) unless -Pkmptoolkit.test.realVideo=true.
 // Both lists are explicit class names, never a pattern, so a new class cannot vanish from the gate by accident:
 // it is in `jvmTest` until somebody writes its name into the soak list.
 val testPackage: String = "io.github.jamal_wia.kmptoolkit.video.player.javafx"
@@ -161,6 +162,14 @@ tasks.named<Test>("jvmTest") {
         (realMediaSoakClasses + hazardProbeClasses).forEach { name: String -> excludeTestsMatching(name) }
     }
     failOnStaleClassNames(realMediaSoakClasses + hazardProbeClasses)
+    val realVideo: Boolean = providers.gradleProperty("kmptoolkit.test.realVideo").orNull.toBoolean()
+    doFirst {
+        if (!realVideo) {
+            logger.lifecycle(
+                "$path: the tests of real OpenJFX video are SKIPPED; run them with -Pkmptoolkit.test.realVideo=true",
+            )
+        }
+    }
 }
 
 // Same classes and classpath as jvmTest; the JVM settings and the forwarded -P properties come from the
@@ -173,6 +182,8 @@ tasks.register<Test>("jvmRealMediaTest") {
     testClassesDirs = gate.testClassesDirs
     classpath = gate.classpath
     maxParallelForks = 1
+    // Asking for this task is asking for real video.
+    systemProperty("kmptoolkit.test.realVideo", "true")
     // Its verdict depends on the machine (the OS media stack), which no task input records: a cached or up-to-date result would stand in for a run.
     doNotTrackState("Real-media soak: its verdict depends on the machine, never reuse an earlier result")
     filter {

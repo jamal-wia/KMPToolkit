@@ -32,7 +32,7 @@ class EmojiAssetR9S14AdversarialTest {
 
     @Test
     fun `an asset with a name outside the basic multilingual plane plays from a jar and from a directory`() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         val root: File = Files.createTempDirectory("r9-s14").toFile()
         try {
             val bytes: ByteArray = TestClip.copyToTempFile().readBytes()

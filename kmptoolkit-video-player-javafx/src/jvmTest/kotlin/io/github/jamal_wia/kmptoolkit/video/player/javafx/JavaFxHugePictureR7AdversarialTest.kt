@@ -35,7 +35,7 @@ class JavaFxHugePictureR7AdversarialTest {
     }
 
     private fun play(count: Int): List<Pair<JavaFxVideoEngine, VideoPlayer>> {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         return List(count) {
             val engine = realMediaEngine(readyTimeoutMs = 30_000L)
             val player: VideoPlayer = createVideoPlayer(engine)

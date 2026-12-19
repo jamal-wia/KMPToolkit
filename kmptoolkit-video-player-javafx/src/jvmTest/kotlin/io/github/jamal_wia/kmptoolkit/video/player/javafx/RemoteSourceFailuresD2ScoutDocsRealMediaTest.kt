@@ -190,6 +190,7 @@ class RemoteSourceFailuresD2ScoutDocsRealMediaTest {
 
     @Test
     fun theSameClipServedWithByteRangesBecomesReadyWithinTheSameTimeout() {
+        assumeRealVideo()
         assumeMac()
         val web: LocalServer = serve { headers, socket, out -> serveClip(headers, socket, out, ranges = true) }
         val outcome: Throwable? = loadOutcome(url(web))

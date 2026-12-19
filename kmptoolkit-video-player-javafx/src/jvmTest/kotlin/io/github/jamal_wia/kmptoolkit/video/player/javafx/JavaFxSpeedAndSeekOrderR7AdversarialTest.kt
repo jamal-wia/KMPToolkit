@@ -26,7 +26,7 @@ import kotlinx.coroutines.withTimeout
 class JavaFxSpeedAndSeekOrderR7AdversarialTest {
 
     private fun newPlayer(): Pair<JavaFxVideoEngine, VideoPlayer> {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         val engine = realMediaEngine(readyTimeoutMs = 15_000L)
         return engine to createVideoPlayer(engine)
     }
@@ -172,7 +172,14 @@ class JavaFxSpeedAndSeekOrderR7AdversarialTest {
                     if (rate == 2.0) break
                     Thread.sleep(20L)
                 }
-                if (rate != 2.0) failures += "trial $trial: the rate property reads $rate after a speed of 2 was given right after the wrap"
+                // The status and two playhead reads tell a player that stopped moving from a speed that was never given.
+                if (rate != 2.0) {
+                    val inspected = runBlocking { engine.inspectPlayback() }
+                    val from: Long = engine.positionMs()
+                    val moved: Boolean = runCatching { awaitTrue(500L, { "" }) { engine.positionMs() != from } }.isSuccess
+                    failures += "trial $trial: the rate property reads $rate after a speed of 2 was given right after the wrap; " +
+                        "status ${inspected?.status}, playhead at $from ms, moving within 500 ms: $moved"
+                }
             } finally {
                 player.release()
             }
@@ -198,7 +205,16 @@ class JavaFxSpeedAndSeekOrderR7AdversarialTest {
                         failures += "delay $delayMs trial $trial: the playhead stood at ${engine.positionMs()} from $at after a speed of 2"
                     } else if (player.stateFlow.value !is VideoPlayerState.Completed) {
                         val rate: Double? = runBlocking { engine.inspectPlayback()?.rate }
-                        if (rate != 2.0) failures += "delay $delayMs trial $trial: the rate property reads $rate"
+                        // Where the playhead is now and a second later tells a playhead that runs without the speed from one that stopped.
+                        if (rate != 2.0) {
+                            val from: Long = engine.positionMs()
+                            val late: Boolean = runCatching {
+                                awaitTrue(1_000L, { "" }) { runBlocking { engine.inspectPlayback()?.rate } == 2.0 }
+                            }.isSuccess
+                            failures += "delay $delayMs trial $trial: the rate property reads $rate; playhead $at at the speed call, " +
+                                "$from at the check, ${engine.positionMs()} ms after waiting, speed arrived within 1 s more: $late, " +
+                                "status ${runBlocking { engine.inspectPlayback()?.status }}"
+                        }
                     }
                 } finally {
                     player.release()
