@@ -59,7 +59,7 @@ class IosCheckNeverShowsUiRound10Test {
             listOf(
                 "NOTIFICATIONS", "MICROPHONE", "CAMERA", "LOCATION", "LOCATION_BACKGROUND", "MEDIA_AUDIO", "BLUETOOTH_CONNECT",
                 "BLUETOOTH_SCAN", "BLUETOOTH_ADVERTISE", "PHOTO_LIBRARY", "PHOTO_LIBRARY_ADD", "CONTACTS", "CALENDAR",
-                "CALENDAR_WRITE_ONLY", "MOTION_ACTIVITY",
+                "CALENDAR_WRITE_ONLY", "MOTION_ACTIVITY", "NFC",
             ),
             CommonPermission.entries.map { it.id },
         )

@@ -72,6 +72,7 @@ class IosAvailabilityTest {
         val cases: List<Pair<Permission, FakeIosAuthorizationPort.() -> Unit>> = listOf(
             CommonPermission.Camera to { videoCaptureDevice = false },
             CommonPermission.MotionActivity to { motionAvailable = false },
+            CommonPermission.Nfc to { nfcReading = false },
         )
         cases.forEach { (permission: Permission, script: FakeIosAuthorizationPort.() -> Unit) ->
             val port = FakeIosAuthorizationPort().apply(script)

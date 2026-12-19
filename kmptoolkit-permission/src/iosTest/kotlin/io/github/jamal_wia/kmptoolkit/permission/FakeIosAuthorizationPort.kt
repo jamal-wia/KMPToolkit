@@ -91,6 +91,7 @@ class FakeIosAuthorizationPort : IosAuthorizationPort {
     var reminders: EKAuthorizationStatus = EKAuthorizationStatusNotDetermined
     var motion: CMAuthorizationStatus = CMAuthorizationStatusNotDetermined
     var motionAvailable: Boolean = true
+    var nfcReading: Boolean? = true
     var locationServicesOn: Boolean = true
     var videoCaptureDevice: Boolean = true
 
@@ -188,6 +189,8 @@ class FakeIosAuthorizationPort : IosAuthorizationPort {
     }
 
     override fun hasVideoCaptureDevice(): Boolean = videoCaptureDevice
+
+    override fun isNfcReadingAvailable(): Boolean? = nfcReading
 
     override suspend fun bluetoothPowerState(): CBManagerState? {
         record("bluetoothPowerState")
