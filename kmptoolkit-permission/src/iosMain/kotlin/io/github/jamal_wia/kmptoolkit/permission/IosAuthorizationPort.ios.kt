@@ -4,7 +4,6 @@ package io.github.jamal_wia.kmptoolkit.permission
 
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.AVFAudio.AVAudioSession
-import platform.AVFAudio.inputAvailable
 import platform.AVFAudio.AVAudioSessionRecordPermission
 import platform.AVFoundation.AVAuthorizationStatus
 import platform.AVFoundation.AVCaptureDevice
@@ -78,9 +77,6 @@ internal interface IosAuthorizationPort {
 
     /** Whether the device has a camera that captures video. */
     fun hasVideoCaptureDevice(): Boolean
-
-    /** Whether the audio session has an input path. */
-    fun isAudioInputAvailable(): Boolean
 
     /**
      * The first state the Bluetooth radio reports other than "unknown", or `null` when none arrives in
@@ -197,8 +193,6 @@ internal object SystemIosAuthorizations : IosAuthorizationPort {
     override suspend fun locationServicesEnabled(): Boolean = LocationAuthorization.servicesEnabled()
 
     override fun hasVideoCaptureDevice(): Boolean = AVCaptureDevice.defaultDeviceWithMediaType(AVMediaTypeVideo) != null
-
-    override fun isAudioInputAvailable(): Boolean = AVAudioSession.sharedInstance().inputAvailable
 
     override suspend fun bluetoothPowerState(): CBManagerState? = BluetoothPower.current()
 

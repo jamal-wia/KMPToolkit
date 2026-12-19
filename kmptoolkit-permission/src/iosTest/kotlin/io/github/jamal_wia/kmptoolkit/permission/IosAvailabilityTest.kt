@@ -67,7 +67,6 @@ class IosAvailabilityTest {
     fun `each missing piece of hardware is reported on its own entry only`() = runTest {
         val cases: List<Pair<Permission, FakeIosAuthorizationPort.() -> Unit>> = listOf(
             CommonPermission.Camera to { videoCaptureDevice = false },
-            CommonPermission.Microphone to { audioInput = false },
             CommonPermission.MotionActivity to { motionAvailable = false },
         )
         cases.forEach { (permission: Permission, script: FakeIosAuthorizationPort.() -> Unit) ->

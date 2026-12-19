@@ -308,8 +308,6 @@ class ChaosIosAuthorizationPort : IosAuthorizationPort {
 
     override fun hasVideoCaptureDevice(): Boolean = true
 
-    override fun isAudioInputAvailable(): Boolean = true
-
     override suspend fun bluetoothPowerState(): CBManagerState? {
         record("bluetoothPowerState")
         yield()

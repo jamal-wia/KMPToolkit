@@ -52,9 +52,10 @@ import platform.UserNotifications.UNAuthorizationStatus
  * It answers for every [CommonPermission] and every [IosPermission]; any other type is
  * [PermissionStatus.Unavailable].
  *
- * [PermissionController.availability] reports Location Services switched off, a missing camera, audio
- * input or motion coprocessor, and - only once Bluetooth is authorized, so that reading it never
- * prompts - Bluetooth switched off or absent.
+ * [PermissionController.availability] reports Location Services switched off, a missing camera or motion
+ * coprocessor, and - only once Bluetooth is authorized, so that reading it never prompts - Bluetooth
+ * switched off or absent. The microphone is always available: every iPhone and iPad has one built in, and
+ * whether the audio route has an input right now is not a lasting fact about the hardware.
  *
  * @param options how notifications are asked for, and the purpose key of the temporary full accuracy upgrade.
  * @param logger where a rejected authorization request or a missing purpose string is reported.
@@ -143,8 +144,6 @@ internal class IosPermissionController(
                 PermissionAvailability.ServiceDisabled(DeviceService.Location, canOpenSettings = true)
             }
         CommonPermission.Camera -> availableIf(port.hasVideoCaptureDevice())
-        // The audio session's current input route: every current iPhone and iPad has a built-in microphone.
-        CommonPermission.Microphone -> availableIf(port.isAudioInputAvailable())
         CommonPermission.BluetoothConnect, CommonPermission.BluetoothScan, CommonPermission.BluetoothAdvertise ->
             bluetoothAvailability(permission)
         CommonPermission.MotionActivity -> availableIf(port.isMotionActivityAvailable())

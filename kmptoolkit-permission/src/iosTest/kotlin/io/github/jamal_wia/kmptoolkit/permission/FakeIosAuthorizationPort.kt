@@ -93,7 +93,6 @@ class FakeIosAuthorizationPort : IosAuthorizationPort {
     var motionAvailable: Boolean = true
     var locationServicesOn: Boolean = true
     var videoCaptureDevice: Boolean = true
-    var audioInput: Boolean = true
 
     /** What the radio answers; `null` is the timeout. */
     var bluetoothPower: CBManagerState? = CBManagerStatePoweredOn
@@ -189,8 +188,6 @@ class FakeIosAuthorizationPort : IosAuthorizationPort {
     }
 
     override fun hasVideoCaptureDevice(): Boolean = videoCaptureDevice
-
-    override fun isAudioInputAvailable(): Boolean = audioInput
 
     override suspend fun bluetoothPowerState(): CBManagerState? {
         record("bluetoothPowerState")
