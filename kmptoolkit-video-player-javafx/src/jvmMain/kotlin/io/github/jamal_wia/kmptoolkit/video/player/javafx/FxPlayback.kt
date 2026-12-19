@@ -1187,18 +1187,25 @@ internal class FxPlayback private constructor(
         // The player's generic "could not create the player" before READY, with no media error yet: the media reports the
         // specific one (a refused connection, a missing file) through its own handler, and does so after the player's in
         // about one load of twenty. Wait a moment for it; the first of the two to arrive after that is the failure.
-        if (cause != null && !bareFailureGraceOver && !ready.isCompleted && native.mediaError == null && native.isBareCreateFailure(cause)) {
-            if (!bareFailureHeld) {
-                bareFailureHeld = true
-                host.after(BARE_FAILURE_GRACE_MS) {
-                    bareFailureGraceOver = true
-                    if (!disposed && !failed) fail(native.mediaError ?: native.playerError ?: cause)
+        var reported: Throwable? = cause
+        if (cause != null && !ready.isCompleted && native.isBareCreateFailure(cause)) {
+            // The media can hold its specific error before its handler has run: that one is the failure.
+            val specific: Throwable? = native.mediaError
+            if (specific != null) {
+                reported = specific
+            } else if (!bareFailureGraceOver) {
+                if (!bareFailureHeld) {
+                    bareFailureHeld = true
+                    host.after(BARE_FAILURE_GRACE_MS) {
+                        bareFailureGraceOver = true
+                        if (!disposed && !failed) fail(native.mediaError ?: native.playerError ?: cause)
+                    }
                 }
+                return
             }
-            return
         }
         failed = true
-        val error: Throwable = cause
+        val error: Throwable = reported
             ?: IllegalStateException("JavaFX Media reported an error without a cause")
         if (!ready.completeExceptionally(error)) sink.onFailed(error)
     }
