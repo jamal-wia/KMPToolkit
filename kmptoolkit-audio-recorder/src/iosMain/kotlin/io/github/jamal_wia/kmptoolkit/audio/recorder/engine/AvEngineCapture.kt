@@ -506,7 +506,8 @@ internal class AvEngineCapture(
             // A hold left from a lease the retry lost is given up only now, so the session stays active.
             lock.exclusive { hold.also { hold = taken } }?.release()
             deviceList.value = platform.inputs()
-            return when (val route: IosRoute = iosRoute(selection, deviceList.value)) {
+            val inUse: String? = lock.exclusive { preferredId }
+            return when (val route: IosRoute = iosRoute(selection, deviceList.value, inUse)) {
                 is IosRoute.Unavailable -> route.error
                 is IosRoute.Port -> {
                     val port: String? = route.port?.id?.value
@@ -835,7 +836,9 @@ internal class AvEngineCapture(
                 val held: AudioSessionHold = lock.exclusive { hold.takeIf { current === this && !stopped } }
                     ?: return@exclusive
                 val inputs: List<AudioDeviceInfo> = platform.inputs()
-                val wanted: AudioDeviceInfo = (iosRoute(selection, inputs) as? IosRoute.Port)?.port ?: return@exclusive
+                val inUse: String? = lock.exclusive { preferredId }
+                val wanted: AudioDeviceInfo =
+                    (iosRoute(selection, inputs, inUse) as? IosRoute.Port)?.port ?: return@exclusive
                 val id: String = wanted.id.value
                 val now: String? = platform.currentInput()?.id?.value
                 var moved = false

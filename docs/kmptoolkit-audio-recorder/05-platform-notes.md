@@ -127,7 +127,9 @@ written as the audio arrives.
   microphone, `BLUETOOTH` an LE headset before a classic one. A cable is taken as the preferred device; a Bluetooth
   headset asks for the communication device and mode (below Android 12: SCO) through the same shared owners as
   `BluetoothHeadset`, only while it is the chosen source, and they are given back when it leaves, a higher kind takes
-  over or the recording stops; a pause keeps them. The link is waited for at most 4 s without holding the recording (a
+  over or the recording stops; a pause keeps them. With `HeadsetSwitching.STAY_WITH_CURRENT` a headset that records
+  is kept while it is listed (a classic one also when an LE one appears), a link that drops is waited for as usual;
+  whether Android ever lists one dual-mode headset both as LE and classic is not observed on a device. The link is waited for at most 4 s without holding the recording (a
   classic headset needs its call link up, being routed is not enough). A link that goes down (its call button, another
   app taking the communication device) is waited for another 4 s while the cable or phone records. A headset whose link
   was refused or did not come up or back is left alone until it reconnects, a releasing pause ends or a silencing (a

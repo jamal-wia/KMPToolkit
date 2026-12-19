@@ -298,6 +298,14 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/HeadsetKind : j
 	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/audio/recorder/HeadsetKind;
 }
 
+public final class io/github/jamal_wia/kmptoolkit/audio/recorder/HeadsetSwitching : java/lang/Enum {
+	public static final field STAY_WITH_CURRENT Lio/github/jamal_wia/kmptoolkit/audio/recorder/HeadsetSwitching;
+	public static final field TO_PREFERRED Lio/github/jamal_wia/kmptoolkit/audio/recorder/HeadsetSwitching;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/HeadsetSwitching;
+	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/audio/recorder/HeadsetSwitching;
+}
+
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/InputKind : java/lang/Enum {
 	public static final field BLUETOOTH_HIGH_QUALITY Lio/github/jamal_wia/kmptoolkit/audio/recorder/InputKind;
 	public static final field BLUETOOTH_LE Lio/github/jamal_wia/kmptoolkit/audio/recorder/InputKind;
@@ -339,11 +347,12 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/InputSelection$
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/InputSelection$ConnectedHeadset : io/github/jamal_wia/kmptoolkit/audio/recorder/InputSelection {
 	public fun <init> ()V
-	public fun <init> (Ljava/util/List;Z)V
-	public synthetic fun <init> (Ljava/util/List;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/util/List;ZLio/github/jamal_wia/kmptoolkit/audio/recorder/HeadsetSwitching;)V
+	public synthetic fun <init> (Ljava/util/List;ZLio/github/jamal_wia/kmptoolkit/audio/recorder/HeadsetSwitching;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getPreferHighQuality ()Z
 	public final fun getPriority ()Ljava/util/List;
+	public final fun getSwitching ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/HeadsetSwitching;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }

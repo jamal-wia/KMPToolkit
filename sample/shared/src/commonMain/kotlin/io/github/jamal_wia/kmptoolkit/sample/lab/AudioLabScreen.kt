@@ -174,6 +174,7 @@ private fun RequestForm(controller: LabController, settings: LabSettings) {
         }
     }
     Switch("Bluetooth: prefer high quality", settings.preferHighQuality) { on -> change { it.copy(preferHighQuality = on) } }
+    Switch("Connected headset: stay with the one in use", settings.stayWithHeadset) { on -> change { it.copy(stayWithHeadset = on) } }
     Text("Processing", style = MaterialTheme.typography.labelMedium)
     Buttons {
         Switch("Noise suppression", settings.noiseSuppression) { on -> change { it.copy(noiseSuppression = on) } }

@@ -33,8 +33,10 @@ class ConnectedHeadsetSelectionTest {
         assertEquals(selection.hashCode(), InputSelection.ConnectedHeadset(selection.priority).hashCode())
         assertNotEquals(InputSelection.ConnectedHeadset(listOf(HeadsetKind.WIRED, HeadsetKind.BLUETOOTH)), selection)
         assertNotEquals(InputSelection.ConnectedHeadset(selection.priority, preferHighQuality = false), selection)
+        val staying = InputSelection.ConnectedHeadset(selection.priority, switching = HeadsetSwitching.STAY_WITH_CURRENT)
+        assertNotEquals(staying, selection)
         assertEquals(
-            "InputSelection.ConnectedHeadset(priority=[BLUETOOTH, WIRED], preferHighQuality=true)",
+            "InputSelection.ConnectedHeadset(priority=[BLUETOOTH, WIRED], preferHighQuality=true, switching=TO_PREFERRED)",
             selection.toString(),
         )
     }

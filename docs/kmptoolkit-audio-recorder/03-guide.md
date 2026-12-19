@@ -334,6 +334,7 @@ phone's microphone is always the last resort:
 
 ```kotlin
 InputSelection.ConnectedHeadset(listOf(HeadsetKind.BLUETOOTH, HeadsetKind.WIRED, HeadsetKind.USB))  // earbuds first
+InputSelection.ConnectedHeadset(switching = HeadsetSwitching.STAY_WITH_CURRENT)                  // no jumping between headsets
 InputSelection.ConnectedHeadset(listOf(HeadsetKind.WIRED, HeadsetKind.USB))                          // never Bluetooth
 ```
 

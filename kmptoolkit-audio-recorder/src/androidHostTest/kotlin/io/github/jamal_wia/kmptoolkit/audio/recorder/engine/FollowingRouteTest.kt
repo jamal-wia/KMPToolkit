@@ -4,6 +4,7 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind
+import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetSwitching
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior
@@ -513,6 +514,79 @@ class FollowingRouteTest {
             unplug(SCO)
             bluetooth.link.value = DOWN
         }
+    }
+
+    private fun staying(vararg priority: HeadsetKind = arrayOf(HeadsetKind.WIRED, HeadsetKind.BLUETOOTH)) =
+        InputSelection.ConnectedHeadset(priority.toList(), switching = HeadsetSwitching.STAY_WITH_CURRENT)
+
+    @Test
+    fun `staying keeps a recording bluetooth headset when a higher kind or an le one arrives`() = runTest {
+        follow(staying())
+        plug(SCO)
+        assertEquals(SCO.id, record.preferred)
+
+        plug(WIRED)
+        plug(BLE)
+
+        assertEquals(SCO.id, record.preferred)
+        assertEquals(listOf("communication(4)"), held())
+        unplug(SCO)
+        assertEquals(WIRED.id, record.preferred)
+    }
+
+    @Test
+    fun `staying keeps a recording cable and asks for no bluetooth link beside it`() = runTest {
+        follow(staying(HeadsetKind.BLUETOOTH, HeadsetKind.WIRED, HeadsetKind.USB))
+        plug(USB_HEADSET)
+
+        plug(WIRED)
+        plug(SCO)
+
+        assertEquals(USB_HEADSET.id, record.preferred)
+        assertTrue(held().isEmpty())
+        unplug(USB_HEADSET)
+        assertEquals(SCO.id, record.preferred)
+    }
+
+    @Test
+    fun `staying lets a headset that arrives take over from the phone`() = runTest {
+        follow(staying())
+
+        plug(WIRED)
+
+        assertEquals(WIRED.id, record.preferred)
+    }
+
+    @Test
+    fun `staying still takes the headset whose link was coming up when a cable stands in`() = runTest {
+        bluetooth.link.value = DOWN
+        catalog.present.addAll(listOf(WIRED, SCO))
+        bluetooth.offered = listOf(SCO)
+        follow(staying(HeadsetKind.BLUETOOTH, HeadsetKind.WIRED))
+        assertEquals(WIRED.id, record.preferred)
+
+        link(UP)
+
+        assertEquals(SCO.id, record.preferred)
+    }
+
+    @Test
+    fun `staying waits a dropped link out and then stays with what took over`() = runTest {
+        follow(staying(HeadsetKind.BLUETOOTH, HeadsetKind.WIRED))
+        plug(SCO)
+        plug(WIRED)
+        assertEquals(SCO.id, record.preferred)
+
+        link(DOWN)
+        assertEquals(WIRED.id, record.preferred)
+        link(UP)
+        assertEquals(SCO.id, record.preferred)
+        link(DOWN)
+        advanceTimeBy(4_001)
+        bluetooth.link.value = UP
+        plug(BLE)
+
+        assertEquals(WIRED.id, record.preferred)
     }
 
     @Test

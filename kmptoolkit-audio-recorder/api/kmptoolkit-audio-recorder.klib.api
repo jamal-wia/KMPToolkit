@@ -105,6 +105,17 @@ final enum class io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetKind : kot
     final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetKind> // io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetKind.values|values#static(){}[0]
 }
 
+final enum class io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetSwitching : kotlin/Enum<io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetSwitching> { // io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetSwitching|null[0]
+    enum entry STAY_WITH_CURRENT // io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetSwitching.STAY_WITH_CURRENT|null[0]
+    enum entry TO_PREFERRED // io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetSwitching.TO_PREFERRED|null[0]
+
+    final val entries // io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetSwitching.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetSwitching> // io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetSwitching.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetSwitching // io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetSwitching.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetSwitching> // io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetSwitching.values|values#static(){}[0]
+}
+
 final enum class io.github.jamal_wia.kmptoolkit.audio.recorder/InputKind : kotlin/Enum<io.github.jamal_wia.kmptoolkit.audio.recorder/InputKind> { // io.github.jamal_wia.kmptoolkit.audio.recorder/InputKind|null[0]
     enum entry BLUETOOTH_HIGH_QUALITY // io.github.jamal_wia.kmptoolkit.audio.recorder/InputKind.BLUETOOTH_HIGH_QUALITY|null[0]
     enum entry BLUETOOTH_LE // io.github.jamal_wia.kmptoolkit.audio.recorder/InputKind.BLUETOOTH_LE|null[0]
@@ -1539,12 +1550,14 @@ abstract class io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection { //
     }
 
     final class ConnectedHeadset : io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection { // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.ConnectedHeadset|null[0]
-        constructor <init>(kotlin.collections/List<io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetKind> = ..., kotlin/Boolean = ...) // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.ConnectedHeadset.<init>|<init>(kotlin.collections.List<io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind>;kotlin.Boolean){}[0]
+        constructor <init>(kotlin.collections/List<io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetKind> = ..., kotlin/Boolean = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetSwitching = ...) // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.ConnectedHeadset.<init>|<init>(kotlin.collections.List<io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind>;kotlin.Boolean;io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetSwitching){}[0]
 
         final val preferHighQuality // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.ConnectedHeadset.preferHighQuality|{}preferHighQuality[0]
             final fun <get-preferHighQuality>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.ConnectedHeadset.preferHighQuality.<get-preferHighQuality>|<get-preferHighQuality>(){}[0]
         final val priority // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.ConnectedHeadset.priority|{}priority[0]
             final fun <get-priority>(): kotlin.collections/List<io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetKind> // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.ConnectedHeadset.priority.<get-priority>|<get-priority>(){}[0]
+        final val switching // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.ConnectedHeadset.switching|{}switching[0]
+            final fun <get-switching>(): io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetSwitching // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.ConnectedHeadset.switching.<get-switching>|<get-switching>(){}[0]
 
         final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.ConnectedHeadset.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.ConnectedHeadset.hashCode|hashCode(){}[0]

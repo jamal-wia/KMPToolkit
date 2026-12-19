@@ -6,6 +6,7 @@ import android.media.AudioDeviceInfo as PlatformDeviceType
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
+import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetSwitching
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
@@ -159,7 +160,8 @@ internal class AndroidRouting(
     ): MicrophoneRoute {
         // Never waits and never fails: a headset is followed, and [deviceLoss] does not apply to it.
         if (selection is InputSelection.ConnectedHeadset) {
-            return FollowingRoute(selection.priority, sdk, devices, bluetooth, ::builtIn, wish, linkContext)
+            val stays: Boolean = selection.switching == HeadsetSwitching.STAY_WITH_CURRENT
+            return FollowingRoute(selection.priority, stays, sdk, devices, bluetooth, ::builtIn, wish, linkContext)
         }
         var held: BluetoothHold? = null
         val pinned: PlatformDevice? = when (selection) {

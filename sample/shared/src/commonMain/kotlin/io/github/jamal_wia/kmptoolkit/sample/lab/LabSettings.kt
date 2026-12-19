@@ -9,6 +9,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.EncodedOutput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.FileOutput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind
+import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetSwitching
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Monitoring
@@ -69,6 +70,7 @@ public data class LabSettings(
     public val input: InputChoice = InputChoice.SYSTEM,
     public val pickedDevice: String = "",
     public val preferHighQuality: Boolean = true,
+    public val stayWithHeadset: Boolean = false,
     public val headsetOrder: HeadsetOrder = HeadsetOrder.DEFAULT,
     public val noiseSuppression: Boolean = false,
     public val echoCancellation: Boolean = false,
@@ -104,7 +106,11 @@ public data class LabSettings(
         InputChoice.BUILT_IN -> InputSelection.BuiltIn
         InputChoice.WIRED -> InputSelection.PreferWired
         InputChoice.BLUETOOTH -> InputSelection.BluetoothHeadset(preferHighQuality)
-        InputChoice.CONNECTED_HEADSET -> InputSelection.ConnectedHeadset(headsetOrder.priority, preferHighQuality)
+        InputChoice.CONNECTED_HEADSET -> InputSelection.ConnectedHeadset(
+            headsetOrder.priority,
+            preferHighQuality,
+            if (stayWithHeadset) HeadsetSwitching.STAY_WITH_CURRENT else HeadsetSwitching.TO_PREFERRED,
+        )
         InputChoice.BUILT_IN_WITH_BLUETOOTH_OUTPUT -> InputSelection.BuiltInWithBluetoothOutput
         InputChoice.DEVICE -> {
             require(pickedDevice.isNotBlank()) { "pick a device in the device list first" }

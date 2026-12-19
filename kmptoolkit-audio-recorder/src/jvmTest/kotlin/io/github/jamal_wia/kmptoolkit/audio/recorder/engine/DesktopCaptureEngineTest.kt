@@ -15,6 +15,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceAudioScope
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind
+import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetSwitching
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSignal
@@ -996,6 +997,25 @@ class DesktopCaptureEngineTest {
         host.devices.value = listOf(builtin, usbMic)
 
         assertEquals("builtin", host.recording())
+    }
+
+    @Test
+    fun `a followed headset that stays moves only when it leaves`() = runTest {
+        val host = native(builtin)
+        val engine = engine(host)
+        engine.opened(chosen(InputSelection.ConnectedHeadset(switching = HeadsetSwitching.STAY_WITH_CURRENT)))
+        engine.start()
+
+        host.devices.value = listOf(builtin, buds)
+        assertEquals("bt", host.recording())
+        host.devices.value = listOf(builtin, buds, jack)
+        assertEquals("bt", host.recording())
+        engine.pause()
+        engine.resume()
+        assertEquals("bt", host.recording())
+        host.devices.value = listOf(builtin, jack, usbMic)
+
+        assertEquals("jack", host.recording())
     }
 
     @Test

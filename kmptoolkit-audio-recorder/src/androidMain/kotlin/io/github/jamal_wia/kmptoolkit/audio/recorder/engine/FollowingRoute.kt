@@ -37,6 +37,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 internal class FollowingRoute(
     private val priority: List<HeadsetKind>,
+    /** Whether the headset that records stays when a better one arrives. */
+    private val stays: Boolean,
     private val sdk: Int,
     private val devices: DeviceCatalog,
     private val bluetooth: BluetoothPort,
@@ -156,13 +158,26 @@ internal class FollowingRoute(
         failed.retainAll(headsets.map { it.id }.toSet())
         var wanted: PlatformDevice? = null
         var cable: PlatformDevice? = null
-        // The first connected kind wins. A Bluetooth headset ahead of a cable is brought up while the cable records.
-        for (kind: HeadsetKind in priority) {
-            if (kind == HeadsetKind.BLUETOOTH) {
-                wanted = headsets.firstOrNull { it.id !in failed }
-            } else {
-                cable = cable(kind)
-                if (cable != null) break
+        // The headset that records stays: a Bluetooth one once its link was up, a cable unless it only stands in for
+        // a link that is still coming up.
+        val held: Link? = link
+        val bluetoothInUse: PlatformDevice? = held?.takeIf { stays && it.used }?.headset
+            ?.takeIf { headset -> headsets.any { it.id == headset.id } }
+        val cableInUse: PlatformDevice? = if (stays && held == null) pinnedCable() else null
+        if (bluetoothInUse != null) {
+            wanted = bluetoothInUse
+            cable = priority.filter { it != HeadsetKind.BLUETOOTH }.firstNotNullOfOrNull { cable(it) }
+        } else if (cableInUse != null) {
+            cable = cableInUse
+        } else {
+            // The first connected kind wins. A Bluetooth headset ahead of a cable is brought up while it records.
+            for (kind: HeadsetKind in priority) {
+                if (kind == HeadsetKind.BLUETOOTH) {
+                    wanted = headsets.firstOrNull { it.id !in failed }
+                } else {
+                    cable = cable(kind)
+                    if (cable != null) break
+                }
             }
         }
         // The next headset is asked for before the last one is let go, so that the mode and route do not flap.
@@ -183,14 +198,23 @@ internal class FollowingRoute(
         move(target)
     }
 
-    private fun cable(kind: HeadsetKind): PlatformDevice? {
+    // Lock held. The cable that records, while it is still connected.
+    private fun pinnedCable(): PlatformDevice? {
+        val id: Int = pinned?.id ?: return null
+        return priority.filter { it != HeadsetKind.BLUETOOTH }
+            .firstNotNullOfOrNull { kind -> cables(kind).firstOrNull { it.id == id } }
+    }
+
+    private fun cable(kind: HeadsetKind): PlatformDevice? = cables(kind).firstOrNull()
+
+    private fun cables(kind: HeadsetKind): List<PlatformDevice> {
         val types: List<Int> = if (kind == HeadsetKind.WIRED) {
             listOf(PlatformDeviceType.TYPE_WIRED_HEADSET)
         } else {
             listOf(PlatformDeviceType.TYPE_USB_HEADSET, PlatformDeviceType.TYPE_USB_DEVICE)
         }
         val inputs: List<PlatformDevice> = devices.inputs()
-        return types.firstNotNullOfOrNull { type -> inputs.firstOrNull { it.type == type } }
+        return types.flatMap { type -> inputs.filter { it.type == type } }
     }
 
     /** LE before classic. Below API 31 there is no list of them: the platform lists the classic headset itself. */
@@ -283,6 +307,7 @@ internal class FollowingRoute(
         if (closed || link !== pending) return
         if (up) {
             pending.up = true
+            pending.used = true
         } else {
             failed.add(pending.headset.id)
             dropLink()
@@ -347,6 +372,9 @@ internal class FollowingRoute(
 
     private class Link(val headset: PlatformDevice, val hold: BluetoothHold) {
         var up: Boolean = false
+
+        /** Whether the headset has recorded: its link was up at least once. */
+        var used: Boolean = false
         var waiting: Job? = null
     }
 }

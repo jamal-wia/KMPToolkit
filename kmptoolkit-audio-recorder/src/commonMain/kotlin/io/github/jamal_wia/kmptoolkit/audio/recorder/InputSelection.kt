@@ -56,7 +56,8 @@ public abstract class InputSelection internal constructor() {
      * kind of the list records, a kind that is not listed is never picked (a list without
      * [HeadsetKind.BLUETOOTH] never touches Bluetooth), and the built-in microphone is always the last resort, not
      * listed. A headset of a higher kind that arrives takes over; one of a lower kind does not. By default a wired
-     * headset comes first, then a USB one, then a Bluetooth one.
+     * headset comes first, then a USB one, then a Bluetooth one. With
+     * [HeadsetSwitching.STAY_WITH_CURRENT] no arrival takes over from a headset that records: see [switching].
      *
      * Having no headset is never an error and losing one is not a device loss: [DeviceLossPolicy] does not apply to
      * this selection. A Bluetooth headset that cannot be brought up (refused, timed out, gone meanwhile) does not fail
@@ -80,6 +81,8 @@ public abstract class InputSelection internal constructor() {
         priority: List<HeadsetKind> = listOf(HeadsetKind.WIRED, HeadsetKind.USB, HeadsetKind.BLUETOOTH),
         /** Ask for the high quality Bluetooth recording mode. Only iOS has one: Android and desktop ignore it. */
         public val preferHighQuality: Boolean = true,
+        /** Whether a better headset that arrives takes over from the one that records. */
+        public val switching: HeadsetSwitching = HeadsetSwitching.TO_PREFERRED,
     ) : InputSelection() {
         /** The kinds of headset that are taken, the preferred one first. */
         public val priority: List<HeadsetKind> = priority.toList()
@@ -93,11 +96,14 @@ public abstract class InputSelection internal constructor() {
 
         override fun equals(other: Any?): Boolean =
             this === other ||
-                other is ConnectedHeadset && priority == other.priority && preferHighQuality == other.preferHighQuality
+                other is ConnectedHeadset && priority == other.priority &&
+                    preferHighQuality == other.preferHighQuality && switching == other.switching
 
-        override fun hashCode(): Int = 31 * priority.hashCode() + preferHighQuality.hashCode()
-        override fun toString(): String =
-            "InputSelection.ConnectedHeadset(priority=$priority, preferHighQuality=$preferHighQuality)"
+        override fun hashCode(): Int =
+            31 * (31 * priority.hashCode() + preferHighQuality.hashCode()) + switching.hashCode()
+
+        override fun toString(): String = "InputSelection.ConnectedHeadset(priority=$priority, " +
+            "preferHighQuality=$preferHighQuality, switching=$switching)"
     }
 
     /** Sound stays in the Bluetooth headset (A2DP) while the phone's own microphone records, where possible. */
@@ -120,6 +126,25 @@ public enum class HeadsetKind {
 
     /** A Bluetooth headset, classic or LE. */
     BLUETOOTH,
+}
+
+/**
+ * When [InputSelection.ConnectedHeadset] moves from the headset that records to another one. It covers every pair of
+ * headsets, also a Bluetooth LE headset arriving while a classic one records. In both modes a headset that leaves, or
+ * whose link is given up, is replaced by the next one of the priority list, and a headset that arrives while the
+ * built-in microphone records takes over.
+ *
+ * @since 8.0.0
+ */
+public enum class HeadsetSwitching {
+    /** A headset of a higher kind that arrives takes over (and LE takes over from classic Bluetooth). */
+    TO_PREFERRED,
+
+    /**
+     * The headset that records stays for as long as it is connected, whatever arrives. A microphone that only stands
+     * in while a Bluetooth link comes up is not held on to: the headset that was being brought up still takes over.
+     */
+    STAY_WITH_CURRENT,
 }
 
 /**

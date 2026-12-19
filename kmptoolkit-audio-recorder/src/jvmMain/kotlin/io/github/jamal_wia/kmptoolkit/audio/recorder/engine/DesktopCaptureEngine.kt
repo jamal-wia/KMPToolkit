@@ -18,6 +18,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.EncodedOutput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind
+import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetSwitching
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
@@ -549,6 +550,16 @@ internal class DesktopCaptureEngine(
             private val endNanos: MutableStateFlow<Long?> = MutableStateFlow(null)
             private val switched: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
+            /** The headset that records, where the selection stays with it and it is still there. */
+            private fun staying(priority: List<HeadsetKind>): String? {
+                if (followed?.switching != HeadsetSwitching.STAY_WITH_CURRENT) return null
+                val id: String = deviceId.value ?: return null
+                val kinds: List<DesktopDeviceKind> = priority.map { it.toDesktop() }
+                return id.takeIf {
+                    id !in failed.value && host.devices.value.any { it.id == id && it.isInput && it.kind in kinds }
+                }
+            }
+
             /** The first device of the wanted kinds, else the built-in microphone, else `null` for the default. */
             private fun bestOf(priority: List<HeadsetKind>): String? {
                 val usable: List<DesktopDevice> = host.devices.value.filter { it.isInput && it.id !in failed.value }
@@ -566,7 +577,7 @@ internal class DesktopCaptureEngine(
                 val current: DesktopCaptureStream = stream.value ?: return
                 failed.update { it.intersect(host.devices.value.map { device -> device.id }.toSet()) }
                 while (true) {
-                    val best: String? = bestOf(priority)
+                    val best: String? = staying(priority) ?: bestOf(priority)
                     if (best == deviceId.value) return
                     if (switchTo(current, best) || stream.value !== current) return
                     failed.update { it + (best ?: return) }
@@ -648,7 +659,7 @@ internal class DesktopCaptureEngine(
                 if (chosen == InputSelection.SystemDefault || chosen is InputSelection.Device) return null
                 if (chosen is InputSelection.ConnectedHeadset) {
                     failed.value = emptySet()
-                    deviceId.value = bestOf(chosen.priority)
+                    deviceId.value = staying(chosen.priority) ?: bestOf(chosen.priority)
                     return null
                 }
                 val device: DesktopDevice? = ofKind(chosen.wantedKinds())

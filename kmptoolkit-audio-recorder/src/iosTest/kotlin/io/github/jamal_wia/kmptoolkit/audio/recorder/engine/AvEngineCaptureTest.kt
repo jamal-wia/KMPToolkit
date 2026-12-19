@@ -12,6 +12,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
 import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind
+import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetSwitching
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
@@ -982,6 +983,33 @@ class AvEngineCaptureTest {
         assertEquals(
             listOf("bt", "usb", "jack", "bt", "mic"),
             sink.events.filterIsInstance<EngineEvent.InputChanged>().map { it.input.device?.id?.value },
+        )
+    }
+
+    @Test
+    fun followedHeadset_thatStaysKeepsTheOneInUseUntilItLeaves() = runTest {
+        val engine: AvEngineCapture = engine()
+        engine.opened(
+            request(
+                sources = AudioSources.microphone(
+                    InputSelection.ConnectedHeadset(switching = HeadsetSwitching.STAY_WITH_CURRENT),
+                ),
+            ),
+        )
+        engine.start()
+
+        routeTo(bt, mic, bt)
+        // The system moves to the new arrival by itself: the headset in use is asked for again, once.
+        routeTo(jack, mic, bt, jack)
+        routeTo(bt, mic, bt, jack)
+        engine.pause()
+        engine.resume()
+        assertEquals("prefer bt", preferred().last())
+        routeTo(jack, mic, jack)
+
+        assertEquals(
+            listOf("prefer mic", "prefer bt", "prefer bt", "prefer bt", "prefer jack"),
+            preferred().filter { it != "prefer null" },
         )
     }
 
