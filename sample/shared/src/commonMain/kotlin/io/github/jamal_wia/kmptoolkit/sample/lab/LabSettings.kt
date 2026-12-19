@@ -104,6 +104,7 @@ public data class LabSettings(
     /** What other apps' audio does; part of the playback policy, so unused while [builtInOutput] is null. */
     public val otherApps: OtherAppsAudio = OtherAppsAudio.MIX,
     public val privacySensitive: Boolean = false,
+    public val noSystemAlerts: Boolean = false,
 ) {
     private fun callMode(): BluetoothCallMode =
         if (avoidCallMode) BluetoothCallMode.AVOID else BluetoothCallMode.HOLD
@@ -200,6 +201,7 @@ public data class LabSettings(
             monitoring = if (monitoring) Monitoring(requireHeadphones = monitorNeedsHeadphones) else null,
             playback = builtInOutput?.let { PlaybackPolicy(builtInOutput = it, otherApps = otherApps) },
             privacySensitive = privacySensitive,
+            preferNoSystemAlertInterruptions = noSystemAlerts,
             inputSignal = inputSignal,
             silencedGrace = number("silence grace ms", silencedGraceMillis).milliseconds,
         )

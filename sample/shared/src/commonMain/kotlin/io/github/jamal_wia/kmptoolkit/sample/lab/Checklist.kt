@@ -99,6 +99,7 @@ public object Checklist {
         ChecklistRow("I33", "Input signal STANDARD against AUTO"),
         ChecklistRow("I34", "Music on, record, Play last WAV, release the players: the music returns then"),
         ChecklistRow("I35", "Play last WAV during a call: refused, not an error; plays after the call"),
+        ChecklistRow("I36", "Banner calls, no system alerts: recording goes on while ringing, unless answered"),
         ChecklistRow("M1", "Java Sound (JDK 21) record and play; denied mic reports InputSilenced"),
         ChecklistRow("M1a", "Unplug a USB mic or headset while recording and while the live player drains"),
         ChecklistRow("M1b", "Bluetooth headset: start recording while the live player plays, no false loss"),

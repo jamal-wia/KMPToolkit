@@ -110,6 +110,15 @@ private class FakeControl : AudioSessionControl {
         record("deactivate")
     }
 
+    var quietAlerts: Boolean = false
+
+    override fun prefersNoSystemAlertInterruptions(): Boolean = quietAlerts
+
+    override fun setPrefersNoSystemAlertInterruptions(prefers: Boolean) {
+        quietAlerts = prefers
+        record("alerts", " $prefers")
+    }
+
     override fun deactivateQuietly() {
         record("deactivateQuietly")
     }
@@ -453,6 +462,51 @@ class AudioSessionCoordinatorTest {
 
         coordinator.acquire(player()).release()
         assertEquals(1, control.count("deactivate"))
+    }
+
+    // --- the preference for no system alerts ---
+
+    @Test
+    fun `the alert preference is set while a hold asks and then put back`() {
+        val input = coordinator.acquire(recorder())
+        val playback = coordinator.acquire(player())
+
+        input.setPrefersNoSystemAlertInterruptions(true)
+        playback.setPrefersNoSystemAlertInterruptions(true)
+        input.setPrefersNoSystemAlertInterruptions(false)
+        assertTrue(control.quietAlerts, "the other hold still asks")
+        playback.release()
+
+        assertFalse(control.quietAlerts)
+        assertEquals(listOf("alerts true", "alerts false"), control.log.filter { it.startsWith("alerts") })
+    }
+
+    @Test
+    fun `the value the app had is put back and a released hold asks for nothing`() {
+        control.quietAlerts = true
+        val input = coordinator.acquire(recorder())
+
+        input.setPrefersNoSystemAlertInterruptions(true)
+        input.release()
+        input.setPrefersNoSystemAlertInterruptions(false)
+
+        assertTrue(control.quietAlerts)
+        assertEquals(listOf("alerts true", "alerts true"), control.log.filter { it.startsWith("alerts") })
+    }
+
+    @Test
+    fun `after a media services reset the preference is set again and nothing stale is put back`() {
+        control.quietAlerts = true
+        val input = coordinator.acquire(recorder())
+        input.setPrefersNoSystemAlertInterruptions(true)
+
+        center.postNotificationName(AVAudioSessionMediaServicesWereResetNotification, null, null)
+        control.quietAlerts = false
+        input.reactivate()
+        assertTrue(control.quietAlerts)
+        input.release()
+
+        assertFalse(control.quietAlerts)
     }
 
     // --- restore ---

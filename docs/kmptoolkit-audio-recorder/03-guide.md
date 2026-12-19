@@ -89,6 +89,9 @@ Neither the player nor, by default, the recorder resumes by itself after a phone
 
 ### Which signal of the microphone
 
+On iOS `preferNoSystemAlertInterruptions = true` keeps an incoming call shown as a banner, and other system alerts,
+from interrupting a recording; answering the call still does. It is off by default, and Android and desktop ignore it.
+
 `inputSignal` chooses the signal the microphone is read from; `InputSignal.AUTO` (the default) lets the library pick.
 
 | Ask | Meaning | Android | iOS and macOS | Desktop |

@@ -56,6 +56,9 @@ player joins the audio player, and the iOS audio and video modules share one aud
 
 ### Added
 
+- `kmptoolkit-audio-recorder` (iOS 14.5+): `RecordingRequest.preferNoSystemAlertInterruptions` (off by default) keeps
+  banner calls and system alerts from interrupting a recording; `CaptureOption.NO_SYSTEM_ALERT_INTERRUPTIONS` is the
+  refusal with an app-owned session.
 - `kmptoolkit-audio-player`: `PlaybackRefusedException`, `AudioPlayer.playRefusalFlow`,
   `PlaybackEngineListener.onStartRefused` and `FakePlaybackEngine.startRefusal`: a play the system refuses is told apart
   from a file that cannot be played, and the source stays loaded.

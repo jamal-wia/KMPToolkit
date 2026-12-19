@@ -223,6 +223,7 @@ private fun RequestForm(controller: LabController, settings: LabSettings) {
         }
     }
     Switch("Privacy-sensitive", settings.privacySensitive) { on -> change { it.copy(privacySensitive = on) } }
+    Switch("iOS: no interruptions from system alerts", settings.noSystemAlerts) { on -> change { it.copy(noSystemAlerts = on) } }
     Field("Pre-roll, s", settings.preRollSeconds) { text -> change { it.copy(preRollSeconds = text) } }
     Field("Trigger, dBFS", settings.triggerDbfs) { text -> change { it.copy(triggerDbfs = text) } }
     Field("Split every, s (empty: off)", settings.splitSeconds) { text -> change { it.copy(splitSeconds = text) } }

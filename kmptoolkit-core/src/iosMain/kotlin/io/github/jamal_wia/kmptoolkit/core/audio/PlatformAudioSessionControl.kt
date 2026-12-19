@@ -43,6 +43,9 @@ private const val BLUETOOTH_HIGH_QUALITY_RECORDING: ULong = 0x80000uL
 
 private const val HIGH_QUALITY_RECORDING_MAJOR_VERSION: Long = 26L
 
+private const val QUIET_ALERTS_MAJOR_VERSION: Long = 14L
+private const val QUIET_ALERTS_MINOR_VERSION: Long = 5L
+
 /**
  * What to put back once the suite's wish for a short IO cycle ends. With no preference set, the system reports 0,
  * and asking for 0 would ask for the shortest cycle there is, so the cycle it actually ran is put back.
@@ -146,6 +149,21 @@ internal object PlatformAudioSessionControl : AudioSessionControl {
             session.setPreferredIOBufferDuration(before, error = null)
         }
     }
+
+    override fun prefersNoSystemAlertInterruptions(): Boolean =
+        hasQuietAlerts() && session.prefersNoInterruptionsFromSystemAlerts
+
+    override fun setPrefersNoSystemAlertInterruptions(prefers: Boolean) {
+        if (hasQuietAlerts()) session.setPrefersNoInterruptionsFromSystemAlerts(prefers, error = null)
+    }
+
+    private fun hasQuietAlerts(): Boolean = NSProcessInfo.processInfo.isOperatingSystemAtLeastVersion(
+        cValue<NSOperatingSystemVersion> {
+            majorVersion = QUIET_ALERTS_MAJOR_VERSION
+            minorVersion = QUIET_ALERTS_MINOR_VERSION
+            patchVersion = 0
+        },
+    )
 
     private fun setCategory(category: String?, mode: String?, options: ULong) {
         refusing(AudioSessionRefusedException.Stage.SET_CATEGORY, "configured") { errorRef ->

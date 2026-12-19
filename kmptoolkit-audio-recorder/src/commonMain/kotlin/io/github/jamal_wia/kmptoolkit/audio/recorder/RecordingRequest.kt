@@ -66,6 +66,14 @@ public value class RecordingId(public val value: String) {
  *   the system silences an input at all (Android 10, API 29, and newer); iOS tells an interruption instead, which ends
  *   the recording at once, and desktop silence never ends one. Not used under [InterruptionPolicy.CONTINUE].
  *   [Duration.INFINITE] means a silencing never ends the recording.
+ * @param preferNoSystemAlertInterruptions iOS 14.5 and newer: asks that ringtones and system alerts do not interrupt
+ *   the recording (`AVAudioSession.setPrefersNoInterruptionsFromSystemAlerts`). Where incoming calls are shown as a
+ *   banner, the ringtone is then silent and the recording goes on unless the call is answered; where they take the
+ *   full screen, it has no effect. It holds only while recording (not while paused or prepared), and the value found
+ *   before is put back afterwards. It is the microphone recording's: a recording of device audio alone ignores it.
+ *   With an app-owned audio session (`managesAudioSession = false`) `prepare` refuses it with
+ *   [RecorderError.UnsupportedCaptureOption] ([CaptureOption.NO_SYSTEM_ALERT_INTERRUPTIONS]). Android, desktop and
+ *   older iOS ignore it.
  * @throws IllegalArgumentException when [preRoll], [minimumFreeSpaceBytes] or [silencedGrace] is out of range.
  * @since 8.0.0
  */
@@ -89,6 +97,7 @@ public class RecordingRequest(
     public val privacySensitive: Boolean = false,
     public val inputSignal: InputSignal = InputSignal.AUTO,
     public val silencedGrace: Duration = 400.milliseconds,
+    public val preferNoSystemAlertInterruptions: Boolean = false,
 ) {
     init {
         require(preRoll >= Duration.ZERO && preRoll <= 60.seconds) { "preRoll must be in 0..60s, was $preRoll" }
@@ -119,6 +128,7 @@ public class RecordingRequest(
         privacySensitive = privacySensitive,
         inputSignal = inputSignal,
         silencedGrace = silencedGrace,
+        preferNoSystemAlertInterruptions = preferNoSystemAlertInterruptions,
     )
 
     /** A copy with another [playback]. */
@@ -142,11 +152,13 @@ public class RecordingRequest(
         privacySensitive = privacySensitive,
         inputSignal = inputSignal,
         silencedGrace = silencedGrace,
+        preferNoSystemAlertInterruptions = preferNoSystemAlertInterruptions,
     )
 
     private fun fields(): List<Any?> = listOf(
         outputs, sources, format, processing, id, interruption, deviceLoss, pause, preRoll, trigger, split,
         monitoring, level, storage, minimumFreeSpaceBytes, playback, privacySensitive, inputSignal, silencedGrace,
+        preferNoSystemAlertInterruptions,
     )
 
     override fun equals(other: Any?): Boolean =
@@ -159,7 +171,8 @@ public class RecordingRequest(
             "interruption=$interruption, deviceLoss=$deviceLoss, pause=$pause, preRoll=$preRoll, " +
             "trigger=$trigger, split=$split, monitoring=$monitoring, level=$level, storage=$storage, " +
             "minimumFreeSpaceBytes=$minimumFreeSpaceBytes, playback=$playback, privacySensitive=$privacySensitive, " +
-            "inputSignal=$inputSignal, silencedGrace=$silencedGrace)"
+            "inputSignal=$inputSignal, silencedGrace=$silencedGrace, " +
+            "preferNoSystemAlertInterruptions=$preferNoSystemAlertInterruptions)"
 }
 
 /** What the platform engines follow: the app's wish, or the default where it expressed none. */

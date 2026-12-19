@@ -462,6 +462,7 @@ Run on the oldest supported and the current iOS.
 | I33 | "Input signal" `STANDARD` against `AUTO`, same speech. | Both record; `ActualInput.signal` is `STANDARD` and `RAW`; note the level difference. |
 | I34 | Music playing in another app: record, stop, "Play last WAV", then release the players. Again with only a recording, and with only "Play last WAV". | The music stays off while the player is loaded and returns when it is released; after a recording alone it returns at once. |
 | I35 | Press "Play last WAV" during a phone call, and again after the call. | During the call the log says `play refused`, not an `Error` state; after it the same file plays. |
+| I36 | iOS 14.5+, incoming calls shown as "Banner", "no interruptions from system alerts" on: call the phone during a recording and decline; again and answer. Repeat with "Full Screen", then take a call after the recording stopped. | Banner: no ringtone, the recording goes on after a decline and is interrupted by an answer. Full screen: interrupted as without the option. After the stop the call rings as usual. |
 
 ### macOS, 14.2 or newer
 

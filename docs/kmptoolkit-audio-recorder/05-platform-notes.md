@@ -196,6 +196,12 @@ written as the audio arrives.
   mode `default` (reported `STANDARD`) under the same two conditions; `InputSignal.SPEECH` is refused
   with `UnsupportedCaptureOption(INPUT_SIGNAL, PLATFORM_CANNOT)`, since no session mode is tuned for speech recognition
   instead of the measurement one. The behaviour of the session itself is unchanged.
+- `preferNoSystemAlertInterruptions = true` (iOS 14.5+) sets
+  `setPrefersNoInterruptionsFromSystemAlerts` from `start` to `stop`, and not during a pause; the value found before is
+  put back on every way out, and set again after a reset of the media services when the recording takes the session
+  again. It works where the user's "Incoming Calls" setting is "Banner": the ringtone is silent and the recording goes
+  on unless the call is answered. With "Full Screen" a call interrupts as usual. With `managesAudioSession = false`
+  `prepare` refuses it with `UnsupportedCaptureOption(NO_SYSTEM_ALERT_INTERRUPTIONS, COMBINATION_NOT_OFFERED)`.
 - Echo cancellation and noise suppression come only together, gain control only with both; anything else is
   `COMBINATION_NOT_OFFERED`. Voice isolation cannot be switched on by an app: the user does it in the system picker
   (`showSystemMicrophoneModePicker`), and `AppliedProcessing.systemMicrophoneMode` reads it back.

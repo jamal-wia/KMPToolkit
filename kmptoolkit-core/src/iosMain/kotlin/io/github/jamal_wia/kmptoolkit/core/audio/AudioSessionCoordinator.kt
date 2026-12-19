@@ -167,6 +167,21 @@ public interface AudioSessionControl {
      */
     public fun setPreferredIoBufferDuration(seconds: Double?) {
     }
+
+    /**
+     * `prefersNoInterruptionsFromSystemAlerts` as it is now; false where the system has no such preference.
+     *
+     * @since 8.0.0
+     */
+    public fun prefersNoSystemAlertInterruptions(): Boolean = false
+
+    /**
+     * `setPrefersNoInterruptionsFromSystemAlerts`. A wish the system may not grant; never throws.
+     *
+     * @since 8.0.0
+     */
+    public fun setPrefersNoSystemAlertInterruptions(prefers: Boolean) {
+    }
 }
 
 /**
@@ -183,6 +198,8 @@ public interface AudioSessionControl {
  * - `setCategory` runs only when the merged configuration differs from the one last applied, or nothing
  *   is known to be applied (first use, after the last release, after a media-services reset). The session
  *   is activated on every [acquire], because the system may have deactivated it meanwhile.
+ * - The session prefers not to be interrupted by system alerts while any live hold asks for it with
+ *   [AudioSessionHold.setPrefersNoSystemAlertInterruptions]; then the value found before is put back.
  * - Only one input hold may live at a time.
  * - Before the first hold the current category, mode and options are saved; the last release puts them
  *   back, and then deactivates the session if any hold since the first one was an input one, or had
@@ -239,6 +256,16 @@ public interface AudioSessionHold {
      * with `PREFERRED_INPUT` when the system refuses.
      */
     public fun setPreferredInput(port: String?)
+
+    /**
+     * Whether this hold asks, for now, that ringtones and system alerts do not interrupt the session. Releasing the
+     * hold withdraws the wish. Ignored after [release], and where the system has no such preference (before
+     * iOS 14.5). Never throws.
+     *
+     * @since 8.0.0
+     */
+    public fun setPrefersNoSystemAlertInterruptions(prefers: Boolean) {
+    }
 }
 
 /** The process-wide coordinator over the real `AVAudioSession`. */
@@ -326,6 +353,10 @@ internal class DefaultAudioSessionCoordinator(
     private var preferredPort: String? = null
     private var restoreFailures: Int = 0
     private var appliedIoBuffer: Double? = null
+    private val quietAlerts: MutableSet<Hold> = mutableSetOf()
+
+    /** What the session preferred before the first hold asked for no alerts; null while none does. */
+    private var alertsBefore: Boolean? = null
     private var othersToResume: Boolean = false
     private var othersStopped: Boolean = false
     private var othersInterrupted: Boolean = false
@@ -388,6 +419,8 @@ internal class DefaultAudioSessionCoordinator(
                 runCatching { control.setPreferredInput(null) }
             }
             applyIoBuffer()
+            quietAlerts.remove(hold)
+            applyAlertPreference()
             if (holds.isNotEmpty()) {
                 runCatching { apply(merge(holds.map { it.need })) }
             } else {
@@ -413,6 +446,29 @@ internal class DefaultAudioSessionCoordinator(
         }
     }
 
+    private fun setQuietAlerts(hold: Hold, prefers: Boolean) {
+        lock.exclusive {
+            if (hold !in holds) return@exclusive
+            consumeReset()
+            if (prefers) quietAlerts.add(hold) else quietAlerts.remove(hold)
+            applyAlertPreference()
+        }
+    }
+
+    /** Sets or puts back the alert preference as the live holds ask. Call under [lock]. */
+    private fun applyAlertPreference() {
+        val before: Boolean? = alertsBefore
+        if (quietAlerts.isNotEmpty() && before == null) {
+            runCatching {
+                alertsBefore = control.prefersNoSystemAlertInterruptions()
+                control.setPrefersNoSystemAlertInterruptions(true)
+            }
+        } else if (quietAlerts.isEmpty() && before != null) {
+            alertsBefore = null
+            runCatching { control.setPrefersNoSystemAlertInterruptions(before) }
+        }
+    }
+
     private fun reactivate(hold: Hold, again: Boolean) {
         lock.exclusive {
             if (hold !in holds) return@exclusive
@@ -421,6 +477,8 @@ internal class DefaultAudioSessionCoordinator(
             if (again) applied = null
             apply(merge(holds.map { it.need }))
             control.activate()
+            // A reset of the media services took the preference with it.
+            applyAlertPreference()
             if (preferredBy !== hold) return@exclusive
             try {
                 control.setPreferredInput(preferredPort)
@@ -458,7 +516,10 @@ internal class DefaultAudioSessionCoordinator(
     }
 
     private fun consumeReset() {
-        if (resetPending.compareAndSet(expect = true, update = false)) applied = null
+        if (!resetPending.compareAndSet(expect = true, update = false)) return
+        applied = null
+        // The new session has its own defaults: nothing of the old one is left to put back.
+        alertsBefore = null
     }
 
     // The coordinator lives as long as its center, so the observers are never removed. Each block
@@ -520,6 +581,10 @@ internal class DefaultAudioSessionCoordinator(
 
         override fun setPreferredInput(port: String?) {
             setPreferredInput(this, port)
+        }
+
+        override fun setPrefersNoSystemAlertInterruptions(prefers: Boolean) {
+            setQuietAlerts(this, prefers)
         }
     }
 
