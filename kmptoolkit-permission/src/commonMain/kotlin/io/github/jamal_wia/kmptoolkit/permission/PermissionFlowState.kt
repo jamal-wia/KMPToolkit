@@ -3,79 +3,74 @@ package io.github.jamal_wia.kmptoolkit.permission
 /**
  * Where a [PermissionRequestFlow] currently stands.
  *
- * Three of these eight states are **questions asked of you**: [AwaitingRationale] and
- * [AwaitingSettings] mean the flow has stopped and will not move until your UI shows something and
- * reports back, and [Requesting] means the OS has the screen. The other five — [Idle], [Granted],
- * [Limited], [Denied], [Unavailable] — are resting points where nothing is pending.
+ * [AwaitingExplanation] is a question asked of you: the flow will not move until your UI shows
+ * something and reports back. [Requesting] means the OS has the screen, [AwaitingReturnFromSettings]
+ * that the user was sent to a system screen. [Idle], [Granted], [Limited] and [NotGranted] are resting
+ * points where nothing is pending.
  *
- * The states carry no text, and deliberately so: *whether* to explain yourself is a platform fact
- * this module can determine, *what to say* is copy the consuming app owns. See
- * `docs/01-architecture.md`.
+ * The states carry no text: *whether* to explain is decided here, *what to say* is copy the consuming
+ * app owns. See `docs/01-architecture.md`.
+ *
+ * A state can be saved as a string ([toSavedString]) and read back ([fromSavedString]).
  */
 public sealed interface PermissionFlowState {
 
-    /**
-     * Nothing is pending, and nothing is known to block a request.
-     *
-     * The starting state, and also where [PermissionRequestFlow.refresh] lands when the OS reports
-     * the permission can simply be asked for again — including after the user revoked it in
-     * settings, or after Android auto-reset it for an unused app.
-     */
+    /** Nothing is pending and nothing was decided. */
     public data object Idle : PermissionFlowState
 
     /**
-     * The system dialog is on screen. Show nothing of your own, and do not drive the flow further
-     * until it resolves.
+     * The system UI of [surface] is on screen. Show nothing of your own until it resolves.
      */
-    public data object Requesting : PermissionFlowState
+    public data class Requesting(public val surface: RequestSurface) : PermissionFlowState
 
     /**
-     * The OS wants the user told why this permission is needed before it is asked for again.
-     *
-     * Show your own explanation, then call [PermissionRequestFlow.rationaleAcknowledged] if the
-     * user agreed to continue, or [PermissionRequestFlow.rationaleDismissed] if they did not. The
-     * flow stays here until one of those arrives.
+     * Show your own explanation for [moment], then call [PermissionRequestFlow.explanationAccepted]
+     * or [PermissionRequestFlow.explanationDeclined]. [next] says what accepting will do.
      */
-    public data object AwaitingRationale : PermissionFlowState
+    public data class AwaitingExplanation(
+        public val moment: ExplanationMoment,
+        public val next: ExplanationNext,
+    ) : PermissionFlowState
 
     /**
-     * The permission is permanently denied: requesting it again would show nothing at all.
-     *
-     * Show your own prompt offering a trip to system settings, then call
-     * [PermissionRequestFlow.openSettings] or [PermissionRequestFlow.settingsDeclined]. After the
-     * user comes back from settings, call [PermissionRequestFlow.refresh] — the flow is not told
-     * what happened there.
-     *
-     * Never reached for an Android special access: requesting one already *is* the trip to Settings,
-     * so it goes through [AwaitingRationale] and [Requesting] instead.
+     * The user was sent to a system screen for [trip]. Call [PermissionRequestFlow.refresh] when your
+     * screen is back in the foreground.
      */
-    public data object AwaitingSettings : PermissionFlowState
+    public data class AwaitingReturnFromSettings(public val trip: ExplanationMoment) : PermissionFlowState
 
     /** The permission is granted. Proceed with whatever needed it. */
     public data object Granted : PermissionFlowState
 
     /**
-     * The permission is usable, but narrower than asked for — [PermissionStatus.Limited]. Proceed with
-     * what the narrower grant allows.
-     *
-     * The flow does not ask for more on its own. A UI that offers to widen the grant calls
-     * [PermissionController.request] for the permission and then [PermissionRequestFlow.refresh].
+     * The permission is usable, but narrower than asked for. Proceed with what the narrower grant
+     * allows. A flow built with `requiresFullAccess` ends at [NotGranted] instead.
      */
     public data object Limited : PermissionFlowState
 
     /**
-     * The user declined, and no further step of this flow can change that right now.
-     *
-     * Reachable three ways: refusing the system dialog, dismissing your rationale, or declining
-     * the settings prompt. It is a decision made in *this* flow rather than a fact about the OS,
-     * which is why [PermissionRequestFlow.refresh] replaces it with whatever the OS now says.
+     * The flow ended without a usable grant, for [reason]. It stays until
+     * [PermissionRequestFlow.start] or [PermissionRequestFlow.reset], or until the permission is found
+     * granted by [PermissionRequestFlow.refresh].
      */
-    public data object Denied : PermissionFlowState
+    public data class NotGranted(public val reason: NotGrantedReason) : PermissionFlowState
 
-    /**
-     * Nothing this flow can show would change the permission: it is [PermissionStatus.Restricted] by a
-     * policy the user may not control, or [PermissionStatus.Unavailable] on this device, OS version or
-     * build. Show your own "not available" state, or hide the feature.
-     */
-    public data object Unavailable : PermissionFlowState
+    public companion object {
+
+        /**
+         * Reads back a state written by [toSavedString].
+         *
+         * @return `null` for any string [toSavedString] did not produce.
+         */
+        public fun fromSavedString(value: String): PermissionFlowState? = decodeFlowState(value)
+    }
 }
+
+/**
+ * This state as a stable, versioned string, for saved instance state.
+ *
+ * A [PermissionFlowState.Requesting] cannot outlive the process that shows the system UI, so it is
+ * saved as what remains afterwards: a dialog as [PermissionFlowState.Idle], a system screen as
+ * [PermissionFlowState.AwaitingReturnFromSettings] for
+ * [ExplanationMoment.BeforeSettingsScreen].
+ */
+public fun PermissionFlowState.toSavedString(): String = encodeFlowState(this)

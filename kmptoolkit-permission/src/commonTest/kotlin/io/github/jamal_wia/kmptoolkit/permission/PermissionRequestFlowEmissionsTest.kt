@@ -43,9 +43,17 @@ class PermissionRequestFlowEmissionsTest {
 
         flow.start()
         flow.start()
-        flow.openSettings()
-        flow.start()
+        flow.refresh()
+        flow.explanationAccepted()
+        flow.explanationAccepted()
 
-        assertEquals(listOf(PermissionFlowState.Idle, PermissionFlowState.AwaitingSettings), seen)
+        assertEquals(
+            listOf(
+                PermissionFlowState.Idle,
+                PermissionFlowState.AwaitingExplanation(ExplanationMoment.SettingsOnly, ExplanationNext.AppSettings),
+                PermissionFlowState.AwaitingReturnFromSettings(ExplanationMoment.SettingsOnly),
+            ),
+            seen,
+        )
     }
 }

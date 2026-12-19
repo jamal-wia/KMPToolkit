@@ -3,7 +3,7 @@ package io.github.jamal_wia.kmptoolkit.permission
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
@@ -79,7 +79,7 @@ class PermissionRequestFlowAdversarialTest {
 
         val seedNote = "seed ${round.seed}, history ${round.history}"
         assertTrue(jobs.none { it.isActive }, "a caller never ended ($seedNote)")
-        assertNotEquals(PermissionFlowState.Requesting, round.flow.state.value, "stuck in Requesting after every caller ended ($seedNote)")
+        assertFalse(round.flow.state.value is PermissionFlowState.Requesting, "stuck in Requesting after every caller ended ($seedNote)")
 
         // A granted outcome is only ever left by a reset (or another start the controller answers
         // as granted): a stale refresh, which read the status before the grant, must not undo it.

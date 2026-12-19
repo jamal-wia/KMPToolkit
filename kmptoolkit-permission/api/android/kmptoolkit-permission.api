@@ -5,6 +5,15 @@ public final class io/github/jamal_wia/kmptoolkit/permission/ActivityResultPermi
 	public fun launchForResult (Landroid/content/Intent;Lkotlin/jvm/functions/Function1;)Z
 }
 
+public final class io/github/jamal_wia/kmptoolkit/permission/AfterRefusalExplanation : java/lang/Enum {
+	public static final field Always Lio/github/jamal_wia/kmptoolkit/permission/AfterRefusalExplanation;
+	public static final field Never Lio/github/jamal_wia/kmptoolkit/permission/AfterRefusalExplanation;
+	public static final field WhenAdvised Lio/github/jamal_wia/kmptoolkit/permission/AfterRefusalExplanation;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/permission/AfterRefusalExplanation;
+	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/permission/AfterRefusalExplanation;
+}
+
 public abstract interface class io/github/jamal_wia/kmptoolkit/permission/AndroidPermission : io/github/jamal_wia/kmptoolkit/permission/Permission {
 	public static final field Companion Lio/github/jamal_wia/kmptoolkit/permission/AndroidPermission$Companion;
 }
@@ -210,6 +219,15 @@ public final class io/github/jamal_wia/kmptoolkit/permission/AndroidPermissionCo
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class io/github/jamal_wia/kmptoolkit/permission/AvailabilityHandling : java/lang/Enum {
+	public static final field End Lio/github/jamal_wia/kmptoolkit/permission/AvailabilityHandling;
+	public static final field Explain Lio/github/jamal_wia/kmptoolkit/permission/AvailabilityHandling;
+	public static final field Ignore Lio/github/jamal_wia/kmptoolkit/permission/AvailabilityHandling;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/permission/AvailabilityHandling;
+	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/permission/AvailabilityHandling;
+}
+
 public abstract interface class io/github/jamal_wia/kmptoolkit/permission/CommonPermission : io/github/jamal_wia/kmptoolkit/permission/Permission {
 	public static final field Companion Lio/github/jamal_wia/kmptoolkit/permission/CommonPermission$Companion;
 }
@@ -338,16 +356,262 @@ public final class io/github/jamal_wia/kmptoolkit/permission/CommonPermission$Ph
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class io/github/jamal_wia/kmptoolkit/permission/DeviceService : java/lang/Enum {
+	public static final field Bluetooth Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;
+	public static final field Location Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;
+	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;
+}
+
+public abstract interface class io/github/jamal_wia/kmptoolkit/permission/ExplanationMoment {
+}
+
+public final class io/github/jamal_wia/kmptoolkit/permission/ExplanationMoment$AfterRefusal : io/github/jamal_wia/kmptoolkit/permission/ExplanationMoment {
+	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment$AfterRefusal;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/permission/ExplanationMoment$BeforeFirstRequest : io/github/jamal_wia/kmptoolkit/permission/ExplanationMoment {
+	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment$BeforeFirstRequest;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/permission/ExplanationMoment$BeforeSettingsScreen : io/github/jamal_wia/kmptoolkit/permission/ExplanationMoment {
+	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment$BeforeSettingsScreen;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/permission/ExplanationMoment$HardwareAbsent : io/github/jamal_wia/kmptoolkit/permission/ExplanationMoment {
+	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment$HardwareAbsent;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/permission/ExplanationMoment$PartialGrant : io/github/jamal_wia/kmptoolkit/permission/ExplanationMoment {
+	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment$PartialGrant;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/permission/ExplanationMoment$Restricted : io/github/jamal_wia/kmptoolkit/permission/ExplanationMoment {
+	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment$Restricted;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/permission/ExplanationMoment$ServiceDisabled : io/github/jamal_wia/kmptoolkit/permission/ExplanationMoment {
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;)V
+	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;
+	public final fun copy (Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;)Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment$ServiceDisabled;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment$ServiceDisabled;Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment$ServiceDisabled;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getService ()Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/permission/ExplanationMoment$SettingsOnly : io/github/jamal_wia/kmptoolkit/permission/ExplanationMoment {
+	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment$SettingsOnly;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/permission/ExplanationMoment$StillMissingAfterSettings : io/github/jamal_wia/kmptoolkit/permission/ExplanationMoment {
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment;)V
+	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment;
+	public final fun copy (Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment;)Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment$StillMissingAfterSettings;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment$StillMissingAfterSettings;Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment$StillMissingAfterSettings;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getTrip ()Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/permission/ExplanationNext : java/lang/Enum {
+	public static final field AppSettings Lio/github/jamal_wia/kmptoolkit/permission/ExplanationNext;
+	public static final field Nothing Lio/github/jamal_wia/kmptoolkit/permission/ExplanationNext;
+	public static final field ServiceSettings Lio/github/jamal_wia/kmptoolkit/permission/ExplanationNext;
+	public static final field SystemDialog Lio/github/jamal_wia/kmptoolkit/permission/ExplanationNext;
+	public static final field SystemScreen Lio/github/jamal_wia/kmptoolkit/permission/ExplanationNext;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/permission/ExplanationNext;
+	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/permission/ExplanationNext;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/permission/ExplanationPolicy {
+	public fun <init> ()V
+	public fun <init> (ZLio/github/jamal_wia/kmptoolkit/permission/AfterRefusalExplanation;ZZZZZLio/github/jamal_wia/kmptoolkit/permission/AvailabilityHandling;Lio/github/jamal_wia/kmptoolkit/permission/AvailabilityHandling;)V
+	public synthetic fun <init> (ZLio/github/jamal_wia/kmptoolkit/permission/AfterRefusalExplanation;ZZZZZLio/github/jamal_wia/kmptoolkit/permission/AvailabilityHandling;Lio/github/jamal_wia/kmptoolkit/permission/AvailabilityHandling;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Z
+	public final fun component2 ()Lio/github/jamal_wia/kmptoolkit/permission/AfterRefusalExplanation;
+	public final fun component3 ()Z
+	public final fun component4 ()Z
+	public final fun component5 ()Z
+	public final fun component6 ()Z
+	public final fun component7 ()Z
+	public final fun component8 ()Lio/github/jamal_wia/kmptoolkit/permission/AvailabilityHandling;
+	public final fun component9 ()Lio/github/jamal_wia/kmptoolkit/permission/AvailabilityHandling;
+	public final fun copy (ZLio/github/jamal_wia/kmptoolkit/permission/AfterRefusalExplanation;ZZZZZLio/github/jamal_wia/kmptoolkit/permission/AvailabilityHandling;Lio/github/jamal_wia/kmptoolkit/permission/AvailabilityHandling;)Lio/github/jamal_wia/kmptoolkit/permission/ExplanationPolicy;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/permission/ExplanationPolicy;ZLio/github/jamal_wia/kmptoolkit/permission/AfterRefusalExplanation;ZZZZZLio/github/jamal_wia/kmptoolkit/permission/AvailabilityHandling;Lio/github/jamal_wia/kmptoolkit/permission/AvailabilityHandling;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/permission/ExplanationPolicy;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAfterRefusal ()Lio/github/jamal_wia/kmptoolkit/permission/AfterRefusalExplanation;
+	public final fun getBeforeFirstRequest ()Z
+	public final fun getBeforeSettingsScreen ()Z
+	public final fun getHardwareAbsent ()Lio/github/jamal_wia/kmptoolkit/permission/AvailabilityHandling;
+	public final fun getPartialGrant ()Z
+	public final fun getRestricted ()Z
+	public final fun getServiceDisabled ()Lio/github/jamal_wia/kmptoolkit/permission/AvailabilityHandling;
+	public final fun getSettingsOnly ()Z
+	public final fun getStillMissingAfterSettings ()Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class io/github/jamal_wia/kmptoolkit/permission/NotGrantedReason {
+}
+
+public final class io/github/jamal_wia/kmptoolkit/permission/NotGrantedReason$Declined : io/github/jamal_wia/kmptoolkit/permission/NotGrantedReason {
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment;)V
+	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment;
+	public final fun copy (Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment;)Lio/github/jamal_wia/kmptoolkit/permission/NotGrantedReason$Declined;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/permission/NotGrantedReason$Declined;Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/permission/NotGrantedReason$Declined;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAt ()Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/permission/NotGrantedReason$HardwareAbsent : io/github/jamal_wia/kmptoolkit/permission/NotGrantedReason {
+	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/permission/NotGrantedReason$HardwareAbsent;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/permission/NotGrantedReason$PartialOnly : io/github/jamal_wia/kmptoolkit/permission/NotGrantedReason {
+	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/permission/NotGrantedReason$PartialOnly;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/permission/NotGrantedReason$PermanentlyDenied : io/github/jamal_wia/kmptoolkit/permission/NotGrantedReason {
+	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/permission/NotGrantedReason$PermanentlyDenied;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/permission/NotGrantedReason$RefusedInSystemUi : io/github/jamal_wia/kmptoolkit/permission/NotGrantedReason {
+	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/permission/NotGrantedReason$RefusedInSystemUi;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/permission/NotGrantedReason$Restricted : io/github/jamal_wia/kmptoolkit/permission/NotGrantedReason {
+	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/permission/NotGrantedReason$Restricted;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/permission/NotGrantedReason$ServiceDisabled : io/github/jamal_wia/kmptoolkit/permission/NotGrantedReason {
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;)V
+	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;
+	public final fun copy (Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;)Lio/github/jamal_wia/kmptoolkit/permission/NotGrantedReason$ServiceDisabled;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/permission/NotGrantedReason$ServiceDisabled;Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/permission/NotGrantedReason$ServiceDisabled;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getService ()Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/permission/NotGrantedReason$SettingsUnavailable : io/github/jamal_wia/kmptoolkit/permission/NotGrantedReason {
+	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/permission/NotGrantedReason$SettingsUnavailable;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/permission/NotGrantedReason$StillMissingAfterSettings : io/github/jamal_wia/kmptoolkit/permission/NotGrantedReason {
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment;)V
+	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment;
+	public final fun copy (Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment;)Lio/github/jamal_wia/kmptoolkit/permission/NotGrantedReason$StillMissingAfterSettings;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/permission/NotGrantedReason$StillMissingAfterSettings;Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/permission/NotGrantedReason$StillMissingAfterSettings;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getTrip ()Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/permission/NotGrantedReason$Unavailable : io/github/jamal_wia/kmptoolkit/permission/NotGrantedReason {
+	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/permission/NotGrantedReason$Unavailable;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public abstract interface class io/github/jamal_wia/kmptoolkit/permission/Permission {
 	public abstract fun getId ()Ljava/lang/String;
 }
 
+public abstract interface class io/github/jamal_wia/kmptoolkit/permission/PermissionAvailability {
+}
+
+public final class io/github/jamal_wia/kmptoolkit/permission/PermissionAvailability$Available : io/github/jamal_wia/kmptoolkit/permission/PermissionAvailability {
+	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/permission/PermissionAvailability$Available;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/permission/PermissionAvailability$HardwareAbsent : io/github/jamal_wia/kmptoolkit/permission/PermissionAvailability {
+	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/permission/PermissionAvailability$HardwareAbsent;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/permission/PermissionAvailability$ServiceDisabled : io/github/jamal_wia/kmptoolkit/permission/PermissionAvailability {
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;Z)V
+	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;
+	public final fun component2 ()Z
+	public final fun copy (Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;Z)Lio/github/jamal_wia/kmptoolkit/permission/PermissionAvailability$ServiceDisabled;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/permission/PermissionAvailability$ServiceDisabled;Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;ZILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/permission/PermissionAvailability$ServiceDisabled;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCanOpenSettings ()Z
+	public final fun getService ()Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public abstract interface class io/github/jamal_wia/kmptoolkit/permission/PermissionController {
+	public fun availability (Lio/github/jamal_wia/kmptoolkit/permission/Permission;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun check (Lio/github/jamal_wia/kmptoolkit/permission/Permission;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun observe (Lio/github/jamal_wia/kmptoolkit/permission/Permission;)Lkotlinx/coroutines/flow/Flow;
+	public fun openServiceSettings (Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;)Z
 	public abstract fun openSettings (Lio/github/jamal_wia/kmptoolkit/permission/Permission;)Z
 	public abstract fun request (Lio/github/jamal_wia/kmptoolkit/permission/Permission;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun request (Ljava/util/Collection;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun requestSurface (Lio/github/jamal_wia/kmptoolkit/permission/Permission;Lio/github/jamal_wia/kmptoolkit/permission/PermissionStatus;)Lio/github/jamal_wia/kmptoolkit/permission/RequestSurface;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/permission/PermissionController$DefaultImpls {
+	public static fun availability (Lio/github/jamal_wia/kmptoolkit/permission/PermissionController;Lio/github/jamal_wia/kmptoolkit/permission/Permission;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun openServiceSettings (Lio/github/jamal_wia/kmptoolkit/permission/PermissionController;Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;)Z
+	public static fun requestSurface (Lio/github/jamal_wia/kmptoolkit/permission/PermissionController;Lio/github/jamal_wia/kmptoolkit/permission/Permission;Lio/github/jamal_wia/kmptoolkit/permission/PermissionStatus;)Lio/github/jamal_wia/kmptoolkit/permission/RequestSurface;
 }
 
 public final class io/github/jamal_wia/kmptoolkit/permission/PermissionController_androidKt {
@@ -356,27 +620,35 @@ public final class io/github/jamal_wia/kmptoolkit/permission/PermissionControlle
 }
 
 public abstract interface class io/github/jamal_wia/kmptoolkit/permission/PermissionFlowState {
+	public static final field Companion Lio/github/jamal_wia/kmptoolkit/permission/PermissionFlowState$Companion;
 }
 
-public final class io/github/jamal_wia/kmptoolkit/permission/PermissionFlowState$AwaitingRationale : io/github/jamal_wia/kmptoolkit/permission/PermissionFlowState {
-	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/permission/PermissionFlowState$AwaitingRationale;
+public final class io/github/jamal_wia/kmptoolkit/permission/PermissionFlowState$AwaitingExplanation : io/github/jamal_wia/kmptoolkit/permission/PermissionFlowState {
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment;Lio/github/jamal_wia/kmptoolkit/permission/ExplanationNext;)V
+	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment;
+	public final fun component2 ()Lio/github/jamal_wia/kmptoolkit/permission/ExplanationNext;
+	public final fun copy (Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment;Lio/github/jamal_wia/kmptoolkit/permission/ExplanationNext;)Lio/github/jamal_wia/kmptoolkit/permission/PermissionFlowState$AwaitingExplanation;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/permission/PermissionFlowState$AwaitingExplanation;Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment;Lio/github/jamal_wia/kmptoolkit/permission/ExplanationNext;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/permission/PermissionFlowState$AwaitingExplanation;
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMoment ()Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment;
+	public final fun getNext ()Lio/github/jamal_wia/kmptoolkit/permission/ExplanationNext;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class io/github/jamal_wia/kmptoolkit/permission/PermissionFlowState$AwaitingSettings : io/github/jamal_wia/kmptoolkit/permission/PermissionFlowState {
-	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/permission/PermissionFlowState$AwaitingSettings;
+public final class io/github/jamal_wia/kmptoolkit/permission/PermissionFlowState$AwaitingReturnFromSettings : io/github/jamal_wia/kmptoolkit/permission/PermissionFlowState {
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment;)V
+	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment;
+	public final fun copy (Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment;)Lio/github/jamal_wia/kmptoolkit/permission/PermissionFlowState$AwaitingReturnFromSettings;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/permission/PermissionFlowState$AwaitingReturnFromSettings;Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/permission/PermissionFlowState$AwaitingReturnFromSettings;
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getTrip ()Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class io/github/jamal_wia/kmptoolkit/permission/PermissionFlowState$Denied : io/github/jamal_wia/kmptoolkit/permission/PermissionFlowState {
-	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/permission/PermissionFlowState$Denied;
-	public fun equals (Ljava/lang/Object;)Z
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
+public final class io/github/jamal_wia/kmptoolkit/permission/PermissionFlowState$Companion {
+	public final fun fromSavedString (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/permission/PermissionFlowState;
 }
 
 public final class io/github/jamal_wia/kmptoolkit/permission/PermissionFlowState$Granted : io/github/jamal_wia/kmptoolkit/permission/PermissionFlowState {
@@ -400,30 +672,44 @@ public final class io/github/jamal_wia/kmptoolkit/permission/PermissionFlowState
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class io/github/jamal_wia/kmptoolkit/permission/PermissionFlowState$Requesting : io/github/jamal_wia/kmptoolkit/permission/PermissionFlowState {
-	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/permission/PermissionFlowState$Requesting;
+public final class io/github/jamal_wia/kmptoolkit/permission/PermissionFlowState$NotGranted : io/github/jamal_wia/kmptoolkit/permission/PermissionFlowState {
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/permission/NotGrantedReason;)V
+	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/permission/NotGrantedReason;
+	public final fun copy (Lio/github/jamal_wia/kmptoolkit/permission/NotGrantedReason;)Lio/github/jamal_wia/kmptoolkit/permission/PermissionFlowState$NotGranted;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/permission/PermissionFlowState$NotGranted;Lio/github/jamal_wia/kmptoolkit/permission/NotGrantedReason;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/permission/PermissionFlowState$NotGranted;
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getReason ()Lio/github/jamal_wia/kmptoolkit/permission/NotGrantedReason;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class io/github/jamal_wia/kmptoolkit/permission/PermissionFlowState$Unavailable : io/github/jamal_wia/kmptoolkit/permission/PermissionFlowState {
-	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/permission/PermissionFlowState$Unavailable;
+public final class io/github/jamal_wia/kmptoolkit/permission/PermissionFlowState$Requesting : io/github/jamal_wia/kmptoolkit/permission/PermissionFlowState {
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/permission/RequestSurface;)V
+	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/permission/RequestSurface;
+	public final fun copy (Lio/github/jamal_wia/kmptoolkit/permission/RequestSurface;)Lio/github/jamal_wia/kmptoolkit/permission/PermissionFlowState$Requesting;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/permission/PermissionFlowState$Requesting;Lio/github/jamal_wia/kmptoolkit/permission/RequestSurface;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/permission/PermissionFlowState$Requesting;
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getSurface ()Lio/github/jamal_wia/kmptoolkit/permission/RequestSurface;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/permission/PermissionFlowStateKt {
+	public static final fun toSavedString (Lio/github/jamal_wia/kmptoolkit/permission/PermissionFlowState;)Ljava/lang/String;
 }
 
 public final class io/github/jamal_wia/kmptoolkit/permission/PermissionRequestFlow {
-	public fun <init> (Lio/github/jamal_wia/kmptoolkit/permission/Permission;Lio/github/jamal_wia/kmptoolkit/permission/PermissionController;)V
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/permission/Permission;Lio/github/jamal_wia/kmptoolkit/permission/PermissionController;Lio/github/jamal_wia/kmptoolkit/permission/ExplanationPolicy;Z)V
+	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/permission/Permission;Lio/github/jamal_wia/kmptoolkit/permission/PermissionController;Lio/github/jamal_wia/kmptoolkit/permission/ExplanationPolicy;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun explanationAccepted (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun explanationDeclined ()Lio/github/jamal_wia/kmptoolkit/permission/PermissionFlowState;
 	public final fun getPermission ()Lio/github/jamal_wia/kmptoolkit/permission/Permission;
+	public final fun getPolicy ()Lio/github/jamal_wia/kmptoolkit/permission/ExplanationPolicy;
+	public final fun getRequiresFullAccess ()Z
 	public final fun getState ()Lkotlinx/coroutines/flow/StateFlow;
-	public final fun openSettings ()Z
-	public final fun rationaleAcknowledged (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public final fun rationaleDismissed ()Lio/github/jamal_wia/kmptoolkit/permission/PermissionFlowState;
 	public final fun refresh (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun reset ()Lio/github/jamal_wia/kmptoolkit/permission/PermissionFlowState;
-	public final fun settingsDeclined ()Lio/github/jamal_wia/kmptoolkit/permission/PermissionFlowState;
+	public final fun restore (Lio/github/jamal_wia/kmptoolkit/permission/PermissionFlowState;)Lio/github/jamal_wia/kmptoolkit/permission/PermissionFlowState;
 	public final fun start (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
@@ -505,5 +791,14 @@ public final class io/github/jamal_wia/kmptoolkit/permission/PermissionStatusKt 
 	public static final fun getCanPrompt (Lio/github/jamal_wia/kmptoolkit/permission/PermissionStatus;)Z
 	public static final fun isGranted (Lio/github/jamal_wia/kmptoolkit/permission/PermissionStatus;)Z
 	public static final fun isUsable (Lio/github/jamal_wia/kmptoolkit/permission/PermissionStatus;)Z
+}
+
+public final class io/github/jamal_wia/kmptoolkit/permission/RequestSurface : java/lang/Enum {
+	public static final field None Lio/github/jamal_wia/kmptoolkit/permission/RequestSurface;
+	public static final field SystemDialog Lio/github/jamal_wia/kmptoolkit/permission/RequestSurface;
+	public static final field SystemScreen Lio/github/jamal_wia/kmptoolkit/permission/RequestSurface;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/permission/RequestSurface;
+	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/permission/RequestSurface;
 }
 

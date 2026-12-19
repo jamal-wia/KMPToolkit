@@ -6,6 +6,55 @@
 // - Show declarations: true
 
 // Library unique name: <io.github.jamal-wia:kmptoolkit-permission>
+final enum class io.github.jamal_wia.kmptoolkit.permission/AfterRefusalExplanation : kotlin/Enum<io.github.jamal_wia.kmptoolkit.permission/AfterRefusalExplanation> { // io.github.jamal_wia.kmptoolkit.permission/AfterRefusalExplanation|null[0]
+    enum entry Always // io.github.jamal_wia.kmptoolkit.permission/AfterRefusalExplanation.Always|null[0]
+    enum entry Never // io.github.jamal_wia.kmptoolkit.permission/AfterRefusalExplanation.Never|null[0]
+    enum entry WhenAdvised // io.github.jamal_wia.kmptoolkit.permission/AfterRefusalExplanation.WhenAdvised|null[0]
+
+    final val entries // io.github.jamal_wia.kmptoolkit.permission/AfterRefusalExplanation.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.jamal_wia.kmptoolkit.permission/AfterRefusalExplanation> // io.github.jamal_wia.kmptoolkit.permission/AfterRefusalExplanation.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.jamal_wia.kmptoolkit.permission/AfterRefusalExplanation // io.github.jamal_wia.kmptoolkit.permission/AfterRefusalExplanation.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.permission/AfterRefusalExplanation> // io.github.jamal_wia.kmptoolkit.permission/AfterRefusalExplanation.values|values#static(){}[0]
+}
+
+final enum class io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling : kotlin/Enum<io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling> { // io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling|null[0]
+    enum entry End // io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling.End|null[0]
+    enum entry Explain // io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling.Explain|null[0]
+    enum entry Ignore // io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling.Ignore|null[0]
+
+    final val entries // io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling> // io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling // io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling> // io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling.values|values#static(){}[0]
+}
+
+final enum class io.github.jamal_wia.kmptoolkit.permission/DeviceService : kotlin/Enum<io.github.jamal_wia.kmptoolkit.permission/DeviceService> { // io.github.jamal_wia.kmptoolkit.permission/DeviceService|null[0]
+    enum entry Bluetooth // io.github.jamal_wia.kmptoolkit.permission/DeviceService.Bluetooth|null[0]
+    enum entry Location // io.github.jamal_wia.kmptoolkit.permission/DeviceService.Location|null[0]
+
+    final val entries // io.github.jamal_wia.kmptoolkit.permission/DeviceService.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.jamal_wia.kmptoolkit.permission/DeviceService> // io.github.jamal_wia.kmptoolkit.permission/DeviceService.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.jamal_wia.kmptoolkit.permission/DeviceService // io.github.jamal_wia.kmptoolkit.permission/DeviceService.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.permission/DeviceService> // io.github.jamal_wia.kmptoolkit.permission/DeviceService.values|values#static(){}[0]
+}
+
+final enum class io.github.jamal_wia.kmptoolkit.permission/ExplanationNext : kotlin/Enum<io.github.jamal_wia.kmptoolkit.permission/ExplanationNext> { // io.github.jamal_wia.kmptoolkit.permission/ExplanationNext|null[0]
+    enum entry AppSettings // io.github.jamal_wia.kmptoolkit.permission/ExplanationNext.AppSettings|null[0]
+    enum entry Nothing // io.github.jamal_wia.kmptoolkit.permission/ExplanationNext.Nothing|null[0]
+    enum entry ServiceSettings // io.github.jamal_wia.kmptoolkit.permission/ExplanationNext.ServiceSettings|null[0]
+    enum entry SystemDialog // io.github.jamal_wia.kmptoolkit.permission/ExplanationNext.SystemDialog|null[0]
+    enum entry SystemScreen // io.github.jamal_wia.kmptoolkit.permission/ExplanationNext.SystemScreen|null[0]
+
+    final val entries // io.github.jamal_wia.kmptoolkit.permission/ExplanationNext.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.jamal_wia.kmptoolkit.permission/ExplanationNext> // io.github.jamal_wia.kmptoolkit.permission/ExplanationNext.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.jamal_wia.kmptoolkit.permission/ExplanationNext // io.github.jamal_wia.kmptoolkit.permission/ExplanationNext.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.permission/ExplanationNext> // io.github.jamal_wia.kmptoolkit.permission/ExplanationNext.values|values#static(){}[0]
+}
+
 final enum class io.github.jamal_wia.kmptoolkit.permission/IosNotificationOption : kotlin/Enum<io.github.jamal_wia.kmptoolkit.permission/IosNotificationOption> { // io.github.jamal_wia.kmptoolkit.permission/IosNotificationOption|null[0]
     enum entry Alert // io.github.jamal_wia.kmptoolkit.permission/IosNotificationOption.Alert|null[0]
     enum entry Badge // io.github.jamal_wia.kmptoolkit.permission/IosNotificationOption.Badge|null[0]
@@ -20,6 +69,18 @@ final enum class io.github.jamal_wia.kmptoolkit.permission/IosNotificationOption
     final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.permission/IosNotificationOption> // io.github.jamal_wia.kmptoolkit.permission/IosNotificationOption.values|values#static(){}[0]
 }
 
+final enum class io.github.jamal_wia.kmptoolkit.permission/RequestSurface : kotlin/Enum<io.github.jamal_wia.kmptoolkit.permission/RequestSurface> { // io.github.jamal_wia.kmptoolkit.permission/RequestSurface|null[0]
+    enum entry None // io.github.jamal_wia.kmptoolkit.permission/RequestSurface.None|null[0]
+    enum entry SystemDialog // io.github.jamal_wia.kmptoolkit.permission/RequestSurface.SystemDialog|null[0]
+    enum entry SystemScreen // io.github.jamal_wia.kmptoolkit.permission/RequestSurface.SystemScreen|null[0]
+
+    final val entries // io.github.jamal_wia.kmptoolkit.permission/RequestSurface.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.jamal_wia.kmptoolkit.permission/RequestSurface> // io.github.jamal_wia.kmptoolkit.permission/RequestSurface.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.jamal_wia.kmptoolkit.permission/RequestSurface // io.github.jamal_wia.kmptoolkit.permission/RequestSurface.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.permission/RequestSurface> // io.github.jamal_wia.kmptoolkit.permission/RequestSurface.values|values#static(){}[0]
+}
+
 abstract interface io.github.jamal_wia.kmptoolkit.permission/Permission { // io.github.jamal_wia.kmptoolkit.permission/Permission|null[0]
     abstract val id // io.github.jamal_wia.kmptoolkit.permission/Permission.id|{}id[0]
         abstract fun <get-id>(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/Permission.id.<get-id>|<get-id>(){}[0]
@@ -31,6 +92,9 @@ abstract interface io.github.jamal_wia.kmptoolkit.permission/PermissionControlle
     abstract suspend fun check(io.github.jamal_wia.kmptoolkit.permission/Permission): io.github.jamal_wia.kmptoolkit.permission/PermissionStatus // io.github.jamal_wia.kmptoolkit.permission/PermissionController.check|check(io.github.jamal_wia.kmptoolkit.permission.Permission){}[0]
     abstract suspend fun request(io.github.jamal_wia.kmptoolkit.permission/Permission): io.github.jamal_wia.kmptoolkit.permission/PermissionStatus // io.github.jamal_wia.kmptoolkit.permission/PermissionController.request|request(io.github.jamal_wia.kmptoolkit.permission.Permission){}[0]
     abstract suspend fun request(kotlin.collections/Collection<io.github.jamal_wia.kmptoolkit.permission/Permission>): kotlin.collections/Map<io.github.jamal_wia.kmptoolkit.permission/Permission, io.github.jamal_wia.kmptoolkit.permission/PermissionStatus> // io.github.jamal_wia.kmptoolkit.permission/PermissionController.request|request(kotlin.collections.Collection<io.github.jamal_wia.kmptoolkit.permission.Permission>){}[0]
+    open fun openServiceSettings(io.github.jamal_wia.kmptoolkit.permission/DeviceService): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/PermissionController.openServiceSettings|openServiceSettings(io.github.jamal_wia.kmptoolkit.permission.DeviceService){}[0]
+    open fun requestSurface(io.github.jamal_wia.kmptoolkit.permission/Permission, io.github.jamal_wia.kmptoolkit.permission/PermissionStatus): io.github.jamal_wia.kmptoolkit.permission/RequestSurface // io.github.jamal_wia.kmptoolkit.permission/PermissionController.requestSurface|requestSurface(io.github.jamal_wia.kmptoolkit.permission.Permission;io.github.jamal_wia.kmptoolkit.permission.PermissionStatus){}[0]
+    open suspend fun availability(io.github.jamal_wia.kmptoolkit.permission/Permission): io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability // io.github.jamal_wia.kmptoolkit.permission/PermissionController.availability|availability(io.github.jamal_wia.kmptoolkit.permission.Permission){}[0]
 }
 
 sealed interface io.github.jamal_wia.kmptoolkit.permission/CommonPermission : io.github.jamal_wia.kmptoolkit.permission/Permission { // io.github.jamal_wia.kmptoolkit.permission/CommonPermission|null[0]
@@ -175,6 +239,76 @@ sealed interface io.github.jamal_wia.kmptoolkit.permission/CommonPermission : io
     }
 }
 
+sealed interface io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment { // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment|null[0]
+    final class ServiceDisabled : io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment { // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.ServiceDisabled|null[0]
+        constructor <init>(io.github.jamal_wia.kmptoolkit.permission/DeviceService) // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.ServiceDisabled.<init>|<init>(io.github.jamal_wia.kmptoolkit.permission.DeviceService){}[0]
+
+        final val service // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.ServiceDisabled.service|{}service[0]
+            final fun <get-service>(): io.github.jamal_wia.kmptoolkit.permission/DeviceService // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.ServiceDisabled.service.<get-service>|<get-service>(){}[0]
+
+        final fun component1(): io.github.jamal_wia.kmptoolkit.permission/DeviceService // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.ServiceDisabled.component1|component1(){}[0]
+        final fun copy(io.github.jamal_wia.kmptoolkit.permission/DeviceService = ...): io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.ServiceDisabled // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.ServiceDisabled.copy|copy(io.github.jamal_wia.kmptoolkit.permission.DeviceService){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.ServiceDisabled.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.ServiceDisabled.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.ServiceDisabled.toString|toString(){}[0]
+    }
+
+    final class StillMissingAfterSettings : io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment { // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.StillMissingAfterSettings|null[0]
+        constructor <init>(io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment) // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.StillMissingAfterSettings.<init>|<init>(io.github.jamal_wia.kmptoolkit.permission.ExplanationMoment){}[0]
+
+        final val trip // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.StillMissingAfterSettings.trip|{}trip[0]
+            final fun <get-trip>(): io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.StillMissingAfterSettings.trip.<get-trip>|<get-trip>(){}[0]
+
+        final fun component1(): io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.StillMissingAfterSettings.component1|component1(){}[0]
+        final fun copy(io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment = ...): io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.StillMissingAfterSettings // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.StillMissingAfterSettings.copy|copy(io.github.jamal_wia.kmptoolkit.permission.ExplanationMoment){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.StillMissingAfterSettings.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.StillMissingAfterSettings.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.StillMissingAfterSettings.toString|toString(){}[0]
+    }
+
+    final object AfterRefusal : io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment { // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.AfterRefusal|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.AfterRefusal.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.AfterRefusal.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.AfterRefusal.toString|toString(){}[0]
+    }
+
+    final object BeforeFirstRequest : io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment { // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.BeforeFirstRequest|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.BeforeFirstRequest.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.BeforeFirstRequest.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.BeforeFirstRequest.toString|toString(){}[0]
+    }
+
+    final object BeforeSettingsScreen : io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment { // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.BeforeSettingsScreen|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.BeforeSettingsScreen.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.BeforeSettingsScreen.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.BeforeSettingsScreen.toString|toString(){}[0]
+    }
+
+    final object HardwareAbsent : io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment { // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.HardwareAbsent|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.HardwareAbsent.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.HardwareAbsent.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.HardwareAbsent.toString|toString(){}[0]
+    }
+
+    final object PartialGrant : io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment { // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.PartialGrant|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.PartialGrant.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.PartialGrant.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.PartialGrant.toString|toString(){}[0]
+    }
+
+    final object Restricted : io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment { // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.Restricted|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.Restricted.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.Restricted.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.Restricted.toString|toString(){}[0]
+    }
+
+    final object SettingsOnly : io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment { // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.SettingsOnly|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.SettingsOnly.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.SettingsOnly.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.SettingsOnly.toString|toString(){}[0]
+    }
+}
+
 sealed interface io.github.jamal_wia.kmptoolkit.permission/IosPermission : io.github.jamal_wia.kmptoolkit.permission/Permission { // io.github.jamal_wia.kmptoolkit.permission/IosPermission|null[0]
     final object Companion { // io.github.jamal_wia.kmptoolkit.permission/IosPermission.Companion|null[0]
         final val entries // io.github.jamal_wia.kmptoolkit.permission/IosPermission.Companion.entries|{}entries[0]
@@ -218,23 +352,177 @@ sealed interface io.github.jamal_wia.kmptoolkit.permission/IosPermission : io.gi
     }
 }
 
+sealed interface io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason { // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason|null[0]
+    final class Declined : io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason { // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.Declined|null[0]
+        constructor <init>(io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment) // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.Declined.<init>|<init>(io.github.jamal_wia.kmptoolkit.permission.ExplanationMoment){}[0]
+
+        final val at // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.Declined.at|{}at[0]
+            final fun <get-at>(): io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.Declined.at.<get-at>|<get-at>(){}[0]
+
+        final fun component1(): io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.Declined.component1|component1(){}[0]
+        final fun copy(io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment = ...): io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.Declined // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.Declined.copy|copy(io.github.jamal_wia.kmptoolkit.permission.ExplanationMoment){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.Declined.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.Declined.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.Declined.toString|toString(){}[0]
+    }
+
+    final class ServiceDisabled : io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason { // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.ServiceDisabled|null[0]
+        constructor <init>(io.github.jamal_wia.kmptoolkit.permission/DeviceService) // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.ServiceDisabled.<init>|<init>(io.github.jamal_wia.kmptoolkit.permission.DeviceService){}[0]
+
+        final val service // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.ServiceDisabled.service|{}service[0]
+            final fun <get-service>(): io.github.jamal_wia.kmptoolkit.permission/DeviceService // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.ServiceDisabled.service.<get-service>|<get-service>(){}[0]
+
+        final fun component1(): io.github.jamal_wia.kmptoolkit.permission/DeviceService // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.ServiceDisabled.component1|component1(){}[0]
+        final fun copy(io.github.jamal_wia.kmptoolkit.permission/DeviceService = ...): io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.ServiceDisabled // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.ServiceDisabled.copy|copy(io.github.jamal_wia.kmptoolkit.permission.DeviceService){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.ServiceDisabled.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.ServiceDisabled.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.ServiceDisabled.toString|toString(){}[0]
+    }
+
+    final class StillMissingAfterSettings : io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason { // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.StillMissingAfterSettings|null[0]
+        constructor <init>(io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment) // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.StillMissingAfterSettings.<init>|<init>(io.github.jamal_wia.kmptoolkit.permission.ExplanationMoment){}[0]
+
+        final val trip // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.StillMissingAfterSettings.trip|{}trip[0]
+            final fun <get-trip>(): io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.StillMissingAfterSettings.trip.<get-trip>|<get-trip>(){}[0]
+
+        final fun component1(): io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.StillMissingAfterSettings.component1|component1(){}[0]
+        final fun copy(io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment = ...): io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.StillMissingAfterSettings // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.StillMissingAfterSettings.copy|copy(io.github.jamal_wia.kmptoolkit.permission.ExplanationMoment){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.StillMissingAfterSettings.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.StillMissingAfterSettings.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.StillMissingAfterSettings.toString|toString(){}[0]
+    }
+
+    final object HardwareAbsent : io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason { // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.HardwareAbsent|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.HardwareAbsent.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.HardwareAbsent.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.HardwareAbsent.toString|toString(){}[0]
+    }
+
+    final object PartialOnly : io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason { // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.PartialOnly|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.PartialOnly.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.PartialOnly.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.PartialOnly.toString|toString(){}[0]
+    }
+
+    final object PermanentlyDenied : io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason { // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.PermanentlyDenied|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.PermanentlyDenied.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.PermanentlyDenied.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.PermanentlyDenied.toString|toString(){}[0]
+    }
+
+    final object RefusedInSystemUi : io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason { // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.RefusedInSystemUi|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.RefusedInSystemUi.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.RefusedInSystemUi.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.RefusedInSystemUi.toString|toString(){}[0]
+    }
+
+    final object Restricted : io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason { // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.Restricted|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.Restricted.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.Restricted.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.Restricted.toString|toString(){}[0]
+    }
+
+    final object SettingsUnavailable : io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason { // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.SettingsUnavailable|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.SettingsUnavailable.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.SettingsUnavailable.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.SettingsUnavailable.toString|toString(){}[0]
+    }
+
+    final object Unavailable : io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason { // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.Unavailable|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.Unavailable.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.Unavailable.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.Unavailable.toString|toString(){}[0]
+    }
+}
+
+sealed interface io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability { // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability|null[0]
+    final class ServiceDisabled : io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability { // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled|null[0]
+        constructor <init>(io.github.jamal_wia.kmptoolkit.permission/DeviceService, kotlin/Boolean) // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled.<init>|<init>(io.github.jamal_wia.kmptoolkit.permission.DeviceService;kotlin.Boolean){}[0]
+
+        final val canOpenSettings // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled.canOpenSettings|{}canOpenSettings[0]
+            final fun <get-canOpenSettings>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled.canOpenSettings.<get-canOpenSettings>|<get-canOpenSettings>(){}[0]
+        final val service // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled.service|{}service[0]
+            final fun <get-service>(): io.github.jamal_wia.kmptoolkit.permission/DeviceService // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled.service.<get-service>|<get-service>(){}[0]
+
+        final fun component1(): io.github.jamal_wia.kmptoolkit.permission/DeviceService // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled.component1|component1(){}[0]
+        final fun component2(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled.component2|component2(){}[0]
+        final fun copy(io.github.jamal_wia.kmptoolkit.permission/DeviceService = ..., kotlin/Boolean = ...): io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled.copy|copy(io.github.jamal_wia.kmptoolkit.permission.DeviceService;kotlin.Boolean){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled.toString|toString(){}[0]
+    }
+
+    final object Available : io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability { // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.Available|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.Available.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.Available.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.Available.toString|toString(){}[0]
+    }
+
+    final object HardwareAbsent : io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability { // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.HardwareAbsent|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.HardwareAbsent.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.HardwareAbsent.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.HardwareAbsent.toString|toString(){}[0]
+    }
+}
+
 sealed interface io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState { // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState|null[0]
-    final object AwaitingRationale : io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState { // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingRationale|null[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingRationale.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingRationale.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingRationale.toString|toString(){}[0]
+    final class AwaitingExplanation : io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState { // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingExplanation|null[0]
+        constructor <init>(io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment, io.github.jamal_wia.kmptoolkit.permission/ExplanationNext) // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingExplanation.<init>|<init>(io.github.jamal_wia.kmptoolkit.permission.ExplanationMoment;io.github.jamal_wia.kmptoolkit.permission.ExplanationNext){}[0]
+
+        final val moment // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingExplanation.moment|{}moment[0]
+            final fun <get-moment>(): io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingExplanation.moment.<get-moment>|<get-moment>(){}[0]
+        final val next // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingExplanation.next|{}next[0]
+            final fun <get-next>(): io.github.jamal_wia.kmptoolkit.permission/ExplanationNext // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingExplanation.next.<get-next>|<get-next>(){}[0]
+
+        final fun component1(): io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingExplanation.component1|component1(){}[0]
+        final fun component2(): io.github.jamal_wia.kmptoolkit.permission/ExplanationNext // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingExplanation.component2|component2(){}[0]
+        final fun copy(io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment = ..., io.github.jamal_wia.kmptoolkit.permission/ExplanationNext = ...): io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingExplanation // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingExplanation.copy|copy(io.github.jamal_wia.kmptoolkit.permission.ExplanationMoment;io.github.jamal_wia.kmptoolkit.permission.ExplanationNext){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingExplanation.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingExplanation.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingExplanation.toString|toString(){}[0]
     }
 
-    final object AwaitingSettings : io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState { // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingSettings|null[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingSettings.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingSettings.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingSettings.toString|toString(){}[0]
+    final class AwaitingReturnFromSettings : io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState { // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingReturnFromSettings|null[0]
+        constructor <init>(io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment) // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingReturnFromSettings.<init>|<init>(io.github.jamal_wia.kmptoolkit.permission.ExplanationMoment){}[0]
+
+        final val trip // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingReturnFromSettings.trip|{}trip[0]
+            final fun <get-trip>(): io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingReturnFromSettings.trip.<get-trip>|<get-trip>(){}[0]
+
+        final fun component1(): io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingReturnFromSettings.component1|component1(){}[0]
+        final fun copy(io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment = ...): io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingReturnFromSettings // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingReturnFromSettings.copy|copy(io.github.jamal_wia.kmptoolkit.permission.ExplanationMoment){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingReturnFromSettings.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingReturnFromSettings.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.AwaitingReturnFromSettings.toString|toString(){}[0]
     }
 
-    final object Denied : io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState { // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.Denied|null[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.Denied.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.Denied.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.Denied.toString|toString(){}[0]
+    final class NotGranted : io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState { // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.NotGranted|null[0]
+        constructor <init>(io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason) // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.NotGranted.<init>|<init>(io.github.jamal_wia.kmptoolkit.permission.NotGrantedReason){}[0]
+
+        final val reason // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.NotGranted.reason|{}reason[0]
+            final fun <get-reason>(): io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.NotGranted.reason.<get-reason>|<get-reason>(){}[0]
+
+        final fun component1(): io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.NotGranted.component1|component1(){}[0]
+        final fun copy(io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason = ...): io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.NotGranted // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.NotGranted.copy|copy(io.github.jamal_wia.kmptoolkit.permission.NotGrantedReason){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.NotGranted.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.NotGranted.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.NotGranted.toString|toString(){}[0]
+    }
+
+    final class Requesting : io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState { // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.Requesting|null[0]
+        constructor <init>(io.github.jamal_wia.kmptoolkit.permission/RequestSurface) // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.Requesting.<init>|<init>(io.github.jamal_wia.kmptoolkit.permission.RequestSurface){}[0]
+
+        final val surface // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.Requesting.surface|{}surface[0]
+            final fun <get-surface>(): io.github.jamal_wia.kmptoolkit.permission/RequestSurface // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.Requesting.surface.<get-surface>|<get-surface>(){}[0]
+
+        final fun component1(): io.github.jamal_wia.kmptoolkit.permission/RequestSurface // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.Requesting.component1|component1(){}[0]
+        final fun copy(io.github.jamal_wia.kmptoolkit.permission/RequestSurface = ...): io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.Requesting // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.Requesting.copy|copy(io.github.jamal_wia.kmptoolkit.permission.RequestSurface){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.Requesting.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.Requesting.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.Requesting.toString|toString(){}[0]
+    }
+
+    final object Companion { // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.Companion|null[0]
+        final fun fromSavedString(kotlin/String): io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState? // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.Companion.fromSavedString|fromSavedString(kotlin.String){}[0]
     }
 
     final object Granted : io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState { // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.Granted|null[0]
@@ -253,18 +541,6 @@ sealed interface io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState {
         final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.Limited.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.Limited.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.Limited.toString|toString(){}[0]
-    }
-
-    final object Requesting : io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState { // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.Requesting|null[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.Requesting.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.Requesting.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.Requesting.toString|toString(){}[0]
-    }
-
-    final object Unavailable : io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState { // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.Unavailable|null[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.Unavailable.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.Unavailable.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState.Unavailable.toString|toString(){}[0]
     }
 }
 
@@ -319,6 +595,43 @@ sealed interface io.github.jamal_wia.kmptoolkit.permission/PermissionStatus { //
     }
 }
 
+final class io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy { // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy|null[0]
+    constructor <init>(kotlin/Boolean = ..., io.github.jamal_wia.kmptoolkit.permission/AfterRefusalExplanation = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling = ..., io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling = ...) // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.<init>|<init>(kotlin.Boolean;io.github.jamal_wia.kmptoolkit.permission.AfterRefusalExplanation;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;io.github.jamal_wia.kmptoolkit.permission.AvailabilityHandling;io.github.jamal_wia.kmptoolkit.permission.AvailabilityHandling){}[0]
+
+    final val afterRefusal // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.afterRefusal|{}afterRefusal[0]
+        final fun <get-afterRefusal>(): io.github.jamal_wia.kmptoolkit.permission/AfterRefusalExplanation // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.afterRefusal.<get-afterRefusal>|<get-afterRefusal>(){}[0]
+    final val beforeFirstRequest // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.beforeFirstRequest|{}beforeFirstRequest[0]
+        final fun <get-beforeFirstRequest>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.beforeFirstRequest.<get-beforeFirstRequest>|<get-beforeFirstRequest>(){}[0]
+    final val beforeSettingsScreen // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.beforeSettingsScreen|{}beforeSettingsScreen[0]
+        final fun <get-beforeSettingsScreen>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.beforeSettingsScreen.<get-beforeSettingsScreen>|<get-beforeSettingsScreen>(){}[0]
+    final val hardwareAbsent // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.hardwareAbsent|{}hardwareAbsent[0]
+        final fun <get-hardwareAbsent>(): io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.hardwareAbsent.<get-hardwareAbsent>|<get-hardwareAbsent>(){}[0]
+    final val partialGrant // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.partialGrant|{}partialGrant[0]
+        final fun <get-partialGrant>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.partialGrant.<get-partialGrant>|<get-partialGrant>(){}[0]
+    final val restricted // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.restricted|{}restricted[0]
+        final fun <get-restricted>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.restricted.<get-restricted>|<get-restricted>(){}[0]
+    final val serviceDisabled // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.serviceDisabled|{}serviceDisabled[0]
+        final fun <get-serviceDisabled>(): io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.serviceDisabled.<get-serviceDisabled>|<get-serviceDisabled>(){}[0]
+    final val settingsOnly // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.settingsOnly|{}settingsOnly[0]
+        final fun <get-settingsOnly>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.settingsOnly.<get-settingsOnly>|<get-settingsOnly>(){}[0]
+    final val stillMissingAfterSettings // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.stillMissingAfterSettings|{}stillMissingAfterSettings[0]
+        final fun <get-stillMissingAfterSettings>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.stillMissingAfterSettings.<get-stillMissingAfterSettings>|<get-stillMissingAfterSettings>(){}[0]
+
+    final fun component1(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.component1|component1(){}[0]
+    final fun component2(): io.github.jamal_wia.kmptoolkit.permission/AfterRefusalExplanation // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.component2|component2(){}[0]
+    final fun component3(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.component3|component3(){}[0]
+    final fun component4(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.component4|component4(){}[0]
+    final fun component5(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.component5|component5(){}[0]
+    final fun component6(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.component6|component6(){}[0]
+    final fun component7(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.component7|component7(){}[0]
+    final fun component8(): io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.component8|component8(){}[0]
+    final fun component9(): io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.component9|component9(){}[0]
+    final fun copy(kotlin/Boolean = ..., io.github.jamal_wia.kmptoolkit.permission/AfterRefusalExplanation = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling = ..., io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling = ...): io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.copy|copy(kotlin.Boolean;io.github.jamal_wia.kmptoolkit.permission.AfterRefusalExplanation;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;io.github.jamal_wia.kmptoolkit.permission.AvailabilityHandling;io.github.jamal_wia.kmptoolkit.permission.AvailabilityHandling){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.toString|toString(){}[0]
+}
+
 final class io.github.jamal_wia.kmptoolkit.permission/IosPermissionOptions { // io.github.jamal_wia.kmptoolkit.permission/IosPermissionOptions|null[0]
     constructor <init>(kotlin.collections/Set<io.github.jamal_wia.kmptoolkit.permission/IosNotificationOption> = ..., kotlin/String? = ...) // io.github.jamal_wia.kmptoolkit.permission/IosPermissionOptions.<init>|<init>(kotlin.collections.Set<io.github.jamal_wia.kmptoolkit.permission.IosNotificationOption>;kotlin.String?){}[0]
 
@@ -336,18 +649,21 @@ final class io.github.jamal_wia.kmptoolkit.permission/IosPermissionOptions { // 
 }
 
 final class io.github.jamal_wia.kmptoolkit.permission/PermissionRequestFlow { // io.github.jamal_wia.kmptoolkit.permission/PermissionRequestFlow|null[0]
-    constructor <init>(io.github.jamal_wia.kmptoolkit.permission/Permission, io.github.jamal_wia.kmptoolkit.permission/PermissionController) // io.github.jamal_wia.kmptoolkit.permission/PermissionRequestFlow.<init>|<init>(io.github.jamal_wia.kmptoolkit.permission.Permission;io.github.jamal_wia.kmptoolkit.permission.PermissionController){}[0]
+    constructor <init>(io.github.jamal_wia.kmptoolkit.permission/Permission, io.github.jamal_wia.kmptoolkit.permission/PermissionController, io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy = ..., kotlin/Boolean = ...) // io.github.jamal_wia.kmptoolkit.permission/PermissionRequestFlow.<init>|<init>(io.github.jamal_wia.kmptoolkit.permission.Permission;io.github.jamal_wia.kmptoolkit.permission.PermissionController;io.github.jamal_wia.kmptoolkit.permission.ExplanationPolicy;kotlin.Boolean){}[0]
 
     final val permission // io.github.jamal_wia.kmptoolkit.permission/PermissionRequestFlow.permission|{}permission[0]
         final fun <get-permission>(): io.github.jamal_wia.kmptoolkit.permission/Permission // io.github.jamal_wia.kmptoolkit.permission/PermissionRequestFlow.permission.<get-permission>|<get-permission>(){}[0]
+    final val policy // io.github.jamal_wia.kmptoolkit.permission/PermissionRequestFlow.policy|{}policy[0]
+        final fun <get-policy>(): io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy // io.github.jamal_wia.kmptoolkit.permission/PermissionRequestFlow.policy.<get-policy>|<get-policy>(){}[0]
+    final val requiresFullAccess // io.github.jamal_wia.kmptoolkit.permission/PermissionRequestFlow.requiresFullAccess|{}requiresFullAccess[0]
+        final fun <get-requiresFullAccess>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/PermissionRequestFlow.requiresFullAccess.<get-requiresFullAccess>|<get-requiresFullAccess>(){}[0]
     final val state // io.github.jamal_wia.kmptoolkit.permission/PermissionRequestFlow.state|{}state[0]
         final fun <get-state>(): kotlinx.coroutines.flow/StateFlow<io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState> // io.github.jamal_wia.kmptoolkit.permission/PermissionRequestFlow.state.<get-state>|<get-state>(){}[0]
 
-    final fun openSettings(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/PermissionRequestFlow.openSettings|openSettings(){}[0]
-    final fun rationaleDismissed(): io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState // io.github.jamal_wia.kmptoolkit.permission/PermissionRequestFlow.rationaleDismissed|rationaleDismissed(){}[0]
+    final fun explanationDeclined(): io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState // io.github.jamal_wia.kmptoolkit.permission/PermissionRequestFlow.explanationDeclined|explanationDeclined(){}[0]
     final fun reset(): io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState // io.github.jamal_wia.kmptoolkit.permission/PermissionRequestFlow.reset|reset(){}[0]
-    final fun settingsDeclined(): io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState // io.github.jamal_wia.kmptoolkit.permission/PermissionRequestFlow.settingsDeclined|settingsDeclined(){}[0]
-    final suspend fun rationaleAcknowledged(): io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState // io.github.jamal_wia.kmptoolkit.permission/PermissionRequestFlow.rationaleAcknowledged|rationaleAcknowledged(){}[0]
+    final fun restore(io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState): io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState // io.github.jamal_wia.kmptoolkit.permission/PermissionRequestFlow.restore|restore(io.github.jamal_wia.kmptoolkit.permission.PermissionFlowState){}[0]
+    final suspend fun explanationAccepted(): io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState // io.github.jamal_wia.kmptoolkit.permission/PermissionRequestFlow.explanationAccepted|explanationAccepted(){}[0]
     final suspend fun refresh(): io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState // io.github.jamal_wia.kmptoolkit.permission/PermissionRequestFlow.refresh|refresh(){}[0]
     final suspend fun start(): io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState // io.github.jamal_wia.kmptoolkit.permission/PermissionRequestFlow.start|start(){}[0]
 }
@@ -359,6 +675,7 @@ final val io.github.jamal_wia.kmptoolkit.permission/isGranted // io.github.jamal
 final val io.github.jamal_wia.kmptoolkit.permission/isUsable // io.github.jamal_wia.kmptoolkit.permission/isUsable|@io.github.jamal_wia.kmptoolkit.permission.PermissionStatus{}isUsable[0]
     final fun (io.github.jamal_wia.kmptoolkit.permission/PermissionStatus).<get-isUsable>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/isUsable.<get-isUsable>|<get-isUsable>@io.github.jamal_wia.kmptoolkit.permission.PermissionStatus(){}[0]
 
+final fun (io.github.jamal_wia.kmptoolkit.permission/PermissionFlowState).io.github.jamal_wia.kmptoolkit.permission/toSavedString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/toSavedString|toSavedString@io.github.jamal_wia.kmptoolkit.permission.PermissionFlowState(){}[0]
 final fun io.github.jamal_wia.kmptoolkit.permission/createPermissionController(io.github.jamal_wia.kmptoolkit.permission/IosPermissionOptions = ..., io.github.jamal_wia.kmptoolkit.logging/Logger = ...): io.github.jamal_wia.kmptoolkit.permission/PermissionController // io.github.jamal_wia.kmptoolkit.permission/createPermissionController|createPermissionController(io.github.jamal_wia.kmptoolkit.permission.IosPermissionOptions;io.github.jamal_wia.kmptoolkit.logging.Logger){}[0]
 final suspend fun io.github.jamal_wia.kmptoolkit.permission/presentLimitedPhotoLibraryPicker(platform.UIKit/UIViewController): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/presentLimitedPhotoLibraryPicker|presentLimitedPhotoLibraryPicker(platform.UIKit.UIViewController){}[0]
 final suspend fun io.github.jamal_wia.kmptoolkit.permission/requestTemporaryFullAccuracy(kotlin/String): io.github.jamal_wia.kmptoolkit.permission/PermissionStatus // io.github.jamal_wia.kmptoolkit.permission/requestTemporaryFullAccuracy|requestTemporaryFullAccuracy(kotlin.String){}[0]

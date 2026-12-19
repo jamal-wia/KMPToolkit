@@ -2,8 +2,6 @@ package io.github.jamal_wia.kmptoolkit.permission
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -11,14 +9,36 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 /**
- * Pins the transition table documented on [PermissionRequestFlow], one test per row plus the
- * sequences a real screen produces.
+ * The screen-level scenarios of [PermissionRequestFlow], ported from the 7.x table. One test per row of
+ * the transition table is in [PermissionRequestFlowTableTest].
  *
- * The cases are derived from that table and from `docs/kmptoolkit-permission/01-overview.md`, not
- * from reading the implementation: the point of a state machine is that its contract is writable
- * down in advance.
+ * | 7.x | now |
+ * |---|---|
+ * | `AwaitingRationale` | `AwaitingExplanation(AfterRefusal, SystemDialog)` |
+ * | `explanationAccepted()` / `explanationDeclined()` | `explanationAccepted()` / `explanationDeclined()` |
+ * | `AwaitingSettings` | `AwaitingExplanation(SettingsOnly, AppSettings)` |
+ * | `openSettings()` | `explanationAccepted()`, then `AwaitingReturnFromSettings(SettingsOnly)` |
+ * | `settingsDeclined()` | `explanationDeclined()` |
+ * | `Denied` | `NotGranted(RefusedInSystemUi)` or `NotGranted(Declined(moment))` |
+ * | `Unavailable` | `NotGranted(Unavailable)` or `NotGranted(Restricted)` |
+ * | `Requesting` | `Requesting(surface)` |
+ * | `refresh()` keeps waiting for settings | resolves the trip: `NotGranted(StillMissingAfterSettings)` |
+ * | `refresh()` re-raises a rationale or settings prompt, or clears `Denied` | leaves `Idle` and `NotGranted` alone |
  */
 class PermissionRequestFlowTest {
+
+    private val rationale: PermissionFlowState =
+        PermissionFlowState.AwaitingExplanation(ExplanationMoment.AfterRefusal, ExplanationNext.SystemDialog)
+    private val settingsPrompt: PermissionFlowState =
+        PermissionFlowState.AwaitingExplanation(ExplanationMoment.SettingsOnly, ExplanationNext.AppSettings)
+    private val awayInSettings: PermissionFlowState =
+        PermissionFlowState.AwaitingReturnFromSettings(ExplanationMoment.SettingsOnly)
+    private val requesting: PermissionFlowState = PermissionFlowState.Requesting(RequestSurface.SystemDialog)
+    private val refused: PermissionFlowState =
+        PermissionFlowState.NotGranted(NotGrantedReason.RefusedInSystemUi)
+
+    private fun declinedAt(moment: ExplanationMoment): PermissionFlowState =
+        PermissionFlowState.NotGranted(NotGrantedReason.Declined(moment))
 
     private fun flowFor(
         controller: ScriptedPermissionController,
@@ -64,7 +84,7 @@ class PermissionRequestFlowTest {
             val controller = ScriptedPermissionController(status = PermissionStatus.PermanentlyDenied)
             val flow: PermissionRequestFlow = flowFor(controller)
 
-            assertEquals(PermissionFlowState.AwaitingSettings, flow.start())
+            assertEquals(settingsPrompt, flow.start())
             assertEquals(0, controller.requestCount)
         }
 
@@ -74,7 +94,7 @@ class PermissionRequestFlowTest {
             ScriptedPermissionController(status = PermissionStatus.Denied(explainFirst = true))
         val flow: PermissionRequestFlow = flowFor(controller)
 
-        assertEquals(PermissionFlowState.AwaitingRationale, flow.start())
+        assertEquals(rationale, flow.start())
         assertEquals(0, controller.requestCount)
     }
 
@@ -113,7 +133,7 @@ class PermissionRequestFlowTest {
     fun `a permanently denied request lands on the settings prompt`() = runTest {
         val controller = ScriptedPermissionController(requestOutcome = PermissionStatus.PermanentlyDenied)
 
-        assertEquals(PermissionFlowState.AwaitingSettings, flowFor(controller).start())
+        assertEquals(settingsPrompt, flowFor(controller).start())
     }
 
     @Test
@@ -122,14 +142,14 @@ class PermissionRequestFlowTest {
             requestOutcome = PermissionStatus.Denied(explainFirst = true),
         )
 
-        assertEquals(PermissionFlowState.Denied, flowFor(controller).start())
+        assertEquals(refused, flowFor(controller).start())
     }
 
     @Test
     fun `a request that produced no answer at all lands on denied`() = runTest {
         val controller = ScriptedPermissionController(requestOutcome = PermissionStatus.NotDetermined)
 
-        assertEquals(PermissionFlowState.Denied, flowFor(controller).start())
+        assertEquals(refused, flowFor(controller).start())
     }
 
     // --- Requesting is observable and exclusive -----------------------------------------------
@@ -144,10 +164,13 @@ class PermissionRequestFlowTest {
         val running = launch { flow.start() }
         runCurrent()
 
-        assertEquals(PermissionFlowState.Requesting, flow.state.value)
-        assertEquals(PermissionFlowState.Requesting, flow.start())
-        assertEquals(PermissionFlowState.Requesting, flow.refresh())
-        assertEquals(PermissionFlowState.Requesting, flow.reset())
+        assertEquals(requesting, flow.state.value)
+        assertEquals(requesting, flow.start())
+        assertEquals(requesting, flow.refresh())
+        assertEquals(requesting, flow.reset())
+        assertEquals(requesting, flow.explanationAccepted())
+        assertEquals(requesting, flow.explanationDeclined())
+        assertEquals(requesting, flow.restore(PermissionFlowState.Granted))
         assertEquals(1, controller.requestCount)
 
         gate.complete(Unit)
@@ -174,8 +197,8 @@ class PermissionRequestFlowTest {
         assertEquals(
             listOf(
                 PermissionFlowState.Idle,
-                PermissionFlowState.Requesting,
-                PermissionFlowState.AwaitingSettings,
+                requesting,
+                settingsPrompt,
             ),
             seen,
         )
@@ -192,7 +215,7 @@ class PermissionRequestFlowTest {
         val flow: PermissionRequestFlow = flowFor(controller)
         flow.start()
 
-        assertEquals(PermissionFlowState.Granted, flow.rationaleAcknowledged())
+        assertEquals(PermissionFlowState.Granted, flow.explanationAccepted())
         assertEquals(1, controller.requestCount)
     }
 
@@ -203,7 +226,7 @@ class PermissionRequestFlowTest {
         val flow: PermissionRequestFlow = flowFor(controller)
         flow.start()
 
-        assertEquals(PermissionFlowState.Denied, flow.rationaleDismissed())
+        assertEquals(declinedAt(ExplanationMoment.AfterRefusal), flow.explanationDeclined())
         assertEquals(0, controller.requestCount)
     }
 
@@ -213,7 +236,7 @@ class PermissionRequestFlowTest {
         val flow: PermissionRequestFlow = flowFor(controller)
         flow.start()
 
-        assertEquals(PermissionFlowState.Granted, flow.rationaleAcknowledged())
+        assertEquals(PermissionFlowState.Granted, flow.explanationAccepted())
         assertEquals(0, controller.requestCount)
     }
 
@@ -223,7 +246,9 @@ class PermissionRequestFlowTest {
         val flow: PermissionRequestFlow = flowFor(controller)
         flow.start()
 
-        assertEquals(PermissionFlowState.AwaitingSettings, flow.rationaleDismissed())
+        flow.explanationAccepted()
+
+        assertEquals(awayInSettings, flow.explanationDeclined())
     }
 
     @Test
@@ -235,8 +260,8 @@ class PermissionRequestFlowTest {
         val flow: PermissionRequestFlow = flowFor(controller)
         flow.start()
 
-        flow.rationaleAcknowledged()
-        flow.rationaleAcknowledged()
+        flow.explanationAccepted()
+        flow.explanationAccepted()
 
         assertEquals(1, controller.requestCount)
     }
@@ -244,23 +269,23 @@ class PermissionRequestFlowTest {
     // --- The settings branch ------------------------------------------------------------------
 
     @Test
-    fun `opening settings from the settings prompt leaves the flow waiting`() = runTest {
+    fun `accepting the settings prompt opens settings and waits for the return`() = runTest {
         val controller = ScriptedPermissionController(status = PermissionStatus.PermanentlyDenied)
         val flow: PermissionRequestFlow = flowFor(controller)
         flow.start()
 
-        assertTrue(flow.openSettings())
+        assertEquals(awayInSettings, flow.explanationAccepted())
         assertEquals(1, controller.openedSettings.size)
-        assertEquals(PermissionFlowState.AwaitingSettings, flow.state.value)
+        assertEquals(awayInSettings, flow.state.value)
     }
 
     @Test
-    fun `opening settings outside the settings prompt does nothing at all`() = runTest {
+    fun `accepting outside an explanation opens nothing`() = runTest {
         val controller = ScriptedPermissionController(status = PermissionStatus.Granted)
         val flow: PermissionRequestFlow = flowFor(controller)
         flow.start()
 
-        assertFalse(flow.openSettings())
+        assertEquals(PermissionFlowState.Granted, flow.explanationAccepted())
         assertEquals(0, controller.openedSettings.size)
     }
 
@@ -271,9 +296,11 @@ class PermissionRequestFlowTest {
         val flow: PermissionRequestFlow = flowFor(controller)
         flow.start()
 
-        assertFalse(flow.openSettings())
+        assertEquals(
+            PermissionFlowState.NotGranted(NotGrantedReason.SettingsUnavailable),
+            flow.explanationAccepted(),
+        )
         assertEquals(1, controller.openedSettings.size)
-        assertEquals(PermissionFlowState.AwaitingSettings, flow.state.value)
     }
 
     @Test
@@ -282,17 +309,18 @@ class PermissionRequestFlowTest {
         val flow: PermissionRequestFlow = flowFor(controller)
         flow.start()
 
-        assertEquals(PermissionFlowState.Denied, flow.settingsDeclined())
+        assertEquals(declinedAt(ExplanationMoment.SettingsOnly), flow.explanationDeclined())
         assertEquals(0, controller.openedSettings.size)
     }
 
     @Test
-    fun `declining a settings trip nobody offered does nothing`() = runTest {
-        val controller = ScriptedPermissionController(status = PermissionStatus.Granted)
+    fun `declining while away in settings does nothing`() = runTest {
+        val controller = ScriptedPermissionController(status = PermissionStatus.PermanentlyDenied)
         val flow: PermissionRequestFlow = flowFor(controller)
         flow.start()
+        flow.explanationAccepted()
 
-        assertEquals(PermissionFlowState.Granted, flow.settingsDeclined())
+        assertEquals(awayInSettings, flow.explanationDeclined())
     }
 
     // --- refresh ------------------------------------------------------------------------------
@@ -302,7 +330,7 @@ class PermissionRequestFlowTest {
         val controller = ScriptedPermissionController(status = PermissionStatus.PermanentlyDenied)
         val flow: PermissionRequestFlow = flowFor(controller)
         flow.start()
-        flow.openSettings()
+        flow.explanationAccepted()
 
         controller.status = PermissionStatus.Granted
 
@@ -311,23 +339,28 @@ class PermissionRequestFlowTest {
     }
 
     @Test
-    fun `refresh keeps waiting for settings when the user changed nothing there`() = runTest {
+    fun `refresh ends the trip when the user changed nothing in settings`() = runTest {
         val controller = ScriptedPermissionController(status = PermissionStatus.PermanentlyDenied)
         val flow: PermissionRequestFlow = flowFor(controller)
         flow.start()
-        flow.openSettings()
+        flow.explanationAccepted()
 
-        assertEquals(PermissionFlowState.AwaitingSettings, flow.refresh())
+        assertEquals(
+            PermissionFlowState.NotGranted(
+                NotGrantedReason.StillMissingAfterSettings(ExplanationMoment.SettingsOnly),
+            ),
+            flow.refresh(),
+        )
     }
 
     @Test
-    fun `refresh reports a rationale the platform now asks for`() = runTest {
+    fun `refresh of an idle flow does not raise an explanation`() = runTest {
         val controller = ScriptedPermissionController(status = PermissionStatus.NotDetermined)
         val flow: PermissionRequestFlow = flowFor(controller)
 
         controller.status = PermissionStatus.Denied(explainFirst = true)
 
-        assertEquals(PermissionFlowState.AwaitingRationale, flow.refresh())
+        assertEquals(PermissionFlowState.Idle, flow.refresh())
     }
 
     @Test
@@ -346,17 +379,16 @@ class PermissionRequestFlowTest {
     }
 
     @Test
-    fun `refresh replaces a denial the user made in this flow with the platform's view`() =
+    fun `refresh keeps a denial the user made in this flow`() =
         runTest {
             val controller = ScriptedPermissionController(status = PermissionStatus.PermanentlyDenied)
             val flow: PermissionRequestFlow = flowFor(controller)
             flow.start()
-            flow.settingsDeclined()
-            assertEquals(PermissionFlowState.Denied, flow.state.value)
+            flow.explanationDeclined()
 
             controller.status = PermissionStatus.NotDetermined
 
-            assertEquals(PermissionFlowState.Idle, flow.refresh())
+            assertEquals(declinedAt(ExplanationMoment.SettingsOnly), flow.refresh())
         }
 
     @Test
@@ -380,7 +412,7 @@ class PermissionRequestFlowTest {
 
             controller.status = PermissionStatus.PermanentlyDenied
 
-            assertEquals(PermissionFlowState.AwaitingSettings, flow.refresh())
+            assertEquals(PermissionFlowState.Idle, flow.refresh())
         }
 
     // --- reset --------------------------------------------------------------------------------
@@ -430,8 +462,8 @@ class PermissionRequestFlowTest {
             )
             val flow: PermissionRequestFlow = flowFor(controller)
 
-            assertEquals(PermissionFlowState.Denied, flow.start())
-            assertEquals(PermissionFlowState.AwaitingRationale, flow.start())
+            assertEquals(refused, flow.start())
+            assertEquals(rationale, flow.start())
         }
 
     @Test
@@ -441,10 +473,11 @@ class PermissionRequestFlowTest {
             requestOutcome = PermissionStatus.PermanentlyDenied,
         )
         val flow: PermissionRequestFlow = flowFor(controller)
-        assertEquals(PermissionFlowState.AwaitingRationale, flow.start())
+        assertEquals(rationale, flow.start())
 
-        assertEquals(PermissionFlowState.AwaitingSettings, flow.rationaleAcknowledged())
-        assertEquals(PermissionFlowState.AwaitingSettings, flow.start())
+        assertEquals(settingsPrompt, flow.explanationAccepted())
+        controller.status = PermissionStatus.PermanentlyDenied
+        assertEquals(settingsPrompt, flow.start())
     }
 
     @Test
@@ -495,11 +528,14 @@ class PermissionRequestFlowTest {
     }
 
     @Test
-    fun `start on a restricted or unavailable permission lands on unavailable without a dialog`() = runTest {
-        listOf(PermissionStatus.Restricted, PermissionStatus.Unavailable).forEach { status ->
+    fun `start on a restricted or unavailable permission ends without a dialog`() = runTest {
+        listOf(
+            PermissionStatus.Restricted to NotGrantedReason.Restricted,
+            PermissionStatus.Unavailable to NotGrantedReason.Unavailable,
+        ).forEach { (status, reason) ->
             val controller = ScriptedPermissionController(status = status)
 
-            assertEquals(PermissionFlowState.Unavailable, flowFor(controller).start(), "status=$status")
+            assertEquals(PermissionFlowState.NotGranted(reason), flowFor(controller).start(), "status=$status")
             assertEquals(0, controller.requestCount, "status=$status")
         }
     }
@@ -512,24 +548,27 @@ class PermissionRequestFlowTest {
     }
 
     @Test
-    fun `a request that comes back restricted or unavailable lands on unavailable`() = runTest {
-        listOf(PermissionStatus.Restricted, PermissionStatus.Unavailable).forEach { outcome ->
+    fun `a request that comes back restricted or unavailable ends with that reason`() = runTest {
+        listOf(
+            PermissionStatus.Restricted to NotGrantedReason.Restricted,
+            PermissionStatus.Unavailable to NotGrantedReason.Unavailable,
+        ).forEach { (outcome, reason) ->
             val controller = ScriptedPermissionController(requestOutcome = outcome)
 
-            assertEquals(PermissionFlowState.Unavailable, flowFor(controller).start(), "outcome=$outcome")
+            assertEquals(PermissionFlowState.NotGranted(reason), flowFor(controller).start(), "outcome=$outcome")
         }
     }
 
     @Test
-    fun `refresh reports limited and unavailable`() = runTest {
+    fun `refresh reports limited and drops it when the grant goes`() = runTest {
         val controller = ScriptedPermissionController(status = PermissionStatus.Limited)
         val flow: PermissionRequestFlow = flowFor(controller)
 
         assertEquals(PermissionFlowState.Limited, flow.refresh())
         controller.status = PermissionStatus.Restricted
-        assertEquals(PermissionFlowState.Unavailable, flow.refresh())
+        assertEquals(PermissionFlowState.Idle, flow.refresh())
         controller.status = PermissionStatus.Unavailable
-        assertEquals(PermissionFlowState.Unavailable, flow.refresh())
+        assertEquals(PermissionFlowState.Idle, flow.refresh())
     }
 
     @Test
@@ -538,7 +577,8 @@ class PermissionRequestFlowTest {
         val flow: PermissionRequestFlow = flowFor(controller, CommonPermission.Camera)
         flow.start()
 
-        assertTrue(flow.openSettings())
+        flow.explanationAccepted()
+
         assertEquals(listOf<Permission>(CommonPermission.Camera), controller.openedSettings)
     }
 
@@ -553,7 +593,7 @@ class PermissionRequestFlowTest {
 
         val running = launch { flow.start() }
         runCurrent()
-        assertEquals(PermissionFlowState.Requesting, flow.state.value)
+        assertEquals(requesting, flow.state.value)
         running.cancelAndJoin()
 
         assertEquals(PermissionFlowState.Idle, flow.state.value)

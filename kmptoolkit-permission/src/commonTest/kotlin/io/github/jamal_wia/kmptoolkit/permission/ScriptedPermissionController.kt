@@ -35,6 +35,35 @@ internal class ScriptedPermissionController(
     /** Runs inside [check] after it read the status and before it answers — a slow platform read. */
     var whileChecking: (suspend () -> Unit)? = null
 
+    /** What [availability] answers. */
+    var availability: PermissionAvailability = PermissionAvailability.Available
+
+    /** What [requestSurface] answers; `null` is the interface default. */
+    var surface: RequestSurface? = null
+
+    /** Runs inside [availability] after it read the value and before it answers. */
+    var whileReadingAvailability: (suspend () -> Unit)? = null
+
+    /** Every service [openServiceSettings] was called for. */
+    val openedServiceSettings: MutableList<DeviceService> = mutableListOf()
+
+    /** What [openServiceSettings] reports. */
+    var serviceSettingsAvailable: Boolean = true
+
+    override suspend fun availability(permission: Permission): PermissionAvailability {
+        val answer: PermissionAvailability = availability
+        whileReadingAvailability?.invoke()
+        return answer
+    }
+
+    override fun requestSurface(permission: Permission, status: PermissionStatus): RequestSurface =
+        surface ?: super.requestSurface(permission, status)
+
+    override fun openServiceSettings(service: DeviceService): Boolean {
+        openedServiceSettings += service
+        return serviceSettingsAvailable
+    }
+
     override suspend fun check(permission: Permission): PermissionStatus {
         checkCount++
         val answer: PermissionStatus = status
