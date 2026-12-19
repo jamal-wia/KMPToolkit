@@ -20,6 +20,7 @@ import platform.AVFoundation.AVAuthorizationStatusRestricted
 import platform.CoreLocation.CLAuthorizationStatus
 import platform.CoreLocation.kCLAuthorizationStatusAuthorizedWhenInUse
 import platform.CoreLocation.kCLAuthorizationStatusDenied
+import platform.CoreLocation.kCLAuthorizationStatusNotDetermined
 import platform.Photos.PHAuthorizationStatusLimited
 
 /** The real iOS controller, through its port, as a [FidelityWorld]. */
@@ -198,6 +199,31 @@ class FakeFidelityIosRound10Test {
             assertEquals(
                 PermissionFlowState.AwaitingExplanation(ExplanationMoment.SettingsOnly, ExplanationNext.AppSettings),
                 flow.refresh(),
+            )
+        }
+    }
+
+    @Test
+    fun `a never asked location with the services off is explained as the service on iOS and on the fake`() = runTest {
+        val world = IosWorld(this)
+        world.port.location = kCLAuthorizationStatusNotDetermined
+        world.port.locationServicesOn = false
+        val fake = FakePermissionController()
+        fake.setStatus(CommonPermission.Location, PermissionStatus.NotDetermined)
+        fake.setAvailability(
+            CommonPermission.Location,
+            PermissionAvailability.ServiceDisabled(
+                DeviceService.Location,
+                canOpenSettings = true,
+                readsAsRefusal = true,
+            ),
+        )
+        val moment = ExplanationMoment.ServiceDisabled(DeviceService.Location)
+
+        for (controller: PermissionController in listOf(world.controller, fake)) {
+            assertEquals(
+                PermissionFlowState.AwaitingExplanation(moment, ExplanationNext.ServiceSettings),
+                PermissionRequestFlow(CommonPermission.Location, controller).start(),
             )
         }
     }

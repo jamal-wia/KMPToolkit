@@ -87,7 +87,8 @@ class FlowTableFuzzTest {
                         (policy.serviceDisabled != AvailabilityHandling.Ignore &&
                             (status == PermissionStatus.Granted || status == PermissionStatus.Limited ||
                                 status == PermissionStatus.PermanentlyDenied)) ||
-                            (availability.readsAsRefusal && status == PermissionStatus.PermanentlyDenied)
+                            (availability.readsAsRefusal && status != PermissionStatus.Granted &&
+                                status != PermissionStatus.Limited)
                         ) ->
                     Obstacle(
                         Kind.Service,

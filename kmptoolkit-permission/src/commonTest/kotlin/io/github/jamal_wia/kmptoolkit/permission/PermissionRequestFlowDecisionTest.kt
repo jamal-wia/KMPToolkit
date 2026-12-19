@@ -74,7 +74,9 @@ class PermissionRequestFlowDecisionTest {
         assertEquals(service, obstacle(PermissionStatus.PermanentlyDenied, refusing, policy = ignoring))
         // Ignored as before where the grant is not refused, or the refusal is not the service's doing.
         assertEquals(Obstacle.Usable, obstacle(PermissionStatus.Granted, refusing, policy = ignoring))
-        assertEquals(Obstacle.FirstRequest, obstacle(PermissionStatus.NotDetermined, refusing, policy = ignoring))
+        // The platform cannot grant while the service is off, so there is nothing to ask either.
+        assertEquals(service, obstacle(PermissionStatus.NotDetermined, refusing, policy = ignoring))
+        assertEquals(service, obstacle(PermissionStatus.Denied(explainFirst = true), refusing, policy = ignoring))
         assertEquals(Obstacle.SettingsOnly, obstacle(PermissionStatus.PermanentlyDenied, off, policy = ignoring))
 
         assertEquals(

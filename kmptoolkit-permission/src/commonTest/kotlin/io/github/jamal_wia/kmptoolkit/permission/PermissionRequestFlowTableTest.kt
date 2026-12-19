@@ -567,6 +567,21 @@ class PermissionRequestFlowTableTest {
     }
 
     @Test
+    fun `a never asked location with the services off is explained as the service without asking`() = runTest {
+        controller.availability = PermissionAvailability.ServiceDisabled(
+            DeviceService.Location, canOpenSettings = true, readsAsRefusal = true,
+        )
+        controller.status = PermissionStatus.NotDetermined
+
+        assertEquals(asked(serviceMoment, ExplanationNext.ServiceSettings), flow().start())
+        assertEquals(
+            ended(NotGrantedReason.ServiceDisabled(DeviceService.Location)),
+            flow(ExplanationPolicy(settingsOnly = false)).start(),
+        )
+        assertEquals(0, controller.requestCount)
+    }
+
+    @Test
     fun `a permanently denied or restricted answer is decided as that obstacle`() = runTest {
         controller.requestOutcome = PermissionStatus.PermanentlyDenied
         assertEquals(

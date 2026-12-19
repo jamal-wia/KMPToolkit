@@ -43,7 +43,7 @@ final enum class io.github.jamal_wia.kmptoolkit.permission/DeviceService : kotli
 
 final enum class io.github.jamal_wia.kmptoolkit.permission/ExplanationNext : kotlin/Enum<io.github.jamal_wia.kmptoolkit.permission/ExplanationNext> { // io.github.jamal_wia.kmptoolkit.permission/ExplanationNext|null[0]
     enum entry AppSettings // io.github.jamal_wia.kmptoolkit.permission/ExplanationNext.AppSettings|null[0]
-    enum entry Nothing // io.github.jamal_wia.kmptoolkit.permission/ExplanationNext.None|null[0]
+    enum entry None // io.github.jamal_wia.kmptoolkit.permission/ExplanationNext.None|null[0]
     enum entry ServiceSettings // io.github.jamal_wia.kmptoolkit.permission/ExplanationNext.ServiceSettings|null[0]
     enum entry SystemDialog // io.github.jamal_wia.kmptoolkit.permission/ExplanationNext.SystemDialog|null[0]
     enum entry SystemScreen // io.github.jamal_wia.kmptoolkit.permission/ExplanationNext.SystemScreen|null[0]

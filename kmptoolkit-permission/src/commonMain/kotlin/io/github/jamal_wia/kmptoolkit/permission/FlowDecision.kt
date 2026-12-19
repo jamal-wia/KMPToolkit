@@ -29,9 +29,9 @@ internal sealed interface Decision {
 /**
  * The order matters: a permission that does not exist, then hardware, then a restriction, then a
  * switched-off service (only when asking cannot come first: the grant is usable or permanently
- * denied), then the grant itself. [AvailabilityHandling.Ignore] skips the hardware row, and the service
- * row unless the refusal is what the switched-off service produces
- * ([PermissionAvailability.ServiceDisabled.readsAsRefusal]).
+ * denied, or the platform cannot grant while the service is off), then the grant itself.
+ * [AvailabilityHandling.Ignore] skips the hardware row, and the service row unless the switched-off
+ * service is what keeps the grant missing ([PermissionAvailability.ServiceDisabled.readsAsRefusal]).
  */
 internal fun classify(
     status: PermissionStatus,
@@ -58,10 +58,14 @@ private fun serviceStands(
     status: PermissionStatus,
     off: PermissionAvailability.ServiceDisabled,
     policy: ExplanationPolicy,
-): Boolean = when {
-    status is PermissionStatus.PermanentlyDenied ->
-        off.readsAsRefusal || policy.serviceDisabled != AvailabilityHandling.Ignore
-    else -> status.isUsable && policy.serviceDisabled != AvailabilityHandling.Ignore
+): Boolean {
+    val looked: Boolean = policy.serviceDisabled != AvailabilityHandling.Ignore
+    return when {
+        status.isUsable -> looked
+        // The platform cannot grant while this service is off, so asking would not help.
+        off.readsAsRefusal -> true
+        else -> looked && status is PermissionStatus.PermanentlyDenied
+    }
 }
 
 /** The moment that would explain this obstacle, whatever the policy says about stopping there. */

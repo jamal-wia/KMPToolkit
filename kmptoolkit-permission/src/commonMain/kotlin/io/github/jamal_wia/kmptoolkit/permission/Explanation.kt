@@ -40,6 +40,8 @@ public sealed interface ExplanationMoment {
 /**
  * What [PermissionRequestFlow.explanationAccepted] will do from the current moment, so the app can
  * label its button.
+ *
+ * **This set can grow in a minor release**: give an exhaustive `when` over it an `else` branch.
  */
 public enum class ExplanationNext {
     /** Shows a system dialog. */
@@ -98,9 +100,10 @@ public enum class AvailabilityHandling {
  * @param restricted stop to say the permission is restricted; otherwise the flow ends at
  *   [NotGrantedReason.Restricted].
  * @param serviceDisabled what to do when a needed [DeviceService] is off. [AvailabilityHandling.Ignore]
- *   does not apply where the grant reads as refused because the service is off
- *   ([PermissionAvailability.ServiceDisabled.readsAsRefusal], iOS location): the flow then reports the
- *   service, stopping for it or not as [settingsOnly] says.
+ *   does not apply where the platform cannot grant while the service is off
+ *   ([PermissionAvailability.ServiceDisabled.readsAsRefusal], iOS location): with the grant missing,
+ *   never asked included, the flow reports the service without asking, stopping for it or not as
+ *   [settingsOnly] says.
  * @param hardwareAbsent what to do when the device lacks the hardware.
  */
 public data class ExplanationPolicy(
