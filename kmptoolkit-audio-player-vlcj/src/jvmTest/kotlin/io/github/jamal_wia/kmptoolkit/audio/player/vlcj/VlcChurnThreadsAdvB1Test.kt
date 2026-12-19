@@ -5,6 +5,7 @@ import io.github.jamal_wia.kmptoolkit.audio.player.AudioSource
 import com.sun.net.httpserver.HttpServer
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.URI
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
@@ -37,7 +38,8 @@ class VlcChurnThreadsAdvB1Test {
         server.createContext("/") { exchange -> exchange.sendResponseHeaders(404, -1L); exchange.close() }
         server.start()
         try {
-            val url = "http://127.0.0.1:${server.address.port}/b1-churn.mp3"
+            // The address actually bound (IPv6 where the JVM prefers it); URI brackets such a host.
+            val url: String = URI("http", null, server.address.address.hostAddress, server.address.port, "/b1-churn.mp3", null, null).toString()
             repeat(CYCLES) {
                 val player: AudioPlayer = createVlcjAudioPlayer()
                 runBlocking { withTimeout(HANG_MS) { player.prepare(AudioSource.Remote(url)) } }
