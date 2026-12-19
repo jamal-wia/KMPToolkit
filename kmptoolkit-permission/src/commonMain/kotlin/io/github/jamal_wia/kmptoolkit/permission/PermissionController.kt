@@ -37,6 +37,12 @@ import kotlinx.coroutines.flow.Flow
  *   Settings screen stays on screen and the user's answer lands in the OS regardless. The next
  *   [check], and every [observe], sees it.
  *
+ * **Decorating a controller.** [availability], [requestSurface] and [openServiceSettings] have default
+ * bodies for controllers that know nothing of the device, such as a test double. A decorator around a
+ * real controller must forward all three, most simply with `by delegate`; with the defaults a
+ * [PermissionRequestFlow] explains the wrong moments: a system screen is announced as a dialog, and a
+ * switched-off Location Services on iOS as the user's refusal.
+ *
  * Most screens should not drive this directly — [PermissionRequestFlow] wraps it in the
  * check → explain → request → settings decision a real screen needs.
  */

@@ -121,7 +121,7 @@ present, with the power alert off and a one second cap. Before that, and if no a
 **iOS, Location Services off.** iOS reports the location permission as refused (or leaves it
 undetermined) while the services are off. The controller reports the service separately and marks it
 `readsAsRefusal`, and a [`PermissionRequestFlow`](03-guide.md#services-switched-off-and-missing-hardware)
-then reports the service instead of sending the user to the app's page for a refusal they never made.
+with the grant missing then reports the service instead of asking or sending the user to the app's page.
 `openServiceSettings(Location)` opens the app's page: iOS has no public link to the system switch.
 
 **Motion on iOS without the hardware.** `check` reads the real CoreMotion authorization (typically

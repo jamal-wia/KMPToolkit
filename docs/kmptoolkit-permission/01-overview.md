@@ -38,7 +38,7 @@ moments stop it is an [`ExplanationPolicy`](03-guide.md#which-moments-stop-the-f
 | `BeforeSettingsScreen` | granted on a system screen, so asking leaves the app | yes |
 | `PartialGrant` | granted narrower than asked | no |
 | `Restricted` | withheld by parental controls or a device policy | no (ends the flow) |
-| `ServiceDisabled` | location or Bluetooth is switched off | no (ignored) |
+| `ServiceDisabled` | location or Bluetooth is switched off | no (ignored), except [iOS location](03-guide.md#services-switched-off-and-missing-hardware) |
 | `HardwareAbsent` | the device lacks the hardware | no (ends the flow) |
 
 The flow ends either usable (`Granted`, `Limited`) or at `NotGranted(reason)`.
@@ -63,7 +63,7 @@ public interface PermissionController {
     public fun observe(permission: Permission): Flow<PermissionStatus>
     public fun openSettings(permission: Permission): Boolean
 
-    // The device, apart from the grant. Each has a default, so a test double or a decorator needs none.
+    // The device, apart from the grant. The defaults suit a test double; a decorator forwards them.
     public suspend fun availability(permission: Permission): PermissionAvailability
     public fun requestSurface(permission: Permission, status: PermissionStatus): RequestSurface
     public fun openServiceSettings(service: DeviceService): Boolean

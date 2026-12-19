@@ -78,19 +78,23 @@ any moment and call `explanationDeclined()` when the user closes it.
 
 | `NotGrantedReason` | Meaning | Worth offering |
 |---|---|---|
-| `RefusedInSystemUi` | the system dialog was refused, dismissed, or could not be shown | try again later |
+| `RefusedInSystemUi` | the system dialog was refused, dismissed, or could not be shown | try again later, and a way to settings (`controller.openSettings(permission)`): see [the case no app can see](05-platform-notes.md#the-one-case-no-app-can-see) |
 | `Declined(at)` | your explanation for `at` was declined | try again later |
-| `PermanentlyDenied` | only Settings could help and the policy does not explain that | a settings button |
+| `PermanentlyDenied` | only Settings could help and the policy does not explain that | a settings button: `controller.openSettings(permission)`, then `flow.refresh()` on return |
 | `StillMissingAfterSettings(trip)` | the user came back without what was missing | try again later |
 | `PartialOnly` | a `Limited` grant, and the flow requires full access | widening it |
 | `Restricted` | parental controls or a device policy | nothing |
 | `HardwareAbsent` | no such hardware | hide the feature |
 | `ServiceDisabled(service)` | location or Bluetooth is off | turning it on |
 | `Unavailable` | not on this OS, or not declared | hide the feature |
-| `SettingsUnavailable` | the system screen could not be opened | a hint where to find it |
+| `SettingsUnavailable` | the settings or service screen an explanation leads to could not be opened | a hint where to find it |
 
-`ExplanationMoment`, `NotGrantedReason` and `DeviceService` can grow in a minor release: give a `when`
-over them an `else` branch.
+A request on a system screen (`SystemScreen`) cannot tell a screen that never opened (a device without it, a
+`SystemScreenLauncher` of yours returning `false`) from a user who changed nothing: both end as still missing
+after settings.
+
+`ExplanationMoment`, `ExplanationNext`, `NotGrantedReason` and `DeviceService` can grow in a minor release: give
+a `when` over them an `else` branch.
 
 ## Which moments stop the flow
 
@@ -133,6 +137,10 @@ val navigation = PermissionRequestFlow(
 flow already knows why it asks, so it words each moment for that purpose. Two screens asking for the
 same permission for different reasons build two flows and write two sets of copy.
 
+**A different policy per platform** is a value the platform code passes in: give the shared presenter an
+`ExplanationPolicy` parameter, and build it in `androidMain` and `iosMain`, for example
+`appExplanations.copy(beforeFirstRequest = true)` on iOS only.
+
 **Per platform.** The moments are the same; which of them happen differs. iOS shows its dialog at most
 once, so `AfterRefusal` happens only for the "always" location upgrade and `beforeFirstRequest` is the
 place to explain there ([see below](#explain-before-asking-on-ios)). `Restricted` is a device policy on
@@ -151,13 +159,20 @@ Set `serviceDisabled = AvailabilityHandling.Explain` to get the moment:
   screen for the Bluetooth switch, so there `next = None`.
 - On return, `refresh()` reads the switch again.
 
-**The iOS exception.** While Location Services are off, iOS reports the location permission as refused.
-Sending that user to the app's settings page would be the wrong advice, so the flow reports the
-switched-off service even with `serviceDisabled = Ignore`: it stops with
-`AwaitingExplanation(ServiceDisabled(Location), ServiceSettings)` when `settingsOnly` is `true`, and
-ends at `NotGranted(ServiceDisabled(Location))` when it is `false`. iOS offers no link to the
-system-wide switch, so the screen opened is the app's page: tell the user where the switch is
-(Settings, Privacy & Security, Location Services).
+**The iOS exception.** While Location Services are off, iOS cannot grant location: it reports the permission as
+refused, or leaves it undetermined and shows no usable dialog. Asking, or sending the user to the app's settings
+page for a refusal they never made, would be wrong, so with the grant missing the flow reports the switched-off
+service even with `serviceDisabled = Ignore`, without asking first: it stops with
+`AwaitingExplanation(ServiceDisabled(Location), ServiceSettings)` when `settingsOnly` is `true`, and ends at
+`NotGranted(ServiceDisabled(Location))` when it is `false`. iOS offers no link to the system-wide switch, so the
+screen opened is the app's page: tell the user where the switch is (Settings, Privacy & Security, Location
+Services).
+
+**iOS background location takes two steps.** From a permission never asked, the first request shows the "when in
+use" dialog. Allowing it is not the background grant yet, so that flow rests at `NotGranted(RefusedInSystemUi)`
+with "when in use" held. The next `start()` finds `AfterRefusal`, and accepting it offers "Always". Word the
+first ending as "one more step", not as a refusal: `controller.check(CommonPermission.Location)` is usable then.
+Asking for `CommonPermission.Location` in its own flow first avoids the ending altogether.
 
 With `hardwareAbsent = Ignore` the flow goes on as if the hardware were there; on an iOS device without
 motion hardware it then reaches the settings-only moment, because a request would show nothing.

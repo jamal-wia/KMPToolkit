@@ -62,12 +62,15 @@ reshaped around the moments an app explains. Migration recipes:
   `openSettings()` are removed (`explanationAccepted()`, `explanationDeclined()`).
 - `kmptoolkit-permission`: `refresh()` keeps a `NotGranted` the user chose instead of clearing it, and remembers a
   settings trip; `Restricted` is no longer merged into `Unavailable`.
+- `kmptoolkit-permission`: `refresh()` from `Idle` only picks up a usable grant: it no longer raises an explanation
+  or reports `Unavailable`. A request cancelled while a system screen is up leaves the flow at
+  `AwaitingReturnFromSettings(BeforeSettingsScreen)`.
 - `kmptoolkit-permission`: a device without the hardware ends the flow at `NotGranted(HardwareAbsent)` without
   asking (`hardwareAbsent = AvailabilityHandling.Ignore` asks as before). iOS motion without hardware moved from
   status `Unavailable` to availability `HardwareAbsent`.
 - `kmptoolkit-permission`: Android requests that open a system screen (Android 11+ background location among them)
-  stop at `BeforeSettingsScreen` by default. On iOS, a location permission refused only because Location Services
-  are off stops at the service moment, whatever `serviceDisabled` says.
+  stop at `BeforeSettingsScreen` by default. On iOS, a location permission missing while Location Services
+  are off (refused or never asked) stops at the service moment without asking, whatever `serviceDisabled` says.
 - `kmptoolkit-permission` (Android): a `SystemScreenLauncher` can receive the new `ServiceSettingsScreen` kind.
 - `kmptoolkit-permission-testing`: from `Limited`, `FakePermissionController` changes nothing on `scriptRequest`
   alone; add `setRequestSurface(permission, RequestSurface.SystemDialog)`.

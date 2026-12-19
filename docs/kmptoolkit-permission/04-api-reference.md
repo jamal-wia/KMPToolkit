@@ -277,10 +277,16 @@ public enum class RequestSurface { SystemDialog, SystemScreen, None }
 ```
 
 `canOpenSettings` says whether `openServiceSettings` has a screen for the service. `readsAsRefusal`
-says the platform reports the grant as refused while the service is off, as iOS does for location: a
-`PermanentlyDenied` read meanwhile says nothing about the user's choice, so a flow reports the service
-even under `AvailabilityHandling.Ignore`. Only the iOS controller sets it, for `Location` and
-`LocationBackground`. `DeviceService` can grow in a minor release.
+says the platform reports the grant as refused (or leaves it undetermined) and cannot grant it while the service
+is off, as iOS does for location: a `PermanentlyDenied` read meanwhile says nothing about the user's choice, so a
+flow with the grant missing reports the service instead of asking, even under `AvailabilityHandling.Ignore`. Only
+the iOS controller sets it, for `Location` and `LocationBackground`. `DeviceService` can grow in a minor release;
+`RequestSurface` does not grow.
+
+A decorator around a real controller must forward `availability`, `requestSurface` and `openServiceSettings`
+(`by delegate` does). Their default bodies are right only for a controller that knows nothing of the device: with
+them a flow announces a system screen as a dialog, and reads a switched-off Location Services on iOS as the
+user's refusal.
 
 ## Explanation types
 
@@ -327,7 +333,7 @@ public sealed interface NotGrantedReason {
 }
 ```
 
-`ExplanationMoment` and `NotGrantedReason` can grow in a minor release. What each moment and reason
+`ExplanationMoment`, `ExplanationNext` and `NotGrantedReason` can grow in a minor release. What each moment and reason
 means, and what to offer, is in the [guide](03-guide.md#handling-each-state). A policy switch that is
 `false` ends the flow at the matching reason, or lets it ask straight away where asking is what is left:
 `beforeFirstRequest`, `afterRefusal` and `beforeSettingsScreen` request, `settingsOnly` ends at

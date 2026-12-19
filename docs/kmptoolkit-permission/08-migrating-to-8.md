@@ -28,6 +28,7 @@ when (flow.start()) {
 // 8.0
 when (val state = flow.start()) {
     is PermissionFlowState.AwaitingExplanation -> showExplanation(state.moment, state.next)
+    is PermissionFlowState.Requesting -> Unit // a data class now: the branch needs `is`
     else -> Unit
 }
 ```
@@ -37,6 +38,13 @@ when (val state = flow.start()) {
 - **`refresh()` keeps `NotGranted`.** 7.x cleared a `Denied` and could raise the dialog the user had just
   declined again on resume. Call `start()` or `reset()` to try again; a grant made meanwhile is still
   picked up.
+- **`refresh()` from `Idle` only picks up a usable grant.** It no longer raises an explanation or reports
+  `Unavailable`, so a screen that called it on entry to show a settings banner or a rationale, or to hide a
+  feature, now stays at `Idle`. Call `start()` (from a user action) to get the moment, or `controller.check()` to
+  show a status.
+- **A cancelled request on a system screen stays pending.** A request cancelled or failing while a system screen
+  is up leaves the flow at `AwaitingReturnFromSettings(BeforeSettingsScreen)`, not `Idle`, until `refresh()` or
+  `reset()`.
 - **A settings trip is remembered.** Accepting a settings moment moves the flow to
   `AwaitingReturnFromSettings`, and `refresh()` resolves it.
 - **`Restricted` is no longer merged into `Unavailable`.**
@@ -44,8 +52,8 @@ when (val state = flow.start()) {
   device without a camera or microphone, an iOS Simulator for the camera).
   `ExplanationPolicy(hardwareAbsent = AvailabilityHandling.Ignore)` asks as before.
 - **iOS motion without hardware** reads `availability` `HardwareAbsent` instead of status `Unavailable`.
-- **iOS location with Location Services off** stops with the service moment instead of the app settings
-  page, whatever `serviceDisabled` says.
+- **iOS location with Location Services off** stops with the service moment, instead of asking or of the app
+  settings page, whatever `serviceDisabled` says.
 - **Android 11+ background location stops at `BeforeSettingsScreen`** by default, because asking leaves
   the app. So do the other requests that open a screen.
 - **Switched-off services are ignored** unless the policy says otherwise, as before.
@@ -53,8 +61,9 @@ when (val state = flow.start()) {
 ## Custom controllers
 
 `availability`, `requestSurface` and `openServiceSettings` have default bodies, so your own
-`PermissionController` and decorators compile unchanged. A decorator that forwards with `by delegate`
-forwards them too.
+`PermissionController` and decorators compile unchanged. A decorator around a real controller must forward
+all three: one that uses `by delegate` does, one written member by member gets the defaults and the flow then
+shows wrong moments.
 
 ## Android
 
