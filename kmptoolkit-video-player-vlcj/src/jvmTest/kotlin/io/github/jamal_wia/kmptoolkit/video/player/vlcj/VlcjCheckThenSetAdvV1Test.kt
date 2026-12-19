@@ -153,6 +153,34 @@ class VlcjCheckThenSetAdvV1Test {
     }
 
     @Test
+    fun `VL-16 a buffering callback arriving while the same stall is being delivered is not told again`() {
+        listener.gated = true
+        val callbacks: VlcPlayerCallbacks = loadClip()
+        val holder: Thread = daemon { callbacks.buffering(10f) }
+        assertTrue(listener.entered.await(FakeVlcRuntime.WAIT_SECONDS, TimeUnit.SECONDS), "the first event never reached the listener")
+        val repeated: Thread = daemon { callbacks.buffering(10f) }
+        repeated.join(JOIN_MS)
+        assertTrue(!repeated.isAlive, "a repeated callback waited for the listener instead of being dropped")
+        listener.release.countDown()
+        holder.join(JOIN_MS)
+        assertEquals(1, listener.bufferingCalls.get(), "one stall, told once")
+    }
+
+    @Test
+    fun `VL-17 a size callback arriving while the same size is being delivered is not told again`() {
+        listener.gated = true
+        val callbacks: VlcPlayerCallbacks = loadClip()
+        val holder: Thread = daemon { callbacks.bufferFormat(32, 24) }
+        assertTrue(listener.entered.await(FakeVlcRuntime.WAIT_SECONDS, TimeUnit.SECONDS), "the first event never reached the listener")
+        val repeated: Thread = daemon { callbacks.bufferFormat(32, 24) }
+        repeated.join(JOIN_MS)
+        assertTrue(!repeated.isAlive, "a repeated callback waited for the listener instead of being dropped")
+        listener.release.countDown()
+        holder.join(JOIN_MS)
+        assertEquals(1, listener.sizeCalls.get(), "one size change, told once")
+    }
+
+    @Test
     fun `VL-16 a stall decided later is never delivered earlier`() {
         val rounds: MutableList<String> = mutableListOf()
         run {

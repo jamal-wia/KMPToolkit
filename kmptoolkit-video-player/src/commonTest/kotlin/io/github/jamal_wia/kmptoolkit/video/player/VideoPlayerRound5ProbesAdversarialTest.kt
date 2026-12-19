@@ -1,5 +1,9 @@
 package io.github.jamal_wia.kmptoolkit.video.player
 
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -49,6 +53,29 @@ class VideoPlayerRound5ProbesAdversarialTest {
     }
 
     @Test
+    fun `five thousand prepares each replaced by the next unwind without a stack overflow and the last one wins`() = runTest {
+        val engine = GatedEngine()
+        val player: VideoPlayer = createVideoPlayer(engine, VideoPlayerConfig(), StandardTestDispatcher(testScheduler))
+        try {
+            withTimeout(60_000) {
+                val calls: MutableList<Job> = mutableListOf()
+                repeat(CHAIN) { index: Int ->
+                    calls += launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+                        player.prepare(VideoSource.Asset("clip-$index.mp4"))
+                    }
+                }
+                engine.open.complete(Unit)
+                calls.forEach { it.join() }
+            }
+            assertEquals(VideoPlayerState.Ready(10_000L), player.stateFlow.value)
+            assertEquals(1, engine.maxActive, "two loads ran on the engine at once")
+        } finally {
+            player.release()
+        }
+        assertEquals(1, engine.disposes)
+    }
+
+    @Test
     fun `unload during a load followed at once by a prepare never loads under the unwinding load`() = runTest {
         val engine = GatedEngine()
         val player: VideoPlayer = createVideoPlayer(engine, VideoPlayerConfig(), StandardTestDispatcher(testScheduler))
@@ -67,5 +94,9 @@ class VideoPlayerRound5ProbesAdversarialTest {
         } finally {
             player.release()
         }
+    }
+
+    private companion object {
+        const val CHAIN: Int = 5_000
     }
 }
