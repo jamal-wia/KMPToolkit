@@ -205,6 +205,40 @@ The one hold of an object that loads one source after another (the players). A l
 one before with `adopt`, replaces it with `acquire` (new hold first, then the old one is released) and gives back
 what it still owns with `release` if it fails. Owners are compared by identity.
 
+## `EndOfPlaybackArbiter` (iOS only, package `...core`)
+
+```kotlin
+public interface EndOfPlaybackPort<S : Any> {
+    public val durationMs: Long               // 0 when unknown
+    public val clockMs: Long
+    public val pendingTargetMs: Long?         // the latest seek accepted and not completed
+    public val wantsToPlay: Boolean
+    public val isLooping: Boolean
+    public fun isPending(seek: S): Boolean
+    public fun targetMsOf(seek: S): Long
+    public fun seekToStart(): S
+    public fun resumeIfPlaying()
+    public fun runBehindQueued(block: () -> Unit)
+    public fun refresh()
+    public fun reportCompletion()
+}
+
+public class EndOfPlaybackArbiter<S : Any>(port: EndOfPlaybackPort<S>) {
+    public fun seek(seek: S, apply: () -> Unit)
+    public fun start(): Boolean
+    public fun playedToEnd()
+}
+```
+
+Both are `@ToolkitInternalApi`. One arbiter per loaded source, every call and every port member on the main thread
+(`pendingTargetMs` reflects seeks accepted on any thread).
+
+| Behaviour | Contract |
+|---|---|
+| `seek` | Calls `apply` to hand the seek to the player. A seek away from a reached, unreported end supersedes that end and resumes a playing source. |
+| `start` | `true` when served by a looping restart, because the latest seek rests on the end of a looping source; otherwise the engine plays. |
+| `playedToEnd` | A superseded end is neither reported nor restarted. Otherwise a looping source restarts, and any other source is refreshed and reports completion. |
+
 ## `SharedAudioEngine` (iOS only, package `...core.audio`)
 
 ```kotlin

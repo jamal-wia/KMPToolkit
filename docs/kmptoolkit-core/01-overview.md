@@ -24,6 +24,8 @@ It holds these things:
 - **`SharedAudioSession` and `SharedAudioEngine`** (iOS only, package `...core.audio`) — the one
   place that configures the process-wide `AVAudioSession` from what its holders need, and the one
   `AVAudioEngine` the suite's audio shares. The recorder, the audio player and the video player use them.
+- **`EndOfPlaybackArbiter` and `EndOfPlaybackPort`** (iOS only) — the end-of-playback rule both `AVPlayer` engines,
+  of the audio player and the video player, apply to an end, a seek and a looping restart.
 - **`AppAudioBus`** (iOS only, same package) — how the audio of the suite's `AVPlayer`s, which does not
   pass through that engine, reaches app-audio capture.
 - **The Android audio owners** (`AudioModeOwner` and `CommunicationDeviceOwner`, package `core.audio`): the only places the
