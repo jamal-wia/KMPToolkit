@@ -172,7 +172,14 @@ class JavaFxSpeedAndSeekOrderR7AdversarialTest {
                     if (rate == 2.0) break
                     Thread.sleep(20L)
                 }
-                if (rate != 2.0) failures += "trial $trial: the rate property reads $rate after a speed of 2 was given right after the wrap"
+                // The status and two playhead reads tell a player that stopped moving from a speed that was never given.
+                if (rate != 2.0) {
+                    val inspected = runBlocking { engine.inspectPlayback() }
+                    val from: Long = engine.positionMs()
+                    Thread.sleep(500L)
+                    failures += "trial $trial: the rate property reads $rate after a speed of 2 was given right after the wrap; " +
+                        "status ${inspected?.status}, playhead $from then ${engine.positionMs()} ms 500 ms later"
+                }
             } finally {
                 player.release()
             }
