@@ -10,12 +10,13 @@ The flow itself, its states and its policy, are covered in
   An explanation on screen is restored; a pending settings trip is resolved on return.
 - With `refreshOnResume` (the default), `refresh()` runs on every resume, and at once when the
   composition is already resumed. A permission already held therefore makes a new flow `Granted` without
-  `start()`. A restored flow is refreshed even with `refreshOnResume = false`.
+  `start()`. A restored flow is refreshed even with `refreshOnResume = false`: on each resume while it is at `Idle`, so that
+  the answer to a dialog that was up during a recreation is picked up.
 - A change of `permission` gives a new flow at `Idle`. A change of `controller`, `policy` or
   `requiresFullAccess` gives a new flow that carries the previous state on, so **pass the same
   controller instance on every recomposition** (remember it, or take it from your dependency graph).
 - While the current flow is `Requesting` it stays the one returned, and the new one is built from what
-  the answer made of it. A `start()` that has not reached the system UI when the new flow is built
+  the answer made of it. A `start()` or `explanationAccepted()` that has not reached the system UI when the new flow is built
   finishes on the previous one.
 - A request started by `start()` belongs to the coroutine that called it. Launch it in a scope that lives
   as long as the composition, such as `rememberCoroutineScope()`. If the composition goes away with the
@@ -38,7 +39,8 @@ The screen that builds the flow knows why it asks, so it words each moment for t
 
 A flow that must outlive the composition belongs in a `ViewModel`, with
 [its state saved by you](../kmptoolkit-permission/03-guide.md#saving-the-state). Pass the owner's scope to
-the host: its default is cancelled when an activity is recreated, which would abandon the request.
+the host: its default is cancelled when an activity is recreated, which would abandon the request. If a
+controller of your own can throw from `request`, the exception goes to that scope's `CoroutineExceptionHandler`.
 
 ```kotlin
 PermissionExplanationHost(viewModel.microphone, scope = viewModel.viewModelScope) { request ->

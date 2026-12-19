@@ -1,7 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.permission.compose
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
@@ -33,8 +32,9 @@ import kotlinx.coroutines.launch
  * [policy] or [requiresFullAccess] gives a new flow restored from the state of the previous one, so
  * pass the same [controller] instance on every recomposition. While the previous flow is in
  * [PermissionFlowState.Requesting] it is still the one returned, and the new one is built from what the
- * answer made of it. A [PermissionRequestFlow.start] that has not reached the system UI when the new
- * flow is built finishes on the previous one.
+ * answer made of it. A [PermissionRequestFlow.start] or [PermissionRequestFlow.explanationAccepted]
+ * that has not reached the system UI when the new flow is built finishes on the previous one. In the
+ * second case the new flow shows the same explanation again, over that system UI, until its next read.
  *
  * A request started by [PermissionRequestFlow.start] belongs to the coroutine that called it. Start it
  * in a scope that lives as long as this composition, such as `rememberCoroutineScope()`. A flow that
@@ -48,7 +48,7 @@ import kotlinx.coroutines.launch
  *   this composition resumes, which covers the return from a system screen. A composition that is
  *   already resumed reads the system at once, so a permission already held makes a new flow
  *   [PermissionFlowState.Granted] without [PermissionRequestFlow.start]. A restored flow is refreshed
- *   even when this is `false`.
+ *   even when this is `false`: on resume, until it is at a state other than [PermissionFlowState.Idle].
  */
 @Composable
 public fun rememberPermissionRequestFlow(
@@ -75,7 +75,11 @@ public fun rememberPermissionRequestFlow(
             val carried: PermissionFlowState? = holder.current
             val flow = PermissionRequestFlow(permission, controller, policy, requiresFullAccess)
             if (carried != null) flow.restore(carried)
-            BuiltFlow(flow, controller, isRestored = carried != null && carried != PermissionFlowState.Idle)
+            // With no flow applied yet, the state came out of a saved entry: an Idle one too may hide a
+            // request whose answer nobody received. A read still owed survives a rebuild.
+            val isRestored: Boolean = carried != null &&
+                (applied == null || applied.owesRead || carried != PermissionFlowState.Idle)
+            BuiltFlow(flow, controller, isRestored)
         }
     }
     // Only a composition that was applied may replace the flow whose state gets saved.
@@ -89,7 +93,17 @@ public fun rememberPermissionRequestFlow(
             onPauseOrDispose { refresh.cancel() }
         }
     } else if (built.isRestored) {
-        LaunchedEffect(built) { built.flow.refresh() }
+        val scope: CoroutineScope = rememberCoroutineScope()
+        // On resume rather than once: under a system dialog a recreated activity is not yet, or only
+        // briefly, resumed, so the answer is there at a later resume. Stops at the first state but Idle.
+        LifecycleResumeEffect(built) {
+            val refresh: Job? = if (built.owesRead) {
+                scope.launch { built.owesRead = built.flow.refresh() == PermissionFlowState.Idle }
+            } else {
+                null
+            }
+            onPauseOrDispose { refresh?.cancel() }
+        }
     }
     return built.flow
 }
@@ -105,6 +119,9 @@ private class BuiltFlow(
     private val controller: PermissionController,
     val isRestored: Boolean,
 ) {
+    /** A restored flow that is not refreshed on every resume still has to read the system. */
+    var owesRead: Boolean = isRestored
+
     fun isBuiltFrom(
         permission: Permission,
         controller: PermissionController,

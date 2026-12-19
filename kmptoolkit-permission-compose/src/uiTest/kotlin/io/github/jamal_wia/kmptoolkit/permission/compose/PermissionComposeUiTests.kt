@@ -461,6 +461,26 @@ abstract class PermissionComposeUiTests {
     }
 
     @Test
+    fun `without refreshOnResume an answer given after a recreation is read on the next resume`() =
+        runComposeUiTest {
+            val screen = Screen(this, fake(PermissionStatus.NotDetermined), refreshOnResume = false)
+            screen.act { screen.fake.holdRequests = true }
+            screen.start()
+
+            recreate(screen.host)
+            assertEquals(PermissionFlowState.Idle, screen.state)
+            screen.act { screen.fake.setStatus(CAMERA, PermissionStatus.Granted) }
+            screen.leaveAndReturn()
+
+            assertEquals(PermissionFlowState.Granted, screen.state)
+
+            // Once it has something, the restored flow is not refreshed on resume any more.
+            screen.act { screen.fake.setStatus(CAMERA, PermissionStatus.PermanentlyDenied) }
+            screen.leaveAndReturn()
+            assertEquals(PermissionFlowState.Granted, screen.state)
+        }
+
+    @Test
     fun `a request on a system screen is restored as a pending trip`() = runComposeUiTest {
         val screen = Screen(
             this,
