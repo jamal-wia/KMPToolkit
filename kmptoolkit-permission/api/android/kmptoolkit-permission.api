@@ -802,3 +802,14 @@ public final class io/github/jamal_wia/kmptoolkit/permission/RequestSurface : ja
 	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/permission/RequestSurface;
 }
 
+public final class io/github/jamal_wia/kmptoolkit/permission/ServiceSettingsScreen : io/github/jamal_wia/kmptoolkit/activity/SystemScreenKind {
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;)V
+	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;
+	public final fun copy (Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;)Lio/github/jamal_wia/kmptoolkit/permission/ServiceSettingsScreen;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/permission/ServiceSettingsScreen;Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/permission/ServiceSettingsScreen;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getService ()Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
