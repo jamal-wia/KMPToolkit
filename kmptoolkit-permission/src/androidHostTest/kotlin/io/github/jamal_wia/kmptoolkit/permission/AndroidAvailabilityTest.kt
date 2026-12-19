@@ -85,6 +85,11 @@ class AndroidAvailabilityTest {
         location: Boolean,
         bluetooth: Boolean,
     ): PermissionAvailability {
+        if (entry == AndroidPermission.NearbyWifiDevices && !location &&
+            sdk in Build.VERSION_CODES.P..Build.VERSION_CODES.S_V2
+        ) {
+            return locationOff
+        }
         val feature: String = ownFeature[entry] ?: return PermissionAvailability.Available
         if (feature !in present) return PermissionAvailability.HardwareAbsent
         return when (entry) {
@@ -118,6 +123,22 @@ class AndroidAvailabilityTest {
                     )
                 }
             }
+        }
+    }
+
+    @Test
+    fun `nearby Wi-Fi devices need the location service from API 28 to 32 only`() = runTest {
+        setLocation(false)
+        val expected: Map<Int, PermissionAvailability> = mapOf(
+            Build.VERSION_CODES.O_MR1 to PermissionAvailability.Available,
+            Build.VERSION_CODES.P to locationOff,
+            Build.VERSION_CODES.S_V2 to locationOff,
+            Build.VERSION_CODES.TIRAMISU to PermissionAvailability.Available,
+        )
+        for ((sdk, availability) in expected) {
+            val controller: AndroidPermissionController = testController(application, InMemoryKeyValueStorage(), sdkInt = sdk)
+
+            assertEquals(availability, controller.availability(AndroidPermission.NearbyWifiDevices), "API $sdk")
         }
     }
 
@@ -193,7 +214,7 @@ class AndroidAvailabilityTest {
     @Test
     fun `a Bluetooth read refused for a missing permission reads Available and is logged once`() = runTest {
         val warnings = Warnings()
-        val controller = throwingController(warnings, bluetooth = { throw SecurityException("BLUETOOTH") })
+        val controller: AndroidPermissionController = throwingController(warnings, bluetooth = { throw SecurityException("BLUETOOTH") })
 
         repeat(3) {
             assertEquals(PermissionAvailability.Available, controller.availability(CommonPermission.BluetoothConnect))
@@ -205,7 +226,7 @@ class AndroidAvailabilityTest {
     @Test
     fun `a throwing feature or location read reads Available and is logged once each`() = runTest {
         val warnings = Warnings()
-        val controller = throwingController(
+        val controller: AndroidPermissionController = throwingController(
             warnings,
             features = { error("package manager died") },
             location = { error("location manager died") },
@@ -220,7 +241,7 @@ class AndroidAvailabilityTest {
 
     @Test
     fun `no Bluetooth adapter is absent hardware`() = runTest {
-        val controller = throwingController(Warnings(), bluetooth = { null })
+        val controller: AndroidPermissionController = throwingController(Warnings(), bluetooth = { null })
         val entries: List<Permission> =
             listOf(CommonPermission.BluetoothConnect, CommonPermission.BluetoothScan, CommonPermission.BluetoothAdvertise)
 

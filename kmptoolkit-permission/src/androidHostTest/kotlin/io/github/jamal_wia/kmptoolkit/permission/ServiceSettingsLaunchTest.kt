@@ -66,7 +66,7 @@ class ServiceSettingsLaunchTest {
     @Test
     fun `false when nothing resolves`() {
         for (service in DeviceService.entries) {
-            val controller = controller { request ->
+            val controller: AndroidPermissionController = controller { request ->
                 request.startFirstResolvable { throw ActivityNotFoundException() }
             }
             assertFalse(controller.openServiceSettings(service), "$service")

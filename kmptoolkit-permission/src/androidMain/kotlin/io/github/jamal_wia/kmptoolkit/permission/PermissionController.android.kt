@@ -69,6 +69,9 @@ private val MIRRORABLE_ENTRIES: List<Permission> = CommonPermission.entries + li
     AndroidPermission.BodySensorsBackground,
 )
 
+/** How every Health Connect permission's name starts. */
+private const val HEALTH_PERMISSION_PREFIX: String = "android.permission.health."
+
 /** The value written under a [rationaleSeenKey]. Its presence is the flag; the text is for a human reading a dump. */
 private const val FLAG_SET: String = "true"
 
@@ -585,6 +588,14 @@ internal class AndroidPermissionController(
             if (radio == PermissionAvailability.Available && sdkInt < Build.VERSION_CODES.S) locationService() else radio
         }
 
+        // Below API 33 it is location, and from API 28 a Wi-Fi scan returns nothing with the service off.
+        AndroidPermission.NearbyWifiDevices ->
+            if (sdkInt in Build.VERSION_CODES.P..Build.VERSION_CODES.S_V2) {
+                locationService()
+            } else {
+                PermissionAvailability.Available
+            }
+
         else -> PermissionAvailability.Available
     }
 
@@ -613,28 +624,60 @@ internal class AndroidPermissionController(
     }
 
     /**
-     * A role and a runtime dialog show over the app; a special access, a device admin and, from
-     * API 30, background location take the user to a screen. A background permission whose
-     * foreground one is not granted shows nothing, as [request] does.
+     * A role and a runtime dialog show over the app; a special access and a device admin take the user
+     * to a screen, and so do the runtime permissions Android answers in Settings ([opensScreen]).
+     * [RequestSurface.None] where the system refuses without showing anything: a background permission
+     * without its foreground one, and notifications for an app targeting below API 33.
      */
     override fun requestSurface(permission: Permission, status: PermissionStatus): RequestSurface {
         if (!status.mayShowDialog()) return RequestSurface.None
         return when (val source: Permission = permission.statusSource()) {
             is AndroidPermission.SpecialAccess, is AndroidPermission.DeviceAdmin -> RequestSurface.SystemScreen
             is AndroidPermission.Role -> RequestSurface.SystemDialog
-            else -> {
-                val dialog: RuntimeRule.Dialog? = ruleOf(source) as? RuntimeRule.Dialog
-                val foreground: Permission? = foregroundOf(source)
-                when {
-                    dialog == null || (foreground != null && !isHeld(foreground)) -> RequestSurface.None
-                    sdkInt >= Build.VERSION_CODES.R &&
-                        Manifest.permission.ACCESS_BACKGROUND_LOCATION in dialog.androidPermissions ->
-                        RequestSurface.SystemScreen
-
-                    else -> RequestSurface.SystemDialog
-                }
-            }
+            else -> runtimeSurface(source)
         }
+    }
+
+    private fun runtimeSurface(source: Permission): RequestSurface {
+        val dialog: RuntimeRule.Dialog = ruleOf(source) as? RuntimeRule.Dialog ?: return RequestSurface.None
+        val strings: List<String> = dialog.androidPermissions
+        // Such an app cannot ask for notifications: the system shows its own prompt, on its own terms.
+        if (Manifest.permission.POST_NOTIFICATIONS in strings && targetSdk < Build.VERSION_CODES.TIRAMISU) {
+            return RequestSurface.None
+        }
+        val foreground: Permission? = foregroundOf(source) ?: rawForegroundOf(strings)
+        return when {
+            foreground != null && !isHeld(foreground) -> RequestSurface.None
+            opensScreen(strings) -> RequestSurface.SystemScreen
+            else -> RequestSurface.SystemDialog
+        }
+    }
+
+    /**
+     * Whether Android answers a request for [strings] on a Settings screen: any Health Connect
+     * permission from API 36; background location from API 30 and background body sensors from
+     * API 33, for an app targeting API 30 or higher (an older one gets a dialog linking to Settings).
+     */
+    private fun opensScreen(strings: List<String>): Boolean {
+        if (sdkInt >= Build.VERSION_CODES.BAKLAVA && strings.any { it.startsWith(HEALTH_PERMISSION_PREFIX) }) return true
+        if (targetSdk < Build.VERSION_CODES.R) return false
+        return (sdkInt >= Build.VERSION_CODES.R && Manifest.permission.ACCESS_BACKGROUND_LOCATION in strings) ||
+            (sdkInt >= Build.VERSION_CODES.TIRAMISU && Manifest.permission.BODY_SENSORS_BACKGROUND in strings)
+    }
+
+    /**
+     * The foreground entry of a background permission asked by its raw name, where the system rejects
+     * it without any UI unless that one is granted. A raw health permission has no single foreground
+     * entry: any health read permission serves.
+     */
+    private fun rawForegroundOf(strings: List<String>): Permission? = when {
+        sdkInt >= Build.VERSION_CODES.R && Manifest.permission.ACCESS_BACKGROUND_LOCATION in strings ->
+            CommonPermission.Location
+
+        sdkInt in Build.VERSION_CODES.TIRAMISU..Build.VERSION_CODES.VANILLA_ICE_CREAM &&
+            Manifest.permission.BODY_SENSORS_BACKGROUND in strings -> AndroidPermission.BodySensors
+
+        else -> null
     }
 
     /** Whether the grants of [permission], a runtime entry, make it usable right now; writes nothing. */

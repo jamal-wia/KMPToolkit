@@ -46,8 +46,16 @@ class AndroidRequestSurfaceTest {
         AndroidPermission.Runtime("android.permission.READ_PHONE_STATE"),
     )
 
-    private fun controller(sdk: Int): AndroidPermissionController =
-        testController(application, InMemoryKeyValueStorage(), sdkInt = sdk)
+    private fun controller(sdk: Int, targetSdk: Int = sdk): AndroidPermissionController =
+        testController(application, InMemoryKeyValueStorage(), sdkInt = sdk, targetSdk = targetSdk)
+
+    /** Runtime entries Android answers on a Settings screen on [sdk], for an app targeting [sdk]. */
+    private fun redirected(sdk: Int): Set<Permission> = buildSet {
+        if (sdk >= Build.VERSION_CODES.R) add(CommonPermission.LocationBackground)
+        if (sdk >= Build.VERSION_CODES.TIRAMISU) add(AndroidPermission.BodySensorsBackground)
+        // Health Connect from API 36.
+        if (sdk >= Build.VERSION_CODES.BAKLAVA) add(AndroidPermission.BodySensors)
+    }
 
     /** Entries with no runtime dialog on [sdk]: the capability needs no grant there. */
     private fun withoutDialog(sdk: Int): Set<Permission> = buildSet {
@@ -80,10 +88,7 @@ class AndroidRequestSurfaceTest {
                     assertEquals(RequestSurface.None, controller.requestSurface(entry, status), "$entry $status API $sdk")
                 }
                 val expected: RequestSurface = when {
-                    entry in screens -> RequestSurface.SystemScreen
-                    entry == CommonPermission.LocationBackground && sdk >= Build.VERSION_CODES.R ->
-                        RequestSurface.SystemScreen
-
+                    entry in screens || entry in redirected(sdk) -> RequestSurface.SystemScreen
                     entry in withoutDialog(sdk) -> RequestSurface.None
                     else -> RequestSurface.SystemDialog
                 }
@@ -108,6 +113,79 @@ class AndroidRequestSurfaceTest {
                 RequestSurface.SystemScreen,
                 controller(Build.VERSION_CODES.R).requestSurface(entry, PermissionStatus.NotDetermined),
                 "$entry",
+            )
+        }
+    }
+
+    @Test
+    fun `an app targeting below API 30 gets a dialog for background permissions`() {
+        shadowOf(application).grantPermissions(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.BODY_SENSORS,
+        )
+        val controller: AndroidPermissionController =
+            controller(Build.VERSION_CODES.TIRAMISU, targetSdk = Build.VERSION_CODES.Q)
+        for (entry in listOf(CommonPermission.LocationBackground, AndroidPermission.BodySensorsBackground)) {
+            assertEquals(
+                RequestSurface.SystemDialog,
+                controller.requestSurface(entry, PermissionStatus.NotDetermined),
+                "$entry",
+            )
+        }
+    }
+
+    @Test
+    fun `an app targeting below API 33 cannot ask for notifications on API 33`() {
+        val controller: AndroidPermissionController =
+            controller(Build.VERSION_CODES.TIRAMISU, targetSdk = Build.VERSION_CODES.S_V2)
+        val raw = AndroidPermission.Runtime(Manifest.permission.POST_NOTIFICATIONS)
+        for (entry in listOf(CommonPermission.Notifications, raw)) {
+            assertEquals(
+                RequestSurface.None,
+                controller.requestSurface(entry, PermissionStatus.NotDetermined),
+                "$entry",
+            )
+        }
+    }
+
+    @Test
+    fun `local network is a dialog for an app targeting API 37 on API 37`() {
+        assertEquals(
+            RequestSurface.SystemDialog,
+            controller(Build.VERSION_CODES.CINNAMON_BUN)
+                .requestSurface(AndroidPermission.LocalNetwork, PermissionStatus.NotDetermined),
+        )
+    }
+
+    @Test
+    fun `a background permission asked by its raw name shows nothing without the foreground grant`() {
+        val location = AndroidPermission.Runtime(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        val sensors = AndroidPermission.Runtime(Manifest.permission.BODY_SENSORS_BACKGROUND)
+        val cases: List<Pair<Permission, Int>> = listOf(
+            location to Build.VERSION_CODES.R,
+            sensors to Build.VERSION_CODES.TIRAMISU,
+        )
+        shadowOf(application).denyPermissions(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+            Manifest.permission.BODY_SENSORS,
+        )
+        for ((entry, sdk) in cases) {
+            assertEquals(
+                RequestSurface.None,
+                controller(sdk).requestSurface(entry, PermissionStatus.NotDetermined),
+                "$entry API $sdk",
+            )
+        }
+        shadowOf(application).grantPermissions(
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+            Manifest.permission.BODY_SENSORS,
+        )
+        for ((entry, sdk) in cases) {
+            assertEquals(
+                RequestSurface.SystemScreen,
+                controller(sdk).requestSurface(entry, PermissionStatus.NotDetermined),
+                "$entry API $sdk",
             )
         }
     }
