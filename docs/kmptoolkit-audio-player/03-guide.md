@@ -194,6 +194,18 @@ LaunchedEffect(url) {
 }
 ```
 
+On iOS a cancelled `prepare` also lets the audio session go, so other apps' music comes back for a moment. Where the
+next source follows at once (a playlist), do not cancel: keep one coroutine and let the newer `prepare` replace the
+older one.
+
+```kotlin
+LaunchedEffect(player) {
+    snapshotFlow { url }.collect { next ->   // url is Compose state
+        launch { player.prepare(AudioSource.Remote(next)) }
+    }
+}
+```
+
 `Idle`, not `Error`: nothing failed, the caller simply left. Reserving `Error` for real failures is
 what lets a UI show a retry button on `Error` without also showing one after every navigation.
 

@@ -6,10 +6,13 @@ import androidx.compose.runtime.RememberObserver
 import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlayer
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlayerConfig
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSource
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 /**
  * A [VideoPlayer] owned by the composition: created on first composition, loaded with [source], and
@@ -18,8 +21,9 @@ import kotlinx.coroutines.isActive
  * - **Creation** goes through [LocalVideoPlayerFactory], or the platform factory where none is
  *   provided. On desktop, where there is no platform factory, a missing provider is an
  *   [IllegalStateException] — see [LocalVideoPlayerFactory].
- * - **Loading.** Each new [source] (compared with `equals`) is prepared, cancelling a prepare of an
- *   older source still in flight. A `null` [source] unloads the player. A failed load is not thrown:
+ * - **Loading.** Each new [source] (compared with `equals`) is prepared, replacing a prepare of an
+ *   older source still in flight (on iOS the audio session is kept between the two). A `null` [source]
+ *   unloads the player. A failed load is not thrown:
  *   it is the player's [io.github.jamal_wia.kmptoolkit.video.player.VideoPlayerState.Error].
  * - **[autoPlay]** plays once each prepare succeeds. Changing it later does not start or stop the
  *   current source; it applies to the next prepare.
@@ -65,13 +69,25 @@ internal fun rememberOwnedVideoPlayer(
     val latestAutoPlay: State<Boolean> = rememberUpdatedState(autoPlay)
     val latestCanAutoPlay: State<() -> Boolean> = rememberUpdatedState(canAutoPlay)
 
-    LaunchedEffect(player, source) {
-        if (source == null) {
-            player.unload()
-        } else {
-            player.prepare(source)
-            // A prepare superseded by a newer source must not start the newer one early.
-            if (latestAutoPlay.value && isActive && latestCanAutoPlay.value()) player.play()
+    val latestSource: State<VideoSource?> = rememberUpdatedState(source)
+
+    // One effect for the player's life, not one per source: cancelling a prepare tells the player its caller gave up,
+    // and it lets go of what it holds across sources (the iOS audio session). A newer prepare replaces the older one.
+    LaunchedEffect(player) {
+        var newest = 0
+        snapshotFlow { latestSource.value }.collect { next: VideoSource? ->
+            val mine: Int = ++newest
+            if (next == null) {
+                player.unload()
+            } else {
+                // Undispatched: the prepare is under way before a later null can unload.
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    player.prepare(next)
+                    // A prepare superseded by a newer source must not start the newer one early.
+                    val current: Boolean = mine == newest && latestSource.value == next
+                    if (current && latestAutoPlay.value && isActive && latestCanAutoPlay.value()) player.play()
+                }
+            }
         }
     }
     return player

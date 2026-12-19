@@ -238,6 +238,8 @@ for the video player [`docs/kmptoolkit-video-player/07-migrating-to-8.md`](docs/
   asks for it where it paused or ducked others, and its monitor does when it ran alone. In the background a player
   leaves the session active until the app returns, so a playlist that unloads between items keeps playing. The video
   player lets the session go only after its teardown.
+- `kmptoolkit-video-player-compose`: a new `source` given while the previous one is still loading replaces that
+  prepare instead of cancelling it, so on iOS the audio session is not let go in between.
 - `kmptoolkit-video-player` (iOS): as the audio player, it claims the audio session at `play`, not at `prepare`, so a
   video loads during a phone call; music of other apps it stopped is told it may continue once the suite lets go of the
   session, also when the video player was the only holder. A looping source that is not playing is no longer set playing
