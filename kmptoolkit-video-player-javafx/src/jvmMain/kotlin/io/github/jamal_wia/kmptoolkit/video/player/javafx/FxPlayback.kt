@@ -1113,6 +1113,8 @@ internal class FxPlayback private constructor(
         private var startedNanos: Long? = null
         private var windowPosition: Double = Double.NaN
         private var windowNanos: Long = 0L
+        private var previousPosition: Double = Double.NaN
+        private var forwardTicks: Int = 0
 
         /** Forgets the anchor: the next tick becomes the anchor. */
         fun reset() {
@@ -1121,6 +1123,8 @@ internal class FxPlayback private constructor(
             startedNanos = null
             windowPosition = Double.NaN
             windowNanos = 0L
+            previousPosition = Double.NaN
+            forwardTicks = 0
         }
 
         /**
@@ -1129,23 +1133,29 @@ internal class FxPlayback private constructor(
          * [needMs] re-anchors every time), and a speed held on it would then never be given.
          */
         fun advanced(position: Double, nowNanos: Long, rateBound: Double, needMs: Double): Boolean =
-            moved(position, nowNanos, rateBound, needMs) || kept(position, nowNanos, needMs)
+            moved(position, nowNanos, rateBound, needMs) || kept(position, nowNanos, rateBound, needMs)
 
         /**
          * Whether the playhead has gone [needMs] forward over a window of [KEPT_WINDOW_NANOS] that began at least as long
-         * after the first tick, so that the native start-up and a stale first reading lie before it. A playhead that
-         * stands still, also one that jumped somewhere first, never answers true; a window without that advance, or a
-         * step back past its start, begins the next one.
+         * after the first tick, so that the native start-up and a stale first reading lie before it. The advance must be
+         * playback: no more than the clock allows over the window (see [moved]), and made in at least
+         * [KEPT_FORWARD_TICKS] forward steps, so a jump of a playhead that then stands never answers true here. A window
+         * that fails this, or a step back past its start, begins the next one.
          */
-        private fun kept(position: Double, nowNanos: Long, needMs: Double): Boolean {
+        private fun kept(position: Double, nowNanos: Long, rateBound: Double, needMs: Double): Boolean {
             val started: Long = startedNanos ?: nowNanos.also { startedNanos = it }
             if (nowNanos - started < KEPT_WINDOW_NANOS) return false
             val movedMs: Double = position - windowPosition
-            val full: Boolean = nowNanos - windowNanos >= KEPT_WINDOW_NANOS
-            if (full && movedMs >= needMs) return true
+            val elapsedNanos: Long = nowNanos - windowNanos
+            val full: Boolean = elapsedNanos >= KEPT_WINDOW_NANOS
+            if (position > previousPosition) forwardTicks++
+            previousPosition = position
+            val allowedMs: Double = elapsedNanos / 1_000_000.0 * max(1.0, rateBound) + RATE_SETTLE_CLOCK_SLACK_MS
+            if (full && forwardTicks >= KEPT_FORWARD_TICKS && movedMs >= needMs && movedMs <= allowedMs) return true
             if (windowPosition.isNaN() || movedMs < 0.0 || full) {
                 windowPosition = position
                 windowNanos = nowNanos
+                forwardTicks = 0
             }
             return false
         }
@@ -1367,6 +1377,9 @@ internal class FxPlayback private constructor(
 
         /** The window of [MovementGauge]'s second answer, and how long after the first tick it may begin. */
         private const val KEPT_WINDOW_NANOS: Long = 500_000_000L
+
+        /** How many ticks of such a window must have moved the playhead forward. */
+        private const val KEPT_FORWARD_TICKS: Int = 3
 
         /**
          * The time between two looks at a playhead after a doubted end (see [lookAtDoubtedEnd]): far longer than a

@@ -265,7 +265,7 @@ reshaped around the moments an app explains. Migration recipes:
 
 ### Fixed
 
-- `kmptoolkit-video-player-javafx` (and so `kmptoolkit-audio-player-javafx` over video): a speed set shortly after `play()`,
+- `kmptoolkit-video-player-javafx` (and `kmptoolkit-audio-player-javafx`, which plays through the same engine): a speed set shortly after `play()`,
   a seek or a loop wrap is no longer lost when the player plays on but reports its time unevenly; the playback stayed
   at normal speed for good.
 - `kmptoolkit-audio-player` (iOS): a seek back from a source that had just played to its end no longer lets the late

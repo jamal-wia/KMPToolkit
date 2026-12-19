@@ -85,7 +85,34 @@ class UnevenReadingsSpeedModelTest {
         }
     }
 
+    @Test
+    fun aSingleLaterStepForwardOfAStandingPlayheadGivesNoSpeed() = fxModel {
+        withPlayingEngine {
+            // The step back just before makes the first answer count afresh, so it rejects the jump as faster than the
+            // clock; the jump is late enough to fall inside a window of the second answer and small enough for its clock.
+            speedShortlyAfterPlay(this) { _, since ->
+                when {
+                    since < JUMP_AT_MS - TICK_MS -> 40.0
+                    since < JUMP_AT_MS -> 39.0
+                    else -> 439.0
+                }
+            }
+
+            assertEquals(1.0, native.rate, "a standing playhead was given a speed\n${native.log}")
+        }
+    }
+
+    @Test
+    fun aLaterJumpToTheEndOfAStandingPlayheadGivesNoSpeed() = fxModel {
+        withPlayingEngine {
+            speedShortlyAfterPlay(this) { _, since -> if (since < JUMP_AT_MS) 40.0 else TestClip.DURATION_MS.toDouble() }
+
+            assertEquals(1.0, native.rate, "a standing playhead was given a speed\n${native.log}")
+        }
+    }
+
     private companion object {
+        const val JUMP_AT_MS: Long = 1_200L
         const val TICK_MS: Long = 50L
         const val SPEED_AFTER_MS: Long = 250L
         const val WAIT_MS: Long = 2_000L
