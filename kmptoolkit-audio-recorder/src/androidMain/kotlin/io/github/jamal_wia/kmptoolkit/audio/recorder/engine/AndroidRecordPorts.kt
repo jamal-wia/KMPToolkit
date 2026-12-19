@@ -20,8 +20,6 @@ import android.media.AudioTimestamp
 import android.media.audiofx.AudioEffect
 import android.media.projection.MediaProjection
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ProcessingFeature
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import java.util.UUID
@@ -186,8 +184,7 @@ private class AndroidRecordPort(
         routingListener = null
         if (listener == null) return
         val added = AudioRouting.OnRoutingChangedListener { listener() }
-        // The listener only hands an event on, so the main looper is as good as any.
-        record.addOnRoutingChangedListener(added, Handler(Looper.getMainLooper()))
+        record.addOnRoutingChangedListener(added, AudioEventThread.handler)
         routingListener = added
     }
 

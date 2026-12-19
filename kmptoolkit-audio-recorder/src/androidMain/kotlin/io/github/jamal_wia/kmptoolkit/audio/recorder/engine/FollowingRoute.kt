@@ -32,7 +32,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * watched while it is up: one that goes down is given up like one that never came up. [wish], the recording's wish for
  * a built-in output, is told whether a headset is held, so that nothing else takes Bluetooth. A link that goes down
  * is waited for once more, with the fallback microphone pinned, before its headset is given up. Every
- * decision is made under [lock]; platform callbacks only submit to it, and events leave it in order, outside of it.
+ * decision is made under [lock]; platform callbacks come on their own thread and wait for it, and events leave it in
+ * order, outside of it.
  */
 internal class FollowingRoute(
     private val priority: List<HeadsetKind>,
@@ -66,8 +67,10 @@ internal class FollowingRoute(
 
     init {
         lock.exclusive {
+            // A platform event waits for the lock and runs on its own thread: submitted, it could be taken over by a
+            // caller that holds the lock, the main thread among them, with every system call it leads to.
             observing = devices.observe {
-                lock.submit { follow() }
+                lock.exclusive { follow() }
                 flush()
             }
             follow()
@@ -83,7 +86,7 @@ internal class FollowingRoute(
         // What was submitted while the lock was held ran inside it: its events leave here.
         flush()
         record.setRoutingListener {
-            lock.submit { onRouting(bound) }
+            lock.exclusive { onRouting(bound) }
             flush()
         }
     }

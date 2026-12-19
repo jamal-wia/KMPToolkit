@@ -119,6 +119,8 @@ written as the audio arrives.
   The length is a lower bound, short by at most what was waiting when the recording started, and the position is exact
   only to the platform buffer (half a second or more). Where the platform gives no timestamp nothing is detected.
 - The silencing monitor is best effort: a device that refuses to register it records as below API 29.
+- Device and routing changes are heard on one background thread of the library, never on the main looper: what answers
+  them (device lists, the call mode, the communication device) can take long on some devices.
 - Monitoring takes mono or stereo. No foreground service or wake lock is created.
 - `InputSelection.ConnectedHeadset`: `WIRED` is the headset jack (`TYPE_WIRED_HEADSET`), `USB` a USB headset or
   microphone, `BLUETOOTH` an LE headset before a classic one. A cable is taken as the preferred device; a Bluetooth

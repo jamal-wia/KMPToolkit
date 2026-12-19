@@ -11,8 +11,6 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioModeHold
 import io.github.jamal_wia.kmptoolkit.core.audio.CommunicationDeviceHold
@@ -54,8 +52,7 @@ internal class AndroidDeviceCatalog(context: Context) : DeviceCatalog {
 
             override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = onChange()
         }
-        // The callback only hands events on, so the main looper is as good as any and no thread can leak.
-        audioManager.registerAudioDeviceCallback(callback, Handler(Looper.getMainLooper()))
+        audioManager.registerAudioDeviceCallback(callback, AudioEventThread.handler)
         return AutoCloseable { audioManager.unregisterAudioDeviceCallback(callback) }
     }
 }

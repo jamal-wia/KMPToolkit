@@ -206,6 +206,8 @@ player joins the audio player, and the iOS audio and video modules share one aud
 
 ### Fixed
 
+- `kmptoolkit-audio-recorder` (Android): a headset connecting or a route changing no longer runs system calls (device
+  lists, the call mode, the communication device) on the main looper; the callbacks are heard on a thread of their own.
 - `kmptoolkit-core` (Android 12 and newer, used by `kmptoolkit-audio-recorder` and `kmptoolkit-audio-player`): the last
   release of the communication device no longer drops the choice the app made before the suite's first request. The
   device in force then is remembered and, at the last release, requested again when it was an external one (a
