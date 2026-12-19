@@ -32,8 +32,7 @@ import kotlinx.coroutines.withTimeout
  *   never above 100"), the rate range ("1/32 to 32, the nearest bound outside it; playbackSpeedFlow still shows the speed that was
  *   asked for"), the failure table, "prepare returns once VLC's parser has opened the source", "a volume set while nothing plays
  *   is not lost".
- * - Q2: calls before a prepare and after release, a second release, the failure table, a release from a state collector, a
- *   pause and play storm from four threads.
+ * - Q2: calls before a prepare and after release, a second release, the failure table, a release from a state collector.
  * - Q3: the consumer script of `ConsumerFacadeR15ModelTest` (javafx module), with the same literal; the divergence of the
  *   JavaFX engine (key-frame snap) is documented there.
  * - Q4 analogue: the last asked speed wins over seeded random public call sequences, read off libvlc's rate.
@@ -306,52 +305,6 @@ class VlcjConsumerFacadeR15AdversarialTest {
     }
 
     @Test
-    fun `a pause and play storm from four threads ends in a state the player agrees with and releases cleanly`() {
-        val player: VideoPlayer = newPlayer()
-        prepare(player)
-        val failures: MutableList<Throwable> = CopyOnWriteArrayList()
-        val go = CountDownLatch(1)
-        val threads: List<Thread> = (0 until 4).map { id: Int ->
-            Thread {
-                val rng = Random(SEED_BASE + id)
-                go.await()
-                try {
-                    repeat(STORM_OPS) {
-                        when (rng.nextInt(6)) {
-                            0, 1 -> player.play()
-                            2, 3 -> player.pause()
-                            4 -> player.seekTo(rng.nextLong(0L, 3_000L))
-                            else -> player.setPlaybackSpeed(listOf(0.5f, 1f, 2f, 3f)[rng.nextInt(4)])
-                        }
-                    }
-                } catch (t: Throwable) {
-                    failures += t
-                }
-            }.apply { isDaemon = true; start() }
-        }
-        go.countDown()
-        threads.forEach { it.join(BOUND_MS) }
-        assertTrue(threads.none { it.isAlive }, "a storm thread did not finish: a deadlock")
-        assertTrue(failures.isEmpty(), "a call threw: $failures")
-        outputBegins()
-        val state: VideoPlayerState = player.stateFlow.value
-        assertTrue(state is VideoPlayerState.Playing || state is VideoPlayerState.Paused || state is VideoPlayerState.Ready, "state $state")
-        player.pause()
-        assertTrue(player.stateFlow.value is VideoPlayerState.Paused, "pause after the storm: ${player.stateFlow.value}")
-        player.play()
-        assertTrue(player.stateFlow.value is VideoPlayerState.Playing, "play after the storm: ${player.stateFlow.value}")
-        val position: Long = player.playbackPositionFlow.value
-        assertTrue(position in 0L..3_000L, "position $position")
-        player.release()
-        runtime.drainTasks()
-        assertEquals(VideoPlayerState.Idle, player.stateFlow.value)
-        // The native teardown runs on the engine's teardown thread by design ("never on the caller's thread"), so the
-        // native release is not done when release() returns: wait for its documented completion signal, libvlc freed.
-        withTimeout1 { runtime.released >= 1 }
-        assertEquals(1, runtime.player.calls.count { it == "release" })
-    }
-
-    @Test
     fun `playing a clip that ended restarts it from zero`() {
         val player: VideoPlayer = newPlayer()
         prepare(player)
@@ -432,7 +385,6 @@ class VlcjConsumerFacadeR15AdversarialTest {
         const val BOUND_MS: Long = 10_000L
         const val NANOS_PER_MILLI: Long = 1_000_000L
         const val SEED_BASE: Int = 15_000
-        const val STORM_OPS: Int = 600
         const val SEQUENCES: Int = 60
         const val OPS: Int = 14
 

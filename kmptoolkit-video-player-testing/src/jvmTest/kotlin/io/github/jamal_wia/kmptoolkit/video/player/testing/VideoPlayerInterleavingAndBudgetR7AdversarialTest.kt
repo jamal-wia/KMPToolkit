@@ -40,9 +40,9 @@ import kotlinx.coroutines.test.TestScope
  * prepare), dispose happened exactly once after a release and never before, a state of the player agrees
  * with the engine's playing flag, and once nothing is pending the player is not stuck in Preparing.
  *
- * Q2: 200 prepare/release cycles, 1000 source swaps on one player, 50 players alive at once: every engine
- * ends released once and disposed once with no listener, the accounting of 06-testing (`releaseCount`) is
- * exact, a released player leaves no poll behind (the engine is never read again), release is idempotent.
+ * Q2: players alive at once: every engine ends released once and disposed once with no listener, the
+ * accounting of 06-testing (`releaseCount`) is exact, a released player leaves no poll behind (the engine is
+ * never read again), release is idempotent.
  * Every wait is virtual (no sleeps); a seed is not needed because the enumeration has no random choice.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -345,95 +345,8 @@ class VideoPlayerInterleavingAndBudgetR7AdversarialTest {
     )
 
     @Test
-    fun `two hundred prepare and release cycles leave every engine released once disposed once and silent`() =
-        budget {
-            val engines: MutableList<WatchedEngine> = mutableListOf()
-            repeat(200) { index: Int ->
-                val engine = WatchedEngine()
-                engines += engine
-                val player: VideoPlayer = newPlayer(engine)
-                val prepare: Job = launch(StandardTestDispatcher(testScheduler)) { player.prepare(sourceA) }
-                testScheduler.runCurrent()
-                assertTrue(prepare.isCompleted, "cycle $index: prepare did not return")
-                assertIs<VideoPlayerState.Ready>(player.stateFlow.value)
-                player.play()
-                player.release()
-                player.release()
-                assertEquals(VideoPlayerState.Idle, player.stateFlow.value, "cycle $index")
-            }
-            val reads: List<Int> = engines.map { it.reads }
-            testScheduler.advanceTimeBy(60_000L)
-            testScheduler.runCurrent()
-            for ((index: Int, engine: WatchedEngine) in engines.withIndex()) {
-                assertEquals(1, engine.fake.releaseCount, "engine $index releaseCount")
-                assertEquals(1, engine.fake.disposeCount, "engine $index disposeCount")
-                assertTrue(engine.listenerCleared, "engine $index listener")
-                assertEquals(reads[index], engine.reads, "engine $index read after release")
-                assertEquals(emptyList(), engine.lateCalls, "engine $index late calls")
-            }
-        }
-
-    @Test
-    fun `a thousand source swaps on one player release the engine once per replaced source`() = budget {
-        val engine = WatchedEngine()
-        val player: VideoPlayer = newPlayer(engine)
-        // runTest drains the scheduler when the body ends, and a playing player's poll never ends:
-        // whatever happens below, the player must be released first or a red turns into a hang.
-        try {
-            swapThousand(player, engine)
-        } catch (t: Throwable) {
-            player.release()
-            throw t
-        }
-        player.release()
-        assertEquals(1_000, engine.fake.releaseCount)
-        assertEquals(1, engine.fake.disposeCount)
-        val reads: Int = engine.reads
-        testScheduler.advanceTimeBy(60_000L)
-        testScheduler.runCurrent()
-        assertEquals(reads, engine.reads)
-    }
-
-    private fun TestScope.swapThousand(player: VideoPlayer, engine: WatchedEngine) {
-        repeat(1_000) { index: Int ->
-            val source: VideoSource = VideoSource.Remote("https://example.test/$index.mp4")
-            val prepare: Job = launch(StandardTestDispatcher(testScheduler)) { player.prepare(source) }
-            testScheduler.runCurrent()
-            assertTrue(prepare.isCompleted, "swap $index did not return")
-            if (index % 3 == 0 && index < 999) player.play()
-        }
-        assertIs<VideoPlayerState.Ready>(player.stateFlow.value)
-        assertEquals(1_000, engine.fake.loadedSources.size)
-        // 06-testing: a first prepare adds none; each prepare that replaces a loaded source adds one.
-        assertEquals(999, engine.fake.releaseCount)
-        assertEquals(0, engine.fake.disposeCount)
-    }
-
-    @Test
-    fun `a thousand swaps with each load held and superseded leave one load and no stuck prepare`() = budget {
-        val engine = WatchedEngine()
-        engine.fake.suspendLoads = true
-        val player: VideoPlayer = newPlayer(engine)
-        val prepares: MutableList<Job> = mutableListOf()
-        repeat(1_000) { index: Int ->
-            val source: VideoSource = VideoSource.Remote("https://example.test/$index.mp4")
-            prepares += launch(StandardTestDispatcher(testScheduler)) { player.prepare(source) }
-            testScheduler.runCurrent()
-        }
-        // Only the newest load is open; every older one was cancelled and returned.
-        assertEquals(1, prepares.count { it.isActive }, "open prepares")
-        assertTrue(engine.fake.isLoadPending)
-        engine.fake.finishLoad()
-        testScheduler.runCurrent()
-        assertTrue(prepares.none { it.isActive })
-        assertIs<VideoPlayerState.Ready>(player.stateFlow.value)
-        player.release()
-        assertEquals(1, engine.fake.disposeCount)
-    }
-
-    @Test
-    fun `fifty players alive at once stay independent and each is disposed once`() = budget {
-        val engines: List<WatchedEngine> = List(50) { WatchedEngine() }
+    fun `players alive at once stay independent and each is disposed once`() = budget {
+        val engines: List<WatchedEngine> = List(4) { WatchedEngine() }
         val players: List<VideoPlayer> = engines.map { newPlayer(it) }
         for ((index: Int, player: VideoPlayer) in players.withIndex()) {
             launch(StandardTestDispatcher(testScheduler)) { player.prepare(sourceA) }

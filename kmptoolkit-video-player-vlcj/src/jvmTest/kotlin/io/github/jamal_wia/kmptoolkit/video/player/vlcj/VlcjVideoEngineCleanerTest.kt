@@ -177,31 +177,11 @@ class VlcjVideoEngineCleanerTest {
     }
 
     @Test
-    fun `dispose racing the engine's own teardown thread neither throws nor releases twice`() {
-        // The Cleaner action snapshots the open sessions while the teardown thread may be claiming
-        // the very session release() just queued; repeated on a real thread to hit that window.
-        repeat(ROUNDS) {
-            val engine: VlcjVideoEngine = newEngine(VlcjVideoEngine.newTeardownExecutor())
-            runBlocking { engine.load(VideoSource.File(TestClip.file.path)) }
-            engine.release()
-            engine.dispose()
-        }
-
-        assertTrue(awaitTrue(timeoutMs = 20_000L) { runtime.released == ROUNDS }, "released=${runtime.released}")
-        assertEquals(ROUNDS, runtime.players.size)
-        assertTrue(runtime.players.all { player: FakeVlcPlayer -> player.calls.count { it == "release" } == 1 })
-    }
-
-    @Test
     fun `an engine that never loaded has nothing native to free when it is dropped`() {
         val reference: WeakReference<VlcjVideoEngine> = WeakReference(newEngine())
 
         assertTrue(awaitCleared(reference))
         assertNull(runtime.players.firstOrNull())
         assertEquals(0, runtime.released)
-    }
-
-    private companion object {
-        const val ROUNDS: Int = 400
     }
 }

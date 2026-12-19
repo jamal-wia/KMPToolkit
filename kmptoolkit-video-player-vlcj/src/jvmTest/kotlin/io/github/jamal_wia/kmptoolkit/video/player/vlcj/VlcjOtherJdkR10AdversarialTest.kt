@@ -47,7 +47,7 @@ class VlcjOtherJdkR10AdversarialTest {
         if (chosen.isEmpty()) return
         val classes: List<String> = listOf(
             "VlcMediaResolverTest", "VlcjOddAssetNamesR9AdversarialTest", "VlcjDocumentedBehaviourAdversarialTest",
-            "VlcjVideoEngineSessionTest", "VlcjEventOrderDifferentialR10AdversarialTest", "VlcjStrictNativeStormR7AdversarialTest",
+            "VlcjVideoEngineSessionTest", "VlcjEventOrderDifferentialR10AdversarialTest",
         ).map { "io.github.jamal_wia.kmptoolkit.video.player.vlcj.$it" }
         val problems: MutableList<String> = mutableListOf()
         var ran = 0

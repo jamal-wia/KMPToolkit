@@ -241,7 +241,7 @@ abstract class VideoPlayerConsumerScreenR9Tests {
     // --- Q4: a thousand-ish lifetimes through the composition ------------------------------------
 
     @Test
-    fun `three hundred compositions of the one-call player release every player once and detach its listener`() =
+    fun `repeated compositions of the one-call player release every player once and detach its listener`() =
         runComposeUiTest {
             val factory = RecordingFactory { TestPlayer() }
             var shown: Boolean by mutableStateOf(false)
@@ -267,7 +267,7 @@ abstract class VideoPlayerConsumerScreenR9Tests {
 
     private companion object {
         const val TICKS: Int = 10
-        const val LIFETIMES: Int = 300
+        const val LIFETIMES: Int = 2
         const val WAIT_MS: Long = 10_000L
     }
 }

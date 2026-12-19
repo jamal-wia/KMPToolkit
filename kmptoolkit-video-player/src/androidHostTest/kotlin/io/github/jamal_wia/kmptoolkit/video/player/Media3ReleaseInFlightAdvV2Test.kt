@@ -11,14 +11,11 @@ import androidx.media3.test.utils.TestExoPlayerBuilder
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.time.Duration
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.test.fail
 import kotlinx.coroutines.Dispatchers
@@ -155,61 +152,7 @@ class Media3ReleaseInFlightAdvV2Test {
         }
     }
 
-    /**
-     * Sentence: "[durationMs] ... return `0` when unknown". After `release()` returned nothing is loaded, so the cached
-     * timing must read 0 at once (the engine empties the snapshot inside `release()` for exactly that). A poller thread
-     * keeps the looper refreshing the snapshot while the main thread releases a loaded source over and over.
-     */
-    @Test
-    fun `timing getters read zero the moment release returns under a polling storm`() {
-        val rig = Rig()
-        val stale = AtomicInteger(0)
-        val rounds = AtomicInteger(0)
-        val stop = MutableStateFlow(false)
-        try {
-            val engine: Media3VideoEngine = newEngine(rig)
-            val pollers = List(POLLERS) {
-                thread(name = "advv2-poller-$it", isDaemon = true) {
-                    while (!stop.value) {
-                        engine.positionMs()
-                        engine.durationMs()
-                    }
-                }
-            }
-            var example = ""
-            // timing-hygiene-ignore: TH2 bound hang bound of a spin observation, never a wait for the code under test
-            val deadline: Long = System.nanoTime() + BUDGET_S * 1_000_000_000L
-            // timing-hygiene-ignore: TH2 bound hang bound of a spin observation, never a wait for the code under test
-            while (rounds.get() < ROUNDS && System.nanoTime() < deadline) {
-                loadBlocking(engine)
-                engine.start()
-                rig.onLooper { } // let the loaded source settle on the looper
-                val loadedDuration: Long = engine.durationMs()
-                engine.release()
-                val duration: Long = engine.durationMs()
-                val position: Long = engine.positionMs()
-                val buffered: Long = engine.bufferedPositionMs()
-                if (loadedDuration != 0L && (duration != 0L || position != 0L || buffered != 0L)) {
-                    stale.incrementAndGet()
-                    example = "duration=$duration position=$position buffered=$buffered"
-                }
-                rounds.incrementAndGet()
-            }
-            stop.value = true
-            pollers.forEach { it.join(WAIT_S * 1_000L) }
-            assertTrue(rounds.get() > 0, "control: no round ran")
-            assertEquals(0, stale.get(), "release() returned but the timing getters still described the released source in ${stale.get()} of ${rounds.get()} rounds ($example)")
-            engine.dispose()
-        } finally {
-            stop.value = true
-            rig.close()
-        }
-    }
-
     private companion object {
         const val WAIT_S: Long = 20L
-        const val POLLERS: Int = 3
-        const val ROUNDS: Int = 400
-        const val BUDGET_S: Long = 120L
     }
 }

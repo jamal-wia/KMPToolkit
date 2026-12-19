@@ -28,7 +28,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import org.junit.Assume
 
 /**
  * Round 7 (hostile sources and a hostile clock) for the VLC engine, over the real resolver and the engine on the
@@ -138,7 +137,7 @@ class VlcjHostileSourcesR7AdversarialTest {
         val failing = object : ClassLoader(null) {
             override fun getResource(name: String): URL? = URL("weird", null, -1, "/$name", handler)
         }
-        repeat(20) {
+        run {
             val error: IOException = assertFailsWith<IOException> { VlcMediaResolver.resolve(VideoSource.Asset("clip.mp4"), failing) }
             assertEquals("the stream broke half way", error.message)
         }

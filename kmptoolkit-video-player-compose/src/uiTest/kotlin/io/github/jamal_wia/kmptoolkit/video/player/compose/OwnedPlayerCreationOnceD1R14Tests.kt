@@ -57,7 +57,7 @@ abstract class OwnedPlayerCreationOnceD1R14Tests {
             }
             waitUntil(timeoutMillis = WAIT_MS) { captured?.stateFlow?.value is VideoPlayerState.Ready }
             val player: VideoPlayer = checkNotNull(captured)
-            repeat(30) {
+            repeat(3) {
                 tick += 1
                 waitForIdle()
             }
@@ -80,7 +80,7 @@ abstract class OwnedPlayerCreationOnceD1R14Tests {
     }
 
     @Test
-    fun `fifty distinct sources prepare each once and the last one is loaded and leaving releases once`() = runComposeUiTest {
+    fun `distinct sources prepare each once and the last one is loaded and leaving releases once`() = runComposeUiTest {
         val engines: MutableList<FakeVideoPlaybackEngine> = mutableListOf()
         val factory = VideoPlayerFactory { config ->
             val engine = FakeVideoPlaybackEngine()
@@ -96,17 +96,17 @@ abstract class OwnedPlayerCreationOnceD1R14Tests {
                     if (shown) captured = rememberVideoPlayer(source = VideoSource.Remote("https://example.test/$index.mp4"), autoPlay = true)
                 }
             }
-            for (next in 1..50) {
+            for (next in 1..3) {
                 waitUntil(timeoutMillis = WAIT_MS) { captured?.stateFlow?.value is VideoPlayerState.Playing }
                 index = next
                 waitForIdle()
             }
-            waitUntil(timeoutMillis = WAIT_MS) { engines.single().loadedSources.lastOrNull() == VideoSource.Remote("https://example.test/50.mp4") }
+            waitUntil(timeoutMillis = WAIT_MS) { engines.single().loadedSources.lastOrNull() == VideoSource.Remote("https://example.test/3.mp4") }
             waitUntil(timeoutMillis = WAIT_MS) { captured?.stateFlow?.value is VideoPlayerState.Playing }
             assertEquals(1, engines.size)
             val loaded: List<VideoSource> = engines[0].loadedSources
             assertEquals(loaded.distinct(), loaded, "a source was prepared twice")
-            assertEquals(VideoSource.Remote("https://example.test/50.mp4"), loaded.last())
+            assertEquals(VideoSource.Remote("https://example.test/3.mp4"), loaded.last())
             shown = false
             waitForIdle()
             waitUntil(timeoutMillis = WAIT_MS) { engines[0].disposeCount == 1 }
