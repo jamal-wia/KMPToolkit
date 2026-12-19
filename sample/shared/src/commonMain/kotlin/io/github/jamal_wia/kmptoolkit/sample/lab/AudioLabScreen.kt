@@ -106,6 +106,8 @@ private fun Transport(controller: LabController) {
     val recorder: AudioRecorder by controller.recorder.collectAsState()
     val state by recorder.state.collectAsState()
     val elapsed by recorder.elapsed.collectAsState()
+    val input by recorder.input.collectAsState()
+    Text("Input: " + (input?.let { "${it.kind} ${it.device?.name.orEmpty()}, ${it.sampleRate ?: "?"} Hz" } ?: "none"))
     Text("$state", style = MaterialTheme.typography.bodySmall)
     Text("elapsed $elapsed", style = MaterialTheme.typography.bodyLarge)
     Buttons {
@@ -166,6 +168,11 @@ private fun RequestForm(controller: LabController, settings: LabSettings) {
         Field("Process id (desktop process capture)", settings.processId) { text -> change { it.copy(processId = text) } }
     }
     Choice("Input", InputChoice.entries, settings.input, { it.label }) { choice -> change { it.copy(input = choice) } }
+    if (settings.input == InputChoice.CONNECTED_HEADSET) {
+        Choice("Headset priority", HeadsetOrder.entries, settings.headsetOrder, { it.label }) { order ->
+            change { it.copy(headsetOrder = order) }
+        }
+    }
     Switch("Bluetooth: prefer high quality", settings.preferHighQuality) { on -> change { it.copy(preferHighQuality = on) } }
     Text("Processing", style = MaterialTheme.typography.labelMedium)
     Buttons {
