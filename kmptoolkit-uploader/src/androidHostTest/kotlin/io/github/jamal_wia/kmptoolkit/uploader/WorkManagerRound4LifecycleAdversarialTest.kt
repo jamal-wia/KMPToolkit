@@ -81,7 +81,9 @@ class WorkManagerRound4LifecycleAdversarialTest {
     private fun serve(respond: (n: Int, socket: Socket) -> Unit) {
         thread(isDaemon = true) {
             while (!server.isClosed) {
-                val socket: Socket = runCatching { server.accept() }.getOrNull() ?: return@thread
+                // A failed accept (a queued connection its client already reset) must not end the peer: every later
+                // connection would wait in the backlog, unanswered.
+                val socket: Socket = runCatching { server.accept() }.getOrNull() ?: continue
                 val n: Int = connections.incrementAndGet()
                 connectionTimes += System.nanoTime()
                 synchronized(held) { held += socket }
@@ -104,6 +106,8 @@ class WorkManagerRound4LifecycleAdversarialTest {
     private fun answer(socket: Socket, status: String) {
         socket.getOutputStream().write("HTTP/1.1 $status\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".encodeToByteArray())
         socket.getOutputStream().flush()
+        // As announced: a socket kept after its answer costs a file descriptor per request of the retry storm.
+        socket.close()
     }
 
     private fun infos(id: String, config: UploadTransportConfig): List<WorkInfo> =

@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
@@ -20,6 +21,9 @@ import kotlinx.coroutines.flow.update
  * in `kmptoolkit-uploader-testing` is the first, and this module cannot depend on it without a
  * project cycle. That is a feature rather than a workaround: two implementations written against
  * the same written contract cross-check it, where one implementation confirming itself would not.
+ *
+ * Every write is one atomic step, as the contract demands: the tests that run the engine on real threads depend on it
+ * (a settle that read the list before a withdrawal and wrote it after would bring the withdrawn row back).
  */
 internal class TestUploaderStore(initial: List<UploaderItem> = emptyList()) : UploaderStore {
 
@@ -28,34 +32,37 @@ internal class TestUploaderStore(initial: List<UploaderItem> = emptyList()) : Up
     /** Set to throw once from the next [getAllActive], to simulate a transient storage failure. */
     var failNextGetAllActive: Throwable? = null
 
+    private val deleted: MutableStateFlow<List<String>> = MutableStateFlow(emptyList())
+
     /** Every id ever passed to [deleteById], including repeats — the duplicate-settle assertion. */
-    val deletedIds: MutableList<String> = mutableListOf()
+    val deletedIds: List<String> get() = deleted.value
 
     val items: List<UploaderItem> get() = state.value
 
     fun find(id: String): UploaderItem? = state.value.firstOrNull { it.id == id }
 
     override suspend fun insertKeep(record: UploaderItem): KeepResult {
-        val existing: UploaderItem? = conflict(record)
-        return when (existing?.state) {
-            UploaderItemState.PENDING, UploaderItemState.IN_FLIGHT -> KeepResult.Kept
-            UploaderItemState.PARKED -> {
-                state.value = state.value.filterNot { it.id == existing.id } + record
-                KeepResult.Inserted(existing)
-            }
-
-            null -> {
-                state.update { it + record }
-                KeepResult.Inserted(null)
+        while (true) {
+            val rows: List<UploaderItem> = state.value
+            val existing: UploaderItem? = conflict(rows, record)
+            when (existing?.state) {
+                UploaderItemState.PENDING, UploaderItemState.IN_FLIGHT -> return KeepResult.Kept
+                UploaderItemState.PARKED, null -> {
+                    if (state.compareAndSet(rows, rows.filterNot { it.id == existing?.id } + record)) {
+                        return KeepResult.Inserted(existing)
+                    }
+                }
             }
         }
     }
 
     override suspend fun insertReplace(record: UploaderItem): UploaderItem? {
         runOnce(beforeNextInsertReplace) { beforeNextInsertReplace = null }
-        val existing: UploaderItem? = conflict(record)
-        state.value = state.value.filterNot { it.id == existing?.id } + record
-        return existing
+        while (true) {
+            val rows: List<UploaderItem> = state.value
+            val existing: UploaderItem? = conflict(rows, record)
+            if (state.compareAndSet(rows, rows.filterNot { it.id == existing?.id } + record)) return existing
+        }
     }
 
     /**
@@ -128,10 +135,10 @@ internal class TestUploaderStore(initial: List<UploaderItem> = emptyList()) : Up
         expectedClaim: Long,
         disposition: FailureDisposition,
     ): Boolean {
-        val current: UploaderItem = guarded(id, expectedState, expectedClaim) ?: return false
-        when (disposition) {
-            FailureDisposition.DROP -> deleteById(id)
-            FailureDisposition.RETRY, FailureDisposition.PARK -> put(
+        val written: Boolean = transition(id, expectedState, expectedClaim) { current: UploaderItem ->
+            if (disposition == FailureDisposition.DROP) {
+                null
+            } else {
                 current.copy(
                     state = if (disposition == FailureDisposition.PARK) {
                         UploaderItemState.PARKED
@@ -143,9 +150,11 @@ internal class TestUploaderStore(initial: List<UploaderItem> = emptyList()) : Up
                     lastError = lastError,
                     leaseUntilEpochMillis = 0L,
                     claim = expectedClaim + 1,
-                ),
-            )
+                )
+            }
         }
+        if (!written) return false
+        if (disposition == FailureDisposition.DROP) deleted.update { it + id }
         runOnce(afterNextRecordFailure) { afterNextRecordFailure = null }
         return true
     }
@@ -157,14 +166,14 @@ internal class TestUploaderStore(initial: List<UploaderItem> = emptyList()) : Up
         expectedClaim: Long,
     ): Boolean {
         runOnce(beforeNextMarkInFlight) { beforeNextMarkInFlight = null }
-        val current: UploaderItem = guarded(id, expectedState, expectedClaim) ?: return false
-        put(
+        val written: Boolean = transition(id, expectedState, expectedClaim) { current: UploaderItem ->
             current.copy(
                 state = UploaderItemState.IN_FLIGHT,
                 leaseUntilEpochMillis = leaseUntilEpochMillis,
                 claim = expectedClaim + 1,
-            ),
-        )
+            )
+        }
+        if (!written) return false
         runOnce(afterNextMarkInFlight) { afterNextMarkInFlight = null }
         return true
     }
@@ -175,16 +184,14 @@ internal class TestUploaderStore(initial: List<UploaderItem> = emptyList()) : Up
         expectedState: UploaderItemState,
         expectedClaim: Long,
     ): Boolean {
-        val current: UploaderItem = guarded(id, expectedState, expectedClaim) ?: return false
-        put(
+        return transition(id, expectedState, expectedClaim) { current: UploaderItem ->
             current.copy(
                 state = UploaderItemState.PARKED,
                 lastError = lastError,
                 leaseUntilEpochMillis = 0L,
                 claim = expectedClaim + 1,
-            ),
-        )
-        return true
+            )
+        }
     }
 
     /** Test shorthand: parks [id] as it is right now — a park landing from elsewhere at this moment. */
@@ -193,19 +200,35 @@ internal class TestUploaderStore(initial: List<UploaderItem> = emptyList()) : Up
         park(id, lastError, current.state, current.claim)
     }
 
-    private fun guarded(id: String, expectedState: UploaderItemState, expectedClaim: Long): UploaderItem? =
-        find(id)?.takeIf { it.state == expectedState && it.claim == expectedClaim }
+    /**
+     * The guarded write as one atomic step: applies [change] (`null` removes the row) if the row of [id] is still in
+     * [expectedState] under [expectedClaim].
+     */
+    private fun transition(
+        id: String,
+        expectedState: UploaderItemState,
+        expectedClaim: Long,
+        change: (UploaderItem) -> UploaderItem?,
+    ): Boolean {
+        while (true) {
+            val rows: List<UploaderItem> = state.value
+            val current: UploaderItem = rows.firstOrNull { it.id == id } ?: return false
+            if (current.state != expectedState || current.claim != expectedClaim) return false
+            val updated: UploaderItem? = change(current)
+            val next: List<UploaderItem> = rows.mapNotNull { if (it.id == id) updated else it }
+            if (state.compareAndSet(rows, next)) return true
+        }
+    }
 
     override suspend fun deleteById(id: String) {
-        deletedIds += id
-        state.value = state.value.filterNot { it.id == id }
+        deleted.update { it + id }
+        state.update { rows: List<UploaderItem> -> rows.filterNot { it.id == id } }
     }
 
     override suspend fun deleteByTag(tag: String): List<UploaderItem> {
         runOnce(beforeNextDeleteByTag) { beforeNextDeleteByTag = null }
-        val (removed: List<UploaderItem>, kept: List<UploaderItem>) = state.value.partition { it.tag == tag }
-        state.value = kept
-        return removed
+        val rows: List<UploaderItem> = state.getAndUpdate { all: List<UploaderItem> -> all.filterNot { it.tag == tag } }
+        return rows.filter { it.tag == tag }
     }
 
     override fun observeByType(type: String): Flow<List<UploaderItem>> =
@@ -222,13 +245,9 @@ internal class TestUploaderStore(initial: List<UploaderItem> = emptyList()) : Up
         hook()
     }
 
-    private fun conflict(record: UploaderItem): UploaderItem? {
+    private fun conflict(rows: List<UploaderItem>, record: UploaderItem): UploaderItem? {
         val key: String = record.uniqueKey ?: return null
-        return state.value.firstOrNull { it.type == record.type && it.uniqueKey == key }
-    }
-
-    private fun put(updated: UploaderItem) {
-        state.value = state.value.map { if (it.id == updated.id) updated else it }
+        return rows.firstOrNull { it.type == record.type && it.uniqueKey == key }
     }
 }
 

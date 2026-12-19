@@ -108,14 +108,14 @@ class AndroidChannelAndNfcTest {
     }
 
     @Test
-    @Config(sdk = [Build.VERSION_CODES.N_MR1])
+    @Config(sdk = [25])
     fun `API 25 has no channels`() = runTest {
         assertEquals(PermissionAvailability.Available, controller().availability(orders))
         assertTrue(warnings.messages.isEmpty(), "${warnings.messages}")
     }
 
     @Test
-    @Config(sdk = [Build.VERSION_CODES.O])
+    @Config(sdk = [26])
     fun `API 26 reads the channel's switch`() = runTest {
         assertEquals(
             listOf(PermissionAvailability.Available, PermissionAvailability.Available, channelOff),
@@ -124,7 +124,7 @@ class AndroidChannelAndNfcTest {
     }
 
     @Test
-    @Config(sdk = [Build.VERSION_CODES.O_MR1])
+    @Config(sdk = [27])
     fun `API 27 reads the channel and no group`() = runTest {
         createGroup(blocked = false)
         createChannel(group = "shop")
@@ -133,7 +133,7 @@ class AndroidChannelAndNfcTest {
     }
 
     @Test
-    @Config(sdk = [Build.VERSION_CODES.P])
+    @Config(sdk = [28])
     fun `API 28 reports a blocked group before the channel`() = runTest {
         createGroup(blocked = true)
         createChannel(importance = NotificationManager.IMPORTANCE_NONE, group = "shop")
@@ -142,7 +142,7 @@ class AndroidChannelAndNfcTest {
     }
 
     @Test
-    @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
+    @Config(sdk = [33])
     fun `API 33 reads every channel state`() = runTest {
         assertEquals(
             listOf(PermissionAvailability.Available, PermissionAvailability.Available, channelOff),
@@ -151,7 +151,7 @@ class AndroidChannelAndNfcTest {
     }
 
     @Test
-    @Config(sdk = [Build.VERSION_CODES.TIRAMISU])
+    @Config(sdk = [33])
     fun `API 33 reads a channel in a group that is on`() = runTest {
         createGroup(blocked = false)
         createChannel(group = "shop")
@@ -299,11 +299,11 @@ class AndroidChannelAndNfcTest {
     }
 
     @Test
-    @Config(sdk = [Build.VERSION_CODES.P])
+    @Config(sdk = [28])
     fun `NFC settings below Android 10 are the settings screen`() = assertNfcScreens(listOf(Settings.ACTION_NFC_SETTINGS))
 
     @Test
-    @Config(sdk = [Build.VERSION_CODES.Q])
+    @Config(sdk = [29])
     fun `NFC settings from Android 10 offer the panel first`() =
         assertNfcScreens(listOf(Settings.Panel.ACTION_NFC, Settings.ACTION_NFC_SETTINGS))
 

@@ -1,5 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.video.player
 
+import io.github.jamal_wia.kmptoolkit.core.EndOfPlaybackArbiter
+import io.github.jamal_wia.kmptoolkit.core.EndOfPlaybackPort
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.AppAudioBus
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionCoordinator
@@ -164,6 +166,9 @@ internal class AvPlayerVideoEngine(
 
         /** Whether the app last asked to play ([start] without a later [pause]); a looping restart honours it. */
         var wantsToPlay: Boolean = false
+
+        /** What a reached end, a seek and a start mean for each other. Main thread only; set once, by [arbiterOf]. */
+        lateinit var end: EndOfPlaybackArbiter<PendingSeekSlot.Token>
     }
 
     // A cell (MutableStateFlow, nothing collects it): release() is non-suspending and may run on any
@@ -235,6 +240,19 @@ internal class AvPlayerVideoEngine(
             }
         }
 
+    /** Test hook: whether a seek AVPlayer has not finished yet is still held as the playhead (any thread). */
+    internal val hasPendingSeek: Boolean get() = session.value?.pendingSeek?.targetMs != null
+
+    /** Test hook: how the engine reads an item's clock, in milliseconds. Real AVFoundation unless a test replaces it. */
+    private class Clock(val millisOf: (AVPlayerItem) -> Long)
+
+    private val clockCell: MutableStateFlow<Clock> = MutableStateFlow(Clock { item -> item.currentTime().toMillis() })
+    internal var clockMsOf: (AVPlayerItem) -> Long
+        get() = clockCell.value.millisOf
+        set(value) {
+            clockCell.value = Clock(value)
+        }
+
     /** The session hold of the source that was played; null when the app owns the session. */
     private val sessionHold: AudioSessionHoldSlot? =
         if (managesAudioSession) AudioSessionHoldSlot(audioSession) else null
@@ -299,6 +317,7 @@ internal class AvPlayerVideoEngine(
         val asset = AVURLAsset(uRL = url, options = options)
         val item = AVPlayerItem(asset = asset)
         val loading = Session(asset, item, owner)
+        loading.end = arbiterOf(loading)
         onCreated(loading)
         // App-audio capture hears an AVPlayer only through a tap on its item.
         loading.untap = AppAudioBus.follow(item)
@@ -336,11 +355,13 @@ internal class AvPlayerVideoEngine(
             current.wantsToPlay = true
             // Every start claims again: the system may have deactivated the session since the last one.
             if (!claimSession(current)) return@onMain
-            val avPlayer: AVPlayer = player
-            avPlayer.play()
-            // Right after play() the player is usually still waiting to reach its rate, so the rate
-            // is assigned here too; assigning it only "while playing" would drop it.
-            avPlayer.rate = speed
+            if (!current.end.start()) {
+                val avPlayer: AVPlayer = player
+                avPlayer.play()
+                // Right after play() the player is usually still waiting to reach its rate, so the rate
+                // is assigned here too; assigning it only "while playing" would drop it.
+                avPlayer.rate = speed
+            }
             refresh(current)
         }
     }
@@ -384,7 +405,7 @@ internal class AvPlayerVideoEngine(
         current.positionMs.value = positionMs
         onMain {
             if (session.value !== current) return@onMain
-            seekPlayer(current, seek)
+            current.end.seek(seek) { seekPlayer(current, seek) }
         }
     }
 
@@ -475,8 +496,11 @@ internal class AvPlayerVideoEngine(
         if (session.value !== current) return
         val item: AVPlayerItem = current.item
 
-        val positionMs: Long = current.pendingSeek.targetMs ?: item.currentTime().toMillis()
-        current.durationMs.value = item.duration.toMillis()
+        val durationMs: Long = item.duration.toMillis()
+        // The item's clock runs a moment past the end before AVPlayer stops it: the end is the last playhead there is.
+        val positionMs: Long = current.pendingSeek.targetMs
+            ?: clockMsOf(item).let { clockMs: Long -> if (durationMs > 0L) minOf(clockMs, durationMs) else clockMs }
+        current.durationMs.value = durationMs
         current.positionMs.value = positionMs
         current.bufferedPositionMs.value = bufferedEndMs(item.loadedRangesMs(), positionMs)
 
@@ -516,23 +540,39 @@ internal class AvPlayerVideoEngine(
         }
     }
 
+    /** Main thread. The arbiter of [current]'s end over this engine. */
+    private fun arbiterOf(current: Session): EndOfPlaybackArbiter<PendingSeekSlot.Token> =
+        EndOfPlaybackArbiter(object : EndOfPlaybackPort<PendingSeekSlot.Token> {
+            override val durationMs: Long get() = current.item.duration.toMillis()
+            override val clockMs: Long get() = clockMsOf(current.item)
+            override val pendingTargetMs: Long? get() = current.pendingSeek.targetMs
+            override val wantsToPlay: Boolean get() = current.wantsToPlay
+            override val isLooping: Boolean get() = looping
+            override fun isPending(seek: PendingSeekSlot.Token): Boolean = current.pendingSeek.isLatest(seek)
+            override fun targetMsOf(seek: PendingSeekSlot.Token): Long = seek.targetMs
+            override fun seekToStart(): PendingSeekSlot.Token {
+                val seek: PendingSeekSlot.Token = current.pendingSeek.begin(0L)
+                current.positionMs.value = 0L
+                seekPlayer(current, seek)
+                return seek
+            }
+
+            override fun resumeIfPlaying() = onMain {
+                if (session.value === current && current.wantsToPlay) {
+                    player.play()
+                    player.rate = speed
+                }
+            }
+
+            override fun runBehindQueued(block: () -> Unit) = onMain { if (session.value === current) block() }
+            override fun refresh() = refresh(current)
+            override fun reportCompletion() = ifCurrent(current) { onCompleted() }
+        })
+
+    /** Main thread. The end of playback AVFoundation reported; see [EndOfPlaybackArbiter]. */
     private fun onPlayedToEnd(current: Session) {
         if (session.value !== current) return
-        if (looping) {
-            val seek: PendingSeekSlot.Token = current.pendingSeek.begin(0L)
-            current.positionMs.value = 0L
-            seekPlayer(current, seek)
-            // Only a source the app is playing restarts: a pause that ran before this notification stays a pause,
-            // and a source that was never started has no session hold.
-            if (current.wantsToPlay) {
-                val avPlayer: AVPlayer = player
-                avPlayer.play()
-                avPlayer.rate = speed
-            }
-        } else {
-            refresh(current)
-            ifCurrent(current) { onCompleted() }
-        }
+        current.end.playedToEnd()
     }
 
     private fun reportFailure(current: Session, error: NSError?) {
