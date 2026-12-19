@@ -97,6 +97,7 @@ class AndroidDownloaderCancelAllRound3Test {
         repeat(3000) { round: Int ->
             val calling = CountDownLatch(1)
             val enqueuedBefore: Int = port.enqueues.get()
+            // timing-hygiene-ignore: TH2 producer measures a request to place the cancel inside the next one
             val calledAt: Long = System.nanoTime()
             val caller = thread(name = "caller") {
                 calling.countDown()
@@ -106,10 +107,13 @@ class AndroidDownloaderCancelAllRound3Test {
             if (round % 2 == 0) {
                 // The request has its transfer, so this cancel certainly has a request to reach.
                 awaitProgress("round $round: the request never reached the port") { port.enqueues.get() > enqueuedBefore }
+                // timing-hygiene-ignore: TH2 producer measures a request to place the cancel inside the next one
                 requestNanos = System.nanoTime() - calledAt
             } else {
                 // The cancel lands at different points of the request, scaled to how long one takes here.
+                // timing-hygiene-ignore: TH2 producer the moment of the cancel
                 val until: Long = System.nanoTime() + requestNanos * (round % 60) / 50
+                // timing-hygiene-ignore: TH2 producer the moment of the cancel
                 while (System.nanoTime() < until) Thread.onSpinWait()
             }
             runBlocking { engine.cancelAllDownloads() }
@@ -142,8 +146,10 @@ class AndroidDownloaderCancelAllRound3Test {
 
     /** Yields until [done]; the bound only turns a request that never moves into a failure. */
     private fun awaitProgress(stuck: String, done: () -> Boolean) {
+        // timing-hygiene-ignore: TH2 bound the wait ends on [done]; this is the hang bound only
         val deadline: Long = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
         while (!done()) {
+            // timing-hygiene-ignore: TH2 bound the wait ends on [done]; this is the hang bound only
             assertTrue(System.nanoTime() < deadline, stuck)
             Thread.yield()
         }
