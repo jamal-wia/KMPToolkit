@@ -530,6 +530,7 @@ internal class AvEngineCapture(
          */
         private fun acquireSession(): AudioSessionHold {
             val options: AudioSessionOptions = iosRouteOptions(selection, request.playback)
+            val others: OtherAppsAudio = request.playbackOrDefault.otherApps
             fun need(asked: AudioSessionOptions, stops: Boolean) = AudioSessionNeed(
                 input = true,
                 // Measurement keeps the system's own processing away from the signal.
@@ -540,6 +541,7 @@ internal class AvEngineCapture(
                 },
                 options = asked,
                 owner = SESSION_OWNER,
+                resumesOthers = others == OtherAppsAudio.PAUSE || others == OtherAppsAudio.DUCK,
                 leavesOthersStopped = stops,
             )
             val stops: Boolean = request.playback?.otherApps == OtherAppsAudio.STOP

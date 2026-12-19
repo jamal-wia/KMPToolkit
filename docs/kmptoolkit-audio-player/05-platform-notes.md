@@ -195,7 +195,7 @@ under a recording stops it. What decides it:
 | A player alone, `resumeOtherApps = false` | no |
 | A recording, then playback with a player still loaded | when that player is unloaded or released |
 | A recording alone | when it ends |
-| Any holder that asked for others to stay stopped (`resumeOtherApps = false`, `OtherAppsAudio.STOP`) | no, unless another holder paused or lowered them and wants them back |
+| Any holder that asked for others to stay stopped (`resumeOtherApps = false`, `OtherAppsAudio.STOP`) | no, unless another holder paused or lowered them and wants them back, as a recording with `PAUSE` (its default) or `DUCK` does |
 | Only holders that mix with others (`OtherAppsAudio.MIX`), or only the video player | never deactivated |
 
 A pause or the end of a track keeps the hold: call `unload()` when the music of others should return. A `prepare` that

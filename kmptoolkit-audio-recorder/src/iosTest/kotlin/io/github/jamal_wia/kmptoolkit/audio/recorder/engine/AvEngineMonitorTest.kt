@@ -103,7 +103,8 @@ class AvEngineMonitorTest {
         monitor.stop()
 
         assertEquals(true, platform.nodes.single().closed)
-        assertEquals("restore", control.log.last())
+        // A monitor that ran alone stopped the music of other apps, which is told it may go on.
+        assertEquals(listOf("restore", "deactivate"), control.log.takeLast(2))
     }
 
     @Test

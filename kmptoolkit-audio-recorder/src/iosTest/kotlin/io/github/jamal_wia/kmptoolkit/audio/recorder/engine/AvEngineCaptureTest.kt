@@ -67,6 +67,8 @@ import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionRefusedException
 import platform.AVFAudio.AVAudioSessionInterruptionReasonKey
 import platform.AVFAudio.AVAudioSessionInterruptionReasonBuiltInMicMuted
 import kotlin.test.Test
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionNeed
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionHold
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.launch
@@ -98,6 +100,7 @@ internal class Control : AudioSessionControl {
         log += "activate"
     }
     override fun deactivate() { log += "deactivate" }
+    override fun deactivateQuietly() { log += "deactivateQuietly" }
     override fun restore(snapshot: SessionSnapshot) { log += "restore" }
     /** Runs inside [setPreferredInput], to land a call in the middle of a move. */
     var onPrefer: () -> Unit = {}
@@ -264,6 +267,39 @@ class AvEngineCaptureTest {
             null,
             mapOf<Any?, Any>(AVAudioSessionInterruptionTypeKey to type, AVAudioSessionInterruptionOptionKey to options),
         )
+    }
+
+    @Test
+    fun aRecordingThatPausedOrDuckedOthersGivesThemBackOverAPlayerToldToLeaveThemStopped() = runTest {
+        for ((others, resumed) in listOf(
+            OtherAppsAudio.PAUSE to true,
+            OtherAppsAudio.DUCK to true,
+            OtherAppsAudio.STOP to false,
+            OtherAppsAudio.MIX to false,
+        )) {
+            val control = Control()
+            val session = newAudioSessionCoordinator(control, NSNotificationCenter())
+            val capture = AvEngineCapture(
+                session = session,
+                host = newAudioEngineHost(Port()),
+                platform = CaptureFake(),
+                managesAudioSession = true,
+                eventDispatcher = UnconfinedTestDispatcher(),
+            )
+            val player: AudioSessionHold = session.acquire(
+                AudioSessionNeed(
+                    input = false,
+                    mode = AudioSessionMode.DEFAULT,
+                    owner = "player",
+                    leavesOthersStopped = true,
+                ),
+            )
+            capture.open(EngineOpenSpec(request(playback = PlaybackPolicy(otherApps = others)), 1), SinkFake())
+            capture.close()
+            player.release()
+
+            assertEquals(resumed, "deactivate" in control.log, "$others")
+        }
     }
 
     @Test

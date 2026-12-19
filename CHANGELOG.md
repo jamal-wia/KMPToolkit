@@ -227,7 +227,8 @@ player joins the audio player, and the iOS audio and video modules share one aud
 - `kmptoolkit-audio-player` (iOS): music of other apps stopped by a player, or by a recording followed by playback,
   is now told it may continue once the suite lets go of the session (`unload`, `release`, the end of the recording),
   whatever the order the holders are released in. The file player takes `resumeOtherApps` (default `true`); the live
-  player does the same for `otherApps = null`. A `prepare` that replaces a source keeps the session.
+  player does the same for `otherApps = null`. A `prepare` that replaces a source keeps the session. The recorder
+  asks for it where it paused or ducked others, and its monitor does when it ran alone.
 - `kmptoolkit-audio-recorder` (Android): a headset connecting or a route changing no longer runs system calls (device
   lists, the call mode, the communication device) on the main looper; the callbacks are heard on a thread of their own.
   This includes the built-in output routing of `kmptoolkit-core`, which the players use too.
