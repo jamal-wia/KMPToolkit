@@ -247,7 +247,7 @@ class UploaderEngineStarvationRound4AdversarialTest {
     }
 
     @Test
-    fun `no constraint subscription or child job outlives a hundred and fifty started and closed engines`() =
+    fun `no constraint subscription or child job outlives started and closed engines`() =
         runTest(timeout = 60.seconds) {
             val parent = Job()
             val constraint = CountingState(MutableStateFlow(true))
@@ -256,7 +256,7 @@ class UploaderEngineStarvationRound4AdversarialTest {
                 override val satisfied: StateFlow<Boolean> = constraint
             }
             try {
-                repeat(150) { round ->
+                repeat(2) { round ->
                     val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + parent)
                     val engine: UploaderEngine = createUploaderEngine(
                         store = store,

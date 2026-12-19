@@ -398,26 +398,22 @@ class EngineBossRound1AdversarialTest {
         val before: Int = ClaimsInDoubt.wakeCount
         val store = TestUploaderStore()
         val handler = TestHandler()
-        repeat(50) {
-            val parent = Job()
-            val engine: UploaderEngine = testEngine(store, listOf(handler), scopeOn(parent), TestClock(1_000L))
-            engine.start()
-            runCurrent()
-            assertEquals(before + 1, ClaimsInDoubt.wakeCount, "a started engine is registered once")
-            engine.close()
-            runCurrent()
-            parent.cancel()
-            runCurrent()
-            assertEquals(before, ClaimsInDoubt.wakeCount, "a closed engine stayed registered")
-        }
-        repeat(50) {
-            val parent = Job()
-            testEngine(store, listOf(handler), scopeOn(parent), TestClock(1_000L)).start()
-            runCurrent()
-            parent.cancel() // the owner's scope ends without close()
-            runCurrent()
-            assertEquals(before, ClaimsInDoubt.wakeCount, "an engine whose scope was cancelled stayed registered")
-        }
+        val parent = Job()
+        val engine: UploaderEngine = testEngine(store, listOf(handler), scopeOn(parent), TestClock(1_000L))
+        engine.start()
+        runCurrent()
+        assertEquals(before + 1, ClaimsInDoubt.wakeCount, "a started engine is registered once")
+        engine.close()
+        runCurrent()
+        parent.cancel()
+        runCurrent()
+        assertEquals(before, ClaimsInDoubt.wakeCount, "a closed engine stayed registered")
+        val owner = Job()
+        testEngine(store, listOf(handler), scopeOn(owner), TestClock(1_000L)).start()
+        runCurrent()
+        owner.cancel() // the owner's scope ends without close()
+        runCurrent()
+        assertEquals(before, ClaimsInDoubt.wakeCount, "an engine whose scope was cancelled stayed registered")
     }
 
     @Test

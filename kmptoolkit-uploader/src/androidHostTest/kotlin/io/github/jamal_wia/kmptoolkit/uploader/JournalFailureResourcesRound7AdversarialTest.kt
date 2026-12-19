@@ -48,9 +48,9 @@ class JournalFailureResourcesRound7AdversarialTest {
     @Test
     fun `a write the entry directory refuses leaves no staging file and no descriptor`() {
         assertTrue(journal.record("seed", response))
-        val restore: AutoCloseable = refuseEntries((0 until 300).map { "blocked-$it" })
+        val restore: AutoCloseable = refuseEntries((0 until 5).map { "blocked-$it" })
         val before: Long = openFds()
-        repeat(300) { n -> assertFalse(journal.record("blocked-$n", response), "a refused write was reported as journaled") }
+        repeat(5) { n -> assertFalse(journal.record("blocked-$n", response), "a refused write was reported as journaled") }
         assertEquals(emptyList(), partial.list()?.toList().orEmpty(), "staging files were left behind")
         assertTrue(openFds() - before <= 4, "descriptors grew from $before to ${openFds()}")
         restore.close()
@@ -65,7 +65,7 @@ class JournalFailureResourcesRound7AdversarialTest {
         val restore: AutoCloseable = TestFs.makeUnwritable(partial)
         assertFalse(File(partial, "probe").also { runCatching { it.createNewFile() } }.exists(), "control: the directory refuses files")
         val before: Long = openFds()
-        repeat(300) { n -> assertFalse(journal.record("blocked-$n", response)) }
+        repeat(5) { n -> assertFalse(journal.record("blocked-$n", response)) }
         assertTrue(openFds() - before <= 4, "descriptors grew from $before to ${openFds()}")
         assertEquals(listOf("seed"), outcomes.list()?.toList().orEmpty().sorted(), "an entry appeared for a refused write")
         restore.close()

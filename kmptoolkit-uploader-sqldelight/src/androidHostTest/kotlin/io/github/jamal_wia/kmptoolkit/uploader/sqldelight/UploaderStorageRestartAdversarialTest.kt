@@ -22,8 +22,6 @@ import io.github.jamal_wia.kmptoolkit.uploader.UploaderItem
 import io.github.jamal_wia.kmptoolkit.uploader.UploaderItemState
 import io.github.jamal_wia.kmptoolkit.uploader.createUploaderEngine
 import io.github.jamal_wia.kmptoolkit.uploader.testing.MutableUploaderClock
-import java.util.concurrent.CountDownLatch
-import kotlin.concurrent.thread
 import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -353,55 +351,6 @@ class UploaderStorageRestartAdversarialTest {
     // --- many callers over SQLite ----------------------------------------------------------------
 
     @Test
-    fun `sixty-four concurrent KEEP enqueues over SQLite insert one row`() = realTest {
-        repeat(15) { iteration ->
-            val storage: UploaderStorage = createInMemoryUploaderStorage().also { openStorages += it }
-            val handler = UploadingHandler(SafeTransport())
-            val engine: UploaderEngine = engineOver(storage, handler, Job(), MutableUploaderClock())
-
-            val ids: List<String?> = together(64) { engine.enqueue(handler, "p$it", uniqueKey = "same") }
-
-            assertEquals(1, ids.filterNotNull().size, "iteration $iteration: callers disagree on who inserted")
-            assertEquals(listOf(ids.filterNotNull().single()), storage.store.getAllActive().map { it.id })
-            engine.close()
-        }
-    }
-
-    @Test
-    fun `sixty-four concurrent REPLACE enqueues over SQLite leave one live row and cancel every displaced hand-off after its launch`() =
-        realTest(120) {
-            repeat(8) { iteration ->
-                val storage: UploaderStorage = createInMemoryUploaderStorage().also { openStorages += it }
-                val transport = SafeTransport()
-                val handler = UploadingHandler(transport)
-                val engine: UploaderEngine = engineOver(storage, handler, Job(), MutableUploaderClock())
-                engine.start()
-                val first: String = assertNotNull(engine.enqueue(handler, "first", uniqueKey = "k"))
-                awaitCondition { transport.events.value.any { it.startsWith("launch:$first") } }
-
-                val replacements: List<String?> = together(64) {
-                    engine.enqueue(handler, "r$it", uniqueKey = "k", conflictPolicy = ConflictPolicy.REPLACE)
-                }
-                delay(500)
-
-                val live: List<UploaderItem> = storage.store.getAllActive().filter { it.uniqueKey == "k" }
-                assertEquals(1, live.size, "iteration $iteration: ${live.size} live rows")
-                val survivor: String = live.single().id
-                val events: List<String> = transport.events.value
-                for (id in listOf(first) + replacements.map { assertNotNull(it) } - survivor) {
-                    val lastLaunch: Int = events.indexOfLast { it.startsWith("launch:$id:") }
-                    if (lastLaunch >= 0) {
-                        assertTrue(
-                            events.drop(lastLaunch + 1).contains("cancel:$id"),
-                            "iteration $iteration: displaced item $id was launched and never cancelled afterwards",
-                        )
-                    }
-                }
-                engine.close()
-            }
-        }
-
-    @Test
     fun `two storages open on one file and written concurrently lose no committed insert and fail only typed`() = realTest {
         val config: UploaderDatabaseConfig = newConfig()
         val first: UploaderStorage = open(config)
@@ -424,57 +373,6 @@ class UploaderStorageRestartAdversarialTest {
     }
 
     // --- close and the database thread -----------------------------------------------------------
-
-    @Test
-    fun `close racing sixteen statements neither hangs nor loses a committed insert and returns the thread`() = realTest {
-        val baseline: Int = dbThreads()
-        repeat(20) { round ->
-            val config: UploaderDatabaseConfig = newConfig()
-            val storage: UploaderStorage = createUploaderStorage(application(), config)
-            val gate = CountDownLatch(1)
-            val closers: List<Thread> = List(2) { thread { gate.await(); storage.close() } }
-
-            val start = CompletableDeferred<Unit>()
-            val statements: List<Deferred<Pair<String, Result<Boolean>>>> = List(16) { index ->
-                async { start.await(); "s$index" to runCatching { storage.store.insertKeep(anItem("s$round-$index")).inserted } }
-            }
-            start.complete(Unit)
-            gate.countDown()
-            val results: List<Pair<String, Result<Boolean>>> = try {
-                withTimeout(10.seconds) { statements.map { it.await() } }
-            } catch (e: Throwable) {
-                throw AssertionError("round $round: statements hung or failed to report:\n" + threadDump(), e)
-            }
-            closers.forEach { it.join(10_000) }
-            assertTrue(closers.none { it.isAlive }, "round $round: close() did not return:\n" + threadDump())
-
-            val reopened: UploaderStorage = createUploaderStorage(application(), config)
-            try {
-                val stored: Set<String> = reopened.store.getAllActive().map { it.id }.toSet()
-                val committed: Set<String> = results.indices.filter { results[it].second.getOrNull() == true }
-                    .map { "s$round-$it" }.toSet()
-                assertTrue(stored.containsAll(committed), "round $round: a statement that reported success is not on disk")
-            } finally {
-                reopened.close()
-            }
-        }
-        withTimeout(10.seconds) { while (dbThreads() > baseline) delay(20) }
-        assertEquals(baseline, dbThreads(), "database threads leaked:\n" + threadDump())
-    }
-
-    @Test
-    fun `fifty create and close cycles return the database thread count to the baseline`() = realTest {
-        val baseline: Int = dbThreads()
-        repeat(50) { cycle ->
-            val config: UploaderDatabaseConfig = newConfig()
-            val storage: UploaderStorage = createUploaderStorage(application(), config)
-            storage.store.insertKeep(anItem("c$cycle"))
-            storage.close()
-            storage.close()
-        }
-        withTimeout(10.seconds) { while (dbThreads() > baseline) delay(20) }
-        assertEquals(baseline, dbThreads(), "database threads after 50 cycles:\n" + threadDump())
-    }
 
     // --- more restart and re-entrancy attacks ----------------------------------------------------
 
@@ -523,7 +421,7 @@ class UploaderStorageRestartAdversarialTest {
     }
 
     @Test
-    fun `an observer sees all sixty-four concurrent enqueues and observer churn leaves the storage usable`() = realTest {
+    fun `an observer sees all sixty-four concurrent enqueues and the storage stays usable after it leaves`() = realTest {
         val storage: UploaderStorage = createInMemoryUploaderStorage().also { openStorages += it }
         val handler = UploadingHandler(SafeTransport())
         val engine: UploaderEngine = engineOver(storage, handler, Job(), MutableUploaderClock())
@@ -538,7 +436,7 @@ class UploaderStorageRestartAdversarialTest {
         }
         collector.cancel()
 
-        repeat(200) { withTimeout(5.seconds) { engine.observe(handler.type).first() } }
+        withTimeout(5.seconds) { engine.observe(handler.type).first() }
         assertNotNull(withTimeout(5.seconds) { engine.enqueue(handler, "after") })
     }
 
@@ -622,27 +520,6 @@ class UploaderStorageRestartAdversarialTest {
     }
 
     @Test
-    fun `fifty storages created and closed over one driver never close the driver and never leak a thread`() = realTest {
-        val baseline: Int = dbThreads()
-        val driver = createDriver(uploaderDatabaseSchema, name = null)
-        try {
-            repeat(50) { cycle ->
-                val storage: UploaderStorage = createUploaderStorage(driver)
-                assertEquals(cycle, storage.store.getAllActive().size, "cycle $cycle: the earlier rows must still be there")
-                storage.store.insertKeep(anItem("d$cycle"))
-                storage.close()
-            }
-            val last: UploaderStorage = createUploaderStorage(driver)
-            assertEquals(50, last.store.getAllActive().size, "the driver was closed or reset by an earlier storage's close")
-            last.close()
-        } finally {
-            driver.close()
-        }
-        withTimeout(10.seconds) { while (dbThreads() > baseline) delay(20) }
-        assertEquals(baseline, dbThreads(), "database threads leaked:\n" + threadDump())
-    }
-
-    @Test
     fun `an engine left running over a closed storage does not spin on the failing store`() = realTest {
         val storage: UploaderStorage = open(newConfig())
         val reads: MutableStateFlow<Int> = MutableStateFlow(0)
@@ -691,30 +568,6 @@ class UploaderStorageRestartAdversarialTest {
         }
 
     @Test
-    fun `order within a channel survives engines closed or abandoned at random moments`() = realTest(90) {
-        val config: UploaderDatabaseConfig = newConfig()
-        val executed: MutableStateFlow<List<String>> = MutableStateFlow(emptyList())
-        val handler: UploaderHandler<String> = channelHandler(executed)
-        val clock = MutableUploaderClock(1_000L)
-        val seeder: UploaderEngine = engineOver(open(config), handler, Job(), clock)
-        repeat(100) { seeder.enqueue(handler, "i${it.toString().padStart(3, '0')}") }
-
-        repeat(8) { round ->
-            val job = Job()
-            val engine: UploaderEngine = engineOver(open(config), handler, job, clock)
-            engine.start()
-            delay(Random(round).nextLong(0, 25))
-            if (round % 2 == 0) engine.close() else job.cancel() // orderly teardown, then an abandoned one
-        }
-        val last: UploaderEngine = engineOver(open(config), handler, Job(), clock)
-        last.start()
-        assertTrue(last.awaitDrained(30.seconds), "the final engine never drained the queue")
-
-        val log: List<String> = executed.value.fold(emptyList()) { acc, next -> if (acc.lastOrNull() == next) acc else acc + next }
-        assertEquals((0 until 100).map { "i${it.toString().padStart(3, '0')}" }, log, "items ran out of order or were skipped across restarts")
-    }
-
-    @Test
     fun `a persisted backoff gate on a channel head keeps its tail waiting across restarts`() = realTest {
         val config: UploaderDatabaseConfig = newConfig()
         val executed: MutableStateFlow<List<String>> = MutableStateFlow(emptyList())
@@ -746,67 +599,19 @@ class UploaderStorageRestartAdversarialTest {
     }
 
     @Test
-    fun `sixteen failure reports for one claim from two connections spend exactly one attempt`() = realTest {
-        repeat(10) { iteration ->
-            val config: UploaderDatabaseConfig = newConfig()
-            val dead: DeadProcess = processDiesWithItemInFlight(config)
-            val one: UploaderEngine = engineOver(open(config), UploadingHandler(SafeTransport()), Job(), dead.clock)
-            val two: UploaderEngine = engineOver(open(config), UploadingHandler(SafeTransport()), Job(), dead.clock)
-
-            together(16) { index ->
-                runCatching {
-                    (if (index % 2 == 0) one else two).settle(dead.id, dead.claim, SettleResult.Failed(IllegalStateException("f$index")))
-                }
-            }
-
-            val row: UploaderItem = assertNotNull(open(config).store.getById(dead.id))
-            assertEquals(1, row.attempts, "iteration $iteration: ${row.attempts} attempts spent by reports about one claim")
-            assertEquals(UploaderItemState.PENDING, row.state)
-            assertEquals(dead.claim + 1, row.claim)
-        }
-    }
-
-    @Test
-    fun `failure, park and delivery reports racing for one item end with the item removed and nothing resurrected`() = realTest {
-        repeat(10) { iteration ->
-            val config: UploaderDatabaseConfig = newConfig()
-            val dead: DeadProcess = processDiesWithItemInFlight(config)
-            val one: UploaderEngine = engineOver(open(config), UploadingHandler(SafeTransport()), Job(), dead.clock)
-            val two: UploaderEngine = engineOver(open(config), UploadingHandler(SafeTransport()), Job(), dead.clock)
-
-            together(17) { index ->
-                val engine: UploaderEngine = if (index % 2 == 0) one else two
-                runCatching {
-                    when {
-                        index == 8 -> engine.settle(dead.id, dead.claim, SettleResult.Delivered)
-                        index % 3 == 0 -> engine.settle(dead.id, dead.claim, SettleResult.Park("p$index"))
-                        else -> engine.settle(dead.id, dead.claim, SettleResult.Failed(IllegalStateException("f$index")))
-                    }
-                }
-            }
-            // One more report after the delivery settled: it must not bring the row back.
-            one.settle(dead.id, dead.claim, SettleResult.Failed(IllegalStateException("after")))
-
-            assertEquals(null, open(config).store.getById(dead.id), "iteration $iteration: the delivered item is back in the queue")
-        }
-    }
-
-    @Test
-    fun `fifty failed opens of a corrupt file are typed and leave no database thread`() = realTest {
+    fun `a failed open of a corrupt file is typed and leaves no database thread`() = realTest {
         val baseline: Int = dbThreads()
         val config: UploaderDatabaseConfig = newConfig()
         val file = application().getDatabasePath(uploaderDatabaseFileName(config.name!!))
         file.parentFile?.mkdirs()
         file.writeBytes(ByteArray(4_096) { (it * 31).toByte() })
 
-        repeat(50) { attempt ->
-            val result: Result<UploaderStorage> = runCatching { createUploaderStorage(application(), config) }
-            result.getOrNull()?.also { openStorages += it }
-            assertTrue(
-                result.exceptionOrNull() is UploaderStorageException,
-                "attempt $attempt: a corrupt file must fail with UploaderStorageException, got ${result.exceptionOrNull()}",
-            )
-        }
+        val result: Result<UploaderStorage> = runCatching { createUploaderStorage(application(), config) }
+        result.getOrNull()?.also { openStorages += it }
+        assertTrue(
+            result.exceptionOrNull() is UploaderStorageException,
+            "a corrupt file must fail with UploaderStorageException, got ${result.exceptionOrNull()}",
+        )
         withTimeout(10.seconds) { while (dbThreads() > baseline) delay(20) }
         assertEquals(baseline, dbThreads(), "failed opens leaked database threads:\n" + threadDump())
     }

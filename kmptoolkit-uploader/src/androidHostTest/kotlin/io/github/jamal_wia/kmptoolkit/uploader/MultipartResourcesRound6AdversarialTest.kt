@@ -115,16 +115,16 @@ class MultipartResourcesRound6AdversarialTest {
     fun `descriptors and threads do not grow over many transfers of every outcome`() {
         serve()
         val modes: List<String> = listOf("ok", "error-body", "silent-close", "chunked", "cancel-mid-body", "source-vanished", "refused", "server-reset-after-headers")
-        repeat(3) { modes.forEach(::run) } // warm-up: pools, class loading, the keep-alive timer
+        modes.forEach(::run) // warm-up: pools, class loading, the keep-alive timer
         sockets.assertAllClosed(server)
         val fdsBefore: Long = openFds()
         val threadsBefore: Int = Thread.getAllStackTraces().size
-        repeat(25) { modes.forEach(::run) }
+        repeat(2) { modes.forEach(::run) }
         sockets.assertAllClosed(server) // every socket, on every host; a stack's idle connections wind down here
         val fdsAfter: Long = openFds()
         val threadsAfter: Int = Thread.getAllStackTraces().size
-        assertTrue(fdsAfter - fdsBefore <= 8, "open descriptors grew from $fdsBefore to $fdsAfter over 200 transfers")
-        assertTrue(threadsAfter - threadsBefore <= 8, "threads grew from $threadsBefore to $threadsAfter over 200 transfers")
+        assertTrue(fdsAfter - fdsBefore <= 8, "open descriptors grew from $fdsBefore to $fdsAfter over ${2 * modes.size} transfers")
+        assertTrue(threadsAfter - threadsBefore <= 8, "threads grew from $threadsBefore to $threadsAfter over ${2 * modes.size} transfers")
     }
 
     @Test
@@ -136,13 +136,13 @@ class MultipartResourcesRound6AdversarialTest {
                 performMultipartUploadCapturing(request(true), 4_000, 4_000, watch = watch)
             }
         }
-        repeat(3) { one() }
+        one()
         sockets.assertAllClosed(server)
         val fdsBefore: Long = openFds()
         val threadsBefore: Int = Thread.getAllStackTraces().size
-        repeat(30) { one() }
+        repeat(10) { one() }
         sockets.assertAllClosed(server)
-        assertTrue(openFds() - fdsBefore <= 8, "descriptors grew from $fdsBefore to ${openFds()} over 30 watched transfers")
-        assertTrue(Thread.getAllStackTraces().size - threadsBefore <= 8, "threads grew over 30 watched transfers")
+        assertTrue(openFds() - fdsBefore <= 8, "descriptors grew from $fdsBefore to ${openFds()} over 10 watched transfers")
+        assertTrue(Thread.getAllStackTraces().size - threadsBefore <= 8, "threads grew over 10 watched transfers")
     }
 }

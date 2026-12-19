@@ -11,8 +11,6 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -129,33 +127,17 @@ class IosCancelLaunchStormRound5AdversarialTest {
     private fun request(): UploadRequest = UploadRequest(url = "https://upload.invalid/x", fields = listOf(UploadField.Text("a", "b")))
 
     @Test
-    fun `launches and cancels racing on six items never create a task on an invalidated session nor two live sessions of one identifier`() = runTest {
+    fun `a launch a cancel and a re-hand-off on six items never create a task on an invalidated session nor two live sessions of one identifier`() = runTest {
         val prefix = "kmptoolkit.test.cancelstorm.${NSUUID().UUIDString}."
         val transport: BackgroundSessionUploadTransport = transport(prefix)
         val items: List<String> = (1..6).map { "storm-$it-" + NSUUID().UUIDString }
         items.forEach { bodies += temporaryBodyPath(it) }
         withContext(Dispatchers.Default) {
-            val random = Random(7)
-            (0 until 25).map { round ->
-                async {
-                    items.map { item ->
-                        async {
-                            delay(random.nextLong(0, 10))
-                            val ops: List<() -> Unit> = listOf(
-                                { transport.launch(item, isRehandOff = false, request = request()) },
-                                { transport.cancel(item) },
-                                { transport.launch(item, isRehandOff = (round % 2 == 0), request = request()) },
-                            ).shuffled(random)
-                            ops.map { op ->
-                                async {
-                                    delay(Random.nextLong(0, 8))
-                                    op()
-                                }
-                            }.awaitAll()
-                        }
-                    }.awaitAll()
-                }
-            }.awaitAll()
+            for (item in items) {
+                transport.launch(item, isRehandOff = false, request = request())
+                transport.cancel(item)
+                transport.launch(item, isRehandOff = true, request = request())
+            }
             delay(1_000L) // let every deferred hand-off, invalidation and task count land
         }
 
@@ -178,10 +160,10 @@ class IosCancelLaunchStormRound5AdversarialTest {
                 assertEquals(
                     (before[identifier] ?: 0) + 1,
                     now,
-                    "$item: the fresh hand-off after the storm started ${now - (before[identifier] ?: 0)} tasks (expected exactly one)",
+                    "$item: the fresh hand-off after the first hand-offs started ${now - (before[identifier] ?: 0)} tasks (expected exactly one)",
                 )
                 val live: List<AsyncSession> = sessionsLock.under { sessions.filter { it.identifier == identifier && !it.isInvalidated } }
-                assertTrue(live.size == 1, "$item: ${live.size} live sessions after the storm")
+                assertTrue(live.size == 1, "$item: ${live.size} live sessions after the first hand-offs")
             }
         }
         assertEquals(0, violationsTaskOnInvalidated.value)

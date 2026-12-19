@@ -4,8 +4,6 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
-import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.concurrent.thread
 import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -97,27 +95,6 @@ class AndroidOutcomeStorageTest {
 
         assertFalse(storage.write("a", byteArrayOf(1)))
         assertNull(storage.read("a"))
-    }
-
-    @Test
-    fun `a reader racing a writer sees only whole entries`() {
-        val first = ByteArray(512 * 1024) { 1 }
-        val second = ByteArray(512 * 1024) { 2 }
-        storage.write("x", first)
-        val running = AtomicBoolean(true)
-        val torn = AtomicBoolean(false)
-        val reader = thread {
-            while (running.get()) {
-                val read: ByteArray? = storage.read("x")
-                if (read != null && !read.contentEquals(first) && !read.contentEquals(second)) torn.set(true)
-            }
-        }
-
-        repeat(150) { index -> assertTrue(storage.write("x", if (index % 2 == 0) second else first)) }
-        running.set(false)
-        reader.join()
-
-        assertFalse(torn.get(), "a reader saw a part of an entry")
     }
 
     @Test

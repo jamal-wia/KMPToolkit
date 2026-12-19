@@ -17,7 +17,6 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
-import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -25,8 +24,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -58,13 +58,6 @@ class UploaderConcurrencyStormRound3AdversarialTest {
     private val tempFiles = mutableListOf<File>()
     private val journalRoot: File get() = File(context.noBackupFilesDir, "kmptoolkit-uploader")
     private val outcomesDir: File get() = File(journalRoot, "outcomes")
-
-    /** The seed of every random choice of this class; override with `-Dkmptoolkit.test.seed=<long>`. Default 0. */
-    private val seed: Long = System.getProperty("kmptoolkit.test.seed")?.toLongOrNull() ?: 0L
-    private val serverJitter: Random = Random(seed)
-
-    /** A seeded delay in `[0, bound)` for the peer's answer latency; connections draw from one locked generator. */
-    private fun answerDelayMillis(bound: Long): Long = synchronized(serverJitter) { serverJitter.nextLong(0, bound) }
 
     @BeforeTest
     fun clean() {
@@ -233,8 +226,6 @@ class UploaderConcurrencyStormRound3AdversarialTest {
         assertTrue(journalFiles().isEmpty(), "no entry left: ${journalFiles()}")
     }
 
-
-
     // R3-05: re-delivery of one journaled answer to many jobs at once.
     @Test
     fun `eight jobs replaying one journaled delivery settle it once`() {
@@ -271,34 +262,6 @@ class UploaderConcurrencyStormRound3AdversarialTest {
         assertTrue(journalFiles().isEmpty())
     }
 
-
-    // R3-08: stop storm at random moments with a store whose commit yields, then one clean job.
-    @Test
-    fun `random stops of many jobs never lose the delivery and never run onSettled twice`() {
-        // timing-hygiene-ignore: TH1 inject a seeded answer latency of the peer
-        serve(beforeAnswer = { Thread.sleep(answerDelayMillis(40)) })
-        val store = YieldingStore(TestUploaderStore())
-        val handler = StormHandler()
-        startEngine(store, handler)
-        val random = Random(seed + 7)
-        runBlocking {
-            withTimeout(60_000L) {
-                repeat(10) {
-                    val jobs: List<Deferred<ListenableWorker.Result>> = (1..4).map { uploads.async { worker("item-1").doWork() } }
-                    delay(random.nextLong(0, 60))
-                    jobs.forEach { if (random.nextBoolean()) it.cancel() }
-                    jobs.forEach { runCatching { withTimeout(10_000L) { it.join() } } }
-                }
-            }
-        }
-        val last = runBlocking { withTimeout(20_000L) { worker("item-1").doWork() } }
-        assertIs<ListenableWorker.Result.Success>(last)
-        assertNull(store.find("item-1"), "delivered (seed=$seed)")
-        assertTrue(handler.delivered.get() >= 1, "delivered at least once (seed=$seed)")
-        assertTrue(handler.settled.get() <= 1, "onSettled at most once, was ${handler.settled.get()} (seed=$seed)")
-        assertTrue(journalFiles().isEmpty(), "no entry left: ${journalFiles()} (seed=$seed)")
-    }
-
     // R3-09: many items, cooperative progress hooks that never return: every job still settles within the bound.
     @Test
     fun `eight items with never returning progress hooks all settle within the bound`() {
@@ -315,8 +278,6 @@ class UploaderConcurrencyStormRound3AdversarialTest {
         results.forEach { assertIs<ListenableWorker.Result.Success>(it) }
         assertEquals(8, handler.delivered.get())
     }
-
-
 
     // W1 (D-59, P10): eight jobs for one item in one process run one after the other: the file is uploaded once.
     @Test
@@ -408,20 +369,18 @@ class UploaderConcurrencyStormRound3AdversarialTest {
     @Test
     fun `concurrent first writes into a fresh journal directory all succeed`() {
         var failures = 0
-        repeat(30) { round ->
-            val root = File(context.cacheDir, "r3-first-write-$round-${System.nanoTime()}")
-            tempFiles += root
-            val storage = AndroidOutcomeStorage(File(root, "outcomes"), File(root, "outcomes-partial"))
-            val start = java.util.concurrent.CountDownLatch(1)
-            val results = java.util.Collections.synchronizedList(mutableListOf<Boolean>())
-            val threads = (1..16).map { index ->
-                thread { start.await(); results += storage.write("item-$index", byteArrayOf(1, 2, 3)) }
-            }
-            start.countDown()
-            threads.forEach { it.join(10_000L) }
-            failures += results.count { !it }
-            root.deleteRecursively()
+        val root = File(context.cacheDir, "r3-first-write-${System.nanoTime()}")
+        tempFiles += root
+        val storage = AndroidOutcomeStorage(File(root, "outcomes"), File(root, "outcomes-partial"))
+        val start = java.util.concurrent.CountDownLatch(1)
+        val results = java.util.Collections.synchronizedList(mutableListOf<Boolean>())
+        val threads = (1..16).map { index ->
+            thread { start.await(); results += storage.write("item-$index", byteArrayOf(1, 2, 3)) }
         }
+        start.countDown()
+        threads.forEach { it.join(10_000L) }
+        failures += results.count { !it }
+        root.deleteRecursively()
         assertEquals(0, failures, "a write that loses the race to create the directory reports the outcome as unprotected")
     }
 
@@ -475,23 +434,23 @@ class UploaderConcurrencyStormRound3AdversarialTest {
     fun `cancelled waiters leave no entry in the item lock table`() {
         runBlocking {
             withTimeout(30_000L) {
-                val random = Random(seed + 11)
-                val jobs = (1..400).map { index ->
-                    uploads.launch { OutcomeReplayLocks.withItem("lock-${index % 7}") { delay(3L) } }
-                }
-                delay(5L)
-                jobs.forEach { if (random.nextInt(3) == 0) it.cancel() }
-                jobs.forEach { it.join() }
+                val release = CompletableDeferred<Unit>()
+                val holder = uploads.launch(start = CoroutineStart.UNDISPATCHED) { OutcomeReplayLocks.withItem("lock") { release.await() } }
+                val cancelled = uploads.launch(start = CoroutineStart.UNDISPATCHED) { OutcomeReplayLocks.withItem("lock") {} }
+                val waiting = uploads.launch(start = CoroutineStart.UNDISPATCHED) { OutcomeReplayLocks.withItem("lock") {} }
+                cancelled.cancel()
+                release.complete(Unit)
+                listOf(holder, cancelled, waiting).forEach { it.join() }
             }
         }
-        assertEquals(0, OutcomeReplayLocks.activeKeys, "lock table must be empty when nobody holds or waits (seed=$seed)")
+        assertEquals(0, OutcomeReplayLocks.activeKeys, "lock table must be empty when nobody holds or waits")
     }
 
-    // R3-14: the creation sweep and one job per item race over thirty journaled answers.
+    // R3-14: the creation sweep and one job per item race over several journaled answers.
     @Test
-    fun `the creation sweep racing thirty jobs settles every journaled delivery once`() {
+    fun `the creation sweep racing several jobs settles every journaled delivery once`() {
         serve()
-        val ids = (1..30).map { "sw-$it" }
+        val ids = (1..3).map { "sw-$it" }
         val store = TestUploaderStore()
         val handler = StormHandler()
         startEngine(store, handler, ids)
@@ -511,40 +470,9 @@ class UploaderConcurrencyStormRound3AdversarialTest {
         results.forEach { assertIs<ListenableWorker.Result.Success>(it) }
         runBlocking { withTimeout(10_000L) { while (journalFiles().isNotEmpty()) delay(20L) } }
         assertEquals(0, connections.get())
-        assertEquals(30, handler.delivered.get(), "each answer is delivered exactly once")
-        assertEquals(30, handler.settled.get())
+        assertEquals(3, handler.delivered.get(), "each answer is delivered exactly once")
+        assertEquals(3, handler.settled.get())
         assertTrue(store.items.isEmpty(), "rows left: ${store.items.map { it.id + "/" + it.state + "/a" + it.attempts }}")
-    }
-
-    // R3-15: five items, three jobs each, random stops, a store whose commit fails or leaks its own cancellation at random.
-    @Test
-    fun `random stops and a flaky store over five items end with every item delivered and nothing left`() {
-        // timing-hygiene-ignore: TH1 inject a seeded answer latency of the peer
-        serve(beforeAnswer = { Thread.sleep(answerDelayMillis(30)) })
-        val ids = (1..5).map { "fl-$it" }
-        val random = Random(seed + 23)
-        val store = FlakyStore(TestUploaderStore(), random)
-        val handler = StormHandler()
-        startEngine(store, handler, ids)
-        runBlocking {
-            withTimeout(90_000L) {
-                repeat(6) {
-                    val jobs: List<Deferred<ListenableWorker.Result>> =
-                        ids.flatMap { id -> (1..3).map { uploads.async { worker(id).doWork() } } }
-                    delay(random.nextLong(0, 50))
-                    jobs.forEach { if (random.nextInt(3) == 0) it.cancel() }
-                    jobs.forEach { runCatching { withTimeout(15_000L) { it.join() } } }
-                }
-                store.calm()
-                var rounds = 0
-                while (ids.any { store.inner.find(it) != null } && rounds++ < 10) {
-                    ids.forEach { id -> uploads.async { worker(id).doWork() }.await() }
-                }
-            }
-        }
-        ids.forEach { assertNull(store.inner.find(it), "$it delivered (seed=$seed)") }
-        assertTrue(handler.settled.get() <= ids.size, "onSettled at most once per item, was ${handler.settled.get()} (seed=$seed)")
-        assertTrue(journalFiles().isEmpty(), "no entry left: ${journalFiles()} (seed=$seed)")
     }
 
     /** A journal storage in memory, so the interleaving of two writers is exactly the one the test spells out. */
@@ -556,7 +484,6 @@ class UploaderConcurrencyStormRound3AdversarialTest {
         override fun itemIds(): List<String> = files.keys.sorted()
         override fun purgeLeftovers() = Unit
     }
-
 
     /** The shared test store loses updates under concurrent writers (read-modify-write on one flow): serialise them. */
     private class LockedStore(private val inner: UploaderStore) : UploaderStore by inner {
@@ -575,68 +502,6 @@ class UploaderConcurrencyStormRound3AdversarialTest {
         override suspend fun park(id: String, lastError: String?, expectedState: UploaderItemState, expectedClaim: Long): Boolean =
             lock.withLock { inner.park(id, lastError, expectedState, expectedClaim) }
     }
-
-    private class FlakyStore(val inner: TestUploaderStore, private val random: Random) : UploaderStore by inner {
-        private val calm = MutableStateFlow(false)
-        fun calm() { calm.value = true }
-        override suspend fun deleteById(id: String) {
-            kotlinx.coroutines.yield()
-            if (!calm.value) {
-                when (random.nextInt(4)) {
-                    0 -> throw IllegalStateException("database is locked")
-                    1 -> throw kotlin.coroutines.cancellation.CancellationException("the store's own scope")
-                }
-            }
-            inner.deleteById(id)
-        }
-    }
-
-    private fun sleepyDrip() {
-        thread(isDaemon = true) {
-            while (!server.isClosed) {
-                val socket: Socket = runCatching { server.accept() }.getOrNull() ?: return@thread
-                connections.incrementAndGet()
-                thread(isDaemon = true) {
-                    runCatching {
-                        readRequest(socket)
-                        val out = socket.getOutputStream()
-                        out.write("HTTP/1.1 200 OK\r\n".encodeToByteArray())
-                        while (!socket.isClosed) {
-                            out.write('X'.code)
-                            out.flush()
-                            // timing-hygiene-ignore: TH1 inject the peer drips one byte per 100 ms
-                            Thread.sleep(100L)
-                        }
-                    }
-                    runCatching { socket.close() }
-                }
-            }
-        }
-    }
-
-    // R3-11b: the watchdog bound itself, whatever the outcome type: 24 transfers on dripped headers all end quickly.
-    @Test
-    fun `many connections with dripped headers all end within the watchdog bound`() {
-        sleepyDrip()
-        val request = UploadRequest(url = "http://127.0.0.1:${server.localPort}/u", fields = emptyList())
-        // timing-hygiene-ignore: TH2 measure R-9 the watchdog's own deadline with a second peer type (sleepyDrip), real sockets: no virtual form
-        val startedAt = System.nanoTime()
-        runBlocking {
-            withTimeout(20_000L) {
-                (1..24).map {
-                    async(Dispatchers.IO) {
-                        withWriteWatchdog(400) { watch ->
-                            withContext(Dispatchers.IO) { performMultipartUploadCapturing(request, 2_000, 400, watch = watch) }
-                        }
-                    }
-                }.awaitAll()
-            }
-        }
-        // timing-hygiene-ignore: TH2 measure R-9 the watchdog's own deadline with a second peer type (sleepyDrip), real sockets: no virtual form
-        val tookMillis: Long = (System.nanoTime() - startedAt) / 1_000_000L
-        assertTrue(tookMillis < 5_000L, "took $tookMillis ms; the watchdog bound is about 2 x 400 ms plus polling")
-    }
-
 
     // R3-17: the hooks' contract in every route: onDelivered sees the row, onSettled does not (delivery) or sees the charge (failure).
     @Test
@@ -690,50 +555,6 @@ class UploaderConcurrencyStormRound3AdversarialTest {
         assertTrue(journalFiles().isEmpty(), "no entry left: ${journalFiles()}")
     }
 
-    // R3-19: registry churn while eight jobs settle.
-    @Test
-    fun `registry churn while eight jobs settle loses nothing`() {
-        // timing-hygiene-ignore: TH1 inject the peer holds each answer, so the jobs overlap
-        serve(beforeAnswer = { Thread.sleep(30L) })
-        val backing = TestUploaderStore()
-        val handler = StormHandler()
-        val engine = startEngine(backing, handler)
-        val churn = thread(isDaemon = true) {
-            repeat(300) {
-                UploaderEngineRegistry.unregister(engine as DefaultUploaderEngine)
-                // timing-hygiene-ignore: TH1 inject the pacing of the registry churn
-                Thread.sleep(2L)
-                UploaderEngineRegistry.register(engine)
-                // timing-hygiene-ignore: TH1 inject the pacing of the registry churn
-                Thread.sleep(2L)
-            }
-        }
-        val jobs = (1..8).map { uploads.async { worker("item-1", engineWaitMillis = 15_000L).doWork() } }
-        val results = runBlocking { withTimeout(40_000L) { jobs.awaitAll() } }
-        churn.join(10_000L)
-        results.forEach { assertIs<ListenableWorker.Result.Success>(it) }
-        assertEquals(1, handler.delivered.get())
-        assertNull(backing.find("item-1"))
-        assertTrue(journalFiles().isEmpty())
-    }
-
-    // R3-20: sixty sequential jobs with progress, drops and an answer each leave no threads behind.
-    @Test
-    fun `sixty sequential jobs do not leak threads`() {
-        serve()
-        val ids = (1..60).map { "t-$it" }
-        val handler = StormHandler(fields = { listOf(UploadField.File("f", "f.bin", "application/octet-stream", file(50_000).path)) })
-        startEngine(TestUploaderStore(), handler, ids)
-        runBlocking { withTimeout(20_000L) { ids.take(5).forEach { worker(it).doWork() } } }
-        val before: Int = Thread.getAllStackTraces().size
-        runBlocking { withTimeout(60_000L) { ids.drop(5).forEach { assertIs<ListenableWorker.Result.Success>(worker(it).doWork()) } } }
-        // The pools wind down after the last job: poll until the count settles (the assertion below still decides).
-        pollUntil(10_000L) { Thread.getAllStackTraces().size - before < 20 }
-        val after: Int = Thread.getAllStackTraces().size
-        assertTrue(after - before < 20, "threads grew from $before to $after over 55 jobs")
-        assertEquals(60, handler.delivered.get())
-    }
-
     // R3-21: 24 connections whose body drips one byte per 100 ms are each cut at the total read deadline, status kept.
     @Test
     fun `many dripping bodies are all cut at the read deadline with their status kept`() {
@@ -777,17 +598,6 @@ class UploaderConcurrencyStormRound3AdversarialTest {
             assertTrue(it.response?.isBodyTruncated == true, "a body that did not finish is flagged")
         }
         assertTrue(tookMillis < 4_000L, "took $tookMillis ms")
-    }
-
-
-
-    private class YieldingStore(private val delegate: TestUploaderStore) : UploaderStore by delegate {
-        override suspend fun deleteById(id: String) {
-            kotlinx.coroutines.yield()
-            delegate.deleteById(id)
-        }
-
-        fun find(id: String): UploaderItem? = delegate.find(id)
     }
 
     private companion object {

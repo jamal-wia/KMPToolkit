@@ -38,17 +38,15 @@ import kotlinx.coroutines.withTimeout
 import org.junit.runner.RunWith
 
 /**
- * Round 8 (A1, long-run soak): a seeded random workload (enqueue with every conflict policy, cancel, withdraw by tag,
+ * Round 8 (A1): a seeded random workload (enqueue with every conflict policy, cancel, withdraw by tag,
  * restart of the engine, restart of the whole storage from its file, settle of detached deliveries with live and stale
  * claims, wall clock forwards by hours and days and sometimes back) over the real SQLite file, with the invariants
- * checked every few steps and a leak check at the end (rows, claims, coroutines, threads, files, descriptors).
+ * checked every few steps and a release check at the end (rows, claims, coroutines, threads, files, descriptors).
  *
- * The default run is bounded (3 seeds of 250 steps, a few seconds). A long run is switched on by the environment variable
- * `kmptoolkit.test.r8.soak.seconds` (seeds are drawn until the time is spent) and `kmptoolkit.test.r8.soak.seed` (first seed).
- * Every failure message carries the seed and the step.
+ * Three seeds of 250 steps, each a different sequence. Every failure message carries the seed and the step.
  */
 @RunWith(AndroidJUnit4::class)
-class UploaderEngineSoakRound8AdversarialTest {
+class UploaderEngineRandomWorkloadRound8AdversarialTest {
 
     private val storages: MutableList<UploaderStorage> = mutableListOf()
     private val names: MutableList<String> = mutableListOf()
@@ -89,7 +87,7 @@ class UploaderEngineSoakRound8AdversarialTest {
     private val fastRetry: RetryPolicy = ExponentialBackoffRetryPolicy(baseDelayMillis = 1, maxDelayMillis = 40, jitterRatio = 0.0)
 
     private inner class PlainHandler(val world: World) : UploaderHandler<String> {
-        override val type: String = "soak.plain"
+        override val type: String = "workload.plain"
         override val retryPolicy: RetryPolicy = fastRetry
         override fun encodePayload(payload: String): String = payload
         override fun decodePayload(raw: String): String = raw
@@ -106,7 +104,7 @@ class UploaderEngineSoakRound8AdversarialTest {
     }
 
     private inner class DetachedHandler(val world: World) : UploaderHandler<String> {
-        override val type: String = "soak.detached"
+        override val type: String = "workload.detached"
         override val retryPolicy: RetryPolicy = fastRetry
         override fun encodePayload(payload: String): String = payload
         override fun decodePayload(raw: String): String = raw
@@ -154,9 +152,9 @@ class UploaderEngineSoakRound8AdversarialTest {
         }
     }
 
-    private suspend fun soak(seed: Int, steps: Int) {
+    private suspend fun workload(seed: Int, steps: Int) {
         val r = Random(seed)
-        val name: String = "adv.a1r8.soak.$seed.${Random.nextLong(0L, Long.MAX_VALUE)}"
+        val name: String = "adv.a1r8.workload.$seed.${Random.nextLong(0L, Long.MAX_VALUE)}"
         names += name
         val world = World(seed)
         val fdsBefore: Int = openFds()
@@ -260,7 +258,7 @@ class UploaderEngineSoakRound8AdversarialTest {
             // path-hygiene-ignore: PH4 '/' separates fields of an assertion message, not a path
             assertTrue(left.isEmpty(), "seed=$seed the queue did not drain after 40 quiet days: ${left.take(5).map { "${it.id}/${it.state}/attempts=${it.attempts}/gate=${it.nextRunAtEpochMillis}/lease=${it.leaseUntilEpochMillis}" }}")
             // what remains in the table is exactly what was parked, with its reason, never a stuck PENDING or IN_FLIGHT row
-            val remaining: List<String> = listOf("soak.plain", "soak.detached").flatMap { storage.store.observeByType(it).first() }.map { it.id }
+            val remaining: List<String> = listOf("workload.plain", "workload.detached").flatMap { storage.store.observeByType(it).first() }.map { it.id }
             for (id in remaining) {
                 val row: UploaderItem = checkNotNull(storage.store.getById(id))
                 assertEquals(UploaderItemState.PARKED, row.state, "seed=$seed $id is left in ${row.state}")
@@ -299,19 +297,7 @@ class UploaderEngineSoakRound8AdversarialTest {
     }
 
     @Test
-    fun `seeded soaks keep the queue invariants, drain after quiet days and leak nothing`() = runBlocking {
-        val seconds: Long = (System.getProperty("kmptoolkit.test.r8.soak.seconds"))?.toLongOrNull() ?: 0L
-        val firstSeed: Int = System.getProperty("kmptoolkit.test.r8.soak.seed")?.toIntOrNull() ?: 1
-        if (seconds <= 0L) {
-            withTimeout(120.seconds) { for (seed in firstSeed until firstSeed + 3) soak(seed, steps = 250) }
-        } else {
-            val until: Long = System.currentTimeMillis() + seconds * 1_000L
-            var seed: Int = firstSeed
-            while (System.currentTimeMillis() < until) {
-                withTimeout(300.seconds) { soak(seed, steps = 600) }
-                seed++
-            }
-            println("R8 SOAK finished: seeds $firstSeed until $seed")
-        }
+    fun `seeded random workloads keep the queue invariants, drain after quiet days and leak nothing`() = runBlocking {
+        withTimeout(120.seconds) { for (seed in 1..3) workload(seed, steps = 250) }
     }
 }

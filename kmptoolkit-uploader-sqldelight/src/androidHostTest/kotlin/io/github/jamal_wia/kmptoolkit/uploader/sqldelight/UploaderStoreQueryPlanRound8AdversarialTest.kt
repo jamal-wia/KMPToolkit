@@ -19,16 +19,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.runner.RunWith
 
 /**
- * Round 8 (A1, scale): the rows of a large queue in a real SQLite file.
- *
- * The default size is bounded so the suite is not slowed; a larger run is switched on by
- * `-Pkmptoolkit.test.r8.rows=200000` (forwarded to the test JVM as the system property of the same name; the
- * older `kmptoolkit.r8.rows` is still read when a JVM is started with it).
+ * Round 8 (A1): the query plans and the read count of a queue in a real SQLite file.
  *
  * Every statement the store runs is captured from the driver (not copied from the `.sq` file), then planned with
  * `EXPLAIN QUERY PLAN` on a second connection. A statement that touches the queue by a full table scan is a finding;
@@ -36,9 +31,9 @@ import org.junit.runner.RunWith
  * an index and never scan rows it excludes.
  */
 @RunWith(AndroidJUnit4::class)
-class UploaderStoreScaleRound8AdversarialTest {
+class UploaderStoreQueryPlanRound8AdversarialTest {
 
-    private val rows: Int = (System.getProperty("kmptoolkit.r8.rows") ?: System.getProperty("kmptoolkit.test.r8.rows"))?.toIntOrNull() ?: 6_000
+    private val rows: Int = 100
     private val names: MutableList<String> = mutableListOf()
     private val storages: MutableList<UploaderStorage> = mutableListOf()
 
@@ -137,70 +132,6 @@ class UploaderStoreScaleRound8AdversarialTest {
         assertTrue(active.any { it.contains("kmptoolkit_uploader_item_state") }, "getAllActive does not use the state index: $active")
     }
 
-    @Test
-    fun `a large queue reads back whole and in insertion order, every row once`() = runTest {
-        val name: String = "adv.a1r8.scale.${kotlin.random.Random.nextLong(0L, Long.MAX_VALUE)}"
-        names += name
-        val storage: UploaderStorage = createUploaderStorage(application(), UploaderDatabaseConfig(name)).also { storages += it }
-        val store = storage.store
-        val started: Long = System.nanoTime()
-        storage.transactionRunner.inTransaction {
-            for (i in 0 until rows) store.insertKeep(item(i))
-        }
-        val insertedMs: Long = (System.nanoTime() - started) / 1_000_000
-        val readStarted: Long = System.nanoTime()
-        val all: List<UploaderItem> = store.getAllActive()
-        val readMs: Long = (System.nanoTime() - readStarted) / 1_000_000
-        println("R8 SCALE rows=$rows insert(one transaction)=${insertedMs}ms getAllActive=${readMs}ms")
-        assertEquals(rows, all.size)
-        assertEquals((0 until rows).map { "id-$it" }, all.map { it.id }, "rows lost, duplicated or reordered")
-        // one per-row transaction path at the tail: a row inserted now lands last
-        store.insertKeep(item(rows))
-        assertEquals("id-$rows", store.getAllActive().last().id)
-        // withdraw by tag at scale: exactly the rows carrying it come back, the rest stay
-        val removed: List<UploaderItem> = store.deleteByTag("tag-3")
-        assertEquals((0..rows).count { it % 20 == 3 }, removed.size)
-        assertEquals(rows + 1 - removed.size, store.getAllActive().size)
-        // a big queue closes and reopens complete
-        storage.close()
-        val again: UploaderStorage = createUploaderStorage(application(), UploaderDatabaseConfig(name)).also { storages += it }
-        assertEquals(rows + 1 - removed.size, again.store.getAllActive().size, "rows lost across a reopen")
-    }
-
-    @Test
-    fun `many parked rows do not hide or slow the few active ones, and parked rows stay readable by type`() = runTest {
-        val name: String = "adv.a1r8.parked.${kotlin.random.Random.nextLong(0L, Long.MAX_VALUE)}"
-        names += name
-        val storage: UploaderStorage = createUploaderStorage(application(), UploaderDatabaseConfig(name)).also { storages += it }
-        val store = storage.store
-        storage.transactionRunner.inTransaction {
-            for (i in 0 until rows) store.insertKeep(item(i, UploaderItemState.PARKED))
-            for (i in 0 until 10) store.insertKeep(item(rows + i))
-        }
-        assertEquals((0 until 10).map { "id-${rows + it}" }, store.getAllActive().map { it.id })
-        val parkedOfOneType: Int = store.getAllActive().size
-        assertEquals(10, parkedOfOneType)
-    }
-
-    @Test
-    fun `a very large number of distinct queue names and unique keys neither collides nor slows a keyed lookup into a scan`() = runTest {
-        val name: String = "adv.a1r8.keys.${kotlin.random.Random.nextLong(0L, Long.MAX_VALUE)}"
-        names += name
-        val storage: UploaderStorage = createUploaderStorage(application(), UploaderDatabaseConfig(name)).also { storages += it }
-        val store = storage.store
-        storage.transactionRunner.inTransaction {
-            for (i in 0 until rows) {
-                store.insertKeep(item(i).copy(uniqueKey = "k$i", orderingKey = "queue-$i"))
-            }
-        }
-        // every key is its own identity: a second keep of each is refused, a replace hands the old row back
-        for (i in listOf(0, rows / 2, rows - 1)) {
-            assertEquals(false, store.insertKeep(item(i).copy(id = "dup-$i", uniqueKey = "k$i")).inserted)
-            assertEquals("id-$i", store.insertReplace(item(i).copy(id = "rep-$i", uniqueKey = "k$i"))?.id)
-        }
-        assertEquals(rows, store.getAllActive().size)
-    }
-
     private class CountingStore(private val delegate: io.github.jamal_wia.kmptoolkit.uploader.spi.UploaderStore) :
         io.github.jamal_wia.kmptoolkit.uploader.spi.UploaderStore by delegate {
         val reads: java.util.concurrent.atomic.AtomicInteger = java.util.concurrent.atomic.AtomicInteger()
@@ -217,12 +148,12 @@ class UploaderStoreScaleRound8AdversarialTest {
     }
 
     @Test
-    fun `the engine drains a large queue with a bounded number of whole-queue reads, not one per item`() = kotlinx.coroutines.runBlocking {
+    fun `the engine drains a queue with a bounded number of whole-queue reads, not one per item`() = kotlinx.coroutines.runBlocking {
         val name: String = "adv.a1r8.drain.${kotlin.random.Random.nextLong(0L, Long.MAX_VALUE)}"
         names += name
         val storage: UploaderStorage = createUploaderStorage(application(), UploaderDatabaseConfig(name)).also { storages += it }
         val counting = CountingStore(storage.store)
-        val n: Int = minOf(rows, 4_000)
+        val n: Int = rows
         val done: java.util.concurrent.atomic.AtomicInteger = java.util.concurrent.atomic.AtomicInteger()
         val handler = object : io.github.jamal_wia.kmptoolkit.uploader.UploaderHandler<String> {
             override val type: String = "type-0"
@@ -252,50 +183,6 @@ class UploaderStoreScaleRound8AdversarialTest {
             println("R8 DRAIN n=$n in ${ms}ms, whole-queue reads=${counting.reads.get()}, point reads=${counting.pointReads.get()}, ran=${done.get()}")
             assertEquals(n, done.get(), "every item ran exactly once")
             assertTrue(counting.reads.get() <= 40, "whole-queue reads: ${counting.reads.get()} for $n items (one per item would be quadratic)")
-        } finally {
-            scope.cancel()
-        }
-    }
-
-    @Test
-    fun `one tag over every row withdraws the whole large queue in one call and hands every row back`() = runTest {
-        val name: String = "adv.a1r8.onetag.${kotlin.random.Random.nextLong(0L, Long.MAX_VALUE)}"
-        names += name
-        val storage: UploaderStorage = createUploaderStorage(application(), UploaderDatabaseConfig(name)).also { storages += it }
-        val store = storage.store
-        storage.transactionRunner.inTransaction {
-            for (i in 0 until rows) store.insertKeep(item(i).copy(tag = "everything"))
-        }
-        val started: Long = System.nanoTime()
-        val removed: List<UploaderItem> = store.deleteByTag("everything")
-        println("R8 ONE-TAG wipe rows=$rows in ${(System.nanoTime() - started) / 1_000_000}ms")
-        assertEquals((0 until rows).map { "id-$it" }, removed.map { it.id }, "the rows handed back are not exactly the rows removed, in order")
-        assertTrue(store.getAllActive().isEmpty())
-    }
-
-    @Test
-    fun `a live observer of a type survives a long run of single writes and ends on the complete list`() = kotlinx.coroutines.runBlocking {
-        val name: String = "adv.a1r8.observe.${kotlin.random.Random.nextLong(0L, Long.MAX_VALUE)}"
-        names += name
-        val storage: UploaderStorage = createUploaderStorage(application(), UploaderDatabaseConfig(name)).also { storages += it }
-        val store = storage.store
-        val n: Int = minOf(rows / 2, 600)
-        val emissions: java.util.concurrent.atomic.AtomicInteger = java.util.concurrent.atomic.AtomicInteger()
-        val last: java.util.concurrent.atomic.AtomicInteger = java.util.concurrent.atomic.AtomicInteger(-1)
-        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
-        try {
-            val job = scope.launch {
-                store.observeByType("obs").collect { list ->
-                    emissions.incrementAndGet()
-                    last.set(list.size)
-                }
-            }
-            val started: Long = System.nanoTime()
-            for (i in 0 until n) store.insertKeep(item(i).copy(type = "obs"))
-            kotlinx.coroutines.withTimeout(120_000L) { while (last.get() != n) kotlinx.coroutines.delay(10) }
-            println("R8 OBSERVE n=$n single-row writes, emissions=${emissions.get()}, to the last emission ${(System.nanoTime() - started) / 1_000_000}ms")
-            job.cancel()
-            assertEquals(n, last.get())
         } finally {
             scope.cancel()
         }

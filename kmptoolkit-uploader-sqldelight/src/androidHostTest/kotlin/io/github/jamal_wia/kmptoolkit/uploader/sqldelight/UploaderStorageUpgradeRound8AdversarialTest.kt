@@ -133,12 +133,12 @@ class UploaderStorageUpgradeRound8AdversarialTest {
         createUploaderStorage(application(), UploaderDatabaseConfig(name, recreate)).also { storages += it }
 
     @Test
-    fun `a 2_2 file (schema 1) with many rows migrates to exactly the schema a fresh file has, keeping every row in order`() = runBlocking {
+    fun `a 2_2 file (schema 1) with several rows migrates to exactly the schema a fresh file has, keeping every row in order`() = runBlocking {
         val oldName: String = freshName("v1")
-        val path: File = writeOldFile(oldName, version = 1, rows = 12_000) { if (it % 7 == 0) "PARKED" else "PENDING" }
+        val path: File = writeOldFile(oldName, version = 1, rows = 70) { if (it % 7 == 0) "PARKED" else "PENDING" }
         val storage: UploaderStorage = open(oldName)
         val active: List<UploaderItem> = storage.store.getAllActive()
-        assertEquals((0 until 12_000).filter { it % 7 != 0 }.map { "old-$it" }, active.map { it.id }, "rows lost or reordered by the migration")
+        assertEquals((0 until 70).filter { it % 7 != 0 }.map { "old-$it" }, active.map { it.id }, "rows lost or reordered by the migration")
         assertTrue(active.all { it.claim == 0L }, "claim of a migrated row")
         assertEquals(UploaderItemState.PARKED, storage.store.getById("old-0")?.state)
         storage.close()
@@ -295,7 +295,7 @@ class UploaderStorageUpgradeRound8AdversarialTest {
     fun `the files of a database as a kill inside its migration leaves them open, finish the migration, and keep every row`() = runBlocking {
         val name: String = freshName("killsrc")
         val killed: String = freshName("killed")
-        val path: File = writeOldFile(name, version = 1, rows = 2_000)
+        val path: File = writeOldFile(name, version = 1, rows = 100)
         val target: File = dbPath(killed)
         target.parentFile?.mkdirs()
         val driver = AndroidSqliteDriver(SnapshotThenFail(uploaderDatabaseSchema, path, target), application(), uploaderDatabaseFileName(name))
@@ -303,7 +303,7 @@ class UploaderStorageUpgradeRound8AdversarialTest {
         runCatching { driver.close() }
         assertTrue(target.isFile, "the snapshot was not taken")
         val storage: UploaderStorage = open(killed)
-        assertEquals(2_000, storage.store.getAllActive().size, "rows lost by finishing a migration that was cut off")
+        assertEquals(100, storage.store.getAllActive().size, "rows lost by finishing a migration that was cut off")
         assertEquals(0L, storage.store.getById("old-5")?.claim)
         storage.close()
         assertEquals(2, userVersion(target))

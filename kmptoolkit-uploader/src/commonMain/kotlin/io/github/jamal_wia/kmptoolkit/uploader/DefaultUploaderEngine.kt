@@ -90,13 +90,13 @@ import kotlinx.coroutines.withTimeoutOrNull
  *   executor. Every other answer of a cancelled attempt (`Retry`, `Park`, `Drop`, every `UploadPreparation`) records
  *   nothing.
  *   *Pinned by:* UploaderEngineRollbackRound5AdversarialTest, UploaderEngineContractSuspectsRound6AdversarialTest
- *   (delivered and detached answers as close lands), UploaderStorageCloseDeliveryRound6AdversarialTest (SQLite).
+ *   (delivered and detached answers as close lands).
  * - **P3, Claim ownership.** A write guarded by a claim this engine computed (`context.claim`, the read claim + 1)
  *   rather than read from the store is made only after the engine has **proved** that the claim is its own. Proof is
  *   either `markInFlight` returning `true`, or a `NonCancellable` read showing the row `IN_FLIGHT` with that claim
  *   **and the exact lease this hand-off wrote**. Within a process, two unresolved claims of one item never carry the
  *   same lease ([ClaimsInDoubt]). A release that cannot prove ownership writes nothing; the lease is the fallback.
- *   *Pinned by:* UploaderEngineCloseClaimRound5AdversarialTest, UploaderStorageCloseClaimRound5AdversarialTest,
+ *   *Pinned by:* UploaderEngineCloseClaimRound5AdversarialTest,
  *   UploaderStorageClaimReleaseRound6AdversarialTest, UploaderEngineContractGapsRound6AdversarialTest (late release of a
  *   closed engine).
  * - **P4, Engine alive gate.** No hand-off of a closed engine launches. A claim that returns `true` after [close] is
