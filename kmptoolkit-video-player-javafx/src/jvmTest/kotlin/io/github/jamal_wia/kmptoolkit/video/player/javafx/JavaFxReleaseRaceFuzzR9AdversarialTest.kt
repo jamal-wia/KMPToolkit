@@ -16,7 +16,7 @@ class JavaFxReleaseRaceFuzzR9AdversarialTest {
 
     @Test
     fun `release at a random step from the FX thread or a plain thread among random calls is clean`() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         // The scenario (video clip, same seeds, steps and checks) runs in ReleaseRaceChildMain, a child JVM: a known
         // CoreVideo crash of the child is retried, anything else fails.
         val run: ChildRun = runChildRetryingKnownCrash(ReleaseRaceChildMain::class.java.name, timeoutS = 400L)

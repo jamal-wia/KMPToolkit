@@ -38,7 +38,7 @@ class JavaFxPositionEdgesR10AdversarialTest {
 
     @BeforeTest
     fun setUp() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         player = createVideoPlayer(realMediaEngine(readyTimeoutMs = 15_000L), VideoPlayerConfig(positionUpdateIntervalMs = 25L))
         scope.launch(start = CoroutineStart.UNDISPATCHED) { player.playbackPositionFlow.collect { positions += it } }
         scope.launch(start = CoroutineStart.UNDISPATCHED) { player.stateFlow.collect { states += it } }

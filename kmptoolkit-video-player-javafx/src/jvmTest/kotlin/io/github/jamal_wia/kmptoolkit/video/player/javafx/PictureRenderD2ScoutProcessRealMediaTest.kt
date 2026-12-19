@@ -18,7 +18,7 @@ import kotlin.test.assertTrue
 class PictureRenderD2ScoutProcessRealMediaTest {
 
     private fun runChild(vararg flags: String): Map<String, String> {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         val java: String = File(System.getProperty("java.home"), "bin/java").path
         val process: Process = ProcessBuilder(
             listOf(java) + childJvmCrashGuardArgs() + flags.toList() + listOf(

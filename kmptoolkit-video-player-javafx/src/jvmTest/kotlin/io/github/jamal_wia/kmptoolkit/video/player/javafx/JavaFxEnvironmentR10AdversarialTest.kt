@@ -154,7 +154,7 @@ class JavaFxEnvironmentR10AdversarialTest {
 
     @Test
     fun `a clip plays from a file and from a jar when the temp directory does not exist`() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         val scratch: File = scratch()
         try {
             val (exit, out, err) = runChild("tmpdir", File(scratch, "missing-tmp"), scratch)
@@ -167,7 +167,7 @@ class JavaFxEnvironmentR10AdversarialTest {
 
     @Test
     fun `with no file descriptor left a prepare ends without a hang or a crash and works again afterwards`() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         if (System.getProperty("os.name").lowercase().contains("win")) return
         val scratch: File = scratch()
         try {
@@ -181,7 +181,7 @@ class JavaFxEnvironmentR10AdversarialTest {
 
     @Test
     fun `sixteen players on sixteen threads while the JVM exits do not hang the exit`() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         val scratch: File = scratch()
         try {
             repeat(3) {

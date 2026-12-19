@@ -26,7 +26,7 @@ class JavaFxSeekAcrossTheEndR9AdversarialTest {
 
     @Test
     fun `a seek away from the end made around the natural end resumes at the target and not at the start`() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         val seed: Int = System.getProperty("kmptoolkit.test.r9.end.seed")?.toIntOrNull() ?: 9
         val rnd = Random(seed)
         val failures: MutableList<String> = mutableListOf()
@@ -72,7 +72,7 @@ class JavaFxSeekAcrossTheEndR9AdversarialTest {
      */
     @Test
     fun `a seek queued behind a busy FX thread across the natural end still resumes at the target`() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         val failures: MutableList<String> = mutableListOf()
         repeat(DETERMINISTIC_TRIALS) { trial: Int ->
             val engine = realMediaEngine(readyTimeoutMs = 15_000L)

@@ -29,7 +29,7 @@ class JavaFxOddNamesPlaybackR9AdversarialTest {
 
     @BeforeTest
     fun setUp() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
     }
 
     @AfterTest

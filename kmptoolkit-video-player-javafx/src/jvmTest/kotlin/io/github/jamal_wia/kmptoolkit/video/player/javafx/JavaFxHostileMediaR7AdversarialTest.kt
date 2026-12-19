@@ -117,6 +117,7 @@ class JavaFxHostileMediaR7AdversarialTest {
 
     @Test
     fun `a truncated clip and a clip with the wrong or no extension settle without hanging and play if Ready`() {
+        assumeRealVideo()
         val bytes: ByteArray = clipBytes()
         val cases: Map<String, ByteArray> = mapOf(
             "half.mp4" to bytes.copyOf(bytes.size / 2),
@@ -152,6 +153,7 @@ class JavaFxHostileMediaR7AdversarialTest {
 
     @Test
     fun `a symlink to the clip, a symlink chain, and a unicode and long name play to the end`() {
+        assumeRealVideo()
         val real = File(dir.toFile(), "real.mp4").apply { writeBytes(clipBytes()) }
         val links: List<File> = buildList {
             val direct: Path = Files.createSymbolicLink(File(dir.toFile(), "direct.mp4").toPath(), real.toPath())
@@ -204,6 +206,7 @@ class JavaFxHostileMediaR7AdversarialTest {
 
     @Test
     fun `a clip deleted or replaced while it is loaded and then played ends in a sane state`() {
+        assumeRealVideo()
         val problems: MutableList<String> = mutableListOf()
         for (mode: String in listOf("delete", "replace-by-rename", "replace-by-garbage-rename")) {
             val file = File(dir.toFile(), "$mode.mp4").apply { writeBytes(clipBytes()) }

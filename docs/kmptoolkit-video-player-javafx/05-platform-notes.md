@@ -323,6 +323,15 @@ this library can bound a burst, so an app that must load video on Windows withou
 `prepare()` itself after a failed one. The defect is in the native stack below the JavaFX API and is not fixed by a
 newer OpenJFX as far as 27.0.1.
 
+## Known issue: on Windows a load can stall, or the playhead can jump to the end after play()
+
+Also measured on Windows with a bare `MediaPlayer` and no code of this library (OpenJFX 27.0.1): after `play()` on a
+ready player the playhead now and then reads the end of the clip within a few tens of milliseconds (49 of 600 loads of a
+3 s clip; 25 of 300 after a seek and `play()`), and a network load whose last bytes are withheld can end neither ready nor
+failed (3 of 25 loads in 8 s; the engine's ready timeout ends such a load). The defect is below the JavaFX API.
+Because of it, and of the macOS crash below, this module's own tests of real video run only on demand
+(`06-testing.md`).
+
 ## Known issue: a seek made as a looping clip wraps can be undone
 
 Every call reaches JavaFX through the FX application thread. A seek or `stop()` made while the end of a clip that does not
@@ -356,6 +365,8 @@ have no display link and are not affected.
 Until OpenJFX fixes it (the report to OpenJFX is pending), avoid releasing or replacing video
 players in quick succession on macOS: let a started player run for a moment, and debounce rapid
 source switches before they reach the engine.
+
+The tests of this module that decode or release real video run only on demand (`06-testing.md`).
 
 ## Known issue: a speed set while paused can leave the playhead at 0 on macOS
 
