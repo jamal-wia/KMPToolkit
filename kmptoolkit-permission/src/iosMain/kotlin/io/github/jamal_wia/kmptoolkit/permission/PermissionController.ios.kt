@@ -18,6 +18,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import platform.CoreBluetooth.CBManagerAuthorizationAllowedAlways
+import platform.CoreBluetooth.CBManagerStatePoweredOff
+import platform.CoreBluetooth.CBManagerStateUnsupported
 import platform.CoreLocation.CLAuthorizationStatus
 import platform.CoreLocation.kCLAuthorizationStatusNotDetermined
 import platform.Foundation.NSError
@@ -48,6 +51,11 @@ import platform.UserNotifications.UNAuthorizationStatus
  *
  * It answers for every [CommonPermission] and every [IosPermission]; any other type is
  * [PermissionStatus.Unavailable].
+ *
+ * [PermissionController.availability] reports Location Services switched off, a missing camera or motion
+ * coprocessor, and - only once Bluetooth is authorized, so that reading it never prompts - Bluetooth
+ * switched off or absent. The microphone is always available: every iPhone and iPad has one built in, and
+ * whether the audio route has an input right now is not a lasting fact about the hardware.
  *
  * @param options how notifications are asked for, and the purpose key of the temporary full accuracy upgrade.
  * @param logger where a rejected authorization request or a missing purpose string is reported.
@@ -126,6 +134,70 @@ internal class IosPermissionController(
             .map { check(permission) }
             .distinctUntilChanged()
 
+    override suspend fun availability(permission: Permission): PermissionAvailability = when (permission) {
+        CommonPermission.Location, CommonPermission.LocationBackground ->
+            if (port.locationServicesEnabled()) {
+                PermissionAvailability.Available
+            } else {
+                // While the services are off iOS reports "denied" (or leaves the status undetermined), so
+                // this read is what tells "off" apart from a refusal.
+                PermissionAvailability.ServiceDisabled(DeviceService.Location, canOpenSettings = true)
+            }
+        CommonPermission.Camera -> availableIf(port.hasVideoCaptureDevice())
+        CommonPermission.BluetoothConnect, CommonPermission.BluetoothScan, CommonPermission.BluetoothAdvertise ->
+            bluetoothAvailability(permission)
+        CommonPermission.MotionActivity -> availableIf(port.isMotionActivityAvailable())
+        else -> PermissionAvailability.Available
+    }
+
+    private fun availableIf(hardwarePresent: Boolean): PermissionAvailability =
+        if (hardwarePresent) PermissionAvailability.Available else PermissionAvailability.HardwareAbsent
+
+    /** Reading the radio takes a `CBCentralManager`, and creating one before authorization raises the prompt. */
+    private suspend fun bluetoothAvailability(permission: Permission): PermissionAvailability {
+        if (missingUsageDescription(permission) != "" ||
+            port.bluetoothAuthorization() != CBManagerAuthorizationAllowedAlways
+        ) {
+            return PermissionAvailability.Available
+        }
+        return when (port.bluetoothPowerState()) {
+            // iOS has no screen an app may open to switch Bluetooth on.
+            CBManagerStatePoweredOff ->
+                PermissionAvailability.ServiceDisabled(DeviceService.Bluetooth, canOpenSettings = false)
+            CBManagerStateUnsupported -> PermissionAvailability.HardwareAbsent
+            else -> PermissionAvailability.Available
+        }
+    }
+
+    /**
+     * The missing purpose string is not looked at: [check] already reads such a permission
+     * [PermissionStatus.Unavailable], from which nothing shows.
+     */
+    override fun requestSurface(permission: Permission, status: PermissionStatus): RequestSurface {
+        if (usageDescriptionKeys(permission) == null || !asksFrom(permission, status)) return RequestSurface.None
+        val nothingToUpgrade: Boolean = permission == CommonPermission.Notifications &&
+            notificationOptionsToAsk(upgrading = status == PermissionStatus.Limited).isEmpty()
+        return if (nothingToUpgrade) RequestSurface.None else RequestSurface.SystemDialog
+    }
+
+    /**
+     * Whether a request for [permission] from [status] goes to iOS at all. From any other status iOS shows
+     * nothing, so asking would suspend on a callback that fires at once with the same answer - or, for a
+     * missing purpose string, terminate the app.
+     */
+    private fun asksFrom(permission: Permission, status: PermissionStatus): Boolean = when {
+        // Motion activity is asked by querying it, and there is nothing to answer without the hardware.
+        permission == CommonPermission.MotionActivity && !port.isMotionActivityAvailable() -> false
+        status == PermissionStatus.NotDetermined || status is PermissionStatus.Denied -> true
+        else -> status == PermissionStatus.Limited && permission.upgradesFromLimited()
+    }
+
+    /** iOS has a public link to the app's own page only; there is none to the Bluetooth switch. */
+    override fun openServiceSettings(service: DeviceService): Boolean = when (service) {
+        DeviceService.Location -> openSettingsPage(UIApplicationOpenSettingsURLString)
+        DeviceService.Bluetooth -> false
+    }
+
     override fun openSettings(permission: Permission): Boolean {
         if (missingUsageDescription(permission) == null) return false
         // The notification page itself, where this OS has a URL for it (iOS 15.4+); the app's page
@@ -136,6 +208,10 @@ internal class IosPermissionController(
             } else {
                 UIApplicationOpenSettingsURLString
             }
+        return openSettingsPage(urlString)
+    }
+
+    private fun openSettingsPage(urlString: String): Boolean {
         val opened: Boolean = port.openSettingsUrl(urlString)
         if (!opened) logger.w { "The system settings URL cannot be opened on this device" }
         return opened
@@ -213,8 +289,7 @@ internal class IosPermissionController(
         CommonPermission.Contacts -> contactsStatus(port.contactsAuthorization())
         CommonPermission.Calendar -> calendarStatus(port.calendarAuthorization(), writeOnly = false)
         CommonPermission.CalendarWriteOnly -> calendarStatus(port.calendarAuthorization(), writeOnly = true)
-        CommonPermission.MotionActivity ->
-            motionActivityStatus(port.motionAuthorization(), port.isMotionActivityAvailable())
+        CommonPermission.MotionActivity -> motionActivityStatus(port.motionAuthorization())
         IosPermission.Tracking -> trackingStatus(port.trackingAuthorization())
         IosPermission.SpeechRecognition -> speechRecognitionStatus(port.speechRecognitionAuthorization())
         IosPermission.Reminders -> remindersStatus(port.remindersAuthorization())
@@ -228,13 +303,7 @@ internal class IosPermissionController(
 
     private suspend fun requestDialog(permission: Permission): PermissionStatus {
         val current: PermissionStatus = check(permission)
-        // iOS shows nothing for these, so asking would suspend on a callback that fires immediately
-        // with the same answer — or, for a missing purpose string, terminate the app.
-        if (current !is PermissionStatus.NotDetermined && current !is PermissionStatus.Denied &&
-            !(current is PermissionStatus.Limited && permission.upgradesFromLimited())
-        ) {
-            return current
-        }
+        if (!asksFrom(permission, current)) return current
         return when (permission) {
             CommonPermission.Notifications -> requestNotifications(upgrading = current is PermissionStatus.Limited)
             CommonPermission.Microphone -> requestMicrophone()
@@ -315,14 +384,16 @@ internal class IosPermissionController(
             }
         }
 
+    /** Empty when there is nothing more to ask for: provisional alone, already provisional. */
+    private fun notificationOptionsToAsk(upgrading: Boolean): Set<IosNotificationOption> =
+        if (upgrading) options.notificationOptions - IosNotificationOption.Provisional else options.notificationOptions
+
     /**
      * Asks with [options]' notification options — without provisional when [upgrading] from a
      * provisional grant, since asking for provisional again would show nothing.
      */
     private suspend fun requestNotifications(upgrading: Boolean): PermissionStatus {
-        val asked: Set<IosNotificationOption> =
-            if (upgrading) options.notificationOptions - IosNotificationOption.Provisional else options.notificationOptions
-        // Provisional alone, already provisional: nothing more to ask for.
+        val asked: Set<IosNotificationOption> = notificationOptionsToAsk(upgrading)
         if (asked.isEmpty()) return checkNotifications()
         suspendCancellableCoroutine { continuation ->
             port.requestNotifications(authorizationOptions(asked)) { error: NSError? ->

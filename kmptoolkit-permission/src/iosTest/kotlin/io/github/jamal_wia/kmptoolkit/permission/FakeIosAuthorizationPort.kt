@@ -16,6 +16,8 @@ import platform.Contacts.CNAuthorizationStatus
 import platform.Contacts.CNAuthorizationStatusNotDetermined
 import platform.CoreBluetooth.CBManagerAuthorization
 import platform.CoreBluetooth.CBManagerAuthorizationNotDetermined
+import platform.CoreBluetooth.CBManagerState
+import platform.CoreBluetooth.CBManagerStatePoweredOn
 import platform.CoreLocation.CLAuthorizationStatus
 import platform.CoreLocation.kCLAuthorizationStatusNotDetermined
 import platform.CoreMotion.CMAuthorizationStatus
@@ -89,6 +91,11 @@ class FakeIosAuthorizationPort : IosAuthorizationPort {
     var reminders: EKAuthorizationStatus = EKAuthorizationStatusNotDetermined
     var motion: CMAuthorizationStatus = CMAuthorizationStatusNotDetermined
     var motionAvailable: Boolean = true
+    var locationServicesOn: Boolean = true
+    var videoCaptureDevice: Boolean = true
+
+    /** What the radio answers; `null` is the timeout. */
+    var bluetoothPower: CBManagerState? = CBManagerStatePoweredOn
     var tracking: ATTrackingManagerAuthorizationStatus = ATTrackingManagerAuthorizationStatusNotDetermined
     var speech: SFSpeechRecognizerAuthorizationStatus =
         SFSpeechRecognizerAuthorizationStatus.SFSpeechRecognizerAuthorizationStatusNotDetermined
@@ -173,6 +180,18 @@ class FakeIosAuthorizationPort : IosAuthorizationPort {
     override suspend fun requestAlways(): CLAuthorizationStatus {
         suspendingRequest("requestAlways")
         return location
+    }
+
+    override suspend fun locationServicesEnabled(): Boolean {
+        record("locationServicesEnabled")
+        return locationServicesOn
+    }
+
+    override fun hasVideoCaptureDevice(): Boolean = videoCaptureDevice
+
+    override suspend fun bluetoothPowerState(): CBManagerState? {
+        record("bluetoothPowerState")
+        return bluetoothPower
     }
 
     override suspend fun requestTemporaryFullAccuracy(purposeKey: String) {
