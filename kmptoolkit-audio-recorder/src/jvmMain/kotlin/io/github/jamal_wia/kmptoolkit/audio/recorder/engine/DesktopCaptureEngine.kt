@@ -17,6 +17,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceAudioScope
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.EncodedOutput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
+import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
@@ -37,6 +38,7 @@ import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.wav.PcmFormat
+import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioError
 import io.github.jamal_wia.kmptoolkit.core.audio.DesktopAudioException
@@ -241,6 +243,9 @@ internal class DesktopCaptureEngine(
         // The list is refreshed only while watched, so a missing id is not yet a "no"; opening tells.
         selection is InputSelection.Device ->
             if (inputDevice(selection.id) != null) Support.Supported else Support.Unknown
+        // Java Sound cannot tell a headset from another microphone, so there is nothing to follow.
+        selection is InputSelection.ConnectedHeadset ->
+            if (javaSoundOnly) no(UnsupportedCode.PLATFORM_CANNOT) else Support.Supported
         javaSoundOnly -> no(UnsupportedCode.UNSUPPORTED_RUNTIME)
         // Without a wired microphone this is the system's choice.
         selection == InputSelection.PreferWired -> Support.Supported
@@ -337,6 +342,12 @@ internal class DesktopCaptureEngine(
         /** The recording is over after a suspension under [InterruptionPolicy.STOP]: nothing more is delivered. */
         private val over: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
+        /**
+         * Orders the moves of a followed headset against the calls of the recorder. A device or stream callback only
+         * submits to it: a callback that waited could stand in the way of the stream it is being stopped with.
+         */
+        private val switching: StateMachineLock = StateMachineLock()
+
         private val watchers: CoroutineScope = CoroutineScope(SupervisorJob() + watchContext)
         private val processingWatch: MutableStateFlow<Job?> = MutableStateFlow(null)
 
@@ -370,7 +381,16 @@ internal class DesktopCaptureEngine(
         }
 
         /** Opens every track; the reason of the first one that cannot be opened, or `null`. */
-        fun build(): RecorderError? = tracks.firstNotNullOfOrNull { it.open(RecorderOperation.PREPARE) }
+        fun build(): RecorderError? = switching.exclusive {
+            tracks.firstNotNullOfOrNull { it.open(RecorderOperation.PREPARE) }
+        }.also { if (it == null) watchHeadsets() }
+
+        // A native host keeps its list while it is collected; the collector runs where streams may be opened.
+        private fun watchHeadsets() {
+            if (request.sources.microphoneInput !is InputSelection.ConnectedHeadset) return
+            val microphone: Track = tracks.first()
+            watchers.launch(openContext) { host.devices.collect { switching.submit { microphone.follow() } } }
+        }
 
         fun rates(): List<Int?>? = if (tracks.size < 2) null else tracks.map { it.converted() }
 
@@ -403,7 +423,9 @@ internal class DesktopCaptureEngine(
             )
         }
 
-        fun start(): EngineCallResult {
+        fun start(): EngineCallResult = switching.exclusive { startNow() }
+
+        private fun startNow(): EngineCallResult {
             tracks.forEach { it.forgetDelivery() }
             paused.value = false
             started.value = true
@@ -411,13 +433,17 @@ internal class DesktopCaptureEngine(
             return if (failure == null) EngineCallResult.Success else EngineCallResult.Failure(failure)
         }
 
-        fun pause(): EngineCallResult {
+        fun pause(): EngineCallResult = switching.exclusive { pauseNow() }
+
+        private fun pauseNow(): EngineCallResult {
             paused.value = true
             if (request.pause == PauseBehavior.RELEASE_INPUT) tracks.forEach { it.release() }
             return EngineCallResult.Success
         }
 
-        fun resume(): EngineCallResult {
+        fun resume(): EngineCallResult = switching.exclusive { resumeNow() }
+
+        private fun resumeNow(): EngineCallResult {
             // Also after an interruption that paused nothing, such as a suspension: the streams that run are kept.
             if (!paused.value) return EngineCallResult.Success
             tracks.forEach { it.forgetDelivery() }
@@ -446,14 +472,14 @@ internal class DesktopCaptureEngine(
 
         fun stop() {
             stopped.value = true
-            tracks.forEach { it.halt() }
+            switching.exclusive { tracks.forEach { it.halt() } }
         }
 
         fun dispose() {
             if (!disposed.compareAndSet(expect = false, update = true)) return
             stop()
             watchers.cancel()
-            tracks.forEach { it.release() }
+            switching.exclusive { tracks.forEach { it.release() } }
         }
 
         private fun emit(track: Int, event: EngineEvent) {
@@ -506,6 +532,57 @@ internal class DesktopCaptureEngine(
             }
 
             private val delivery: MutableStateFlow<Delivery?> = MutableStateFlow(null)
+
+            private val followed: InputSelection.ConnectedHeadset? = selection as? InputSelection.ConnectedHeadset
+
+            /** Followed devices that would not open or died; forgotten when they leave or the input is taken again. */
+            private val failed: MutableStateFlow<Set<String>> = MutableStateFlow(emptySet())
+
+            /** Where the audio before a switch ended, to measure the gap of it; only for a followed headset. */
+            private val endNanos: MutableStateFlow<Long?> = MutableStateFlow(null)
+            private val switched: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
+            /** The first device of the wanted kinds, else the built-in microphone, else `null` for the default. */
+            private fun bestOf(priority: List<HeadsetKind>): String? {
+                val usable: List<DesktopDevice> = host.devices.value.filter { it.isInput && it.id !in failed.value }
+                val kinds: List<DesktopDeviceKind> = priority.map { it.toDesktop() } + DesktopDeviceKind.BUILT_IN
+                return kinds.firstNotNullOfOrNull { kind ->
+                    val found: List<DesktopDevice> = usable.filter { it.kind == kind }
+                    found.firstOrNull { it.isDefaultInput } ?: found.firstOrNull()
+                }?.id
+            }
+
+            /** Moves to the headset that now wins. A device that cannot be opened leaves the current one in place. */
+            fun follow() {
+                val priority: List<HeadsetKind> = followed?.priority ?: return
+                if (stopped.value || disposed.value) return
+                val current: DesktopCaptureStream = stream.value ?: return
+                failed.update { it.intersect(host.devices.value.map { device -> device.id }.toSet()) }
+                while (true) {
+                    val best: String? = bestOf(priority)
+                    if (best == deviceId.value) return
+                    if (switchTo(current, best) || stream.value !== current) return
+                    failed.update { it + (best ?: return) }
+                }
+            }
+
+            /** The device of a followed headset died: the next one that opens records on, else the input is dead. */
+            private fun followAway(dead: DesktopCaptureStream, error: DesktopAudioException) {
+                val priority: List<HeadsetKind> = followed?.priority ?: return
+                if (stopped.value || disposed.value || stream.value !== dead) return
+                var lostDevice: String? = deviceId.value
+                failed.update { set -> lostDevice?.let { set + it } ?: set }
+                while (true) {
+                    val best: String? = bestOf(priority)
+                    // The default is worth one try after a named device died, and none after itself.
+                    if (best == null && lostDevice == null) break
+                    if (switchTo(dead, best)) return
+                    if (stream.value !== dead) return
+                    if (best == null) break
+                    failed.update { it + best }
+                }
+                emit(index, EngineEvent.Died(error.platformCode?.toInt()))
+            }
 
             /** Frames the host said it lost by restarting, since the last delivery. */
             private val restartFrames: MutableStateFlow<Long> = MutableStateFlow(0)
@@ -562,6 +639,11 @@ internal class DesktopCaptureEngine(
             private fun choose(): RecorderError? {
                 val chosen: InputSelection = selection ?: return null
                 if (chosen == InputSelection.SystemDefault || chosen is InputSelection.Device) return null
+                if (chosen is InputSelection.ConnectedHeadset) {
+                    failed.value = emptySet()
+                    deviceId.value = bestOf(chosen.priority)
+                    return null
+                }
                 val device: DesktopDevice? = ofKind(chosen.wantedKinds())
                 if (device == null && chosen != InputSelection.PreferWired) {
                     return RecorderError.InputUnavailable(Unsupported(UnsupportedCode.HARDWARE_ABSENT))
@@ -571,7 +653,12 @@ internal class DesktopCaptureEngine(
             }
 
             fun open(operation: RecorderOperation): RecorderError? {
-                if (operation == RecorderOperation.PREPARE) choose()?.let { return it }
+                // A followed headset is chosen again after a pause: it may have changed while nothing was open.
+                if (operation == RecorderOperation.PREPARE || followed != null) choose()?.let { return it }
+                val error: RecorderError = openChosen(operation) ?: return null
+                // A headset that will not open must not fail the recording: the default records instead.
+                if (followed == null || deviceId.value == null) return error
+                deviceId.value = null
                 return openChosen(operation)
             }
 
@@ -727,16 +814,22 @@ internal class DesktopCaptureEngine(
                 val dead: DesktopCaptureStream = reader.stream ?: return
                 if (stopped.value || disposed.value || stream.value !== dead) return
                 val gone: Boolean = error.error == DesktopAudioError.DEVICE_LOST
-                if (gone && request.deviceLoss == DeviceLossPolicy.STOP) {
+                if (gone && followed != null) {
+                    // The device loss policy does not apply to a followed headset.
+                    switching.submit { followAway(dead, error) }
+                } else if (gone && request.deviceLoss == DeviceLossPolicy.STOP) {
                     emit(index, EngineEvent.DeviceLost)
                 } else if (!gone || scope != null || !reader.delivered || !followDefault(dead)) {
                     emit(index, EngineEvent.Died(error.platformCode?.toInt()))
                 }
             }
 
-            private fun followDefault(dead: DesktopCaptureStream): Boolean {
+            private fun followDefault(dead: DesktopCaptureStream): Boolean = switchTo(dead, null)
+
+            /** Replaces [old] with a stream on [id] at the same rate; false when that cannot be opened or started. */
+            private fun switchTo(old: DesktopCaptureStream, id: String?): Boolean {
                 val before: String? = deviceId.value
-                deviceId.value = null
+                deviceId.value = id
                 val reader = Reader()
                 val fresh: DesktopCaptureStream = try {
                     openAtSomeLayout(reader, rate.value ?: request.format.sampleRate)
@@ -748,27 +841,51 @@ internal class DesktopCaptureEngine(
                 reader.sampleFormat = fresh.format.sampleFormat
                 reader.channels = fresh.format.channelCount
                 val format: DesktopStreamFormat = fresh.format
-                if (format.sampleRate != (rate.value ?: request.format.sampleRate) ||
-                    // A pause or a release took the dead one meanwhile: whoever did it opens its own.
-                    !stream.compareAndSet(dead, fresh)
-                ) {
+                if (format.sampleRate != (rate.value ?: request.format.sampleRate)) {
                     fresh.close()
-                    return stream.value !== dead
+                    deviceId.value = before
+                    return false
                 }
-                dead.close()
+                // A pause or a release took the old one meanwhile: whoever did it opens its own.
+                if (!stream.compareAndSet(old, fresh)) {
+                    fresh.close()
+                    return stream.value !== old
+                }
+                // Ended before the new one starts: a track is delivered by one thread at a time.
+                if (followed != null) {
+                    old.stop()
+                    switched.value = true
+                }
+                old.close()
                 if (index == 0) watchProcessing(fresh)
                 emit(index, EngineEvent.InputChanged(input()))
                 emit(index, EngineEvent.Restarted(gapFrames = 0))
                 if (started.value) {
                     try {
                         fresh.start()
-                    } catch (_: DesktopAudioException) {
-                        return false
+                    } catch (error: DesktopAudioException) {
+                        if (followed == null) return false
+                        // The old stream is gone: treated as a death of the new one, or nothing would record.
+                        followAway(fresh, error)
+                        return true
                     }
                     // stop() may have run between the check and the start.
                     if (stopped.value) fresh.stop()
                 }
                 return true
+            }
+
+            /** The frames missing before the first block after a switch, where the capture times tell. */
+            private fun switchGap(frames: Int, captureTimeNanos: Long?): Long {
+                if (followed == null || frames <= 0) return 0
+                val hertz: Int = rate.value ?: request.format.sampleRate
+                val previous: Long? = endNanos.value
+                endNanos.value = captureTimeNanos?.plus(frames * NANOS_PER_SECOND / hertz)
+                if (!switched.compareAndSet(expect = true, update = false)) return 0
+                if (previous == null || captureTimeNanos == null) return 0
+                val gap: Long = (captureTimeNanos - previous) * hertz / NANOS_PER_SECOND
+                // Jitter below one block is not lost audio.
+                return if (gap >= frames) gap else 0
             }
 
             private inner class Reader : DesktopCaptureSink {
@@ -788,11 +905,13 @@ internal class DesktopCaptureEngine(
                     if (stopped.value || disposed.value || over.value) return
                     // A kept input is read on; the audio is dropped.
                     if (paused.value) {
+                        endNanos.value = null
                         forgetDelivery()
                         return
                     }
                     if (frames <= 0 && platformGapFrames <= 0) return
                     val asleep: Long = suspended(frames)
+                    val switchLoss: Long = switchGap(frames, captureTimeNanos)
                     if (over.value) return
                     if (frames > 0 && (announce.compareAndSet(expect = true, update = false) || !delivered)) {
                         delivered = true
@@ -808,7 +927,7 @@ internal class DesktopCaptureEngine(
                         channelCount = channels,
                         precision = sampleFormat.precision(),
                         captureTimeNanos = captureTimeNanos,
-                        platformGapFrames = maxOf(platformGapFrames, asleep),
+                        platformGapFrames = maxOf(platformGapFrames, asleep, switchLoss),
                     )
                 }
 
@@ -846,6 +965,12 @@ internal class DesktopCaptureEngine(
                 private fun current(): Boolean = this@Track.stream.value === stream
             }
         }
+    }
+
+    private fun HeadsetKind.toDesktop(): DesktopDeviceKind = when (this) {
+        HeadsetKind.WIRED -> DesktopDeviceKind.WIRED
+        HeadsetKind.USB -> DesktopDeviceKind.USB
+        HeadsetKind.BLUETOOTH -> DesktopDeviceKind.BLUETOOTH
     }
 
     private companion object {

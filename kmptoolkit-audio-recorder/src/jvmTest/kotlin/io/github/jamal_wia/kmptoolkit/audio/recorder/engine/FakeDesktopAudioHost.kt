@@ -105,13 +105,20 @@ internal class FakeDesktopAudioHost(
     /** What a stream is given when asked for a format. */
     var granted: (DesktopStreamFormat) -> DesktopStreamFormat = { it }
 
+    /** What a stream of the device with this id throws when started. */
+    var startFailureFor: (String?) -> DesktopAudioError? = { null }
+
     abstract class Stream(override val format: DesktopStreamFormat) : DesktopCaptureStream {
         var running = false
             private set
         var closed = false
             private set
 
+        /** Thrown by [start]. */
+        var startFailure: DesktopAudioError? = null
+
         override fun start() {
+            startFailure?.let { throw DesktopAudioException(it) }
             if (!closed) running = true
         }
 
@@ -176,6 +183,7 @@ internal class FakeDesktopAudioHost(
         }
         return Capture(request, sink, granted(request.format)).also { it.connectedDeviceId = connected }.also {
             it.applied.value = readBack
+            it.startFailure = startFailureFor(request.deviceId)
             captures += it
         }
     }
