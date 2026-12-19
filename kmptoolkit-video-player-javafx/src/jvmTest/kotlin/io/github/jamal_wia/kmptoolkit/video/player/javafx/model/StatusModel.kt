@@ -4,7 +4,6 @@ import io.github.jamal_wia.kmptoolkit.video.player.javafx.NativeEvents
 import io.github.jamal_wia.kmptoolkit.video.player.javafx.NativeStatus
 import java.util.EnumMap
 
-/** Which of the two error channels of a failed source is populated: `player.error`, `media.error` or both. */
 /** Where a scripted failure shows; [MEDIA_UNREPORTED] is the media's error property set with its handler not yet run. */
 internal enum class FailureVia { PLAYER, MEDIA, BOTH, MEDIA_UNREPORTED }
 
