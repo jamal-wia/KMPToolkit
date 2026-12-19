@@ -8,7 +8,6 @@ import kotlin.test.assertEquals
  * single UTF-16 units (`Char.isLetter()`), so a letter outside the Basic Multilingual Plane (a surrogate pair, e.g. U+1D465
  * MATHEMATICAL ITALIC SMALL X) is two one-character OP tokens. kotlinc 2.4.21 accepts `@Volatile var 𝑥 = 0` and
  * `𝑥++` (checked: no diagnostics, volatile field emitted), so the cell is never registered and its RMW is missed.
- * Round 3 listed this as "not tried, negligible".
  */
 class SyncHygieneScannerAdvS4SuspectS6Test {
     private fun lines(rule: String, text: String): List<Int> =

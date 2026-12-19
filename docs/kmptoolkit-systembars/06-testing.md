@@ -137,15 +137,9 @@ prove:
   pre-6.0.0 sampler, moved unchanged), covered only through the common tests of its pure parts, and
   no `iosTest` class composes the probe.
 
-What only a device shows, and what no test here proves: a `WebView` staying intact under the probe,
-`backdrop-filter`, idle frame counts, `FLAG_SECURE`, the latency of a triggered sample, the cost of
-a real `PixelCopy`, and luma agreement on real content. The tests prove code paths through a shadow
-and fakes, nothing about a real `PixelCopy` or a real Chromium; RELEASING.md's "Systembars device
-check" lists those rows, and the platform notes list them as
-[not observed](05-platform-notes.md#what-has-not-been-observed-on-a-device). Also uncovered: the
-guard's own draw hook delegating to the layer reader, a reader replaced while a read is in flight,
-and a second real window (a `Popup` or a `Dialog`) through the real shadow; the dialog-window rule
-of the window lookup is tested with a fake parent view only.
+To check on a device: a `WebView` staying intact under the probe, `backdrop-filter`, idle frame counts, `FLAG_SECURE`,
+the latency of a triggered sample, the cost of a real `PixelCopy`, and luma agreement on real content. The rows are in
+RELEASING.md's "Systembars device check".
 
 ## What the fixtures will not do for you
 

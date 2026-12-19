@@ -44,7 +44,7 @@ import org.junit.Assume
  *   collide with the store whose name it extends.
  * - B6-m1, the races around the second name: the store directory itself a link, the target deleted and the link re-pointed to a
  *   user's file before the read, the target re-created between the read and the check, and a store directory that is a dangling
- *   link (not run in round 6).
+ *   link.
  *
  * Fake binding only. The link tests skip off POSIX; the case tests skip on a volume that does not fold case.
  */

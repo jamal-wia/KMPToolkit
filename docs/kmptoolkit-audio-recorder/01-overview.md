@@ -64,14 +64,13 @@ Common to all of them:
   is yours: do not race `start`, `stop` and `release` against each other. Collect the flows from anywhere.
 - **Not self-releasing.** Call `release()`.
 
-Much of the platform behaviour is **not observed on a device**: the tests drive fakes. See "Verified on a device" in the
-[platform notes](05-platform-notes.md#verified-on-a-device) before you rely on it.
+
 
 ## Read next
 
 - [`02-getting-started.md`](02-getting-started.md) — setup per platform and a first recording
 - [`03-guide.md`](03-guide.md) — recipes per scenario, the lifecycle, errors
 - [`04-api-reference.md`](04-api-reference.md) — every public symbol and its contract
-- [`05-platform-notes.md`](05-platform-notes.md) — permissions, limits, what was observed
+- [`05-platform-notes.md`](05-platform-notes.md) — permissions, limits, platform behaviour
 - [`06-testing.md`](06-testing.md) — test doubles
 - [`07-migrating-to-8.md`](07-migrating-to-8.md) — from 7.x

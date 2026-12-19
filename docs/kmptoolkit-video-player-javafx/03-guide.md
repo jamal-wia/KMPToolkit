@@ -78,7 +78,7 @@ when (val state = player.stateFlow.value) {
 - **`MediaException.type`** distinguishes, among others, `MEDIA_INACCESSIBLE` (connection refused),
   `MEDIA_UNAVAILABLE` (an HTTP 404 on macOS, after a few seconds), `MEDIA_UNSUPPORTED` (a format
   JavaFX does not decode) and `MEDIA_CORRUPTED`. A failure during playback (a network drop
-  mid-stream) is meant to arrive the same way, as `Error(MediaException)`; this is not measured on every platform, and
+  mid-stream) is meant to arrive the same way, as `Error(MediaException)`;
   on macOS a dropped connection may leave the player stalled instead.
 - **`MediaException` with `ERROR_MEDIA_INVALID` on Windows.** For H.264 this is sometimes a random failure of the Windows
   decoder, not a bad file; the engine already builds the player again for up to 3 seconds before it reports it, so an

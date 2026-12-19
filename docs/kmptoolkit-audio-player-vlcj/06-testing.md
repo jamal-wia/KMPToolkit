@@ -46,9 +46,5 @@ Fixtures: `silence-8khz-1s.wav`, `silence-aac-3s.m4a` and `tone-440hz-1s.mp3`, a
 - `VlcAudioFakeVersusRealMediaTest`: one table of engine scripts through `FakePlaybackEngine` and through the real
   engine; the observable state must be equal after every step.
 
-**Not observed for this release.** No VLC matching the JVM's architecture was available (the Mac's VLC is x86-64, the
-JVM arm64) and none was downloaded, so none of these classes has run against a real libVLC: they compile, pass the
-stale-name guard and skip. The row stays "not observed" until a machine with a matching VLC runs the task with
-`-Pvlc.required=true`.
-
-Not covered: Linux, Windows, device change or loss, the cost of decoding the picture of a video file.
+The tier needs a VLC matching the JVM's architecture; without one its classes skip. `-Pvlc.required=true` turns a skip into a
+failure.

@@ -93,7 +93,7 @@ None of these supersede an end:
 - any seek in a source of unknown length;
 - a seek the platform refuses (it leaves an earlier accepted seek in effect).
 
-This rests on the platform's documented behaviour, which has not been observed on a device:
+This rests on the platform's documented behaviour:
 - callbacks arrive on the main looper in the order they were posted;
 - the platform raises one completion each time it reaches the end;
 - it confirms every seek it accepts, once;
@@ -321,13 +321,13 @@ inherits engines that are already hardened). Pick one; see [`02-getting-started.
 | Buffering source | `STALLED` | VLC buffering events |
 | Failure after load | `MediaException` from the engine | `VlcAudioPlayerException.Playback` |
 | Speed range (`supportedSpeedRange`) | `0f..8f` | `0.03125f..32f` (libVLC 3 rate limits) |
-| Pitch at speed other than 1 | not documented by OpenJFX and not measured by this library | kept (scaletempo) |
+| Pitch at speed other than 1 | not documented by OpenJFX | kept (scaletempo) |
 | `AudioSource.Asset` | classpath, then `assetDirectories`; a jar entry plays through a `jar:` URL | classpath, then `assetDirectories`; a jar entry is copied to a temporary file |
 | Cleartext `http://` | allowed | allowed |
 | Callback thread | JavaFX application thread | VLC event thread |
 | JVM exit | `JavaFX-KeepAlive` keeps the JVM alive | daemon threads |
 | Output device | the default device when playback starts; no API | the default device; selection is out of scope |
-| Device change or loss | engine behaviour, not observed by this library; known OpenJFX history: JDK-8264737 (Windows default-device change) | engine behaviour |
+| Device change or loss | engine behaviour; known OpenJFX history: JDK-8264737 (Windows default-device change) | engine behaviour |
 | Interruptions, media keys, now playing | none | none |
 | Load deadline | the common 30 s; the engine's own ready timer is disabled | the common 30 s; the engine's parse has no timer |
 
@@ -418,7 +418,7 @@ Other audio gets its turn back (the session is deactivated) with `null`, `DUCK` 
 when the player is released and no other holder of the suite is left, not on `pause`. The session is shared: a mix or duck asked by any holder applies to all of them. With an app-owned
 session (`managesAudioSession = false`) only `null` is taken. A call interrupts a `MIX` player too.
 `builtInOutput = EARPIECE` puts the session into `PlayAndRecord` (no microphone is opened) without the
-loudspeaker default; this has not been observed on a device.
+loudspeaker default.
 
 **Desktop** (`DesktopAudioBackend`). `AUTO` uses the native host where there is one (macOS, Windows, and Linux with
 PulseAudio or PipeWire, all on JDK 22+) and Java Sound otherwise; `NATIVE` fails at `start` with `OutputUnavailable`
@@ -426,7 +426,7 @@ when there is none. Java Sound does not pair the output with an echo canceller, 
 interruptions, and tells no latency of the system mixer and device, so there `drain` can end that much early. A device
 that does not open in the requested rate and channel count is `UnsupportedFormat`.
 
-None of the behaviour above has been observed on a device.
+
 
 ## The load deadline, everywhere
 

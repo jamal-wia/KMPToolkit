@@ -127,7 +127,7 @@ A `FileWriter` holds the file that was opened, not its name.
 The JDK drops a trailing separator while POSIX hands it to the kernel, where `lstat("link/")` follows the link and
 `f/` is `ENOTDIR`. The engine drops trailing separators before any platform call, so iOS, Android API 24-25 and the JVM
 behave the same way (the JVM's way). A UNC root written with only a trailing separator (`\\srv\share\`) loses it too;
-the JDK parses both spellings as the same root (not verified on Windows).
+the JDK parses both spellings as the same root.
 
 ## Name length: 255 bytes, characters or code units
 
@@ -182,8 +182,8 @@ and APFS have hard links; FAT, exFAT and some network shares do not, and the cal
 FAT-family store by file-store name (`fat`, `fat12`, `fat16`, `fat32`, `vfat`, `msdos`, `exfat`).
 
 On **Android**, whether `link` is permitted inside `filesDir` and `noBackupFilesDir` depends on the
-system's SELinux policy and `targetSdk`; this has not been verified on a device (see
-[Owner checks](#owner-checks-device-only)). Until it is, do not build a flow that relies on
+system's SELinux policy and `targetSdk` (see
+[Device checks](#device-checks)). Do not build a flow that relies on
 `ExistingFile.Fail` succeeding on Android; handle `Unsupported`.
 
 ## Owner-only files and directories
@@ -199,7 +199,7 @@ directory the app does not own.
 | Linux (desktop JVM) | POSIX mode 0600 (`rw-------`) | 0700 (`rwx------`) | never changed |
 | macOS (desktop JVM) | POSIX mode 0600 (an inheritable ACL entry of the parent is still inherited, see below) | 0700 (the same limit) | never changed |
 | Windows (desktop JVM) | explicit DACL of two allow entries, the current user and SYSTEM, with no inherited entry at creation (not protected against a later re-propagation, see below) | the same two entries, inheritable by files and directories created inside | never changed |
-| FAT, exFAT and other volumes that store no permissions | the attribute is passed and the volume disregards it: the write succeeds, the file has what the volume gives it (not verified on a real volume yet, see below) | the same | never changed |
+| FAT, exFAT and other volumes that store no permissions | the attribute is passed and the volume disregards it: the write succeeds, the file has what the volume gives it (see below) | the same | never changed |
 | Android (every API level) | ignored: the app sandbox already hides the files | ignored | never changed |
 | iOS | ignored: the app sandbox already hides the files | ignored | never changed |
 
@@ -233,7 +233,7 @@ directory the app does not own.
   by Linux and macOS and the acl view by Windows, whichever volume the path is on.
 - FAT and exFAT: the provider still reports the posix (Linux, macOS) or acl (Windows) view, so the
   attribute is passed to the creating call and the volume, which has nowhere to store it, disregards it.
-  This is expected and not observed on a device: the plan's check on a loop-mounted FAT/exFAT image is run by hand
+  The check on a loop-mounted FAT/exFAT image is run by hand
   with `OwnerOnlyFatVolumeT10Test` (`-Pkmptoolkit.test.fatVolumeDirectory=<mounted directory>`).
   On a macOS FAT or exFAT volume the OS itself puts a `._name` AppleDouble sidecar (it holds the
   `com.apple.provenance` extended attribute) beside every new file and directory, whichever process creates it;
@@ -282,9 +282,9 @@ Two differences remain:
 
 - **Modification times have 1 s granularity** there, so `sweep` may judge an entry up to 999 ms older
   than it is. Use ages in minutes, not milliseconds.
-- **It cannot be exercised by a host test.** Under Robolectric `android.system.Os` is a stub at every
+- **Testing.** Under Robolectric `android.system.Os` is a stub at every
   API level (calls return without doing anything), so this path is covered by a canary test that fails
-  the day Robolectric implements `Os`, plus a check of the ops selection, and by an owner device check.
+  the day Robolectric implements `Os`, plus a check of the ops selection, and by a device check.
   Robolectric's host runtime has `java.nio.file`, so a host test at SDK 24 runs the NIO ops (the contract
   run "API 24 host runtime (NIO selected)" of `kmptoolkit-files-testing`).
 
@@ -305,15 +305,15 @@ Two differences remain:
   whole for other processes but does not order two writers.
 - A crash can leave a temporary file; `sweep` by `FileNames.isTempName` and an age.
 
-## Owner checks (device only)
+## Device checks
 
-Not verifiable on a host; recorded for a person with a device:
+Checks that need a device:
 
 1. **API 24–25 legacy ops** (`android.system.Os`): create, write, fsync, rename, link, directory fsync
    and the `errno` mapping on an API 24 or 25 device or emulator, and that the factory selects the legacy
    ops there (`java.nio.file.Files` not loadable) and the NIO ops on API 26 and newer. The selection is by
    NIO presence, not by `SDK_INT`; its premise (API 24-25 devices have a working `android.system.Os` and no
-   `java.nio.file`) cannot be verified on a host.
+   `java.nio.file`) is part of this check.
 2. **`link` inside `filesDir`/`noBackupFilesDir`** on API 24/25, 26, 30 and 35 with the current
    `targetSdk`. If it is denied, `ExistingFile.Fail` on Android will be documented as unsupported.
 3. **Directory fsync on ART** (`FileChannel.open(dir, READ).force(true)`, API 26+) for

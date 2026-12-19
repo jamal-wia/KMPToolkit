@@ -26,8 +26,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
 /**
- * D2 round 15, character THE CONSUMER'S SIDE, vlcj on its fake runtime (the real libvlc cannot run on this machine: x86_64
- * library, arm64 JVM): everything goes through the shared `VideoPlayer`.
+ * D2 round 15, character THE CONSUMER'S SIDE, vlcj on its fake runtime: everything goes through the shared `VideoPlayer`.
  *
  * - Q1: the sentences of the vlcj guide and API reference that a consumer reads as promises: the volume mapping ("round(v x 100) %,
  *   never above 100"), the rate range ("1/32 to 32, the nearest bound outside it; playbackSpeedFlow still shows the speed that was

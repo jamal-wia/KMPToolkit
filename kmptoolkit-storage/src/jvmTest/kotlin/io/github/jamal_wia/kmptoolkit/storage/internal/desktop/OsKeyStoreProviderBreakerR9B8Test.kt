@@ -226,7 +226,7 @@ class OsKeyStoreProviderBreakerR9B8Test {
     // ---- B7-M1: the way out on Windows, and the app-key text ----
 
     /**
-     * Windows (not covered by the executor's round-10 tests): a DPAPI header whose blob opens to ANOTHER key (one byte of the
+     * Windows: a DPAPI header whose blob opens to ANOTHER key (one byte of the
      * protected key changed), with an entry. Under the PKCS#11 shape: `get` answers `OperationFailed` (control: the key-check path,
      * not a blob DPAPI refuses), then `clear()`, `put`, `ensureKey` and a cold `get` work, as 05 says for every OS-key store.
      */

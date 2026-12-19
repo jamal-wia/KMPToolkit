@@ -216,11 +216,11 @@ request queue meanwhile. Cancel pending requests (or the scope that runs them) b
   single warning, a refused prompt reading permanently denied, the re-read after a request, `observe`
   (activation, repeats, unregistering) and a caller cancelled while a prompt is up. The decision of
   the location prompt wait (which event ends it, that it ends once, cancellation included) runs against
-  a test of its own. What no test reaches, because it needs a device: the adapter's one-line
+  a test of its own. To check on a device: the adapter's one-line
   delegations, the timer and app-state notifications that drive that wait, the location and Bluetooth
   delegates, the real `Info.plist` lookup, the `canOpenURL` check before opening settings and
   `openURL`, the choice between EventKit's split (iOS 17+) and legacy requests and the matching
-  purpose-string keys (whose iOS 15/16 branch the current iOS 17+ simulator runtime never reaches), and the real prompt of every
+  purpose-string keys (the iOS 15/16 branch needs an iOS 15 or 16 runtime), and the real prompt of every
   entry.
 - **`kmptoolkit-permission-testing`**: the fixture's own contract, including each place it claims to
   model the OS.

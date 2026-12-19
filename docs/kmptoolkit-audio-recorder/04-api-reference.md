@@ -212,8 +212,7 @@ Generated names are `<prefix>_<millis>_<token>_<outputId>[_t1]_p<NN>.<ext>` (`<e
 Opus, `opus`). With an explicit path, part 1 of track 0 keeps it; track 1 of `TrackLayout.Separate` adds `_t1`, and
 later parts add `_p<NN>`, before the extension. A duration limit is exact; a byte limit is exact for WAV and
 applied between writes for encoded files. A file output that falls further behind than its backlog ends with
-`OutputError.Backlog` after writing what was queued. On iOS files are created with `CompleteUnlessOpen`; a split
-recording that goes on while the device is locked has not been observed on a device yet.
+`OutputError.Backlog` after writing what was queued. On iOS files are created with `CompleteUnlessOpen`.
 
 ## Monitoring
 
@@ -270,5 +269,4 @@ exact after every buffer and a FLAC file keeps every whole frame, so a killed ex
 that cannot be written (a full disk) is given up and the forwarding goes on; an app recording from the channel is told
 once with `RecordingEvent.ExtensionFileFailed`, and an app that is not recording is not told. The app reads, moves and
 deletes the files; the library never does. While the device is locked the app cannot open them (`CompleteUnlessOpen`
-lets only the handle that is already open go on). The memory and CPU limits of an extension have not been observed with these
-files on a device yet.
+lets only the handle that is already open go on).

@@ -250,11 +250,11 @@ are meant to). It lives in test sources and is not published, so copy the patter
 the "nothing is loaded" check with a real handle check, because the default one proves only that the playhead is `0`,
 which an engine that leaked its native handle also satisfies.
 
-## What is not covered by these tests
+## What the fake replaces
 
-`FakePlaybackEngine` substitutes the platform, so nothing below it is exercised: `MediaPlayer`'s,
+`FakePlaybackEngine` substitutes the platform, and everything below it: `MediaPlayer`'s,
 `AVPlayer`'s, JavaFX's and VLC's own behavior, asset resolution inside a bundle or on the classpath, cleartext-HTTP
-policy, audio-session category effects, codec support. Those need a device, a simulator or a desktop with the runtime installed, and no fake can stand in for
+policy, audio-session category effects, codec support. Check those on a device, a simulator or a desktop with the runtime installed; no fake can stand in for
 them — [`05-platform-notes.md`](05-platform-notes.md) lists what each platform actually does.
 
 The module's own tests take the same split: the state machine, the release contract, clamping and

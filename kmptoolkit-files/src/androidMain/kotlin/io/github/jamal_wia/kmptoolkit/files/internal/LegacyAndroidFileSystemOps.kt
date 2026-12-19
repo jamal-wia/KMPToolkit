@@ -22,8 +22,8 @@ private const val MILLIS_PER_SECOND: Long = 1000L
 
 /**
  * [FileSystemOps] for Android API 24-25, where java.nio.file does not exist: `android.system.Os` for everything
- * that needs a descriptor or an exact errno, `java.io.File` for the free-space query. A device check is an owner
- * item: `Os` is a stub under Robolectric (the spike of the T1 report), so no host test can run this class.
+ * that needs a descriptor or an exact errno, `java.io.File` for the free-space query. Check this class on an
+ * API 24-25 device: `Os` is a stub under Robolectric (the spike of the T1 report).
  */
 @OptIn(ToolkitInternalApi::class)
 internal class LegacyAndroidFileSystemOps : FileSystemOps {

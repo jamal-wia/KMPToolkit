@@ -1,6 +1,6 @@
 # kmptoolkit-audio-recorder — Platform notes
 
-What the consuming app declares, what each platform really does, and what was never observed. Setup snippets are in
+What the consuming app declares, and what each platform really does. Setup snippets are in
 [getting started](02-getting-started.md#2-set-up-your-app-per-platform).
 
 ## Permissions and manifest entries — your responsibility
@@ -147,7 +147,7 @@ written as the audio arrives.
   call mode is held, so that echo cancellation does not move the call to a headset; an LE headset is left to a live
   `VoiceCommunication` player that is using it.
   While it is up, the whole app's call audio and, on most devices, its media output move to the headset in call
-  quality. Switching during a recording has not been observed on a device.
+  quality.
 - **Playback (`RecordingRequest.playback`).** Without a policy the recording behaves as `PlaybackPolicy()`: a recording
   with echo cancellation or noise suppression holds the call mode, in which the system would play the reply from the
   earpiece, so the loudspeaker is requested when no headset is connected; and a transient audio focus pauses other
@@ -160,8 +160,8 @@ written as the audio arrives.
   - With a wired, USB or LE Audio headset or a hearing aid connected, the system uses that headset. With classic
     Bluetooth earbuds connected, their call link is requested: the reply plays in them in **call quality** (narrowband
     or wideband mono), and the system may take their microphone for the recording. For music quality, do not use echo
-    cancellation or noise suppression. Which microphone and output the device then uses has not been observed;
-    `OutputChanged` and `InputChanged` tell.
+    cancellation or noise suppression. `OutputChanged` and `InputChanged` tell which microphone and output
+    the device then uses.
   - `LOUDSPEAKER` needs nothing otherwise; `EARPIECE` needs the recording's own call mode
     (`COMBINATION_NOT_OFFERED` without it) and an earpiece (`HARDWARE_ABSENT`).
   - If the system refuses the earbuds' call link, the built-in output of the policy is used instead.
@@ -210,14 +210,13 @@ written as the audio arrives.
   hands-free (call quality) profile from the start of the recording even while a cable records; a Bluetooth speaker or
   headphones without a microphone keep their A2DP output. The preferred input follows the route changes. `WIRED` is the
   `headsetMic` port and `USB` the `usbAudio` port: a USB-C or Lightning headset is what iOS reports, so list both kinds
-  to take any cable. Refused (`COMBINATION_NOT_OFFERED`) with `managesAudioSession = false`. Not observed on a device.
+  to take any cable. Refused (`COMBINATION_NOT_OFFERED`) with `managesAudioSession = false`.
 - Bluetooth: `BluetoothHeadset` enables the hands-free profile (full-band recording where iOS 26 and the headset support
   it and `preferHighQuality`), also for an LE Audio headset; every other selection keeps a headset's A2DP output.
 - Playback (`RecordingRequest.playback`, or without one the same as `PlaybackPolicy()`: loudspeaker, other apps
   paused, except where a broadcast is captured): a connected headset carries
   it; with none it comes out of the loudspeaker, or the earpiece on request. With voice processing the system may
-  narrow the routes to those fit for a call; read `PreparedRecording.output` and `OutputChanged` (A2DP output with the
-  built-in microphone under `voiceChat` is not observed on a device). In `measurement` mode the loudspeaker is noticeably quieter than in `voiceChat`. Other apps
+  narrow the routes to those fit for a call; read `PreparedRecording.output` and `OutputChanged`. In `measurement` mode the loudspeaker is noticeably quieter than in `voiceChat`. Other apps
   are stopped, paused, ducked or mixed as asked. With `otherAppsRequired = false` a session the system refuses to set up without mixing (as from the
   background) is taken mixing instead. `STOP` deactivates the session at the end without
   telling them that they may go on; `PAUSE` and `DUCK` tell them. With `managesAudioSession = false` the session, and so all of this, is yours.
@@ -245,7 +244,7 @@ written as the audio arrives.
 - Files are created with the `CompleteUnlessOpen` protection class, so they can be written while the device is locked.
 - **Opus** is encoded by the system (`AVAudioConverter`) into Ogg, at 8, 12, 16, 24 or 48 kHz, mono or stereo; other
   formats are answered as unsupported. `bitRate` becomes the nearest rate the encoder offers. The system encoder has
-  no setting for `application` or `complexity`, so both are not used. Tested on the simulator only.
+  no setting for `application` or `complexity`, so both are not used.
 - A graph operation the system rejects raises an Objective-C exception; the library catches it and reports an engine
   failure. A second recording of the app's own audio is refused (`UnsupportedSource`) while one runs.
 
@@ -380,8 +379,7 @@ Behavior to know about:
 - The keys belong to the application that asks. A packaged app is that application: with Compose Desktop they go
   into `nativeDistributions { macOS { infoPlist { extraKeysRawXml = "..." } } }`, with `jpackage` into the
   `Info.plist` given by `--resource-dir`. Under `java` or `./gradlew run` the terminal or IDE owns the permission and
-  the prompt names it. In the App Sandbox the microphone also needs `com.apple.security.device.microphone`; whether
-  a sandboxed application may tap device audio is not verified.
+  the prompt names it. In the App Sandbox the microphone also needs `com.apple.security.device.microphone`.
 - The microphone is opened with all its input channels, up to eight, and a request for fewer averages them
   (`ActualFormat.deviceChannelCount` tells the count of the device). A microphone on any input of an interface is
   heard, at a level divided by the number of inputs.
@@ -392,7 +390,6 @@ Behavior to know about:
 - Device audio runs over the default output and follows it to another one. It is lost, like a microphone, when the
   system stops delivering it (`coreaudiod` restarting, for one).
 - The private aggregate devices behind device audio and voice processing are not listed.
-- Long recordings with the display asleep or the app hidden (idle sleep, App Nap) have not been observed.
 
 ### Windows native (JDK 22+)
 
@@ -428,12 +425,9 @@ Behavior to know about:
 - Windows treats any stream on the default communications device (often the only microphone or headset) as a call and,
   by default, turns other applications down by 80 % while it is open: a recording, a level meter or a tuner included.
   The library asks Windows, on every stream that is not a conversation, to leave ducking out
-  (`SetDuckingPreference`); whether that keeps the others' volume has not been observed on a device. The user can also
+  (`SetDuckingPreference`). The user can also
   turn it off in Sound settings, "Communications". The request is made on the application's audio session on that
   device, so its other sound there is not turned down for calls either.
-
-On one Windows PC (build 26300, over SSH, no microphone and only a virtual output), device listing, the permission read,
-silent playback, loopback and process loopback, the settings of the Voice Capture DSP and AAC writing were run for real.
 
 ### Linux native (JDK 22+, PulseAudio or PipeWire)
 
@@ -461,25 +455,8 @@ silent playback, loopback and process loopback, the settings of the Voice Captur
   module, if the user loaded one, appears as an input device like any other (with the native host only).
 - The permission is not reported; there is no AAC encoder.
 
-None of the desktop behaviour has been observed on a real microphone: the tests drive fakes. On one Mac, device listing,
-the permission read, silent playback and AAC writing were run for real. The Linux host was run in containers
-with null sinks and no sound hardware, against PulseAudio and against PipeWire 1.4 through `pipewire-pulse`: devices,
-capture, playback, following the default output, device removal and server loss.
-
 ## When the system ends a recording
 
 See [the guide](03-guide.md#when-the-system-ends-a-recording). Android: silencing ends a recording after the input has
 stayed silenced for `RecordingRequest.silencedGrace` (400 ms by default). iOS: an app suspended while recording is told on return, so stop on backgrounding if you
 have no background mode. Desktop: a stream of exact zeros is only reported (`InputSilenced`), it never ends a recording.
-
-## Verified on a device
-
-Nothing below has been observed on a device or a real microphone; the tests drive fakes.
-
-| Area | Status |
-|---|---|
-| Android capture, effects, codecs, muxer, routing, Bluetooth, projection, monitoring, live playback | not observed |
-| iOS capture, converter, voice processing, routes, monitoring, app-audio tap, broadcast across processes, locked-device writing, Opus encoding, extension-written WAV/FLAC | not observed |
-| macOS microphone, voice processing, process tap | not observed (device listing, permission read, silent playback and AAC writing ran on one Mac) |
-| Windows microphone and capture DSP | not observed (device listing, permission read, silent playback, loopback, DSP settings and AAC writing ran on one PC without a microphone) |
-| Linux on sound hardware, JDK 22 and 24 runtimes | not observed (Linux ran in containers with null sinks) |

@@ -25,8 +25,8 @@ import platform.CoreLocation.kCLLocationAccuracyThreeKilometers
  * created and configured in a headless simulator run; no authorization, location or compass is needed because
  * nothing here waits for a delivery.
  *
- * Not observed on a device: real heading deliveries, the calibration overlay itself, and what `trueHeading`
- * reads after location updates start.
+ * Real heading deliveries, the calibration overlay itself, and what `trueHeading`
+ * reads after location updates start are device behaviour.
  */
 class HeadingIosCoreLocationTest {
 

@@ -8,7 +8,7 @@ import org.robolectric.annotation.Config
 
 /**
  * The published contract against the real Android factory under Robolectric. The `android.system.Os` ops of API 24-25
- * devices cannot run here (`Os` is a stub under Robolectric; an owner device check), but Robolectric's host runtime
+ * devices cannot run here (`Os` is a stub under Robolectric; a device check), but Robolectric's host runtime
  * has java.nio.file, so the factory selects the NIO ops at every SDK level, API 24 included.
  */
 @RunWith(RobolectricTestRunner::class)

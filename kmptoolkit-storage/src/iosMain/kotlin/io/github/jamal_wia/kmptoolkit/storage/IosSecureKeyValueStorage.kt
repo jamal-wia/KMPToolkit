@@ -64,8 +64,7 @@ internal class IosSecureKeyValueStorage(
      * Non-mutating and never prompting: an attribute-only `SecItemCopyMatching` for the service, with UI
      * forbidden, matching local and synchronizable items alike. There is no key to create on iOS, so this only
      * tells whether the Keychain can be reached (no items is success; no data is read). For a `userPresence` store that
-     * already holds items the real status is not observed on a device (the harness case `ensure-key-user-presence`
-     * records it): `errSecInteractionNotAllowed` would read as [StorageError.Unavailable]. Failures report [StorageOperation.ENSURE_KEY] with no key; a store-wide `errSecDecode`
+     * already holds items the harness case `ensure-key-user-presence` records the real status: `errSecInteractionNotAllowed` would read as [StorageError.Unavailable]. Failures report [StorageOperation.ENSURE_KEY] with no key; a store-wide `errSecDecode`
      * is [StorageError.Undecryptable] with a `null` key.
      */
     override suspend fun ensureKey(): StorageResult<Unit> = withContext(dispatcher) {

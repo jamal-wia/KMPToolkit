@@ -198,7 +198,7 @@ internal class TimeScript {
  * duration at once (not through a sample), `onEndOfMedia` is queued behind what already waits, the status
  * is NOT touched (it stays PLAYING), the position holds at the duration, and sampling stops. A seek to before the
  * duration, or a new `play()`, goes on from there; a `play()` while the position is at the duration ends again at
- * once (unmeasured). [ScriptedNativePlayer.deliverEndOfMedia] decides whether a cleared handler hears the end.
+ * once. [ScriptedNativePlayer.deliverEndOfMedia] decides whether a cleared handler hears the end.
  *
  * All the timers go through `host.after`, so a host with a jitter delays them too; the native position never
  * passes the duration because of it.

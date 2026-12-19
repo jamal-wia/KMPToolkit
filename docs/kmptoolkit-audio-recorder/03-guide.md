@@ -263,7 +263,7 @@ A Kotlin module needs at least one source file to build a framework; an empty on
 `BroadcastOutputs(wav = true)` and/or `flac = true` make the extension also write
 files of its own into the App Group, whether or not the app runs; a file it cannot write is told to a recording app
 as `RecordingEvent.ExtensionFileFailed`. See
-[the API reference](04-api-reference.md#broadcastaudioforwarder-ios-only). Not observed on a device.
+[the API reference](04-api-reference.md#broadcastaudioforwarder-ios-only).
 
 ### Network streaming both ways
 

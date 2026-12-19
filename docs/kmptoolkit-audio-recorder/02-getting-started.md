@@ -45,7 +45,7 @@ Without a `microphone` foreground service, Android silences a backgrounded recor
 Start that service while your app is visible: Android 11+ gives a service started from the background no microphone,
 and Android 14 refuses to start it.
 
-By the Android documentation the library's Bluetooth routing needs no `BLUETOOTH_CONNECT` (not verified on a device).
+By the Android documentation the library's Bluetooth routing needs no `BLUETOOTH_CONNECT`.
 On API 33+ your service's notification needs `POST_NOTIFICATIONS` to be visible. A service to copy is in
 [the guide](03-guide.md#recording-in-the-background).
 

@@ -68,9 +68,9 @@ internal object ErrorMapping {
     const val G_IO_ERROR_FAILED_HANDLED: Int = 46
 
     /**
-     * Whether a macOS -25300 from a call that cannot show a dialog is a definitive not-found. Plan 4.5: only if the Mac
-     * verification confirms that `kSecUseAuthenticationUIFail` never reports a locked keychain or another code
-     * identity's item as -25300. Until that verification has run, the conservative rule applies: a non-interactive
+     * Whether a macOS -25300 from a call that cannot show a dialog is a definitive not-found. Plan 4.5: it would be only if
+     * `kSecUseAuthenticationUIFail` never reported a locked keychain or another code
+     * identity's item as -25300. The conservative rule applies: a non-interactive
      * -25300 answers `Unavailable`, never "key lost", so a locked or denied key is never destroyed.
      */
     const val MAC_NON_INTERACTIVE_NOT_FOUND_IS_DEFINITIVE: Boolean = false

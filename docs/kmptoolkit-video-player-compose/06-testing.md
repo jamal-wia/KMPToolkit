@@ -93,5 +93,4 @@ In a test that is not about timing, pass a long delay so nothing hides mid-asser
 - **iOS** (`iosTest`): the idle-timer reference counting — two surfaces, the app's own value
   restored by the last one — as pure logic.
 
-Not covered, because it needs a real decoder and display: pictures actually coming out of Media3
-and `AVPlayerLayer`. Check those on a device.
+Pictures coming out of Media3 and `AVPlayerLayer` need a real decoder and display: check those on a device.
