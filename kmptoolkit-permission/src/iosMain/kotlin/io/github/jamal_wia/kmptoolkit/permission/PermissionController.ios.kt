@@ -141,7 +141,11 @@ internal class IosPermissionController(
             } else {
                 // While the services are off iOS reports "denied" (or leaves the status undetermined), so
                 // this read is what tells "off" apart from a refusal.
-                PermissionAvailability.ServiceDisabled(DeviceService.Location, canOpenSettings = true)
+                PermissionAvailability.ServiceDisabled(
+                    DeviceService.Location,
+                    canOpenSettings = true,
+                    readsAsRefusal = true,
+                )
             }
         CommonPermission.Camera -> availableIf(port.hasVideoCaptureDevice())
         CommonPermission.BluetoothConnect, CommonPermission.BluetoothScan, CommonPermission.BluetoothAdvertise ->

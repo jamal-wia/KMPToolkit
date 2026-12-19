@@ -30,10 +30,15 @@ public sealed interface PermissionAvailability {
      *
      * @param canOpenSettings whether [PermissionController.openServiceSettings] has a screen to open
      *   to turn it on.
+     * @param readsAsRefusal whether the platform reports the grant as refused while this service is off,
+     *   as iOS does for location: a [PermissionStatus.PermanentlyDenied] read meanwhile says nothing
+     *   about the user's choice. A [PermissionRequestFlow] then reports the service even under
+     *   [AvailabilityHandling.Ignore], because the settings for the refusal would be the wrong ones.
      */
     public data class ServiceDisabled(
         public val service: DeviceService,
         public val canOpenSettings: Boolean,
+        public val readsAsRefusal: Boolean = false,
     ) : PermissionAvailability
 }
 

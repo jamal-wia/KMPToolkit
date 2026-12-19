@@ -97,7 +97,10 @@ public enum class AvailabilityHandling {
  * @param partialGrant stop on a [PermissionStatus.Limited] grant to offer widening it.
  * @param restricted stop to say the permission is restricted; otherwise the flow ends at
  *   [NotGrantedReason.Restricted].
- * @param serviceDisabled what to do when a needed [DeviceService] is off.
+ * @param serviceDisabled what to do when a needed [DeviceService] is off. [AvailabilityHandling.Ignore]
+ *   does not apply where the grant reads as refused because the service is off
+ *   ([PermissionAvailability.ServiceDisabled.readsAsRefusal], iOS location): the flow then reports the
+ *   service, stopping for it or not as [settingsOnly] says.
  * @param hardwareAbsent what to do when the device lacks the hardware.
  */
 public data class ExplanationPolicy(

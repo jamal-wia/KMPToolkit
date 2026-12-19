@@ -59,7 +59,11 @@ class IosAvailabilityTest {
     @Test
     fun `location services switched off disable both location entries and nothing else`() = runTest {
         val port = FakeIosAuthorizationPort().apply { locationServicesOn = false }
-        val off = PermissionAvailability.ServiceDisabled(DeviceService.Location, canOpenSettings = true)
+        val off = PermissionAvailability.ServiceDisabled(
+            DeviceService.Location,
+            canOpenSettings = true,
+            readsAsRefusal = true,
+        )
         assertEquals(location.associateWith<Permission, PermissionAvailability> { off }, unavailable(controller(port).every()))
     }
 

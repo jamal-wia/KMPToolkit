@@ -29,7 +29,9 @@ internal sealed interface Decision {
 /**
  * The order matters: a permission that does not exist, then hardware, then a restriction, then a
  * switched-off service (only when asking cannot come first: the grant is usable or permanently
- * denied), then the grant itself. [AvailabilityHandling.Ignore] skips the hardware and service rows.
+ * denied), then the grant itself. [AvailabilityHandling.Ignore] skips the hardware row, and the service
+ * row unless the refusal is what the switched-off service produces
+ * ([PermissionAvailability.ServiceDisabled.readsAsRefusal]).
  */
 internal fun classify(
     status: PermissionStatus,
@@ -41,9 +43,7 @@ internal fun classify(
     availability is PermissionAvailability.HardwareAbsent && policy.hardwareAbsent != AvailabilityHandling.Ignore ->
         Obstacle.Hardware
     status is PermissionStatus.Restricted -> Obstacle.Restricted
-    availability is PermissionAvailability.ServiceDisabled &&
-        policy.serviceDisabled != AvailabilityHandling.Ignore &&
-        (status.isUsable || status is PermissionStatus.PermanentlyDenied) ->
+    availability is PermissionAvailability.ServiceDisabled && serviceStands(status, availability, policy) ->
         Obstacle.Service(availability.service, availability.canOpenSettings)
 
     status is PermissionStatus.Granted -> Obstacle.Usable
@@ -52,6 +52,16 @@ internal fun classify(
     surface == RequestSurface.SystemScreen -> Obstacle.SettingsScreen
     status is PermissionStatus.Denied -> Obstacle.Refused(advised = status.explainFirst)
     else -> Obstacle.FirstRequest
+}
+
+private fun serviceStands(
+    status: PermissionStatus,
+    off: PermissionAvailability.ServiceDisabled,
+    policy: ExplanationPolicy,
+): Boolean = when {
+    status is PermissionStatus.PermanentlyDenied ->
+        off.readsAsRefusal || policy.serviceDisabled != AvailabilityHandling.Ignore
+    else -> status.isUsable && policy.serviceDisabled != AvailabilityHandling.Ignore
 }
 
 /** The moment that would explain this obstacle, whatever the policy says about stopping there. */
@@ -92,12 +102,15 @@ internal fun decide(obstacle: Obstacle, policy: ExplanationPolicy, requiresFullA
         Obstacle.Hardware ->
             if (policy.hardwareAbsent == AvailabilityHandling.Explain) explain() else end(NotGrantedReason.HardwareAbsent)
         Obstacle.Restricted -> if (policy.restricted) explain() else end(NotGrantedReason.Restricted)
-        is Obstacle.Service ->
-            if (policy.serviceDisabled == AvailabilityHandling.Explain) {
-                explain()
-            } else {
-                end(NotGrantedReason.ServiceDisabled(obstacle.service))
+        is Obstacle.Service -> {
+            // Under Ignore this obstacle only exists in place of a refusal, so it stops where that would.
+            val stop: Boolean = when (policy.serviceDisabled) {
+                AvailabilityHandling.Explain -> true
+                AvailabilityHandling.End -> false
+                AvailabilityHandling.Ignore -> policy.settingsOnly
             }
+            if (stop) explain() else end(NotGrantedReason.ServiceDisabled(obstacle.service))
+        }
         Obstacle.Usable -> Decision.Show(PermissionFlowState.Granted)
         is Obstacle.Partial -> if (policy.partialGrant) explain() else Decision.Show(partialOutcome(requiresFullAccess))
         Obstacle.SettingsOnly -> if (policy.settingsOnly) explain() else end(NotGrantedReason.PermanentlyDenied)

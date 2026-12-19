@@ -43,7 +43,7 @@ class FakeFidelityPinnedTest {
         val got: Map<String, List<String>> = FidelityScenarios.runDeviceScenarios {
             FakeDeviceWorld(FakeWorld { testScheduler.runCurrent() }.also { worlds += it })
         }
-        val off = "ServiceDisabled(service=Location, canOpenSettings=true)"
+        val off = "ServiceDisabled(service=Location, canOpenSettings=true, readsAsRefusal=false)"
         val moment = "ServiceDisabled(service=Location)"
         val explain = "AwaitingExplanation(moment=$moment, next=ServiceSettings)"
 
@@ -86,16 +86,22 @@ class FakeFidelityPinnedTest {
         assertEquals(emptyList(), worlds.flatMap { it.fake.openedSettings })
         assertEquals(setOf(DeviceService.Location), worlds.flatMap { it.fake.openedServiceSettings }.toSet())
 
-        // Scripted as iOS reads it, only the status while off and the ignoring policy differ.
+        // Scripted as iOS reads it, the refusal while off is reported as the service even by the ignoring policy.
         val refused: Map<String, List<String>> = FidelityScenarios.runDeviceScenarios {
             FakeDeviceWorld(FakeWorld { testScheduler.runCurrent() }, refusedWhileOff = true)
         }
         assertEquals(
             got + mapOf(
-                "availability" to got.getValue("availability").map { if (it.startsWith("statusWhileOff")) "statusWhileOff:notGranted" else it },
+                "availability" to got.getValue("availability").map {
+                    if (it.startsWith("statusWhileOff")) {
+                        "statusWhileOff:notGranted"
+                    } else {
+                        it.replace("readsAsRefusal=false", "readsAsRefusal=true")
+                    }
+                },
                 "serviceEnds" to listOf(
                     "end:NotGranted(reason=$moment)",
-                    "ignore:AwaitingExplanation(moment=SettingsOnly, next=AppSettings)",
+                    "ignore:$explain",
                 ),
             ),
             refused,

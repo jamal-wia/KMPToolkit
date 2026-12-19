@@ -39,7 +39,7 @@ import kotlinx.coroutines.flow.StateFlow
  * | status `Unavailable` | unavailable |
  * | hardware absent (unless the policy ignores it) | hardware |
  * | status `Restricted` | restricted |
- * | a service off, status usable or `PermanentlyDenied` (unless ignored) | service |
+ * | a service off, status usable or `PermanentlyDenied` (unless ignored; never ignored for a `PermanentlyDenied` the service itself produces) | service |
  * | status `Granted` | none |
  * | status `Limited` | partial grant |
  * | status `PermanentlyDenied`, or nothing would show | settings only |

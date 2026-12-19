@@ -437,16 +437,19 @@ sealed interface io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason { //
 
 sealed interface io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability { // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability|null[0]
     final class ServiceDisabled : io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability { // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled|null[0]
-        constructor <init>(io.github.jamal_wia.kmptoolkit.permission/DeviceService, kotlin/Boolean) // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled.<init>|<init>(io.github.jamal_wia.kmptoolkit.permission.DeviceService;kotlin.Boolean){}[0]
+        constructor <init>(io.github.jamal_wia.kmptoolkit.permission/DeviceService, kotlin/Boolean, kotlin/Boolean = ...) // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled.<init>|<init>(io.github.jamal_wia.kmptoolkit.permission.DeviceService;kotlin.Boolean;kotlin.Boolean){}[0]
 
         final val canOpenSettings // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled.canOpenSettings|{}canOpenSettings[0]
             final fun <get-canOpenSettings>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled.canOpenSettings.<get-canOpenSettings>|<get-canOpenSettings>(){}[0]
+        final val readsAsRefusal // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled.readsAsRefusal|{}readsAsRefusal[0]
+            final fun <get-readsAsRefusal>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled.readsAsRefusal.<get-readsAsRefusal>|<get-readsAsRefusal>(){}[0]
         final val service // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled.service|{}service[0]
             final fun <get-service>(): io.github.jamal_wia.kmptoolkit.permission/DeviceService // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled.service.<get-service>|<get-service>(){}[0]
 
         final fun component1(): io.github.jamal_wia.kmptoolkit.permission/DeviceService // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled.component1|component1(){}[0]
         final fun component2(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled.component2|component2(){}[0]
-        final fun copy(io.github.jamal_wia.kmptoolkit.permission/DeviceService = ..., kotlin/Boolean = ...): io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled.copy|copy(io.github.jamal_wia.kmptoolkit.permission.DeviceService;kotlin.Boolean){}[0]
+        final fun component3(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled.component3|component3(){}[0]
+        final fun copy(io.github.jamal_wia.kmptoolkit.permission/DeviceService = ..., kotlin/Boolean = ..., kotlin/Boolean = ...): io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled.copy|copy(io.github.jamal_wia.kmptoolkit.permission.DeviceService;kotlin.Boolean;kotlin.Boolean){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled.toString|toString(){}[0]

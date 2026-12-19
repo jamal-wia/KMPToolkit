@@ -47,6 +47,7 @@ class FlowTableFuzzTest {
         PermissionAvailability.HardwareAbsent,
         PermissionAvailability.ServiceDisabled(DeviceService.Location, canOpenSettings = true),
         PermissionAvailability.ServiceDisabled(DeviceService.Location, canOpenSettings = false),
+        PermissionAvailability.ServiceDisabled(DeviceService.Location, canOpenSettings = true, readsAsRefusal = true),
         PermissionAvailability.ServiceDisabled(DeviceService.Bluetooth, canOpenSettings = true),
         PermissionAvailability.ServiceDisabled(DeviceService.Bluetooth, canOpenSettings = false),
     )
@@ -82,8 +83,12 @@ class FlowTableFuzzTest {
                     Obstacle(Kind.Hardware, ExplanationMoment.HardwareAbsent, nothing)
                 status == PermissionStatus.Restricted -> Obstacle(Kind.Restricted, ExplanationMoment.Restricted, nothing)
                 availability is PermissionAvailability.ServiceDisabled &&
-                    policy.serviceDisabled != AvailabilityHandling.Ignore &&
-                    (status == PermissionStatus.Granted || status == PermissionStatus.Limited || status == PermissionStatus.PermanentlyDenied) ->
+                    (
+                        (policy.serviceDisabled != AvailabilityHandling.Ignore &&
+                            (status == PermissionStatus.Granted || status == PermissionStatus.Limited ||
+                                status == PermissionStatus.PermanentlyDenied)) ||
+                            (availability.readsAsRefusal && status == PermissionStatus.PermanentlyDenied)
+                        ) ->
                     Obstacle(
                         Kind.Service,
                         ExplanationMoment.ServiceDisabled(availability.service),
@@ -119,7 +124,9 @@ class FlowTableFuzzTest {
                     if (policy.hardwareAbsent == AvailabilityHandling.Explain) explain() else end(NotGrantedReason.HardwareAbsent)
                 Kind.Restricted -> if (policy.restricted) explain() else end(NotGrantedReason.Restricted)
                 Kind.Service ->
-                    if (policy.serviceDisabled == AvailabilityHandling.Explain) {
+                    if (policy.serviceDisabled == AvailabilityHandling.Explain ||
+                        (policy.serviceDisabled == AvailabilityHandling.Ignore && policy.settingsOnly)
+                    ) {
                         explain()
                     } else {
                         end(NotGrantedReason.ServiceDisabled((obstacle.moment as ExplanationMoment.ServiceDisabled).service))

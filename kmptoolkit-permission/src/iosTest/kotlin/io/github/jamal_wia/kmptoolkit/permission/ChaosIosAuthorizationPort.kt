@@ -525,7 +525,11 @@ fun ChaosIosAuthorizationPort.expectedAvailability(permission: Permission): Perm
         if (locationServicesOn.value) {
             PermissionAvailability.Available
         } else {
-            PermissionAvailability.ServiceDisabled(DeviceService.Location, canOpenSettings = true)
+            PermissionAvailability.ServiceDisabled(
+                DeviceService.Location,
+                canOpenSettings = true,
+                readsAsRefusal = true,
+            )
         }
     CommonPermission.BluetoothConnect, CommonPermission.BluetoothScan, CommonPermission.BluetoothAdvertise ->
         if (bluetooth.value == CBManagerAuthorizationAllowedAlways && bluetoothPower.value == CBManagerStatePoweredOff) {

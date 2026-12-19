@@ -92,7 +92,11 @@ class FakeDeviceWorld(private val world: FakeWorld, private val refusedWhileOff:
             if (on) {
                 PermissionAvailability.Available
             } else {
-                PermissionAvailability.ServiceDisabled(DeviceService.Location, canOpenSettings = true)
+                PermissionAvailability.ServiceDisabled(
+                    DeviceService.Location,
+                    canOpenSettings = true,
+                    readsAsRefusal = refusedWhileOff,
+                )
             },
         )
     }

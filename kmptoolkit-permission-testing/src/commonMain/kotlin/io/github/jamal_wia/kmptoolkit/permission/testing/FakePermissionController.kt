@@ -191,7 +191,8 @@ public class FakePermissionController(
      * Sets what [availability] reports for [permission] from now on. The status is left alone: the grant and the
      * device are independent, as on Android, where location can be granted with the location services off. iOS
      * instead reports a location permission as refused while the services are off: to test that shape, also
-     * [setStatus] to [PermissionStatus.PermanentlyDenied], and back when they are on. Each permission is scripted
+     * [setStatus] to [PermissionStatus.PermanentlyDenied] (and back when they are on) and script the availability
+     * with `readsAsRefusal = true`, as the iOS controller does. Each permission is scripted
      * on its own, although a real device shares one switch between several.
      */
     public fun setAvailability(permission: Permission, availability: PermissionAvailability) {

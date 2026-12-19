@@ -175,9 +175,14 @@ class FakeFidelityIosRound10Test {
         fake.setStatus(CommonPermission.Location, PermissionStatus.PermanentlyDenied)
         fake.setAvailability(
             CommonPermission.Location,
-            PermissionAvailability.ServiceDisabled(DeviceService.Location, canOpenSettings = true),
+            PermissionAvailability.ServiceDisabled(
+                DeviceService.Location,
+                canOpenSettings = true,
+                readsAsRefusal = true,
+            ),
         )
-        val policy = ExplanationPolicy(serviceDisabled = AvailabilityHandling.Explain)
+        // The default policy, which otherwise ignores a switched-off service.
+        val policy = ExplanationPolicy()
         val real = PermissionRequestFlow(CommonPermission.Location, world.controller, policy)
         val scripted = PermissionRequestFlow(CommonPermission.Location, fake, policy)
         val moment = ExplanationMoment.ServiceDisabled(DeviceService.Location)

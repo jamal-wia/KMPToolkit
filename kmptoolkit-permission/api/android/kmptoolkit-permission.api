@@ -585,13 +585,16 @@ public final class io/github/jamal_wia/kmptoolkit/permission/PermissionAvailabil
 }
 
 public final class io/github/jamal_wia/kmptoolkit/permission/PermissionAvailability$ServiceDisabled : io/github/jamal_wia/kmptoolkit/permission/PermissionAvailability {
-	public fun <init> (Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;Z)V
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;ZZ)V
+	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;ZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;
 	public final fun component2 ()Z
-	public final fun copy (Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;Z)Lio/github/jamal_wia/kmptoolkit/permission/PermissionAvailability$ServiceDisabled;
-	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/permission/PermissionAvailability$ServiceDisabled;Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;ZILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/permission/PermissionAvailability$ServiceDisabled;
+	public final fun component3 ()Z
+	public final fun copy (Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;ZZ)Lio/github/jamal_wia/kmptoolkit/permission/PermissionAvailability$ServiceDisabled;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/permission/PermissionAvailability$ServiceDisabled;Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;ZZILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/permission/PermissionAvailability$ServiceDisabled;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCanOpenSettings ()Z
+	public final fun getReadsAsRefusal ()Z
 	public final fun getService ()Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;

@@ -63,6 +63,36 @@ class PermissionRequestFlowDecisionTest {
         assertEquals(Obstacle.SettingsOnly, obstacle(PermissionStatus.PermanentlyDenied, off, policy = ignoring))
     }
 
+    @Test
+    fun `a refusal produced by the switched-off service is never ignored`() {
+        val refusing = PermissionAvailability.ServiceDisabled(
+            DeviceService.Location, canOpenSettings = true, readsAsRefusal = true,
+        )
+        val service = Obstacle.Service(DeviceService.Location, canOpenSettings = true)
+        val ignoring = ExplanationPolicy()
+
+        assertEquals(service, obstacle(PermissionStatus.PermanentlyDenied, refusing, policy = ignoring))
+        // Ignored as before where the grant is not refused, or the refusal is not the service's doing.
+        assertEquals(Obstacle.Usable, obstacle(PermissionStatus.Granted, refusing, policy = ignoring))
+        assertEquals(Obstacle.FirstRequest, obstacle(PermissionStatus.NotDetermined, refusing, policy = ignoring))
+        assertEquals(Obstacle.SettingsOnly, obstacle(PermissionStatus.PermanentlyDenied, off, policy = ignoring))
+
+        assertEquals(
+            Decision.Show(
+                PermissionFlowState.AwaitingExplanation(
+                    ExplanationMoment.ServiceDisabled(DeviceService.Location), ExplanationNext.ServiceSettings,
+                ),
+            ),
+            decide(service, ignoring, requiresFullAccess = false),
+        )
+        assertEquals(
+            Decision.Show(
+                PermissionFlowState.NotGranted(NotGrantedReason.ServiceDisabled(DeviceService.Location)),
+            ),
+            decide(service, ignoring.copy(settingsOnly = false), requiresFullAccess = false),
+        )
+    }
+
     private fun stop(moment: ExplanationMoment, next: ExplanationNext): Decision =
         Decision.Show(PermissionFlowState.AwaitingExplanation(moment, next))
 
