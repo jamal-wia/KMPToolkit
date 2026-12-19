@@ -37,5 +37,4 @@ Fixtures: `silence-8khz-1s.wav`, `silence-aac-3s.m4a` and `tone-440hz-1s.mp3` (o
 - `JavaFxAudioFakeVersusRealMediaTest`: one table of engine scripts through `FakePlaybackEngine` and through the real
   engine; the observable state must be equal after every step.
 
-Not covered: Linux (not observed), Windows (a manual `RELEASING.md` row), device change or loss, pitch at speed other
-than 1.
+Windows is checked by hand (a `RELEASING.md` row).

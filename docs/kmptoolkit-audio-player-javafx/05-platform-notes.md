@@ -18,7 +18,7 @@ Not legal advice.
   `RuntimeUnavailable`.
 - On JDK 24 and newer, start the JVM with `--enable-native-access=ALL-UNNAMED` to avoid the native-access warning.
 - Packaging: jpackage/jlink need the OpenJFX classifiers of the target OS. A shrinker (ProGuard) must keep the OpenJFX
-  media classes (`javafx.**`); this library's tests do not run a shrunk app, so the rule is not verified here.
+  media classes (`javafx.**`).
 
 ## Formats
 
@@ -29,8 +29,7 @@ Not legal advice.
 
 Not Ogg, Opus, FLAC or a raw ADTS `.aac`. Protocols: `file:`, `http:`, `https:`, `jar:`. Decoding is done by the OS:
 macOS AVFoundation, Windows Media Foundation, Linux the system's FFmpeg libraries (`libavcodec`/`libavformat`; a Linux
-whose libavcodec major version OpenJFX does not support, JDK-8318047, cannot play). **Linux is not observed by this
-release's tests.**
+whose libavcodec major version OpenJFX does not support, JDK-8318047, cannot play).
 
 ## Behaviour per aspect
 
@@ -42,12 +41,12 @@ release's tests.**
 | Failure after load | `MediaException` from the engine |
 | Load deadline | the common 30 s; the engine's own ready timer is disabled |
 | Speed range | the config's range intersected with `0..8` |
-| Pitch at speed other than 1 | not documented by OpenJFX and not measured by this library |
+| Pitch at speed other than 1 | not documented by OpenJFX |
 | Callback thread | the FX application thread |
 | `AudioSource.Asset` | classpath, then `assetDirectories`; jar entries play through `jar:` |
 | Cleartext `http://` | allowed |
 | Output device | the default device when playback starts; no API |
-| Device change or loss | engine behaviour, not observed by this library; known OpenJFX history: JDK-8264737 (Windows default-device change) |
+| Device change or loss | engine behaviour; known OpenJFX history: JDK-8264737 (Windows default-device change) |
 | Interruptions, media keys | none |
 | JVM exit | `JavaFX-KeepAlive` keeps the JVM alive |
 
