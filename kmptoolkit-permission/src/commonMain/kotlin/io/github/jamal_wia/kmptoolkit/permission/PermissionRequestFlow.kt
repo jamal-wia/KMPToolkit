@@ -57,6 +57,7 @@ import kotlinx.coroutines.flow.StateFlow
  * |---|---|---|
  * | `Requesting` | any method | unchanged |
  * | any other but `AwaitingReturnFromSettings` | `start()` | what the fresh read decides; a request goes to `Requesting`, then the answer |
+ * | `AwaitingExplanation(StillMissingAfterSettings)` | `start()`, the same obstacle | the same question |
  * | `AwaitingReturnFromSettings` | `start()` | as `refresh()`, except that where a request is what is left it is made |
  * | `AwaitingExplanation` | `explanationAccepted()`, the obstacle changed | what the fresh read decides |
  * | `AwaitingExplanation`, next `SystemDialog` / `SystemScreen` | `explanationAccepted()` | `Requesting`, then the answer |
@@ -64,7 +65,7 @@ import kotlinx.coroutines.flow.StateFlow
  * | `AwaitingExplanation`, next `Nothing` | `explanationAccepted()` | the ending of the moment |
  * | `AwaitingExplanation` | `explanationDeclined()` | the ending of the moment |
  * | `Requesting` | answer usable | `Granted` / `Limited`, or what a missing service or hardware decides |
- * | `Requesting` | answer `PermanentlyDenied` | as for "settings only" |
+ * | `Requesting` | answer `PermanentlyDenied` | as for "settings only", or for a service or hardware found missing |
  * | `Requesting` | answer `Restricted` / `Unavailable` | as for that obstacle |
  * | `Requesting(SystemDialog)` | answer refused or none | `NotGranted(RefusedInSystemUi)` |
  * | `Requesting(SystemScreen)` | answer refused or none | still missing after settings, per the policy |
@@ -74,9 +75,9 @@ import kotlinx.coroutines.flow.StateFlow
  * | `AwaitingReturnFromSettings` | `refresh()`, otherwise | what the fresh read decides; `Idle` where that would be a request |
  * | `AwaitingExplanation` | `refresh()`, the same obstacle | unchanged |
  * | `AwaitingExplanation` | `refresh()`, the obstacle changed | what the fresh read decides; `Idle` where that would be a request |
- * | `Idle` | `refresh()`, status usable | `Granted` / `Limited` / `NotGranted(PartialOnly)` if that is what the read decides, else unchanged |
+ * | `Idle` | `refresh()`, usable and nothing blocks it | `Granted` / `Limited` (`NotGranted(PartialOnly)` if full access is required), else unchanged |
  * | `Granted` / `Limited` | `refresh()` | the current grant; `Idle` if revoked or blocked |
- * | `NotGranted` | `refresh()` | `Granted` / `Limited` if now usable, else unchanged |
+ * | `NotGranted` | `refresh()` | `Granted` / `Limited` if now usable; `Idle` if the reason was a fact (`Restricted`, `HardwareAbsent`, `ServiceDisabled`, `Unavailable`) that no longer holds; else unchanged |
  * | any but `Requesting` | `reset()` | `Idle` |
  * | `Idle` | `restore(saved)` | `saved` |
  *
@@ -86,7 +87,7 @@ import kotlinx.coroutines.flow.StateFlow
  *
  * [refresh] never shows system UI and never discards a decision the user made: a
  * [PermissionFlowState.NotGranted] stays until [start] or [reset], unless the permission was granted
- * meanwhile. Every method that does not apply to the current state is a no-op returning the unchanged
+ * meanwhile or the fact it reports is gone. Every method that does not apply to the current state is a no-op returning the unchanged
  * state, because taps and lifecycle callbacks arrive out of order and twice.
  *
  * If a read of the platform throws, or its caller is cancelled during it, the state is unchanged and
@@ -94,7 +95,9 @@ import kotlinx.coroutines.flow.StateFlow
  *
  * **Concurrency.** Every transition that follows a suspension publishes only if the state is still the
  * one it started from (a compare-and-set on the identity of the last publish, not on its value), so a
- * stale result never overwrites a newer state: the newer state wins and is what the call returns. A
+ * stale result never overwrites a newer state: the newer state wins and is what the call returns. The
+ * one exception serves the user: when a [refresh] returns the flow to [PermissionFlowState.Idle] while
+ * [start] or [explanationAccepted] is reading, the tap is not lost; it reads again and goes on. A
  * double-tapped button asks once. Two flows for one permission can each show an explanation; the
  * second one to be accepted reads the grant the first obtained and asks nothing.
  *
@@ -119,10 +122,14 @@ public class PermissionRequestFlow(
      * class, so `compareAndSet` on the flow compares identity and a round trip back to an equal state
      * is still a different value (the ABA case a value compare cannot see).
      */
-    private class Published(val state: PermissionFlowState)
+    private class Published(val state: PermissionFlowState, val byRefresh: Boolean = false)
 
     /** One fresh read of the platform. */
-    private class Reading(val status: PermissionStatus, val obstacle: Obstacle)
+    private class Reading(
+        val status: PermissionStatus,
+        val availability: PermissionAvailability,
+        val obstacle: Obstacle,
+    )
 
     private val mutableState: MutableStateFlow<Published> =
         MutableStateFlow(Published(PermissionFlowState.Idle))
@@ -140,17 +147,17 @@ public class PermissionRequestFlow(
      *
      * @return the state reached.
      */
-    public suspend fun start(): PermissionFlowState {
-        val before: Published = mutableState.value
+    public suspend fun start(): PermissionFlowState = onTap { before: Published ->
         val current: PermissionFlowState = before.state
-        if (current is PermissionFlowState.Requesting) return current
+        if (current is PermissionFlowState.Requesting) return@onTap current
         val reading: Reading = read()
-        val decision: Decision = if (current is PermissionFlowState.AwaitingReturnFromSettings) {
-            afterTrip(current.trip, reading)
-        } else {
-            decisionFor(reading.obstacle)
+        val decision: Decision = when {
+            current is PermissionFlowState.AwaitingReturnFromSettings -> afterTrip(current.trip, reading)
+            current is PermissionFlowState.AwaitingExplanation && current.stillMissingStands(reading) ->
+                Decision.Show(current.copy(next = reading.obstacle.next))
+            else -> decisionFor(reading.obstacle)
         }
-        return when (decision) {
+        when (decision) {
             is Decision.Show -> moveFrom(before, decision.state)
             is Decision.Prompt -> prompt(before, decision.surface)
         }
@@ -163,9 +170,17 @@ public class PermissionRequestFlow(
      * A no-op unless the flow is in [PermissionFlowState.AwaitingExplanation].
      */
     public suspend fun explanationAccepted(): PermissionFlowState {
-        val before: Published = mutableState.value
+        val tapped: Published = mutableState.value
         val asked: PermissionFlowState.AwaitingExplanation =
-            before.state as? PermissionFlowState.AwaitingExplanation ?: return before.state
+            tapped.state as? PermissionFlowState.AwaitingExplanation ?: return tapped.state
+        return onTap(tapped) { before: Published -> accept(asked, before) }
+    }
+
+    /** One attempt at accepting [asked] over [before]; `null` when [before] was superseded. */
+    private suspend fun accept(
+        asked: PermissionFlowState.AwaitingExplanation,
+        before: Published,
+    ): PermissionFlowState? {
         val reading: Reading = read()
         val fresh: PermissionFlowState = when (val decision: Decision = decisionFor(reading.obstacle)) {
             is Decision.Prompt -> return prompt(before, decision.surface)
@@ -216,16 +231,18 @@ public class PermissionRequestFlow(
         if (current is PermissionFlowState.Requesting) return current
         val reading: Reading = read()
         val next: PermissionFlowState? = when (current) {
-            PermissionFlowState.Idle -> restingGrant(reading)
+            PermissionFlowState.Idle -> currentGrant(reading)
             PermissionFlowState.Granted, PermissionFlowState.Limited ->
                 currentGrant(reading) ?: PermissionFlowState.Idle
             is PermissionFlowState.NotGranted ->
                 currentGrant(reading)?.takeIf { it !is PermissionFlowState.NotGranted }
+                    ?: PermissionFlowState.Idle.takeIf { current.reason.isGone(reading) }
             is PermissionFlowState.AwaitingExplanation -> revalidated(current, reading)
             is PermissionFlowState.AwaitingReturnFromSettings -> shown(afterTrip(current.trip, reading))
             is PermissionFlowState.Requesting -> null
         }
-        return if (next == null) mutableState.value.state else moveFrom(before, next)
+        val moved: PermissionFlowState? = next?.let { moveFrom(before, it, byRefresh = true) }
+        return moved ?: mutableState.value.state
     }
 
     /**
@@ -249,7 +266,7 @@ public class PermissionRequestFlow(
     private suspend fun readingOf(status: PermissionStatus): Reading {
         val availability: PermissionAvailability = controller.availability(permission)
         val surface: RequestSurface = controller.requestSurface(permission, status)
-        return Reading(status, classify(status, availability, surface, policy))
+        return Reading(status, availability, classify(status, availability, surface, policy))
     }
 
     private fun decisionFor(obstacle: Obstacle): Decision = decide(obstacle, policy, requiresFullAccess)
@@ -282,46 +299,50 @@ public class PermissionRequestFlow(
         else -> null
     }
 
-    /** What an idle flow moves to on [refresh]: only a grant the decision itself rests on. */
-    private fun restingGrant(reading: Reading): PermissionFlowState? {
-        if (!reading.status.isUsable) return null
-        val state: PermissionFlowState = shown(decisionFor(reading.obstacle))
-        val rests: Boolean = state == PermissionFlowState.Granted ||
-            state == PermissionFlowState.Limited ||
-            state == PermissionFlowState.NotGranted(NotGrantedReason.PartialOnly)
-        return state.takeIf { rests }
+    /** A fact about the device or its policy that [reading] no longer shows. A user's decision is not one. */
+    private fun NotGrantedReason.isGone(reading: Reading): Boolean = when (this) {
+        NotGrantedReason.Restricted -> reading.status != PermissionStatus.Restricted
+        NotGrantedReason.Unavailable -> reading.status != PermissionStatus.Unavailable
+        NotGrantedReason.HardwareAbsent -> reading.availability != PermissionAvailability.HardwareAbsent
+        is NotGrantedReason.ServiceDisabled ->
+            (reading.availability as? PermissionAvailability.ServiceDisabled)?.service != service
+        else -> false
     }
+
+    /**
+     * A "still missing" question stands as long as what it is about does, even where the policy would
+     * by now ask the system directly or word it as the plain moment.
+     */
+    private fun PermissionFlowState.AwaitingExplanation.stillMissingStands(reading: Reading): Boolean =
+        moment is ExplanationMoment.StillMissingAfterSettings && reading.obstacle.moment == moment.underlying
 
     /**
      * The explanation [asked] checked against [reading]; `null` when it stands as published. Not
      * publishing an equal one keeps a refresh on resume from swallowing the user's tap on it.
      */
     private fun revalidated(asked: PermissionFlowState.AwaitingExplanation, reading: Reading): PermissionFlowState? {
-        // A "still missing" question stands as long as what it is about does, even where the policy
-        // would by now ask the system directly.
-        if (asked.moment is ExplanationMoment.StillMissingAfterSettings &&
-            reading.obstacle.moment == asked.moment.underlying
-        ) {
+        if (asked.stillMissingStands(reading)) {
             return asked.copy(next = reading.obstacle.next).takeIf { it != asked }
         }
         return shown(decisionFor(reading.obstacle)).takeIf { it != asked }
     }
 
     /** Publishes the settings trip first, so that a double tap opens one screen, then opens it. */
-    private inline fun leaveFor(from: Published, trip: ExplanationMoment, open: () -> Boolean): PermissionFlowState {
+    private inline fun leaveFor(from: Published, trip: ExplanationMoment, open: () -> Boolean): PermissionFlowState? {
         val away = Published(PermissionFlowState.AwaitingReturnFromSettings(trip))
-        if (!mutableState.compareAndSet(from, away)) return mutableState.value.state
+        if (!mutableState.compareAndSet(from, away)) return null
         if (open()) return mutableState.value.state
         return moveFrom(away, PermissionFlowState.NotGranted(NotGrantedReason.SettingsUnavailable))
+            ?: mutableState.value.state
     }
 
     /**
      * Shows the system UI and maps the answer. [PermissionFlowState.Requesting] is published before
-     * suspending, and only over the state the caller observed.
+     * suspending, and only over the state the caller observed; `null` when that state was superseded.
      */
-    private suspend fun prompt(from: Published, surface: RequestSurface): PermissionFlowState {
+    private suspend fun prompt(from: Published, surface: RequestSurface): PermissionFlowState? {
         val requesting = Published(PermissionFlowState.Requesting(surface))
-        if (!mutableState.compareAndSet(from, requesting)) return mutableState.value.state
+        if (!mutableState.compareAndSet(from, requesting)) return null
         val next: PermissionFlowState = try {
             afterAnswer(controller.request(permission), surface)
         } catch (failure: Throwable) {
@@ -330,7 +351,7 @@ public class PermissionRequestFlow(
             mutableState.compareAndSet(requesting, Published(settledForSaving(requesting.state)))
             throw failure
         }
-        return moveFrom(requesting, next)
+        return moveFrom(requesting, next) ?: mutableState.value.state
     }
 
     /** An answer is respected: it never leads straight back into an explanation of the same refusal. */
@@ -344,7 +365,8 @@ public class PermissionRequestFlow(
                     shown(decisionFor(obstacle))
                 }
             }
-            is PermissionStatus.PermanentlyDenied -> shown(decisionFor(Obstacle.SettingsOnly))
+            // Read again: iOS answers "denied" for a location asked while Location Services are off.
+            is PermissionStatus.PermanentlyDenied -> shown(decisionFor(readingOf(answer).obstacle))
             is PermissionStatus.Restricted -> shown(decisionFor(Obstacle.Restricted))
             is PermissionStatus.Unavailable -> shown(decisionFor(Obstacle.Unavailable))
             is PermissionStatus.Denied, is PermissionStatus.NotDetermined -> when {
@@ -361,13 +383,30 @@ public class PermissionRequestFlow(
         }
 
     /**
-     * Publishes [next] only if nothing was published since [before]; otherwise returns the newer state.
-     * An explanation equal to the one on screen is not published again, so it keeps its identity and an
+     * Publishes [next] only if nothing was published since [before]; `null` when something was. An
+     * explanation equal to the one on screen is not published again, so it keeps its identity and an
      * accept already in flight for it still lands.
      */
-    private fun moveFrom(before: Published, next: PermissionFlowState): PermissionFlowState {
-        if (next is PermissionFlowState.AwaitingExplanation && next == before.state) return mutableState.value.state
-        return if (mutableState.compareAndSet(before, Published(next))) next else mutableState.value.state
+    private fun moveFrom(before: Published, next: PermissionFlowState, byRefresh: Boolean = false): PermissionFlowState? {
+        if (next is PermissionFlowState.AwaitingExplanation && next == before.state) {
+            return next.takeIf { mutableState.value === before }
+        }
+        return next.takeIf { mutableState.compareAndSet(before, Published(next, byRefresh)) }
+    }
+
+    /**
+     * Runs [attempt] for a user's tap over [tapped]. A [refresh] that returned the flow to `Idle`
+     * meanwhile decided nothing the tap should yield to, so the attempt is made once more over it.
+     * Anything else that was published meanwhile wins.
+     */
+    private inline fun onTap(
+        tapped: Published = mutableState.value,
+        attempt: (Published) -> PermissionFlowState?,
+    ): PermissionFlowState {
+        attempt(tapped)?.let { return it }
+        val newer: Published = mutableState.value
+        if (!newer.byRefresh || newer.state != PermissionFlowState.Idle) return newer.state
+        return attempt(newer) ?: mutableState.value.state
     }
 
     /**

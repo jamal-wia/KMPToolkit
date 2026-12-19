@@ -125,4 +125,79 @@ class PermissionRequestFlowAdversarialTest {
                 assertEquals(PermissionFlowState.Granted, round.flow.state.value, "seed ${round.seed}")
             }
         }
+
+    private fun TestScope.runFullRound(seed: Int) {
+        val random = Random(seed)
+        val controller = ScriptedPermissionController()
+        val policy = ExplanationPolicy(
+            beforeFirstRequest = random.nextBoolean(),
+            stillMissingAfterSettings = random.nextBoolean(),
+            partialGrant = random.nextBoolean(),
+            serviceDisabled = AvailabilityHandling.entries.random(random),
+        )
+        val flow = PermissionRequestFlow(CommonPermission.Camera, controller, policy, random.nextBoolean())
+        var dialog: CompletableDeferred<Unit> = CompletableDeferred()
+        controller.whileRequesting = { dialog.await() }
+        controller.whileChecking = { yield() }
+        val jobs: MutableList<Job> = mutableListOf()
+        val history: MutableList<String> = mutableListOf()
+        val statuses: List<PermissionStatus> = listOf(
+            PermissionStatus.Granted,
+            PermissionStatus.Limited,
+            PermissionStatus.NotDetermined,
+            PermissionStatus.PermanentlyDenied,
+            PermissionStatus.Denied(explainFirst = true),
+        )
+
+        fun call(name: String, block: suspend () -> Unit) {
+            history += name
+            jobs += launch(StandardTestDispatcher(testScheduler)) { block() }
+        }
+
+        repeat(10 + random.nextInt(30)) {
+            when (random.nextInt(9)) {
+                0 -> call("start") { flow.start() }
+                1 -> call("accept") { flow.explanationAccepted() }
+                2 -> call("refresh") { flow.refresh() }
+                3 -> flow.explanationDeclined().also { history += "decline" }
+                4 -> flow.reset().also { history += "reset" }
+                5 -> flow.restore(PermissionFlowState.fromSavedString(flow.state.value.toSavedString())!!)
+                    .also { history += "restore" }
+                6 -> if (jobs.isNotEmpty()) jobs.removeAt(random.nextInt(jobs.size)).cancel()
+                7 -> {
+                    controller.status = statuses.random(random)
+                    controller.requestOutcome = statuses.random(random)
+                    controller.availability = if (random.nextBoolean()) {
+                        PermissionAvailability.Available
+                    } else {
+                        PermissionAvailability.ServiceDisabled(DeviceService.Location, canOpenSettings = true)
+                    }
+                }
+                else -> {
+                    dialog.complete(Unit)
+                    dialog = CompletableDeferred()
+                }
+            }
+            if (random.nextBoolean()) runCurrent()
+        }
+        jobs.forEach { it.cancel() }
+        dialog.complete(Unit)
+        advanceUntilIdle()
+
+        val note = "seed $seed, $history, ${flow.state.value}"
+        assertFalse(flow.state.value is PermissionFlowState.Requesting, "stuck in Requesting ($note)")
+        // Whatever happened, one reset and one start bring the flow to the grant the OS has.
+        controller.status = PermissionStatus.Granted
+        controller.availability = PermissionAvailability.Available
+        flow.reset()
+        val last: Job = launch(StandardTestDispatcher(testScheduler)) { flow.start() }
+        advanceUntilIdle()
+        assertTrue(last.isCompleted, note)
+        assertEquals(PermissionFlowState.Granted, flow.state.value, note)
+    }
+
+    @Test
+    fun `random interleavings of every method never leave the flow stuck`() = runTest(timeout = 60.seconds) {
+        repeat(300) { seed -> runFullRound(seed) }
+    }
 }

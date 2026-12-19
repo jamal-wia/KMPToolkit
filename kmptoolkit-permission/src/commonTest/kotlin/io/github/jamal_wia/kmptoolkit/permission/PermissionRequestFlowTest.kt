@@ -3,6 +3,7 @@ package io.github.jamal_wia.kmptoolkit.permission
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
@@ -25,6 +26,7 @@ import kotlinx.coroutines.test.runTest
  * | `refresh()` keeps waiting for settings | resolves the trip: `NotGranted(StillMissingAfterSettings)` |
  * | `refresh()` re-raises a rationale or settings prompt, or clears `Denied` | leaves `Idle` and `NotGranted` alone |
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class PermissionRequestFlowTest {
 
     private val rationale: PermissionFlowState =

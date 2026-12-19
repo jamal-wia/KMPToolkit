@@ -2,6 +2,7 @@ package io.github.jamal_wia.kmptoolkit.permission
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlinx.coroutines.test.runTest
 
 /** The two pure halves of the flow, one assertion per row of the classification and decision tables. */
@@ -160,6 +161,28 @@ class PermissionRequestFlowDecisionTest {
             PermissionFlowState.NotGranted(NotGrantedReason.PartialOnly),
             partialOutcome(requiresFullAccess = true),
         )
+    }
+
+    @Test
+    fun `a policy is a value and copy replaces only what it is given`() {
+        val policy = ExplanationPolicy(beforeFirstRequest = true, serviceDisabled = AvailabilityHandling.End)
+
+        assertEquals(policy, policy.copy())
+        assertEquals(policy.hashCode(), policy.copy().hashCode())
+        val changed: List<ExplanationPolicy> = listOf(
+            policy.copy(beforeFirstRequest = false),
+            policy.copy(afterRefusal = AfterRefusalExplanation.Never),
+            policy.copy(settingsOnly = false),
+            policy.copy(stillMissingAfterSettings = true),
+            policy.copy(beforeSettingsScreen = false),
+            policy.copy(partialGrant = true),
+            policy.copy(restricted = true),
+            policy.copy(serviceDisabled = AvailabilityHandling.Explain),
+            policy.copy(hardwareAbsent = AvailabilityHandling.Ignore),
+        )
+        changed.forEach { assertNotEquals(policy, it) }
+        assertEquals(changed.size, changed.toSet().size)
+        assertEquals(policy, changed[0].copy(beforeFirstRequest = true))
     }
 
     @Test

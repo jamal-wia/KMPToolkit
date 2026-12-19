@@ -193,8 +193,7 @@ class PermissionRequestFlowConcurrencyTest {
     }
 
     @Test
-    fun `K9 a refresh that resolves a trip first leaves the start in flight without a prompt`() =
-        resolveTripTwice(refreshFirst = true)
+    fun `K9 a refresh that resolves a trip first does not swallow the tap`() = resolveTripTwice(refreshFirst = true)
 
     @Test
     fun `K9 a start that resolves a trip first prompts once`() = resolveTripTwice(refreshFirst = false)
@@ -210,7 +209,61 @@ class PermissionRequestFlowConcurrencyTest {
 
         finish(*jobs.toTypedArray())
 
-        assertEquals(if (refreshFirst) 0 else 1, controller.requestCount)
-        assertEquals(if (refreshFirst) PermissionFlowState.Idle else PermissionFlowState.Granted, flow.state.value)
+        assertEquals(1, controller.requestCount)
+        assertEquals(PermissionFlowState.Granted, flow.state.value)
+    }
+
+    @Test
+    fun `K5 a start during a tap does not swallow the tap`() = runTest {
+        val flow = flow(ExplanationPolicy(beforeFirstRequest = true))
+        flow.start()
+        holdReads()
+        val accepting = launch { flow.explanationAccepted() }
+        runCurrent()
+        controller.whileChecking = null
+        assertEquals(beforeFirst, flow.start())
+
+        finish(accepting)
+
+        assertEquals(1, controller.requestCount)
+        assertEquals(PermissionFlowState.Granted, flow.state.value)
+    }
+
+    @Test
+    fun `K5 a refresh that drops the explanation does not swallow the tap`() = runTest {
+        controller.status = PermissionStatus.PermanentlyDenied
+        val flow = flow()
+        flow.start()
+        // The user set the permission back to "ask every time" elsewhere.
+        controller.status = PermissionStatus.NotDetermined
+        holdReads()
+        val accepting = launch { flow.explanationAccepted() }
+        runCurrent()
+        controller.whileChecking = null
+        assertEquals(PermissionFlowState.Idle, flow.refresh())
+
+        finish(accepting)
+
+        assertEquals(1, controller.requestCount)
+        assertEquals(PermissionFlowState.Granted, flow.state.value)
+    }
+
+    @Test
+    fun `K6 a reset during a tap wins over it`() = runTest {
+        controller.status = PermissionStatus.PermanentlyDenied
+        val flow = flow()
+        flow.start()
+        controller.status = PermissionStatus.NotDetermined
+        holdReads()
+        val accepting = launch { flow.explanationAccepted() }
+        runCurrent()
+        controller.whileChecking = null
+        flow.refresh()
+        flow.reset()
+
+        finish(accepting)
+
+        assertEquals(0, controller.requestCount)
+        assertEquals(PermissionFlowState.Idle, flow.state.value)
     }
 }

@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
@@ -13,6 +14,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 /** One test per row (T1-T30) of the transition table, with the answer mapping of a system request. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class PermissionRequestFlowTableTest {
 
     private val controller = ScriptedPermissionController()
@@ -349,6 +351,8 @@ class PermissionRequestFlowTableTest {
         controller.status = PermissionStatus.Limited
         assertEquals(PermissionFlowState.Limited, flow().refresh())
         assertEquals(ended(NotGrantedReason.PartialOnly), flow(requiresFullAccess = true).refresh())
+        // An idle flow and a granted one say the same about the same grant.
+        assertEquals(PermissionFlowState.Limited, flow(everyStop).refresh())
     }
 
     @Test
@@ -363,8 +367,6 @@ class PermissionRequestFlowTableTest {
             controller.status = it
             assertEquals(PermissionFlowState.Idle, flow(everyStop).refresh(), "status=$it")
         }
-        controller.status = PermissionStatus.Limited
-        assertEquals(PermissionFlowState.Idle, flow(everyStop).refresh())
         controller.status = PermissionStatus.Granted
         controller.availability = serviceOff
         assertEquals(PermissionFlowState.Idle, flow(everyStop).refresh())
@@ -415,6 +417,44 @@ class PermissionRequestFlowTableTest {
         controller.status = PermissionStatus.Granted
         controller.availability = serviceOff
         assertEquals(declined, at(declined).refresh())
+    }
+
+    @Test
+    fun `T26 a factual ending is dropped once the fact is gone`() = runTest {
+        val serviceEnd = ended(NotGrantedReason.ServiceDisabled(DeviceService.Location))
+        val facts = listOf(
+            serviceEnd,
+            ended(NotGrantedReason.Restricted),
+            ended(NotGrantedReason.HardwareAbsent),
+            ended(NotGrantedReason.Unavailable),
+        )
+        controller.status = PermissionStatus.NotDetermined
+        facts.forEach { assertEquals(PermissionFlowState.Idle, at(it).refresh(), "$it") }
+        assertEquals(0, controller.requestCount)
+
+        controller.availability = serviceOff
+        assertEquals(serviceEnd, at(serviceEnd).refresh())
+        controller.availability = PermissionAvailability.HardwareAbsent
+        assertEquals(ended(NotGrantedReason.HardwareAbsent), at(ended(NotGrantedReason.HardwareAbsent)).refresh())
+        controller.availability = PermissionAvailability.Available
+        listOf(
+            PermissionStatus.Restricted to NotGrantedReason.Restricted,
+            PermissionStatus.Unavailable to NotGrantedReason.Unavailable,
+        ).forEach { (status, reason) ->
+            controller.status = status
+            assertEquals(ended(reason), at(ended(reason)).refresh())
+        }
+    }
+
+    @Test
+    fun `T2 start keeps a still missing question that still stands`() = runTest {
+        controller.status = PermissionStatus.PermanentlyDenied
+        val again = asked(
+            ExplanationMoment.StillMissingAfterSettings(ExplanationMoment.SettingsOnly),
+            ExplanationNext.AppSettings,
+        )
+
+        assertEquals(again, at(again).start())
     }
 
     @Test
@@ -510,6 +550,20 @@ class PermissionRequestFlowTableTest {
             asked(ExplanationMoment.StillMissingAfterSettings(trip), ExplanationNext.SystemScreen),
             flow(ExplanationPolicy(beforeSettingsScreen = false, stillMissingAfterSettings = true)).start(),
         )
+    }
+
+    @Test
+    fun `a permanently denied answer finds a service that is off`() = runTest {
+        controller.availability = serviceOff
+        controller.status = PermissionStatus.NotDetermined
+        controller.requestOutcome = PermissionStatus.PermanentlyDenied
+
+        assertEquals(
+            asked(serviceMoment, ExplanationNext.ServiceSettings),
+            flow(ExplanationPolicy(serviceDisabled = AvailabilityHandling.Explain)).start(),
+        )
+        controller.status = PermissionStatus.NotDetermined
+        assertEquals(settingsOnly, flow().start())
     }
 
     @Test
