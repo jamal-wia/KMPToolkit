@@ -40,7 +40,7 @@ class HazardModelTest {
     }
 
     /** A ready player (the ready edge is 50 ms) with a hazard part; the decoder does not run yet. */
-    private fun FxModelScope.rig(config: HazardConfig = HazardConfig(), waitForReady: Boolean = true): Rig {
+    private fun FxModelScope.rig(config: HazardConfig = HazardConfig(rateWindowMs = 0.0), waitForReady: Boolean = true): Rig {
         val player: ScriptedNativePlayer = onFx { ScriptedNativePlayer(host) }
         val hazards = HazardModel(host, config)
         player.hazard = hazards
@@ -50,13 +50,26 @@ class HazardModelTest {
     }
 
     /** A rig whose decoder runs from a plain play at the ready edge + 0, with W-PLAY already closed. */
-    private fun FxModelScope.runningRig(config: HazardConfig = HazardConfig()): Rig =
+    private fun FxModelScope.runningRig(config: HazardConfig = HazardConfig(rateWindowMs = 0.0)): Rig =
         rig(config).also {
             it.play()
             it.advanceMs(500)
         }
 
     // -- B4: the decoder after a plain play --
+
+    @Test
+    fun aSecondRateChangeInsideWRateIsAViolationAndOneInTheSameInstantOrAfterTheWindowIsNot() = fxModel {
+        val rig: Rig = runningRig(HazardConfig(playWindowMs = 0.0))
+        rig.player.rate = 1.0
+        rig.player.rate = 2.0
+        advanceBy(400)
+        rig.player.rate = 1.5
+        assertFalse(rig.hazards.frozen, "a change in the same instant and one at the end of the window")
+        advanceBy(399)
+        rig.player.rate = 3.0
+        assertEquals(listOf(FragileWindow.RATE), rig.hazards.violations.map { it.window })
+    }
 
     @Test
     fun aPlayFromNotRunningStartsTheDecoderAtUnityWhateverThePropertyHolds() = fxModel {

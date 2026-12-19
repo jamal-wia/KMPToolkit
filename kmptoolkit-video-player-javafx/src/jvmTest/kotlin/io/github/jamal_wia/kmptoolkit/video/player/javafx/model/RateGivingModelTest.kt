@@ -3,6 +3,7 @@ package io.github.jamal_wia.kmptoolkit.video.player.javafx.model
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSource
 import io.github.jamal_wia.kmptoolkit.video.player.javafx.EngineEvent
 import io.github.jamal_wia.kmptoolkit.video.player.javafx.JavaFxVideoEngine
+import io.github.jamal_wia.kmptoolkit.video.player.javafx.NativeStatus
 import io.github.jamal_wia.kmptoolkit.video.player.javafx.RecordingListener
 import io.github.jamal_wia.kmptoolkit.video.player.javafx.TestClip
 import kotlin.test.Test
@@ -31,7 +32,7 @@ import kotlin.test.assertTrue
  *   [atALoopWrapTheSpeedIsGivenBackOnlyAfterThePlayheadHasMoved200Ms];
  * - `a seek while the speed is deferred still gets the speed back`: [aSeekWhileTheSpeedIsDeferredStillGetsTheSpeedBack];
  * - `a speed changed a short while after a plain play is given as a resume and clears the fresh-play mark`:
- *   [aSpeedChangedAShortWhileAfterAPlainPlayIsGivenAsAResumeAndClearsTheFreshPlayMark];
+ *   [aSpeedChangedAShortWhileAfterAPlainPlayIsGivenAsAResumeAndASecondOneKeepsItsDistance];
  * - `a play after a native seek leaves no fresh-play mark`: [aPlayAfterANativeSeekLeavesNoFreshPlayMark];
  * - `a seek posted before a resume at a speed is not undone by the resume`:
  *   [aSeekPostedBeforeAResumeAtASpeedIsNotUndoneByTheResume];
@@ -71,9 +72,10 @@ class RateGivingModelTest {
     private fun FxModelScope.withEngine(
         timeScript: TimeScript = TimeScript(),
         listener: RecordingListener? = null,
+        hazardConfig: HazardConfig = HazardConfig(),
         body: Rig.() -> Unit,
     ) {
-        val backend: ComposedBackend = composeAll(ScriptedBackend(host), timeScript = timeScript)
+        val backend: ComposedBackend = composeAll(ScriptedBackend(host), timeScript = timeScript, hazardConfig = hazardConfig)
         val engine = JavaFxVideoEngine(runtime = {}, backend = { backend })
         listener?.let { engine.setListener(it) }
         load(engine, VideoSource.Asset(TestClip.ASSET))
@@ -167,6 +169,253 @@ class RateGivingModelTest {
                     assertEquals(1, native.log.calls(NativeCall.PLAY).count { it.tMs >= calledAt - TIME_TOLERANCE_MS }, "one play\n${native.log}")
                     assertFalse(hazards.frozen, native.log.tail())
                     assertEquals(3.0, hazards.effectiveRate, "the new speed reached the decoder\n${native.log}")
+                }
+            }
+        }
+    }
+
+    /**
+     * The FX thread is busy right after the play() of a resume, so the two tasks the nudge waits behind run late, when a
+     * rate change can leave the macOS playhead standing: the speed is then given only after the playhead has moved.
+     */
+    @Test
+    fun aNudgeThatRunsLateWaitsForThePlayheadToMove() {
+        runAll(listOf(50L, 200L, 600L), { "FX thread busy for $it ms" }) { busyMs: Long ->
+            fxModel {
+                withEngine {
+                    engine.setSpeed(2f)
+                    advanceBy(300)
+                    val calledAt: Double = nowMs()
+                    engine.start()
+                    host.postLater { host.stall(busyMs) }
+                    advanceBy(3_000)
+
+                    val rates: List<NativeCallEntry> = native.rateWritesFrom(calledAt)
+                    assertEquals(listOf(1.0, 2.0), rates.map { it.arg }, "away and back, once\n${native.log}")
+                    assertTrue(rates.first().tMs >= calledAt + busyMs + 200.0, "after the playhead has moved\n${native.log}")
+                    assertFalse(hazards.frozen, native.log.tail())
+                    assertEquals(2.0, hazards.effectiveRate, "the speed reached the decoder\n${native.log}")
+                }
+            }
+        }
+    }
+
+    // ---- 1b: two rate changes close together on a playing player ----
+
+    /**
+     * A speed changed again shortly after the last change of a playing player: the macOS playhead stands when the second
+     * one is written at once, so it waits for 450 ms after the first and until the playhead has then moved. Later than
+     * that it is written at once.
+     */
+    @Test
+    fun aSecondSpeedSoonAfterTheFirstWaitsForThePlayheadToMove() {
+        runAll(listOf(5L, 57L, 300L, 420L, 500L), { "second speed $it ms after the first" }) { gapMs: Long ->
+            fxModel {
+                withEngine {
+                    engine.start()
+                    advanceBy(1_000)
+                    val calledAt: Double = nowMs()
+                    engine.setSpeed(2f)
+                    advanceBy(gapMs)
+                    engine.setSpeed(1.5f)
+                    advanceBy(1_500)
+
+                    val rates: List<NativeCallEntry> = native.rateWritesFrom(calledAt)
+                    assertEquals(listOf(2.0, 1.5), rates.map { it.arg }, native.log.tail())
+                    val spacing: Double = rates[1].tMs - rates[0].tMs
+                    if (gapMs < 450L) {
+                        assertTrue(spacing >= 450.0 && spacing <= 750.0, "held, then given once: $spacing ms apart\n${native.log}")
+                    } else {
+                        assertAt(gapMs.toDouble(), spacing, "written at once\n${native.log}")
+                    }
+                    assertFalse(hazards.frozen, native.log.tail())
+                    assertEquals(1.5, hazards.effectiveRate, "the newest speed reached the decoder\n${native.log}")
+                }
+            }
+        }
+    }
+
+    /**
+     * The speed is changed 350 ms after a play that followed a settled seek, after its timed nudge, while the native player
+     * takes 800 ms to report playing: the held speed is not written on the first tick after that, only once the playhead moved.
+     */
+    @Test
+    fun aHeldSpeedIsNotWrittenAsTheDecoderStarts() {
+        fxModel {
+            withEngine(hazardConfig = HazardConfig(settledSeekMs = 100.0)) {
+                engine.setSpeed(2f)
+                engine.seekTo(1_000L)
+                advanceBy(300)
+                native.script.statusLatencyMs = 800.0
+                val playAt: Double = nowMs()
+                engine.start()
+                advanceBy(350)
+                engine.setSpeed(1.5f)
+                advanceBy(1_200)
+
+                val rates: List<NativeCallEntry> = native.rateWritesFrom(playAt)
+                assertEquals(listOf(1.0, 2.0, 1.5), rates.map { it.arg }, native.log.tail())
+                assertTrue(rates.last().tMs >= playAt + 890.0, "after the playhead has moved on a playing player\n${native.log}")
+                assertFalse(hazards.frozen, native.log.tail())
+            }
+        }
+    }
+
+    /** A stall while a held speed counts movement: the count starts again once the player plays, not across the stall. */
+    @Test
+    fun aStallRestartsTheMovementAHeldSpeedWaitsFor() {
+        fxModel {
+            withEngine(hazardConfig = HazardConfig(settledSeekMs = 100.0)) {
+                engine.setSpeed(0.5f)
+                engine.seekTo(1_000L)
+                advanceBy(300)
+                native.script.statusLatencyMs = 800.0
+                val playAt: Double = nowMs()
+                engine.start()
+                advanceBy(350)
+                engine.setSpeed(0.75f)
+                composed.stall.stallAt(700.0)
+                composed.stall.resumeAt(1_500.0)
+                advanceBy(2_500)
+
+                val rates: List<NativeCallEntry> = native.rateWritesFrom(playAt)
+                assertEquals(listOf(1.0, 0.5, 0.75), rates.map { it.arg }, native.log.tail())
+                val recoveredAt: Double = playAt + 350.0 + 1_500.0
+                assertTrue(rates.last().tMs >= recoveredAt + 250.0, "movement counted after the stall\n${native.log}")
+                assertFalse(hazards.frozen, native.log.tail())
+            }
+        }
+    }
+
+    /** A start() of the playing player issues play() again: a held speed waits for movement after that play() too. */
+    @Test
+    fun aStartOnAPlayingPlayerMakesAHeldSpeedWaitForMovementAgain() {
+        fxModel {
+            withEngine {
+                engine.start()
+                advanceBy(1_000)
+                engine.setSpeed(0.5f)
+                advanceBy(100)
+                engine.setSpeed(0.75f)
+                advanceBy(340)
+                val startedAt: Double = nowMs()
+                engine.start()
+                advanceBy(1_000)
+
+                val rates: List<NativeCallEntry> = native.rateWritesFrom(startedAt)
+                assertEquals(listOf(0.75), rates.map { it.arg }, native.log.tail())
+                assertTrue(rates.first().tMs >= startedAt + 90.0, "not right after the play()\n${native.log}")
+                assertFalse(hazards.frozen, native.log.tail())
+            }
+        }
+    }
+
+    /** The same with the first change being the away-and-back a resume gives once the playhead has moved. */
+    @Test
+    fun aSpeedRightAfterTheSpeedOfAResumeWaitsForThePlayheadToMove() {
+        fxModel {
+            withEngine {
+                engine.start()
+                advanceBy(500)
+                engine.pause()
+                advanceBy(300)
+                engine.setSpeed(2f)
+                advanceBy(300)
+                engine.start()
+                advanceUntil(stepMs = 1L) { hazards.effectiveRate == 2.0 }
+                advanceBy(57)
+                engine.setSpeed(1.5f)
+                advanceBy(1_500)
+
+                assertFalse(hazards.frozen, native.log.tail())
+                assertEquals(1.5, hazards.effectiveRate, native.log.tail())
+            }
+        }
+    }
+
+    /** The status turns PLAYING before the two tasks of the nudge have run, within the time limit: the speed waits. */
+    @Test
+    fun aNudgeThatFindsThePlayerPlayingWaitsForThePlayheadToMove() {
+        fxModel {
+            withEngine {
+                engine.setSpeed(2f)
+                advanceBy(300)
+                native.script.statusLatencyMs = 0.0
+                val calledAt: Double = nowMs()
+                engine.start()
+                host.postLater { host.stall(10) }
+                advanceBy(1_500)
+
+                val rates: List<NativeCallEntry> = native.rateWritesFrom(calledAt)
+                assertEquals(listOf(1.0, 2.0), rates.map { it.arg }, native.log.tail())
+                assertTrue(rates.first().tMs >= calledAt + 200.0, "after the playhead has moved\n${native.log}")
+                assertFalse(hazards.frozen, native.log.tail())
+            }
+        }
+    }
+
+    /** A PLAYING the player read before the play() (the pause is reported late) says nothing: the speed is given at once. */
+    @Test
+    fun aPlayingStatusLeftOverFromBeforeThePlayDoesNotHoldTheNudge() {
+        fxModel {
+            withEngine {
+                engine.setSpeed(2f)
+                advanceBy(300)
+                engine.start()
+                advanceBy(1_000)
+                native.script.statusLatencyMs = 2_000.0
+                engine.pause()
+                advanceBy(300)
+                advanceBy(400)
+                assertEquals(NativeStatus.PLAYING, native.status, "the premise: the pause is not reported yet")
+                val calledAt: Double = nowMs()
+                engine.seekTo(0L)
+                engine.start()
+                advanceBy(1)
+
+                assertEquals(listOf(1.0, 2.0), native.rateWritesFrom(calledAt).map { it.arg }, native.log.tail())
+            }
+        }
+    }
+
+    /** A pause, a seek or a loop wrap before the late nudge, or while the converted speed waits, loses no speed. */
+    @Test
+    fun aPauseASeekOrAWrapAroundALateNudgeKeepsTheSpeed() {
+        val cases: List<Pair<String, Boolean>> = listOf("pause", "seek", "wrap").flatMap { listOf(it to true, it to false) }
+        runAll(cases, { (action, before) -> "$action ${if (before) "before the late nudge" else "while the speed waits"}" }) { (action, before) ->
+            fxModel {
+                withEngine {
+                    engine.setSpeed(2f)
+                    if (action == "wrap") {
+                        engine.setLooping(true)
+                        engine.seekTo(2_950L)
+                    }
+                    advanceBy(300)
+                    fun act() {
+                        when (action) {
+                            "pause" -> engine.pause()
+                            "seek" -> engine.seekTo(1_000L)
+                        }
+                    }
+                    engine.start()
+                    host.postLater { host.stall(50) }
+                    if (before) {
+                        act()
+                        // The wrap comes by itself: hold the FX thread until the clip is over.
+                        if (action == "wrap") host.postLater { host.stall(1_500) }
+                    } else {
+                        advanceBy(60)
+                        act()
+                    }
+                    advanceBy(1_500)
+                    if (action == "pause") {
+                        engine.start()
+                    }
+                    advanceBy(1_500)
+
+                    assertFalse(hazards.frozen, native.log.tail())
+                    assertEquals(2.0, native.rate, native.log.tail())
+                    assertEquals(2.0, hazards.effectiveRate, native.log.tail())
                 }
             }
         }
@@ -391,11 +640,11 @@ class RateGivingModelTest {
      * real class reads the private mark by reflection, the log shows its two consequences. A plain resume at normal speed
      * leaves the mark, so a speed given in the instant of the resume is NOT written at once: it is given as a resume gives
      * it, 200 ms of playhead movement after the first tick of the playhead (the ticks are 100 ms apart), which is 300 ms
-     * after the play. That gift spends the mark, so a second speed 400 ms after the play (inside the 600 ms the mark would
-     * have lasted) is written at once, as one plain change, with no further seek, play or away-and-back.
+     * after the play. A second speed given right after that is held for 450 ms from that change and until the playhead has moved,
+     * then written as one plain change.
      */
     @Test
-    fun aSpeedChangedAShortWhileAfterAPlainPlayIsGivenAsAResumeAndClearsTheFreshPlayMark() = fxModel {
+    fun aSpeedChangedAShortWhileAfterAPlainPlayIsGivenAsAResumeAndASecondOneKeepsItsDistance() = fxModel {
         withEngine {
             engine.start()
             advanceBy(1_000)
@@ -412,14 +661,15 @@ class RateGivingModelTest {
             assertAt(playAt + 400.0, secondAt, "the second speed comes 400 ms after the play")
             val callsBefore: Int = native.log.size
             engine.setSpeed(3f)
-            advanceBy(300)
+            advanceBy(500)
             val commands: List<NativeCall> = native.log.entries.drop(callsBefore).map { it.call }.filter { it in COMMANDS }
             advanceBy(1_200)
 
             val rates: List<NativeCallEntry> = native.rateWritesFrom(playAt)
             assertEquals(listOf(2.0, 3.0), rates.map { it.arg }, native.log.tail())
             assertAt(playAt + 300.0, rates[0].tMs, "the first speed is given 300 ms after the play\n${native.log}")
-            assertAt(secondAt, rates[1].tMs, "the second speed is written at once: the mark was spent\n${native.log}")
+            val spacing: Double = rates[1].tMs - rates[0].tMs
+            assertTrue(spacing >= 450.0 && spacing <= 750.0, "the second speed keeps its distance, $spacing ms\n${native.log}")
             assertEquals(listOf(NativeCall.SET_RATE), commands, "no further seek, play or away-and-back\n${native.log}")
             assertFalse(hazards.frozen, native.log.tail())
             assertEquals(3.0, hazards.effectiveRate, "the speed reached the decoder\n${native.log}")
