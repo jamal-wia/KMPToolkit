@@ -16,7 +16,8 @@ kmptoolkitPublish {
             "admins, and iOS tracking, speech, reminders and Focus — with a PermissionStatus that " +
             "tells a first refusal from a permanent one and a limited, restricted or unavailable " +
             "permission from a refusal, batch requests, observation, and a headless " +
-            "PermissionRequestFlow covering rationale, request and the trip to system settings. It " +
+            "PermissionRequestFlow that stops at each moment to explain (refusal, settings, partial " +
+            "grant, a switched-off service, missing hardware) and says why it ended. It " +
             "ships no UI and no copy, declares no permission in its own manifest, and derives its " +
             "stored flags from your own application id."
     )

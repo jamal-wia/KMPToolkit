@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.Flow
  * iOS — because the two platforms need different things to construct it, which is why there is no
  * `expect fun` here (see `docs/01-architecture.md`).
  *
- * Every kind of permission goes through the same four calls: a runtime permission, an Android special
+ * Every kind of permission goes through the same calls: a runtime permission, an Android special
  * access granted on a Settings screen, an Android role. Only the system UI a request shows differs —
  * a dialog, a Settings screen, a role chooser — and a request returns once that UI has been answered
  * and the status re-read, whichever it is.
@@ -37,8 +37,14 @@ import kotlinx.coroutines.flow.Flow
  *   Settings screen stays on screen and the user's answer lands in the OS regardless. The next
  *   [check], and every [observe], sees it.
  *
+ * **Decorating a controller.** [availability], [requestSurface] and [openServiceSettings] have default
+ * bodies for controllers that know nothing of the device, such as a test double. A decorator around a
+ * real controller must forward all three, most simply with `by delegate`; with the defaults a
+ * [PermissionRequestFlow] explains the wrong moments: a system screen is announced as a dialog, and a
+ * switched-off Location Services on iOS as the user's refusal.
+ *
  * Most screens should not drive this directly — [PermissionRequestFlow] wraps it in the
- * check → rationale → request → settings decision a real screen needs.
+ * check → explain → request → settings decision a real screen needs.
  */
 public interface PermissionController {
 
@@ -103,4 +109,32 @@ public interface PermissionController {
      *   silently since API 29.
      */
     public fun openSettings(permission: Permission): Boolean
+
+    /**
+     * Whether the capability behind [permission] can be used on this device right now, the grant aside:
+     * missing hardware, or a device-wide service that is off. Never shows UI and never throws.
+     *
+     * The default is [PermissionAvailability.Available]: the right answer for a controller that knows
+     * nothing more, such as a test double.
+     */
+    public suspend fun availability(permission: Permission): PermissionAvailability = PermissionAvailability.Available
+
+    /**
+     * What [request] would put on screen for [permission] while its status is [status]. Does not
+     * suspend, never shows UI and never throws.
+     *
+     * The default is [RequestSurface.SystemDialog] when [status] can prompt ([canPrompt]), otherwise
+     * [RequestSurface.None].
+     */
+    public fun requestSurface(permission: Permission, status: PermissionStatus): RequestSurface =
+        if (status.canPrompt) RequestSurface.SystemDialog else RequestSurface.None
+
+    /**
+     * Opens the screen that turns [service] on.
+     *
+     * The default opens nothing. The meaning of `true` is that of [openSettings].
+     *
+     * @return `false` when no screen could be opened.
+     */
+    public fun openServiceSettings(service: DeviceService): Boolean = false
 }

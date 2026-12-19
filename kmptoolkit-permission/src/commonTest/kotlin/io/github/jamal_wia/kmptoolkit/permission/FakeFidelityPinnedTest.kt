@@ -38,6 +38,77 @@ class FakeFidelityPinnedTest {
     }
 
     @Test
+    fun `the fake plays the device scenarios as the API reference describes the real controllers`() = runTest {
+        val worlds: MutableList<FakeWorld> = mutableListOf()
+        val got: Map<String, List<String>> = FidelityScenarios.runDeviceScenarios {
+            FakeDeviceWorld(FakeWorld { testScheduler.runCurrent() }.also { worlds += it })
+        }
+        val off = "ServiceDisabled(service=Location, canOpenSettings=true, readsAsRefusal=false)"
+        val moment = "ServiceDisabled(service=Location)"
+        val explain = "AwaitingExplanation(moment=$moment, next=ServiceSettings)"
+
+        assertEquals(
+            listOf(
+                "fresh:Available,Available",
+                "locationOff:Available,$off",
+                "grantedWhileOff:Available,$off",
+                "statusWhileOff:granted",
+                "noCamera:HardwareAbsent,Available",
+                "back:Available,Available",
+            ),
+            got.getValue("availability"),
+        )
+        assertEquals(listOf("open:true", "opened:1", "cannotOpen:false"), got.getValue("serviceSettings"))
+        assertEquals(
+            listOf(
+                "NotDetermined:SystemDialog",
+                "Granted:None",
+                "PermanentlyDenied:None",
+                "Restricted:None",
+                "Unavailable:None",
+            ),
+            got.getValue("surfaces"),
+        )
+        assertEquals(
+            listOf(
+                "start:$explain",
+                "accept:AwaitingReturnFromSettings(trip=$moment)",
+                "opened:1",
+                "stillOff:NotGranted(reason=StillMissingAfterSettings(trip=$moment))",
+                "on:Granted",
+            ),
+            got.getValue("serviceFlow"),
+        )
+        assertEquals(listOf("accept:NotGranted(reason=SettingsUnavailable)"), got.getValue("serviceSettingsCannotOpen"))
+        assertEquals(listOf("end:NotGranted(reason=$moment)", "ignore:Granted"), got.getValue("serviceEnds"))
+        assertEquals(listOf("start:NotGranted(reason=HardwareAbsent)"), got.getValue("cameraAbsentFlow"))
+        // The service journeys open the service's screen, never the app's page.
+        assertEquals(emptyList(), worlds.flatMap { it.fake.openedSettings })
+        assertEquals(setOf(DeviceService.Location), worlds.flatMap { it.fake.openedServiceSettings }.toSet())
+
+        // Scripted as iOS reads it, the refusal while off is reported as the service even by the ignoring policy.
+        val refused: Map<String, List<String>> = FidelityScenarios.runDeviceScenarios {
+            FakeDeviceWorld(FakeWorld { testScheduler.runCurrent() }, refusedWhileOff = true)
+        }
+        assertEquals(
+            got + mapOf(
+                "availability" to got.getValue("availability").map {
+                    if (it.startsWith("statusWhileOff")) {
+                        "statusWhileOff:notGranted"
+                    } else {
+                        it.replace("readsAsRefusal=false", "readsAsRefusal=true")
+                    }
+                },
+                "serviceEnds" to listOf(
+                    "end:NotGranted(reason=$moment)",
+                    "ignore:$explain",
+                ),
+            ),
+            refused,
+        )
+    }
+
+    @Test
     fun `an unscripted request that shows UI resolves to Granted as the testing docs say`() = runTest {
         val fake = io.github.jamal_wia.kmptoolkit.permission.testing.FakePermissionController()
         assertEquals(PermissionStatus.Granted, fake.request(CommonPermission.Camera))

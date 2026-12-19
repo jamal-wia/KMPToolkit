@@ -21,6 +21,8 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import platform.CoreBluetooth.CBManagerStatePoweredOff
+import platform.CoreBluetooth.CBManagerStatePoweredOn
 
 /**
  * Round 9 (E1, bm): a seeded random driver over the iOS controller (every operation in every order: single and batch
@@ -59,7 +61,7 @@ class IosControllerModelStormTest {
                 }
 
                 repeat(70) { step ->
-                    when (rnd.nextInt(11)) {
+                    when (rnd.nextInt(12)) {
                         0, 1 -> {
                             val permission: Permission = permissions.random(rnd)
                             track(launch { runCatching { controller.request(permission) }.onFailure { if (it !is kotlinx.coroutines.CancellationException) failures += it } })
@@ -98,6 +100,18 @@ class IosControllerModelStormTest {
                             observers.removeAt(rnd.nextInt(observers.size)).second.first.cancel()
                         }
                         9 -> controller.openSettings(permissions.random(rnd))
+                        10 -> {
+                            val permission: Permission = permissions.random(rnd)
+                            port.locationServicesOn.value = rnd.nextBoolean()
+                            port.bluetoothPower.value =
+                                if (rnd.nextBoolean()) CBManagerStatePoweredOn else CBManagerStatePoweredOff
+                            launch {
+                                runCatching {
+                                    val answer: PermissionAvailability = controller.availability(permission)
+                                    assertEquals(port.expectedAvailability(permission), answer, "$permission")
+                                }.onFailure { if (it !is kotlinx.coroutines.CancellationException) failures += it }
+                            }
+                        }
                         else -> port.hold.value = rnd.nextBoolean()
                     }
                     runCurrent()
@@ -122,6 +136,7 @@ class IosControllerModelStormTest {
                 runCurrent()
                 permissions.forEach { permission ->
                     assertEquals(port.expectedStatus(permission), controller.check(permission), "seed $seed $permission")
+                    assertEquals(port.expectedAvailability(permission), controller.availability(permission), "seed $seed $permission")
                 }
                 observers.forEach { (permission, tracked) ->
                     if (tracked.first.isActive) {
@@ -158,13 +173,14 @@ class IosControllerModelStormTest {
                         repeat(120) {
                             val permission: Permission = permissions.random(rnd)
                             try {
-                                when (rnd.nextInt(8)) {
+                                when (rnd.nextInt(9)) {
                                     0, 1 -> controller.request(permission)
                                     2 -> controller.request(List(rnd.nextInt(1, 4)) { permissions.random(rnd) })
                                     3 -> controller.check(permission)
                                     4 -> controller.openSettings(permission)
                                     5 -> withTimeoutOrNull(rnd.nextLong(1, 6)) { controller.observe(permission).collect { } }
                                     6 -> port.setState(permission, rnd.nextInt(3))
+                                    7 -> controller.availability(permission)
                                     else -> {
                                         port.activate()
                                         withTimeoutOrNull(rnd.nextLong(1, 4)) { controller.request(permission) }

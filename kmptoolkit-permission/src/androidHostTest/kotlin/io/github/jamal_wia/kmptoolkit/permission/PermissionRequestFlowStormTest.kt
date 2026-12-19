@@ -16,6 +16,9 @@ import kotlinx.coroutines.withTimeout
  * [PermissionRequestFlow] driven from real threads: two coroutines that start and several that
  * reset, at full speed, while the "dialog" is held open for a few microseconds of real time.
  *
+ * Ported from 7.x: `Requesting` is now `Requesting(SystemDialog)`; `start()`, `reset()` and every
+ * assertion are the same.
+ *
  * Bounded in real time: the storm runs for a fixed duration and every join has a timeout.
  */
 class PermissionRequestFlowStormTest {
@@ -40,7 +43,7 @@ class PermissionRequestFlowStormTest {
             requests.incrementAndGet()
             maxInFlight.accumulateAndGet(inFlight.incrementAndGet()) { a, b -> maxOf(a, b) }
             spinFor(40_000L)
-            if (flow.state.value != PermissionFlowState.Requesting) stateMoved.incrementAndGet()
+            if (flow.state.value != PermissionFlowState.Requesting(RequestSurface.SystemDialog)) stateMoved.incrementAndGet()
             inFlight.decrementAndGet()
         }
         val stop = AtomicBoolean(false)

@@ -166,7 +166,7 @@ public val PermissionStatus.canPrompt: Boolean
 | `PermanentlyDenied` | asking shows nothing; only settings | the second refusal; a role refused twice; notifications switched off below API 33 | any refusal |
 | `NotDetermined` | the next request shows the system UI, as far as the app can tell | never asked; a dismissed dialog; a permission refused in settings before the app ever asked | never asked |
 | `Restricted` | withheld by something other than the user | revoked by a device policy | parental controls or an MDM profile |
-| `Unavailable` | nothing to grant here | not on this API level or device; not declared in the manifest; `BluetoothScan` without `neverForLocation`; a type the controller does not know | no purpose string in `Info.plist`; no motion hardware; a type the controller does not know |
+| `Unavailable` | nothing to grant here | not on this API level or device; not declared in the manifest; `BluetoothScan` without `neverForLocation`; a type the controller does not know | no purpose string in `Info.plist`; a type the controller does not know |
 
 `isGranted` is `true` only for `Granted`; `isUsable` for `Granted` and `Limited`; `canPrompt` for
 `NotDetermined` and `Denied`. The set can grow in a minor release.
@@ -180,8 +180,16 @@ public interface PermissionController {
     public suspend fun request(permissions: Collection<Permission>): Map<Permission, PermissionStatus>
     public fun observe(permission: Permission): Flow<PermissionStatus>
     public fun openSettings(permission: Permission): Boolean
+
+    public suspend fun availability(permission: Permission): PermissionAvailability = PermissionAvailability.Available
+    public fun requestSurface(permission: Permission, status: PermissionStatus): RequestSurface =
+        if (status.canPrompt) RequestSurface.SystemDialog else RequestSurface.None
+    public fun openServiceSettings(service: DeviceService): Boolean = false
 }
 ```
+
+The last three have default bodies, which are what a controller that knows nothing more should answer;
+both platform controllers override all of them.
 
 - **`check`** shows no UI. It suspends on both platforms — iOS answers some authorizations
   asynchronously, and Android reads (and, for a granted permission with a stale flag, clears) its
@@ -222,6 +230,15 @@ public interface PermissionController {
   page, the app's notification page for `Notifications`, the default-apps screen for a role, and
   otherwise the app's details page. `true` means a screen was handed to the system, not that the user
   saw it or changed anything. `false` for a type the controller does not know.
+- **`availability`** says whether the capability behind `permission` can be used right now, the grant
+  aside: missing hardware, or a device service that is off. No UI, never throws. A platform read that
+  fails reads `Available`. The matrix is in
+  [`05-platform-notes.md`](05-platform-notes.md#availability).
+- **`requestSurface`** says what `request` would put on screen while the status is `status`. It does not
+  suspend and shows nothing. See [`05-platform-notes.md`](05-platform-notes.md#what-a-request-shows).
+- **`openServiceSettings`** opens the screen that turns `service` on; `true` means what it means for
+  `openSettings`. On iOS, `Location` opens the app's page (the only public link) and `Bluetooth`
+  returns `false`.
 - **Nothing throws** for a platform failure — a missing activity, a launcher that cannot fire, a
   screen no app handles — it arrives as a status or as `false`, and is logged. A platform read that
   throws (the notification switch, a policy or rationale lookup, a protection-level lookup) reads as
@@ -241,76 +258,200 @@ public interface PermissionController {
   subscribes to request results before it first reads the status, so a request that resolves in between
   is not missed.
 
+## Availability types
+
+```kotlin
+public enum class DeviceService { Location, Bluetooth }
+
+public sealed interface PermissionAvailability {
+    public data object Available : PermissionAvailability
+    public data object HardwareAbsent : PermissionAvailability
+    public data class ServiceDisabled(
+        public val service: DeviceService,
+        public val canOpenSettings: Boolean,
+        public val readsAsRefusal: Boolean = false,
+    ) : PermissionAvailability
+}
+
+public enum class RequestSurface { SystemDialog, SystemScreen, None }
+```
+
+`canOpenSettings` says whether `openServiceSettings` has a screen for the service. `readsAsRefusal`
+says the platform reports the grant as refused (or leaves it undetermined) and cannot grant it while the service
+is off, as iOS does for location: a `PermanentlyDenied` read meanwhile says nothing about the user's choice, so a
+flow with the grant missing reports the service instead of asking, even under `AvailabilityHandling.Ignore`. Only
+the iOS controller sets it, for `Location` and `LocationBackground`. `DeviceService` can grow in a minor release;
+`RequestSurface` does not grow.
+
+A decorator around a real controller must forward `availability`, `requestSurface` and `openServiceSettings`
+(`by delegate` does). Their default bodies are right only for a controller that knows nothing of the device: with
+them a flow announces a system screen as a dialog, and reads a switched-off Location Services on iOS as the
+user's refusal.
+
+## Explanation types
+
+```kotlin
+public sealed interface ExplanationMoment {
+    public data object BeforeFirstRequest : ExplanationMoment
+    public data object AfterRefusal : ExplanationMoment
+    public data object SettingsOnly : ExplanationMoment
+    public data class StillMissingAfterSettings(public val trip: ExplanationMoment) : ExplanationMoment
+    public data object BeforeSettingsScreen : ExplanationMoment
+    public data object PartialGrant : ExplanationMoment
+    public data object Restricted : ExplanationMoment
+    public data class ServiceDisabled(public val service: DeviceService) : ExplanationMoment
+    public data object HardwareAbsent : ExplanationMoment
+}
+
+public enum class ExplanationNext { SystemDialog, SystemScreen, AppSettings, ServiceSettings, None }
+public enum class AfterRefusalExplanation { Always, WhenAdvised, Never }
+public enum class AvailabilityHandling { Explain, End, Ignore }
+
+public data class ExplanationPolicy(
+    public val beforeFirstRequest: Boolean = false,
+    public val afterRefusal: AfterRefusalExplanation = AfterRefusalExplanation.WhenAdvised,
+    public val settingsOnly: Boolean = true,
+    public val stillMissingAfterSettings: Boolean = false,
+    public val beforeSettingsScreen: Boolean = true,
+    public val partialGrant: Boolean = false,
+    public val restricted: Boolean = false,
+    public val serviceDisabled: AvailabilityHandling = AvailabilityHandling.Ignore,
+    public val hardwareAbsent: AvailabilityHandling = AvailabilityHandling.End,
+)
+
+public sealed interface NotGrantedReason {
+    public data object RefusedInSystemUi : NotGrantedReason
+    public data class Declined(public val at: ExplanationMoment) : NotGrantedReason
+    public data object PermanentlyDenied : NotGrantedReason
+    public data class StillMissingAfterSettings(public val trip: ExplanationMoment) : NotGrantedReason
+    public data object PartialOnly : NotGrantedReason
+    public data object Restricted : NotGrantedReason
+    public data object HardwareAbsent : NotGrantedReason
+    public data class ServiceDisabled(public val service: DeviceService) : NotGrantedReason
+    public data object Unavailable : NotGrantedReason
+    public data object SettingsUnavailable : NotGrantedReason
+}
+```
+
+`ExplanationMoment`, `ExplanationNext` and `NotGrantedReason` can grow in a minor release. What each moment and reason
+means, and what to offer, is in the [guide](03-guide.md#handling-each-state). A policy switch that is
+`false` ends the flow at the matching reason, or lets it ask straight away where asking is what is left:
+`beforeFirstRequest`, `afterRefusal` and `beforeSettingsScreen` request, `settingsOnly` ends at
+`PermanentlyDenied`, `stillMissingAfterSettings` at `StillMissingAfterSettings`, `partialGrant` at
+`Limited` (or `PartialOnly`), `restricted` at `Restricted`. `serviceDisabled` and `hardwareAbsent`
+choose between stopping, ending and not looking.
+
 ## `PermissionRequestFlow`
 
 ```kotlin
 public class PermissionRequestFlow(
     public val permission: Permission,
     controller: PermissionController,
+    public val policy: ExplanationPolicy = ExplanationPolicy(),
+    public val requiresFullAccess: Boolean = false,
 ) {
     public val state: StateFlow<PermissionFlowState>
 
     public suspend fun start(): PermissionFlowState
-    public suspend fun rationaleAcknowledged(): PermissionFlowState
-    public fun rationaleDismissed(): PermissionFlowState
-    public fun openSettings(): Boolean
-    public fun settingsDeclined(): PermissionFlowState
+    public suspend fun explanationAccepted(): PermissionFlowState
+    public fun explanationDeclined(): PermissionFlowState
     public suspend fun refresh(): PermissionFlowState
     public fun reset(): PermissionFlowState
+    public fun restore(saved: PermissionFlowState): PermissionFlowState
 }
 ```
 
 Construction asks the OS nothing; `state` starts at `Idle`. Each method returns the state it
-reached, identical to `state.value` once it returns.
+reached. `requiresFullAccess` makes a `Limited` grant insufficient: the flow ends at
+`NotGranted(PartialOnly)`.
+
+**What the flow reads.** `check`, `availability` and `requestSurface`. The first row that matches is the
+obstacle:
+
+| Condition | Obstacle |
+|---|---|
+| status `Unavailable` | unavailable |
+| hardware absent (unless the policy ignores it) | hardware |
+| status `Restricted` | restricted |
+| a service off, status usable or `PermanentlyDenied` (unless ignored; never ignored for a `PermanentlyDenied` the service itself produces) | service |
+| status `Granted` | none |
+| status `Limited` | partial grant |
+| status `PermanentlyDenied`, or nothing would show | settings only |
+| a request would open a system screen | settings screen |
+| status `NotDetermined` | first request |
+| status `Denied` | refused once |
 
 **The transition table** — every row is pinned by a test:
 
 | From | Event | To |
 |---|---|---|
-| any but `Requesting` | `start()`, status `Granted` | `Granted` |
-| any but `Requesting` | `start()`, status `Limited` | `Limited` |
-| any but `Requesting` | `start()`, status `PermanentlyDenied` | `AwaitingSettings` |
-| any but `Requesting` | `start()`, status `Restricted` or `Unavailable` | `Unavailable` |
-| any but `Requesting` | `start()`, status `Denied(explainFirst = true)` | `AwaitingRationale` |
-| any but `Requesting` | `start()`, status `Denied(explainFirst = false)` or `NotDetermined` | `Requesting`, then the request outcome |
-| `Requesting` | request granted | `Granted` |
-| `Requesting` | request limited | `Limited` |
-| `Requesting` | request permanently denied | `AwaitingSettings` |
-| `Requesting` | request restricted or unavailable | `Unavailable` |
-| `Requesting` | request denied or unanswered | `Denied` |
-| `Requesting` | the calling coroutine is cancelled, or the controller throws | `Idle` (nothing was decided; the exception reaches the caller; `refresh()` reads the real choice) |
-| `AwaitingRationale` | `rationaleAcknowledged()` | `Requesting`, then the request outcome |
-| `AwaitingRationale` | `rationaleDismissed()` | `Denied` |
-| `AwaitingSettings` | `openSettings()` | `AwaitingSettings` (the app is backgrounded) |
-| `AwaitingSettings` | `settingsDeclined()` | `Denied` |
-| any but `Requesting` | `refresh()` | the OS's current view: `Granted` / `Limited` / `AwaitingSettings` / `Unavailable` / `AwaitingRationale` / `Idle` |
+| `Requesting` | any method | unchanged |
+| any other but `AwaitingReturnFromSettings` | `start()` | what the fresh read decides; a request goes to `Requesting`, then the answer |
+| `AwaitingExplanation(StillMissingAfterSettings)` | `start()`, the same obstacle | the same question |
+| `AwaitingReturnFromSettings` | `start()` | as `refresh()`, except that where a request is what is left it is made |
+| `AwaitingExplanation` | `explanationAccepted()`, the obstacle changed | what the fresh read decides |
+| `AwaitingExplanation`, next `SystemDialog` / `SystemScreen` | `explanationAccepted()` | `Requesting`, then the answer |
+| `AwaitingExplanation`, next `AppSettings` / `ServiceSettings` | `explanationAccepted()` | `AwaitingReturnFromSettings`, and the screen is opened; if it cannot be, `NotGranted(SettingsUnavailable)` |
+| `AwaitingExplanation`, next `None` | `explanationAccepted()` | the ending of the moment |
+| `AwaitingExplanation` | `explanationDeclined()` | the ending of the moment |
+| `Requesting` | answer usable | `Granted` / `Limited`, or what a missing service or hardware decides |
+| `Requesting` | answer `PermanentlyDenied` | as for "settings only", or for a service or hardware found missing |
+| `Requesting` | answer `Restricted` / `Unavailable` | as for that obstacle |
+| `Requesting(SystemDialog)` | answer refused or none | `NotGranted(RefusedInSystemUi)` |
+| `Requesting(SystemScreen)` | answer refused or none | still missing after settings, per the policy |
+| `Requesting(SystemDialog)` | caller cancelled, or the controller throws | `Idle`; the exception reaches the caller |
+| `Requesting(SystemScreen)` | caller cancelled, or the controller throws | `AwaitingReturnFromSettings(BeforeSettingsScreen)`; the exception reaches the caller |
+| `AwaitingReturnFromSettings` | `refresh()`, the same obstacle | `AwaitingExplanation(StillMissingAfterSettings)` or `NotGranted(StillMissingAfterSettings)`; a partial grant rests at `Limited` unless full access is required |
+| `AwaitingReturnFromSettings` | `refresh()`, otherwise | what the fresh read decides; `Idle` where that would be a request |
+| `AwaitingExplanation` | `refresh()`, the same obstacle | unchanged |
+| `AwaitingExplanation` | `refresh()`, the obstacle changed | what the fresh read decides; `Idle` where that would be a request |
+| `Idle` | `refresh()`, usable and nothing blocks it | `Granted` / `Limited` (`NotGranted(PartialOnly)` if full access is required), else unchanged |
+| `Granted` / `Limited` | `refresh()` | the current grant; `Idle` if revoked or blocked |
+| `NotGranted` | `refresh()` | `Granted` / `Limited` if now usable; `Idle` if the reason was a fact (`Restricted`, `HardwareAbsent`, `ServiceDisabled`, `Unavailable`) that no longer holds; else unchanged |
 | any but `Requesting` | `reset()` | `Idle` |
+| `Idle` | `restore(saved)` | `saved` |
 
-Any method that does not apply to the current state is a **no-op returning the unchanged state**,
-never an exception.
+The **ending** of a moment is `Limited` (or `NotGranted(PartialOnly)`) for a partial grant, the fact
+itself (`Restricted`, `HardwareAbsent`, `ServiceDisabled`) where `next` is `None`, and
+`NotGranted(Declined(moment))` otherwise.
 
-`openSettings()` returns `false` both when the flow is not in `AwaitingSettings` (nothing is opened)
-and when the controller could not open a screen. It calls `controller.openSettings(permission)`.
+Any method that does not apply to the current state is a **no-op returning the unchanged state**. If a
+read of the platform throws, or its caller is cancelled during it, the state is unchanged and the
+exception reaches the caller.
 
-**Concurrent drivers.** Drive one flow from one coroutine where you can. A `refresh()` on resume racing a `start()` on tap is tolerated: each transition after a suspension publishes only if nothing was published since it started (it compares the identity of the last publish, not the state value), so a stale result never overwrites a live `Requesting`, its outcome, or the state a start-and-cancel round trip returned to (the newer state is returned). The synchronous transitions (`reset()`, `rationaleDismissed()`, `settingsDeclined()`) check and write in one atomic step, so a `start()` or `rationaleAcknowledged()` landing at the same moment can never be overwritten, and no second request goes in flight. It holds no platform resource.
+**Concurrency.** Every transition that follows a suspension publishes only if the state is still the one
+it started from, so a stale result never overwrites a newer state: the newer one wins and is what the
+call returns. One exception serves the user: when a `refresh()` returns the flow to `Idle` while
+`start()` or `explanationAccepted()` is reading, the tap is not lost; it reads again and goes on. A
+double-tapped button asks once. `refresh()` never shows system UI. The flow holds no platform
+resource.
 
 ## `PermissionFlowState`
 
 ```kotlin
 public sealed interface PermissionFlowState {
     public data object Idle : PermissionFlowState
-    public data object Requesting : PermissionFlowState
-    public data object AwaitingRationale : PermissionFlowState
-    public data object AwaitingSettings : PermissionFlowState
+    public data class Requesting(public val surface: RequestSurface) : PermissionFlowState
+    public data class AwaitingExplanation(
+        public val moment: ExplanationMoment,
+        public val next: ExplanationNext,
+    ) : PermissionFlowState
+    public data class AwaitingReturnFromSettings(public val trip: ExplanationMoment) : PermissionFlowState
     public data object Granted : PermissionFlowState
     public data object Limited : PermissionFlowState
-    public data object Unavailable : PermissionFlowState
-    public data object Denied : PermissionFlowState
+    public data class NotGranted(public val reason: NotGrantedReason) : PermissionFlowState
+
+    public companion object {
+        public fun fromSavedString(value: String): PermissionFlowState?
+    }
 }
+
+public fun PermissionFlowState.toSavedString(): String
 ```
 
-`AwaitingRationale` and `AwaitingSettings` are questions asked of your UI. `Requesting` means the OS
-owns the screen. The others are resting points. None carries text.
+`toSavedString` is a stable, versioned string for saved instance state. `Requesting(SystemDialog)` is
+saved as `Idle`, `Requesting(SystemScreen)` as `AwaitingReturnFromSettings(BeforeSettingsScreen)`.
+`fromSavedString` returns `null` for any string `toSavedString` did not produce. No state carries text.
 
 ## Android factory
 
@@ -381,6 +522,16 @@ The `SystemScreenKind` of every request the controller hands its `SystemScreenLa
 access's screen, and every screen `openSettings` opens. Equal when it names the same permission, so a
 launcher can match `PermissionScreen(AndroidPermission.Overlay)`, or any of them with
 `is PermissionScreen`.
+
+### `ServiceSettingsScreen` (Android only)
+
+```kotlin
+public data class ServiceSettingsScreen(public val service: DeviceService) : SystemScreenKind
+```
+
+The kind of the request `openServiceSettings` hands the `SystemScreenLauncher`. For `Location` the
+candidate is the location settings screen; for `Bluetooth` the in-place "turn on Bluetooth" prompt
+(`BluetoothAdapter.ACTION_REQUEST_ENABLE`) and then the Bluetooth settings screen.
 
 ## `PermissionRequestHost` (Android only)
 
@@ -510,6 +661,12 @@ public class FakePermissionController(
     public val openedSettings: List<Permission>
     public var settingsAvailable: Boolean
     public var holdRequests: Boolean
+    public var defaultAvailability: PermissionAvailability
+    public val availabilityChecks: List<Permission>
+    public val openedServiceSettings: List<DeviceService>
+    public var serviceSettingsAvailable: Boolean
+    public fun setAvailability(permission: Permission, availability: PermissionAvailability)
+    public fun setRequestSurface(permission: Permission, surface: RequestSurface)
     public fun setStatus(permission: Permission, status: PermissionStatus)
     public fun scriptRequest(permission: Permission, outcome: PermissionStatus)
     public fun clearRecordings()

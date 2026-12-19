@@ -1,0 +1,17 @@
+public final class io/github/jamal_wia/kmptoolkit/permission/compose/PermissionExplanationHostKt {
+	public static final fun PermissionExplanationHost (Lio/github/jamal_wia/kmptoolkit/permission/PermissionRequestFlow;Lkotlinx/coroutines/CoroutineScope;Lkotlin/jvm/functions/Function3;Landroidx/compose/runtime/Composer;II)V
+}
+
+public final class io/github/jamal_wia/kmptoolkit/permission/compose/PermissionExplanationRequest {
+	public static final field $stable I
+	public final fun accept ()V
+	public final fun decline ()V
+	public final fun getMoment ()Lio/github/jamal_wia/kmptoolkit/permission/ExplanationMoment;
+	public final fun getNext ()Lio/github/jamal_wia/kmptoolkit/permission/ExplanationNext;
+	public final fun getPermission ()Lio/github/jamal_wia/kmptoolkit/permission/Permission;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/permission/compose/RememberPermissionRequestFlowKt {
+	public static final fun rememberPermissionRequestFlow (Lio/github/jamal_wia/kmptoolkit/permission/Permission;Lio/github/jamal_wia/kmptoolkit/permission/PermissionController;Lio/github/jamal_wia/kmptoolkit/permission/ExplanationPolicy;ZZLandroidx/compose/runtime/Composer;II)Lio/github/jamal_wia/kmptoolkit/permission/PermissionRequestFlow;
+}
+

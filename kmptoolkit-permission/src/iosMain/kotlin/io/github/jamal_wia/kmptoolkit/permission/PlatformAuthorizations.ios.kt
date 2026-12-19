@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import platform.CoreBluetooth.CBCentralManager
 import platform.CoreBluetooth.CBCentralManagerDelegateProtocol
 import platform.CoreBluetooth.CBCentralManagerOptionShowPowerAlertKey
@@ -15,6 +16,8 @@ import platform.CoreBluetooth.CBManagerAuthorization
 import platform.CoreBluetooth.CBManagerAuthorizationAllowedAlways
 import platform.CoreBluetooth.CBManagerAuthorizationDenied
 import platform.CoreBluetooth.CBManagerAuthorizationNotDetermined
+import platform.CoreBluetooth.CBManagerState
+import platform.CoreBluetooth.CBManagerStateUnknown
 import platform.CoreLocation.CLAccuracyAuthorization
 import platform.CoreBluetooth.CBManagerAuthorizationRestricted
 import platform.CoreLocation.CLAuthorizationStatus
@@ -217,12 +220,14 @@ internal fun calendarStatus(status: EKAuthorizationStatus, writeOnly: Boolean): 
     else -> PermissionStatus.NotDetermined
 }
 
-/** [CommonPermission.MotionActivity]: a device without the hardware ([available] `false`) is unavailable. */
-internal fun motionActivityStatus(status: CMAuthorizationStatus, available: Boolean): PermissionStatus = when {
-    !available -> PermissionStatus.Unavailable
-    status == CMAuthorizationStatusAuthorized -> PermissionStatus.Granted
-    status == CMAuthorizationStatusDenied -> PermissionStatus.PermanentlyDenied
-    status == CMAuthorizationStatusRestricted -> PermissionStatus.Restricted
+/**
+ * [CommonPermission.MotionActivity]: the authorization alone. A device without the hardware is reported
+ * by [PermissionController.availability].
+ */
+internal fun motionActivityStatus(status: CMAuthorizationStatus): PermissionStatus = when (status) {
+    CMAuthorizationStatusAuthorized -> PermissionStatus.Granted
+    CMAuthorizationStatusDenied -> PermissionStatus.PermanentlyDenied
+    CMAuthorizationStatusRestricted -> PermissionStatus.Restricted
     else -> PermissionStatus.NotDetermined
 }
 
@@ -316,6 +321,9 @@ internal object LocationAuthorization {
 
     // Read on the calling thread: hopping to the main queue would deadlock a caller that blocks it.
     fun current(): CLAuthorizationStatus = CLLocationManager().authorizationStatus
+
+    /** Off the main thread: CoreLocation warns that this read can block the UI. */
+    suspend fun servicesEnabled(): Boolean = withContext(Dispatchers.Default) { CLLocationManager.locationServicesEnabled() }
 
     /** Whether the user chose approximate location (iOS 14+, so always available on this target). */
     fun isAccuracyReduced(): Boolean {
@@ -505,6 +513,69 @@ private class BluetoothStateDelegate(
         updated = true
         onUpdated(this)
     }
+}
+
+/**
+ * The Bluetooth radio's state, which only a `CBCentralManager` knows: a short-lived one, with the power
+ * alert off, asked for its first state and let go.
+ */
+internal object BluetoothPower {
+
+    suspend fun current(): CBManagerState? = awaitFirstState { onState: (CBManagerState) -> Unit ->
+        onMainQueue {
+            val delegate = BluetoothPowerDelegate(onState)
+            val manager = CBCentralManager(
+                delegate = delegate,
+                queue = null,
+                options = mapOf<Any?, Any?>(CBCentralManagerOptionShowPowerAlertKey to false),
+            )
+            // Holds both until called: the manager keeps its delegate only weakly.
+            val release: () -> Unit = {
+                if (manager.delegate === delegate) manager.delegate = null
+            }
+            release
+        }
+    }
+
+    /**
+     * Runs [open], and later the release it returned, on the main queue, in that order. Neither is waited
+     * for, so the caller's time limit holds even while the main thread is blocked.
+     */
+    fun onMainQueue(open: () -> () -> Unit): () -> Unit {
+        var release: (() -> Unit)? = null
+        dispatch_async(dispatch_get_main_queue()) { release = open() }
+        return { dispatch_async(dispatch_get_main_queue()) { release?.invoke() } }
+    }
+
+    /**
+     * Calls [open] to start listening, waits at most [STATE_TIMEOUT_MILLIS] for the first state that is
+     * not "unknown", and calls the release function [open] returned on every way out: an answer, the
+     * timeout, and the caller's cancellation. `null` on the timeout. Apart from [current] so that it runs
+     * on a test's virtual time without a radio.
+     */
+    suspend fun awaitFirstState(open: (onState: (CBManagerState) -> Unit) -> () -> Unit): CBManagerState? {
+        var release: (() -> Unit)? = null
+        return try {
+            withTimeoutOrNull(STATE_TIMEOUT_MILLIS) {
+                suspendCancellableCoroutine { continuation ->
+                    release = open { state: CBManagerState ->
+                        if (state != CBManagerStateUnknown && continuation.isActive) continuation.resume(state)
+                    }
+                }
+            }
+        } finally {
+            release?.invoke()
+        }
+    }
+
+    private const val STATE_TIMEOUT_MILLIS: Long = 1_000
+}
+
+private class BluetoothPowerDelegate(
+    private val onState: (CBManagerState) -> Unit,
+) : NSObject(), CBCentralManagerDelegateProtocol {
+
+    override fun centralManagerDidUpdateState(central: CBCentralManager) = onState(central.state)
 }
 
 // --- Photos, contacts, calendar, motion ---------------------------------------------------------

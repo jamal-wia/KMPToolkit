@@ -12,12 +12,29 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
 
+    <!-- The permission explanation screen asks for these. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+
     <!-- The tag of row A24: type it into the Audio Lab's "Attribution tag" field. -->
     <attribution
         android:tag="audioLab"
         android:label="@string/audio_lab_attribution" />
 
     <application
+        android:name=".SampleApplication"
         android:allowBackup="true"
         android:attributionsAreUserVisible="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -47,6 +64,12 @@
         <!-- The Audio Lab of the audio device checks; started from MainActivity only. -->
         <activity
             android:name=".lab.AudioLabActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.KMPToolkit" />
+        <!-- The permission explanation checks; started from MainActivity only. -->
+        <activity
+            android:name=".lab.PermissionLabActivity"
             android:exported="false"
             android:label="@string/app_name"
             android:theme="@style/Theme.KMPToolkit" />

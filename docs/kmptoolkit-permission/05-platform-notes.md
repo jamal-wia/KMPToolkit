@@ -91,6 +91,64 @@ AppTrackingTransparency, Speech and Intents into your iOS app even if you only e
 microphone, and App Store Connect has been known to ask for the matching purpose strings on the
 strength of that alone. If it does, add the strings — they are shown only if a request is made.
 
+## Availability
+
+`availability(permission)` reads what the grant does not say. Every entry not listed, every
+`AndroidPermission` except `NearbyWifiDevices`, and every `IosPermission`, is `Available`.
+
+| Entry | Android | iOS |
+|---|---|---|
+| `Location`, `LocationBackground` | no `FEATURE_LOCATION`: `HardwareAbsent`; location services off: `ServiceDisabled(Location, canOpenSettings = true)` | Location Services off: `ServiceDisabled(Location, canOpenSettings = true, readsAsRefusal = true)` |
+| `Camera` | no `FEATURE_CAMERA_ANY`: `HardwareAbsent` | no video capture device (the Simulator): `HardwareAbsent` |
+| `Microphone` | no `FEATURE_MICROPHONE`: `HardwareAbsent` | always `Available` |
+| `BluetoothConnect` | no `FEATURE_BLUETOOTH` or no adapter: `HardwareAbsent`; radio off: `ServiceDisabled(Bluetooth, true)` | once Bluetooth is authorized (see below): powered off: `ServiceDisabled(Bluetooth, false)`; unsupported: `HardwareAbsent` |
+| `BluetoothAdvertise` | as `BluetoothConnect`, but `FEATURE_BLUETOOTH_LE` | as `BluetoothConnect` |
+| `BluetoothScan` | as `BluetoothConnect`; below API 31 location services off also count | as `BluetoothConnect` |
+| `MotionActivity` | `Available` | no motion hardware (the Simulator): `HardwareAbsent` |
+| `NearbyWifiDevices` | API 28 to 32: location services off: `ServiceDisabled(Location, true)` | — |
+
+A platform read that throws reads `Available` and is logged once.
+
+**Android, `BLUETOOTH` below API 31.** Reading whether the radio is on needs the install-time
+`BLUETOOTH` permission below API 31; declare it (`android:maxSdkVersion="30"`, as in the table above).
+Without it the radio reads `Available`. From API 31 the read needs nothing.
+
+**iOS, Bluetooth.** Reading the radio takes a `CBCentralManager`, and creating one before authorization
+would raise the prompt, so it is read only once Bluetooth is authorized and the purpose string is
+present, with the power alert off and a one second cap. Before that, and if no answer arrives, it reads
+`Available`. An app may not open the Bluetooth switch, so `canOpenSettings` is `false`.
+
+**iOS, Location Services off.** iOS reports the location permission as refused (or leaves it
+undetermined) while the services are off. The controller reports the service separately and marks it
+`readsAsRefusal`, and a [`PermissionRequestFlow`](03-guide.md#services-switched-off-and-missing-hardware)
+with the grant missing then reports the service instead of asking or sending the user to the app's page.
+`openServiceSettings(Location)` opens the app's page: iOS has no public link to the system switch.
+
+**Motion on iOS without the hardware.** `check` reads the real CoreMotion authorization (typically
+`NotDetermined`), and `request` shows nothing. Check `availability` first: it reads `HardwareAbsent`.
+
+## What a request shows
+
+`requestSurface(permission, status)` answers `None` when the status cannot show anything.
+
+- **Android, `SystemScreen`:** every special access and device admin; background location from API 30
+  and background body sensors from API 33, for an app targeting API 30 or higher (an older one gets a
+  dialog linking to Settings); any Health Connect permission (`BodySensors` included) from API 36.
+  Battery-optimization exemption is reported as a screen although Android shows an alert.
+- **Android, `None`:** a background permission without its foreground one (ask `Location`, or
+  `BodySensors`, first); notifications for an app targeting below API 33 on API 33+, which the system
+  asks about on its own terms.
+- **Android, `SystemDialog`:** everything else that can prompt, roles included, and `Limited` (the dialog
+  offers to widen it).
+- **iOS:** `SystemDialog` where a prompt shows; from `Limited` only for `Notifications`, `Calendar`, and
+  `Location` with `temporaryFullAccuracyPurposeKey`; otherwise `None`. A limited photo library or
+  contacts list therefore leads to the app's settings page.
+
+## Restrictions the controller cannot see
+
+Android reports `Restricted` only for a permission revoked by device policy. A block set by Family Link
+or a similar supervision tool looks like a refusal and reads as one.
+
 ## Android
 
 ### Where a runtime status comes from
@@ -202,7 +260,7 @@ right store.
   - **Below API 31:** scan results reach only an app holding location, so the entry is `Location`
     there in every respect.
   - **Not a permission, so not in the status:** Bluetooth switched on, and — below API 31 — location
-    services switched on.
+    services switched on. [`availability`](#availability) reports both.
 
 ### Android-only permissions
 
@@ -274,6 +332,13 @@ or from a `singleInstance` activity, it opens from the application context with
 
 The details are in
 [`kmptoolkit-activity` — System screens and tasks](../kmptoolkit-activity/05-platform-notes.md#system-screens-and-tasks).
+
+### Service screens
+
+`openServiceSettings(service)` hands the launcher one request with kind
+`ServiceSettingsScreen(service)`: for `Location`, `ACTION_LOCATION_SOURCE_SETTINGS`; for `Bluetooth`,
+`BluetoothAdapter.ACTION_REQUEST_ENABLE` (the in-place prompt) and then `ACTION_BLUETOOTH_SETTINGS`. The
+prompt needs `BLUETOOTH_CONNECT` from API 31; without it the settings screen is opened.
 
 ### Answers arrive before the resume
 
@@ -411,8 +476,14 @@ settings can change it. So the iOS controller never returns `Denied` for a refus
 "when in use", which iOS may still upgrade once (`Denied(explainFirst = true)`).
 
 The practical consequence for your UI: if a permission needs explaining, explain it *before*
-calling `request()`, while the status is still `NotDetermined`. See
-[`03-guide.md`](03-guide.md#explain-before-asking-on-ios).
+calling `request()`, while the status is still `NotDetermined` (`beforeFirstRequest` of a flow's
+policy). See [`03-guide.md`](03-guide.md#explain-before-asking-on-ios).
+
+### App Review and screens before a prompt
+
+Apple's App Review guidelines (5.1.1) restrict what a screen in front of a permission prompt may do. A
+screen the user can decline without ever reaching the system prompt is your app's risk to judge; the
+library only reports the moment and shows nothing itself.
 
 The deployment target is iOS 15. APIs introduced later — the iOS 17 EventKit access levels, the
 iOS 18 limited contacts status — are reached behind a runtime OS check.
@@ -432,7 +503,7 @@ iOS 18 limited contacts status — are reached behind a runtime OS check.
 | `Contacts` | `CNContactStore.authorizationStatus(for: .contacts)` + `requestAccess` | **Clean.** `.limited` (iOS 18+) is `Limited`. |
 | `Calendar` | `EKEventStore.authorizationStatus(for: .event)` + `requestFullAccessToEvents` (iOS 17+) or `requestAccess(to: .event)` | **Folded.** Write-only access is `Limited`; a request from it asks for full access. |
 | `CalendarWriteOnly` | the same status + `requestWriteOnlyAccessToEvents` (iOS 17+) or `requestAccess(to: .event)` | **Folded.** Write-only or full access is `Granted`. Below iOS 17 there is no write-only access: the request asks for, and grants, full access. |
-| `MotionActivity` | `CMMotionActivityManager.authorizationStatus()`; the request is an empty activity query, which raises the prompt | **Clean, indirectly requested.** No motion hardware (`isActivityAvailable() == false`, every simulator) is `Unavailable`. |
+| `MotionActivity` | `CMMotionActivityManager.authorizationStatus()`; the request is an empty activity query, which raises the prompt | **Clean, indirectly requested.** No motion hardware (`isActivityAvailable() == false`, every simulator) is `availability` `HardwareAbsent`, and a request shows nothing. |
 | `BluetoothConnect`, `BluetoothScan`, `BluetoothAdvertise` | `CBManager.authorization` + a `CBCentralManager` created to raise the prompt | **One authorization.** iOS has no "request Bluetooth permission" call: the prompt appears when the app first creates a manager, which `request` does with the power alert turned off. All three entries report the same status, and a request for one answers all three. |
 | `Tracking` | `ATTrackingManager.trackingAuthorizationStatus` + `requestTrackingAuthorization` | **Clean.** Shown only while the app is active; with "Allow Apps to Request to Track" off, a refusal without a prompt. |
 | `SpeechRecognition` | `SFSpeechRecognizer.authorizationStatus()` + `requestAuthorization` | **Clean.** |

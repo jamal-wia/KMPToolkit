@@ -6,7 +6,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -21,6 +21,9 @@ import kotlinx.coroutines.yield
  * [PermissionRequestFlow] with callers that start, refresh and walk away at random moments on real
  * threads: the flow must never be left in `Requesting` once the callers are gone, and must still be
  * usable afterwards. Bounded in real time.
+ *
+ * Ported from 7.x: "not left at `Requesting`" now rejects `Requesting` of any surface, and the
+ * refusal the flow ends at is `NotGranted(RefusedInSystemUi)` where it was `Denied`.
  *
  * The workers run on a pool with one thread per worker, not on `Dispatchers.Default`: while a
  * request is in flight, `start()` and `refresh()` return without suspending, so a worker that polls
@@ -86,14 +89,13 @@ class PermissionRequestFlowCancelStormTest {
             maxInFlight.get(),
             "a second request was in flight (requests=${requests.get()}, elapsed=$elapsed ms, availableProcessors=$cores)",
         )
-        assertNotEquals(
-            PermissionFlowState.Requesting,
-            flow.state.value,
+        assertFalse(
+            flow.state.value is PermissionFlowState.Requesting,
             "the flow is stuck in Requesting with nobody left (state=${flow.state.value}, requests=${requests.get()}, elapsed=$elapsed ms)",
         )
         val after: PermissionFlowState = withTimeout(5_000) { flow.start() }
         assertEquals(
-            PermissionFlowState.Denied,
+            PermissionFlowState.NotGranted(NotGrantedReason.RefusedInSystemUi),
             after,
             "the flow is not usable after the storm (state=${flow.state.value}, requests=${requests.get()}, elapsed=$elapsed ms)",
         )

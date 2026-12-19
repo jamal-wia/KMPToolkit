@@ -1,10 +1,16 @@
 package io.github.jamal_wia.kmptoolkit.permission.testing
 
 import io.github.jamal_wia.kmptoolkit.permission.CommonPermission
+import io.github.jamal_wia.kmptoolkit.permission.DeviceService
+import io.github.jamal_wia.kmptoolkit.permission.ExplanationMoment
+import io.github.jamal_wia.kmptoolkit.permission.ExplanationNext
+import io.github.jamal_wia.kmptoolkit.permission.NotGrantedReason
 import io.github.jamal_wia.kmptoolkit.permission.Permission
+import io.github.jamal_wia.kmptoolkit.permission.PermissionAvailability
 import io.github.jamal_wia.kmptoolkit.permission.PermissionFlowState
 import io.github.jamal_wia.kmptoolkit.permission.PermissionRequestFlow
 import io.github.jamal_wia.kmptoolkit.permission.PermissionStatus
+import io.github.jamal_wia.kmptoolkit.permission.RequestSurface
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -197,8 +203,11 @@ class FakePermissionControllerTest {
         controller.scriptRequest(CommonPermission.Microphone, PermissionStatus.Granted)
         val flow = PermissionRequestFlow(CommonPermission.Microphone, controller)
 
-        assertEquals(PermissionFlowState.AwaitingRationale, flow.start())
-        assertEquals(PermissionFlowState.Granted, flow.rationaleAcknowledged())
+        assertEquals(
+            PermissionFlowState.AwaitingExplanation(ExplanationMoment.AfterRefusal, ExplanationNext.SystemDialog),
+            flow.start(),
+        )
+        assertEquals(PermissionFlowState.Granted, flow.explanationAccepted())
         assertContentEquals(listOf(CommonPermission.Microphone), controller.requests)
     }
 
@@ -208,8 +217,14 @@ class FakePermissionControllerTest {
         controller.setStatus(CommonPermission.Camera, PermissionStatus.PermanentlyDenied)
         val flow = PermissionRequestFlow(CommonPermission.Camera, controller)
 
-        assertEquals(PermissionFlowState.AwaitingSettings, flow.start())
-        assertTrue(flow.openSettings())
+        assertEquals(
+            PermissionFlowState.AwaitingExplanation(ExplanationMoment.SettingsOnly, ExplanationNext.AppSettings),
+            flow.start(),
+        )
+        assertEquals(
+            PermissionFlowState.AwaitingReturnFromSettings(ExplanationMoment.SettingsOnly),
+            flow.explanationAccepted(),
+        )
         controller.setStatus(CommonPermission.Camera, PermissionStatus.Granted)
 
         assertEquals(PermissionFlowState.Granted, flow.refresh())
@@ -278,13 +293,15 @@ class FakePermissionControllerTest {
     }
 
     @Test
-    fun `a limited permission stays limited unless a request outcome is scripted`() = runTest {
+    fun `a limited permission stays limited unless a dialog and its outcome are scripted`() = runTest {
         val controller = FakePermissionController()
         controller.setStatus(CommonPermission.Location, PermissionStatus.Limited)
 
         assertEquals(PermissionStatus.Limited, controller.request(CommonPermission.Location))
 
         controller.scriptRequest(CommonPermission.Location, PermissionStatus.Granted)
+        assertEquals(PermissionStatus.Limited, controller.request(CommonPermission.Location))
+        controller.setRequestSurface(CommonPermission.Location, RequestSurface.SystemDialog)
         assertEquals(PermissionStatus.Granted, controller.request(CommonPermission.Location))
     }
 
@@ -363,6 +380,101 @@ class FakePermissionControllerTest {
         controller.setStatus(CommonPermission.Camera, PermissionStatus.Restricted)
 
         assertEquals(PermissionFlowState.Limited, PermissionRequestFlow(CommonPermission.Location, controller).start())
-        assertEquals(PermissionFlowState.Unavailable, PermissionRequestFlow(CommonPermission.Camera, controller).start())
+        assertEquals(
+            PermissionFlowState.NotGranted(NotGrantedReason.Restricted),
+            PermissionRequestFlow(CommonPermission.Camera, controller).start(),
+        )
     }
+
+    // --- Availability, request surface and service settings -----------------------------------
+
+    @Test
+    fun `availability is Available until scripted and every read is recorded`() = runTest {
+        val controller = FakePermissionController()
+        assertEquals(PermissionAvailability.Available, controller.availability(CommonPermission.Camera))
+
+        controller.defaultAvailability = PermissionAvailability.HardwareAbsent
+        controller.setAvailability(CommonPermission.Location, offLocation)
+
+        assertEquals(PermissionAvailability.HardwareAbsent, controller.availability(CommonPermission.Camera))
+        assertEquals(offLocation, controller.availability(CommonPermission.Location))
+        assertEquals(PermissionStatus.NotDetermined, controller.check(CommonPermission.Location))
+        assertContentEquals(
+            listOf<Permission>(CommonPermission.Camera, CommonPermission.Camera, CommonPermission.Location),
+            controller.availabilityChecks,
+        )
+    }
+
+    @Test
+    fun `the surface is a dialog only where a request would show one`() {
+        val controller = FakePermissionController()
+        val camera: Permission = CommonPermission.Camera
+
+        assertEquals(RequestSurface.SystemDialog, controller.requestSurface(camera, PermissionStatus.NotDetermined))
+        assertEquals(RequestSurface.SystemDialog, controller.requestSurface(camera, PermissionStatus.Denied(explainFirst = false)))
+        assertEquals(RequestSurface.None, controller.requestSurface(camera, PermissionStatus.Limited))
+        controller.scriptRequest(camera, PermissionStatus.Granted)
+        assertEquals(RequestSurface.None, controller.requestSurface(camera, PermissionStatus.Limited))
+
+        controller.setRequestSurface(camera, RequestSurface.SystemScreen)
+        assertEquals(RequestSurface.SystemScreen, controller.requestSurface(camera, PermissionStatus.NotDetermined))
+        assertEquals(RequestSurface.SystemScreen, controller.requestSurface(camera, PermissionStatus.Limited))
+        listOf(
+            PermissionStatus.Granted,
+            PermissionStatus.PermanentlyDenied,
+            PermissionStatus.Restricted,
+            PermissionStatus.Unavailable,
+        ).forEach { status -> assertEquals(RequestSurface.None, controller.requestSurface(camera, status), "status=$status") }
+        assertTrue(controller.checks.isEmpty())
+    }
+
+    @Test
+    fun `a permission scripted to show nothing is left as it was by a request even while requests are held`() = runTest {
+        val controller = FakePermissionController()
+        controller.setRequestSurface(CommonPermission.Camera, RequestSurface.None)
+        controller.scriptRequest(CommonPermission.Camera, PermissionStatus.Granted)
+        controller.holdRequests = true
+
+        assertEquals(PermissionStatus.NotDetermined, controller.request(CommonPermission.Camera))
+    }
+
+    @Test
+    fun `a dialog scripted over a limited grant is held and keeps the grant limited without an outcome`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val controller = FakePermissionController(defaultStatus = PermissionStatus.Limited)
+            controller.setRequestSurface(CommonPermission.Location, RequestSurface.SystemDialog)
+            controller.holdRequests = true
+            var answer: PermissionStatus? = null
+
+            val request = launch { answer = controller.request(CommonPermission.Location) }
+            assertEquals(null, answer)
+            controller.holdRequests = false
+            request.join()
+
+            assertEquals(PermissionStatus.Limited, answer)
+            controller.defaultStatus = PermissionStatus.NotDetermined
+            assertEquals(PermissionStatus.NotDetermined, controller.check(CommonPermission.Location))
+        }
+
+    @Test
+    fun `service settings trips are recorded and their availability is configurable until cleared`() = runTest {
+        val controller = FakePermissionController()
+
+        assertTrue(controller.openServiceSettings(DeviceService.Location))
+        controller.serviceSettingsAvailable = false
+        assertFalse(controller.openServiceSettings(DeviceService.Bluetooth))
+        assertContentEquals(listOf(DeviceService.Location, DeviceService.Bluetooth), controller.openedServiceSettings)
+        assertTrue(controller.openedSettings.isEmpty())
+
+        controller.setAvailability(CommonPermission.Camera, PermissionAvailability.HardwareAbsent)
+        controller.availability(CommonPermission.Camera)
+        controller.clearRecordings()
+
+        assertTrue(controller.openedServiceSettings.isEmpty())
+        assertTrue(controller.availabilityChecks.isEmpty())
+        assertEquals(PermissionAvailability.HardwareAbsent, controller.availability(CommonPermission.Camera))
+    }
+
+    private val offLocation: PermissionAvailability =
+        PermissionAvailability.ServiceDisabled(DeviceService.Location, canOpenSettings = true)
 }

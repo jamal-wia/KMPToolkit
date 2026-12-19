@@ -3,14 +3,19 @@
 
 package io.github.jamal_wia.kmptoolkit.sample.lab
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.UIKitView
@@ -35,6 +40,8 @@ import io.github.jamal_wia.kmptoolkit.files.FileAccess
 import io.github.jamal_wia.kmptoolkit.files.FileResult
 import io.github.jamal_wia.kmptoolkit.files.createAppDirectories
 import io.github.jamal_wia.kmptoolkit.files.createFileAccess
+import io.github.jamal_wia.kmptoolkit.permission.PermissionController
+import io.github.jamal_wia.kmptoolkit.permission.createPermissionController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -43,11 +50,11 @@ import platform.AVFAudio.AVAudioEngine
 import platform.AVFAudio.AVAudioSession
 import platform.AVFAudio.AVAudioSessionInterruptionNotification
 import platform.AVFAudio.AVAudioSessionMediaServicesWereResetNotification
+import platform.AVFAudio.AVAudioSessionPortDescription
 import platform.AVFAudio.AVAudioSessionRecordPermissionDenied
 import platform.AVFAudio.AVAudioSessionRecordPermissionGranted
 import platform.AVFAudio.AVAudioSessionRouteChangeNotification
 import platform.AVFAudio.currentRoute
-import platform.AVFAudio.AVAudioSessionPortDescription
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSBundle
 import platform.Foundation.NSFileManager
@@ -211,13 +218,37 @@ private class IosLabPlatform : LabPlatform {
     }
 }
 
+private val platform: Lazy<IosLabPlatform> = lazy { IosLabPlatform() }
+
 private val controller: Lazy<LabController> = lazy {
-    LabController(IosLabPlatform(), CoroutineScope(SupervisorJob() + Dispatchers.Default))
+    LabController(platform.value, CoroutineScope(SupervisorJob() + Dispatchers.Default))
 }
 
-/** What the SwiftUI host shows. */
+private val permissionController: Lazy<PermissionController> = lazy { createPermissionController() }
+
+private val permissionChecklist: Lazy<PermissionChecklistStore> = lazy {
+    PermissionChecklistStore(
+        platform.value.files,
+        platform.value.dataDirectory,
+        CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    )
+}
+
+/** What the SwiftUI host shows: the Audio Lab, or the permission screen. */
 public fun MainViewController(): UIViewController = ComposeUIViewController {
     MaterialTheme {
-        Surface { AudioLabScreen(controller.value, Modifier.safeDrawingPadding()) }
+        Surface {
+            var permissionsOpen: Boolean by rememberSaveable { mutableStateOf(false) }
+            Column(Modifier.safeDrawingPadding()) {
+                TextButton(onClick = { permissionsOpen = !permissionsOpen }) {
+                    Text(if (permissionsOpen) "Open Audio Lab" else "Open permission explanations")
+                }
+                if (permissionsOpen) {
+                    PermissionLabScreen(permissionController.value, platform.value, permissionChecklist.value)
+                } else {
+                    AudioLabScreen(controller.value)
+                }
+            }
+        }
     }
 }

@@ -6,94 +6,131 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * The check → rationale → request → settings decision for one [Permission], as an explicit state
+ * The check → explain → request → settings decision for one [Permission], as an explicit state
  * machine and nothing else.
  *
- * A [PermissionController] alone leaves the interesting part to the caller, and in practice the caller
- * drops it: code calls `request()`, gets [PermissionStatus.PermanentlyDenied] back, and shows
- * nothing — so the user taps a button that will never work again for as long as the app is
- * installed. This type is that missing part, made testable by having no UI in it at all.
+ * A [PermissionController] alone leaves the interesting part to the caller: code calls `request()`,
+ * gets [PermissionStatus.PermanentlyDenied] back, and shows nothing, so the user taps a button that
+ * will never work again. This type is that missing part, testable because it has no UI in it.
  *
- * **Headless by design.** It decides *what* the user should be shown; it never decides what the
- * words are. Observe [state], render your own dialog for [PermissionFlowState.AwaitingRationale]
- * and [PermissionFlowState.AwaitingSettings], and report the user's answer back through the
- * matching method. See `docs/kmptoolkit-permission/03-guide.md`.
+ * **Headless by design.** It decides *when* the user should be told something; it never decides the
+ * words. Observe [state], render your own explanation for
+ * [PermissionFlowState.AwaitingExplanation], and report the answer with [explanationAccepted] or
+ * [explanationDeclined]. Which moments stop the flow is the [policy].
  *
  * ```kotlin
  * val flow = PermissionRequestFlow(CommonPermission.Microphone, controller)
  *
  * // On a "record" tap:
- * when (flow.start()) {
+ * when (val state = flow.start()) {
  *     PermissionFlowState.Granted, PermissionFlowState.Limited -> startRecording()
- *     PermissionFlowState.AwaitingRationale -> showWhyWeNeedTheMic()
- *     PermissionFlowState.AwaitingSettings -> offerToOpenSettings()
+ *     is PermissionFlowState.AwaitingExplanation -> showExplanation(state.moment, state.next)
  *     else -> Unit
  * }
  * ```
  *
- * **The whole transition table**, which is also what the test suite pins:
+ * ## What the flow reads
+ *
+ * A "fresh read" is [PermissionController.check], [PermissionController.availability] and
+ * [PermissionController.requestSurface]. The first row that matches is the obstacle:
+ *
+ * | Condition | Obstacle |
+ * |---|---|
+ * | status `Unavailable` | unavailable |
+ * | hardware absent (unless the policy ignores it) | hardware |
+ * | status `Restricted` | restricted |
+ * | a service off, status usable or `PermanentlyDenied` (unless ignored) | service |
+ * | a service off that reads as refusal ([PermissionAvailability.ServiceDisabled.readsAsRefusal]), status not usable, whatever the policy | service |
+ * | status `Granted` | none |
+ * | status `Limited` | partial grant |
+ * | status `PermanentlyDenied`, or nothing would show | settings only |
+ * | a request would open a system screen | settings screen |
+ * | status `NotDetermined` | first request |
+ * | status `Denied` | refused once |
+ *
+ * The [policy] turns the obstacle into an [PermissionFlowState.AwaitingExplanation], a
+ * [PermissionFlowState.NotGranted], [PermissionFlowState.Granted] / [PermissionFlowState.Limited], or
+ * a system request straight away.
+ *
+ * ## Transitions
  *
  * | From | Event | To |
  * |---|---|---|
- * | any but `Requesting` | `start()`, status `Granted` | `Granted` |
- * | any but `Requesting` | `start()`, status `Limited` | `Limited` |
- * | any but `Requesting` | `start()`, status `PermanentlyDenied` | `AwaitingSettings` |
- * | any but `Requesting` | `start()`, status `Restricted` or `Unavailable` | `Unavailable` |
- * | any but `Requesting` | `start()`, status `Denied(explainFirst = true)` | `AwaitingRationale` |
- * | any but `Requesting` | `start()`, status `Denied(explainFirst = false)` or `NotDetermined` | `Requesting`, then the request outcome |
- * | `Requesting` | request granted | `Granted` |
- * | `Requesting` | request limited | `Limited` |
- * | `Requesting` | request permanently denied | `AwaitingSettings` |
- * | `Requesting` | request restricted or unavailable | `Unavailable` |
- * | `Requesting` | request denied or unanswered | `Denied` |
- * | `Requesting` | the calling coroutine is cancelled, or the controller throws | `Idle` (nothing was decided; the exception reaches the caller; `refresh()` reads the real choice) |
- * | `AwaitingRationale` | `rationaleAcknowledged()` | `Requesting`, then the request outcome |
- * | `AwaitingRationale` | `rationaleDismissed()` | `Denied` |
- * | `AwaitingSettings` | `openSettings()` | `AwaitingSettings` (the app is backgrounded) |
- * | `AwaitingSettings` | `settingsDeclined()` | `Denied` |
- * | any but `Requesting` | `refresh()` | the OS's current view: `Granted` / `Limited` / `AwaitingSettings` / `Unavailable` / `AwaitingRationale` / `Idle` |
+ * | `Requesting` | any method | unchanged |
+ * | any other but `AwaitingReturnFromSettings` | `start()` | what the fresh read decides; a request goes to `Requesting`, then the answer |
+ * | `AwaitingExplanation(StillMissingAfterSettings)` | `start()`, the same obstacle | the same question |
+ * | `AwaitingReturnFromSettings` | `start()` | as `refresh()`, except that where a request is what is left it is made |
+ * | `AwaitingExplanation` | `explanationAccepted()`, the obstacle changed | what the fresh read decides |
+ * | `AwaitingExplanation`, next `SystemDialog` / `SystemScreen` | `explanationAccepted()` | `Requesting`, then the answer |
+ * | `AwaitingExplanation`, next `AppSettings` / `ServiceSettings` | `explanationAccepted()` | `AwaitingReturnFromSettings`, and the screen is opened; if it cannot be, `NotGranted(SettingsUnavailable)` |
+ * | `AwaitingExplanation`, next `None` | `explanationAccepted()` | the ending of the moment |
+ * | `AwaitingExplanation` | `explanationDeclined()` | the ending of the moment |
+ * | `Requesting` | answer usable | `Granted` / `Limited`, or what a missing service or hardware decides |
+ * | `Requesting` | answer `PermanentlyDenied` | as for "settings only", or for a service or hardware found missing |
+ * | `Requesting` | answer `Restricted` / `Unavailable` | as for that obstacle |
+ * | `Requesting(SystemDialog)` | answer refused or none | `NotGranted(RefusedInSystemUi)` |
+ * | `Requesting(SystemScreen)` | answer refused or none | still missing after settings, per the policy |
+ * | `Requesting(SystemDialog)` | caller cancelled, or the controller throws | `Idle`; the exception reaches the caller |
+ * | `Requesting(SystemScreen)` | caller cancelled, or the controller throws | `AwaitingReturnFromSettings(BeforeSettingsScreen)`; the exception reaches the caller |
+ * | `AwaitingReturnFromSettings` | `refresh()`, the same obstacle | `AwaitingExplanation(StillMissingAfterSettings)` or `NotGranted(StillMissingAfterSettings)`; a partial grant rests at `Limited` unless full access is required |
+ * | `AwaitingReturnFromSettings` | `refresh()`, otherwise | what the fresh read decides; `Idle` where that would be a request |
+ * | `AwaitingExplanation` | `refresh()`, the same obstacle | unchanged |
+ * | `AwaitingExplanation` | `refresh()`, the obstacle changed | what the fresh read decides; `Idle` where that would be a request |
+ * | `Idle` | `refresh()`, usable and nothing blocks it | `Granted` / `Limited` (`NotGranted(PartialOnly)` if full access is required), else unchanged |
+ * | `Granted` / `Limited` | `refresh()` | the current grant; `Idle` if revoked or blocked |
+ * | `NotGranted` | `refresh()` | `Granted` / `Limited` if now usable; `Idle` if the reason was a fact (`Restricted`, `HardwareAbsent`, `ServiceDisabled`, `Unavailable`) that no longer holds; else unchanged |
  * | any but `Requesting` | `reset()` | `Idle` |
+ * | `Idle` | `restore(saved)` | `saved` |
  *
- * Every method that does not apply to the current state is a **no-op that returns the unchanged
- * state**, rather than an exception. A permission flow is driven by user taps and lifecycle
- * callbacks, both of which arrive out of order and twice — a double-tapped button must not crash
- * an app.
+ * The **ending** of a moment is `Limited` (or `NotGranted(PartialOnly)`) for a partial grant, the
+ * fact itself (`Restricted`, `HardwareAbsent`, `ServiceDisabled`) where nothing could be done, and
+ * `NotGranted(Declined(moment))` otherwise.
  *
- * **Drive one flow from one coroutine**, normally the UI one. A [refresh] on resume and a [start] on
- * tap are two coroutines in practice, and the flow tolerates that: every transition that follows a
- * suspension publishes only if the state is still the one it started from (a compare-and-set on the
- * identity of the last publish, not on its value, so a state that was left and came back — a `start()`
- * that went `Requesting` and was cancelled back to `Idle` — is still a newer state), so a stale result
- * never overwrites a live [PermissionFlowState.Requesting], its outcome, or the state a round trip
- * returned to — the newer state wins and is what the call returns. The synchronous transitions ([reset], [rationaleDismissed],
- * [settingsDeclined]) check and write in one atomic step too, so none of them can overwrite a
- * `Requesting` published at the same moment. The controller underneath serializes requests, so no two
- * dialogs ever overlap. If the calling coroutine is cancelled while the dialog is up, or the
- * controller throws, the flow goes
- * back to [PermissionFlowState.Idle] (nothing was decided) instead of staying `Requesting` forever;
- * the next [refresh] reads what the user actually chose.
+ * [refresh] never shows system UI and never discards a decision the user made: a
+ * [PermissionFlowState.NotGranted] stays until [start] or [reset], unless the permission was granted
+ * meanwhile or the fact it reports is gone. Every method that does not apply to the current state is a no-op returning the unchanged
+ * state, because taps and lifecycle callbacks arrive out of order and twice.
  *
- * The instance is cheap and holds no platform resource — there is nothing to release. Keep one per
- * screen, or build one per tap; both are fine.
+ * If a read of the platform throws, or its caller is cancelled during it, the state is unchanged and
+ * the exception reaches the caller.
  *
- * @param permission the single permission this flow is about — common or platform-specific. A flow
- *   is deliberately not a multi-permission batch: the rationale and settings decisions differ per
- *   permission, and a batch would have to collapse them into one answer. For a batch without those
- *   decisions, call [PermissionController.request] with a collection.
+ * **Concurrency.** Every transition that follows a suspension publishes only if the state is still the
+ * one it started from (a compare-and-set on the identity of the last publish, not on its value), so a
+ * stale result never overwrites a newer state: the newer state wins and is what the call returns. The
+ * one exception serves the user: when a [refresh] returns the flow to [PermissionFlowState.Idle] while
+ * [start] or [explanationAccepted] is reading, the tap is not lost; it reads again and goes on. A
+ * double-tapped button asks once. Two flows for one permission can each show an explanation; the
+ * second one to be accepted reads the grant the first obtained and asks nothing.
+ *
+ * The instance is cheap and holds no platform resource.
+ *
+ * @param permission the single permission this flow is about. A flow is deliberately not a batch: the
+ *   decisions differ per permission.
  * @param controller the platform engine it drives.
+ * @param policy which moments stop for an explanation.
+ * @param requiresFullAccess a [PermissionStatus.Limited] grant is not enough for this feature: the
+ *   flow ends at [NotGrantedReason.PartialOnly] instead of [PermissionFlowState.Limited].
  */
 public class PermissionRequestFlow(
     public val permission: Permission,
     private val controller: PermissionController,
+    public val policy: ExplanationPolicy = ExplanationPolicy(),
+    public val requiresFullAccess: Boolean = false,
 ) {
 
     /**
      * What is published: the state plus the identity of this very publish. A plain class, not a data
      * class, so `compareAndSet` on the flow compares identity and a round trip back to an equal state
-     * is still a different value (the ABA case a value compare cannot see). D-21/D-24/D-25: a
-     * MutableStateFlow identity CAS, no Atomic*.
+     * is still a different value (the ABA case a value compare cannot see).
      */
-    private class Published(val state: PermissionFlowState)
+    private class Published(val state: PermissionFlowState, val byRefresh: Boolean = false)
+
+    /** One fresh read of the platform. */
+    private class Reading(
+        val status: PermissionStatus,
+        val availability: PermissionAvailability,
+        val obstacle: Obstacle,
+    )
 
     private val mutableState: MutableStateFlow<Published> =
         MutableStateFlow(Published(PermissionFlowState.Idle))
@@ -101,179 +138,277 @@ public class PermissionRequestFlow(
     /**
      * The current state, observable.
      *
-     * Starts at [PermissionFlowState.Idle] — construction asks the OS nothing, so building a flow
-     * is free and safe outside a coroutine. Call [refresh] or [start] to find out where you
-     * actually stand.
+     * Starts at [PermissionFlowState.Idle]: construction asks the OS nothing.
      */
     public val state: StateFlow<PermissionFlowState> = StateOf(mutableState)
 
     /**
-     * Runs the decision from the top: check the OS, then either finish immediately, ask you for a
-     * rationale, or show the system dialog.
+     * Runs the decision from the top, on a user's tap: finishes at once, stops for an explanation, or
+     * shows the system UI. The only method besides [explanationAccepted] that can show it.
      *
-     * Safe to call for an already-granted permission — it returns [PermissionFlowState.Granted]
-     * without showing anything. Safe to call again after a [PermissionFlowState.Denied]: the OS
-     * decides whether that produces another dialog or a rationale.
-     *
-     * @return the state reached, identical to [state]'s value when this returns.
+     * @return the state reached.
      */
-    public suspend fun start(): PermissionFlowState {
-        val before: Published = mutableState.value
-        if (before.state == PermissionFlowState.Requesting) return PermissionFlowState.Requesting
-        return when (val status: PermissionStatus = controller.check(permission)) {
-            is PermissionStatus.Granted -> moveFrom(before, PermissionFlowState.Granted)
-            is PermissionStatus.Limited -> moveFrom(before, PermissionFlowState.Limited)
-            is PermissionStatus.PermanentlyDenied -> moveFrom(before, PermissionFlowState.AwaitingSettings)
-            is PermissionStatus.Restricted, is PermissionStatus.Unavailable ->
-                moveFrom(before, PermissionFlowState.Unavailable)
-
-            is PermissionStatus.Denied ->
-                if (status.explainFirst) {
-                    moveFrom(before, PermissionFlowState.AwaitingRationale)
-                } else {
-                    prompt(before)
-                }
-
-            is PermissionStatus.NotDetermined -> prompt(before)
+    public suspend fun start(): PermissionFlowState = onTap { before: Published ->
+        val current: PermissionFlowState = before.state
+        if (current is PermissionFlowState.Requesting) return@onTap current
+        val reading: Reading = read()
+        val decision: Decision = when {
+            current is PermissionFlowState.AwaitingReturnFromSettings -> afterTrip(current.trip, reading)
+            current is PermissionFlowState.AwaitingExplanation && current.stillMissingStands(reading) ->
+                Decision.Show(current.copy(next = reading.obstacle.next))
+            else -> decisionFor(reading.obstacle)
+        }
+        when (decision) {
+            is Decision.Show -> moveFrom(before, decision.state)
+            is Decision.Prompt -> prompt(before, decision.surface)
         }
     }
 
     /**
-     * The user has seen your explanation and agreed to be asked: shows the system dialog.
+     * The user saw the explanation and agreed: does what [ExplanationNext] announced, after reading
+     * the platform again. If the obstacle changed meanwhile, shows the new state instead.
      *
-     * A no-op returning the unchanged state unless the flow is in
-     * [PermissionFlowState.AwaitingRationale].
+     * A no-op unless the flow is in [PermissionFlowState.AwaitingExplanation].
      */
-    public suspend fun rationaleAcknowledged(): PermissionFlowState {
-        val before: Published = mutableState.value
-        return if (before.state == PermissionFlowState.AwaitingRationale) prompt(before) else before.state
+    public suspend fun explanationAccepted(): PermissionFlowState {
+        val tapped: Published = mutableState.value
+        val asked: PermissionFlowState.AwaitingExplanation =
+            tapped.state as? PermissionFlowState.AwaitingExplanation ?: return tapped.state
+        return onTap(tapped) { before: Published -> accept(asked, before) }
+    }
+
+    /** One attempt at accepting [asked] over [before]; `null` when [before] was superseded. */
+    private suspend fun accept(
+        asked: PermissionFlowState.AwaitingExplanation,
+        before: Published,
+    ): PermissionFlowState? {
+        val reading: Reading = read()
+        val fresh: PermissionFlowState = when (val decision: Decision = decisionFor(reading.obstacle)) {
+            is Decision.Prompt -> return prompt(before, decision.surface)
+            is Decision.Show -> decision.state
+        }
+        val moment: ExplanationMoment = asked.moment.underlying
+        if (fresh !is PermissionFlowState.AwaitingExplanation || reading.obstacle.moment != moment) {
+            return moveFrom(before, fresh)
+        }
+        return when (fresh.next) {
+            ExplanationNext.SystemDialog -> prompt(before, RequestSurface.SystemDialog)
+            ExplanationNext.SystemScreen -> prompt(before, RequestSurface.SystemScreen)
+            ExplanationNext.AppSettings -> leaveFor(before, moment) { controller.openSettings(permission) }
+            ExplanationNext.ServiceSettings -> {
+                val service: DeviceService = (moment as ExplanationMoment.ServiceDisabled).service
+                leaveFor(before, moment) { controller.openServiceSettings(service) }
+            }
+            ExplanationNext.None ->
+                moveFrom(before, endingOf(asked.copy(next = ExplanationNext.None), requiresFullAccess))
+        }
     }
 
     /**
-     * The user dismissed your explanation without agreeing: the flow ends at
-     * [PermissionFlowState.Denied], with no system dialog shown.
+     * The user declined the explanation: the flow ends, with no system UI.
      *
-     * A no-op returning the unchanged state unless the flow is in
-     * [PermissionFlowState.AwaitingRationale].
+     * A no-op unless the flow is in [PermissionFlowState.AwaitingExplanation].
      */
-    public fun rationaleDismissed(): PermissionFlowState =
-        moveWhen(PermissionFlowState.Denied) { it == PermissionFlowState.AwaitingRationale }
+    public fun explanationDeclined(): PermissionFlowState {
+        while (true) {
+            val current: Published = mutableState.value
+            val asked: PermissionFlowState.AwaitingExplanation =
+                current.state as? PermissionFlowState.AwaitingExplanation ?: return current.state
+            val next: PermissionFlowState = endingOf(asked, requiresFullAccess)
+            if (mutableState.compareAndSet(current, Published(next))) return next
+        }
+    }
 
     /**
-     * Sends the user to the most specific system settings screen for [permission] —
-     * [PermissionController.openSettings].
+     * Brings the state up to date with the OS without ever showing system UI: for coming back to the
+     * foreground. Resolves a pending settings trip, follows grants and revocations made elsewhere, and
+     * keeps a [PermissionFlowState.NotGranted] the user chose.
      *
-     * The state stays [PermissionFlowState.AwaitingSettings], because nothing has been decided —
-     * the app is merely in the background now. Call [refresh] when your screen returns to the
-     * foreground to find out what the user did.
-     *
-     * @return `false` when the flow is not in [PermissionFlowState.AwaitingSettings] (nothing is
-     *   opened), or when the platform could not open the settings screen at all.
-     */
-    public fun openSettings(): Boolean =
-        mutableState.value.state == PermissionFlowState.AwaitingSettings && controller.openSettings(permission)
-
-    /**
-     * The user declined the trip to settings: the flow ends at [PermissionFlowState.Denied].
-     *
-     * A no-op returning the unchanged state unless the flow is in
-     * [PermissionFlowState.AwaitingSettings].
-     */
-    public fun settingsDeclined(): PermissionFlowState =
-        moveWhen(PermissionFlowState.Denied) { it == PermissionFlowState.AwaitingSettings }
-
-    /**
-     * Re-derives the state from what the OS says right now, without ever showing a dialog.
-     *
-     * This is the method for coming back to the foreground — after a settings trip, after the app
-     * was backgrounded, after anything at all. It is what catches a permission the user revoked
-     * while you were away, and a permission they granted in settings without telling you.
-     *
-     * It restates the OS's view, which means it **clears** a [PermissionFlowState.Denied] reached
-     * earlier in this flow: `Denied` records a choice the user made in your UI, and the OS has no
-     * memory of it. A permission that can simply be asked for again lands back on
-     * [PermissionFlowState.Idle].
-     *
-     * A no-op while the system dialog is up ([PermissionFlowState.Requesting]).
+     * A no-op while [PermissionFlowState.Requesting].
      */
     public suspend fun refresh(): PermissionFlowState {
         val before: Published = mutableState.value
-        if (before.state == PermissionFlowState.Requesting) return PermissionFlowState.Requesting
-        return moveFrom(
-            before,
-            when (val status: PermissionStatus = controller.check(permission)) {
-                is PermissionStatus.Granted -> PermissionFlowState.Granted
-                is PermissionStatus.Limited -> PermissionFlowState.Limited
-                is PermissionStatus.PermanentlyDenied -> PermissionFlowState.AwaitingSettings
-                is PermissionStatus.Restricted, is PermissionStatus.Unavailable -> PermissionFlowState.Unavailable
-                is PermissionStatus.Denied ->
-                    if (status.explainFirst) {
-                        PermissionFlowState.AwaitingRationale
-                    } else {
-                        PermissionFlowState.Idle
-                    }
-
-                is PermissionStatus.NotDetermined -> PermissionFlowState.Idle
-            },
-        )
+        val current: PermissionFlowState = before.state
+        if (current is PermissionFlowState.Requesting) return current
+        val reading: Reading = read()
+        val next: PermissionFlowState? = when (current) {
+            PermissionFlowState.Idle -> currentGrant(reading)
+            PermissionFlowState.Granted, PermissionFlowState.Limited ->
+                currentGrant(reading) ?: PermissionFlowState.Idle
+            is PermissionFlowState.NotGranted ->
+                currentGrant(reading)?.takeIf { it !is PermissionFlowState.NotGranted }
+                    ?: PermissionFlowState.Idle.takeIf { current.reason.isGone(reading) }
+            is PermissionFlowState.AwaitingExplanation -> revalidated(current, reading)
+            is PermissionFlowState.AwaitingReturnFromSettings -> shown(afterTrip(current.trip, reading))
+            is PermissionFlowState.Requesting -> null
+        }
+        val moved: PermissionFlowState? = next?.let { moveFrom(before, it, byRefresh = true) }
+        return moved ?: mutableState.value.state
     }
 
     /**
-     * Forgets everything this flow decided and returns to [PermissionFlowState.Idle], asking the
-     * OS nothing.
-     *
-     * For reusing one flow across a screen that can be entered repeatedly. A no-op while the system
-     * dialog is up ([PermissionFlowState.Requesting]) — abandoning a flow whose dialog is still on
-     * screen would leave the answer nowhere to land.
+     * Forgets everything this flow decided and returns to [PermissionFlowState.Idle], asking the OS
+     * nothing. A no-op while [PermissionFlowState.Requesting].
      */
     public fun reset(): PermissionFlowState =
-        moveWhen(PermissionFlowState.Idle) { it != PermissionFlowState.Requesting }
+        moveWhen(PermissionFlowState.Idle) { it !is PermissionFlowState.Requesting }
 
     /**
-     * Shows the system dialog and maps the answer.
+     * Puts a saved state back into a new flow. Follow with [refresh], which checks it against the OS.
      *
-     * [PermissionFlowState.Requesting] is published *before* suspending, so an observer sees the
-     * dialog go up rather than only its result, and so a second [start] on the same coroutine is
-     * refused while one is in flight.
-     *
-     * A request that comes back [PermissionStatus.Denied] lands on [PermissionFlowState.Denied]
-     * even when the OS now asks for a rationale — going straight back to
-     * [PermissionFlowState.AwaitingRationale] would loop the user through an explanation for a
-     * dialog they just answered. The next [start] picks that rationale up.
+     * A [PermissionFlowState.Requesting] is restored as [toSavedString] would save it. A no-op unless
+     * the flow is [PermissionFlowState.Idle].
      */
-    private suspend fun prompt(from: Published): PermissionFlowState {
-        // Only from the state the caller observed: if another coroutine moved the flow while the
-        // caller was suspended in check(), theirs is the newer word and no second prompt starts.
-        val requesting = Published(PermissionFlowState.Requesting)
-        if (!mutableState.compareAndSet(from, requesting)) return mutableState.value.state
-        val answer: PermissionStatus = try {
-            controller.request(permission)
-        } catch (failure: Throwable) {
-            // The caller went away with the dialog up, or the controller failed: either way nothing was
-            // decided and nobody is left to receive an answer. Left at Requesting, every method would
-            // refuse to move the flow for the life of its holder. CAS, so a concurrent writer is not
-            // overwritten; the failure still reaches the caller.
-            mutableState.compareAndSet(requesting, Published(PermissionFlowState.Idle))
-            throw failure
-        }
-        // CAS from Requesting, like every other transition after a suspension: a state written in the
-        // meantime is the newer word and is returned instead.
-        return moveFrom(
-            requesting,
-            when (answer) {
-                is PermissionStatus.Granted -> PermissionFlowState.Granted
-                is PermissionStatus.Limited -> PermissionFlowState.Limited
-                is PermissionStatus.PermanentlyDenied -> PermissionFlowState.AwaitingSettings
-                is PermissionStatus.Restricted, is PermissionStatus.Unavailable -> PermissionFlowState.Unavailable
-                is PermissionStatus.Denied, is PermissionStatus.NotDetermined ->
-                    PermissionFlowState.Denied
-            },
-        )
+    public fun restore(saved: PermissionFlowState): PermissionFlowState =
+        moveWhen(settledForSaving(saved)) { it == PermissionFlowState.Idle }
+
+    private suspend fun read(): Reading = readingOf(controller.check(permission))
+
+    private suspend fun readingOf(status: PermissionStatus): Reading {
+        val availability: PermissionAvailability = controller.availability(permission)
+        val surface: RequestSurface = controller.requestSurface(permission, status)
+        return Reading(status, availability, classify(status, availability, surface, policy))
     }
 
-    /** Publishes [next] only if nothing was published since [before]; otherwise returns the newer state. */
-    private fun moveFrom(before: Published, next: PermissionFlowState): PermissionFlowState =
-        if (mutableState.compareAndSet(before, Published(next))) next else mutableState.value.state
+    private fun decisionFor(obstacle: Obstacle): Decision = decide(obstacle, policy, requiresFullAccess)
+
+    /** What a settings trip for [trip] came to. A [Decision.Prompt] means nothing is pending any more. */
+    private fun afterTrip(trip: ExplanationMoment, reading: Reading): Decision {
+        if (reading.obstacle.moment != trip) return decisionFor(reading.obstacle)
+        val stillMissing: PermissionFlowState = when {
+            policy.stillMissingAfterSettings -> PermissionFlowState.AwaitingExplanation(
+                ExplanationMoment.StillMissingAfterSettings(trip),
+                reading.obstacle.next,
+            )
+            trip == ExplanationMoment.PartialGrant && !requiresFullAccess -> PermissionFlowState.Limited
+            else -> PermissionFlowState.NotGranted(NotGrantedReason.StillMissingAfterSettings(trip))
+        }
+        return Decision.Show(stillMissing)
+    }
+
+    /** A decision as [refresh] may apply it: never a request. */
+    private fun shown(decision: Decision): PermissionFlowState = when (decision) {
+        is Decision.Show -> decision.state
+        is Decision.Prompt -> PermissionFlowState.Idle
+    }
+
+    /** The grant as it rests now, or `null` when it is not usable or something else blocks it. */
+    private fun currentGrant(reading: Reading): PermissionFlowState? = when {
+        !reading.status.isUsable -> null
+        reading.obstacle == Obstacle.Usable -> PermissionFlowState.Granted
+        reading.obstacle is Obstacle.Partial -> partialOutcome(requiresFullAccess)
+        else -> null
+    }
+
+    /** A fact about the device or its policy that [reading] no longer shows. A user's decision is not one. */
+    private fun NotGrantedReason.isGone(reading: Reading): Boolean = when (this) {
+        NotGrantedReason.Restricted -> reading.status != PermissionStatus.Restricted
+        NotGrantedReason.Unavailable -> reading.status != PermissionStatus.Unavailable
+        NotGrantedReason.HardwareAbsent -> reading.availability != PermissionAvailability.HardwareAbsent
+        is NotGrantedReason.ServiceDisabled ->
+            (reading.availability as? PermissionAvailability.ServiceDisabled)?.service != service
+        else -> false
+    }
+
+    /**
+     * A "still missing" question stands as long as what it is about does, even where the policy would
+     * by now ask the system directly or word it as the plain moment.
+     */
+    private fun PermissionFlowState.AwaitingExplanation.stillMissingStands(reading: Reading): Boolean =
+        moment is ExplanationMoment.StillMissingAfterSettings && reading.obstacle.moment == moment.underlying
+
+    /**
+     * The explanation [asked] checked against [reading]; `null` when it stands as published. Not
+     * publishing an equal one keeps a refresh on resume from swallowing the user's tap on it.
+     */
+    private fun revalidated(asked: PermissionFlowState.AwaitingExplanation, reading: Reading): PermissionFlowState? {
+        if (asked.stillMissingStands(reading)) {
+            return asked.copy(next = reading.obstacle.next).takeIf { it != asked }
+        }
+        return shown(decisionFor(reading.obstacle)).takeIf { it != asked }
+    }
+
+    /** Publishes the settings trip first, so that a double tap opens one screen, then opens it. */
+    private inline fun leaveFor(from: Published, trip: ExplanationMoment, open: () -> Boolean): PermissionFlowState? {
+        val away = Published(PermissionFlowState.AwaitingReturnFromSettings(trip))
+        if (!mutableState.compareAndSet(from, away)) return null
+        if (open()) return mutableState.value.state
+        return moveFrom(away, PermissionFlowState.NotGranted(NotGrantedReason.SettingsUnavailable))
+            ?: mutableState.value.state
+    }
+
+    /**
+     * Shows the system UI and maps the answer. [PermissionFlowState.Requesting] is published before
+     * suspending, and only over the state the caller observed; `null` when that state was superseded.
+     */
+    private suspend fun prompt(from: Published, surface: RequestSurface): PermissionFlowState? {
+        val requesting = Published(PermissionFlowState.Requesting(surface))
+        if (!mutableState.compareAndSet(from, requesting)) return null
+        val next: PermissionFlowState = try {
+            afterAnswer(controller.request(permission), surface)
+        } catch (failure: Throwable) {
+            // Nothing was decided and nobody is left to receive an answer; left at Requesting, the flow
+            // could never move again. A system screen outlives its caller, so it stays a pending trip.
+            mutableState.compareAndSet(requesting, Published(settledForSaving(requesting.state)))
+            throw failure
+        }
+        return moveFrom(requesting, next) ?: mutableState.value.state
+    }
+
+    /** An answer is respected: it never leads straight back into an explanation of the same refusal. */
+    private suspend fun afterAnswer(answer: PermissionStatus, surface: RequestSurface): PermissionFlowState =
+        when (answer) {
+            is PermissionStatus.Granted, is PermissionStatus.Limited -> {
+                val obstacle: Obstacle = readingOf(answer).obstacle
+                if (obstacle is Obstacle.Partial) {
+                    partialOutcome(requiresFullAccess)
+                } else {
+                    shown(decisionFor(obstacle))
+                }
+            }
+            // Read again: iOS answers "denied" for a location asked while Location Services are off.
+            is PermissionStatus.PermanentlyDenied -> shown(decisionFor(readingOf(answer).obstacle))
+            is PermissionStatus.Restricted -> shown(decisionFor(Obstacle.Restricted))
+            is PermissionStatus.Unavailable -> shown(decisionFor(Obstacle.Unavailable))
+            is PermissionStatus.Denied, is PermissionStatus.NotDetermined -> when {
+                surface != RequestSurface.SystemScreen ->
+                    PermissionFlowState.NotGranted(NotGrantedReason.RefusedInSystemUi)
+                policy.stillMissingAfterSettings -> PermissionFlowState.AwaitingExplanation(
+                    ExplanationMoment.StillMissingAfterSettings(ExplanationMoment.BeforeSettingsScreen),
+                    ExplanationNext.SystemScreen,
+                )
+                else -> PermissionFlowState.NotGranted(
+                    NotGrantedReason.StillMissingAfterSettings(ExplanationMoment.BeforeSettingsScreen),
+                )
+            }
+        }
+
+    /**
+     * Publishes [next] only if nothing was published since [before]; `null` when something was. An
+     * explanation equal to the one on screen is not published again, so it keeps its identity and an
+     * accept already in flight for it still lands.
+     */
+    private fun moveFrom(before: Published, next: PermissionFlowState, byRefresh: Boolean = false): PermissionFlowState? {
+        if (next is PermissionFlowState.AwaitingExplanation && next == before.state) {
+            return next.takeIf { mutableState.value === before }
+        }
+        return next.takeIf { mutableState.compareAndSet(before, Published(next, byRefresh)) }
+    }
+
+    /**
+     * Runs [attempt] for a user's tap over [tapped]. A [refresh] that returned the flow to `Idle`
+     * meanwhile decided nothing the tap should yield to, so the attempt is made once more over it.
+     * Anything else that was published meanwhile wins.
+     */
+    private inline fun onTap(
+        tapped: Published = mutableState.value,
+        attempt: (Published) -> PermissionFlowState?,
+    ): PermissionFlowState {
+        attempt(tapped)?.let { return it }
+        val newer: Published = mutableState.value
+        if (!newer.byRefresh || newer.state != PermissionFlowState.Idle) return newer.state
+        return attempt(newer) ?: mutableState.value.state
+    }
 
     /**
      * Atomically moves to [next] when the *current* state satisfies [allowed]; otherwise returns the

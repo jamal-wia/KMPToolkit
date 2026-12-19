@@ -44,6 +44,7 @@ import io.github.jamal_wia.kmptoolkit.logging.Logger
 import io.github.jamal_wia.kmptoolkit.logging.createLoggerFactory
 import io.github.jamal_wia.kmptoolkit.logging.i
 import io.github.jamal_wia.kmptoolkit.sample.lab.AudioLabActivity
+import io.github.jamal_wia.kmptoolkit.sample.lab.PermissionLabActivity
 import io.github.jamal_wia.kmptoolkit.sample.ui.theme.KMPToolkitTheme
 import io.github.jamal_wia.kmptoolkit.storage.createKeyValueStorage
 import io.github.jamal_wia.kmptoolkit.storage.getStringOrNull
@@ -58,8 +59,9 @@ import kotlinx.coroutines.launch
  * publication that is broken in a way the unit tests cannot see (a missing Android variant, a POM
  * that omits a transitive dependency) fails to compile or run here.
  *
- * Plus the manual-check screens of RELEASING.md: the systembars device check ([WebViewProbeActivity]) and the
- * audio device checks ([AudioLabActivity], whose screen lives in `:sample:shared`).
+ * Plus the manual-check screens: the systembars device check of RELEASING.md ([WebViewProbeActivity]), its audio device
+ * checks ([AudioLabActivity]) and the permission explanations ([PermissionLabActivity]); the screens of the last two
+ * live in `:sample:shared`.
  */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -171,6 +173,13 @@ private fun SampleScreen(modifier: Modifier = Modifier) {
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text("Audio Lab")
+        }
+
+        Button(
+            onClick = { context.startActivity(Intent(context, PermissionLabActivity::class.java)) },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Permission explanations")
         }
 
         Button(

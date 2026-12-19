@@ -10,9 +10,11 @@ silently folded into `Changed`, since minor version bumps are not yet a compatib
 ## [8.0.0] - 2026-12-15
 
 8.0.0. The audio recorder is rebuilt around a PCM pipeline and captures on Android, iOS and desktop, a live audio
-player joins the audio player, and the iOS audio and video modules share one audio session. Migration recipe:
+player joins the audio player, the iOS audio and video modules share one audio session, and the permission flow is
+reshaped around the moments an app explains. Migration recipes:
 [`docs/kmptoolkit-audio-recorder/07-migrating-to-8.md`](docs/kmptoolkit-audio-recorder/07-migrating-to-8.md),
-for the video player [`docs/kmptoolkit-video-player/07-migrating-to-8.md`](docs/kmptoolkit-video-player/07-migrating-to-8.md).
+[`docs/kmptoolkit-video-player/07-migrating-to-8.md`](docs/kmptoolkit-video-player/07-migrating-to-8.md) and
+[`docs/kmptoolkit-permission/08-migrating-to-8.md`](docs/kmptoolkit-permission/08-migrating-to-8.md).
 
 ### Breaking
 
@@ -54,9 +56,39 @@ for the video player [`docs/kmptoolkit-video-player/07-migrating-to-8.md`](docs/
   releasing the last holder restores the category, mode and options found before (a player used to leave the session in
   `Playback`). A session the system refuses to configure or activate is no longer ignored: an audio or video play is
   refused (`AudioPlayer.playRefusalFlow`, `VideoPlayer.playRefusalFlow`).
+- `kmptoolkit-permission`: `PermissionRequestFlow` is reshaped. The states `AwaitingRationale`,
+  `AwaitingSettings`, `Denied` and `Unavailable` are replaced by `AwaitingExplanation(moment, next)`,
+  `AwaitingReturnFromSettings(trip)` and `NotGranted(reason)`, and `Requesting` is now a data class carrying the
+  `RequestSurface`. `rationaleAcknowledged()`, `rationaleDismissed()`, `settingsDeclined()` and
+  `openSettings()` are removed (`explanationAccepted()`, `explanationDeclined()`).
+- `kmptoolkit-permission`: `refresh()` keeps a `NotGranted` the user chose instead of clearing it, and remembers a
+  settings trip; `Restricted` is no longer merged into `Unavailable`.
+- `kmptoolkit-permission`: `refresh()` from `Idle` only picks up a usable grant: it no longer raises an explanation
+  or reports `Unavailable`. A request cancelled while a system screen is up leaves the flow at
+  `AwaitingReturnFromSettings(BeforeSettingsScreen)`.
+- `kmptoolkit-permission`: a device without the hardware ends the flow at `NotGranted(HardwareAbsent)` without
+  asking (`hardwareAbsent = AvailabilityHandling.Ignore` asks as before). iOS motion without hardware moved from
+  status `Unavailable` to availability `HardwareAbsent`.
+- `kmptoolkit-permission`: Android requests that open a system screen (Android 11+ background location among them)
+  stop at `BeforeSettingsScreen` by default. On iOS, a location permission missing while Location Services
+  are off (refused or never asked) stops at the service moment without asking, whatever `serviceDisabled` says.
+- `kmptoolkit-permission` (Android): a `SystemScreenLauncher` can receive the new `ServiceSettingsScreen` kind.
+- `kmptoolkit-permission-testing`: from `Limited`, `FakePermissionController` changes nothing on `scriptRequest`
+  alone; add `setRequestSurface(permission, RequestSurface.SystemDialog)`.
 
 ### Added
 
+- `kmptoolkit-permission`: `ExplanationPolicy` chooses which of nine moments stop the flow (before the first
+  request, after a refusal, settings only, still missing after settings, before a system screen, partial grant,
+  restricted, service disabled, hardware absent); `requiresFullAccess`; typed `NotGrantedReason`s; `restore()`,
+  `toSavedString()` and `fromSavedString()`.
+- `kmptoolkit-permission`: `PermissionController.availability`, `requestSurface` and `openServiceSettings` (with
+  default bodies), `PermissionAvailability` (with `readsAsRefusal`), `DeviceService`, `RequestSurface`, and
+  `ServiceSettingsScreen` on Android.
+- `kmptoolkit-permission-compose`: new module (Android, iOS) with `rememberPermissionRequestFlow` and
+  `PermissionExplanationHost`.
+- `kmptoolkit-permission-testing`: `setAvailability`, `defaultAvailability`, `availabilityChecks`,
+  `setRequestSurface`, `openedServiceSettings` and `serviceSettingsAvailable`.
 - `kmptoolkit-audio-recorder` (iOS 14.5+): `RecordingRequest.preferNoSystemAlertInterruptions` (off by default) keeps
   banner calls and system alerts from interrupting a recording; `CaptureOption.NO_SYSTEM_ALERT_INTERRUPTIONS` is the
   refusal with an app-owned session.

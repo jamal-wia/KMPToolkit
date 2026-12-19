@@ -1,5 +1,6 @@
 // Not published, and deliberately not named kmptoolkit-*: the BOM must not list it. The multiplatform half of :sample —
-// the Audio Lab screen (plan F3), the hand-run device checks of the audio capture release. Android runs it from the
+// the Audio Lab screen (plan F3), the hand-run device checks of the audio capture release, and the permission
+// explanation screen (Android and iOS only). Android runs them from the
 // :sample app, the desktop from this module's `run` task, iOS from the sample/ios-host Xcode project.
 //
 // A module of its own because AGP 9 does not let the Android application plugin share a module with the Kotlin
@@ -46,7 +47,27 @@ kotlin {
         }
     }
 
+    // Declared explicitly, because the manual edges of mobileMain below would otherwise switch the default template off.
+    applyDefaultHierarchyTemplate()
+
     sourceSets {
+        // Android and iOS: the permission screen. kmptoolkit-permission has no desktop target.
+        val mobileMain = create("mobileMain") {
+            dependsOn(commonMain.get())
+            dependencies {
+                implementation(libs.compose.runtime.saveable)
+                // api: the Android application builds the controller and names the catalog entries.
+                if (usePublishedArtifacts) {
+                    api("io.github.jamal-wia:kmptoolkit-permission:$publishedVersion")
+                    api("io.github.jamal-wia:kmptoolkit-permission-compose:$publishedVersion")
+                } else {
+                    api(project(":kmptoolkit-permission"))
+                    api(project(":kmptoolkit-permission-compose"))
+                }
+            }
+        }
+        androidMain.get().dependsOn(mobileMain)
+        iosMain.get().dependsOn(mobileMain)
         commonMain.dependencies {
             // api: the Android application implements LabPlatform against these types.
             if (usePublishedArtifacts) {

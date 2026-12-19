@@ -2,7 +2,7 @@
 
 Two things: a `PermissionController` that answers *what does the OS think about this permission*
 and asks for it, and a `PermissionRequestFlow` that turns those answers into the sequence a real
-screen needs — explain, ask, or send the user to settings.
+screen needs — explain, ask, send the user to settings, or say why it cannot be done.
 
 ```kotlin
 class RecorderPresenter(controller: PermissionController) {
@@ -10,10 +10,9 @@ class RecorderPresenter(controller: PermissionController) {
     private val microphone = PermissionRequestFlow(CommonPermission.Microphone, controller)
 
     suspend fun onRecordTapped() {
-        when (microphone.start()) {
+        when (val state = microphone.start()) {
             PermissionFlowState.Granted -> startRecording()
-            PermissionFlowState.AwaitingRationale -> showYourOwnExplanation()
-            PermissionFlowState.AwaitingSettings -> showYourOwnSettingsPrompt()
+            is PermissionFlowState.AwaitingExplanation -> showYourOwnExplanation(state.moment, state.next)
             else -> Unit
         }
     }
@@ -24,11 +23,37 @@ That call site is shared Kotlin. It does not know about `shouldShowRequestPermis
 about `POST_NOTIFICATIONS` only becoming a runtime permission in API 33, about
 `UNUserNotificationCenter` answering asynchronously, or about iOS never showing its dialog twice.
 
+## The moments a screen has to handle
+
+The flow stops for your explanation with a *moment*, and says what accepting it will do
+([`ExplanationNext`](04-api-reference.md#explanation-types)), so your button can be labelled. Which
+moments stop it is an [`ExplanationPolicy`](03-guide.md#which-moments-stop-the-flow):
+
+| Moment | When | Stops by default |
+|---|---|---|
+| `BeforeFirstRequest` | before the first system dialog | no |
+| `AfterRefusal` | refused once, the system would ask again | when the platform advises it |
+| `SettingsOnly` | the system would show nothing; only Settings can grant | yes |
+| `StillMissingAfterSettings` | back from a system screen without it | no |
+| `BeforeSettingsScreen` | granted on a system screen, so asking leaves the app | yes |
+| `PartialGrant` | granted narrower than asked | no |
+| `Restricted` | withheld by parental controls or a device policy | no (ends the flow) |
+| `ServiceDisabled` | location or Bluetooth is switched off | no (ignored), except [iOS location](03-guide.md#services-switched-off-and-missing-hardware) |
+| `HardwareAbsent` | the device lacks the hardware | no (ends the flow) |
+
+The flow ends either usable (`Granted`, `Limited`) or at `NotGranted(reason)`.
+
+## Compose
+
+[`kmptoolkit-permission-compose`](../kmptoolkit-permission-compose/01-overview.md) keeps a flow across
+recreation, refreshes it on resume and calls your own UI for each explanation. This module has no
+Compose dependency.
+
 ## One controller for everything a user grants
 
 Android has three ways to grant an app something — the runtime permission dialog, a Settings screen
 for a "special access" such as exact alarms, and a system dialog answering with a result, such as a
-role. iOS has one authorization API per framework. 3.0 puts all of them behind the same five calls:
+role. iOS has one authorization API per framework. All of them sit behind the same calls:
 
 ```kotlin
 public interface PermissionController {
@@ -37,6 +62,11 @@ public interface PermissionController {
     public suspend fun request(permissions: Collection<Permission>): Map<Permission, PermissionStatus>
     public fun observe(permission: Permission): Flow<PermissionStatus>
     public fun openSettings(permission: Permission): Boolean
+
+    // The device, apart from the grant. The defaults suit a test double; a decorator forwards them.
+    public suspend fun availability(permission: Permission): PermissionAvailability
+    public fun requestSurface(permission: Permission, status: PermissionStatus): RequestSurface
+    public fun openServiceSettings(service: DeviceService): Boolean
 }
 ```
 
@@ -75,11 +105,14 @@ the product:
   notifications. That is `PermissionStatus.Limited`: usable, narrower than asked.
 - **Not every "no" is the user's.** A parental control or a device policy withholds a permission the
   user cannot grant (`Restricted`); a permission missing from your manifest, an OS that predates it,
-  or a device without the hardware means there is nothing to grant (`Unavailable`). Telling the user
-  to "go to settings" for either is a dead end.
+  or a missing declaration means there is nothing to grant (`Unavailable`). Telling the user to
+  "go to settings" for either is a dead end.
+- **The grant is not the whole story.** A granted location is useless with location services off, a
+  camera permission on a device without a camera. `availability` reads that apart from the grant, and
+  on iOS it is what stops a switched-off Location Services from looking like a refusal.
 - **The interesting outcomes get dropped.** Real code calls `request()`, gets a denial back, and
-  does nothing with it. `PermissionRequestFlow` makes each outcome a state you have to render, or
-  visibly choose not to.
+  does nothing with it. `PermissionRequestFlow` makes each outcome a state with a reason, which you
+  render or visibly choose not to.
 - **The user can leave and come back.** Settings, a revocation, Android's auto-reset of permissions
   for unused apps — a permission granted when your screen opened may be gone when it resumes.
   `observe()` re-reads on every resume, and `refresh()` restates the flow from the OS.
@@ -87,9 +120,12 @@ the product:
 ## What this is **not**
 
 - **Not a UI.** There is no dialog, no bottom sheet, no `@Composable` anywhere in this module — and
-  no Compose dependency at all. It decides *that* a rationale should be shown; showing it is yours.
-- **Not a rationale-copy provider.** It ships no strings, in any language. See
+  no Compose dependency at all. It decides *that* an explanation should be shown; showing it is yours.
+- **Not a copy provider.** It ships no strings, in any language. It also knows nothing of *why* your
+  app wants a permission: a flow is built where the purpose is known. See
   [`../01-architecture.md`](../01-architecture.md#no-user-facing-text).
+- **Not a check of your app's other preconditions.** Network, NFC, a signed-in account and anything
+  else that is not about the permission are yours to check before `start()`.
 - **Not a settings screen.** `openSettings(permission)` hands the user to the most specific page the
   OS has for that permission — a special access's own toggle, the app's notification page, the
   default-apps list — and otherwise the app's details page. It cannot tell you what the user did
@@ -131,7 +167,8 @@ all of them come back as the same `PermissionStatus`.
 
 3.0 replaces 2.x's `Permission` enum, its handler, and its separate special-access enum and
 handler with the types above. Stored flags carry over unchanged. See
-[`07-migrating-to-3.md`](07-migrating-to-3.md).
+[`07-migrating-to-3.md`](07-migrating-to-3.md). 8.0 reshapes `PermissionRequestFlow`; see
+[`08-migrating-to-8.md`](08-migrating-to-8.md).
 
 ## Read next
 
@@ -141,3 +178,4 @@ handler with the types above. Stored flags carry over unchanged. See
 - [`05-platform-notes.md`](05-platform-notes.md) — manifest entries, `Info.plist`, what each entry maps to
 - [`06-testing.md`](06-testing.md) — `FakePermissionController` and what to assert with it
 - [`07-migrating-to-3.md`](07-migrating-to-3.md) — from 2.x
+- [`08-migrating-to-8.md`](08-migrating-to-8.md) — from 7.x
