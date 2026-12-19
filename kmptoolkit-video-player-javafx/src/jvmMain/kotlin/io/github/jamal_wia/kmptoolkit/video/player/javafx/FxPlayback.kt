@@ -732,7 +732,7 @@ internal class FxPlayback private constructor(
         if (playheadMoved || disposed || !nativePlayIssued || native.status != NativeStatus.PLAYING) return
         val position: Double = native.currentTimeMs
         if (position.isNaN()) return
-        playheadMoved = playheadGauge.moved(position, host.nanoTime(), native.rate, RESUME_RATE_SETTLE_MS)
+        playheadMoved = playheadGauge.advanced(position, host.nanoTime(), native.rate, RESUME_RATE_SETTLE_MS)
     }
 
     private fun forgetMovement() {
@@ -1053,7 +1053,7 @@ internal class FxPlayback private constructor(
         }
         // A seek through [seekTo] resets the gauge, so a step back here is a stale reading, or a native seek this class
         // did not count (the wrap of a looping source before its end handler runs): either way it is not movement.
-        if (!deferredGauge.moved(position, host.nanoTime(), native.rate, LOOP_RATE_SETTLE_MS)) return
+        if (!deferredGauge.advanced(position, host.nanoTime(), native.rate, LOOP_RATE_SETTLE_MS)) return
         deferredRate = null
         if (native.rate == rate && rate != 1.0) {
             // The decoder can run at a speed the property does not say: a plain play() on macOS starts at normal speed
@@ -1078,7 +1078,7 @@ internal class FxPlayback private constructor(
         if (isBefore(settleNotBeforeNanos) || isRateChangeRecent()) return
         val position: Double = native.currentTimeMs
         if (position.isNaN()) return
-        if (!resumeGauge.moved(position, host.nanoTime(), native.rate, RESUME_RATE_SETTLE_MS)) return
+        if (!resumeGauge.advanced(position, host.nanoTime(), native.rate, RESUME_RATE_SETTLE_MS)) return
         settleNudge = null
         writeRate(1.0)
         writeRate(rate)
@@ -1110,10 +1110,54 @@ internal class FxPlayback private constructor(
         /** When [fromPosition] was taken ([System.nanoTime] of the host); meaningful only while [fromPosition] is not NaN. */
         private var fromNanos: Long = 0L
 
+        private var startedNanos: Long? = null
+        private var windowPosition: Double = Double.NaN
+        private var windowNanos: Long = 0L
+        private var previousPosition: Double = Double.NaN
+        private var forwardTicks: Int = 0
+
         /** Forgets the anchor: the next tick becomes the anchor. */
         fun reset() {
             fromPosition = Double.NaN
             fromNanos = 0L
+            startedNanos = null
+            windowPosition = Double.NaN
+            windowNanos = 0L
+            previousPosition = Double.NaN
+            forwardTicks = 0
+        }
+
+        /**
+         * [moved], or else [kept]: the answer the engine acts on. [moved] alone can be starved for good by a player that
+         * plays on but reports unevenly (a reading that leads the clock by more than the slack at least once every
+         * [needMs] re-anchors every time), and a speed held on it would then never be given.
+         */
+        fun advanced(position: Double, nowNanos: Long, rateBound: Double, needMs: Double): Boolean =
+            moved(position, nowNanos, rateBound, needMs) || kept(position, nowNanos, rateBound, needMs)
+
+        /**
+         * Whether the playhead has gone [needMs] forward over a window of [KEPT_WINDOW_NANOS] that began at least as long
+         * after the first tick, so that the native start-up and a stale first reading lie before it. The advance must be
+         * playback: no more than the clock allows over the window (see [moved]), and made in at least
+         * [KEPT_FORWARD_TICKS] forward steps, so a jump of a playhead that then stands never answers true here. A window
+         * that fails this, or a step back past its start, begins the next one.
+         */
+        private fun kept(position: Double, nowNanos: Long, rateBound: Double, needMs: Double): Boolean {
+            val started: Long = startedNanos ?: nowNanos.also { startedNanos = it }
+            if (nowNanos - started < KEPT_WINDOW_NANOS) return false
+            val movedMs: Double = position - windowPosition
+            val elapsedNanos: Long = nowNanos - windowNanos
+            val full: Boolean = elapsedNanos >= KEPT_WINDOW_NANOS
+            if (position > previousPosition) forwardTicks++
+            previousPosition = position
+            val allowedMs: Double = elapsedNanos / 1_000_000.0 * max(1.0, rateBound) + RATE_SETTLE_CLOCK_SLACK_MS
+            if (full && forwardTicks >= KEPT_FORWARD_TICKS && movedMs >= needMs && movedMs <= allowedMs) return true
+            if (windowPosition.isNaN() || movedMs < 0.0 || full) {
+                windowPosition = position
+                windowNanos = nowNanos
+                forwardTicks = 0
+            }
+            return false
         }
 
         /**
@@ -1330,6 +1374,12 @@ internal class FxPlayback private constructor(
          * measured after a resume.
          */
         private const val RATE_SETTLE_CLOCK_SLACK_MS: Double = 50.0
+
+        /** The window of [MovementGauge]'s second answer, and how long after the first tick it may begin. */
+        private const val KEPT_WINDOW_NANOS: Long = 500_000_000L
+
+        /** How many ticks of such a window must have moved the playhead forward. */
+        private const val KEPT_FORWARD_TICKS: Int = 3
 
         /**
          * The time between two looks at a playhead after a doubted end (see [lookAtDoubtedEnd]): far longer than a
