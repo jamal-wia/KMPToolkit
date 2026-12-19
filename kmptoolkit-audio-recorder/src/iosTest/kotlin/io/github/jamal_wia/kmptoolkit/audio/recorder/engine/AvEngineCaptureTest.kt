@@ -505,8 +505,8 @@ class AvEngineCaptureTest {
 
     @Test
     fun anExplicitDefaultSignalIsTheDefaultModeWhereTheLibraryHoldsTheSession() = runTest {
-        val opened = engine().opened(request(inputSignal = InputSignal.DEFAULT))
-        assertEquals(ActualSignal.DEFAULT, opened.input?.signal)
+        val opened = engine().opened(request(inputSignal = InputSignal.STANDARD))
+        assertEquals(ActualSignal.STANDARD, opened.input?.signal)
         assertEquals("configure PLAY_AND_RECORD DEFAULT hfp=false", control.log.first())
 
         control.log.clear()
@@ -515,10 +515,10 @@ class AvEngineCaptureTest {
                 CaptureOption.INPUT_SIGNAL,
                 Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED),
             ),
-            engine(manages = false).refusal(request(inputSignal = InputSignal.DEFAULT)),
+            engine(manages = false).refusal(request(inputSignal = InputSignal.STANDARD)),
         )
         assertEquals(emptyList(), control.log)
-        assertEquals(Support.Supported, engine().support(request()).inputSignals[InputSignal.DEFAULT])
+        assertEquals(Support.Supported, engine().support(request()).inputSignals[InputSignal.STANDARD])
     }
 
     @Test

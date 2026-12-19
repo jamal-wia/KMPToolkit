@@ -291,7 +291,7 @@ class DesktopCaptureEngineTest {
     fun `the default line is the one signal desktop offers by name`() = runTest {
         val signals = engine().support(request(files = emptyList())).inputSignals
 
-        assertEquals(Support.Supported, signals[InputSignal.DEFAULT])
+        assertEquals(Support.Supported, signals[InputSignal.STANDARD])
         assertIs<Support.No>(signals[InputSignal.RAW])
         assertIs<Support.No>(signals[InputSignal.SPEECH])
     }

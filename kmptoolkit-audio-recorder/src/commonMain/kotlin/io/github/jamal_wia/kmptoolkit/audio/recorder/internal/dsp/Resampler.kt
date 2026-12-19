@@ -34,7 +34,7 @@ internal class Resampler(
     // Longer when decimating, so that the transition band stays the same at the output rate.
     private val taps: Int = BASE_TAPS * ((inputRate + outputRate - 1) / outputRate).coerceAtLeast(1)
     private val half: Int = taps / 2
-    private val table: Array<DoubleArray> = buildTable()
+    private val table: Array<FloatArray> = buildTable()
 
     /** Input frames from index [base] of the stream, starting with the silence before it. */
     private var buffer: FloatArray = FloatArray(half * channelCount)
@@ -106,7 +106,8 @@ internal class Resampler(
         base += drop
     }
 
-    private fun buildTable(): Array<DoubleArray> {
+    // Kept in single precision: half the memory, and its rounding lies far below the stopband.
+    private fun buildTable(): Array<FloatArray> {
         val cutoff: Double = minOf(1.0, outputRate.toDouble() / inputRate) * CUTOFF_MARGIN
         val norm: Double = bessel(KAISER_BETA)
         return Array(PHASES + 1) { phase ->
@@ -121,8 +122,7 @@ internal class Resampler(
             }
             // Unit gain at DC for every phase.
             val sum: Double = row.sum()
-            for (tap in row.indices) row[tap] /= sum
-            row
+            FloatArray(taps) { tap -> (row[tap] / sum).toFloat() }
         }
     }
 

@@ -96,17 +96,17 @@ Neither the player nor, by default, the recorder resumes by itself after a phone
 | `AUTO` | the library picks | `UNPROCESSED` where declared, else `VOICE_RECOGNITION`; `VOICE_COMMUNICATION` with echo cancellation or noise suppression | measurement mode, voice-chat mode with voice processing | the system default |
 | `RAW` | no platform processing in the path | `UNPROCESSED` where the device declares it | measurement mode, while the library holds the session | refused |
 | `SPEECH` | tuned for speech recognition, no noise suppression and gain control | `VOICE_RECOGNITION` | refused | refused |
-| `DEFAULT` | the plain default microphone, with the device maker's own tuning and level | `MIC` | session mode `default`, while the library holds the session | the default line |
+| `STANDARD` | the plain default microphone, with the device maker's own tuning and level | `MIC` | session mode `default`, while the library holds the session | the default line |
 
-`recorder.input.value?.signal` (`ActualInput.signal`) tells what opened: `RAW`, `SPEECH`, `COMMUNICATION`, `DEFAULT`, or
+`recorder.input.value?.signal` (`ActualInput.signal`) tells what opened: `RAW`, `SPEECH`, `COMMUNICATION`, `STANDARD`, or
 `UNKNOWN` where the platform does not tell (an app-owned iOS session, device audio). The explicit choices never fall
 back: a signal the platform cannot open fails `prepare` with `UnsupportedCaptureOption(INPUT_SIGNAL, reason)`, and echo
 cancellation, noise suppression or gain control asked `ON` next to them with `UnsupportedProcessing(feature,
 COMBINATION_NOT_OFFERED)` (asked `IF_AVAILABLE` they are left off). `AudioInputs.support(request).inputSignals` answers in
 advance. Under `AUTO` the signal may be `SPEECH` where a device declares `UNPROCESSED` and cannot open it.
 `SPEECH` is Android only; `RAW` is the explicit choice that works on Android (where the device declares `UNPROCESSED`)
-and on iOS and macOS. Desktop offers `AUTO` and `DEFAULT`, so an app that runs everywhere asks `AUTO` or checks
-`inputSignals` first. `DEFAULT` is what 7.0 recorded on Android (`MediaRecorder.AudioSource.MIC`).
+and on iOS and macOS. Desktop offers `AUTO` and `STANDARD`, so an app that runs everywhere asks `AUTO` or checks
+`inputSignals` first. `STANDARD` is what 7.0 recorded on Android (`MediaRecorder.AudioSource.MIC`).
 
 ```kotlin
 val raw = RecordingRequest(outputs = outputs, inputSignal = InputSignal.RAW)

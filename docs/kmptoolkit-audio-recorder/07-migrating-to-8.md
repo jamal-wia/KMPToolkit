@@ -60,7 +60,7 @@ The iOS factory was `createAudioRecorder(config, coroutineContext)` and is now
 - Android: M4A is now encoded from PCM with `MediaCodec`, with different encoder settings.
 - Android: 7.0 recorded from `MediaRecorder.AudioSource.MIC`. The default `InputSignal.AUTO` records from
   `UNPROCESSED` or `VOICE_RECOGNITION` instead, which on most devices is quieter and tuned differently. For the sound
-  of 7.0 set `inputSignal = InputSignal.DEFAULT`.
+  of 7.0 set `inputSignal = InputSignal.STANDARD`.
 - `release()` returns before the files of an active recording are closed.
 - `elapsed` excludes the pre-roll.
 

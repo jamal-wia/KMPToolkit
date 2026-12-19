@@ -24,9 +24,9 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/ActualInput {
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/ActualSignal : java/lang/Enum {
 	public static final field COMMUNICATION Lio/github/jamal_wia/kmptoolkit/audio/recorder/ActualSignal;
-	public static final field DEFAULT Lio/github/jamal_wia/kmptoolkit/audio/recorder/ActualSignal;
 	public static final field RAW Lio/github/jamal_wia/kmptoolkit/audio/recorder/ActualSignal;
 	public static final field SPEECH Lio/github/jamal_wia/kmptoolkit/audio/recorder/ActualSignal;
+	public static final field STANDARD Lio/github/jamal_wia/kmptoolkit/audio/recorder/ActualSignal;
 	public static final field UNKNOWN Lio/github/jamal_wia/kmptoolkit/audio/recorder/ActualSignal;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/ActualSignal;
@@ -387,9 +387,9 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/InputSelection$
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/InputSignal : java/lang/Enum {
 	public static final field AUTO Lio/github/jamal_wia/kmptoolkit/audio/recorder/InputSignal;
-	public static final field DEFAULT Lio/github/jamal_wia/kmptoolkit/audio/recorder/InputSignal;
 	public static final field RAW Lio/github/jamal_wia/kmptoolkit/audio/recorder/InputSignal;
 	public static final field SPEECH Lio/github/jamal_wia/kmptoolkit/audio/recorder/InputSignal;
+	public static final field STANDARD Lio/github/jamal_wia/kmptoolkit/audio/recorder/InputSignal;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/InputSignal;
 	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/audio/recorder/InputSignal;

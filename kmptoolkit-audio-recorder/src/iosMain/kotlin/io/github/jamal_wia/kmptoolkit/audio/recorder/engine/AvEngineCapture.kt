@@ -168,7 +168,7 @@ internal class AvEngineCapture(
                 },
                 speech = Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT)),
                 // The session's default mode, which only the holder of the session can set.
-                default = if (selection != null && managesAudioSession) {
+                standard = if (selection != null && managesAudioSession) {
                     Support.Supported
                 } else {
                     Support.No(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED))
@@ -350,7 +350,7 @@ internal class AvEngineCapture(
     private fun signalRefusal(request: RecordingRequest): RecorderError? = when (request.inputSignal) {
         InputSignal.AUTO -> null
         InputSignal.SPEECH -> inputSignalRefusal(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
-        InputSignal.RAW, InputSignal.DEFAULT -> if (managesAudioSession) {
+        InputSignal.RAW, InputSignal.STANDARD -> if (managesAudioSession) {
             explicitSignalProcessingRefusal(request)
         } else {
             inputSignalRefusal(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED))
@@ -371,7 +371,7 @@ internal class AvEngineCapture(
         val signal: ActualSignal = when {
             !managesAudioSession -> ActualSignal.UNKNOWN
             plan.voiceProcessing -> ActualSignal.COMMUNICATION
-            spec.request.inputSignal == InputSignal.DEFAULT -> ActualSignal.DEFAULT
+            spec.request.inputSignal == InputSignal.STANDARD -> ActualSignal.STANDARD
             else -> ActualSignal.RAW
         }
 
@@ -535,7 +535,7 @@ internal class AvEngineCapture(
                 // Measurement keeps the system's own processing away from the signal.
                 mode = when {
                     plan.voiceProcessing -> AudioSessionMode.VOICE_CHAT
-                    request.inputSignal == InputSignal.DEFAULT -> AudioSessionMode.DEFAULT
+                    request.inputSignal == InputSignal.STANDARD -> AudioSessionMode.DEFAULT
                     else -> AudioSessionMode.MEASUREMENT
                 },
                 options = asked,

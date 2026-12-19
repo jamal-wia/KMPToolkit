@@ -27,7 +27,7 @@ public sealed interface Support {
  * @param privacySensitive whether [RecordingRequest.privacySensitive] can be asked for this request; [Support.No] is
  *   the default.
  * @param inputSignals whether each [InputSignal] can be honoured for this request: [InputSignal.AUTO] is always
- *   [Support.Supported]; [InputSignal.RAW], [InputSignal.SPEECH] and [InputSignal.DEFAULT] are [Support.No] where the platform has no such
+ *   [Support.Supported]; [InputSignal.RAW], [InputSignal.SPEECH] and [InputSignal.STANDARD] are [Support.No] where the platform has no such
  *   signal (the default). The answer is about the signal itself; a processing feature asked next to an explicit one is
  *   answered in [processing].
  * @since 8.0.0

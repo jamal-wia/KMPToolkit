@@ -57,8 +57,7 @@ written as the audio arrives.
   the source as above and reports it: `UNPROCESSED` is `RAW`, `VOICE_RECOGNITION` is `SPEECH`, `VOICE_COMMUNICATION`
   is `COMMUNICATION`. A device that declares `UNPROCESSED` and cannot open it records from `VOICE_RECOGNITION` under
   `AUTO`, and then says `SPEECH`, never `RAW`. `RAW` opens `UNPROCESSED` and `SPEECH` opens `VOICE_RECOGNITION`, and
-  nothing else, and `DEFAULT` opens `MIC` (reported `DEFAULT`), whose tuning and level are the device maker's (the
-  difference from the other sources is not observed on a device): a device that does not declare `UNPROCESSED` refuses `RAW` with `UnsupportedCaptureOption(INPUT_SIGNAL,
+  nothing else, and `STANDARD` opens `MIC` (reported `STANDARD`), whose tuning and level are the device maker's: a device that does not declare `UNPROCESSED` refuses `RAW` with `UnsupportedCaptureOption(INPUT_SIGNAL,
   HARDWARE_ABSENT)` (`SupportReport.inputSignals` says so in advance), one that declares it and cannot build the
   record refuses with `PLATFORM_CANNOT`. Neither is combined with a feature asked `ON` (echo cancellation and noise
   suppression need the communication source, gain control an effect on top): `UnsupportedProcessing(feature,
@@ -125,23 +124,24 @@ written as the audio arrives.
 - Monitoring takes mono or stereo. No foreground service or wake lock is created.
 - **Call mode with a Bluetooth headset (`callMode`).** `HOLD`, the default, sets `MODE_IN_COMMUNICATION` with the
   headset request. `BluetoothCallMode.AVOID` sends the request without it (Android 12+: `setCommunicationDevice`; below:
-  `startBluetoothSco`) so that other apps are not moved to the call path. **Not verified on any device**: whether the
-  link comes up and the record is routed to the headset without the mode depends on the version and the device maker,
-  the platform applies such a request only while the app has active audio (so it may not come up before `start`), and
-  an app that owns the mode wins. A headset that does not come up is handled as any failed one. Echo cancellation and
-  noise suppression still take the mode. iOS and desktop ignore the value.
+  `startBluetoothSco`) so that other apps are not moved to the call path. Whether the link comes up and the record is
+  routed to the headset without the mode depends on the Android version and the device maker; the platform may apply
+  such a request only while the app has active audio (so it may not come up before `start`), and an app that owns the
+  mode wins. A headset that does not come up is handled as any failed one; a classic one counts as up only with its
+  call link, an LE one as soon as it is the communication device. Echo cancellation and noise suppression still take
+  the mode. iOS and desktop ignore the value.
 - `InputSelection.ConnectedHeadset`: `WIRED` is the headset jack (`TYPE_WIRED_HEADSET`), `USB` a USB headset or
   microphone, `BLUETOOTH` an LE headset before a classic one. A cable is taken as the preferred device; a Bluetooth
   headset asks for the communication device and mode (below Android 12: SCO) through the same shared owners as
   `BluetoothHeadset`, only while it is the chosen source, and they are given back when it leaves, a higher kind takes
   over or the recording stops; a pause keeps them. With `HeadsetSwitching.STAY_WITH_CURRENT` a headset that records
-  is kept while it is listed (a classic one also when an LE one appears), a link that drops is waited for as usual;
-  whether Android ever lists one dual-mode headset both as LE and classic is not observed on a device. The link is waited for at most 4 s without holding the recording (a
+  is kept while it is listed (a classic one also when an LE one appears), a link that drops is waited for as usual. The link is waited for at most 4 s without holding the recording (a
   classic headset needs its call link up, being routed is not enough). A link that goes down (its call button, another
   app taking the communication device) is waited for another 4 s while the cable or phone records. A headset whose link
   was refused or did not come up or back is left alone until it reconnects, a releasing pause ends or a silencing (a
   call) is over. One whose link never came up (not refused, only slow) is also asked for again 10 s and then 30 s
-  after being given up, so that a late link is still used; a link that was up and was lost is not asked for again.
+  after being given up, so that a late link is still used; a retry waits while another link is held, the recording is
+  paused or the input silenced. A link that was up and was lost is not asked for again.
   Explicit `BluetoothHeadset` waits 4 s once and fails `prepare`; call `prepare` again for a slow headset.
   Where Bluetooth is not in the list, or no headset is held, the built-in output is requested while the
   call mode is held, so that echo cancellation does not move the call to a headset; an LE headset is left to a live
@@ -192,8 +192,8 @@ written as the audio arrives.
   (`managesAudioSession = false` leaves it to you). Mode is `measurement` without processing, `voiceChat` with it.
 - **Input signal.** `ActualInput.signal` is `RAW` in the measurement mode, `COMMUNICATION` in the voice-chat mode, and
   `UNKNOWN` with `managesAudioSession = false` (the mode is yours). `InputSignal.RAW` is offered while the library holds
-  the session and refuses a feature asked `ON` next to it (they switch the mode); `InputSignal.DEFAULT` is the session
-  mode `default` (reported `DEFAULT`) under the same two conditions; `InputSignal.SPEECH` is refused
+  the session and refuses a feature asked `ON` next to it (they switch the mode); `InputSignal.STANDARD` is the session
+  mode `default` (reported `STANDARD`) under the same two conditions; `InputSignal.SPEECH` is refused
   with `UnsupportedCaptureOption(INPUT_SIGNAL, PLATFORM_CANNOT)`, since no session mode is tuned for speech recognition
   instead of the measurement one. The behaviour of the session itself is unchanged.
 - Echo cancellation and noise suppression come only together, gain control only with both; anything else is
@@ -246,7 +246,7 @@ written as the audio arrives.
 ## Desktop (JVM)
 
 Capture goes through Java Sound (`javax.sound.sampled`), part of JDK 21, on macOS, Windows and Linux. The microphone
-signal is the system default: `ActualInput.signal` is `DEFAULT`, `InputSignal.DEFAULT` is accepted, and `RAW` and
+signal is the system default: `ActualInput.signal` is `STANDARD`, `InputSignal.STANDARD` is accepted, and `RAW` and
 `SPEECH` are refused with
 `UnsupportedCaptureOption(INPUT_SIGNAL, PLATFORM_CANNOT)`.
 With JDK 22+, `DesktopAudioBackend.AUTO` and `NATIVE` use a native host instead: CoreAudio on macOS, WASAPI on Windows,

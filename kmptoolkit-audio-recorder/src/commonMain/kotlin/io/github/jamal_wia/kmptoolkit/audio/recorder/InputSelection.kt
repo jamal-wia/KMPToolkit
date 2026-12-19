@@ -168,12 +168,13 @@ public enum class BluetoothCallMode {
     HOLD,
 
     /**
-     * The headset is asked for without the call mode. **Not verified on any device:** whether the link comes up and
-     * the headset really records depends on the Android version and the device maker, and an app that holds the call
-     * mode wins over the request. Where the link does not come up, the headset is treated as any that fails: a
+     * The headset is asked for without the call mode. Whether the link comes up then depends on the Android version and
+     * the device maker, an app that holds the call mode wins over the request, and the platform may apply the request
+     * only while the app records or plays. Where the link does not come up, the headset is treated as any that fails: a
      * [InputSelection.BluetoothHeadset] fails `prepare` with [RecorderError.InputUnavailable], a followed one is given
-     * up (and asked for again) while another microphone records. [ActualInput] tells what really records. Echo
-     * cancellation and noise suppression still take the call mode themselves.
+     * up (and asked for again) while another microphone records. A classic headset counts as up only once its call
+     * link is; an LE headset has no such signal, so for it being named as the communication device is all the library
+     * can tell. Echo cancellation and noise suppression still take the call mode themselves.
      */
     AVOID,
 }

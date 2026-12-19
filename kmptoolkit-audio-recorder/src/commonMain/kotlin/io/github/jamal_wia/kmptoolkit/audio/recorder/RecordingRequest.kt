@@ -55,7 +55,7 @@ public value class RecordingId(public val value: String) {
  *   a recording with voice processing as sensitive on its own. Refused with [RecorderError.UnsupportedCaptureOption]
  *   where it cannot be asked; [SupportReport.privacySensitive] answers in advance.
  * @param inputSignal which signal of the microphone records: [InputSignal.AUTO] lets the library pick (the default),
- *   [InputSignal.RAW], [InputSignal.SPEECH] and [InputSignal.DEFAULT] choose it exactly. An explicit choice that cannot be honoured is refused
+ *   [InputSignal.RAW], [InputSignal.SPEECH] and [InputSignal.STANDARD] choose it exactly. An explicit choice that cannot be honoured is refused
  *   with [RecorderError.UnsupportedCaptureOption] ([CaptureOption.INPUT_SIGNAL]), never replaced by another signal, and
  *   an explicit choice together with a [ProcessingRequest] feature asked with [Toggle.ON] is refused with
  *   [RecorderError.UnsupportedProcessing] (those features need another signal or an effect on top). The signal that
@@ -65,6 +65,7 @@ public value class RecordingId(public val value: String) {
  *   microphone for a moment) is only reported as [RecordingEvent.InputSilenced]. 400 ms by default. It matters where
  *   the system silences an input at all (Android 10, API 29, and newer); iOS tells an interruption instead, which ends
  *   the recording at once, and desktop silence never ends one. Not used under [InterruptionPolicy.CONTINUE].
+ *   [Duration.INFINITE] means a silencing never ends the recording.
  * @throws IllegalArgumentException when [preRoll], [minimumFreeSpaceBytes] or [silencedGrace] is out of range.
  * @since 8.0.0
  */

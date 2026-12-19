@@ -135,8 +135,8 @@ applied. `AudioInputs.support` and `AudioRecorder.support` answer `No` for an `I
 | `minimumFreeSpaceBytes` | 8 MiB (0 turns the checks off) |
 | `privacySensitive` | `false`: the platform's choice. `true` keeps other apps from recording beside this one (Android 11+; iOS always does); `SupportReport.privacySensitive` answers |
 | `playback` | null: the platform's own behaviour (iOS: headset or loudspeaker, other apps stopped) |
-| `inputSignal` | `InputSignal.AUTO`: the library picks (Android: `UNPROCESSED` where declared, else `VOICE_RECOGNITION`, `VOICE_COMMUNICATION` with echo cancellation or noise suppression). `RAW`, `SPEECH` and `DEFAULT` choose exactly and are refused, never replaced, where the platform cannot (`SupportReport.inputSignals` answers) |
-| `silencedGrace` | 400 ms: how long the system must keep the input silenced before that ends the recording under `InterruptionPolicy.STOP` (Android 10+; no effect elsewhere) |
+| `inputSignal` | `InputSignal.AUTO`: the library picks (Android: `UNPROCESSED` where declared, else `VOICE_RECOGNITION`, `VOICE_COMMUNICATION` with echo cancellation or noise suppression). `RAW`, `SPEECH` and `STANDARD` choose exactly and are refused, never replaced, where the platform cannot (`SupportReport.inputSignals` answers) |
+| `silencedGrace` | 400 ms: how long the system must keep the input silenced before that ends the recording under `InterruptionPolicy.STOP` (Android 10+; no effect elsewhere; `Duration.INFINITE`: a silencing never ends it) |
 
 `RecordingStorage(directoryPath, directoryName, fileNamePrefix)`: see its KDoc for the rules of the three.
 
@@ -169,8 +169,8 @@ Invalid literal arguments throw `IllegalArgumentException`.
 | `CaptureFormat`, `ActualFormat`, `wav.PcmFormat` | requested and delivered format | capture 8000..192000 Hz, 1..8 channels, chunk 1 ms..1 s |
 | `ProcessingRequest`, `AppliedProcessing` | processing asked for and applied | off by default |
 | `InputSelection`, `AudioDeviceId`, `AudioDeviceInfo`, `ActualInput` | which microphone | |
-| `InputSelection.ConnectedHeadset(priority, preferHighQuality, switching, callMode)`, `BluetoothCallMode` (`HOLD`, the default; `AVOID`: Android only, not verified on devices; also on `BluetoothHeadset`), `HeadsetSwitching` (`TO_PREFERRED`, the default; `STAY_WITH_CURRENT`: no arrival takes over from a headset that records), `HeadsetKind` (`WIRED`, `USB`, `BLUETOOTH`) | whichever headset is connected, followed for the whole recording, else the built-in microphone; `DeviceLossPolicy` does not apply | `priority` not empty, no kind twice; default `[WIRED, USB, BLUETOOTH]`; 8.0.0 |
-| `InputSignal`, `ActualSignal` | which signal of it: `InputSignal` (`AUTO`, `RAW`, `SPEECH`, `DEFAULT`) in the request, `ActualInput.signal` (`RAW`, `SPEECH`, `COMMUNICATION`, `DEFAULT`, `UNKNOWN`) tells what opened | 8.0.0 |
+| `InputSelection.ConnectedHeadset(priority, preferHighQuality, switching, callMode)`, `BluetoothCallMode` (`HOLD`, the default; `AVOID`: Android only; also on `BluetoothHeadset`), `HeadsetSwitching` (`TO_PREFERRED`, the default; `STAY_WITH_CURRENT`: no arrival takes over from a headset that records), `HeadsetKind` (`WIRED`, `USB`, `BLUETOOTH`) | whichever headset is connected, followed for the whole recording, else the built-in microphone; `DeviceLossPolicy` does not apply | `priority` not empty, no kind twice; default `[WIRED, USB, BLUETOOTH]`; 8.0.0 |
+| `InputSignal`, `ActualSignal` | which signal of it: `InputSignal` (`AUTO`, `RAW`, `SPEECH`, `STANDARD`) in the request, `ActualInput.signal` (`RAW`, `SPEECH`, `COMMUNICATION`, `STANDARD`, `UNKNOWN`) tells what opened | 8.0.0 |
 | `RecordingOutputs`, `StreamOutput`, `WavOutput`, `EncodedOutput`, `ProcessorOutput`, `Codec`, `AudioProcessor` | where the audio goes | at least one output, distinct `OutputId`s; AAC 16000..320000, Opus 6000..510000 and complexity 0..10, FLAC 0..8. Opus files are named `.opus`; `application` and `complexity` are hints a platform encoder may ignore: it then keeps its own defaults (Android has no application setting) |
 | `SplitPolicy`, `StartTrigger`, `Monitoring`, `LevelSettings`, policy enums | how it behaves | a split limit of at least 1 s or 64 KiB; level window 1 ms..10 s |
 | `PreparedRecording`, `PlannedFile`, `RecordingResult` | what was opened and produced | |

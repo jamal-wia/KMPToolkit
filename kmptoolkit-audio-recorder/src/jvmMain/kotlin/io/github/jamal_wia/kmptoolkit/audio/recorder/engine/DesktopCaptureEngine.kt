@@ -174,7 +174,7 @@ internal class DesktopCaptureEngine(
             inputSignals = signalSupport(
                 raw = no(UnsupportedCode.PLATFORM_CANNOT),
                 speech = no(UnsupportedCode.PLATFORM_CANNOT),
-                default = if (microphone == null) no(UnsupportedCode.COMBINATION_NOT_OFFERED) else Support.Supported,
+                standard = if (microphone == null) no(UnsupportedCode.COMBINATION_NOT_OFFERED) else Support.Supported,
             ),
             captureTimestamps = if (javaSoundOnly) no(UnsupportedCode.UNSUPPORTED_RUNTIME) else Support.Unknown,
             playback = playbackSupport(request.playback),
@@ -648,7 +648,7 @@ internal class DesktopCaptureEngine(
                     inputDevice(AudioDeviceId(id))
                 }
                 val kind: InputKind = chosen?.kind?.toInputKind() ?: InputKind.OTHER
-                ActualInput(chosen?.toInfo(), kind, null, ActualSignal.DEFAULT)
+                ActualInput(chosen?.toInfo(), kind, null, ActualSignal.STANDARD)
             }
 
             fun applied(): Map<DesktopVoiceFeature, Boolean> = stream.value?.applied?.value.orEmpty()
@@ -969,7 +969,7 @@ internal class DesktopCaptureEngine(
                 override fun onRouteChanged(device: DesktopDevice) {
                     if (current()) {
                         emit(index, EngineEvent.InputChanged(
-                            ActualInput(device.toInfo(), device.kind.toInputKind(), null, ActualSignal.DEFAULT),
+                            ActualInput(device.toInfo(), device.kind.toInputKind(), null, ActualSignal.STANDARD),
                         ))
                     }
                 }

@@ -65,7 +65,7 @@ class InputSignalTest {
         val harness = Harness(this)
         val missing = Support.No(Unsupported(UnsupportedCode.HARDWARE_ABSENT))
         harness.engine.supportAnswer = {
-            ScriptedEngine.report(inputSignals = signalSupport(raw = missing, speech = Support.Supported, default = Support.Supported))
+            ScriptedEngine.report(inputSignals = signalSupport(raw = missing, speech = Support.Supported, standard = Support.Supported))
         }
 
         assertEquals(
@@ -82,7 +82,7 @@ class InputSignalTest {
     fun theDefaultReportOffersNoExplicitSignal() = runTest {
         val harness = Harness(this)
 
-        for (signal in listOf(InputSignal.RAW, InputSignal.SPEECH, InputSignal.DEFAULT)) {
+        for (signal in listOf(InputSignal.RAW, InputSignal.SPEECH, InputSignal.STANDARD)) {
             assertEquals(
                 RecorderError.UnsupportedCaptureOption(
                     CaptureOption.INPUT_SIGNAL,
