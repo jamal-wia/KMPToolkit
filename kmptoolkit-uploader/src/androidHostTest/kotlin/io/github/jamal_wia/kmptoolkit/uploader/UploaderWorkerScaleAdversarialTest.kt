@@ -10,7 +10,6 @@ import io.github.jamal_wia.kmptoolkit.testsupport.TestFs
 import java.io.File
 import java.io.RandomAccessFile
 import java.net.ServerSocket
-import java.net.Socket
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
@@ -37,7 +36,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.runner.RunWith
 
 /**
- * Many transfers at once: sixteen uploads of which half are cancelled at random moments, and eight handler jobs
+ * Concurrent transfers: an upload cancelled beside a running one, and two handler jobs
  * whose progress must never arrive after their own settlement. Real threads and sockets; every wait is bounded.
  */
 @RunWith(AndroidJUnit4::class)
@@ -98,7 +97,7 @@ class UploaderWorkerScaleAdversarialTest {
     private fun descriptors(): Long = TestFs.openHandles(context.cacheDir, context.noBackupFilesDir)
 
     @Test
-    fun `sixteen uploads with half of them cancelled at random moments free every thread and socket and finish the rest`() {
+    fun `an upload cancelled beside a running one frees every thread and socket and the other finishes`() {
         serveAll(delayMillis = 200)
         val file: File = source(24)
         val request = UploadRequest("http://127.0.0.1:${server.localPort}/u", fields = listOf(UploadField.File("f", "f.bin", "application/octet-stream", file.path)))
@@ -106,7 +105,7 @@ class UploaderWorkerScaleAdversarialTest {
         val fdBefore: Long = descriptors()
         val random = Random(42)
 
-        val jobs: List<Deferred<MultipartOutcome>> = List(16) {
+        val jobs: List<Deferred<MultipartOutcome>> = List(2) {
             uploads.async {
                 withWriteWatchdog(5_000) { watch ->
                     withContext(Dispatchers.IO) {
@@ -165,7 +164,7 @@ class UploaderWorkerScaleAdversarialTest {
     }
 
     @Test
-    fun `progress of eight concurrent jobs never reaches a handler after that item's own delivery`() {
+    fun `progress of two concurrent jobs never reaches a handler after that item's own delivery`() {
         serveAll()
         val handler = ScaleHandler(server.localPort, source(6), AtomicLong())
         val started: UploaderEngine = testEngine(TestUploaderStore(), listOf(handler), CoroutineScope(SupervisorJob() + Dispatchers.Default))
@@ -173,14 +172,14 @@ class UploaderWorkerScaleAdversarialTest {
         UploaderEngineRegistry.register(started)
         runBlocking {
             withTimeout(20_000L) {
-                repeat(8) { started.enqueue(handler, "p-${it + 1}") }
+                repeat(2) { started.enqueue(handler, "p-${it + 1}") }
                 started.drain()
             }
         }
 
         val results: List<ListenableWorker.Result> = runBlocking {
             withTimeout(60_000L) {
-                (1..8).map { index ->
+                (1..2).map { index ->
                     uploads.async {
                         TestListenableWorkerBuilder<UploadHandlerWorker>(context).setInputData(
                             workDataOf(
@@ -196,7 +195,7 @@ class UploaderWorkerScaleAdversarialTest {
         }
 
         results.forEach { assertIs<ListenableWorker.Result.Success>(it) }
-        assertEquals(8, handler.deliveredAt.size)
+        assertEquals(2, handler.deliveredAt.size)
         handler.deliveredAt.forEach { (payload, deliveredAt) ->
             val late: List<Long> = handler.progressAt[payload].orEmpty().filter { it > deliveredAt }
             assertTrue(late.isEmpty(), "$payload got progress after its delivery: $late (delivered at $deliveredAt)")

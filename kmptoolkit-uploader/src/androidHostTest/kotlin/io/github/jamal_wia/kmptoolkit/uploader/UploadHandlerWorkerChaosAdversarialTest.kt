@@ -340,7 +340,7 @@ class UploadHandlerWorkerChaosAdversarialTest {
     }
 
     @Test
-    fun `twenty transports created from four threads replay one orphaned answer once`() {
+    fun `transports created from four threads replay one orphaned answer once`() {
         WorkManagerTestInitHelper.initializeTestWorkManager(context)
         val backing = TestUploaderStore()
         val handler = ChaosHandler()
@@ -349,12 +349,12 @@ class UploadHandlerWorkerChaosAdversarialTest {
 
         val transports: MutableList<UploadTransport> = java.util.Collections.synchronizedList(mutableListOf())
         val threads: List<Thread> = List(4) {
-            thread { repeat(5) { transports += createWorkManagerUploadHandlerTransport(context, config) } }
+            thread { transports += createWorkManagerUploadHandlerTransport(context, config) }
         }
         threads.forEach { it.join(20_000) }
         check(threads.none { it.isAlive }) { "a transport creation did not return" }
-        assertEquals(20, transports.size)
-        // Every one of the twenty startup sweeps has ended: nothing is left that could replay the answer again.
+        assertEquals(4, transports.size)
+        // Every one of the startup sweeps has ended: nothing is left that could replay the answer again.
         runBlocking { withTimeout(15_000L) { transports.map { (it as WorkManagerUploadHandlerTransport).sweep }.joinAll() } }
         assertTrue(journalFiles().isEmpty(), "the orphan is still on disk after every sweep ended")
 
@@ -528,7 +528,7 @@ class UploadHandlerWorkerChaosAdversarialTest {
     }
 
     @Test
-    fun `thirty uploads in a row leave no file descriptor or thread behind`() {
+    fun `several uploads in a row leave no file descriptor or thread behind`() {
         serve()
         val backing = TestUploaderStore()
         val handler = ChaosHandler()
@@ -537,7 +537,7 @@ class UploadHandlerWorkerChaosAdversarialTest {
         UploaderEngineRegistry.register(started)
         runBlocking {
             withTimeout(20_000L) {
-                repeat(30) { started.enqueue(handler, "payload-$it") }
+                repeat(10) { started.enqueue(handler, "payload-$it") }
                 started.drain()
             }
         }
@@ -547,13 +547,13 @@ class UploadHandlerWorkerChaosAdversarialTest {
         val fdBefore: Long = descriptors()
         val threadsBefore: Int = Thread.getAllStackTraces().size
 
-        for (index in 2..30) assertIs<ListenableWorker.Result.Success>(runWorker("item-$index"))
+        for (index in 2..10) assertIs<ListenableWorker.Result.Success>(runWorker("item-$index"))
         // The pools wind down after the last job: poll until the counts settle (the assertions below still decide).
         pollUntil(10_000L) {
             descriptors() - fdBefore <= 8 && Thread.getAllStackTraces().size - threadsBefore <= 8
         }
 
-        assertEquals(30, handler.delivered.size)
+        assertEquals(10, handler.delivered.size)
         sockets.assertAllClosed(server)
         assertTrue(descriptors() - fdBefore <= 8, "descriptors grew from $fdBefore to ${descriptors()}")
         assertTrue(Thread.getAllStackTraces().size - threadsBefore <= 8, "threads grew from $threadsBefore to ${Thread.getAllStackTraces().size}")

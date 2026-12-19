@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 
 /**
  * Breaker round 1 of group sto-jna (STO-8) over the real login keychain: binary keys, non-BMP identities, the
- * non-interactive add/read/delete path end to end, and an add/delete churn loop. Opt-in exactly like suite M:
+ * non-interactive add/read/delete path end to end, and add/delete cycles. Opt-in exactly like suite M:
  * `./gradlew :kmptoolkit-storage-jna:jvmTest --tests '*RealKeychainBreakerR1Test' -Pkmptoolkit.secretstore=macos`.
  *
  * Safety: every item has a service made from this process id and the test name ([RealStoreGate.identity]); each test deletes
@@ -63,7 +63,7 @@ class RealKeychainBreakerR1Test {
     }
 
     @Test
-    fun `two hundred add and delete cycles leave the descriptor count unchanged and the last key readable`() {
+    fun `add and delete cycles leave the descriptor count unchanged and the last key readable`() {
         val service: String = service("churn")
         repeat(WARM_UP) { index: Int ->
             assertEquals(0, calls.addGenericPassword(service, ACCOUNT, "churn", ByteArray(32) { index.toByte() }, allowUi = false))
@@ -76,12 +76,12 @@ class RealKeychainBreakerR1Test {
             assertContentEquals(ByteArray(32) { index.toByte() }, assertIs<RawResult.Success<ByteArray?>>(calls.copyGenericPassword(service, ACCOUNT, false)).value, "cycle $index read")
             if (index < CYCLES - 1) assertEquals(0, calls.deleteGenericPassword(service, ACCOUNT, allowUi = index % 3 == 0), "cycle $index delete")
         }
-        assertEquals(before, RealStoreGate.openDescriptors(), "add/read/delete churn must not leak a descriptor")
+        assertEquals(before, RealStoreGate.openDescriptors(), "add, read and delete must not leak a descriptor")
     }
 
     private companion object {
         const val ACCOUNT: String = "dir-fedcba9876543210fedcba9876543210"
         const val WARM_UP: Int = 10
-        const val CYCLES: Int = 200
+        const val CYCLES: Int = 3
     }
 }

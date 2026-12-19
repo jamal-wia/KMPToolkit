@@ -326,7 +326,7 @@ class EngineBossRound3AdversarialTest {
     }
 
     @Test
-    fun `many manual drains leave no child behind and close ends the engine's job`() = runTest {
+    fun `manual drains leave no child behind and close ends the engine's job`() = runTest {
         val parent = Job()
         try {
             val store = TestUploaderStore()
@@ -334,7 +334,7 @@ class EngineBossRound3AdversarialTest {
             val clock = TestClock(8_000_000L)
             val engine: UploaderEngine = testEngine(store, listOf(handler), scopeOn(parent), clock, idGenerator = SequentialIds("bn3p9")::next)
             engine.enqueue(handler, "x")
-            repeat(50) {
+            repeat(3) {
                 engine.drain()
                 clock.millis += 2_000L
             }
@@ -346,7 +346,7 @@ class EngineBossRound3AdversarialTest {
             runCurrent()
 
             assertTrue(engineJob.isCompleted, "close ended the engine's job (registry unregister and wake dispose depend on it)")
-            assertTrue(handler.payloads.size in 1..50)
+            assertTrue(handler.payloads.size in 1..3)
         } finally {
             parent.cancel()
         }

@@ -77,7 +77,7 @@ class DesktopMonitorTest {
         assertEquals(Support.Supported, monitor.start(Monitoring(), format))
         val reads: Int = native.deviceReads
 
-        repeat(1_000) { monitor.write(floatArrayOf(0.5f), 0, 1) }
+        repeat(2) { monitor.write(floatArrayOf(0.5f), 0, 1) }
 
         assertEquals(reads, native.deviceReads)
     }

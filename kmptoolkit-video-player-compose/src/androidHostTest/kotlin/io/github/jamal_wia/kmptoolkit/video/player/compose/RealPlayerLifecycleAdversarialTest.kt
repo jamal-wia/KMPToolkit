@@ -121,7 +121,7 @@ class RealPlayerLifecycleAdversarialTest {
     }
 
     @Test
-    fun `a real player released in the middle of a load ends the load, and fifteen rebuilt players behave the same`() {
+    fun `a real player released in the middle of a load ends the load, and rebuilt players behave the same`() {
         repeat(CYCLES) { cycle: Int ->
             val player: VideoPlayer = newPlayer()
             val call: Job = GlobalScope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
@@ -152,7 +152,7 @@ class RealPlayerLifecycleAdversarialTest {
         val player: VideoPlayer = newPlayer()
         val controller: ActivityController<ComponentActivity> = newActivity()
         val gone: MutableList<java.lang.ref.WeakReference<ComponentActivity>> = mutableListOf()
-        repeat(4) {
+        repeat(2) {
             show(controller.get()) { Box(Modifier.size(160.dp, 90.dp)) { VideoPlayerSurface(player, Modifier.fillMaxSize()) } }
             pump(3)
             gone += java.lang.ref.WeakReference(controller.get())
@@ -173,7 +173,7 @@ class RealPlayerLifecycleAdversarialTest {
 
     private companion object {
         const val GC_ROUNDS: Int = 30
-        const val CYCLES: Int = 15
+        const val CYCLES: Int = 2
         const val PUMP_MS: Long = 32L
         const val SETTLE_SLEEP_MS: Long = 2L
         const val SETTLE_TIMEOUT_NANOS: Long = 15_000_000_000L

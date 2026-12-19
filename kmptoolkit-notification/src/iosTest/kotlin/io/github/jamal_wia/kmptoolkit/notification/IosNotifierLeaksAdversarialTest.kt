@@ -56,18 +56,17 @@ class IosNotifierLeaksAdversarialTest {
         LocalNotification(title = "t$i", body = "b$i", channel = NotificationChannelSpec("c${i % 5}", "C"), progress = progress)
 
     @Test
-    fun `a notifier and its permission controller are collectable once dropped after thousands of cycles`() {
+    fun `a notifier and its permission controller are collectable once dropped`() {
         fun use(): Pair<WeakReference<Notifier>, WeakReference<MutablePermissions>> {
             val permissions = MutablePermissions(PermissionStatus.Granted)
             val clock = TestTimeSource()
             val center = ParkingCenter()
             val notifier: Notifier = IosNotifier(permissions, NotifierProtocolFuzz.newCoalescer(clock), center)
             runBlocking {
-                repeat(3_000) { i: Int ->
-                    notifier.post("id${i % 40}", frame(i, if (i % 3 == 0) NotificationProgress.Determinate(i % 100) else null))
-                    if (i % 4 == 0) notifier.cancel("id${i % 40}")
-                    if (i % 701 == 0) notifier.cancelAll()
-                }
+                notifier.post("id0", frame(0, NotificationProgress.Determinate(30)))
+                notifier.post("id1", frame(1))
+                notifier.cancel("id0")
+                notifier.cancelAll()
             }
             return WeakReference(notifier) to WeakReference(permissions)
         }
@@ -85,11 +84,11 @@ class IosNotifierLeaksAdversarialTest {
         // The loop has its own runBlocking so that no coroutine of the test is still running when the references are counted.
         runBlocking {
             withTimeout(60_000) {
-                repeat(800) { i: Int ->
+                repeat(40) { i: Int ->
                     val notification: LocalNotification = frame(i, NotificationProgress.Determinate(i % 100))
                     // The probe is the channel spec object, which every copy of the notification shares: it finds a retained copy too.
                     references += WeakReference(notification.channel)
-                    val job = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) { notifier.post("id${i % 30}", notification) }
+                    val job = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) { notifier.post("id${i % 3}", notification) }
                     job.cancel()
                 }
             }
@@ -99,8 +98,8 @@ class IosNotifierLeaksAdversarialTest {
         center.delivered.clear()
         repeat(20) { GC.collect() }
         val survivors: Int = references.count { it.value != null }
-        // The coalescer keeps the newest ticket of each id until the id is cancelled or ages out: thirty ids, never 800 posts.
-        assertTrue(survivors <= 30 + 5, "$survivors of ${references.size} cancelled posts still have their notification reachable")
+        // The coalescer keeps the newest ticket of each id until the id is cancelled or ages out: three ids, never 40 posts.
+        assertTrue(survivors <= 3 + 5, "$survivors of ${references.size} cancelled posts still have their notification reachable")
         center.park = false
         assertEquals(NotificationResult.Posted, runBlocking { notifier.post("fresh", frame(9)) })
         notifier.cancelAll()

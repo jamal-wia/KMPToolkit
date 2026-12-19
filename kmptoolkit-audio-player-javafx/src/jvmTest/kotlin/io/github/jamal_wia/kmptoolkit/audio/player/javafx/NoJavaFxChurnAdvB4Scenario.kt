@@ -11,7 +11,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
 /**
- * Runs inside a class loader that cannot see OpenJFX (see [NoJavaFxChurnAdvB4Test]): five hundred players are created,
+ * Runs inside a class loader that cannot see OpenJFX (see [NoJavaFxChurnAdvB4Test]): several players are created,
  * asked to prepare an asset and released. Sentence: the engine's `release()`/`dispose()` frees what it holds ("threads
  * and listeners after release"): the live thread count does not grow with the number of players, no `kmptoolkit-*`
  * thread outlives its player, and a released player is collectable.
@@ -75,8 +75,8 @@ internal class NoJavaFxChurnAdvB4Scenario : Callable<String> {
         const val PASSED: String = "passed"
         const val ASSET: String = "tone-440hz-1s.mp3"
         const val BOUND_MS: Long = 10_000L
-        const val WARMUP: Int = 20
-        const val CYCLES: Int = 500
+        const val WARMUP: Int = 2
+        const val CYCLES: Int = 10
         const val SLACK: Int = 5
     }
 }

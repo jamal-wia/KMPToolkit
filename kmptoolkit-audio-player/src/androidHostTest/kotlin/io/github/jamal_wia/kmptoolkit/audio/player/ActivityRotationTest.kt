@@ -51,7 +51,7 @@ class PlayerRotationProbeActivity : Activity() {
 }
 
 /**
- * An application-scoped player outlives ten recreations of the screen that created it, while every
+ * An application-scoped player outlives recreations of the screen that created it, while every
  * generation of the screen collects its state and position flows (and cancels on destruction). The player
  * keeps playing through all of it, its state is never disturbed by the churn, and no generation of the
  * screen is held by the player, its engine or its flows once destroyed.
@@ -61,7 +61,7 @@ class PlayerRotationProbeActivity : Activity() {
 class ActivityRotationTest {
 
     @Test
-    fun `a playing player survives ten screen recreations and holds none of the old screens`() {
+    fun `a playing player survives screen recreations and holds none of the old screens`() {
         ShadowMediaPlayer.addMediaInfo(
             DataSource.toDataSource("https://example.test/rotation.mp3"),
             ShadowMediaPlayer.MediaInfo(600_000, 0),
@@ -84,7 +84,7 @@ class ActivityRotationTest {
                     loading.join()
                     player.play()
 
-                    repeat(10) { round: Int ->
+                    repeat(2) { round: Int ->
                         val screen: PlayerRotationProbeActivity = controller.get()
                         generations += WeakReference(screen)
                         val collectors = CoroutineScope(

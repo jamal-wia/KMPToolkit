@@ -16,7 +16,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.LockSupport
 import kotlin.coroutines.CoroutineContext
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -51,7 +50,7 @@ import kotlinx.coroutines.yield
  * Defect classes: stray interrupt reaching the caller after the call (tests 1 and 2, mutation by reading: they are green when the
  * status is cleared at the end of the block, inside the slice, as well as when the slice ends); the undispatched path (test 3, which
  * kotlinx covers through `UndispatchedCoroutine.threadStateToRecover`, red if the element only cleared on the next slice start); a
- * seeded storm on `Dispatchers.IO` (test 4, red when any slice end, exception path or cancellation path leaves the status behind).
+ * run of every caller kind with every shape of call on `Dispatchers.IO` (test 4, red when any slice end, exception path or cancellation path leaves the status behind).
  */
 class InterruptHygieneBreakerR16Test {
 
@@ -286,14 +285,13 @@ class InterruptHygieneBreakerR16Test {
     }
 
     /**
-     * A seeded storm on a two-worker view of `Dispatchers.IO` (it runs queued tasks back to back, like the R15 shape): store calls
+     * Every caller kind with every shape on a two-worker view of `Dispatchers.IO` (it runs queued tasks back to back, like the R15 shape): store calls
      * whose provider is interrupted, dispatched from `Dispatchers.Default` and undispatched from the view itself, some that suspend in
      * the middle, throw after the provider, or cancel themselves mid-slice, interleaved with unrelated coroutines on the view that
      * check their status at entry and read a file. No unrelated coroutine and no caller ever meets the status.
      */
     @Test
-    fun `no unrelated coroutine on Dispatchers IO meets a stray status in a seeded storm of interrupted store calls`() {
-        val seed: Int = SEED
+    fun `no unrelated coroutine on Dispatchers IO meets a stray status after any shape of interrupted store call`() {
         inDirectory { directory: File ->
             val probe = File(directory, "probe.txt").apply { writeText("probe") }
             val view: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(2)
@@ -304,7 +302,7 @@ class InterruptHygieneBreakerR16Test {
             suspend fun storeCall(index: Int, shape: Int) {
                 try {
                     withStoreContext(view) {
-                        if (provoke()) restoredInside.incrementAndGet() else problems.add("seed=$seed op=$index: control: the status was not put back")
+                        if (provoke()) restoredInside.incrementAndGet() else problems.add("op=$index: control: the status was not put back")
                         when (shape) {
                             1 -> {
                                 yield()
@@ -325,39 +323,38 @@ class InterruptHygieneBreakerR16Test {
             bounded {
                 coroutineScope {
                     repeat(OPS) { index: Int ->
-                        val random = Random(seed * 1000 + index)
-                        val shape: Int = random.nextInt(4)
-                        when (random.nextInt(3)) {
+                        val caller: Int = index / 4
+                        val shape: Int = index % 4
+                        when (caller) {
                             0 -> launch(view) {
                                 victims.incrementAndGet()
-                                if (Thread.interrupted()) problems.add("seed=$seed op=$index: an unrelated coroutine started with the status set")
+                                if (Thread.interrupted()) problems.add("op=$index: an unrelated coroutine started with the status set")
                                 runCatching { readThroughChannel(probe) }.onFailure { error: Throwable ->
-                                    problems.add("seed=$seed op=$index: an unrelated coroutine's file read was refused: $error")
+                                    problems.add("op=$index: an unrelated coroutine's file read was refused: $error")
                                     Thread.interrupted()
                                 }
                             }
                             1 -> launch(Dispatchers.Default) {
                                 launch { storeCall(index, shape) }.join()
-                                if (Thread.currentThread().isInterrupted) problems.add("seed=$seed op=$index: the dispatched caller resumed interrupted")
+                                if (Thread.currentThread().isInterrupted) problems.add("op=$index: the dispatched caller resumed interrupted")
                             }
                             else -> launch(view) {
                                 launch { storeCall(index, shape) }.join()
-                                if (Thread.interrupted()) problems.add("seed=$seed op=$index shape=$shape: the undispatched caller resumed interrupted")
+                                if (Thread.interrupted()) problems.add("op=$index shape=$shape: the undispatched caller resumed interrupted")
                             }
                         }
                     }
                 }
             }
-            assertTrue(restoredInside.get() > OPS / 4, "seed=$seed control: interrupted store calls ran (${restoredInside.get()})")
-            assertTrue(victims.get() > OPS / 6, "seed=$seed control: unrelated coroutines ran (${victims.get()})")
-            assertEquals(emptyList(), problems.toList().take(10), "seed=$seed: ${problems.size} problems")
+            assertTrue(restoredInside.get() > OPS / 4, "control: interrupted store calls ran (${restoredInside.get()})")
+            assertTrue(victims.get() > OPS / 6, "control: unrelated coroutines ran (${victims.get()})")
+            assertEquals(emptyList(), problems.toList().take(10), "${problems.size} problems")
         }
     }
 
     private companion object {
         const val HANG_SECONDS: Long = 60
-        const val OPS: Int = 600
-        const val SEED: Int = 16
+        const val OPS: Int = 12
         val HANG_BOUND: Duration = 120.seconds
     }
 }

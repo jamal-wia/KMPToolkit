@@ -119,12 +119,13 @@ class MultipartResourcesRound6AdversarialTest {
         sockets.assertAllClosed(server)
         val fdsBefore: Long = openFds()
         val threadsBefore: Int = Thread.getAllStackTraces().size
-        repeat(25) { modes.forEach(::run) }
+        // One more round than the slack, so a leak in a single outcome fails.
+        repeat(ROUNDS) { modes.forEach(::run) }
         sockets.assertAllClosed(server) // every socket, on every host; a stack's idle connections wind down here
         val fdsAfter: Long = openFds()
         val threadsAfter: Int = Thread.getAllStackTraces().size
-        assertTrue(fdsAfter - fdsBefore <= 8, "open descriptors grew from $fdsBefore to $fdsAfter over 200 transfers")
-        assertTrue(threadsAfter - threadsBefore <= 8, "threads grew from $threadsBefore to $threadsAfter over 200 transfers")
+        assertTrue(fdsAfter - fdsBefore <= 8, "open descriptors grew from $fdsBefore to $fdsAfter over ${ROUNDS * modes.size} transfers")
+        assertTrue(threadsAfter - threadsBefore <= 8, "threads grew from $threadsBefore to $threadsAfter over ${ROUNDS * modes.size} transfers")
     }
 
     @Test
@@ -140,9 +141,13 @@ class MultipartResourcesRound6AdversarialTest {
         sockets.assertAllClosed(server)
         val fdsBefore: Long = openFds()
         val threadsBefore: Int = Thread.getAllStackTraces().size
-        repeat(30) { one() }
+        repeat(10) { one() }
         sockets.assertAllClosed(server)
-        assertTrue(openFds() - fdsBefore <= 8, "descriptors grew from $fdsBefore to ${openFds()} over 30 watched transfers")
-        assertTrue(Thread.getAllStackTraces().size - threadsBefore <= 8, "threads grew over 30 watched transfers")
+        assertTrue(openFds() - fdsBefore <= 8, "descriptors grew from $fdsBefore to ${openFds()} over 10 watched transfers")
+        assertTrue(Thread.getAllStackTraces().size - threadsBefore <= 8, "threads grew over 10 watched transfers")
+    }
+
+    private companion object {
+        const val ROUNDS: Int = 9
     }
 }

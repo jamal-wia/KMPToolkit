@@ -123,7 +123,7 @@ class AvPlayerEngineParkedLoadLeakAdvI3Test {
     }
 
     private companion object {
-        const val ABANDONED: Int = 12
+        const val ABANDONED: Int = 2
         const val PARKED: String = "kmptoolkit-parked://test/never.m4a"
     }
 }

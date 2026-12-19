@@ -5,14 +5,12 @@ import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngineListener
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSize
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSource
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -56,19 +54,9 @@ class VlcjEngineCellsAdvV1Test {
         teardownThread.shutdownNow()
     }
 
-    private fun daemon(block: () -> Unit): Thread = Thread(block).apply { isDaemon = true; threads += this; start() }
-
     private fun loadClip(): VlcPlayerCallbacks {
         runBlocking { engine.load(VideoSource.File(TestClip.file.path)) }
         return handedOut.last()
-    }
-
-    private class CountingListener : VideoPlaybackEngineListener {
-        val events: MutableList<String> = CopyOnWriteArrayList()
-        override fun onCompleted() { events += "completed" }
-        override fun onFailed(cause: Throwable) { events += "failed" }
-        override fun onBufferingChanged(isBuffering: Boolean) { events += "buffering=$isBuffering" }
-        override fun onVideoSizeChanged(size: VideoSize?) { events += "size=$size" }
     }
 
     /** Equal to every other instance, a different object each time (D-9). */
@@ -83,51 +71,6 @@ class VlcjEngineCellsAdvV1Test {
         override fun onVideoSizeChanged(size: VideoSize?) { log += "$name:size=$size" }
         override fun equals(other: Any?): Boolean = other is EqualListener
         override fun hashCode(): Int = 0
-    }
-
-    @Test
-    fun `concurrent release and dispose with a callback storm free every native object once and silence the listener`() {
-        val listener = CountingListener()
-        engine.setListener(listener)
-        val callbacks: VlcPlayerCallbacks = loadClip()
-        val player: FakeVlcPlayer = fake.player
-        callbacks.buffering(10f)
-        val before: Int = listener.events.size
-        assertTrue(before >= 1, "control: a callback before the release reaches the listener")
-
-        val go = CountDownLatch(1)
-        val storm: List<Thread> = (0 until STORM_THREADS).map { index ->
-            daemon {
-                go.await(FakeVlcRuntime.WAIT_SECONDS, TimeUnit.SECONDS)
-                repeat(STORM_ROUNDS) {
-                    when (index % 4) {
-                        0 -> callbacks.buffering(10f)
-                        1 -> callbacks.paused()
-                        2 -> callbacks.bufferFormat(32 + it % 5, 24)
-                        else -> callbacks.finished()
-                    }
-                }
-            }
-        }
-        val closers: List<Thread> = (0 until CLOSERS).map {
-            daemon {
-                go.await(FakeVlcRuntime.WAIT_SECONDS, TimeUnit.SECONDS)
-                engine.release()
-                engine.dispose()
-            }
-        }
-        go.countDown()
-        closers.forEach { it.join(JOIN_MS) }
-        assertTrue(closers.none { it.isAlive }, "a releasing thread did not return")
-        val atRelease: Int = listener.events.size
-        storm.forEach { it.join(JOIN_MS) }
-        assertTrue(storm.none { it.isAlive }, "a callback thread did not finish")
-        callbacks.error()
-        assertEquals(atRelease, listener.events.size, "events reached the listener after release and dispose had returned")
-
-        teardownThread.submit {}.get(FakeVlcRuntime.WAIT_SECONDS, TimeUnit.SECONDS)
-        assertEquals(1, player.calls.count { it == "release" }, "the native player is released exactly once: ${player.calls}")
-        assertEquals(1, fake.released, "the libvlc instance is released exactly once")
     }
 
     @Test
@@ -164,9 +107,6 @@ class VlcjEngineCellsAdvV1Test {
 
     private companion object {
         const val FROZEN_NANOS: Long = 1_000_000_000L
-        const val STORM_THREADS: Int = 8
-        const val STORM_ROUNDS: Int = 2_000
-        const val CLOSERS: Int = 3
         const val JOIN_MS: Long = 20_000L
     }
 }

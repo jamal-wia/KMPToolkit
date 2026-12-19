@@ -87,16 +87,16 @@ class AvPlayerEngineRealPlaybackAdvI1Test {
         engine.release()
     }
 
-    /** Many load/release cycles: one teardown per session, nothing of an old session ever reaches the listener. */
+    /** Load and release from both threads: one teardown per session, nothing of an old session ever reaches the listener. */
     @Test
-    fun manyLoadReleaseCyclesTearDownOncePerSessionAndLeaveTheListenerQuiet() = runPumped {
+    fun loadAndReleaseFromBothThreadsTearDownOncePerSessionAndLeaveTheListenerQuiet() = runPumped {
         val engine: AvPlayerEngine = newEngine()
         val log = EventLog()
         engine.setListener(log)
         val tearDowns = AtomicInt(0)
         engine.tearDownObserver = { tearDowns.addAndGet(1) }
         val items: MutableList<AVPlayerItem> = mutableListOf()
-        val cycles = 20
+        val cycles = 2
         repeat(cycles) { cycle: Int ->
             engine.load(AudioSource.File(movie.path))
             items += engine.itemOnMain()

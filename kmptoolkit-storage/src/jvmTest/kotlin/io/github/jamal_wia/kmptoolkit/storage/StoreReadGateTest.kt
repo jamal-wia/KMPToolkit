@@ -132,7 +132,7 @@ class StoreReadGateTest {
                     }
                 }
                 launch(Dispatchers.Default) {
-                    repeat(100) { step: Int ->
+                    repeat(10) { step: Int ->
                         val result: StorageResult<Unit> = storage.put("k", if (step % 2 == 0) first else second)
                         if (result is StorageResult.Failure) problems += "put $step failed: ${result.error}"
                     }

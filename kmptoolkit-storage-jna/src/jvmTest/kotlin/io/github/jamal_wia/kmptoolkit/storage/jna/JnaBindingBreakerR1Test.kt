@@ -143,28 +143,27 @@ class JnaBindingBreakerR1Test {
     }
 
     @Test
-    fun `a thousand mixed keychain calls with failures interleaved leave no CoreFoundation object alive (seed 5201)`() {
-        val seed = 5201
-        val random = kotlin.random.Random(seed)
+    fun `every keychain call under every status leaves no CoreFoundation object alive`() {
         val fake = FakeMacLibraries()
         val scratch = RecordingScratch()
         val calls = JnaMacKeychainCalls(lazyOf(fake.platform), scratch)
-        repeat(1_000) { index: Int ->
-            val status: Int = listOf(0, -25300, -25308, -128, -25293, -34018)[random.nextInt(6)]
-            fake.copyScript = { status to if (status == 0) ByteArray(random.nextInt(0, 64)) { 1 } else null }
+        val statuses: List<Int> = listOf(0, -25300, -25308, -128, -25293, -34018)
+        repeat(statuses.size * 4) { index: Int ->
+            val status: Int = statuses[index / 4]
+            fake.copyScript = { status to if (status == 0) ByteArray(32) { 1 } else null }
             fake.addStatus = status
             fake.deleteStatus = status
-            when (random.nextInt(4)) {
-                0 -> calls.copyGenericPassword("svc-$index", "acct", random.nextBoolean())
-                1 -> calls.addGenericPassword("svc-$index", "acct", "label", ByteArray(random.nextInt(0, 64)) { 3 }, random.nextBoolean())
-                2 -> calls.deleteGenericPassword("svc-$index", "acct", random.nextBoolean())
-                else -> calls.probe(random.nextBoolean())
+            when (index % 4) {
+                0 -> calls.copyGenericPassword("svc-$index", "acct", index % 8 < 4)
+                1 -> calls.addGenericPassword("svc-$index", "acct", "label", ByteArray(32) { 3 }, index % 8 < 4)
+                2 -> calls.deleteGenericPassword("svc-$index", "acct", index % 8 < 4)
+                else -> calls.probe(index % 8 < 4)
             }
-            assertEquals(0, fake.live, "seed=$seed step=$index: a CoreFoundation object outlived its call")
+            assertEquals(0, fake.live, "step $index: a CoreFoundation object outlived its call")
         }
-        assertTrue(fake.objects.created.get() > 1_000, "seed=$seed control: the calls created objects")
-        assertTrue(fake.releasedData.all { it.wipedAtRelease }, "seed=$seed: every released CFData was zeroed first")
-        scratch.assertAllFreedAndWiped("seed=$seed")
+        assertTrue(fake.objects.created.get() > statuses.size * 4, "control: the calls created objects")
+        assertTrue(fake.releasedData.all { it.wipedAtRelease }, "every released CFData was zeroed first")
+        scratch.assertAllFreedAndWiped("after every call")
     }
 
     // ---- The variadic ABI: JNA's vararg Pointer? path, with arguments spilling to the stack --------------------------

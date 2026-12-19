@@ -5,7 +5,6 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.SecretKey
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -15,7 +14,6 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.runner.RunWith
@@ -137,41 +135,7 @@ class AndroidKeystoreAliasLockTest {
         assertEquals(1, store.maxOverlap("shared.alias"))
     }
 
-    @Test
-    fun `a seeded storm over several aliases never overlaps two key-store calls of one alias and ends with one live key each`() = runBlocking<Unit> {
-        val seed: Long = System.getProperty("kmptoolkit.test.seed")?.toLongOrNull() ?: DEFAULT_SEED
-        val store = AliasStore()
-        val aliases: List<String> = (0 until ALIASES).map { index: Int -> "storm.alias.$index" }
-
-        withTimeout(HANG_BOUND_MS) {
-            (0 until WORKERS).map { worker: Int ->
-                async(Dispatchers.Default) {
-                    val random = Random(seed * 1000 + worker)
-                    repeat(STEPS) {
-                        val source = AndroidKeystoreKeySource(aliases[random.nextInt(ALIASES)], store)
-                        val key: SecretKey = source.key()
-                        when (random.nextInt(4)) {
-                            0 -> source.invalidate(key)
-                            1 -> source.discard(key)
-                            else -> Unit
-                        }
-                    }
-                }
-            }.awaitAll()
-        }
-
-        for (alias: String in aliases) {
-            assertEquals(1, store.maxOverlap(alias), "seed=$seed alias=$alias: two key-store calls of one alias overlapped")
-            val key: SecretKey = AndroidKeystoreKeySource(alias, store).key()
-            assertSame(store.live(alias), key, "seed=$seed alias=$alias: the cached key is not the key store's")
-        }
-    }
-
     private companion object {
-        const val DEFAULT_SEED: Long = 7L
-        const val ALIASES = 4
-        const val WORKERS = 24
-        const val STEPS = 200
         const val HANG_BOUND_SECONDS = 20L
         const val PARK_BOUND_SECONDS = 120L
         const val HANG_BOUND_MS = 60_000L

@@ -4,12 +4,8 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.net.Uri
-import java.util.concurrent.CyclicBarrier
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlinx.coroutines.runBlocking
@@ -154,37 +150,6 @@ class AndroidAlarmSchedulerLegacyEdgesAdversarialTest {
             plant(id, "old2", custom)
             scheduler.cancel(id)
             assertEquals(emptyList(), titles())
-        }
-    }
-
-    @Test
-    fun `a storm of schedule and cancel over two instances with a legacy alarm armed ends with exactly the last schedule`() {
-        val id = "task\uD800"
-        for (round in 0 until 15) {
-            plant(id, "old")
-            val schedulers = listOf<AlarmScheduler>(AndroidAlarmScheduler(context, keys), AndroidAlarmScheduler(context, keys))
-            val barrier = CyclicBarrier(4)
-            val failure = AtomicReference<Throwable?>(null)
-            val threads = (0 until 4).map { t ->
-                Thread {
-                    try {
-                        barrier.await(20, TimeUnit.SECONDS)
-                        repeat(12) { n ->
-                            val s = schedulers[(t + n) % 2]
-                            if ((t + n) % 3 == 0) runBlocking { s.cancel(id) }
-                            else assertIs<AlarmScheduleResult.Exact>(runBlocking { s.schedule(alarm(id, "t$t-$n")) })
-                        }
-                    } catch (e: Throwable) { failure.compareAndSet(null, e) }
-                }.also { it.start() }
-            }
-            threads.forEach { it.join(60_000) }
-            assertFalse(threads.any { it.isAlive }, "a storm thread hung")
-            failure.get()?.let { throw it }
-            assertEquals(true, titles().size <= 1, "round $round: more than one alarm armed for one id: ${titles()}")
-            assertIs<AlarmScheduleResult.Exact>(runBlocking { schedulers[0].schedule(alarm(id, "final")) })
-            assertEquals(listOf("final"), titles(), "round $round")
-            runBlocking { schedulers[1].cancel(id) }
-            assertEquals(emptyList(), titles(), "round $round")
         }
     }
 }

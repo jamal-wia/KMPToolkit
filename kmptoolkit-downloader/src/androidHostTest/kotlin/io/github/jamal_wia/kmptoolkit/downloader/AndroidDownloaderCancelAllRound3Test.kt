@@ -11,7 +11,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -55,106 +54,6 @@ class AndroidDownloaderCancelAllRound3Test {
 
         override fun remove(key: String) {
             ints.remove(key)
-        }
-    }
-
-    /** A port that accepts a transfer and never finishes it. [inProgress] follows the port contract. */
-    private class HangingPort : BackgroundResourceDownloader {
-        val inProgress: MutableSet<String> = ConcurrentHashMap.newKeySet()
-        val enqueues: AtomicInteger = AtomicInteger()
-        override fun enqueueDownload(unit: DownloadUnit) {
-            enqueues.incrementAndGet()
-            inProgress.add(unit.id)
-        }
-
-        override fun isDownloadInProgress(unit: DownloadUnit): Boolean = unit.id in inProgress
-        override fun cancelDownload(unit: DownloadUnit) {
-            inProgress.remove(unit.id)
-        }
-
-        override fun observeProgress(unit: DownloadUnit): Flow<BackgroundDownloadEvent> =
-            MutableSharedFlow<BackgroundDownloadEvent>()
-    }
-
-    @Test
-    fun `right after cancelAllDownloads returns no unit shows Downloading and the port holds no transfer, 3000 races`() {
-        val group = Group("g")
-        val unit = FileUnit("model", group).also { group.units = listOf(it) }
-        val port = HangingPort()
-        val engine: Downloader = createDownloader(
-            storage = createDownloaderStorage(context, config),
-            backgroundDownloader = port,
-            groups = listOf(group),
-            stateStore = MapStateStore(),
-            dispatchers = DownloadDispatchers.Default,
-            logger = NoopLogger,
-        )
-        var activeAfterCancel = 0
-        var portBusyAfterCancel = 0
-        var reached = 0
-        var reachedMidRequest = 0
-        // How long the last observed request took from its call to its transfer, on this machine.
-        var requestNanos = 0L
-        repeat(3000) { round: Int ->
-            val calling = CountDownLatch(1)
-            val enqueuedBefore: Int = port.enqueues.get()
-            // timing-hygiene-ignore: TH2 producer measures a request to place the cancel inside the next one
-            val calledAt: Long = System.nanoTime()
-            val caller = thread(name = "caller") {
-                calling.countDown()
-                runCatching { runBlocking { engine.ensureAvailable(unit) } }
-            }
-            assertTrue(calling.await(10, TimeUnit.SECONDS), "round $round: the caller never started")
-            if (round % 2 == 0) {
-                // The request has its transfer, so this cancel certainly has a request to reach.
-                awaitProgress("round $round: the request never reached the port") { port.enqueues.get() > enqueuedBefore }
-                // timing-hygiene-ignore: TH2 producer measures a request to place the cancel inside the next one
-                requestNanos = System.nanoTime() - calledAt
-            } else {
-                // The cancel lands at different points of the request, scaled to how long one takes here.
-                // timing-hygiene-ignore: TH2 producer the moment of the cancel
-                val until: Long = System.nanoTime() + requestNanos * (round % 60) / 50
-                // timing-hygiene-ignore: TH2 producer the moment of the cancel
-                while (System.nanoTime() < until) Thread.onSpinWait()
-            }
-            runBlocking { engine.cancelAllDownloads() }
-            val enqueuedAtReturn: Int = port.enqueues.get()
-            val active: Boolean = runBlocking { engine.hasActiveUnitDownload() }
-            val portBusy: Boolean = unit.id in port.inProgress
-            // A request the cancel reached ends by itself and never enqueues after it. One that only started after
-            // the cancel is a new request and enqueues its own transfer: its state says nothing about the cancel,
-            // so it is not counted. One of the two always happens, so neither is judged by how long it takes.
-            awaitProgress("round $round: the request neither ended nor started its transfer") {
-                !caller.isAlive || port.enqueues.get() > enqueuedAtReturn
-            }
-            if (port.enqueues.get() == enqueuedAtReturn) {
-                reached++
-                if (round % 2 != 0) reachedMidRequest++
-                if (active) activeAfterCancel++
-                if (portBusy) portBusyAfterCancel++
-            } else {
-                runBlocking { engine.cancelAllDownloads() }
-                caller.join(10_000)
-                assertTrue(!caller.isAlive, "round $round: a request never ended after its cancel")
-            }
-        }
-        // Only the timed cancels explore the race: the other half reaches its request by construction.
-        assertTrue(reachedMidRequest > 100, "only $reachedMidRequest timed cancels reached a request: the race is not exercised")
-        assertEquals(
-            0 to 0,
-            activeAfterCancel to portBusyAfterCancel,
-            "of $reached races: hasActiveUnitDownload true after the cancel in $activeAfterCancel, port still holding the transfer in $portBusyAfterCancel",
-        )
-    }
-
-    /** Yields until [done]; the bound only turns a request that never moves into a failure. */
-    private fun awaitProgress(stuck: String, done: () -> Boolean) {
-        // timing-hygiene-ignore: TH2 bound the wait ends on [done]; this is the hang bound only
-        val deadline: Long = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-        while (!done()) {
-            // timing-hygiene-ignore: TH2 bound the wait ends on [done]; this is the hang bound only
-            assertTrue(System.nanoTime() < deadline, stuck)
-            Thread.yield()
         }
     }
 

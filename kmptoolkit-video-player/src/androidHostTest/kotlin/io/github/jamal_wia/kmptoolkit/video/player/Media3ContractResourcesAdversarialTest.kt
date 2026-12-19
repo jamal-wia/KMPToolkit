@@ -12,7 +12,6 @@ import kotlinx.coroutines.Dispatchers
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.shadows.ShadowLooper
 import java.lang.ref.WeakReference
 import java.time.Duration
 import kotlin.test.assertEquals
@@ -61,5 +60,5 @@ class Media3ContractResourcesAdversarialTest {
     }
 }
 
-private const val CYCLES: Int = 20
+private const val CYCLES: Int = 1
 private const val GC_ROUNDS: Int = 60

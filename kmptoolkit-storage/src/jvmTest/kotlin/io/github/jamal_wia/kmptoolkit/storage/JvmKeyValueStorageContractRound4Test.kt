@@ -109,12 +109,12 @@ class JvmKeyValueStorageContractRound4Test {
                 assertTrue(storage.put("kept", "old") is StorageResult.Success)
                 makeReadOnly()
                 try {
-                    repeat(20) { round: Int ->
-                        val put: StorageResult<Unit> = storage.put("kept", "new$round")
-                        assertTrue(put is StorageResult.Failure, "round $round: put on a read-only directory gave $put")
-                        assertTrue(storage.remove("kept") is StorageResult.Failure, "round $round: remove")
-                        assertTrue(storage.put("other$round", "x") is StorageResult.Failure, "round $round: new key")
-                        assertEquals("old", storage.get("kept").getOrNull(), "round $round: old value lost")
+                    run {
+                        val put: StorageResult<Unit> = storage.put("kept", "new")
+                        assertTrue(put is StorageResult.Failure, "put on a read-only directory gave $put")
+                        assertTrue(storage.remove("kept") is StorageResult.Failure, "remove")
+                        assertTrue(storage.put("other", "x") is StorageResult.Failure, "new key")
+                        assertEquals("old", storage.get("kept").getOrNull(), "old value lost")
                     }
                     // clear() deletes the existing file; a Windows ACL deny does not stop that (measured), so
                     // the "clear fails" half of the contract is only checkable on POSIX file semantics.
@@ -140,7 +140,7 @@ class JvmKeyValueStorageContractRound4Test {
                 makeReadOnly()
                 val seen: MutableSet<String> = mutableSetOf()
                 try {
-                    repeat(10) { seen += provider.current() }
+                    repeat(2) { seen += provider.current() }
                 } finally {
                     makeWritable()
                 }

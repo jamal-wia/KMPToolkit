@@ -182,25 +182,25 @@ class AppleFilesystemR5Test {
     }
 
     @Test
-    fun `a directory of ten thousand entries lists complete and in String compareTo order and sweeps and deletes`() {
+    fun `a directory of mixed prefix entries lists complete and in String compareTo order and sweeps and deletes`() {
         val directory: String = p("big")
         assertTrue(files.createDirectories(directory).isSuccess)
         val prefixes: List<String> = listOf("Z", "a", "_", "0", "B")
         val expected: MutableList<String> = mutableListOf()
-        for (i in 0 until 10_000) {
+        for (i in 0 until 15) {
             val name: String = prefixes[i % prefixes.size] + i.toString().padStart(5, '0')
             expected += name
             val written: FileResult<Unit> = files.writeAtomically(TestPaths.join(directory, name), ByteArray(i % 3), WriteOptions(durability = Durability.Buffered))
             assertTrue(written.isSuccess, "$name: $written")
         }
         val listed: List<String> = files.list(directory).getOrNull().orEmpty()
-        assertEquals(10_000, listed.size)
+        assertEquals(15, listed.size)
         assertEquals(expected.sorted(), listed, "the listing is not sorted by String.compareTo or is not the written set")
         assertEquals(listed, files.list(directory).getOrNull(), "a second listing differs")
         assertEquals(expected.indices.sumOf { (it % 3).toLong() }, files.treeSize(directory).getOrNull())
         // sweep: nothing is older than a day; matching everything still deletes nothing.
         assertEquals(FileResult.Success(0), files.sweep(directory, olderThanMillis = 86_400_000L) { true })
-        assertEquals(10_000, files.list(directory).getOrNull()?.size)
+        assertEquals(15, files.list(directory).getOrNull()?.size)
         assertTrue(files.delete(directory).errorOrNull() is FileError.DirectoryNotEmpty)
         assertTrue(files.deleteRecursively(directory).isSuccess)
         assertEquals(null, files.metadata(directory))

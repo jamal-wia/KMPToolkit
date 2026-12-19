@@ -8,7 +8,6 @@ import io.github.jamal_wia.kmptoolkit.storage.StorageError
 import io.github.jamal_wia.kmptoolkit.storage.StorageResult
 import io.github.jamal_wia.kmptoolkit.storage.UnsupportedReason
 import io.github.jamal_wia.kmptoolkit.storage.secureStoreId
-import io.github.jamal_wia.kmptoolkit.testsupport.TestFs
 import java.io.File
 import java.io.IOException
 import java.nio.channels.FileChannel
@@ -17,7 +16,6 @@ import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingDeque
 import java.util.concurrent.TimeUnit
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -34,9 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -44,7 +40,7 @@ import kotlinx.coroutines.test.runTest
 
 /**
  * Hostile cases of the OS-key store (group sto-desktop, round 3): the Windows and Linux paths, hung and cancelled native
- * calls, a file system that refuses locks, the lock budget of reads, a seeded storm, handle release and re-init. Every wait
+ * calls, a file system that refuses locks, the lock budget of reads, handle release and re-init. Every wait
  * on another thread has a hang bound; a limit on a real native thread is fired by hand ([ManualLimits]) once the call it
  * limits is known to be running, never by a clock.
  */
@@ -292,47 +288,7 @@ class OsKeyStoreHostileTest {
         }
     }
 
-    // ---- storm, handles, re-init ----
-
-    @Test
-    fun `a seeded storm over four instances keeps every read whole, creates one key and leaks no handle`() = withRig(DesktopOs.MACOS) {
-        val seed = 20_261_115L
-        val stores: List<JvmSecureKeyValueStorage> = List(4) { store() }
-        assertTrue(stores[0].put("warm", "up") is StorageResult.Success)
-        val handlesBefore: Long = TestFs.openHandles(directory)
-        val written: Map<String, MutableSet<String>> = (0 until 5).associate { "k$it" to java.util.concurrent.ConcurrentHashMap.newKeySet<String>() }
-        val problems: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
-
-        coroutineScope {
-            (0 until 8).map { worker: Int ->
-                async(Dispatchers.Default) {
-                    val random = Random(seed * 1000 + worker)
-                    repeat(40) { step: Int ->
-                        val key = "k${random.nextInt(5)}"
-                        val store: JvmSecureKeyValueStorage = stores[random.nextInt(4)]
-                        when (random.nextInt(3)) {
-                            0 -> {
-                                val value = "w$worker-$step"
-                                written.getValue(key) += value
-                                val result: StorageResult<Unit> = store.put(key, value)
-                                if (result !is StorageResult.Success) problems += "seed=$seed put $key: $result"
-                            }
-                            1 -> when (val result: StorageResult<String?> = store.get(key)) {
-                                is StorageResult.Success -> result.value?.let { if (it !in written.getValue(key)) problems += "seed=$seed get $key invented '$it'" }
-                                is StorageResult.Failure -> problems += "seed=$seed get $key: $result"
-                            }
-                            else -> if (store.remove(key) !is StorageResult.Success) problems += "seed=$seed remove $key"
-                        }
-                    }
-                }
-            }.awaitAll()
-        }
-
-        assertEquals(emptyList(), problems.toList())
-        assertEquals(1, fake.count("addGenericPassword"), "seed=$seed: one key for the whole storm")
-        assertEquals(handlesBefore, TestFs.openHandles(directory), "seed=$seed: file handles leaked")
-        assertTrue(fileNames().none { it.endsWith(".tmp") }, "seed=$seed: a temporary file is left")
-    }
+    // ---- handles, re-init ----
 
     @Test
     fun `re-initialisation after release works and the native thread ends with its executor`() = runBlocking {

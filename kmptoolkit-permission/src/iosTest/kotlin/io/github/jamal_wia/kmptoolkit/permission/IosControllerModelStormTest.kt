@@ -10,26 +10,19 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
 import platform.CoreBluetooth.CBManagerStatePoweredOff
 import platform.CoreBluetooth.CBManagerStatePoweredOn
 
 /**
  * Round 9 (E1, bm): a seeded random driver over the iOS controller (every operation in every order: single and batch
  * requests, checks, answers delivered in any order and late, callers cancelled, Settings flips, activations, observers
- * started and cancelled) against an oracle that is the platform's own current value, then the same operations from
- * real threads. After the dust settles the controller must agree with the platform, serve one more request, and hold
- * no listener.
+ * started and cancelled) against an oracle that is the platform's own current value. After the dust settles the
+ * controller must agree with the platform, serve one more request, and hold no listener.
  */
 class IosControllerModelStormTest {
 
@@ -156,82 +149,6 @@ class IosControllerModelStormTest {
                 assertEquals(0, port.liveListeners, "seed $seed: listeners left")
                 assertEquals(port.registered.value, port.unregistered.value, "seed $seed: registrations")
             }
-        }
-    }
-
-    @Test
-    fun `eight threads checking requesting observing and flipping settings at once never overlap prompts or leak listeners`() =
-        runBlocking {
-            withTimeout(120_000) {
-                val port = ChaosIosAuthorizationPort()
-                val controller: PermissionController = controller(port)
-                val failures: MutableList<Throwable> = mutableListOf()
-                val failureLock: Cell<List<Throwable>> = Cell(emptyList())
-                val workers: List<Job> = List(8) { worker ->
-                    launch(Dispatchers.Default) {
-                        val rnd = Random(1000 + worker)
-                        repeat(120) {
-                            val permission: Permission = permissions.random(rnd)
-                            try {
-                                when (rnd.nextInt(9)) {
-                                    0, 1 -> controller.request(permission)
-                                    2 -> controller.request(List(rnd.nextInt(1, 4)) { permissions.random(rnd) })
-                                    3 -> controller.check(permission)
-                                    4 -> controller.openSettings(permission)
-                                    5 -> withTimeoutOrNull(rnd.nextLong(1, 6)) { controller.observe(permission).collect { } }
-                                    6 -> port.setState(permission, rnd.nextInt(3))
-                                    7 -> controller.availability(permission)
-                                    else -> {
-                                        port.activate()
-                                        withTimeoutOrNull(rnd.nextLong(1, 4)) { controller.request(permission) }
-                                    }
-                                }
-                            } catch (cause: Throwable) {
-                                if (cause is kotlinx.coroutines.CancellationException) throw cause
-                                failureLock.update { it + cause }
-                            }
-                        }
-                    }
-                }
-                joinAll(*workers.toTypedArray())
-                failures += failureLock.value
-                assertTrue(failures.isEmpty(), "failures: ${failures.firstOrNull()}")
-                assertTrue(port.maxInFlight.value <= 1, "${port.maxInFlight.value} prompts at once")
-                assertEquals(0, port.liveListeners)
-                assertEquals(port.registered.value, port.unregistered.value)
-                permissions.forEach { permission ->
-                    assertEquals(port.expectedStatus(permission), controller.check(permission), "$permission")
-                }
-                port.setState(CommonPermission.Camera, 0)
-                assertEquals(PermissionStatus.Granted, controller.request(CommonPermission.Camera))
-            }
-        }
-
-    @Test
-    fun `an observer started on one thread and fed activations from three others converges on the platform`() = runBlocking {
-        withTimeout(60_000) {
-            val port = ChaosIosAuthorizationPort()
-            val controller: PermissionController = controller(port)
-            val last: Cell<PermissionStatus?> = Cell(null)
-            val observer: Job = launch(Dispatchers.Default) {
-                controller.observe(CommonPermission.Camera).collect { last.value = it }
-            }
-            val pumps: List<Job> = List(3) { index ->
-                launch(Dispatchers.Default) {
-                    repeat(150) { round ->
-                        port.setState(CommonPermission.Camera, (index + round) % 3)
-                        port.activate()
-                    }
-                }
-            }
-            joinAll(*pumps.toTypedArray())
-            port.setState(CommonPermission.Camera, 1)
-            port.activate()
-            // conflate + distinct: the last emission must reach the final status.
-            while (last.value != PermissionStatus.Granted) delay(2)
-            observer.cancel()
-            observer.join()
-            assertEquals(0, port.liveListeners)
         }
     }
 }

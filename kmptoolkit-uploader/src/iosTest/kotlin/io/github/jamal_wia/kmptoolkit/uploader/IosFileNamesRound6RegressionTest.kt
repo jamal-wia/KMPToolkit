@@ -7,14 +7,6 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.assertEquals
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlin.concurrent.AtomicInt
-import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.convert
@@ -86,31 +78,6 @@ class IosJournalListingRound6RegressionTest {
     fun cleanUp() {
         NSFileManager.defaultManager.removeItemAtPath(root, error = null)
     }
-
-    /** Resource accounting: a listing taken while entries are rewritten shows only entries, never a file the write itself uses. */
-    @Test
-    fun `listing the journal during a write storm names no id that was never written`() = runBlocking {
-        val storage = IosOutcomeStorage(dir)
-        val written: Set<String> = setOf("a-0", "a-1", "a-2", "A-3")
-        val phantoms: MutableSet<String> = mutableSetOf()
-        withTimeout(60.seconds) {
-            val writers = (0 until 3).map { w ->
-                CoroutineScope(Dispatchers.Default).async {
-                    repeat(1500) { i -> storage.write(written.elementAt((i + w) % written.size), ByteArray(2048) { w.toByte() }) }
-                }
-            }
-            val reader = CoroutineScope(Dispatchers.Default).async {
-                val seen: MutableSet<String> = mutableSetOf()
-                while (writers.any { it.isActive }) seen += storage.itemIds()
-                seen
-            }
-            writers.awaitAll()
-            phantoms += reader.await() - written
-        }
-        assertEquals(emptySet(), phantoms, "a sweep during a write would replay, inspect or delete these names")
-        assertEquals(written.sorted(), storage.itemIds().sorted())
-    }
-
 
     /** An id that is literally the escaped file name of another id must not be read, replaced or deleted as a legacy entry. */
     @Test

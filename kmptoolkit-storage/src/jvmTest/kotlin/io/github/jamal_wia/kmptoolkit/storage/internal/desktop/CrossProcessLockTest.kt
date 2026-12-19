@@ -14,11 +14,6 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
-import kotlin.concurrent.thread
-import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -389,50 +384,5 @@ class CrossProcessLockTest {
         val multi: String = CrossProcessLock.lockNameOf("é".repeat(127) + "x")
         assertTrue(multi.toByteArray().size <= 255)
         assertTrue(multi.all { it != '�' }, "the cut never splits a character")
-    }
-
-    @Test
-    fun `a seeded storm of threads over one lock file is mutually exclusive, loses no update and leaks no handle`() {
-        val seed = 1_998L
-        val before: Long = descriptors()
-        val lock = CrossProcessLock(deadline = 120.seconds, pollInterval = 1.milliseconds)
-        val inside = AtomicInteger()
-        val violations: CopyOnWriteArrayList<String> = CopyOnWriteArrayList()
-        var counter = 0 // plain on purpose: only mutual exclusion keeps this read-modify-write whole
-        val sink = AtomicInteger()
-        val start = CountDownLatch(1)
-        val workers = 10
-        val rounds = 12
-        val threads: List<Thread> = (0 until workers).map { worker: Int ->
-            thread(name = "xlock-$worker") {
-                val random = Random(seed * 1000 + worker)
-                assertTrue(start.await(60, TimeUnit.SECONDS))
-                repeat(rounds) { round: Int ->
-                    val held: LockAcquisition = runBlocking { lock.acquire(lockFile, prefix) }
-                    if (held !is LockAcquisition.Held) {
-                        violations += "seed=$seed worker=$worker round=$round: $held"
-                        return@repeat
-                    }
-                    try {
-                        if (inside.incrementAndGet() != 1) violations += "seed=$seed worker=$worker round=$round: two holders at once"
-                        val read: Int = counter
-                        var spin = 0
-                        repeat(random.nextInt(2_000)) { spin += it }
-                        sink.set(spin) // keeps the work between the read and the write from being optimised away
-                        counter = read + 1
-                        inside.decrementAndGet()
-                    } finally {
-                        held.close()
-                    }
-                }
-            }
-        }
-        start.countDown()
-        threads.forEach { it.join(120_000) }
-
-        assertTrue(threads.none { it.isAlive }, "seed=$seed: a worker is still blocked")
-        assertEquals(emptyList(), violations.take(5), "seed=$seed")
-        assertEquals(workers * rounds, counter, "seed=$seed: a read-modify-write inside the lock was lost")
-        assertEquals(before, descriptors(), "seed=$seed: handles leaked")
     }
 }

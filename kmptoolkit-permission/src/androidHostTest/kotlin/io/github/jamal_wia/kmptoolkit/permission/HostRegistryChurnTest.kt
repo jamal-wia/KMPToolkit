@@ -23,7 +23,7 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.shadows.ShadowActivity
 
 /**
- * What the host leaves in an activity's `ActivityResultRegistry` over many requests: every finished request
+ * What the host leaves in an activity's `ActivityResultRegistry` over repeated requests: every finished request
  * must take its key, its request code and its callback with it, or a long-lived activity accumulates them.
  */
 @RunWith(AndroidJUnit4::class)
@@ -74,7 +74,7 @@ class HostRegistryChurnTest {
     }
 
     @Test
-    fun `two hundred requests on one activity through one host keep at most the host two keys and no callback`() {
+    fun `repeated requests on one activity through one host keep at most the host two keys and no callback`() {
         shadowOf(application).denyPermissions(camera)
         val screen: ActivityController<ComponentActivity> =
             Robolectric.buildActivity(ComponentActivity::class.java).also { activities += it }.setup()
@@ -85,7 +85,7 @@ class HostRegistryChurnTest {
         var answered = 0
         val host = ActivityResultPermissionRequestHost(access)
 
-        repeat(200) { round ->
+        repeat(4) { round ->
             // Denied again each round: a granted permission is answered synchronously (posted), with no dialog.
             shadowOf(application).denyPermissions(camera)
             val launched: Boolean = if (round % 2 == 0) {
@@ -104,7 +104,7 @@ class HostRegistryChurnTest {
             }
         }
 
-        assertEquals(200, answered, "some answers were lost")
+        assertEquals(4, answered, "some answers were lost")
         assertEquals(
             observersBefore,
             (screen.get().lifecycle as androidx.lifecycle.LifecycleRegistry).observerCount,

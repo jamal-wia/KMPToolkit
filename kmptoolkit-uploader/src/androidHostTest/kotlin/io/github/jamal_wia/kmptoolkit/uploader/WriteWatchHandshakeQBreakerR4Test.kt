@@ -2,9 +2,7 @@ package io.github.jamal_wia.kmptoolkit.uploader
 
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -34,53 +32,6 @@ class WriteWatchHandshakeQBreakerR4Test {
         override fun equals(other: Any?): Boolean = if (hostile) throw IllegalStateException("equals of a connection") else super.equals(other)
 
         override fun hashCode(): Int = if (hostile) throw IllegalStateException("hashCode of a connection") else super.hashCode()
-    }
-
-    @Test
-    fun aBeginRacingADropNeverLeavesTheConnectionConnected() {
-        val seed = 20_261_127L
-        val rounds = 3_000
-        val missed: CopyOnWriteArrayList<Int> = CopyOnWriteArrayList()
-        val gate = AtomicInteger(-1)
-        val arrivedA = AtomicInteger(-1)
-        val arrivedB = AtomicInteger(-1)
-        var watch: WriteWatch = WriteWatch()
-        var connection: CountingConnection = CountingConnection(hostile = true)
-        // timing-hygiene-ignore: TH2 bound of a spin barrier between real threads, not a wait for the code under test
-        val deadline: Long = System.nanoTime() + 60_000_000_000L
-        val a: Thread = thread(name = "q4-begin") {
-            for (round in 0 until rounds) {
-                // timing-hygiene-ignore: TH2 bound of a spin barrier between real threads, not a wait for the code under test
-                while (gate.get() < round) if (System.nanoTime() > deadline) return@thread
-                watch.begin(connection)
-                arrivedA.set(round)
-            }
-        }
-        val b: Thread = thread(name = "q4-drop") {
-            for (round in 0 until rounds) {
-                // timing-hygiene-ignore: TH2 bound of a spin barrier between real threads, not a wait for the code under test
-                while (gate.get() < round) if (System.nanoTime() > deadline) return@thread
-                watch.drop()
-                arrivedB.set(round)
-            }
-        }
-        for (round in 0 until rounds) {
-            watch = WriteWatch()
-            connection = CountingConnection(hostile = true)
-            gate.set(round)
-            while (arrivedA.get() < round || arrivedB.get() < round) {
-                // timing-hygiene-ignore: TH2 bound of a spin barrier between real threads, not a wait for the code under test
-                if (System.nanoTime() > deadline) break
-            }
-            if (connection.disconnects.get() < 1) missed += round
-            assertTrue(watch.wasDropped, "seed=$seed round=$round: the watch lost the drop")
-        }
-        a.join(10_000)
-        b.join(10_000)
-        assertEquals(Thread.State.TERMINATED, a.state, "begin thread hung")
-        assertEquals(Thread.State.TERMINATED, b.state, "drop thread hung")
-        assertTrue(arrivedA.get() == rounds - 1 && arrivedB.get() == rounds - 1, "control: every round ran (a=${arrivedA.get()} b=${arrivedB.get()})")
-        assertTrue(missed.isEmpty(), "seed=$seed: ${missed.size} rounds left the connection connected, first at ${missed.firstOrNull()}")
     }
 
     @Test

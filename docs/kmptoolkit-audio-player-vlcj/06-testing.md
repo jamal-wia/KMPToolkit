@@ -35,7 +35,7 @@ Fixtures: `silence-8khz-1s.wav`, `silence-aac-3s.m4a` and `tone-440hz-1s.mp3`, a
 - `VlcAudioPlaybackRealMediaTest`: WAV, M4A, MP3 and a local file play to `Completed`; `RepeatMode.One` passes two
   cycles without `Completed`; volume 0 and 1 change nothing in the state; speed 1.5 holds after a pause and a resume; a
   seek while playing stays `Playing` and the track then completes.
-- `VlcAudioChurnRealMediaTest`: 200 prepare/unload cycles over a local file. What is counted is what the engine owns:
+- `VlcAudioPrepareUnloadRealMediaTest`: repeated prepare/unload over a local file. What is counted is what the engine owns:
   live sources (loads minus releases, counted by a decorator), threads named `kmptoolkit-*` (at most the engine's one
   teardown thread), non-daemon threads.
 - `VlcAudioLoadTimeoutRealMediaTest`: a local `HttpServer` that never answers ends a prepare with

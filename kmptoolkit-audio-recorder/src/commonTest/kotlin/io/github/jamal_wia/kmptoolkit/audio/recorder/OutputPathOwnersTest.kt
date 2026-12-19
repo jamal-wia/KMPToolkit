@@ -2,6 +2,7 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
@@ -101,5 +102,22 @@ class OutputPathOwnersTest {
         claimed.cancel()
         OutputPathOwners.release(next)
         OutputPathOwners.release(older)
+    }
+
+    @Test
+    fun `a delete that throws does not wedge the path`() = runTest(timeout = 10.seconds) {
+        val path = "/owners/throwing-delete.m4a"
+        val a = OutputPathClaim()
+        OutputPathOwners.claim(path, a)
+        assertFailsWith<IllegalStateException> {
+            OutputPathOwners.deleteIfOwner(path, a) { error("a delete that throws") }
+        }
+        OutputPathOwners.release(a)
+
+        val b = OutputPathClaim()
+        OutputPathOwners.claim(path, b)
+
+        assertTrue(OutputPathOwners.deleteIfOwner(path, b) {})
+        OutputPathOwners.release(b)
     }
 }

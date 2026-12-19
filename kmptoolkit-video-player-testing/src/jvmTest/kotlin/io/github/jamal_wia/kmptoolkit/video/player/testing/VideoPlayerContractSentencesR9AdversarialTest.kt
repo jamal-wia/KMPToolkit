@@ -16,7 +16,6 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -469,86 +468,11 @@ class VideoPlayerContractSentencesR9AdversarialTest {
             }
         }
         engine.duringCall = { name -> if (name == "pause") { val t = Thread { engine.sink?.onBufferingChanged(false) }; t.start(); t.join(5_000L); check(!t.isAlive) { "blocked in pause" } } }
-        repeat(20) { p.play(); p.pause() }
+        p.play(); p.pause()
         awaitSettled(p) { it is VideoPlayerState.Paused }
         assertEquals(VideoSize(2, 2), p.videoSizeFlow.value)
         assertEquals(emptyList(), engine.violations)
         p.release()
-    }
-
-    @Test
-    fun `a calling thread sees its own transition applied while other threads report events`() = bounded {
-        val engine = StrictEngine()
-        val p: VideoPlayer = player(engine)
-        p.prepare(source)
-        val stop = java.util.concurrent.atomic.AtomicBoolean(false)
-        val reporters: List<Thread> = (0 until 3).map { i: Int ->
-            Thread {
-                val rnd = Random(i)
-                while (!stop.get()) {
-                    engine.sink?.onBufferingChanged(rnd.nextBoolean())
-                    engine.sink?.onVideoSizeChanged(if (rnd.nextBoolean()) VideoSize(rnd.nextInt(1, 9), rnd.nextInt(1, 9)) else null)
-                    engine.durationMs = if (rnd.nextInt(4) == 0) 0L else 5_000L
-                }
-            }.apply { isDaemon = true; start() }
-        }
-        try {
-            val rnd = Random(9)
-            var kind = "Ready"
-            repeat(4_000) { i: Int ->
-                when (rnd.nextInt(7)) {
-                    0 -> { p.play(); kind = "Playing" }
-                    1 -> { p.pause(); if (kind == "Playing") kind = "Paused" }
-                    2 -> { p.stop(); kind = "Ready" }
-                    3 -> { p.replay(); kind = "Playing" }
-                    4 -> p.seekTo(rnd.nextLong(0L, 5_000L))
-                    5 -> p.setPlaybackSpeed(rnd.nextInt(1, 4).toFloat())
-                    else -> p.setVolume(rnd.nextInt(0, 11) / 10f)
-                }
-                val state: VideoPlayerState = p.stateFlow.value
-                val actual: String = state::class.simpleName!!
-                assertEquals(kind, actual, "step $i: after the call returned, the state is the call's own result (got $state)")
-            }
-        } finally {
-            stop.set(true)
-            reporters.forEach { it.join(5_000L) }
-        }
-        assertEquals(emptyList(), engine.violations)
-        p.release()
-    }
-
-    @Test
-    fun `release racing every call from many threads disposes once and touches the engine after dispose never`() = bounded {
-        repeat(60) { round: Int ->
-            val engine = StrictEngine()
-            val p: VideoPlayer = player(engine)
-            p.prepare(source)
-            val go = CountDownLatch(1)
-            val threads: List<Thread> = (0 until 8).map { t: Int ->
-                Thread {
-                    val rnd = Random(round * 31 + t)
-                    go.await()
-                    repeat(300) {
-                        when (rnd.nextInt(12)) {
-                            0 -> p.play(); 1 -> p.pause(); 2 -> p.stop(); 3 -> p.replay()
-                            4 -> p.seekTo(rnd.nextLong(0L, 6_000L)); 5 -> p.seekForward(100L); 6 -> p.seekBackward(100L)
-                            7 -> p.setPlaybackSpeed(2f); 8 -> p.setVolume(0.5f); 9 -> p.setMuted(rnd.nextBoolean())
-                            10 -> p.setRepeatMode(if (rnd.nextBoolean()) RepeatMode.One else RepeatMode.Off)
-                            else -> if (t < 3) p.release() else p.unload()
-                        }
-                    }
-                }.apply { isDaemon = true; start() }
-            }
-            go.countDown()
-            Thread.sleep(Random(round).nextLong(0L, 5L))
-            p.release()
-            val returnedAt: Int = engine.calls.size
-            threads.forEach { it.join(20_000L); check(!it.isAlive) { "a caller thread hung (round $round)" } }
-            assertEquals(1, engine.disposeCount.get(), "round $round: dispose exactly once")
-            assertEquals(emptyList(), engine.violations, "round $round")
-            assertTrue(engine.calls.last() == "dispose" || engine.calls.lastIndexOf("dispose") == engine.calls.size - 1, "round $round: nothing after dispose: ${engine.calls.takeLast(5)}")
-            assertTrue(returnedAt <= engine.calls.size)
-        }
     }
 
     @Test

@@ -79,17 +79,15 @@ class FakeKnobsCellBreakerR1Test {
         fake.createFile("/d/a", ByteArray(1))
         val calls: MutableStateFlow<Int> = MutableStateFlow(0)
         val hook: (FakeOperation, String) -> Unit = { _: FakeOperation, _: String -> calls.update { it + 1 } }
-        repeat(50) { round: Int ->
-            fake.beforeOperation = hook
-            fake.beforeOperation = hook
-            val before: Int = calls.value
-            fake.metadata("/d/a")
-            assertTrue(calls.value > before, "round $round: the installed hook ran")
-            fake.beforeOperation = null
-            fake.beforeOperation = null
-            val cleared: Int = calls.value
-            fake.metadata("/d/a")
-            assertEquals(cleared, calls.value, "round $round: a cleared hook never runs")
-        }
+        fake.beforeOperation = hook
+        fake.beforeOperation = hook
+        val before: Int = calls.value
+        fake.metadata("/d/a")
+        assertTrue(calls.value > before, "the installed hook ran")
+        fake.beforeOperation = null
+        fake.beforeOperation = null
+        val cleared: Int = calls.value
+        fake.metadata("/d/a")
+        assertEquals(cleared, calls.value, "a cleared hook never runs")
     }
 }

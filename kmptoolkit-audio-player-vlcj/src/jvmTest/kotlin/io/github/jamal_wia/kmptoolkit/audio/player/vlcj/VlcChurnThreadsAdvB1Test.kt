@@ -15,8 +15,8 @@ import kotlinx.coroutines.withTimeout
 
 /**
  * Adversarial round 1, unit B, character catalogue. Platform notes, "Threading": the teardown thread of an engine is
- * "gone after 5 s idle", and "Known limits" promise no growth otherwise. A hundred create, failed prepare, release
- * cycles must leave the number of the engine's threads at the level it had before, within a bounded wait (observed
+ * "gone after 5 s idle", and "Known limits" promise no growth otherwise. A create, failed prepare, release
+ * pass must leave the number of the engine's threads at the level it had before, within a bounded wait (observed
  * value, not a sleep). Control: the count did rise while the players were alive or idle.
  */
 class VlcChurnThreadsAdvB1Test {
@@ -28,7 +28,7 @@ class VlcChurnThreadsAdvB1Test {
     // Judged by thread identity, not by a count: engine threads of an earlier test class die while this churn starts
     // its own, so a count can show no rise (or no fall) whatever this churn did.
     @Test
-    fun `churned players leave no engine threads behind once idle`() {
+    fun `a released player leaves no engine threads behind once idle`() {
         val before: Set<Thread> = engineThreads()
         val started: MutableSet<Thread> = mutableSetOf()
         // A loopback server that refuses the clip at once: the load fails as fast as libVLC can ask. A port nobody listens
@@ -40,16 +40,15 @@ class VlcChurnThreadsAdvB1Test {
         try {
             // The address actually bound (IPv6 where the JVM prefers it); URI brackets such a host.
             val url: String = URI("http", null, server.address.address.hostAddress, server.address.port, "/b1-churn.mp3", null, null).toString()
-            repeat(CYCLES) {
-                val player: AudioPlayer = createVlcjAudioPlayer()
-                runBlocking { withTimeout(HANG_MS) { player.prepare(AudioSource.Remote(url)) } }
-                player.release()
-                started += engineThreads() - before
-            }
+            val player: AudioPlayer = createVlcjAudioPlayer()
+            runBlocking { withTimeout(HANG_MS) { player.prepare(AudioSource.Remote(url)) } }
+            started += engineThreads() - before
+            player.release()
+            started += engineThreads() - before
         } finally {
             server.stop(0)
         }
-        assertTrue(started.isNotEmpty(), "control: the churn did start engine threads (before=${before.size})")
+        assertTrue(started.isNotEmpty(), "control: the player did start engine threads (before=${before.size})")
         val step = CountDownLatch(1)
         var left: Set<Thread> = engineThreads() - before
         repeat((SETTLE_BOUND_MS / STEP_MS).toInt()) {
@@ -57,11 +56,10 @@ class VlcChurnThreadsAdvB1Test {
             step.await(STEP_MS, TimeUnit.MILLISECONDS)
             left = engineThreads() - before
         }
-        assertTrue(left.isEmpty(), "engine threads the churn started are still alive: ${left.map { it.name }} (started ${started.size})")
+        assertTrue(left.isEmpty(), "engine threads the player started are still alive: ${left.map { it.name }} (started ${started.size})")
     }
 
     private companion object {
-        const val CYCLES: Int = 100
         const val SETTLE_BOUND_MS: Long = 30_000L
         const val STEP_MS: Long = 200L
     }

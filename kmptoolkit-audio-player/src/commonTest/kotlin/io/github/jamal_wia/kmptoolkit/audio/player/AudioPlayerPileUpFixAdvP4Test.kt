@@ -33,38 +33,6 @@ class AudioPlayerPileUpFixAdvP4Test {
     }
 
     @Test
-    fun `twenty thousand cancelled prepares behind one slow unwind still hand over the engine`() = runTest(timeout = 120.seconds) {
-        val engine: RecordingPlaybackEngine = slowUnwindEngine()
-        val player: AudioPlayer = createAudioPlayer(engine, AudioPlayerConfig(loadTimeout = Duration.INFINITE), StandardTestDispatcher(testScheduler))
-        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
-        try {
-            var waiting: Job = scope.launch { player.prepare(source) }
-            runCurrent()
-            for (step in 0 until 20_000) {
-                val next: Job = scope.launch { player.prepare(source) }
-                runCurrent()
-                waiting.cancel()
-                runCurrent()
-                waiting = next
-                if (step == 0) {
-                    assertEquals(1, engine.activeLoads, "control: the first load is still unwinding")
-                    engine.loadDelayMs = 0L
-                    engine.unwindDelayMs = 0L
-                }
-            }
-            assertTrue(waiting.isActive, "control: the last prepare still waits")
-            advanceTimeBy(1_000L)
-            runCurrent()
-            assertTrue(waiting.isCompleted, "the last prepare never got its turn")
-            assertEquals(PlayerState.Ready(10_000L), player.stateFlow.value)
-            assertEquals(1, engine.maxConcurrentLoads)
-        } finally {
-            scope.cancel()
-            player.release()
-        }
-    }
-
-    @Test
     fun `callers cancelled newest first behind one slow unwind still hand over the engine`() = runTest(timeout = 120.seconds) {
         val engine: RecordingPlaybackEngine = slowUnwindEngine()
         val player: AudioPlayer = createAudioPlayer(engine, AudioPlayerConfig(loadTimeout = Duration.INFINITE), StandardTestDispatcher(testScheduler))

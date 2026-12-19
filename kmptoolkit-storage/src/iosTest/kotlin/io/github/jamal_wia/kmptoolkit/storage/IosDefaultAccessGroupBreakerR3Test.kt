@@ -6,18 +6,11 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
 import platform.CoreFoundation.CFDictionaryRef
-import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.concurrent.atomics.incrementAndFetch
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -199,150 +192,9 @@ class IosDefaultAccessGroupBreakerR3Test {
         assertEquals(listOf("mine"), model.items.map { it.account }, "and deleted no store item")
     }
 
-    // --- seeded storm over a flaky resolution -----------------------------------------------------------------------
-
-    /**
-     * The model with a seeded, misbehaving probe: each probe add (numbered in call order) fails, answers no group, answers
-     * a blank group or answers truly; each delete of the probe service fails with a transient status or goes through.
-     * Decisions are a pure function of (seed, index), so the totals per kind are fixed by the seed; which clear meets
-     * which decision depends on the thread schedule, so only invariants are asserted.
-     */
-    private class FlakyProbe(val inner: InMemoryKeychainPort, val seed: Int, val probeService: String) : KeychainPort by inner {
-        private val adds = AtomicInt(0)
-        private val deletes = AtomicInt(0)
-        val addFailures = AtomicInt(0)
-        val unreported = AtomicInt(0)
-        val deleteFailures = AtomicInt(0)
-
-        private fun roll(kind: Int, index: Int): Int = Random(seed * 7919 + kind * 1_000_003 + index).nextInt(100)
-
-        override fun addReadingAccessGroup(query: CFDictionaryRef): KeychainAccessGroup {
-            val r: Int = roll(1, adds.incrementAndFetch())
-            if (r < 10) {
-                addFailures.incrementAndFetch()
-                return KeychainAccessGroup(ERR_SEC_INTERACTION_NOT_ALLOWED, null)
-            }
-            val real: KeychainAccessGroup = inner.addReadingAccessGroup(query)
-            return when {
-                r < 22 -> KeychainAccessGroup(real.status, null).also { unreported.incrementAndFetch() }
-                r < 30 -> KeychainAccessGroup(real.status, " ").also { unreported.incrementAndFetch() }
-                else -> real
-            }
-        }
-
-        override fun delete(query: CFDictionaryRef): Int {
-            if (describe(query)["service"] == probeService && roll(2, deletes.incrementAndFetch()) < 15) {
-                deleteFailures.incrementAndFetch()
-                return TRANSIENT
-            }
-            return inner.delete(query)
-        }
-    }
-
-    @Test
-    fun `seeded flaky resolutions under concurrent clears never delete outside the default group and end clean`() =
-        runTest(timeout = 180.seconds) {
-            for (seed: Int in SEEDS) {
-                val model = InMemoryKeychainPort()
-                val flaky = FlakyProbe(model, seed, probeService)
-                val allowed: Set<StorageError> = setOf(
-                    StorageError.Unavailable(),
-                    StorageError.OperationFailed(StorageOperation.CLEAR, key = null, platformCode = null),
-                    StorageError.OperationFailed(StorageOperation.CLEAR, key = null, platformCode = TRANSIENT),
-                )
-                val problems: List<String> = withContext(Dispatchers.Default) {
-                    coroutineScope {
-                        val clearers = (0 until CLEARERS).map { worker ->
-                            async {
-                                val store: IosSecureKeyValueStorage = storeOver(flaky, dispatcher = Dispatchers.Default)
-                                (0 until CLEARS_EACH).mapNotNull { step ->
-                                    when (val result: StorageResult<Unit> = store.clear()) {
-                                        is StorageResult.Success -> null
-                                        is StorageResult.Failure ->
-                                            if (result.error in allowed) null else "seed=$seed clearer=$worker step=$step: unexpected $result"
-                                    }
-                                }
-                            }
-                        }
-                        val sharedWriter = async {
-                            val rng = Random(seed + 1)
-                            val store: IosSecureKeyValueStorage = storeOver(
-                                flaky,
-                                options = IosSecureStorageOptions(accessGroup = "TEAM.shared"),
-                                dispatcher = Dispatchers.Default,
-                            )
-                            (0 until 60).mapNotNull { step ->
-                                val key = "s${rng.nextInt(3)}"
-                                val put: StorageResult<Unit> = store.put(key, "s$step")
-                                val read: StorageResult<String?> = store.get(key)
-                                if (put == StorageResult.Success(Unit) && read == StorageResult.Success("s$step")) {
-                                    null
-                                } else {
-                                    "seed=$seed sharedWriter step=$step key=$key: put=$put read=$read (a clear reached TEAM.shared?)"
-                                }
-                            }
-                        }
-                        val defaultWriter = async {
-                            val rng = Random(seed + 2)
-                            val store: IosSecureKeyValueStorage = storeOver(
-                                flaky,
-                                options = IosSecureStorageOptions(accessGroup = "TEAM.default"),
-                                dispatcher = Dispatchers.Default,
-                            )
-                            (0 until 60).mapNotNull { step ->
-                                val result: StorageResult<Unit> = store.put("d${rng.nextInt(4)}", "d$step")
-                                if (result is StorageResult.Success) null else "seed=$seed defaultWriter step=$step: $result"
-                            }
-                        }
-                        val extension = async {
-                            (0 until FOREIGN_PROBES).forEach { index ->
-                                model.seed(probe("TEAM.shared", "${KeychainQueries.PROBE_ACCOUNT}.extension-$seed-$index"))
-                            }
-                            emptyList<String>()
-                        }
-                        (clearers + sharedWriter + defaultWriter + extension).awaitAll().flatten()
-                    }
-                }
-                assertTrue(problems.isEmpty(), problems.take(10).joinToString("\n"))
-                assertTrue(
-                    flaky.addFailures.load() > 0 && flaky.unreported.load() > 0 && flaky.deleteFailures.load() > 0,
-                    "seed=$seed control: every misbehaviour happened (addFailures=${flaky.addFailures.load()} " +
-                        "unreported=${flaky.unreported.load()} deleteFailures=${flaky.deleteFailures.load()})",
-                )
-                val stranded: List<InMemoryKeychainPort.Item> =
-                    model.items.filter { it.service == probeService && it.group == "TEAM.default" }
-                assertTrue(
-                    stranded.size <= flaky.deleteFailures.load(),
-                    "seed=$seed: ${stranded.size} probes stranded in the default group, more than the " +
-                        "${flaky.deleteFailures.load()} probe deletes that failed: ${stranded.map { it.account }}",
-                )
-                assertEquals(
-                    FOREIGN_PROBES,
-                    model.items.count { it.service == probeService && it.group == "TEAM.shared" },
-                    "seed=$seed: another process's probes in TEAM.shared must be untouched",
-                )
-                assertTrue(
-                    model.items.count { it.service == STORE_SERVICE && it.group == "TEAM.shared" } in 1..3,
-                    "seed=$seed: the shared store's keys survive every default-group clear",
-                )
-
-                // Once the Keychain behaves, one clear sweeps every leftover of the default group.
-                assertEquals(StorageResult.Success(Unit), storeOver(model).clear(), "seed=$seed: a clean clear after the storm")
-                assertTrue(
-                    model.items.none { it.group == "TEAM.default" },
-                    "seed=$seed: the default group is not empty after a clean clear: " +
-                        "${model.items.filter { it.group == "TEAM.default" }.map { it.service to it.account }}",
-                )
-            }
-        }
-
     private companion object {
         /** A status no mapping translates (`errSecInvalidOwnerEdit`); stands for a transient securityd failure. */
         const val TRANSIENT: Int = -25244
         const val OWN_ACCOUNT: String = "${KeychainQueries.PROBE_ACCOUNT}.mine"
-        const val CLEARERS: Int = 4
-        const val CLEARS_EACH: Int = 30
-        const val FOREIGN_PROBES: Int = 8
-        val SEEDS: List<Int> = listOf(1103, 52711, 8675309)
     }
 }

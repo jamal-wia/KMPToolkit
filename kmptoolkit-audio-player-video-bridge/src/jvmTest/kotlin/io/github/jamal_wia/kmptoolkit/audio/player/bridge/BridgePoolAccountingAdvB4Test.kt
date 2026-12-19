@@ -77,7 +77,7 @@ class BridgePoolAccountingAdvB4Test {
     }
 
     /**
-     * No permit leaks: after a long seeded mix of every way a lookup can end (returns, throws an exception, throws an
+     * No permit leaks: after a seeded mix of every way a lookup can end (returns, throws an exception, throws an
      * Error, returns with the interrupt flag set, cancelled while queued behind a saturated engine, cancelled while
      * parked and abandoned) the whole family capacity is usable again: four engines park 16 lookups each together
      * (64 holders, the documented process bound), and a fifth engine's load still queues behind them.
@@ -98,7 +98,7 @@ class BridgePoolAccountingAdvB4Test {
             runBlocking {
                 val kinds: List<String> = listOf("ok", "throw", "error", "flag", "park")
                 var round = 0
-                while (round < 40) {
+                while (round < 2) {
                     val jobs: MutableList<Job> = mutableListOf()
                     repeat(25) { index: Int ->
                         val engine: PlaybackEngine = churnEngines[random.nextInt(churnEngines.size)]

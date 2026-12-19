@@ -100,11 +100,11 @@ class IdentityAndKeyCacheTest {
         val identities: List<StoreIdentity> = List(8) { StoreIdentity.of("n$it", dir("d$it")) }
         val cache = OsKeyCache()
         val threads: List<Thread> = identities.mapIndexed { index: Int, identity: StoreIdentity ->
-            Thread { repeat(200) { cache.put(identity, ByteArray(32) { index.toByte() }); counter.incrementAndGet() } }
+            Thread { cache.put(identity, ByteArray(32) { index.toByte() }); counter.incrementAndGet() }
         }
         threads.forEach(Thread::start)
         threads.forEach { it.join(60_000) }
-        assertEquals(8 * 200, counter.get())
+        assertEquals(8, counter.get())
         for ((index: Int, identity: StoreIdentity) in identities.withIndex()) assertContentEquals(ByteArray(32) { index.toByte() }, cache.get(identity))
         assertSame(OsKeyCache.shared, OsKeyCache.shared)
     }

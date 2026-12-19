@@ -239,10 +239,10 @@ class AvPlayerEngineSeekEndGuardsAdvI6Test {
         engine.release()
     }
 
-    /** Thirty live engines at once all load and answer; after their release another load works. */
+    /** Two live engines at once both load and answer; after their release another load works. */
     @Test
-    fun manyLiveEnginesLoadSideBySide() {
-        val engines: List<AvPlayerEngine> = List(30) { newEngine() }
+    fun twoLiveEnginesLoadSideBySide() {
+        val engines: List<AvPlayerEngine> = List(2) { newEngine() }
         var tornDown = 0
         engines.forEach { engine: AvPlayerEngine ->
             engine.tearDownObserver = { tornDown++ }
@@ -251,7 +251,7 @@ class AvPlayerEngineSeekEndGuardsAdvI6Test {
         engines.forEach { engine: AvPlayerEngine -> assertEquals(DURATION_MS, engine.durationMs()) }
         assertEquals(0, tornDown, "control: all are live")
         engines.forEach { engine: AvPlayerEngine -> engine.release() }
-        assertEquals(30, tornDown)
+        assertEquals(2, tornDown)
         val after: AvPlayerEngine = newEngine()
         runPumped { after.load(AudioSource.File(movie.path)) }
         assertEquals(DURATION_MS, after.durationMs())

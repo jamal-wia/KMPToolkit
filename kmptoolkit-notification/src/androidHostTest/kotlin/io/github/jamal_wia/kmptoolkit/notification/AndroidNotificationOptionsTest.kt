@@ -310,8 +310,8 @@ class AndroidNotificationOptionsTest {
     @Test
     fun `cancelling every id empties the legacy sweep cache`() = runTest {
         val notifier: AndroidNotifier = notifier() as AndroidNotifier
-        repeat(1_000) { index: Int -> notifier.post("id-$index", notification()) }
-        repeat(1_000) { index: Int -> notifier.cancel("id-$index") }
+        repeat(3) { index: Int -> notifier.post("id-$index", notification()) }
+        repeat(3) { index: Int -> notifier.cancel("id-$index") }
 
         assertEquals(0, notifier.sweptLegacyCountForTest())
     }

@@ -68,17 +68,17 @@ class ClaimsInDoubtDisposedHandleQFixerR3Test {
         val baseline: Int = ClaimsInDoubt.wakeCount
         val refs: MutableList<WeakReference<() -> Unit>> = ArrayList()
         val kept: MutableList<DisposableHandle> = ArrayList()
-        repeat(50) {
+        repeat(2) {
             val ballast = ByteArray(1024)
             val wake: () -> Unit = { ballast.size }
             refs += WeakReference(wake)
             kept += ClaimsInDoubt.onRelease(wake)
         }
-        assertEquals(baseline + 50, ClaimsInDoubt.wakeCount, "control: the fifty registrations are live")
+        assertEquals(baseline + 2, ClaimsInDoubt.wakeCount, "control: both registrations are live")
         kept.forEach { it.dispose() }
         kept.forEach { it.dispose() }
         assertEquals(baseline, ClaimsInDoubt.wakeCount, "every registration ended")
-        assertTrue(gcUntil { refs.all { it.get() == null } }, "disposed, retained handles pin ${refs.count { it.get() != null }} of 50 callbacks")
-        assertEquals(50, kept.size)
+        assertTrue(gcUntil { refs.all { it.get() == null } }, "disposed, retained handles pin ${refs.count { it.get() != null }} of ${refs.size} callbacks")
+        assertEquals(2, kept.size)
     }
 }

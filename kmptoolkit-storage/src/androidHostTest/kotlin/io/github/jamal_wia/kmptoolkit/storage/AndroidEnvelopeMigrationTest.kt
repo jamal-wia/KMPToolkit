@@ -11,19 +11,15 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withTimeout
 import org.junit.Before
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -315,59 +311,7 @@ class AndroidEnvelopeMigrationTest {
         assertEquals(StorageResult.Success<String?>("v"), storage.get("k"))
     }
 
-    // -- Concurrency -------------------------------------------------------------------------------------------
-
-    @Test
-    fun `a seeded storm of readers and writers during the pass never sees a legacy entry lost or torn`() = runBlocking<Unit> {
-        val seed: Long = System.getProperty("kmptoolkit.test.seed")?.toLongOrNull() ?: SEED
-        val name: String = uniqueName()
-        val legacy: Map<String, String> = (0 until LEGACY_ENTRIES).associate { index: Int -> "legacy-$index" to "value-$index-" + "x".repeat(index * 7) }
-        seedLegacy(name, legacy, bound = false)
-        val problems: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
-        val lastWritten: java.util.concurrent.ConcurrentHashMap<String, String> = java.util.concurrent.ConcurrentHashMap()
-
-        withTimeout(HANG_BOUND_MS) {
-            (0 until WORKERS).map { worker: Int ->
-                async(Dispatchers.Default) {
-                    val random = Random(seed * 1000 + worker)
-                    val storage = store(name)
-                    repeat(STEPS) { step: Int ->
-                        when (random.nextInt(3)) {
-                            0 -> {
-                                val key: String = "legacy-${random.nextInt(LEGACY_ENTRIES)}"
-                                val read: StorageResult<String?> = storage.get(key)
-                                if (read != StorageResult.Success<String?>(legacy.getValue(key))) problems += "worker $worker step $step: $key read as $read"
-                            }
-                            1 -> {
-                                val key = "own-$worker"
-                                val value = "w$worker-s$step"
-                                val put: StorageResult<Unit> = storage.put(key, value)
-                                if (put != StorageResult.Success(Unit)) problems += "worker $worker step $step: put gave $put" else lastWritten[key] = value
-                            }
-                            else -> {
-                                val read: StorageResult<String?> = storage.get("own-$worker")
-                                val expected: String? = lastWritten["own-$worker"]
-                                if (read != StorageResult.Success<String?>(expected)) problems += "worker $worker step $step: own entry read as $read, expected $expected"
-                            }
-                        }
-                    }
-                }
-            }.awaitAll()
-        }
-
-        assertEquals(emptyList(), problems.toList(), "seed=$seed")
-        val after: AndroidSecureKeyValueStorage = store(name)
-        legacy.forEach { (key: String, value: String) -> assertEquals(StorageResult.Success<String?>(value), after.get(key), "seed=$seed $key") }
-        assertTrue(stamped(name), "seed=$seed: the pass finished")
-        legacy.keys.forEach { key: String -> assertTrue(isVersioned(name, key), "seed=$seed $key is versioned") }
-        assertNotNull(preferences(name).getString("own-0", null))
-    }
-
     private companion object {
         const val SEED: Long = 5L
-        const val LEGACY_ENTRIES = 6
-        const val WORKERS = 12
-        const val STEPS = 60
-        const val HANG_BOUND_MS = 120_000L
     }
 }

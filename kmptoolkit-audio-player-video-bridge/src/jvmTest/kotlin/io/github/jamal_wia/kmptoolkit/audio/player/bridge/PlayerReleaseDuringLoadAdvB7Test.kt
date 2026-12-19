@@ -21,7 +21,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
 /**
- * Adversarial round 7, unit B, character concurrency-storm + contract-lawyer (found by BridgeLifecycleStormAdvB7Test):
+ * Adversarial round 7, unit B, character concurrency-storm + contract-lawyer (found by a threaded lifecycle run):
  * `AudioPlayer.release()` calls `PlaybackEngine.setListener(null)` while the engine's `load` is still running.
  *
  * Sentence (PlaybackEngine KDoc, contract for implementors): "**Any method may be called from any thread** ... never two

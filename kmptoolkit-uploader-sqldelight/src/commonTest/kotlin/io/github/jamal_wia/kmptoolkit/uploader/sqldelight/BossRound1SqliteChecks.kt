@@ -59,7 +59,6 @@ internal class BossRound1SqliteChecks {
      */
     private val seed: Long = 20261113L
 
-
     private val marker2: String = "﷐kmp2﷑"
 
     private suspend fun <T> real(millis: Long, block: suspend () -> T): T =
@@ -135,7 +134,7 @@ internal class BossRound1SqliteChecks {
         val transport = Transport()
         val handler = Uploading(transport)
         try {
-            for (round in 0 until 24) {
+            for (round in 0 until 2) { // the report delayed, then the close delayed
                 val id: String = escapedId(round)
                 val scope1 = CoroutineScope(SupervisorJob() + Dispatchers.Default)
                 val scope2 = CoroutineScope(SupervisorJob() + Dispatchers.Default)

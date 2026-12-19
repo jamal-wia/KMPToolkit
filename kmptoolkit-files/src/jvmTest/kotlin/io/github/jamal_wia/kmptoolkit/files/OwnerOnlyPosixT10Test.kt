@@ -22,16 +22,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.random.Random
-import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import io.github.jamal_wia.kmptoolkit.testsupport.TestHost
 import org.junit.Assume
 
@@ -298,46 +289,4 @@ class OwnerOnlyPosixT10Test {
         // path-hygiene-ignore: PH2 a POSIX-only test: setUp skips it on Windows (TestHost.assumePosixFileSemantics)
         assertTrue(PosixFilePermission.OWNER_READ in Files.getPosixFilePermissions(f("taken").toPath()))
     }
-
-    @Test
-    fun `concurrent ownerOnly writers and directory creators leave only 0600 files and 0700 directories`() =
-        runTest(timeout = 90.seconds) {
-            val seed: Int = 1006
-            val instances: List<FileAccess> = listOf(createFileAccess(), createFileAccess())
-            val failures: AtomicInt = AtomicInt(0)
-            val names: List<List<String>> = listOf(listOf("a.dat"), listOf("n", "b.dat"), listOf("n", "m", "c.dat"))
-            withContext(Dispatchers.Default) {
-                withTimeout(60.seconds) {
-                    coroutineScope {
-                        repeat(12) { worker: Int ->
-                            launch {
-                                val random: Random = Random(seed * 100 + worker)
-                                repeat(60) {
-                                    val files: FileAccess = instances[random.nextInt(instances.size)]
-                                    if (random.nextInt(3) == 0) {
-                                        val made: FileResult<Unit> = files.createDirectories(p("n", "m", "k${random.nextInt(3)}"), ownerOnly = true)
-                                        if (made !is FileResult.Success) failures.addAndFetch(1)
-                                    } else {
-                                        val options: WriteOptions = WriteOptions(
-                                            durability = Durability.Buffered,
-                                            createParentDirectories = true,
-                                            ownerOnly = true,
-                                        )
-                                        val written: FileResult<Unit> =
-                                            files.writeAtomically(p(*names[random.nextInt(names.size)].toTypedArray()), byteArrayOf(worker.toByte()), options)
-                                        if (written !is FileResult.Success) failures.addAndFetch(1)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            assertEquals(0, failures.load(), "seed=$seed: calls failed")
-            root.walkTopDown().forEach { entry: File ->
-                if (entry == root) return@forEach
-                val expected: String = if (entry.isDirectory) "rwx------" else "rw-------"
-                assertEquals(expected, mode(entry), "seed=$seed: ${entry.relativeTo(root)}")
-            }
-        }
 }

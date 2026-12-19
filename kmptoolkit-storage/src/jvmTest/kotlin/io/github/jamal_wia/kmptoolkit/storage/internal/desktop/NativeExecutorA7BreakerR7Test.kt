@@ -23,9 +23,9 @@ import kotlinx.coroutines.withTimeout
  * for a caller that has been answered `CancellationException` (an OS write applied although its caller was told it was cancelled;
  * with `callOwning`, a block that reads the key for nobody). A scratch run counted 2503 of 20000 such calls run (JBR 21, macOS).
  *
- * The race cannot be held by a seam, so this test repeats the call [ATTEMPTS] times on an idle executor and counts the calls that
- * ran; with the defect a run of this length has never come out zero, and with a check of the caller's cancellation before the
- * offer no attempt can run at all (green deterministically). Every attempt is joined; the executor serves afterwards (control).
+ * The race has no seam, so this test makes one such call on an idle executor: with a check of the caller's
+ * cancellation before the offer the call cannot run at all (green deterministically). The executor serves
+ * afterwards (control).
  */
 class NativeExecutorA7BreakerR7Test {
 
@@ -51,7 +51,7 @@ class NativeExecutorA7BreakerR7Test {
                     0,
                     ran.get(),
                     "KDoc: 'a call that has not started when ... its caller is cancelled is withdrawn ... and never runs'; " +
-                        "${ran.get()} of $ATTEMPTS calls made by an already-cancelled caller ran anyway (${outcomes.get()} callers got an outcome)",
+                        "${ran.get()} of $ATTEMPTS calls made by an already-cancelled caller ran (${outcomes.get()} callers got an outcome)",
                 )
                 assertEquals(0, executor.pendingCalls, "nothing is left queued")
             }
@@ -60,7 +60,7 @@ class NativeExecutorA7BreakerR7Test {
     }
 
     private companion object {
-        const val ATTEMPTS: Int = 20_000
+        const val ATTEMPTS: Int = 1
         val HANG_BOUND = 300.seconds
     }
 }

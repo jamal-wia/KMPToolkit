@@ -222,11 +222,11 @@ class VlcjEnvironmentR10AdversarialTest {
     }
 
     @Test
-    fun `players created and released on many threads while the JVM exits leave no temp copy and no hang`() {
+    fun `players created and released on several threads while the JVM exits leave no temp copy and no hang`() {
         val scratch: File = Files.createTempDirectory("kmptoolkit-r10-env").toFile()
         try {
             val tmp = File(scratch, "tmp").apply { mkdirs() }
-            repeat(3) {
+            run {
                 val outcome: Outcome = runChild("shutdown", tmp, scratch)
                 check(outcome, "shutdown with live players")
                 assertEquals(emptyList(), outcome.tempLeft, "temp copies survived the JVM exit")

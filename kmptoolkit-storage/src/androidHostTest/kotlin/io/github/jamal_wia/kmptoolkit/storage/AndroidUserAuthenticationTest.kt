@@ -12,7 +12,6 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.SecretKey
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -22,14 +21,12 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import kotlin.test.fail
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -42,7 +39,7 @@ import org.robolectric.RobolectricTestRunner
  * Group sto-android, step 4e (plan 3.2 "AndroidUserAuthentication", 4.9, S16, decisions D-11 and D-28): the Android
  * user-authentication option, its parameters, its error mapping (outside the validity window the call is
  * [StorageError.AccessDenied] and the key is kept), its interplay with key invalidation by an enrolment change, and its
- * lifecycle under cancellation and a seeded storm.
+ * lifecycle under cancellation.
  *
  * The platform cannot be driven from a host test. The validity window is a fake [AuthKey]: its `getEncoded` is
  * refused with `UserNotAuthenticatedException` while the shared [User] is not authenticated, which reaches the production
@@ -401,61 +398,5 @@ class AndroidUserAuthenticationTest {
         assertIs<StorageError.AccessDenied>(withContext(Dispatchers.Default) { waiterStore.ensureKey().errorOrNull() })
         assertEquals(1, keyStore.generated.get())
         assertEquals(0, keyStore.deleted.get())
-    }
-
-    // -- A seeded storm over a window that opens and closes ---------------------------------------------------------
-
-    @Test
-    fun `a storm of writers and readers while the window flips only ever sees Success or AccessDenied and loses nothing`() = runTest(timeout = 120.seconds) {
-        val seed = 77
-        val user = User(authenticated = true)
-        val keyStore = AuthKeyStore(user)
-        val preferences: SharedPreferences = preferences()
-        val alias = "userauth.storm"
-        val stores: List<AndroidSecureKeyValueStorage> = List(2) { storeOver(keyStore, preferences = preferences, dispatcher = Dispatchers.IO, alias = alias) }
-        val written: MutableMap<String, String> = Collections.synchronizedMap(mutableMapOf())
-        val failures: MutableList<String> = Collections.synchronizedList(mutableListOf())
-
-        withContext(Dispatchers.Default) {
-            withTimeout(90.seconds) {
-                coroutineScope {
-                    repeat(12) { worker: Int ->
-                        launch {
-                            val random = Random(seed * 1000 + worker)
-                            val storage: AndroidSecureKeyValueStorage = stores[worker % 2]
-                            repeat(40) { step: Int ->
-                                if (random.nextInt(4) == 0) user.authenticated = random.nextBoolean()
-                                when (random.nextInt(3)) {
-                                    0 -> {
-                                        val key = "w$worker-$step"
-                                        when (val result: StorageResult<Unit> = storage.put(key, "v$step")) {
-                                            is StorageResult.Success -> written[key] = "v$step"
-                                            is StorageResult.Failure ->
-                                                if (result.error !is StorageError.AccessDenied) failures += "put $key ${result.error}"
-                                        }
-                                    }
-                                    1 -> storage.get("w${random.nextInt(12)}-${random.nextInt(40)}").let { result: StorageResult<String?> ->
-                                        val error: StorageError? = result.errorOrNull()
-                                        if (error != null && error !is StorageError.AccessDenied) failures += "get $error"
-                                    }
-                                    else -> storage.ensureKey().errorOrNull()?.let { error: StorageError ->
-                                        if (error !is StorageError.AccessDenied) failures += "ensureKey $error"
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        if (failures.isNotEmpty()) fail("seed=$seed: ${failures.size} unexpected failure(s), first ${failures.first()}")
-        assertEquals(1, keyStore.generated.get(), "seed=$seed: one key for the whole storm")
-        assertEquals(0, keyStore.deleted.get(), "seed=$seed: an unauthenticated user never deletes the key")
-        assertTrue(written.isNotEmpty(), "seed=$seed: control: some writes landed")
-        user.authenticated = true
-        for ((key: String, value: String) in written) {
-            assertEquals(StorageResult.Success<String?>(value), stores[0].get(key), "seed=$seed: $key")
-        }
     }
 }

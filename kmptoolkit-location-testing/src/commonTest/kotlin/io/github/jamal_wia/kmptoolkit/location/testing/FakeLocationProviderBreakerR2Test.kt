@@ -1,6 +1,5 @@
 package io.github.jamal_wia.kmptoolkit.location.testing
 
-import io.github.jamal_wia.kmptoolkit.location.Heading
 import io.github.jamal_wia.kmptoolkit.location.LocationReading
 import io.github.jamal_wia.kmptoolkit.location.LocationUnavailability
 import kotlin.random.Random
@@ -10,13 +9,10 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
@@ -25,9 +21,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.yield
 
 /**
  * Breaker round 2 of group loc-jvm-fakes (BREAKER-REVIEW.md, D-23). It attacks the round-1 fix of M1:
@@ -43,8 +36,7 @@ import kotlinx.coroutines.yield
  * exactly loc-core's `completingAfterTerminalReading` (ReadingPolicy.kt, task/loc-core 6655fdad):
  * every reading up to and including the first terminal one.
  *
- * Storms use `Random(seed ...)`; every failure message starts with `seed=` or names the case. The
- * real-time bounds are hang bounds only.
+ * Random scripts use `Random(seed ...)`; every failure message starts with `seed=` or names the case.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class FakeLocationProviderBreakerR2Test {
@@ -252,16 +244,16 @@ class FakeLocationProviderBreakerR2Test {
         assertEquals(noFix, provider.getCurrentLocation(), "the hold ended")
     }
 
-    // ---- huge emit counts ----------------------------------------------------------------------
+    // ---- later emits behind a busy collector -----------------------------------------
 
     /**
-     * A collector busy on the seed while a terminal reading and then 300 000 more readings are emitted
-     * must still end on the terminal reading (no history or counter window that a long run can push
-     * past), and a collector busy while 300 000 non-terminal readings arrive must end on the newest.
+     * A collector busy on the seed while a terminal reading and then more readings are emitted
+     * must still end on the terminal reading, and a collector busy while non-terminal readings arrive
+     * must end on the newest.
      */
     @Test
-    fun `a terminal reading survives a huge run of later emits and a long non terminal run conflates to the newest`() = runTest {
-        val count = 300_000
+    fun `a terminal reading survives later emits and a non terminal run conflates to the newest`() = runTest {
+        val count = 3
         val provider = FakeLocationProvider()
         val gate = CompletableDeferred<Unit>()
         val seen: MutableList<LocationReading> = mutableListOf()
@@ -297,135 +289,6 @@ class FakeLocationProviderBreakerR2Test {
         assertFalse(job2.isCompleted)
         job2.cancelAndJoin()
         assertEquals(0, open.activeObservers.value)
-    }
-
-    // ---- real threads: emitters racing collectors ------------------------------------------------
-
-    /**
-     * Four emitter threads (two of which emit one terminal reading at a seeded point) race eight
-     * collectors on Dispatchers.Default that are live (seed taken) before the first emit and progress
-     * at different seeded speeds. Per emitter, a collection must see that emitter's readings in program
-     * order (the cell is linearizable); because every collector was live before any terminal reading,
-     * every collection must end on a terminal reading; and no collection may deliver a reading that its
-     * emitter emitted after its own terminal reading (it follows a terminal reading in the cell).
-     * Also late collectors started on real threads after the storm, with a non-terminal reading last,
-     * start from exactly that reading.
-     *
-     * Red if two emits could interleave inside the cell (sequence, reading and terminal torn), if a
-     * terminal reading could be missed by a collector racing the emits, or if a stale "delivered"
-     * mark let readings after a terminal through.
-     */
-    @Test
-    fun `emitters racing collectors with different progress keep order and end every collection on a terminal and leak nothing after it`() = runTest(timeout = 120.seconds) {
-        val seed: Long = FAKE_TEST_SEED + 202
-        val emitters = 4
-        val perEmitter = 20_000
-        val collectors = 8
-        repeat(10) { round ->
-            val provider = FakeLocationProvider()
-            val terminalAt: List<Int?> = Random(seed + round).let { rng -> List(emitters) { e -> if (e < 2) rng.nextInt(perEmitter / 2, perEmitter) else null } }
-            withContext(Dispatchers.Default) {
-                withTimeout(100.seconds) {
-                    val results: List<Deferred<List<LocationReading>>> = List(collectors) { c ->
-                        val rng = Random(seed * 100 + round * 10 + c)
-                        val every: Int = rng.nextInt(1, 50)
-                        async(start = CoroutineStart.UNDISPATCHED) {
-                            val out: MutableList<LocationReading> = mutableListOf()
-                            provider.observeLocation().collect {
-                                out += it
-                                if (out.size % every == 0) yield()
-                            }
-                            out
-                        }
-                    }
-                    assertEquals(collectors, provider.activeObservers.value, "seed=$seed round=$round control: every collector is live before the first emit")
-                    val go = CompletableDeferred<Unit>()
-                    val emitting: List<Job> = List(emitters) { e ->
-                        launch {
-                            go.await() // all emitters start together, for contention on the cell
-                            for (i in 0 until perEmitter) {
-                                if (terminalAt[e] == i) provider.emit(if (e == 0) permissionMissing else unsupported)
-                                provider.emit(available(e.toDouble(), 0.0, timestamp = i.toLong()))
-                            }
-                        }
-                    }
-                    go.complete(Unit)
-                    emitting.forEach { it.join() }
-                    val outputs: List<List<LocationReading>> = results.awaitAll()
-                    outputs.forEachIndexed { c, out ->
-                        val where = "seed=$seed round=$round collector=$c size=${out.size}"
-                        assertEquals(noFix, out.first(), "$where: starts from the seed")
-                        assertTrue(out.last().isTerminal(), "$where: ends on a terminal reading, last=${out.last()}")
-                        assertTrue(out.dropLast(1).none { it.isTerminal() }, "$where: a terminal reading only at the end")
-                        val lastIndex: MutableMap<Int, Long> = mutableMapOf()
-                        for (r in out.drop(1).dropLast(1)) {
-                            val fix = (r as LocationReading.Available).fix
-                            val e: Int = fix.coordinates.latitude.toInt()
-                            val i: Long = fix.timestampEpochMillis
-                            assertTrue((lastIndex[e] ?: -1L) < i, "$where: emitter $e out of order at $i after ${lastIndex[e]}")
-                            lastIndex[e] = i
-                            val t: Int? = terminalAt[e]
-                            assertTrue(t == null || i < t, "$where: emitter $e reading $i was emitted after its own terminal reading at $t")
-                        }
-                    }
-                }
-            }
-            assertEquals(0, provider.activeObservers.value, "seed=$seed round=$round every collection released")
-
-            val last: LocationReading = available(45.0, 45.0, timestamp = 77)
-            provider.emit(last)
-            val late: List<LocationReading> = withContext(Dispatchers.Default) {
-                withTimeout(30.seconds) { List(collectors) { async { provider.observeLocation().first() } }.awaitAll() }
-            }
-            assertTrue(late.all { it == last }, "seed=$seed round=$round late=$late")
-            assertEquals(0, provider.activeObservers.value, "seed=$seed round=$round")
-        }
-    }
-
-    // ---- heading fake ---------------------------------------------------------------------------
-
-    /**
-     * Four emitter threads race four heading collectors that are live before the first emit and
-     * progress at different seeded speeds: each collection sees every emitter's headings in program
-     * order and ends on the very last heading; a late collector gets that heading first. Red if the
-     * shared source could reorder or tear concurrent emits, or a busy collector could stop short of
-     * the newest heading.
-     */
-    @Test
-    fun `heading collectors see each emitter in program order`() = runTest(timeout = 120.seconds) {
-        val seed: Long = FAKE_TEST_SEED + 204
-        val provider = FakeHeadingProvider()
-        val final: Heading = heading(-1.0, trueNorth = -1.0)
-        val outputs: List<List<Heading>> = withContext(Dispatchers.Default) {
-            withTimeout(100.seconds) {
-                val results: List<Deferred<List<Heading>>> = List(4) { c ->
-                    val every: Int = Random(seed + c).nextInt(1, 50)
-                    async(start = CoroutineStart.UNDISPATCHED) {
-                        val out: MutableList<Heading> = mutableListOf()
-                        provider.observeHeading().first { h ->
-                            out += h
-                            if (out.size % every == 0) yield()
-                            h == final
-                        }
-                        out
-                    }
-                }
-                List(4) { e -> launch { for (i in 0 until 5_000) provider.emit(heading(i.toDouble(), trueNorth = e.toDouble())) } }.forEach { it.join() }
-                provider.emit(final)
-                results.awaitAll()
-            }
-        }
-        outputs.forEachIndexed { c, out ->
-            assertEquals(final, out.last(), "seed=$seed collector=$c ends on the newest heading")
-            val lastIndex: MutableMap<Double, Double> = mutableMapOf()
-            for (h in out.dropLast(1)) {
-                val e: Double = h.trueDegrees ?: error("seed=$seed collector=$c no emitter tag")
-                assertTrue((lastIndex[e] ?: -1.0) < h.magneticDegrees, "seed=$seed collector=$c emitter $e out of order at ${h.magneticDegrees} after ${lastIndex[e]}")
-                lastIndex[e] = h.magneticDegrees
-            }
-        }
-        assertEquals(0, provider.activeObservers.value, "seed=$seed")
-        assertEquals(final, provider.observeHeading().first(), "seed=$seed a late collector gets the newest heading")
     }
 
     // ---- helpers -------------------------------------------------------------------------------

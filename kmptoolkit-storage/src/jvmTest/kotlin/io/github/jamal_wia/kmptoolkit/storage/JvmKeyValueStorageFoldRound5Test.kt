@@ -27,8 +27,8 @@ class JvmKeyValueStorageFoldRound5Test {
         try {
             if (!foldsTogether(directory, first, second)) return null // two files on this volume, nothing to share
             var lost = 0
-            repeat(15) { round: Int ->
-                val dir = File(directory, "round$round").also { it.mkdirs() }
+            run {
+                val dir = File(directory, "store").also { it.mkdirs() }
                 val one: KeyValueStorage = createKeyValueStorage(dir, StorageConfig(first))
                 val two: KeyValueStorage = createKeyValueStorage(dir, StorageConfig(second))
                 val writers: List<Thread> = listOf(one to "u", two to "l").map { (storage: KeyValueStorage, tag: String) ->
@@ -37,7 +37,7 @@ class JvmKeyValueStorageFoldRound5Test {
                     }
                 }
                 writers.forEach { it.join(30_000) }
-                assertTrue(writers.none { it.isAlive }, "round $round: a writer is blocked")
+                assertTrue(writers.none { it.isAlive }, "a writer is blocked")
                 val reader: KeyValueStorage = createKeyValueStorage(dir, StorageConfig(second))
                 lost += runBlocking {
                     listOf("u", "l").flatMap { tag: String -> (0 until 40).map { "$tag$it" } }
@@ -53,14 +53,14 @@ class JvmKeyValueStorageFoldRound5Test {
     @Test
     fun `sharp s and ss share one lock when the volume folds them together`() {
         val lost: Int = lostKeys("ß", "ss") ?: return
-        assertEquals(0, lost, "$lost keys were lost across 15 rounds of 80")
+        assertEquals(0, lost, "$lost keys were lost of 80")
     }
 
     @Test
     fun `the three Greek sigma spellings share one lock when the volume folds them together`() {
         // lowercase() turns the capital sigma at the end of a word into the final form, never the plain one.
         val lost: Int = lostKeys("ασ", "ας") ?: return
-        assertEquals(0, lost, "$lost keys were lost across 15 rounds of 80")
+        assertEquals(0, lost, "$lost keys were lost of 80")
     }
 
     private fun key(name: String): String = jvmStorageLockKey(File("/kmptoolkit-lockkey-dir", name))

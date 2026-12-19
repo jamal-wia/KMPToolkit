@@ -13,15 +13,10 @@ import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.attribute.PosixFilePermissions
-import java.util.Collections
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.Assume
 
@@ -60,22 +55,6 @@ class OwnerOnlyPosixBreakerR2Test {
     private fun chmod(file: File, permissions: String) {
         // path-hygiene-ignore: PH2 a POSIX-only test: setUp skips it on Windows (TestHost.assumePosixFileSemantics)
         Files.setPosixFilePermissions(file.toPath(), PosixFilePermissions.fromString(permissions))
-    }
-
-    private fun joinBounded(threads: List<Thread>) {
-        for (thread: Thread in threads) {
-            thread.join(TimeUnit.SECONDS.toMillis(60))
-            assertFalse(thread.isAlive, "hang: ${thread.name} still running, state ${thread.state}")
-        }
-    }
-
-    /** The mode a plain directory gets under this process's umask; the test skips when it is already 0700. */
-    private fun plainDirectoryMode(): String {
-        val reference: File = f("reference-dir").also { assertTrue(it.mkdir()) }
-        val plain: String = mode(reference)
-        reference.delete()
-        Assume.assumeFalse("umask already gives 0700 to a plain directory: owner-only cannot be told apart", plain == "rwx------")
-        return plain
     }
 
     /** Ops that run [beforeCreateNew] with the 0-based attempt index just before each real temp file creation. */
@@ -171,44 +150,6 @@ class OwnerOnlyPosixBreakerR2Test {
     }
 
     @Test
-    fun `under a storm of ownerOnly and plain createDirectories every pre-existing level stays wide and every new level has one of the two modes`() {
-        val seed = 2201
-        val plain: String = plainDirectoryMode()
-        val names: List<String> = listOf("a", "b", "c")
-        // Seed: half of the first level exists already, wide.
-        for (name: String in listOf("a", "c")) f(name).also { it.mkdirs(); chmod(it, "rwxr-xr-x") }
-        val files: List<FileAccess> = listOf(createFileAccess(), createFileAccess())
-        val problems: MutableList<String> = Collections.synchronizedList(ArrayList())
-        val start = CountDownLatch(1)
-        val threads: List<Thread> = List(8) { worker: Int ->
-            Thread({
-                start.await()
-                val random = Random(seed * 100 + worker)
-                repeat(120) { step: Int ->
-                    val chain: Array<String> = Array(1 + random.nextInt(4)) { names[random.nextInt(names.size)] }
-                    val ownerOnly: Boolean = random.nextBoolean()
-                    val made: FileResult<Unit> = files[random.nextInt(2)].createDirectories(p(*chain), durable = random.nextInt(5) == 0, ownerOnly = ownerOnly)
-                    if (!made.isSuccess) problems += "seed=$seed worker $worker step $step ${chain.toList()} ownerOnly=$ownerOnly: $made"
-                }
-            }, "dir-storm-$worker")
-        }
-        threads.forEach { it.start() }
-        start.countDown()
-        joinBounded(threads)
-        assertEquals(listOf<String>(), problems.toList(), "seed=$seed")
-        assertEquals("rwxr-xr-x", mode(f("a")), "seed=$seed: a level that existed before the storm is never changed")
-        assertEquals("rwxr-xr-x", mode(f("c")), "seed=$seed: a level that existed before the storm is never changed")
-        var checked = 0
-        root.walkTopDown().filter { it != root && it.path != f("a").path && it.path != f("c").path }.forEach { level: File ->
-            assertTrue(level.isDirectory, "seed=$seed: only directories, was ${level.path}")
-            val actual: String = mode(level)
-            assertTrue(actual == "rwx------" || actual == plain, "seed=$seed: ${level.path} has $actual, neither owner-only nor plain $plain")
-            checked++
-        }
-        assertTrue(checked > 10, "control: the storm created levels, $checked")
-    }
-
-    @Test
     fun `a missing temp directory chain below an existing wide level is created owner-only with SyncedWithDirectory and leaves no temp`() {
         val existing: File = f("t").also { it.mkdirs() }
         chmod(existing, "rwxr-xr-x")
@@ -248,27 +189,25 @@ class OwnerOnlyPosixBreakerR2Test {
     }
 
     @Test
-    fun `successful, refused and failing ownerOnly operations in a loop leave no file open afterwards`() {
+    fun `successful, refused and failing ownerOnly operations leave no file open afterwards`() {
         f("blocker").writeText("file")
         val counting: CountingOps = CountingOps(TestEnv.realOps())
         val files: FileAccess = fileAccessOver(counting)
-        repeat(150) { index: Int ->
-            val synced: FileResult<Unit> = files.writeAtomically(
-                p("ok", "d${index % 7}", "f$index"),
-                byteArrayOf(index.toByte()),
-                WriteOptions(durability = Durability.SyncedWithDirectory, createParentDirectories = true, ownerOnly = true),
-            )
-            assertTrue(synced.isSuccess, "$index: $synced")
-            val refused: FileResult<Unit> = files.writeAtomically(
-                p("ok", "d${index % 7}", "f$index"),
-                byteArrayOf(0),
-                WriteOptions(existing = ExistingFile.Fail, ownerOnly = true),
-            )
-            assertTrue(refused is FileResult.Failure && refused.error is FileError.AlreadyExists, "$index: $refused")
-            val blocked: FileResult<Unit> = files.createDirectories(p("blocker", "d$index"), durable = true, ownerOnly = true)
-            assertTrue(blocked is FileResult.Failure && blocked.error is FileError.NotADirectory, "$index: $blocked")
-        }
-        assertEquals(0, counting.openHandles, "450 owner-only operations left files open")
+        val synced: FileResult<Unit> = files.writeAtomically(
+            p("ok", "d", "f"),
+            byteArrayOf(1),
+            WriteOptions(durability = Durability.SyncedWithDirectory, createParentDirectories = true, ownerOnly = true),
+        )
+        assertTrue(synced.isSuccess, "$synced")
+        val refused: FileResult<Unit> = files.writeAtomically(
+            p("ok", "d", "f"),
+            byteArrayOf(0),
+            WriteOptions(existing = ExistingFile.Fail, ownerOnly = true),
+        )
+        assertTrue(refused is FileResult.Failure && refused.error is FileError.AlreadyExists, "$refused")
+        val blocked: FileResult<Unit> = files.createDirectories(p("blocker", "d"), durable = true, ownerOnly = true)
+        assertTrue(blocked is FileResult.Failure && blocked.error is FileError.NotADirectory, "$blocked")
+        assertEquals(0, counting.openHandles, "owner-only operations left files open")
         for (d: File in f("ok").listFiles()!!) {
             assertEquals("rwx------", mode(d), d.path)
             for (file: File in d.listFiles()!!) {

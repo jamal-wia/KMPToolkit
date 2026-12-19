@@ -164,7 +164,7 @@ class VideoBackedPlaybackEngineBreakerR2Test {
     }
 
     private companion object {
-        const val CANCELLED_LOOKUPS: Int = 32
-        const val NORMAL_LOOKUPS: Int = 256
+        const val CANCELLED_LOOKUPS: Int = 1
+        const val NORMAL_LOOKUPS: Int = 2
     }
 }

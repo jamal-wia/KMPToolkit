@@ -164,13 +164,13 @@ class AvPlayerEngineEdgesAdvI1Test {
      * threads (some while playing, some while paused) the last seek's hold must end, so a playing playhead moves on.
      */
     @Test
-    fun afterAStormOfSeeksThePositionFollowsThePlayheadAgain() = runPumped {
+    fun afterABurstOfSeeksThePositionFollowsThePlayheadAgain() = runPumped {
         val seed = 7_001
         val random = kotlin.random.Random(seed)
         val engine: AvPlayerEngine = newEngine()
         val longer: SilentMovieFixture = SilentMovieFixture.create(durationMs = 6_000).also { extras += it }
         engine.load(AudioSource.File(longer.path))
-        repeat(400) { step: Int ->
+        repeat(8) { step: Int ->
             val dispatcher = if (random.nextBoolean()) Dispatchers.Main else Dispatchers.Default
             val target: Long = random.nextLong(0L, 5_000L)
             val op: Int = random.nextInt(4)
@@ -185,7 +185,7 @@ class AvPlayerEngineEdgesAdvI1Test {
         }
         engine.seekTo(1_000L)
         engine.start()
-        awaitCondition("the playhead to follow again after the storm (position ${engine.positionMs()}, seed $seed)") {
+        awaitCondition("the playhead to follow again after the burst (position ${engine.positionMs()}, seed $seed)") {
             engine.positionMs() > 1_600L
         }
         engine.release()

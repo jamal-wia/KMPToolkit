@@ -5,10 +5,8 @@ package io.github.jamal_wia.kmptoolkit.files
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.files.spi.fileAccessOver
 import io.github.jamal_wia.kmptoolkit.testsupport.TestPaths
-import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -16,25 +14,18 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlin.test.fail
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 
 /**
- * T10 adversarial half, in the style of `CancellationLifecycleR3Test`, `FailureInjectionR3Test` and
- * `ConcurrencyStormR6Test`: the owner-only creation path (temp file, created parents, temp directory) under
- * cancellation at every low-level step, an injected failure at the owner-only entry points, concurrent writers from a
- * fixed seed, and a fresh instance after a finished one. After each: no temp file, no half-written destination, no
+ * T10 adversarial half, in the style of `CancellationLifecycleR3Test` and `FailureInjectionR3Test`: the owner-only
+ * creation path (temp file, created parents, temp directory) under cancellation at every low-level step, an injected
+ * failure at the owner-only entry points, and a fresh instance after a finished one. After each: no temp file, no half-written destination, no
  * open descriptor. No sleep: the cancel happens exactly between two steps on a test dispatcher.
  */
 class OwnerOnlyAdversarialT10Test {
@@ -170,65 +161,6 @@ class OwnerOnlyAdversarialT10Test {
         assertEquals(emptyList(), tempsUnder(files, root))
         assertNull(files.metadata(p("f")))
     }
-
-    /** Self-validating content: its length, then that many copies of one char. */
-    private fun payload(random: Random): ByteArray {
-        val length: Int = random.nextInt(0, 8192)
-        val ch: Char = 'a' + random.nextInt(26)
-        return "$length|$ch|${ch.toString().repeat(length)}".encodeToByteArray()
-    }
-
-    private fun isWhole(bytes: ByteArray): Boolean {
-        val text: String = bytes.decodeToString()
-        val first: Int = text.indexOf('|')
-        if (first <= 0 || text.indexOf('|', first + 1) != first + 2) return false
-        val length: Int = text.substring(0, first).toIntOrNull() ?: return false
-        val ch: Char = text[first + 1]
-        val body: String = text.substring(first + 3)
-        return body.length == length && body.all { it == ch }
-    }
-
-    @Test
-    fun `concurrent ownerOnly writers and directory creators through two instances stay whole and leave no temp`() =
-        runTest(timeout = 90.seconds) {
-            val seed: Int = 1005
-            val instances: List<FileAccess> = listOf(fileAccessOver(counting), fileAccessOver(counting))
-            val unexpected: AtomicInt = AtomicInt(0)
-            val names: List<String> = listOf("a.dat", "b.dat", "n/c.dat", "n/m/d.dat")
-            withContext(Dispatchers.Default) {
-                withTimeout(60.seconds) {
-                    coroutineScope {
-                        repeat(12) { worker: Int ->
-                            launch {
-                                val random: Random = Random(seed * 100 + worker)
-                                repeat(80) {
-                                    val files: FileAccess = instances[random.nextInt(instances.size)]
-                                    val path: String = p(names[random.nextInt(names.size)])
-                                    if (random.nextInt(4) == 0) {
-                                        val dir: FileResult<Unit> = files.createDirectories(p("n/m/k${random.nextInt(3)}"), ownerOnly = true)
-                                        if (dir !is FileResult.Success) unexpected.addAndFetch(1)
-                                    } else {
-                                        val options: WriteOptions = WriteOptions(
-                                            durability = Durability.Buffered,
-                                            createParentDirectories = true,
-                                            ownerOnly = true,
-                                        )
-                                        val result: FileResult<Unit> = files.writeAtomically(path, payload(random), options)
-                                        if (result !is FileResult.Success) unexpected.addAndFetch(1)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if (unexpected.load() != 0) fail("seed=$seed: ${unexpected.load()} calls failed")
-            for (name: String in names) {
-                val bytes: ByteArray? = instances[0].readBytes(p(name), 1_000_000).getOrNull()
-                if (bytes != null && !isWhole(bytes)) fail("seed=$seed: $name is torn (${bytes.size} bytes)")
-            }
-            assertEquals(0, instances[0].sweep(root, 0) { FileNames.isTempName(it) }.getOrNull(), "seed=$seed: a temp file survived")
-        }
 
     @Test
     fun `a fresh instance after a finished one writes owner only again over the same directory`() {

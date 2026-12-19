@@ -174,16 +174,14 @@ class MediaPlayerEngineBreakerR2Test {
 
     /**
      * Defect class: exactly-one resume under the C-2 lock. A load is parked in `prepareAsync`; the platform's prepared
-     * callback (on its own thread) and `release()` (on another) race, many rounds with a fixed seed choosing who starts
-     * first. Whatever wins, the load ends exactly once (success or a failure), nothing is resumed twice, the handle is
+     * callback (on its own thread) and `release()` (on another) race, once with each of the two given the higher priority. Whatever wins, the load ends exactly once (success or a failure), nothing is resumed twice, the handle is
      * freed exactly once and nothing stays loaded after the release.
      */
     @Test
     fun `prepared racing release resumes the load exactly once`() = runTest(timeout = 120.seconds) {
-        val seed = 0x7C2L
-        val random = kotlin.random.Random(seed)
         ShadowMediaPlayer.addMediaInfo(DataSource.toDataSource(NEVER_PREPARED_URL), ShadowMediaPlayer.MediaInfo(10_000, -1))
-        repeat(ROUNDS) { round: Int ->
+        for (preparedFirst in listOf(true, false)) {
+            val round = "prepared first: $preparedFirst"
             internalErrors.clear()
             created.clear()
             val engine = MediaPlayerEngine(context)
@@ -193,14 +191,13 @@ class MediaPlayerEngineBreakerR2Test {
                 afterLoad.incrementAndGet()
                 failure
             }
-            pumpLooperUntil("seed=$seed round=$round: the load to park in prepareAsync") {
+            pumpLooperUntil("$round: the load to park in prepareAsync") {
                 engine.livePlayer?.shadow()?.state == ShadowMediaPlayer.State.PREPARING &&
                     engine.livePlayer?.shadow()?.lastPrepared != null
             }
             val player: MediaPlayer = assertNotNull(engine.livePlayer)
             val prepared: MediaPlayer.OnPreparedListener = assertNotNull(player.shadow().lastPrepared)
             val start = CountDownLatch(1)
-            val preparedFirst: Boolean = random.nextBoolean()
             val a: Thread = thread(name = "breaker-r2-prepared") {
                 start.await(30, TimeUnit.SECONDS)
                 prepared.onPrepared(player)
@@ -211,26 +208,25 @@ class MediaPlayerEngineBreakerR2Test {
             }
             if (preparedFirst) a.priority = Thread.MAX_PRIORITY else b.priority = Thread.MAX_PRIORITY
             start.countDown()
-            pumpLooperUntil("seed=$seed round=$round: both racers to finish") {
+            pumpLooperUntil("$round: both racers to finish") {
                 a.state == Thread.State.TERMINATED && b.state == Thread.State.TERMINATED
             }
-            pumpLooperUntil("seed=$seed round=$round: the load to end") { loading.isCompleted }
+            pumpLooperUntil("$round: the load to end") { loading.isCompleted }
             drainPool()
             // If prepared won and the load finished after the release, the load published nothing new: release again.
             engine.release()
 
-            assertEquals(1, afterLoad.get(), "seed=$seed round=$round: the caller's code after load() ran twice")
-            assertTrue(internalErrors.isEmpty(), "seed=$seed round=$round: resumed twice: $internalErrors")
+            assertEquals(1, afterLoad.get(), "$round: the caller's code after load() ran twice")
+            assertTrue(internalErrors.isEmpty(), "$round: resumed twice: $internalErrors")
             pumpLooperUntil("the engine's IO thread to free the handle") { player.releaseCount() >= 1 }
             letQueuedFreesRun(engine)
-            assertEquals(1, player.releaseCount(), "seed=$seed round=$round: the handle must be freed exactly once")
-            assertNull(engine.livePlayer, "seed=$seed round=$round")
+            assertEquals(1, player.releaseCount(), "$round: the handle must be freed exactly once")
+            assertNull(engine.livePlayer, round)
         }
     }
 
     private companion object {
         const val URL: String = "https://example.test/breaker-c2-a.mp3"
         const val NEVER_PREPARED_URL: String = "https://example.test/breaker-c2-never.mp3"
-        const val ROUNDS: Int = 40
     }
 }

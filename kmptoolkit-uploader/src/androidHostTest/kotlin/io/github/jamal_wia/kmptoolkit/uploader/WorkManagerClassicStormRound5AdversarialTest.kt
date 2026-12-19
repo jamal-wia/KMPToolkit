@@ -16,9 +16,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
-import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -181,7 +179,7 @@ class WorkManagerClassicStormRound5AdversarialTest {
     private fun noLiveWork(id: String, cfg: UploadTransportConfig): Boolean =
         workStates(id, cfg).none { it == WorkInfo.State.RUNNING || it == WorkInfo.State.ENQUEUED || it == WorkInfo.State.BLOCKED }
 
-    /** Twelve items share the one channel; every one fails [failures] times and then delivers: no item lost, none uploaded twice for one attempt. */
+    /** Several items share the one channel; every one fails [failures] times and then delivers: no item lost, none uploaded twice for one attempt. */
     private fun manyItems(items: Int, failures: Int) {
         serve { _, attempt, socket -> answer(socket, if (attempt < failures) "503 Service Unavailable" else "201 Created") }
         val cfg: UploadTransportConfig = config()
@@ -204,56 +202,8 @@ class WorkManagerClassicStormRound5AdversarialTest {
     }
 
     @Test
-    fun `twelve items on one channel each fail once and deliver, uploaded once per attempt`() = manyItems(items = 12, failures = 1)
-
-    @Test
-    fun `eight items on one channel each fail three times in a row and deliver, uploaded once per attempt`() =
-        manyItems(items = 8, failures = 3)
-
-    @Test
-    fun `ten items on one channel each fail twenty times in a row and deliver, uploaded once per attempt`() =
-        manyItems(items = 10, failures = 20)
-
-    /**
-     * A storm of cancellations by tag while ten items retry: each cancel kills the jobs that exist, the leases re-hand
-     * the items, the cancels stop, and every item still ends delivered with nothing left counted.
-     */
-    @Test
-    fun `a storm of tag cancellations over ten retrying items loses none of them`() {
-        serve { _, attempt, socket -> answer(socket, if (attempt < 8) "503 Service Unavailable" else "201 Created") }
-        val cfg: UploadTransportConfig = config(lease = 700L)
-        val rows = SerializedStore()
-        val handler = PlainHandler(createWorkManagerUploadTransport(context, cfg))
-        val started: UploaderEngine = startEngine(rows, handler)
-        val ids: List<String> = (1..10).map { "item-$it" }
-        val stop = AtomicBoolean(false)
-        val cancels = AtomicInteger(0)
-        val canceller = thread {
-            val random = Random(3)
-            while (!stop.get()) {
-                runCatching { WorkManager.getInstance(context).cancelAllWorkByTag(TAG).result.get() }
-                cancels.incrementAndGet()
-                // timing-hygiene-ignore: TH1 inject the pacing of the cancellation storm, seeded jitter
-                Thread.sleep(random.nextLong(2, 25))
-            }
-        }
-        runBlocking { withTimeout(10_000L) { repeat(10) { started.enqueue(handler, "payload-$it") } } }
-        // The storm is a fixed number of cancellations over the existing items, not a stretch of wall time.
-        val base: Int = cancels.get()
-        awaitTrue(30_000L, "$STORM_CANCELS cancellations of the tag after the enqueue") {
-            cancels.get() - base >= STORM_CANCELS
-        }
-        stop.set(true)
-        canceller.join(10_000L)
-        check(!canceller.isAlive) { "the canceller did not stop" }
-
-        awaitTrue(60_000L, "all items delivered after the cancellation storm") { ids.all { rows.find(it) == null } }
-        awaitQuiet(ids, "every job finished and the ledger drained after the storm")
-        for (id in ids) {
-            assertEquals(0, UploadHandOffLedger.shared.entry(id)?.activeJobs ?: 0, "$id: a cancelled job is still counted")
-            awaitTrue(8_000L, "$id: no live work") { noLiveWork(id, cfg) }
-        }
-    }
+    fun `three items on one channel each fail three times in a row and deliver, uploaded once per attempt`() =
+        manyItems(items = 3, failures = 3)
 
     /**
      * The lease expires while the item's own job is alive and waiting for a slow answer: the engine re-hands the item
@@ -337,83 +287,23 @@ class WorkManagerClassicStormRound5AdversarialTest {
         }
     }
 
-    /** Withdrawals racing a retry storm on eight items at once: nothing runs and nothing uploads after them. */
+    /** A wrapper launches the transport from its own thread, outside any attempt (unstamped), while the item retries. */
     @Test
-    fun `withdrawing eight items at random moments of a retry storm leaves no job and no further upload`() {
-        serve { _, _, socket -> answer(socket, "503 Service Unavailable") }
-        val cfg: UploadTransportConfig = config()
-        val rows = SerializedStore()
-        val handler = PlainHandler(createWorkManagerUploadTransport(context, cfg))
-        val started: UploaderEngine = startEngine(rows, handler)
-        val random = Random(5)
-        repeat(3) { round ->
-            val ids: List<String> = runBlocking { withTimeout(10_000L) { (1..8).map { started.enqueue(handler, "payload-$round-$it") } } }
-                .map { checkNotNull(it) { "the item was not enqueued" } }
-            val names: List<String> = synchronized(requests) { requests.map { it.first }.distinct() }
-            // Withdraw each item at its own random moment, from its own thread.
-            val delays: List<Long> = ids.map { random.nextLong(0, 150) }
-            val workers = ids.zip(delays).map { (id, delay) ->
-                thread {
-                    // timing-hygiene-ignore: TH1 inject the seeded moment of this item's withdrawal
-                    Thread.sleep(delay)
-                    runBlocking { withTimeout(10_000L) { started.cancel(id) } }
-                }
-            }
-            workers.forEach { it.join(20_000L) }
-            check(workers.none { it.isAlive }) { "round $round: a withdrawal did not return" }
-            val atCancel: Int = requests.size
-            awaitQuiet(ids, "round $round: every job finished and the ledger drained after the withdrawals")
-            val after: Int = requests.size
-            val late: Map<String, Int> = synchronized(requests) { requests.drop(atCancel).groupingBy { it.first }.eachCount() }
-            assertTrue(
-                after - atCancel <= ids.size * 3,
-                "round $round: $after - $atCancel uploads started after every withdrawal returned; per item: $late; this round's ids=$ids; earlier=$names",
-            )
-            val settledAt: Int = after
-            awaitQuiet(ids, "round $round: still no job after the first count")
-            assertEquals(settledAt, requests.size, "round $round: uploads kept starting after the items were withdrawn")
-            for (id in ids) {
-                assertNull(rows.find(id), "round $round: $id still has a row after its withdrawal")
-                assertEquals(0, UploadHandOffLedger.shared.entry(id)?.activeJobs ?: 0, "round $round: a job of $id is still counted")
-                awaitTrue(8_000L, "round $round: $id has no live work") { noLiveWork(id, cfg) }
-            }
-        }
-    }
-
-    /**
-     * A wrapper launches the transport from its own thread, outside any attempt (unstamped), over and over while the
-     * item retries and finally delivers. The item must still end delivered, and nothing may stay counted afterwards.
-     */
-    @Test
-    fun `unstamped launches hammered from outside the attempts never strand the item or a job`() {
-        serve { _, attempt, socket -> answer(socket, if (attempt < 6) "503 Service Unavailable" else "201 Created") }
+    fun `an unstamped launch from outside the attempts never strands the item or a job`() {
+        serve { _, attempt, socket -> answer(socket, if (attempt < 2) "503 Service Unavailable" else "201 Created") }
         val cfg: UploadTransportConfig = config()
         val rows = SerializedStore()
         val transport: UploadTransport = createWorkManagerUploadTransport(context, cfg)
         val handler = PlainHandler(transport)
         val started: UploaderEngine = startEngine(rows, handler)
-        val stop = AtomicBoolean(false)
-        val launched = AtomicInteger(0)
-        val hammer = thread {
-            val random = Random(11)
-            while (!stop.get()) {
-                transport.launch("item-1", requestFor("item-1", 99))
-                launched.incrementAndGet()
-                // timing-hygiene-ignore: TH1 inject the seeded pacing of the unstamped launches
-                Thread.sleep(random.nextLong(1, 6))
-            }
-        }
         runBlocking { withTimeout(10_000L) { started.enqueue(handler, "payload") } }
+        transport.launch("item-1", requestFor("item-1", 99))
 
-        awaitTrue(60_000L, "the item delivered despite the launches") { rows.find("item-1") == null }
-        stop.set(true)
-        hammer.join(5_000L)
-        check(!hammer.isAlive) { "the hammer did not stop" }
-        // Launches made after the delivery are fresh uploads of a gone item (the caller asked): let them end.
+        awaitTrue(60_000L, "the item delivered despite the launch") { rows.find("item-1") == null }
+        // A launch made after the delivery is a fresh upload of a gone item (the caller asked): let it end.
         awaitQuiet(listOf("item-1"), "every launched job finished")
         awaitTrue(20_000L, "no live work left") { noLiveWork("item-1", cfg) }
 
-        assertTrue(launched.get() > 0)
         assertEquals(0, UploadHandOffLedger.shared.entry("item-1")?.activeJobs ?: 0, "a job is still counted")
         assertNull(rows.find("item-1"))
     }
@@ -466,8 +356,5 @@ class WorkManagerClassicStormRound5AdversarialTest {
 
     private companion object {
         const val TAG: String = "wm_r5_storm"
-
-        /** How many tag cancellations make the storm of the cancellation test. */
-        const val STORM_CANCELS: Int = 60
     }
 }

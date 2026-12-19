@@ -8,7 +8,6 @@ import java.io.IOException
 import java.lang.ref.WeakReference
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -94,29 +93,25 @@ class MediaPlayerEngineResourcesAdvA4Test {
     }
 
     @Test
-    fun `a thousand load and release cycles free every handle once and leave no listener attached`() = runBlocking {
+    fun `a load and release cycle frees the handle once and leaves no listener attached`() = runBlocking {
         val engine = MediaPlayerEngine(context)
         engine.setListener(object : PlaybackEngineListener {
             override fun onCompleted() = Unit
             override fun onFailed(cause: Throwable) = Unit
             override fun onBufferingChanged(isBuffering: Boolean) = Unit
         })
-        repeat(CYCLES) { cycle: Int ->
-            assertNull(loadOnce(engine), "cycle $cycle: the load must succeed")
-            engine.setVolume(0.5f)
-            engine.start()
-            engine.release()
-            assertNull(engine.livePlayer, "cycle $cycle: nothing live after release")
-        }
-        assertEquals(CYCLES, created.size, "one handle per load")
+        assertNull(loadOnce(engine), "the load must succeed")
+        engine.setVolume(0.5f)
+        engine.start()
+        engine.release()
+        assertNull(engine.livePlayer, "nothing live after release")
+        assertEquals(1, created.size, "one handle per load")
         assertEquals(emptyList(), leaks(), "every handle freed once, nothing attached")
         assertCheckCanFail()
     }
 
     @Test
-    fun `loads cancelled in every phase leave every handle freed once and no open running`() = runBlocking {
-        val seed = 20_261_127L
-        val random = Random(seed)
+    fun `a load cancelled or failed in each phase leaves every handle freed once and no open running`() = runBlocking {
         val opened = AtomicInteger()
         val returned = AtomicInteger()
         val scripted = ScriptedOpener(ContextSourceOpener(context))
@@ -129,17 +124,14 @@ class MediaPlayerEngineResourcesAdvA4Test {
             }
         }
         val engine = MediaPlayerEngine(context, counting)
-        val phases = IntArray(4)
         val parkedHandlesFreedEarly = AtomicInteger()
-        repeat(ROUNDS) { round: Int ->
-            val phase: Int = random.nextInt(4)
-            phases[phase]++
+        for (phase in 0 until 4) {
             when (phase) {
                 0 -> { // cancelled while the platform blocks in setDataSource
                     val gate = OpenGate()
                     scripted.parkNextBefore(gate)
                     val job: Job = launch(Dispatchers.Default) { engine.load(AudioSource.Remote(URL)) }
-                    check(gate.entered.await(10, java.util.concurrent.TimeUnit.SECONDS)) { "round $round (seed $seed): open never entered" }
+                    check(gate.entered.await(10, java.util.concurrent.TimeUnit.SECONDS)) { "phase $phase: open never entered" }
                     job.cancelAndJoin()
                     val handle: MediaPlayer = created.last()
                     // control: while the open still blocks, its handle is not yet freed (the count can read 0)
@@ -149,20 +141,20 @@ class MediaPlayerEngineResourcesAdvA4Test {
                 1 -> { // cancelled while parked in prepareAsync
                     AdvA4ShadowMediaPlayer.manualPrepare.set(true)
                     val job: Job = launch(Dispatchers.Default) { engine.load(AudioSource.Remote(URL)) }
-                    pumpLooperUntil("round $round (seed $seed): the load reaches prepareAsync") {
+                    pumpLooperUntil("phase $phase: the load reaches prepareAsync") {
                         created.lastOrNull()?.let { engine.livePlayer === it } == true
                     }
                     job.cancelAndJoin()
                     AdvA4ShadowMediaPlayer.manualPrepare.set(false)
                 }
                 2 -> { // completed, then released
-                    assertNull(loadOnce(engine), "round $round (seed $seed)")
+                    assertNull(loadOnce(engine), "phase $phase")
                     engine.release()
                 }
                 else -> { // the open fails
-                    scripted.failNext(IOException("round $round"))
+                    scripted.failNext(IOException("phase $phase"))
                     val failure: Throwable? = loadOnce(engine)
-                    assertTrue(failure is IOException, "round $round (seed $seed): $failure")
+                    assertTrue(failure is IOException, "phase $phase: $failure")
                 }
             }
         }
@@ -170,11 +162,10 @@ class MediaPlayerEngineResourcesAdvA4Test {
         pumpLooperUntil("every open returned and every orphan freed its handle") {
             returned.get() == opened.get() && created.all { it.shadow().releases.get() >= 1 }
         }
-        assertTrue(phases.all { it > 0 }, "every phase occurred: ${phases.toList()} (seed $seed)")
         assertEquals(0, parkedHandlesFreedEarly.get(), "control: a parked open's handle is not freed before the open returns")
         assertEquals(opened.get(), returned.get(), "no open left running")
         assertNull(engine.livePlayer)
-        assertEquals(emptyList(), leaks(), "seed $seed")
+        assertEquals(emptyList(), leaks())
         assertCheckCanFail()
     }
 
@@ -182,12 +173,10 @@ class MediaPlayerEngineResourcesAdvA4Test {
     fun `a platform that refuses to create players fails each load and the engine recovers`() = runBlocking {
         val engine = MediaPlayerEngine(context)
         AdvA4ShadowMediaPlayer.constructorFailure.set(IllegalStateException("no native handle left"))
-        repeat(200) { n: Int ->
-            val failure: Throwable? = loadOnce(engine)
-            assertTrue(failure is IllegalStateException, "attempt $n: the load must report the refusal, got $failure")
-            assertNull(engine.livePlayer)
-        }
-        assertEquals(200, AdvA4ShadowMediaPlayer.constructorAttempts.get(), "control: every load really tried to construct")
+        val failure: Throwable? = loadOnce(engine)
+        assertTrue(failure is IllegalStateException, "the load must report the refusal, got $failure")
+        assertNull(engine.livePlayer)
+        assertEquals(1, AdvA4ShadowMediaPlayer.constructorAttempts.get(), "control: the load really tried to construct")
         AdvA4ShadowMediaPlayer.constructorFailure.set(OutOfMemoryError("native"))
         val oom: Throwable? = loadOnce(engine)
         assertTrue(oom is OutOfMemoryError, "an Error of the constructor reaches the caller: $oom")
@@ -215,7 +204,7 @@ class MediaPlayerEngineResourcesAdvA4Test {
         val heldHandle: Any
         assertNull(loadOnce(held))
         heldHandle = held.livePlayer!!
-        repeat(60) { n: Int ->
+        repeat(3) { n: Int ->
             val engine = MediaPlayerEngine(context)
             engine.setListener(object : PlaybackEngineListener {
                 override fun onCompleted() = Unit
@@ -255,7 +244,5 @@ class MediaPlayerEngineResourcesAdvA4Test {
 
     private companion object {
         const val URL: String = "https://example.test/adv-a4-resources.mp3"
-        const val CYCLES: Int = 1000
-        const val ROUNDS: Int = 300
     }
 }

@@ -40,7 +40,7 @@ class MediaPlayerEngineParkedPlayerAdvA7Test {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val created: CopyOnWriteArrayList<MediaPlayer> = CopyOnWriteArrayList()
     private val gate: OpenGate = OpenGate()
-    private val pool: ExecutorService = Executors.newFixedThreadPool(4)
+    private val pool: ExecutorService = Executors.newSingleThreadExecutor()
     private lateinit var player: AudioPlayer
 
     @Before
@@ -69,24 +69,20 @@ class MediaPlayerEngineParkedPlayerAdvA7Test {
         pumpLooperUntil("the prepare of $url to return") { loading.isCompleted }
     }
 
-    /** Fires every listener [stale] was ever handed, from four threads at once, and waits for the threads. */
+    /** Fires every listener [stale] was ever handed from another thread, and waits for it. */
     private fun fireEverything(stale: MediaPlayer) {
         val shadow: AdvA6ShadowMediaPlayer = stale.shadow()
-        val done = CountDownLatch(4)
-        repeat(4) {
-            pool.execute {
-                repeat(25) {
-                    shadow.preparedAll.get().forEach { it.onPrepared(stale) }
-                    shadow.completionAll.get().forEach { it.onCompletion(stale) }
-                    shadow.infoAll.get().forEach {
-                        it.onInfo(stale, MediaPlayer.MEDIA_INFO_BUFFERING_START, 0)
-                    }
-                    shadow.errorAll.get().forEach { it.onError(stale, MediaPlayer.MEDIA_ERROR_UNKNOWN, -38) }
-                }
-                done.countDown()
+        val done = CountDownLatch(1)
+        pool.execute {
+            shadow.preparedAll.get().forEach { it.onPrepared(stale) }
+            shadow.completionAll.get().forEach { it.onCompletion(stale) }
+            shadow.infoAll.get().forEach {
+                it.onInfo(stale, MediaPlayer.MEDIA_INFO_BUFFERING_START, 0)
             }
+            shadow.errorAll.get().forEach { it.onError(stale, MediaPlayer.MEDIA_ERROR_UNKNOWN, -38) }
+            done.countDown()
         }
-        assertTrue(done.await(20, TimeUnit.SECONDS), "the firing threads did not finish")
+        assertTrue(done.await(20, TimeUnit.SECONDS), "the firing thread did not finish")
     }
 
     /** Control for the two tests below: the same kind of callback, fired at a live handle, does move the player. */

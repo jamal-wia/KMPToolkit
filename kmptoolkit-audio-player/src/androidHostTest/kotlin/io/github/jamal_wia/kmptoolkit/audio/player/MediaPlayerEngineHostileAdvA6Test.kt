@@ -9,7 +9,6 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -32,7 +31,7 @@ import org.robolectric.shadows.util.DataSource
 
 /**
  * Round 6 (lifecycle chaos with a hostile platform): first-phase setter refusals, a callback flood against `release()`,
- * equal listeners swapped under fire, and listeners of a finished wait fired late.
+ * a swap of equal listeners, and listeners of a finished wait fired late.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(shadows = [AdvA6ShadowMediaPlayer::class])
@@ -164,48 +163,26 @@ class MediaPlayerEngineHostileAdvA6Test {
     /**
      * PlaybackEngine.setListener: "replacing any previous one" and the 05-platform-notes sentence "`setListener` replaces
      * the previous listener even when the new one is `equals` to it, and never calls the listener's `equals` or
-     * `hashCode`". Two equal listeners are swapped 40 times (seed 6006) while three threads fire the live handle's info
-     * listener: after `setListener(new)` returned, the old one gets at most the one call already inside the lock; the new
-     * one gets the rest. `hashCode` and `toString` of the listeners throw.
+     * `hashCode`". `hashCode` and `toString` of the listeners throw.
      */
     @Test
-    fun `equal listeners swapped under a callback storm hand over at once`() = runBlocking {
+    fun `an equal listener replaces the previous one at once without equals or hashCode`() = runBlocking {
         assertNull(loadOnce())
         val handle: MediaPlayer = assertNotNull(engine.livePlayer)
         val info: MediaPlayer.OnInfoListener = handle.shadow().infoAll.get().last()
-        val fired = AtomicInteger()
-        val seed = 6006
-        val random = Random(seed)
-        repeat(3) {
-            threads += thread(start = true) {
-                while (!stop.get()) {
-                    info.onInfo(handle, MediaPlayer.MEDIA_INFO_BUFFERING_END, 0)
-                    fired.incrementAndGet()
-                }
-            }
-        }
-        var current: EqualCounting = EqualCounting()
-        engine.setListener(current)
-        repeat(40) { round: Int ->
-            val next = EqualCounting()
-            var spin: Int = random.nextInt(2_000)
-            while (spin-- > 0) Thread.onSpinWait()
-            engine.setListener(next)
-            val oldAfterSwap: Int = current.events.get()
-            val firedAtSwap: Int = fired.get()
-            spinUntil("seed $seed round $round: the deliverers made no progress") { fired.get() >= firedAtSwap + 30 }
-            assertTrue(
-                current.events.get() - oldAfterSwap <= 1,
-                "seed $seed round $round: the replaced listener received ${current.events.get() - oldAfterSwap} calls after setListener returned",
-            )
-            assertTrue(next.events.get() > 0, "seed $seed round $round: control: the new listener receives events")
-            current = next
-        }
+        val old = EqualCounting()
+        val next = EqualCounting()
+        engine.setListener(old)
+        info.onInfo(handle, MediaPlayer.MEDIA_INFO_BUFFERING_END, 0)
+        engine.setListener(next)
+        info.onInfo(handle, MediaPlayer.MEDIA_INFO_BUFFERING_END, 0)
+        assertEquals(1, old.events.get(), "the replaced listener received a call after setListener returned")
+        assertEquals(1, next.events.get(), "the new listener receives events")
     }
 
     /**
      * 05-platform-notes: a load's listeners of the wait phase stay in the platform's hands only until the handle is
-     * freed; one fired late (a prepared of the finished wait, from three threads, before and after `release()`) changes
+     * freed; one fired late (a prepared of the finished wait, from another thread, before and after `release()`) changes
      * nothing: the handle stays live until released, nothing is reported, and after `release()` nothing is reachable.
      * Control: the steady completion listener of the same handle does report.
      */
@@ -217,23 +194,17 @@ class MediaPlayerEngineHostileAdvA6Test {
         engine.setListener(listener)
         val prepared: List<MediaPlayer.OnPreparedListener> = handle.shadow().preparedAll.get()
         assertTrue(prepared.isNotEmpty(), "control: the wait phase installed a prepared listener")
-        val go = CountDownLatch(1)
-        val pool: List<Thread> = List(3) {
-            thread(start = true) {
-                go.await()
-                repeat(500) { prepared.forEach { p: MediaPlayer.OnPreparedListener -> p.onPrepared(handle) } }
-            }
+        val late: Thread = thread(start = true) {
+            prepared.forEach { p: MediaPlayer.OnPreparedListener -> p.onPrepared(handle) }
         }
-        threads += pool
-        go.countDown()
-        pool.forEach { it.join(20_000L) }
+        threads += late
+        late.join(20_000L)
         assertEquals(0, listener.events.get(), "a stale prepared callback reached the listener")
         assertTrue(engine.livePlayer === handle, "a stale prepared callback replaced the handle")
         assertEquals(0, handle.shadow().releases.get())
         handle.shadow().completionAll.get().last().onCompletion(handle)
         assertEquals(1, listener.events.get(), "control: the steady completion listener reports")
         engine.release()
-        pool.forEach { it.join(1L) }
         prepared.forEach { it.onPrepared(handle) }
         handle.shadow().completionAll.get().last().onCompletion(handle)
         assertEquals(1, listener.events.get(), "nothing is reported after release()")

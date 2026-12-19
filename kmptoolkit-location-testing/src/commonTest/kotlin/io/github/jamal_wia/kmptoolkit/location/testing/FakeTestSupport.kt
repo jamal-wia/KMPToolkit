@@ -10,7 +10,7 @@ import io.github.jamal_wia.kmptoolkit.location.PlatformCurrentLocationOptions
 import io.github.jamal_wia.kmptoolkit.location.PlatformFixDetails
 import io.github.jamal_wia.kmptoolkit.location.PlatformLocationUpdatesOptions
 
-/** The fixed seed of every storm in this source set; every failure message of a storm starts with `seed=`. */
+/** The fixed seed of the random scripts in this source set; their failure messages start with `seed=`. */
 internal const val FAKE_TEST_SEED: Long = 7_240L
 
 internal val noFix: LocationReading = LocationReading.Unavailable(LocationUnavailability.NO_FIX)

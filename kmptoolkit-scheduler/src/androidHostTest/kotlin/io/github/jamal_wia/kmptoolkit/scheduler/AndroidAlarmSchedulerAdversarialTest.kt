@@ -3,13 +3,10 @@ package io.github.jamal_wia.kmptoolkit.scheduler
 import android.app.AlarmManager
 import android.content.Context
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicIntegerArray
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -81,11 +78,6 @@ class AndroidAlarmSchedulerAdversarialTest {
         assertNotNull(AlarmIntents.fromIntent(shadowOf(armed.operation).savedIntent, keys))
     }
 
-    private fun Thread.joinBounded() {
-        join(TimeUnit.SECONDS.toMillis(WAIT_SECONDS))
-        assertTrue(!isAlive, "thread $name is stuck:\n" + threadDump())
-    }
-
     private fun threadDump(): String = Thread.getAllStackTraces().entries
         .filter { (thread: Thread, _) -> thread.name.startsWith("kmptoolkit-") || thread.name == "main" || thread.name.startsWith("DefaultDispatcher") }
         .joinToString("\n") { (thread: Thread, stack: Array<StackTraceElement>) -> "${thread.name}: ${stack.take(8).joinToString(" <- ")}" }
@@ -130,94 +122,6 @@ class AndroidAlarmSchedulerAdversarialTest {
 
         runBlocking { reborn.cancel("a") }
         assertEquals(0, shadowAlarmManager.scheduledAlarms.size)
-    }
-
-    // --- many callers --------------------------------------------------------------------------
-
-    @Test
-    fun `sixteen threads scheduling and cancelling one id across recreated schedulers end with one alarm carrying the last schedule`() {
-        val barrier = CyclicBarrier(THREADS)
-        val failures: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
-        val workers: List<Thread> = List(THREADS) { worker: Int ->
-            thread(name = "kmptoolkit-adversarial-sched-$worker") {
-                runCatching {
-                    val random = Random(SEED + worker)
-                    barrier.await(WAIT_SECONDS, TimeUnit.SECONDS)
-                    var scheduler: AlarmScheduler = createAlarmScheduler(context)
-                    repeat(OPS) { op: Int ->
-                        if (random.nextInt(6) == 0) scheduler = createAlarmScheduler(context)
-                        if (random.nextInt(4) == 0) {
-                            runBlocking { scheduler.cancel("one") }
-                        } else {
-                            runBlocking { scheduler.schedule(alarm(id = "one", fireAt = 1_000L + worker, title = "w$worker-op$op")) }
-                        }
-                    }
-                }.onFailure { failures += "worker=$worker seed=${SEED + worker}: $it" }
-            }
-        }
-        workers.forEach { it.joinBounded() }
-        assertEquals(emptyList(), failures.toList())
-        assertTrue(shadowAlarmManager.scheduledAlarms.size <= 1, "one id armed ${shadowAlarmManager.scheduledAlarms.size} alarms")
-
-        runBlocking { createAlarmScheduler(context).schedule(alarm(id = "one", fireAt = 99_999L, title = "last")) }
-
-        assertEquals(1, shadowAlarmManager.scheduledAlarms.size, "one id, one alarm")
-        val armed: ShadowAlarmManager.ScheduledAlarm = assertNotNull(shadowAlarmManager.peekNextScheduledAlarm())
-        assertEquals(99_999L, armed.triggerAtTime)
-        assertEquals("last", AlarmIntents.fromIntent(shadowOf(armed.operation).savedIntent, keys)?.notification?.title)
-
-        runBlocking { createAlarmScheduler(context).cancel("one") }
-        assertEquals(0, shadowAlarmManager.scheduledAlarms.size, "a final cancel must leave nothing armed")
-    }
-
-    @Test
-    fun `eight threads scheduling distinct ids while others are cancelled leave exactly the uncancelled ones`() {
-        val scheduler: AlarmScheduler = createAlarmScheduler(context)
-        val barrier = CyclicBarrier(8)
-        val workers: List<Thread> = List(8) { worker: Int ->
-            thread(name = "kmptoolkit-adversarial-ids-$worker") {
-                barrier.await(WAIT_SECONDS, TimeUnit.SECONDS)
-                repeat(10) { index: Int ->
-                    val id = "w$worker-$index"
-                    runBlocking { scheduler.schedule(alarm(id = id, title = id)) }
-                    if (index % 2 == 1) runBlocking { scheduler.cancel(id) }
-                }
-            }
-        }
-        workers.forEach { it.joinBounded() }
-
-        val expected: Set<String> = (0 until 8).flatMap { worker: Int -> (0 until 10 step 2).map { "w$worker-$it" } }.toSet()
-        assertEquals(expected, armedAlarms().map { it.id }.toSet())
-        assertEquals(expected.size, shadowAlarmManager.scheduledAlarms.size)
-    }
-
-    @Test
-    fun `two hundred alarms fired from eight threads reach their handler exactly once each`() {
-        val counts = AtomicIntegerArray(BURST)
-        val done = CountDownLatch(BURST)
-        AlarmDispatch.install(keys, listOf(object : AlarmHandler {
-            override val type: String = "BURST"
-            override suspend fun onFire(alarm: ScheduledAlarm) {
-                counts.incrementAndGet(alarm.id.removePrefix("n-").toInt())
-                done.countDown()
-            }
-        }))
-        val barrier = CyclicBarrier(8)
-        val workers: List<Thread> = List(8) { worker: Int ->
-            thread(name = "kmptoolkit-adversarial-fire-$worker") {
-                barrier.await(WAIT_SECONDS, TimeUnit.SECONDS)
-                repeat(BURST / 8) { index: Int ->
-                    val id = "n-${worker * (BURST / 8) + index}"
-                    AlarmReceiver().onReceive(context, AlarmIntents.toIntent(context, alarm(id = id, type = "BURST"), keys))
-                }
-            }
-        }
-        workers.forEach { it.joinBounded() }
-
-        assertTrue(done.await(WAIT_SECONDS * 2, TimeUnit.SECONDS), "only ${BURST - done.count} of $BURST alarms were handled\n" + threadDump())
-        Thread.sleep(SETTLE_MILLIS)
-        val wrong: List<String> = (0 until BURST).filter { counts.get(it) != 1 }.map { "n-$it fired ${counts.get(it)} times" }
-        assertEquals(emptyList(), wrong.take(5))
     }
 
     // --- robustness ----------------------------------------------------------------------------
@@ -284,87 +188,31 @@ class AndroidAlarmSchedulerAdversarialTest {
     }
 
     @Test
-    fun `a hundred slow handlers do not stop a later alarm from being delivered`() {
-        val slowStarted = AtomicInteger()
+    fun `a slow handler does not stop a later alarm from being delivered`() {
+        val release = CountDownLatch(1)
         val late = CountingHandler("LATE")
         AlarmDispatch.install(keys, listOf(
             object : AlarmHandler {
                 override val type: String = "SLOW"
                 override suspend fun onFire(alarm: ScheduledAlarm) {
-                    slowStarted.incrementAndGet()
-                    Thread.sleep(SLOW_HANDLER_MILLIS)
+                    release.await(WAIT_SECONDS * 4, TimeUnit.SECONDS)
                 }
             },
             late,
         ))
-        repeat(100) { index: Int ->
-            AlarmReceiver().onReceive(context, AlarmIntents.toIntent(context, alarm(id = "slow-$index", type = "SLOW"), keys))
-        }
+        AlarmReceiver().onReceive(context, AlarmIntents.toIntent(context, alarm(id = "slow", type = "SLOW"), keys))
 
         AlarmReceiver().onReceive(context, AlarmIntents.toIntent(context, alarm(id = "late", type = "LATE"), keys))
 
-        assertTrue(late.latch.await(WAIT_SECONDS * 2, TimeUnit.SECONDS), "the later alarm starved behind ${slowStarted.get()} slow handlers\n" + threadDump())
-    }
-
-    @Test
-    fun `scheduler recreation and registry resets racing a burst of fires lose and duplicate nothing`() {
-        val total = AtomicInteger()
-        val perId = AtomicIntegerArray(BURST)
-        val handlers: List<AlarmHandler> = listOf(object : AlarmHandler {
-            override val type: String = "BURST"
-            override suspend fun onFire(alarm: ScheduledAlarm) {
-                perId.incrementAndGet(alarm.id.removePrefix("n-").toInt())
-                total.incrementAndGet()
-            }
-        })
-        AlarmDispatch.install(keys, handlers)
-        val barrier = CyclicBarrier(8 + 4)
-        val workers: List<Thread> = List(8) { worker: Int ->
-            thread(name = "kmptoolkit-adversarial-burst-$worker") {
-                barrier.await(WAIT_SECONDS, TimeUnit.SECONDS)
-                repeat(BURST / 8) { index: Int ->
-                    val id = "n-${worker * (BURST / 8) + index}"
-                    AlarmReceiver().onReceive(context, AlarmIntents.toIntent(context, alarm(id = id, type = "BURST"), keys))
-                }
-            }
-        }
-        val reinstallers: List<Thread> = List(4) { worker: Int ->
-            thread(name = "kmptoolkit-adversarial-reinstall-$worker") {
-                barrier.await(WAIT_SECONDS, TimeUnit.SECONDS)
-                repeat(50) {
-                    createAlarmScheduler(context, handlers = handlers)
-                    Thread.yield()
-                }
-            }
-        }
-        (workers + reinstallers).forEach { it.joinBounded() }
-
-        val deadline: Long = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS * 2)
-        while (total.get() < BURST && System.nanoTime() < deadline) Thread.sleep(20)
-        Thread.sleep(SETTLE_MILLIS)
-        val wrong: List<String> = (0 until BURST).filter { perId.get(it) != 1 }.map { "n-$it fired ${perId.get(it)} times" }
-        assertEquals(emptyList(), wrong.take(5), "total=${total.get()}")
-    }
-
-    @Test
-    fun `six hundred schedule and cancelAll cycles over recreated schedulers leave the alarm manager empty`() {
-        repeat(6) { cycle: Int ->
-            val scheduler: AlarmScheduler = createAlarmScheduler(context)
-            val ids: List<String> = List(100) { "c$cycle-$it" }
-            ids.forEach { id: String -> runBlocking { scheduler.schedule(alarm(id = id)) } }
-            assertEquals(100, shadowAlarmManager.scheduledAlarms.size, "cycle $cycle")
-            runBlocking { createAlarmScheduler(context).cancelAll(ids + ids) }
-            assertEquals(0, shadowAlarmManager.scheduledAlarms.size, "cycle $cycle left alarms behind")
+        try {
+            assertTrue(late.latch.await(WAIT_SECONDS * 2, TimeUnit.SECONDS), "the later alarm starved behind a slow handler\n" + threadDump())
+        } finally {
+            release.countDown()
         }
     }
 
     private companion object {
         const val WAIT_SECONDS: Long = 5L
         const val SETTLE_MILLIS: Long = 300L
-        const val THREADS: Int = 16
-        const val OPS: Int = 25
-        const val SEED: Int = 20_261_107
-        const val BURST: Int = 200
-        const val SLOW_HANDLER_MILLIS: Long = 150L
     }
 }

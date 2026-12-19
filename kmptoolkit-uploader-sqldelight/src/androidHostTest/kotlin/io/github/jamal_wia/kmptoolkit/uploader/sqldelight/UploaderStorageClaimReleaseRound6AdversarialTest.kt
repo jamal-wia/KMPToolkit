@@ -38,8 +38,7 @@ import org.junit.runner.RunWith
 
 /**
  * Round 6 (re-sweep of round 5 on real SQLite): the release of an interrupted claim must give the row back as the
- * pass read it (attempts, error text, gate, lease). The close-during-delivery fuzz found in the same pass is the suspect
- * in adversarial/A1/suspects/r6-R6-05b-*.
+ * pass read it (attempts, error text, gate, lease).
  */
 @RunWith(AndroidJUnit4::class)
 class UploaderStorageClaimReleaseRound6AdversarialTest {

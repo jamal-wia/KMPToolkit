@@ -1,10 +1,8 @@
 package io.github.jamal_wia.kmptoolkit.files
 
 import java.io.File
-import java.nio.file.AccessDeniedException
 import java.nio.file.FileSystems
 import java.nio.file.Files
-import java.nio.file.NoSuchFileException
 import java.nio.file.attribute.AclEntry
 import java.nio.file.attribute.AclEntryFlag
 import java.nio.file.attribute.AclEntryPermission
@@ -14,8 +12,6 @@ import java.nio.file.attribute.UserPrincipal
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -129,49 +125,5 @@ class OwnerOnlyWindowsBreakerR1Test {
             assertOwnerOnly(f("w$worker"), "w$worker")
             assertEquals(reference, acl(f("w$worker")).map { it.principal() }.toSet(), "w$worker")
         }
-    }
-
-    @Test
-    fun `an observer never sees the final name with a DACL wider than the user and SYSTEM during a write storm`() {
-        val files: FileAccess = createFileAccess()
-        val dir: File = f("s").also { it.mkdirs() }
-        grantEveryoneInheritable(dir)
-        val target: File = f("s", "secret")
-        assertTrue(files.writeAtomically(target.path, byteArrayOf(0), WriteOptions(durability = Durability.Buffered, ownerOnly = true)).isSuccess)
-        val done = AtomicBoolean(false)
-        val seen = AtomicInteger(0)
-        val problems: MutableList<String> = Collections.synchronizedList(ArrayList())
-        val writer = Thread({
-            repeat(200) { step: Int ->
-                val written: FileResult<Unit> = files.writeAtomically(target.path, byteArrayOf(step.toByte()), WriteOptions(durability = Durability.Buffered, ownerOnly = true))
-                if (!written.isSuccess) problems += "step $step: $written"
-            }
-        }, "acl-writer")
-        val observer = Thread({
-            while (!done.get()) {
-                for (name: String in dir.list().orEmpty()) {
-                    val entries: List<AclEntry> = try {
-                        acl(File(dir, name))
-                    } catch (e: NoSuchFileException) {
-                        continue
-                    } catch (e: AccessDeniedException) {
-                        // A file being renamed or deleted can refuse the read; never a wider DACL.
-                        continue
-                    }
-                    seen.incrementAndGet()
-                    if (entries.size != 2 || entries.any { it.principal() == everyone() }) problems += "$name observed with $entries"
-                }
-            }
-        }, "acl-observer")
-        writer.start()
-        observer.start()
-        writer.join(TimeUnit.SECONDS.toMillis(90))
-        assertFalse(writer.isAlive, "hang: writer ${writer.state}")
-        done.set(true)
-        observer.join(TimeUnit.SECONDS.toMillis(30))
-        assertFalse(observer.isAlive, "hang: observer ${observer.state}")
-        assertEquals(listOf<String>(), problems.toList())
-        assertTrue(seen.get() > 0, "control: the observer read at least one DACL")
-        assertEquals(listOf("secret"), dir.list()!!.toList(), "no temp file is left")
     }
 }

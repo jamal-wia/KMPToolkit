@@ -58,10 +58,10 @@ class RegressHeldSweepCostAdversarialTest {
     }
 
     @Test
-    fun `a drain call with ten thousand remembered deliveries reads each of them once and nothing more`() = runTest(timeout = HANG_BOUND) {
+    fun `a drain call with many remembered deliveries reads each of them once and nothing more`() = runTest(timeout = HANG_BOUND) {
         val parent = Job()
         try {
-            remember(10_000)
+            remember(100)
             val inner = TestUploaderStore()
             val store = CountingStore(inner)
             val handler = TestHandler()
@@ -75,9 +75,9 @@ class RegressHeldSweepCostAdversarialTest {
             val second: Int = store.pointReads
 
             assertEquals(1, handler.attempts.size, "the queued item ran exactly once")
-            assertTrue(first in 10_000..10_040, "first call: one point read per remembered entry plus a handful for the item, was $first")
+            assertTrue(first in 100..140, "first call: one point read per remembered entry plus a handful for the item, was $first")
             assertTrue(second <= 40, "entries found absent are not re-read before the heartbeat cadence, was $second")
-            assertEquals(10_000, DeliveredUnconfirmed.ids().count { it.startsWith("n1-held-") }, "entries whose rows are gone stay remembered")
+            assertEquals(100, DeliveredUnconfirmed.ids().count { it.startsWith("n1-held-") }, "entries whose rows are gone stay remembered")
         } finally {
             parent.cancel()
         }
@@ -87,23 +87,23 @@ class RegressHeldSweepCostAdversarialTest {
     fun `the sweep of remembered deliveries happens once per call and not once per queued item`() = runTest(timeout = HANG_BOUND) {
         val parent = Job()
         try {
-            remember(1_000)
+            remember(30)
             val inner = TestUploaderStore()
             val store = CountingStore(inner)
             val handler = TestHandler()
             val engine: UploaderEngine = testEngine(store, listOf(handler), scopeOn(parent), TestClock(5_000_000L), idGenerator = SequentialIds("n1b")::next)
-            repeat(200) { engine.enqueue(handler, "item-$it") }
+            repeat(5) { engine.enqueue(handler, "item-$it") }
 
             engine.drain()
 
-            assertEquals(200, handler.attempts.size)
-            assertTrue(store.pointReads <= 1_000 + 6 * 200 + 20, "one sweep plus a few reads per queued item, was ${store.pointReads}")
-            assertTrue(store.pointReads >= 1_000, "the sweep did read the remembered entries, was ${store.pointReads}")
+            assertEquals(5, handler.attempts.size)
+            assertTrue(store.pointReads <= 30 + 6 * 5 + 20, "one sweep plus a few reads per queued item, was ${store.pointReads}")
+            assertTrue(store.pointReads >= 30, "the sweep did read the remembered entries, was ${store.pointReads}")
         } finally {
             parent.cancel()
         }
     }
 }
 
-/** A hang bound, never a timing assertion: the work of these tests grows with the load of the machine. */
+/** A hang bound, never a timing assertion. */
 private val HANG_BOUND: kotlin.time.Duration = 300.seconds

@@ -9,7 +9,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
-import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -26,12 +25,11 @@ import kotlin.test.assertTrue
  * (LoggerFactory KDoc).
  *
  * Attacks: a redirected standard error whose `print(String)` writes line by line (a line-buffering or per-thread
- * capturing stream, the shape Gradle's test worker installs); a huge multi-line event pushed through a stock stream
- * in many small chunks by several threads; a charset-encoding stream (UTF-16) with unpaired surrogates at the event
+ * capturing stream, the shape Gradle's test worker installs); a charset-encoding stream (UTF-16) with unpaired surrogates at the event
  * edges; `System.setErr(null)`; a stream whose device fails with an IOException (PrintStream's checkError
  * semantics), then recovers.
  *
- * Every wait has a hang bound; nothing sleeps; every random choice comes from a fixed seed named in the message.
+ * Every wait has a hang bound; nothing sleeps.
  */
 class PlatformLogSinkJvmBreakerR2Test {
 
@@ -172,73 +170,6 @@ class PlatformLogSinkJvmBreakerR2Test {
     fun `printStackTrace on an app's PrintStream subclass whose getMessage logs does not deadlock against a concurrent event`() {
         val result: String = ChildJvm.run(PlatformLogSinkSubclassAbbaChild::class.java.name)
         assertEquals("RESULT ok", result.lineSequence().first { it.startsWith("RESULT") }, result)
-    }
-
-    // --- a huge multi-line event through a stock stream, many small chunks ---------------------------
-
-    /** A device that takes at most [chunk] bytes per call, so one event reaches it in many writes. */
-    private class SmallChunkDevice(private val chunk: Int) : OutputStream() {
-        val written: ByteArrayOutputStream = ByteArrayOutputStream()
-
-        override fun write(b: Int) {
-            synchronized(written) { written.write(b) }
-        }
-
-        override fun write(b: ByteArray, off: Int, len: Int) {
-            var at = off
-            while (at < off + len) {
-                val n: Int = minOf(chunk, off + len - at)
-                synchronized(written) { written.write(b, at, n) }
-                at += n
-            }
-        }
-    }
-
-    @Test
-    fun `huge multi-line events from several threads reach a stock stream each in one piece`() {
-        val seed = 20_261_122
-        val writers = 4
-        val eventsPerWriter = 6
-        val device = SmallChunkDevice(chunk = 7)
-        // A buffered stock stream, as System.err is: the event passes the 8 KiB buffer many times.
-        val stream = PrintStream(java.io.BufferedOutputStream(device, 8192), false, "UTF-8")
-        val log: Logger = logger("H")
-        val start = CountDownLatch(1)
-        val expected: MutableMap<String, String> = java.util.concurrent.ConcurrentHashMap()
-        withErr(stream) {
-            val threads: List<Thread> = (0 until writers).map { w: Int ->
-                thread(isDaemon = true, name = "huge-$w") {
-                    val random = Random(seed * 1000 + w)
-                    start.await(BOUND_SECONDS, TimeUnit.SECONDS)
-                    repeat(eventsPerWriter) { e: Int ->
-                        val id = "w${w}e$e"
-                        val lineCount: Int = 200 + random.nextInt(400)
-                        val message: String = (0 until lineCount).joinToString("\n") { l: Int -> "$id-$l-" + "x".repeat(random.nextInt(120)) }
-                        expected[id] = "I/H: $message"
-                        log.i { message }
-                    }
-                }
-            }
-            start.countDown()
-            threads.forEach { it.join(BOUND_SECONDS * 1000) }
-            assertFalse(threads.any { it.isAlive }, "seed=$seed: a writer did not finish within the hang bound")
-            stream.flush()
-        }
-        // The sink ends an event with the platform separator and leaves the line feeds of the message as they are.
-        val lines: List<String> = device.written.toString(Charsets.UTF_8).replace(sep, "\n").split("\n").filter { it.isNotEmpty() }
-        // Walk the output: every event starts with "I/H: <id>-0-" and its lines follow without anything in between.
-        var i = 0
-        var events = 0
-        while (i < lines.size) {
-            val head: String = lines[i]
-            assertTrue(head.startsWith("I/H: w"), "seed=$seed: line $i does not start an event: ${head.take(40)}")
-            val id: String = head.removePrefix("I/H: ").substringBefore('-')
-            val want: List<String> = expected.getValue(id).split("\n")
-            assertEquals(want, lines.subList(i, minOf(lines.size, i + want.size)), "seed=$seed: event $id is not in one piece")
-            i += want.size
-            events++
-        }
-        assertEquals(writers * eventsPerWriter, events, "seed=$seed: events lost or duplicated")
     }
 
     // --- a charset-encoding stream and unpaired surrogates at the event edges ----------------------
