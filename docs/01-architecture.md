@@ -169,9 +169,9 @@ than hidden:
 
 ## Compose modules are opt-in artifacts
 
-Only five modules depend on Compose Multiplatform: `kmptoolkit-systembars`,
-`kmptoolkit-logging-overlay`, `kmptoolkit-language-compose`, `kmptoolkit-hardware-keys` and
-`kmptoolkit-video-player-compose`. Every other module is plain Kotlin
+Only six modules depend on Compose Multiplatform: `kmptoolkit-systembars`,
+`kmptoolkit-logging-overlay`, `kmptoolkit-language-compose`, `kmptoolkit-hardware-keys`,
+`kmptoolkit-video-player-compose` and `kmptoolkit-permission-compose`. Every other module is plain Kotlin
 with no UI framework dependency — adding, say, `kmptoolkit-uploader` to a non-Compose (or non-UI)
 target never pulls in Compose. A module whose core capability is useful outside Compose too splits
 into a plain-Kotlin base and a `-compose` companion (`kmptoolkit-language` /

@@ -3,13 +3,18 @@ package io.github.jamal_wia.kmptoolkit.permission
 import android.Manifest
 import android.app.Application
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.provider.Settings
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.jamal_wia.kmptoolkit.activity.ActivityAccess
 import io.github.jamal_wia.kmptoolkit.activity.SystemScreenLauncher
 import io.github.jamal_wia.kmptoolkit.activity.SystemScreenRequest
 import io.github.jamal_wia.kmptoolkit.activity.createActivityAccess
+import io.github.jamal_wia.kmptoolkit.permission.testing.FakePermissionController
 import io.github.jamal_wia.kmptoolkit.storage.createKeyValueStorage
 import io.github.jamal_wia.kmptoolkit.storage.testing.InMemoryKeyValueStorage
 import kotlin.test.AfterTest
@@ -19,12 +24,16 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.test.runTest
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
@@ -50,27 +59,28 @@ class DocSamplesCompileAndRunTest {
 
     private class RecorderPresenter(controller: PermissionController) {
         var recording: Boolean = false
-        var explained: Boolean = false
-        var settingsPrompt: Boolean = false
+        var explained: ExplanationMoment? = null
 
         private val microphone = PermissionRequestFlow(CommonPermission.Microphone, controller)
 
         suspend fun onRecordTapped() {
-            when (microphone.start()) {
+            when (val state = microphone.start()) {
                 PermissionFlowState.Granted -> startRecording()
-                PermissionFlowState.AwaitingRationale -> showYourOwnExplanation()
-                PermissionFlowState.AwaitingSettings -> showYourOwnSettingsPrompt()
+                is PermissionFlowState.AwaitingExplanation -> showYourOwnExplanation(state.moment, state.next)
                 else -> Unit
             }
         }
 
         private fun startRecording() { recording = true }
-        private fun showYourOwnExplanation() { explained = true }
-        private fun showYourOwnSettingsPrompt() { settingsPrompt = true }
+        private fun showYourOwnExplanation(moment: ExplanationMoment, next: ExplanationNext) {
+            explained = moment
+            check(next != ExplanationNext.Nothing)
+        }
     }
 
     @Test
-    fun `the overview presenter reacts to granted rationale and settings states of the real controller`() = runTest {
+    fun `the overview presenter reacts to granted refused and settings states of the real controller`() = runTest {
+        shadowOf(application.packageManager).setSystemFeature(PackageManager.FEATURE_MICROPHONE, true)
         val granted = RecorderPresenter(testController(application, InMemoryKeyValueStorage()).also {
             shadowOf(application).grantPermissions(Manifest.permission.RECORD_AUDIO)
         })
@@ -85,19 +95,75 @@ class DocSamplesCompileAndRunTest {
             testController(application, InMemoryKeyValueStorage(), host, shouldShowRationale = { rationale[0] }),
         )
         explained.onRecordTapped()
-        assertTrue(explained.explained, "the rationale branch was not taken")
+        assertEquals(ExplanationMoment.AfterRefusal, explained.explained)
         assertEquals(0, host.launchCount, "a rationale Android already asked for shows its explanation before any dialog")
 
-        // Refused for good: the settings prompt.
-        val storage = InMemoryKeyValueStorage()
-        val controller = testController(application, storage, host, shouldShowRationale = { rationale[0] })
+        // Refused for good: the settings moment.
+        val controller = testController(application, InMemoryKeyValueStorage(), host, shouldShowRationale = { rationale[0] })
         controller.request(CommonPermission.Microphone)
         rationale[0] = false
         controller.request(CommonPermission.Microphone)
         val permanent = RecorderPresenter(controller)
         permanent.onRecordTapped()
-        assertTrue(permanent.settingsPrompt)
+        assertEquals(ExplanationMoment.SettingsOnly, permanent.explained)
         assertFalse(permanent.recording)
+    }
+
+    // ---- 03-guide: policy, saving ------------------------------------------------------------------------
+
+    private class RecorderViewModel(controller: PermissionController, saved: SavedStateHandle) : ViewModel() {
+
+        val microphone = PermissionRequestFlow(CommonPermission.Microphone, controller)
+
+        init {
+            saved.get<String>("microphone")?.let(PermissionFlowState::fromSavedString)?.let(microphone::restore)
+            viewModelScope.launch { microphone.refresh() }
+            viewModelScope.launch { microphone.state.collect { saved["microphone"] = it.toSavedString() } }
+        }
+    }
+
+    @Test
+    fun `the view model sample restores a saved explanation and saves what follows`() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        try {
+            val controller = FakePermissionController()
+            controller.setStatus(CommonPermission.Microphone, PermissionStatus.PermanentlyDenied)
+            val asked = PermissionFlowState.AwaitingExplanation(ExplanationMoment.SettingsOnly, ExplanationNext.AppSettings)
+            val saved = SavedStateHandle(mapOf("microphone" to asked.toSavedString()))
+
+            val model = RecorderViewModel(controller, saved)
+
+            assertEquals(asked, model.microphone.state.value)
+            model.microphone.explanationDeclined()
+            assertEquals(model.microphone.state.value.toSavedString(), saved.get<String>("microphone"))
+            model.viewModelScope.cancel()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `the policy and iOS explain-first samples stop where they say`() = runTest {
+        val controller = FakePermissionController()
+        val appExplanations = ExplanationPolicy(beforeFirstRequest = true, stillMissingAfterSettings = true)
+        val navigation = PermissionRequestFlow(
+            permission = CommonPermission.Location,
+            controller = controller,
+            policy = appExplanations.copy(serviceDisabled = AvailabilityHandling.Explain, partialGrant = true),
+            requiresFullAccess = true,
+        )
+        val microphone = PermissionRequestFlow(
+            permission = CommonPermission.Microphone,
+            controller = controller,
+            policy = ExplanationPolicy(beforeFirstRequest = true),
+        )
+        val expected = PermissionFlowState.AwaitingExplanation(
+            ExplanationMoment.BeforeFirstRequest,
+            ExplanationNext.SystemDialog,
+        )
+
+        assertEquals(expected, navigation.start())
+        assertEquals(expected, microphone.start())
     }
 
     // ---- 02-getting-started ------------------------------------------------------------------------------
