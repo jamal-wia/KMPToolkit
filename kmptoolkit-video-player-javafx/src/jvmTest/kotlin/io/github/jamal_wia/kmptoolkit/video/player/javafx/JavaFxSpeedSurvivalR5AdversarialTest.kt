@@ -87,6 +87,8 @@ class JavaFxSpeedSurvivalR5AdversarialTest {
         engine.start()
         awaitTrue(message = { "the clip never advanced" }) { engine.positionMs() > 300L }
         engine.setSpeed(0.5f)
+        // Given so soon after the speed of 4, it is held for a moment before the native player gets it.
+        awaitTrue(message = { "the speed of 0.5 was never given" }) { runBlocking { engine.inspectPlayback()?.rate } == 0.5 }
         Thread.sleep(500L)
         val speed: Double = slope(engine, 800L)
         assertTrue(speed < 0.8, "a speed of 0.5 set during playback moved the playhead $speed ms per ms")

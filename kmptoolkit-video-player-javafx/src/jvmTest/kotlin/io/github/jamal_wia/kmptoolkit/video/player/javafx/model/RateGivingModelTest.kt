@@ -3,6 +3,7 @@ package io.github.jamal_wia.kmptoolkit.video.player.javafx.model
 import io.github.jamal_wia.kmptoolkit.video.player.VideoSource
 import io.github.jamal_wia.kmptoolkit.video.player.javafx.EngineEvent
 import io.github.jamal_wia.kmptoolkit.video.player.javafx.JavaFxVideoEngine
+import io.github.jamal_wia.kmptoolkit.video.player.javafx.NativeStatus
 import io.github.jamal_wia.kmptoolkit.video.player.javafx.RecordingListener
 import io.github.jamal_wia.kmptoolkit.video.player.javafx.TestClip
 import kotlin.test.Test
@@ -193,6 +194,145 @@ class RateGivingModelTest {
                     assertTrue(rates.first().tMs >= calledAt + busyMs + 200.0, "after the playhead has moved\n${native.log}")
                     assertFalse(hazards.frozen, native.log.tail())
                     assertEquals(2.0, hazards.effectiveRate, "the speed reached the decoder\n${native.log}")
+                }
+            }
+        }
+    }
+
+    // ---- 1b: two rate changes close together on a playing player ----
+
+    /**
+     * A speed changed again shortly after the last change of a playing player: the macOS playhead stands when the second
+     * one is written at once, so it waits until the playhead has moved.
+     */
+    @Test
+    fun aSecondSpeedSoonAfterTheFirstWaitsForThePlayheadToMove() {
+        runAll(listOf(5L, 57L, 300L, 500L), { "second speed $it ms after the first" }) { gapMs: Long ->
+            fxModel {
+                withEngine {
+                    engine.start()
+                    advanceBy(1_000)
+                    val calledAt: Double = nowMs()
+                    engine.setSpeed(2f)
+                    advanceBy(gapMs)
+                    engine.setSpeed(1.5f)
+                    advanceBy(1_500)
+
+                    val rates: List<NativeCallEntry> = native.rateWritesFrom(calledAt)
+                    assertEquals(listOf(2.0, 1.5), rates.map { it.arg }, native.log.tail())
+                    assertFalse(hazards.frozen, native.log.tail())
+                    assertEquals(1.5, hazards.effectiveRate, "the newest speed reached the decoder\n${native.log}")
+                }
+            }
+        }
+    }
+
+    /** The same with the first change being the away-and-back a resume gives once the playhead has moved. */
+    @Test
+    fun aSpeedRightAfterTheSpeedOfAResumeWaitsForThePlayheadToMove() {
+        fxModel {
+            withEngine {
+                engine.start()
+                advanceBy(500)
+                engine.pause()
+                advanceBy(300)
+                engine.setSpeed(2f)
+                advanceBy(300)
+                engine.start()
+                advanceUntil(stepMs = 1L) { hazards.effectiveRate == 2.0 }
+                advanceBy(57)
+                engine.setSpeed(1.5f)
+                advanceBy(1_500)
+
+                assertFalse(hazards.frozen, native.log.tail())
+                assertEquals(1.5, hazards.effectiveRate, native.log.tail())
+            }
+        }
+    }
+
+    /** The status turns PLAYING before the two tasks of the nudge have run, within the time limit: the speed waits. */
+    @Test
+    fun aNudgeThatFindsThePlayerPlayingWaitsForThePlayheadToMove() {
+        fxModel {
+            withEngine {
+                engine.setSpeed(2f)
+                advanceBy(300)
+                native.script.statusLatencyMs = 0.0
+                val calledAt: Double = nowMs()
+                engine.start()
+                host.postLater { host.stall(10) }
+                advanceBy(1_500)
+
+                val rates: List<NativeCallEntry> = native.rateWritesFrom(calledAt)
+                assertEquals(listOf(1.0, 2.0), rates.map { it.arg }, native.log.tail())
+                assertTrue(rates.first().tMs >= calledAt + 200.0, "after the playhead has moved\n${native.log}")
+                assertFalse(hazards.frozen, native.log.tail())
+            }
+        }
+    }
+
+    /** A PLAYING the player read before the play() (the pause is reported late) says nothing: the speed is given at once. */
+    @Test
+    fun aPlayingStatusLeftOverFromBeforeThePlayDoesNotHoldTheNudge() {
+        fxModel {
+            withEngine {
+                engine.setSpeed(2f)
+                advanceBy(300)
+                engine.start()
+                advanceBy(1_000)
+                native.script.statusLatencyMs = 2_000.0
+                engine.pause()
+                advanceBy(300)
+                advanceBy(400)
+                assertEquals(NativeStatus.PLAYING, native.status, "the premise: the pause is not reported yet")
+                val calledAt: Double = nowMs()
+                engine.seekTo(0L)
+                engine.start()
+                advanceBy(1)
+
+                assertEquals(listOf(1.0, 2.0), native.rateWritesFrom(calledAt).map { it.arg }, native.log.tail())
+            }
+        }
+    }
+
+    /** A pause, a seek or a loop wrap before the late nudge, or while the converted speed waits, loses no speed. */
+    @Test
+    fun aPauseASeekOrAWrapAroundALateNudgeKeepsTheSpeed() {
+        val cases: List<Pair<String, Boolean>> = listOf("pause", "seek", "wrap").flatMap { listOf(it to true, it to false) }
+        runAll(cases, { (action, before) -> "$action ${if (before) "before the late nudge" else "while the speed waits"}" }) { (action, before) ->
+            fxModel {
+                withEngine {
+                    engine.setSpeed(2f)
+                    if (action == "wrap") {
+                        engine.setLooping(true)
+                        engine.seekTo(2_950L)
+                    }
+                    advanceBy(300)
+                    fun act() {
+                        when (action) {
+                            "pause" -> engine.pause()
+                            "seek" -> engine.seekTo(1_000L)
+                        }
+                    }
+                    engine.start()
+                    host.postLater { host.stall(50) }
+                    if (before) {
+                        act()
+                        // The wrap comes by itself: hold the FX thread until the clip is over.
+                        if (action == "wrap") host.postLater { host.stall(1_500) }
+                    } else {
+                        advanceBy(60)
+                        act()
+                    }
+                    advanceBy(1_500)
+                    if (action == "pause") {
+                        engine.start()
+                    }
+                    advanceBy(1_500)
+
+                    assertFalse(hazards.frozen, native.log.tail())
+                    assertEquals(2.0, native.rate, native.log.tail())
+                    assertEquals(2.0, hazards.effectiveRate, native.log.tail())
                 }
             }
         }
@@ -438,14 +578,14 @@ class RateGivingModelTest {
             assertAt(playAt + 400.0, secondAt, "the second speed comes 400 ms after the play")
             val callsBefore: Int = native.log.size
             engine.setSpeed(3f)
-            advanceBy(300)
+            advanceBy(500)
             val commands: List<NativeCall> = native.log.entries.drop(callsBefore).map { it.call }.filter { it in COMMANDS }
             advanceBy(1_200)
 
             val rates: List<NativeCallEntry> = native.rateWritesFrom(playAt)
             assertEquals(listOf(2.0, 3.0), rates.map { it.arg }, native.log.tail())
             assertAt(playAt + 300.0, rates[0].tMs, "the first speed is given 300 ms after the play\n${native.log}")
-            assertAt(secondAt, rates[1].tMs, "the second speed is written at once: the mark was spent\n${native.log}")
+            assertTrue(rates[1].tMs >= rates[0].tMs + 450.0, "the second speed keeps its distance from the first change\n${native.log}")
             assertEquals(listOf(NativeCall.SET_RATE), commands, "no further seek, play or away-and-back\n${native.log}")
             assertFalse(hazards.frozen, native.log.tail())
             assertEquals(3.0, hazards.effectiveRate, "the speed reached the decoder\n${native.log}")

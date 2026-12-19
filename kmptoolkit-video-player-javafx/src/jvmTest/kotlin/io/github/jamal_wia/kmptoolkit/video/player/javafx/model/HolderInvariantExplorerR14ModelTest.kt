@@ -221,7 +221,12 @@ class HolderInvariantExplorerR14ModelTest {
                     Kind.PAUSE -> engine.pause()
                     Kind.SPEED -> engine.setSpeed(op.arg.toFloat())
                     Kind.SEEK -> engine.seekTo(op.arg.toLong())
-                    Kind.WRAP, Kind.END -> native.deliverEndOfMedia()
+                    Kind.WRAP -> {
+                        // A real wrap restarts the decoder at 1.0, which delivering the end alone does not model.
+                        native.hazardModel?.onDecoderRestart()
+                        native.deliverEndOfMedia()
+                    }
+                    Kind.END -> native.deliverEndOfMedia()
                     Kind.RESTART -> {
                         engine.pause()
                         engine.setSpeed(op.arg.toFloat())

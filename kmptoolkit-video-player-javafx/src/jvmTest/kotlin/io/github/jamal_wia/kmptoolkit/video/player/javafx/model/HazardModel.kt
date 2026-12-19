@@ -19,6 +19,9 @@ internal enum class FragileWindow(val label: String) {
 
     /** Opens at a `seek()` issued while the decoder runs (and, under [SeekHazardReading.STRICT], at any seek). */
     SEEK_RUN("W-SEEK-RUN"),
+
+    /** Opens at a rate change of a running decoder; a further change at a later instant, not one in the same task, freezes. */
+    RATE("W-RATE"),
 }
 
 /**
@@ -58,11 +61,12 @@ internal data class HazardConfig(
     val recovery: FreezeRecovery = FreezeRecovery.NEVER,
     val decoderStartsAtUnity: Boolean = true,
     val settledSeekMs: Double = 0.0,
+    val rateWindowMs: Double = DEFAULT_RATE_MS,
 ) {
     init {
         for ((name: String, value: Double) in listOf(
             "playWindowMs" to playWindowMs, "idleGapMs" to idleGapMs, "settledSeekMs" to settledSeekMs,
-            "wrapWindowMs" to wrapWindowMs, "seekRunWindowMs" to seekRunWindowMs,
+            "wrapWindowMs" to wrapWindowMs, "seekRunWindowMs" to seekRunWindowMs, "rateWindowMs" to rateWindowMs,
         )) {
             require(value >= 0.0 && value.isFinite()) { "$name must be finite and not negative, was $value" }
         }
@@ -74,6 +78,7 @@ internal data class HazardConfig(
         FragileWindow.IDLE -> idleGapMs
         FragileWindow.WRAP -> wrapWindowMs
         FragileWindow.SEEK_RUN -> seekRunWindowMs
+        FragileWindow.RATE -> rateWindowMs
     }
 
     companion object {
@@ -85,6 +90,9 @@ internal data class HazardConfig(
 
         /** W-WRAP: 100 ms. */
         const val DEFAULT_WRAP_MS: Double = 100.0
+
+        /** W-RATE: 400 ms (a bare MediaPlayer froze with a second change up to 300 ms after the first). */
+        const val DEFAULT_RATE_MS: Double = 400.0
 
         /** W-SEEK-RUN: 300 ms. */
         const val DEFAULT_SEEK_RUN_MS: Double = 300.0
@@ -226,6 +234,13 @@ internal class HazardModel(
     fun onLoopWrap(player: ScriptedNativePlayer) {
         openedAt[FragileWindow.WRAP] = host.nanoTime()
         effectiveRate = 1.0
+        openedAt.remove(FragileWindow.RATE)
+    }
+
+    /** The decoder starts afresh at 1.0, with no earlier rate change that counts; opens no window, unlike [onLoopWrap]. */
+    fun onDecoderRestart() {
+        effectiveRate = 1.0
+        openedAt.remove(FragileWindow.RATE)
     }
 
     override fun onPlay(player: ScriptedNativePlayer) {
@@ -292,6 +307,11 @@ internal class HazardModel(
         for (window: FragileWindow in listOf(FragileWindow.PLAY, FragileWindow.WRAP, FragileWindow.SEEK_RUN)) {
             if (isOpen(window, now)) hits += violation(window, openedAt.getValue(window), now, NativeCall.SET_RATE, new, false)
         }
+        val changed: Long? = openedAt[FragileWindow.RATE]
+        if (changed != null && changed != now && isOpen(FragileWindow.RATE, now)) {
+            hits += violation(FragileWindow.RATE, changed, now, NativeCall.SET_RATE, new, false)
+        }
+        openedAt[FragileWindow.RATE] = now
         val shadow: Long? = shadowSeekNanos
         if (shadow != null && withinWidth(shadow, now, config.seekRunWindowMs)) {
             recordedStrict += violation(FragileWindow.SEEK_RUN, shadow, now, NativeCall.SET_RATE, new, true)
