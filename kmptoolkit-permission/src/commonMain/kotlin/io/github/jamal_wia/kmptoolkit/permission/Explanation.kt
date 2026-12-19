@@ -100,7 +100,7 @@ public enum class AvailabilityHandling {
  * @param serviceDisabled what to do when a needed [DeviceService] is off.
  * @param hardwareAbsent what to do when the device lacks the hardware.
  */
-public class ExplanationPolicy(
+public data class ExplanationPolicy(
     public val beforeFirstRequest: Boolean = false,
     public val afterRefusal: AfterRefusalExplanation = AfterRefusalExplanation.WhenAdvised,
     public val settingsOnly: Boolean = true,
@@ -110,55 +110,9 @@ public class ExplanationPolicy(
     public val restricted: Boolean = false,
     public val serviceDisabled: AvailabilityHandling = AvailabilityHandling.Ignore,
     public val hardwareAbsent: AvailabilityHandling = AvailabilityHandling.End,
-) {
-    // Not a data class, so that a new moment stays an additive change. When adding a property, keep the
-    // previous constructor and copy() as @Deprecated(level = HIDDEN) overloads for binary compatibility.
-
-    /** This policy with the given switches replaced. */
-    public fun copy(
-        beforeFirstRequest: Boolean = this.beforeFirstRequest,
-        afterRefusal: AfterRefusalExplanation = this.afterRefusal,
-        settingsOnly: Boolean = this.settingsOnly,
-        stillMissingAfterSettings: Boolean = this.stillMissingAfterSettings,
-        beforeSettingsScreen: Boolean = this.beforeSettingsScreen,
-        partialGrant: Boolean = this.partialGrant,
-        restricted: Boolean = this.restricted,
-        serviceDisabled: AvailabilityHandling = this.serviceDisabled,
-        hardwareAbsent: AvailabilityHandling = this.hardwareAbsent,
-    ): ExplanationPolicy = ExplanationPolicy(
-        beforeFirstRequest = beforeFirstRequest,
-        afterRefusal = afterRefusal,
-        settingsOnly = settingsOnly,
-        stillMissingAfterSettings = stillMissingAfterSettings,
-        beforeSettingsScreen = beforeSettingsScreen,
-        partialGrant = partialGrant,
-        restricted = restricted,
-        serviceDisabled = serviceDisabled,
-        hardwareAbsent = hardwareAbsent,
-    )
-
-    private fun values(): List<Any> = listOf(
-        beforeFirstRequest,
-        afterRefusal,
-        settingsOnly,
-        stillMissingAfterSettings,
-        beforeSettingsScreen,
-        partialGrant,
-        restricted,
-        serviceDisabled,
-        hardwareAbsent,
-    )
-
-    override fun equals(other: Any?): Boolean = other is ExplanationPolicy && other.values() == values()
-
-    override fun hashCode(): Int = values().hashCode()
-
-    override fun toString(): String =
-        "ExplanationPolicy(beforeFirstRequest=$beforeFirstRequest, afterRefusal=$afterRefusal, " +
-            "settingsOnly=$settingsOnly, stillMissingAfterSettings=$stillMissingAfterSettings, " +
-            "beforeSettingsScreen=$beforeSettingsScreen, partialGrant=$partialGrant, restricted=$restricted, " +
-            "serviceDisabled=$serviceDisabled, hardwareAbsent=$hardwareAbsent)"
-}
+    // A new moment adds its property last and keeps the previous constructor and copy() as
+    // @Deprecated(level = HIDDEN) overloads for binary compatibility, as UploaderDatabaseConfig does.
+)
 
 /**
  * Why a [PermissionRequestFlow] ended without a usable grant.
