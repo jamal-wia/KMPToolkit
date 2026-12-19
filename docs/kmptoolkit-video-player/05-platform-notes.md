@@ -177,21 +177,28 @@ makes for that asset. If you would rather not depend on it, use a signed URL (qu
 and pass no headers — a source with no headers creates the asset with no options at all.
 
 **The audio session.** With `managesAudioSession = true` (the default), a player holds the shared
-`AVAudioSession` from a load until the source is released (or the load fails or is cancelled),
-through the coordinator that `kmptoolkit-audio-recorder` and `kmptoolkit-audio-player` share. Alone,
-that sets `AVAudioSessionCategoryPlayback` with mode `AVAudioSessionModeMoviePlayback` and activates
-it — without that, a video's sound is muted by the ringer switch. While a recorder of the suite holds
-the input, the category stays `PlayAndRecord`. When the last hold of the process is given back, the
-category, mode and options found before the first one are restored. A video player alone never deactivates the
-session, so the music it stopped stays stopped; when a recording or an audio player of the suite shared it, the session
-is deactivated once the last holder has let go (the video's share only after its teardown), by the rules of the
+`AVAudioSession` from the first `play()` until the source is unloaded or released (or a `prepare` that replaces it
+fails or is cancelled), through the coordinator that `kmptoolkit-audio-recorder` and `kmptoolkit-audio-player` share.
+`prepare` claims nothing, so a video loads during a phone call and other apps keep playing until `play()`. Alone,
+the player sets `AVAudioSessionCategoryPlayback` with mode `AVAudioSessionModeMoviePlayback` and activates it: without
+that, a video's sound is muted by the ringer switch. While a recorder of the suite holds the input, the category stays
+`PlayAndRecord`. Every start claims again, `replay()` and an autoplay included. A session the system refuses leaves the
+player `Paused` with the reason in `playRefusalFlow`, the source still loaded.
+
+**Music of other apps (8.0.0).** Activating the session stops the audio of other apps. Once the last holder of the suite
+lets go, the previous category, mode and options are restored and the session is deactivated with
+`notifyOthersOnDeactivation`, behind the teardown of the video, so that they are told they may go on. A pause or the end
+of a video keeps the hold: call `unload()` when the music should return. A `prepare` that replaces a loaded source keeps
+it. With `resumeOtherApps = false` the player does not ask for that. The rules between holders, and what happens in the
+background (the deactivation waits for the foreground), are those of the
 [audio player](../kmptoolkit-audio-player/05-platform-notes.md). Do not deactivate the session yourself while the
-library manages it: the app cannot see the other holders. A
-session the system refuses fails the load as `VideoPlayerState.Error`. The coordinator sees only the
-suite's modules: pass `managesAudioSession = false` when the app owns the session, for example for
-its own recording or audio engine. Interruptions (a call, Siri, a route change) are not observed: the
-player neither pauses nor reports them. The `audio` background mode is not needed — background
-playback is out of scope for this module.
+library manages it: the app cannot see the other holders. Activating and deactivating are synchronous and run on the
+main thread.
+
+The coordinator sees only the suite's modules: pass `managesAudioSession = false` when the app owns the session, for
+example for its own recording or audio engine. Interruptions (a call, Siri, a route change) are not observed: the
+player neither pauses nor reports them. The `audio` background mode is not needed: background playback is out of scope
+for this module.
 
 **Rendering.** The player itself is headless. `kmptoolkit-video-player-compose` renders it through
 an `AVPlayerLayer` bound to the `AVPlayer` returned by the `@ToolkitInternalApi`
@@ -227,7 +234,7 @@ until `ReadyToPlay` or `Failed`, which is also what makes `prepare` cancellable:
 cancels the asset's loading and leaves the player empty.
 
 **Repeat mode.** `RepeatMode.One` is implemented by seeking back to zero and playing again when the
-item reaches its end; completion is not reported while it is on. There can be a frame-or-two gap at
+item reaches its end, if the app is playing it (a paused source stays paused); completion is not reported while it is on. There can be a frame-or-two gap at
 the loop point — `AVPlayerLooper` would be gapless but needs an `AVQueuePlayer` and item templates,
 which does not fit a player that swaps its source on every `prepare`.
 

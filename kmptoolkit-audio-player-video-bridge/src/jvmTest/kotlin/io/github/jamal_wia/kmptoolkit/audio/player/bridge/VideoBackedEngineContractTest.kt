@@ -2,6 +2,7 @@ package io.github.jamal_wia.kmptoolkit.audio.player.bridge
 
 import io.github.jamal_wia.kmptoolkit.audio.player.AudioSource
 import io.github.jamal_wia.kmptoolkit.audio.player.PlaybackEngine
+import io.github.jamal_wia.kmptoolkit.video.player.PlaybackRefusedException as VideoRefusedException
 import io.github.jamal_wia.kmptoolkit.video.player.VideoPlaybackEngine
 import io.github.jamal_wia.kmptoolkit.video.player.testing.FakeVideoPlaybackEngine
 import kotlin.test.Test
@@ -112,6 +113,21 @@ class VideoBackedEngineContractTest {
             video.reportBuffering(true)
 
             assertTrue(listener.events.isEmpty(), "heard: ${listener.events}")
+        }
+
+    @Test
+    fun `a start the video engine refuses is reported as an audio refusal`() =
+        forEachSource { source: AudioSource ->
+            val video = FakeVideoPlaybackEngine(durationMs = 500L)
+            val engine: PlaybackEngine = bridgeOver(video)
+            val listener = RecordingListener()
+            engine.setListener(listener)
+            engine.load(source)
+            video.startRefusal = VideoRefusedException("domain", 3L)
+
+            engine.start()
+
+            assertEquals(listOf("refused domain 3"), listener.events.toList())
         }
 
     @Test

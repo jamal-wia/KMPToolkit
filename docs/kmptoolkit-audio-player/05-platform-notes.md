@@ -196,7 +196,8 @@ under a recording stops it. What decides it:
 | A recording, then playback with a player still loaded | when that player is unloaded or released |
 | A recording alone | when it ends |
 | Any holder that asked for others to stay stopped (`resumeOtherApps = false`, `OtherAppsAudio.STOP`) | no, unless another holder paused or lowered them and wants them back, as a recording with `PAUSE` (its default) or `DUCK` does |
-| Only holders that mix with others (`OtherAppsAudio.MIX`), or only the video player | never deactivated |
+| A video player alone | as an audio player alone |
+| Only holders that mix with others (`OtherAppsAudio.MIX`) | never deactivated |
 
 **In the background** the last player to let go leaves the session active, and other apps are told when the app comes
 back to the foreground (a recording, and a holder that paused or ducked them, let go at once). That is when this app

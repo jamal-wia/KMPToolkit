@@ -33,6 +33,7 @@ any thread.
 | `bufferedPositionFlow: StateFlow<Long>` | `0` | Buffered-ahead position. Polled with the playhead while `Playing`, snapshotted when a load finishes and on `pause()`; `0` when nothing is loaded and after a playback failure. |
 | `isBufferingFlow: StateFlow<Boolean>` | `false` | Whether a **loaded** source is stalled waiting for data. Independent of `stateFlow` (a stalled stream is still `Playing`). Not shown while preparing (a stall of the just-loaded source that the engine reports before `Ready` is published is kept and shown with `Ready`); `false` when idle, on completion and on failure; a stall the engine reports after the end is ignored while the state is `Completed`. |
 | `videoSizeFlow: StateFlow<VideoSize?>` | `null` | Displayed picture size once the platform reports one — usually while `Preparing`. Kept on `Completed`; `null` again when a new `prepare` starts, on a failure, `unload`, `release`. |
+| `playRefusalFlow: StateFlow<PlaybackRefusedException?>` | `null` | The refusal of the latest `play()` the system did not let start; see [`PlaybackRefusedException`](#playbackrefusedexception). `null` again on the next `play`, `prepare`, `unload`, `release`. *(since 8.0.0)* |
 | `playbackSpeedRange: ClosedFloatingPointRange<Float>` | the configured `minPlaybackSpeed..maxPlaybackSpeed` | Not a flow: fixed for the player's life. Every value of `playbackSpeedFlow` lies in it. *(since 4.0.0)* |
 | `playbackSpeedFlow: StateFlow<Float>` | `1.0`, clamped into the configured range | Rate in effect, clamped to the configured range — the initial value too, so a range that excludes `1.0` starts at its nearest bound. |
 | `volumeFlow: StateFlow<Float>` | `1.0` | Output volume in `0f..1f`, independent of mute. |
@@ -72,7 +73,7 @@ Every call below is **ignored** unless the state `isPlayable`, and ignored entir
 
 | Member | Contract |
 |---|---|
-| `fun play()` | `Ready`/`Paused`/`Completed` → `Playing`, starts polling, applies the speed. Ignored while already `Playing`. From `Completed`, or with the playhead on the end of the source, it starts over from `0`. |
+| `fun play()` | `Ready`/`Paused`/`Completed` → `Playing`, starts polling, applies the speed. Ignored while already `Playing`. From `Completed`, or with the playhead on the end of the source, it starts over from `0`. A start the system refuses leaves `Paused` with the reason in `playRefusalFlow`; the state can read `Playing` for a moment before that. |
 | `fun pause()` | `Playing` → `Paused(duration, position)`, stops polling. Ignored in any other state. |
 | `fun stop()` | Any playable → `Ready(duration)` with the playhead at `0`; the source stays loaded. |
 | `fun seekTo(positionMs: Long)` | Moves the playhead, clamped to `0..duration`. `Playing` stays `Playing`, `Paused` stays `Paused`, `Completed` becomes `Paused`, `Ready` stays `Ready` (picking up a length learned since the load). |
@@ -214,6 +215,22 @@ each rule throwing `IllegalArgumentException`: `positionUpdateIntervalMs > 0`,
 
 ---
 
+## `PlaybackRefusedException`
+
+*(since 8.0.0)*
+
+```kotlin
+public class PlaybackRefusedException(domain: String? = null, code: Long? = null, cause: Throwable? = null) :
+    IllegalStateException
+```
+
+The system refused to start a loaded source; read it from `VideoPlayer.playRefusalFlow`. The source stays loaded and the
+state is `Paused`, so `play()` may be tried again. `playRefusalFlow` is set before the `Paused` state is published.
+`domain` and `code` are the platform's, or `null`. Only the iOS player reports it today, when the audio session cannot
+be activated.
+
+---
+
 ## `VideoPlayerReleasedException`
 
 ```kotlin
@@ -266,13 +283,16 @@ public fun createVideoPlayer(
     assetSubdirectories: List<String> = emptyList(),
     managesAudioSession: Boolean = true,
     coroutineContext: CoroutineContext = Dispatchers.Default,
+    resumeOtherApps: Boolean = true,
 ): VideoPlayer
 ```
 
 Backed by `AVPlayer`. `assetBundle` / `assetSubdirectories` say where `VideoSource.Asset` is looked
 up (bundle root first, then each subdirectory — Compose Multiplatform apps pass
 `listOf("compose-resources")`); `managesAudioSession` whether to hold the shared `AVAudioSession`
-for playback while a source is loaded. See [`05-platform-notes.md`](05-platform-notes.md#ios).
+for playback, from the first `play()` until the source is unloaded or released; `resumeOtherApps` *(since 8.0.0)*
+whether another app's music that the player stopped is told it may go on once the player lets go of the session. See
+[`05-platform-notes.md`](05-platform-notes.md#ios).
 
 ### Desktop
 
@@ -293,7 +313,7 @@ The platform seam. It holds no state machine of its own.
 |---|---|
 | `fun setListener(listener: VideoPlaybackEngineListener?)` | Installs, replaces, or (with `null`) detaches the event sink. |
 | `suspend fun load(source: VideoSource)` | Loads and suspends until playable. **Throws to report failure**, leaving nothing playable. Honors cancellation, leaving nothing loaded. A `CancellationException` thrown from `load` while the player still wants the load is reported as a failure (`Error`), not as a cancellation. Works again after `release()`. Never called while another `load` still runs. |
-| `fun start()` / `fun pause()` | Start or suspend output. Tolerate the wrong platform state. |
+| `fun start()` / `fun pause()` | Start or suspend output. Tolerate the wrong platform state. A platform that does not let output start keeps the source loaded and reports `onStartRefused`; `start()` does not throw. |
 | `fun seekTo(positionMs: Long)` | Move the playhead. Always in `0..Long.MAX_VALUE / 1_000_000` (about 292 years); also clamped to `0..durationMs` while the duration is known. While it is unknown (`0`) a relative `seekForward` / `seekBackward` arrives as `position ± amount`, so a target past the real end can arrive: clamp it to the end as the platform defines it, or ignore it, never throw. |
 | `fun setSpeed(speed: Float)` | Set the rate; already clamped. |
 | `fun setVolume(volume: Float)` | Effective output volume in `0f..1f` — `0f` while the player is muted. |
@@ -308,6 +328,7 @@ public interface VideoPlaybackEngineListener {
     public fun onFailed(cause: Throwable)             // after a successful load only
     public fun onBufferingChanged(isBuffering: Boolean)
     public fun onVideoSizeChanged(size: VideoSize?)   // null: no picture
+    public fun onStartRefused(refusal: PlaybackRefusedException)   // default: ignores, since 8.0.0
 }
 ```
 

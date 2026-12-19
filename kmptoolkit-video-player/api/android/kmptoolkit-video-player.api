@@ -1,3 +1,11 @@
+public final class io/github/jamal_wia/kmptoolkit/video/player/PlaybackRefusedException : java/lang/IllegalStateException {
+	public fun <init> ()V
+	public fun <init> (Ljava/lang/String;Ljava/lang/Long;Ljava/lang/Throwable;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Long;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getCode ()Ljava/lang/Long;
+	public final fun getDomain ()Ljava/lang/String;
+}
+
 public final class io/github/jamal_wia/kmptoolkit/video/player/RemoteFormat : java/lang/Enum {
 	public static final field Auto Lio/github/jamal_wia/kmptoolkit/video/player/RemoteFormat;
 	public static final field Hls Lio/github/jamal_wia/kmptoolkit/video/player/RemoteFormat;
@@ -39,12 +47,18 @@ public abstract interface class io/github/jamal_wia/kmptoolkit/video/player/Vide
 	public abstract fun onBufferingChanged (Z)V
 	public abstract fun onCompleted ()V
 	public abstract fun onFailed (Ljava/lang/Throwable;)V
+	public fun onStartRefused (Lio/github/jamal_wia/kmptoolkit/video/player/PlaybackRefusedException;)V
 	public abstract fun onVideoSizeChanged (Lio/github/jamal_wia/kmptoolkit/video/player/VideoSize;)V
+}
+
+public final class io/github/jamal_wia/kmptoolkit/video/player/VideoPlaybackEngineListener$DefaultImpls {
+	public static fun onStartRefused (Lio/github/jamal_wia/kmptoolkit/video/player/VideoPlaybackEngineListener;Lio/github/jamal_wia/kmptoolkit/video/player/PlaybackRefusedException;)V
 }
 
 public abstract interface class io/github/jamal_wia/kmptoolkit/video/player/VideoPlayer : java/lang/AutoCloseable {
 	public fun close ()V
 	public abstract fun getBufferedPositionFlow ()Lkotlinx/coroutines/flow/StateFlow;
+	public fun getPlayRefusalFlow ()Lkotlinx/coroutines/flow/StateFlow;
 	public abstract fun getPlaybackPositionFlow ()Lkotlinx/coroutines/flow/StateFlow;
 	public abstract fun getPlaybackSpeedFlow ()Lkotlinx/coroutines/flow/StateFlow;
 	public abstract fun getPlaybackSpeedRange ()Lkotlin/ranges/ClosedFloatingPointRange;
@@ -74,6 +88,7 @@ public abstract interface class io/github/jamal_wia/kmptoolkit/video/player/Vide
 
 public final class io/github/jamal_wia/kmptoolkit/video/player/VideoPlayer$DefaultImpls {
 	public static fun close (Lio/github/jamal_wia/kmptoolkit/video/player/VideoPlayer;)V
+	public static fun getPlayRefusalFlow (Lio/github/jamal_wia/kmptoolkit/video/player/VideoPlayer;)Lkotlinx/coroutines/flow/StateFlow;
 	public static synthetic fun seekBackward$default (Lio/github/jamal_wia/kmptoolkit/video/player/VideoPlayer;JILjava/lang/Object;)V
 	public static synthetic fun seekForward$default (Lio/github/jamal_wia/kmptoolkit/video/player/VideoPlayer;JILjava/lang/Object;)V
 }

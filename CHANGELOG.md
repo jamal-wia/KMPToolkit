@@ -11,7 +11,8 @@ silently folded into `Changed`, since minor version bumps are not yet a compatib
 
 8.0.0. The audio recorder is rebuilt around a PCM pipeline and captures on Android, iOS and desktop, a live audio
 player joins the audio player, and the iOS audio and video modules share one audio session. Migration recipe:
-[`docs/kmptoolkit-audio-recorder/07-migrating-to-8.md`](docs/kmptoolkit-audio-recorder/07-migrating-to-8.md).
+[`docs/kmptoolkit-audio-recorder/07-migrating-to-8.md`](docs/kmptoolkit-audio-recorder/07-migrating-to-8.md),
+for the video player [`docs/kmptoolkit-video-player/07-migrating-to-8.md`](docs/kmptoolkit-video-player/07-migrating-to-8.md).
 
 ### Breaking
 
@@ -51,8 +52,8 @@ player joins the audio player, and the iOS audio and video modules share one aud
 - `kmptoolkit-audio-recorder`, `kmptoolkit-audio-player`, `kmptoolkit-video-player` (iOS): one coordinator now owns the
   audio session. A player loading during a recording keeps `PlayAndRecord` instead of switching to `Playback`, and
   releasing the last holder restores the category, mode and options found before (a player used to leave the session in
-  `Playback`). A session the system refuses to configure or activate is no longer ignored: a video load fails
-  (`VideoPlayerState.Error`), an audio play is refused (`AudioPlayer.playRefusalFlow`).
+  `Playback`). A session the system refuses to configure or activate is no longer ignored: an audio or video play is
+  refused (`AudioPlayer.playRefusalFlow`, `VideoPlayer.playRefusalFlow`).
 
 ### Added
 
@@ -62,6 +63,9 @@ player joins the audio player, and the iOS audio and video modules share one aud
 - `kmptoolkit-audio-player`: `PlaybackRefusedException`, `AudioPlayer.playRefusalFlow`,
   `PlaybackEngineListener.onStartRefused` and `FakePlaybackEngine.startRefusal`: a play the system refuses is told apart
   from a file that cannot be played, and the source stays loaded.
+- `kmptoolkit-video-player`: `PlaybackRefusedException`, `VideoPlayer.playRefusalFlow`,
+  `VideoPlaybackEngineListener.onStartRefused`, `FakeVideoPlaybackEngine.startRefusal` and, on iOS,
+  `createVideoPlayer(resumeOtherApps = ...)`, as for the audio player.
 - `kmptoolkit-audio-recorder`: the guide shows how shared code asks for a speech signal with a fallback.
 - `kmptoolkit-audio-recorder` (Android): `BluetoothCallMode.AVOID` on `BluetoothHeadset` and `ConnectedHeadset` asks for
   the headset without `MODE_IN_COMMUNICATION`, so that other apps' sound is not moved to the call path. Off by default.
@@ -234,6 +238,10 @@ player joins the audio player, and the iOS audio and video modules share one aud
   asks for it where it paused or ducked others, and its monitor does when it ran alone. In the background a player
   leaves the session active until the app returns, so a playlist that unloads between items keeps playing. The video
   player lets the session go only after its teardown.
+- `kmptoolkit-video-player` (iOS): as the audio player, it claims the audio session at `play`, not at `prepare`, so a
+  video loads during a phone call; music of other apps it stopped is told it may continue once the suite lets go of the
+  session, also when the video player was the only holder. A looping source that is not playing is no longer set playing
+  when its end is reported.
 - `kmptoolkit-audio-recorder` (Android): a headset connecting or a route changing no longer runs system calls (device
   lists, the call mode, the communication device) on the main looper; the callbacks are heard on a thread of their own.
   This includes the built-in output routing of `kmptoolkit-core`, which the players use too.

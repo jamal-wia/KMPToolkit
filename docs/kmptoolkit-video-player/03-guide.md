@@ -68,6 +68,22 @@ its own; rethrowing it inside a coroutine cancels that coroutine silently, so in
 `retry()`, because the source to retry with (perhaps with a refreshed token) is information only
 you have.
 
+### A play the system refuses
+
+On iOS the system may refuse to start a loaded source, during a phone call for example. That is not an `Error`: the
+player is `Paused`, the source stays loaded, and `playRefusalFlow` holds the `PlaybackRefusedException`. Offer `play()`
+again. The state can read `Playing` for a moment before the refusal arrives, so react to `playRefusalFlow`, not to the
+state right after `play()`.
+
+```kotlin
+player.playRefusalFlow.collect { refusal: PlaybackRefusedException? ->
+    if (refusal != null) showPlayUnavailable()
+}
+```
+
+For a playlist, keep one player and `prepare` the next source: the session and the music of other apps are then left as
+they are between two videos.
+
 ## The release contract
 
 A player owns a decoder, a surface binding and a polling coroutine; garbage collection reclaims none
