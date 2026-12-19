@@ -51,7 +51,7 @@ internal interface CaptureRouting {
     fun support(selection: InputSelection): Support
 
     /** Sets up what [selection] needs; throws [CaptureRefusedException] and leaves nothing set when it cannot. */
-    suspend fun open(selection: InputSelection, deviceLoss: DeviceLossPolicy): MicrophoneRoute
+    suspend fun open(selection: InputSelection, deviceLoss: DeviceLossPolicy, wish: RouteWish? = null): MicrophoneRoute
 }
 
 internal interface MicrophoneRoute {
@@ -69,6 +69,12 @@ internal interface MicrophoneRoute {
 
     /** The input is about to be taken again after a pause that released it. */
     fun resumed() {}
+
+    /** The system gave the microphone back after silencing it, as after a call. */
+    fun unsilenced() {}
+
+    /** The recording stopped: nothing is followed or brought up any more. */
+    fun stopped() {}
 
     fun unbind()
 

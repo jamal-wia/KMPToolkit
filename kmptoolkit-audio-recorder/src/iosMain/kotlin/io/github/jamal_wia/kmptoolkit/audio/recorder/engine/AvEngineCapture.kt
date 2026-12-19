@@ -151,6 +151,7 @@ internal class AvEngineCapture(
                 !managesAudioSession && selection != InputSelection.SystemDefault ->
                     Support.No(Unsupported(UnsupportedCode.COMBINATION_NOT_OFFERED))
                 selection is InputSelection.BluetoothHeadset -> Support.Unknown
+                selection is InputSelection.ConnectedHeadset -> Support.Supported
                 inputs.isEmpty() -> Support.Unknown
                 iosRoute(selection, inputs) is IosRoute.Unavailable ->
                     Support.No(Unsupported(UnsupportedCode.HARDWARE_ABSENT))
@@ -210,7 +211,8 @@ internal class AvEngineCapture(
         val capture = Capture(spec, sink, plan, selection)
         lock.exclusive { current = capture }
         capture.observeSession()
-        val failure: RecorderError? = capture.acquire(RecorderOperation.PREPARE)
+        // As on a resume: a route change waits, so a followed headset is not chosen over a newer list of ports.
+        val failure: RecorderError? = attachments.exclusive { capture.acquire(RecorderOperation.PREPARE) }
         if (failure != null) {
             close()
             return refused(failure)
@@ -415,6 +417,12 @@ internal class AvEngineCapture(
         var inputId: String? = null
         var outputKind: AudioOutputKind? = null
         private var preferredId: String? = null
+
+        /** The wanted and the then current port of the last repeated wish of a followed headset. */
+        private var repeated: Pair<String, String>? = null
+
+        /** A headset is followed: the preference moves with the devices, and no device is ever lost. */
+        private val follows: Boolean = selection is InputSelection.ConnectedHeadset
         private var dead: Boolean = false
 
         override val kind: AudioEngineClientKind = AudioEngineClientKind.INPUT
@@ -495,7 +503,10 @@ internal class AvEngineCapture(
                 is IosRoute.Unavailable -> route.error
                 is IosRoute.Port -> {
                     val port: String? = route.port?.id?.value
-                    if (port != null) taken.setPreferredInput(port)
+                    if (port != null) {
+                        // A followed headset the session refuses leaves the system's choice; nothing fails for it.
+                        if (follows) runCatching { taken.setPreferredInput(port) } else taken.setPreferredInput(port)
+                    }
                     lock.exclusive { preferredId = port }
                     if (port == null && plan.voiceProcessing) keepOffBluetoothMicrophone(taken)
                     takeStereo(route.port)
@@ -545,7 +556,7 @@ internal class AvEngineCapture(
             if (request.format.channelCount != 2 || plan.voiceProcessing) return
             val input: AudioDeviceInfo = preferred ?: platform.currentInput() ?: return
             if (input.kind != InputKind.BUILT_IN) return
-            stereo = platform.requestStereo(input.id)
+            stereo = platform.requestStereo(input.id) || stereo
         }
 
         fun reactivate(): RecorderError? = try {
@@ -803,7 +814,37 @@ internal class AvEngineCapture(
             }
         }
 
+        /**
+         * Moves the preference to the headset that now wins, and repeats it once where the system records from another
+         * port: once per pair of ports, or a system that insists would be asked for ever.
+         */
+        private fun followHeadset() {
+            if (!follows) return
+            attachments.exclusive {
+                val held: AudioSessionHold = lock.exclusive { hold.takeIf { current === this && !stopped } }
+                    ?: return@exclusive
+                val inputs: List<AudioDeviceInfo> = platform.inputs()
+                val wanted: AudioDeviceInfo = (iosRoute(selection, inputs) as? IosRoute.Port)?.port ?: return@exclusive
+                val id: String = wanted.id.value
+                val now: String? = platform.currentInput()?.id?.value
+                var moved = false
+                val ask: Boolean = lock.exclusive {
+                    moved = preferredId != id
+                    if (now == id) repeated = null
+                    val again: Boolean = now != null && now != id && repeated != id to now
+                    if (again) repeated = id to now.orEmpty()
+                    preferredId = id
+                    moved || again
+                }
+                if (!ask) return@exclusive
+                runCatching { held.setPreferredInput(id) }
+                // A stop that came in from within the call released the input: nothing more is asked for it.
+                if (moved && lock.exclusive { hold === held }) takeStereo(wanted)
+            }
+        }
+
         private fun routeChanged() {
+            followHeadset()
             val inputs: List<AudioDeviceInfo> = platform.inputs()
             val port: AudioDeviceInfo? = platform.currentInput()
             val output: AudioOutputKind? = platform.currentOutput()
@@ -812,7 +853,7 @@ internal class AvEngineCapture(
                 if (current !== this) return@exclusive emptyList()
                 val found: MutableList<EngineEvent> = mutableListOf()
                 val preferred: String? = preferredId
-                if (preferred != null && inputs.none { it.id.value == preferred }) {
+                if (!follows && preferred != null && inputs.none { it.id.value == preferred }) {
                     preferredId = null
                     found.add(EngineEvent.DeviceLost)
                 }

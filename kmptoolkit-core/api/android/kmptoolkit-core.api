@@ -103,11 +103,13 @@ public final class io/github/jamal_wia/kmptoolkit/core/audio/CommunicationDevice
 }
 
 public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteOwner {
+	public fun wish (Lio/github/jamal_wia/kmptoolkit/core/audio/BuiltInOutput;Lio/github/jamal_wia/kmptoolkit/core/audio/RouteBluetooth;)Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteWish;
 	public abstract fun wish (Lio/github/jamal_wia/kmptoolkit/core/audio/BuiltInOutput;Z)Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteWish;
 	public static synthetic fun wish$default (Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteOwner;Lio/github/jamal_wia/kmptoolkit/core/audio/BuiltInOutput;ZILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteWish;
 }
 
 public final class io/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteOwner$DefaultImpls {
+	public static fun wish (Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteOwner;Lio/github/jamal_wia/kmptoolkit/core/audio/BuiltInOutput;Lio/github/jamal_wia/kmptoolkit/core/audio/RouteBluetooth;)Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteWish;
 	public static synthetic fun wish$default (Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteOwner;Lio/github/jamal_wia/kmptoolkit/core/audio/BuiltInOutput;ZILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteWish;
 }
 
@@ -116,8 +118,13 @@ public final class io/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteO
 }
 
 public abstract interface class io/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteWish {
+	public fun bluetooth (Lio/github/jamal_wia/kmptoolkit/core/audio/RouteBluetooth;)V
 	public abstract fun getRefused ()Z
 	public abstract fun release ()V
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteWish$DefaultImpls {
+	public static fun bluetooth (Lio/github/jamal_wia/kmptoolkit/core/audio/CommunicationRouteWish;Lio/github/jamal_wia/kmptoolkit/core/audio/RouteBluetooth;)V
 }
 
 public final class io/github/jamal_wia/kmptoolkit/core/audio/OtherAppsAudio : java/lang/Enum {
@@ -128,6 +135,15 @@ public final class io/github/jamal_wia/kmptoolkit/core/audio/OtherAppsAudio : ja
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/core/audio/OtherAppsAudio;
 	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/core/audio/OtherAppsAudio;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/core/audio/RouteBluetooth : java/lang/Enum {
+	public static final field AVOID Lio/github/jamal_wia/kmptoolkit/core/audio/RouteBluetooth;
+	public static final field FOLLOW Lio/github/jamal_wia/kmptoolkit/core/audio/RouteBluetooth;
+	public static final field HELD Lio/github/jamal_wia/kmptoolkit/core/audio/RouteBluetooth;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/core/audio/RouteBluetooth;
+	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/core/audio/RouteBluetooth;
 }
 
 public final class io/github/jamal_wia/kmptoolkit/core/audio/Unsupported {

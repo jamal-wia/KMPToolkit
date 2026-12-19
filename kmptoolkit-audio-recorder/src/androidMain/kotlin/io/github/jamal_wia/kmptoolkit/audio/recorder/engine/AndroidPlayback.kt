@@ -16,6 +16,7 @@ import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
 import io.github.jamal_wia.kmptoolkit.core.audio.CommunicationRouteOwner
 import io.github.jamal_wia.kmptoolkit.core.audio.CommunicationRouteWish
 import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
+import io.github.jamal_wia.kmptoolkit.core.audio.RouteBluetooth
 import io.github.jamal_wia.kmptoolkit.core.audio.sharedAudioFocusOwner
 import io.github.jamal_wia.kmptoolkit.core.audio.sharedCommunicationRouteOwner
 import java.util.concurrent.Executor
@@ -30,7 +31,7 @@ internal interface PlaybackPort {
     /**
      * Wishes [output] for the audio of the communication mode, whoever in the suite holds that mode, until released.
      */
-    fun wishBuiltIn(output: BuiltInOutput): RouteWish
+    fun wishBuiltIn(output: BuiltInOutput, bluetooth: RouteBluetooth = RouteBluetooth.FOLLOW): RouteWish
 
     /** Where playback goes now; `null` where the platform does not tell. */
     fun output(inCommunicationMode: Boolean): AudioOutputKind?
@@ -42,6 +43,9 @@ internal interface PlaybackPort {
 internal interface RouteWish : AutoCloseable {
     /** Whether the system refused the route the last time one was requested. */
     val refused: Boolean
+
+    /** What the recording does about Bluetooth now; see [RouteBluetooth]. */
+    fun bluetooth(use: RouteBluetooth) {}
 }
 
 /** A platform that is asked nothing and tells nothing. */
@@ -50,7 +54,7 @@ internal object NoPlaybackPort : PlaybackPort {
 
     override fun hasEarpiece(): Boolean = false
 
-    override fun wishBuiltIn(output: BuiltInOutput): RouteWish = object : RouteWish {
+    override fun wishBuiltIn(output: BuiltInOutput, bluetooth: RouteBluetooth): RouteWish = object : RouteWish {
         override val refused: Boolean = false
 
         override fun close() = Unit
@@ -102,11 +106,14 @@ internal class AndroidPlayback(
     override fun hasEarpiece(): Boolean =
         devices.outputs().any { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
 
-    override fun wishBuiltIn(output: BuiltInOutput): RouteWish {
+    override fun wishBuiltIn(output: BuiltInOutput, bluetooth: RouteBluetooth): RouteWish {
         val wish: CommunicationRouteWish = routes.wish(
             if (output == BuiltInOutput.LOUDSPEAKER) BuiltInOutput.LOUDSPEAKER else BuiltInOutput.EARPIECE,
+            bluetooth,
         )
         return object : RouteWish {
+            override fun bluetooth(use: RouteBluetooth) = wish.bluetooth(use)
+
             override val refused: Boolean get() = wish.refused
 
             override fun close() = wish.release()

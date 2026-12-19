@@ -14,6 +14,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceAudioScope
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
+import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PauseBehavior
@@ -930,5 +931,164 @@ class DesktopCaptureEngineTest {
 
         assertEquals(AudioOutputKind.LOUDSPEAKER, opened.output)
         assertEquals(listOf<EngineEvent>(EngineEvent.OutputChanged(AudioOutputKind.BLUETOOTH)), sink.kinds())
+    }
+
+    private fun native(vararg present: DesktopDevice): FakeDesktopAudioHost =
+        FakeDesktopAudioHost(DesktopAudioRuntime.NATIVE_MACOS).also { it.devices.value = present.toList() }
+
+    private val builtin = device("builtin", DesktopDeviceKind.BUILT_IN, default = true)
+    private val jack = device("jack", DesktopDeviceKind.WIRED)
+    private val usbMic = device("usb", DesktopDeviceKind.USB)
+    private val buds = device("bt", DesktopDeviceKind.BLUETOOTH)
+
+    private fun following(priority: List<HeadsetKind> = HeadsetKind.entries) =
+        chosen(InputSelection.ConnectedHeadset(priority))
+
+    private fun FakeDesktopAudioHost.recording(): String? = captures.last { !it.closed }.request.deviceId
+
+    @Test
+    fun `a followed headset moves with arrivals and removals without ending or restarting the recording`() = runTest {
+        val host = native(builtin)
+        val engine = engine(host)
+        engine.opened(following())
+        engine.start()
+        assertEquals("builtin", host.recording())
+
+        host.devices.value = listOf(builtin, buds)
+        assertEquals("bt", host.recording())
+        host.devices.value = listOf(builtin, buds, usbMic, jack)
+        assertEquals("jack", host.recording())
+        host.devices.value = listOf(builtin, buds, usbMic)
+        assertEquals("usb", host.recording())
+        host.devices.value = listOf(builtin)
+
+        assertEquals("builtin", host.recording())
+        assertEquals(1, host.captures.count { it.running })
+        assertEquals(1, host.captures.count { !it.closed })
+        assertEquals(
+            listOf("bt", "jack", "usb", "builtin"),
+            sink.kinds().filterIsInstance<EngineEvent.InputChanged>().map { it.input.device?.id?.value },
+        )
+        assertFalse(EngineEvent.DeviceLost in sink.kinds())
+    }
+
+    @Test
+    fun `a followed headset keeps to its order and ignores kinds that are not listed`() = runTest {
+        val host = native(builtin, jack)
+        val engine = engine(host)
+        engine.opened(following(listOf(HeadsetKind.BLUETOOTH, HeadsetKind.WIRED)))
+        assertEquals("jack", host.recording())
+
+        host.devices.value = listOf(builtin, jack, usbMic)
+        assertEquals("jack", host.recording())
+        host.devices.value = listOf(builtin, jack, usbMic, buds)
+        assertEquals("bt", host.recording())
+        host.devices.value = listOf(builtin, usbMic)
+
+        assertEquals("builtin", host.recording())
+    }
+
+    @Test
+    fun `a dead followed device is replaced and the loss policy does not apply`() = runTest {
+        val host = native(builtin, jack)
+        val engine = engine(host)
+        engine.opened(
+            RecordingRequest(
+                outputs = RecordingOutputs(stream = StreamOutput()),
+                sources = AudioSources.microphone(InputSelection.ConnectedHeadset()),
+                format = CaptureFormat(16_000),
+                deviceLoss = DeviceLossPolicy.STOP,
+            ),
+        )
+        engine.start()
+
+        host.captures.single().die(DesktopAudioError.DEVICE_LOST)
+
+        assertEquals("builtin", host.recording())
+        assertFalse(EngineEvent.DeviceLost in sink.kinds())
+        assertTrue(sink.kinds().none { it is EngineEvent.Died })
+    }
+
+    @Test
+    fun `a headset that cannot be opened leaves the current microphone recording`() = runTest {
+        val host = native(builtin)
+        val engine = engine(host)
+        engine.opened(following())
+        engine.start()
+
+        host.openFailure = DesktopAudioError.FAILED
+        host.devices.value = listOf(builtin, buds)
+
+        assertEquals("builtin", host.recording())
+        assertTrue(host.captures.single().running)
+        assertTrue(sink.kinds().none { it is EngineEvent.InputChanged || it is EngineEvent.Died })
+    }
+
+    @Test
+    fun `a headset that opens and will not start is given up and recording goes on`() = runTest {
+        val host = native(builtin)
+        val engine = engine(host)
+        engine.opened(following())
+        engine.start()
+
+        host.startFailureFor = { id -> DesktopAudioError.FAILED.takeIf { id == "bt" } }
+        host.devices.value = listOf(builtin, buds)
+
+        assertEquals("builtin", host.captures.single { it.running }.request.deviceId)
+        assertTrue(sink.kinds().none { it is EngineEvent.Died })
+    }
+
+    @Test
+    fun `a releasing pause follows the headsets when it resumes and nothing opens meanwhile`() = runTest {
+        val host = native(builtin, jack)
+        val engine = engine(host)
+        engine.opened(following())
+        engine.start()
+        engine.pause()
+
+        host.devices.value = listOf(builtin)
+        assertEquals(1, host.captures.size)
+        engine.resume()
+
+        assertEquals("builtin", host.recording())
+        engine.close()
+        host.devices.value = listOf(builtin, jack)
+        assertTrue(host.captures.all { it.closed })
+    }
+
+    @Test
+    fun `java sound cannot follow a headset`() = runTest {
+        val refusal = Unsupported(UnsupportedCode.UNSUPPORTED_RUNTIME)
+
+        assertEquals(Support.No(refusal), engine().support(following()).input)
+        assertEquals(RecorderError.InputUnavailable(refusal), engine().refused(following()))
+    }
+
+
+    @Test
+    fun `a stop, a close or a releasing pause in the middle of a switch leaves no stream running`() = runTest {
+        val cuts: List<Pair<String, (AudioInputEngine) -> Unit>> = listOf(
+            "stop" to { it.stop() },
+            "close" to { it.close() },
+            "pause" to { it.pause() },
+        )
+        for ((name, cut) in cuts) {
+            val host = native(builtin)
+            val engine = engine(host)
+            engine.opened(following())
+            engine.start()
+            host.onOpenCapture = {
+                host.onOpenCapture = {}
+                cut(engine)
+            }
+
+            host.devices.value = listOf(builtin, jack)
+
+            assertEquals(2, host.captures.size, name)
+            assertTrue(host.captures.none { it.running }, name)
+            // A stop keeps the streams open until the close.
+            engine.close()
+            assertTrue(host.captures.all { it.closed }, name)
+        }
     }
 }

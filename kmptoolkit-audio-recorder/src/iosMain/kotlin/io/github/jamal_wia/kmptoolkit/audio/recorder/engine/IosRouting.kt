@@ -5,6 +5,7 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
 import io.github.jamal_wia.kmptoolkit.audio.recorder.PlaybackPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.StartRefusal
+import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
@@ -32,11 +33,14 @@ import platform.AVFAudio.AVAudioSessionPortUSBAudio
 internal fun iosRouteOptions(selection: InputSelection, asked: PlaybackPolicy?): AudioSessionOptions {
     val playback: PlaybackPolicy = asked ?: PlaybackPolicy()
     val headset: InputSelection.BluetoothHeadset? = selection as? InputSelection.BluetoothHeadset
+    // A followed headset may connect after the start: the session has to offer it from the beginning.
+    val followed: InputSelection.ConnectedHeadset? = (selection as? InputSelection.ConnectedHeadset)
+        ?.takeIf { HeadsetKind.BLUETOOTH in it.priority }
     return AudioSessionOptions(
-        bluetoothHfp = headset != null,
+        bluetoothHfp = headset != null || followed != null,
         // Output only, so it never takes the microphone of a headset that was not asked for.
         bluetoothA2dp = true,
-        bluetoothHighQualityRecording = headset?.preferHighQuality == true,
+        bluetoothHighQualityRecording = headset?.preferHighQuality == true || followed?.preferHighQuality == true,
         defaultToSpeaker = playback.builtInOutput == BuiltInOutput.LOUDSPEAKER,
         mixWithOthers = playback.otherApps == OtherAppsAudio.MIX,
         duckOthers = playback.otherApps == OtherAppsAudio.DUCK,
@@ -89,6 +93,18 @@ internal fun iosRoute(selection: InputSelection, inputs: List<AudioDeviceInfo>):
             ?: IosRoute.Unavailable(RecorderError.InputUnavailable(null))
         is InputSelection.BluetoothHeadset ->
             required(InputKind.BLUETOOTH_SCO, InputKind.BLUETOOTH_HIGH_QUALITY, InputKind.BLUETOOTH_LE)
+        is InputSelection.ConnectedHeadset -> IosRoute.Port(
+            // Never unavailable: without a headset the built-in microphone records.
+            selection.priority.firstNotNullOfOrNull { kind: HeadsetKind -> inputs.firstOrNull { it.kind in kind.ports() } }
+                ?: inputs.firstOrNull { it.kind == InputKind.BUILT_IN },
+        )
         else -> IosRoute.Port(null)
     }
+}
+
+/** The port kinds of one kind of headset. */
+private fun HeadsetKind.ports(): Set<InputKind> = when (this) {
+    HeadsetKind.WIRED -> setOf(InputKind.WIRED_HEADSET)
+    HeadsetKind.USB -> setOf(InputKind.USB)
+    HeadsetKind.BLUETOOTH -> setOf(InputKind.BLUETOOTH_SCO, InputKind.BLUETOOTH_HIGH_QUALITY, InputKind.BLUETOOTH_LE)
 }

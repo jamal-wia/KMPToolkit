@@ -14,9 +14,11 @@ import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.core.audio.CommunicationDeviceRefusedException
+import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -25,10 +27,10 @@ import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** How long the platform is given to name the routed device before the input is reported as [InputKind.OTHER]. */
-private val ROUTE_WAIT: Duration = 500.milliseconds
+internal val ROUTE_WAIT: Duration = 500.milliseconds
 
 /** How long the Bluetooth call link is given to come up. */
-private val SCO_WAIT: Duration = 4.seconds
+internal val SCO_WAIT: Duration = 4.seconds
 
 /** Input types that are no microphone. 28 is the echo reference, which has no public constant on older versions. */
 private val NOT_MICROPHONES: Set<Int> = setOf(
@@ -136,10 +138,13 @@ internal class AndroidRouting(
     private val sdk: Int,
     private val devices: DeviceCatalog,
     private val bluetooth: BluetoothPort,
+    /** Where a Bluetooth link of [InputSelection.ConnectedHeadset] is waited for. */
+    private val linkContext: CoroutineContext = Dispatchers.Default,
 ) : CaptureRouting {
 
     override fun support(selection: InputSelection): Support = when (selection) {
         InputSelection.SystemDefault, InputSelection.PreferWired -> Support.Supported
+        is InputSelection.ConnectedHeadset -> Support.Supported
         InputSelection.BuiltIn, InputSelection.BuiltInWithBluetoothOutput -> supportedIf(builtIn() != null)
         is InputSelection.Device -> supportedIf(deviceWithId(selection) != null)
         is InputSelection.BluetoothHeadset ->
@@ -147,7 +152,15 @@ internal class AndroidRouting(
         else -> Support.No(Unsupported(UnsupportedCode.PLATFORM_CANNOT))
     }
 
-    override suspend fun open(selection: InputSelection, deviceLoss: DeviceLossPolicy): MicrophoneRoute {
+    override suspend fun open(
+        selection: InputSelection,
+        deviceLoss: DeviceLossPolicy,
+        wish: RouteWish?,
+    ): MicrophoneRoute {
+        // Never waits and never fails: a headset is followed, and [deviceLoss] does not apply to it.
+        if (selection is InputSelection.ConnectedHeadset) {
+            return FollowingRoute(selection.priority, sdk, devices, bluetooth, ::builtIn, wish, linkContext)
+        }
         var held: BluetoothHold? = null
         val pinned: PlatformDevice? = when (selection) {
             InputSelection.SystemDefault -> null

@@ -20,7 +20,17 @@ private class FakeRoutes : RoutePlatform {
     val routed: MutableList<RouteTarget> = mutableListOf()
     var change: (() -> Unit)? = null
 
-    override fun headset(): CallHeadset = connected
+    /** What is connected once Bluetooth is left aside. */
+    var besidesBluetooth: CallHeadset = CallHeadset.NONE
+
+    /** An LE headset is connected: the system routes a call to it. */
+    var leHeadset: Boolean = false
+
+    override fun headset(classic: Boolean, le: Boolean): CallHeadset = when {
+        leHeadset && le -> CallHeadset.SYSTEM_ROUTED
+        classic -> connected
+        else -> besidesBluetooth
+    }
 
     override fun route(target: RouteTarget): AutoCloseable? {
         if (refuse || target in refusedTargets) return null
@@ -177,5 +187,61 @@ class CommunicationRouteOwnerTest {
         audioManager.isSpeakerphoneOn = true
         earpiece?.close()
         assertEquals(true, audioManager.isSpeakerphoneOn)
+    }
+
+    @Test
+    fun aWishThatAvoidsBluetoothGetsTheBuiltInOutputBesideAHeadset() {
+        platform.connected = CallHeadset.CLASSIC_BLUETOOTH
+        call()
+
+        owner.wish(BuiltInOutput.LOUDSPEAKER, RouteBluetooth.AVOID)
+
+        assertEquals(listOf(RouteTarget.SPEAKER), platform.routed)
+        // Never the headset, also not for a moment.
+        assertEquals(1, platform.requests)
+    }
+
+    @Test
+    fun aWishThatHoldsItsOwnHeadsetMakesTheOwnerRequestNothing() {
+        platform.connected = CallHeadset.CLASSIC_BLUETOOTH
+        call()
+        val wish: CommunicationRouteWish = owner.wish(BuiltInOutput.LOUDSPEAKER, RouteBluetooth.AVOID)
+
+        wish.bluetooth(RouteBluetooth.HELD)
+        assertEquals(emptyList(), platform.routed)
+        wish.bluetooth(RouteBluetooth.AVOID)
+        assertEquals(listOf(RouteTarget.SPEAKER), platform.routed)
+
+        wish.release()
+        wish.bluetooth(RouteBluetooth.FOLLOW)
+        assertEquals(emptyList(), platform.routed)
+    }
+
+    @Test
+    fun anAvoidingWishHoldsForAPlayersWishToo() {
+        platform.connected = CallHeadset.CLASSIC_BLUETOOTH
+        call()
+        owner.wish(BuiltInOutput.LOUDSPEAKER, fallback = true)
+        assertEquals(listOf(RouteTarget.CLASSIC_BLUETOOTH), platform.routed)
+
+        val wish: CommunicationRouteWish = owner.wish(BuiltInOutput.LOUDSPEAKER, RouteBluetooth.AVOID)
+
+        assertEquals(listOf(RouteTarget.SPEAKER), platform.routed)
+        wish.release()
+        assertEquals(listOf(RouteTarget.CLASSIC_BLUETOOTH), platform.routed)
+    }
+
+    @Test
+    fun anAvoidingWishKeepsAnLeHeadsetForAPlayerAndNotForItself() {
+        platform.leHeadset = true
+        call()
+        owner.wish(BuiltInOutput.LOUDSPEAKER, RouteBluetooth.AVOID)
+        assertEquals(listOf(RouteTarget.SPEAKER), platform.routed)
+
+        val player: CommunicationRouteWish = owner.wish(BuiltInOutput.LOUDSPEAKER, fallback = true)
+        assertEquals(emptyList(), platform.routed)
+        player.release()
+
+        assertEquals(listOf(RouteTarget.SPEAKER), platform.routed)
     }
 }

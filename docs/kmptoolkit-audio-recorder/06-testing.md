@@ -49,8 +49,20 @@ fun recordsTheScript() = runTest {
 `createTestAudioRecorder(input, timeSource, coroutineContext, files)` runs the real recorder: states, chunks, positions,
 losses, events and files behave as on a device, and audio arrives only when the test calls `play()`, which delivers up to
 the next `ScriptStep.Hold`. Steps: `Audio(samples, track)`, `Gap(frames, track)`, `Interruption(reason)`,
-`InterruptionEnded(shouldResume)`, `InputChanged(input)`, `Silenced(silenced)`, `DeviceLost`, `Hold` and, for other engine
+`InterruptionEnded(shouldResume)`, `InputChanged(input)`, `Silenced(silenced)`, `DeviceLost`,
+`HeadsetConnected(kind)`, `HeadsetDisconnected(kind)`, `Hold` and, for other engine
 reports, `Event(event, track)`.
+For `InputSelection.ConnectedHeadset`, `connectHeadset(kind)` and `disconnectHeadset(kind)` (or the steps above) plug and
+unplug headsets at any time, also before `prepare` and during a pause; the input reported follows the selection's
+priority. A recording of another selection is told nothing.
+
+```kotlin
+input.connectHeadset(HeadsetKind.BLUETOOTH)          // connected before prepare
+recorder.prepare(request)                            // ConnectedHeadset: input.value.kind == BLUETOOTH_SCO
+recorder.start()
+input.disconnectHeadset(HeadsetKind.BLUETOOTH)       // input.value.kind == BUILT_IN, once the dispatcher ran
+```
+
 Files go to `files`, by default an in-memory `FakeFileAccess`; to read them back, add `kmptoolkit-files-testing` and
 pass your own `FakeFileAccess()`. Only FLAC can be encoded (WAV is written) and there is no
 monitoring. Only `ScriptStep.Event` needs `@OptIn(ToolkitInternalApi::class)`: it takes an engine event.

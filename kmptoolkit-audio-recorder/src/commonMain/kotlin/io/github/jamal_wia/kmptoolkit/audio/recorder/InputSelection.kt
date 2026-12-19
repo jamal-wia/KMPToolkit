@@ -46,10 +46,80 @@ public abstract class InputSelection internal constructor() {
         override fun toString(): String = "InputSelection.BluetoothHeadset(preferHighQuality=$preferHighQuality)"
     }
 
+    /**
+     * Whichever headset is connected, followed for the whole recording, else the built-in microphone. Headsets may
+     * arrive and leave at any time, also before `prepare`, before `start` and during a pause; the recording goes on in
+     * the same files and streams with the same format, and [RecordingEvent.InputChanged] tells what records now. Audio
+     * lost at a switch is reported as gaps are reported otherwise.
+     *
+     * [priority] says which kinds of headset are taken and which wins when several are connected: the first connected
+     * kind of the list records, a kind that is not listed is never picked (a list without
+     * [HeadsetKind.BLUETOOTH] never touches Bluetooth), and the built-in microphone is always the last resort, not
+     * listed. A headset of a higher kind that arrives takes over; one of a lower kind does not. By default a wired
+     * headset comes first, then a USB one, then a Bluetooth one.
+     *
+     * Having no headset is never an error and losing one is not a device loss: [DeviceLossPolicy] does not apply to
+     * this selection. A Bluetooth headset that cannot be brought up (refused, timed out, gone meanwhile) does not fail
+     * the recording either: it goes on from the microphone it records from, and the actual input says so. The
+     * recording never waits for a Bluetooth link: it starts from the current microphone and moves over when the link
+     * is up.
+     *
+     * A Bluetooth headset that becomes the input has the global effect of [BluetoothHeadset], and it is undone when
+     * the headset leaves or one of a higher kind takes over: playback moves to the call link, at call quality.
+     *
+     * Platforms: Android; iOS, where the session allows hands-free headsets from the start when the list has
+     * [HeadsetKind.BLUETOOTH], so that one connected later is offered, and it is refused when the app manages the audio
+     * session itself; desktop only where [BluetoothHeadset] and [PreferWired] can be told apart (a native host),
+     * otherwise the support query says the platform cannot. What counts as [HeadsetKind.WIRED] or [HeadsetKind.USB]
+     * is the system's word: some report a USB or adapter headset as the other one, and list both kinds to take either.
+     *
+     * @throws IllegalArgumentException when [priority] is empty or names a kind twice.
+     * @since 8.0.0
+     */
+    public class ConnectedHeadset(
+        priority: List<HeadsetKind> = listOf(HeadsetKind.WIRED, HeadsetKind.USB, HeadsetKind.BLUETOOTH),
+        /** Ask for the high quality Bluetooth recording mode. Only iOS has one: Android and desktop ignore it. */
+        public val preferHighQuality: Boolean = true,
+    ) : InputSelection() {
+        /** The kinds of headset that are taken, the preferred one first. */
+        public val priority: List<HeadsetKind> = priority.toList()
+
+        init {
+            require(this.priority.isNotEmpty()) { "priority must name at least one kind" }
+            require(this.priority.distinct().size == this.priority.size) {
+                "priority must not name a kind twice, was ${this.priority}"
+            }
+        }
+
+        override fun equals(other: Any?): Boolean =
+            this === other ||
+                other is ConnectedHeadset && priority == other.priority && preferHighQuality == other.preferHighQuality
+
+        override fun hashCode(): Int = 31 * priority.hashCode() + preferHighQuality.hashCode()
+        override fun toString(): String =
+            "InputSelection.ConnectedHeadset(priority=$priority, preferHighQuality=$preferHighQuality)"
+    }
+
     /** Sound stays in the Bluetooth headset (A2DP) while the phone's own microphone records, where possible. */
     public object BuiltInWithBluetoothOutput : InputSelection() {
         override fun toString(): String = "InputSelection.BuiltInWithBluetoothOutput"
     }
+}
+
+/**
+ * A kind of headset or external microphone, for the priority of [InputSelection.ConnectedHeadset].
+ *
+ * @since 8.0.0
+ */
+public enum class HeadsetKind {
+    /** A headset or microphone on the headphone jack. */
+    WIRED,
+
+    /** A USB headset or microphone. */
+    USB,
+
+    /** A Bluetooth headset, classic or LE. */
+    BLUETOOTH,
 }
 
 /**

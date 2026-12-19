@@ -76,8 +76,10 @@ internal class AndroidBluetooth(private val context: Context) : BluetoothPort {
         val device: AudioDeviceInfo = audioManager.availableCommunicationDevices.firstOrNull { it.id == deviceId }
             ?: throw CommunicationDeviceRefusedException(CommunicationDeviceRefusal.FAILED)
         val reported = MutableStateFlow(LinkState(routed = false, scoConnected = false))
-        // Watching before asking, so that no report is missed.
-        val watching: AutoCloseable = watch(device, reported)
+        // Watching before asking, so that no report is missed. The call link's last broadcast is delivered at once: it
+        // is that of an earlier link unless this device is in force already.
+        val watching: AutoCloseable =
+            watch(device, reported, stale = audioManager.communicationDevice?.id != deviceId)
         var mode: AudioModeHold? = null
         var granted: CommunicationDeviceHold? = null
         try {
@@ -107,13 +109,17 @@ internal class AndroidBluetooth(private val context: Context) : BluetoothPort {
     }
 
     @TargetApi(Build.VERSION_CODES.S)
-    private fun watch(device: AudioDeviceInfo, state: MutableStateFlow<LinkState>): AutoCloseable {
+    private fun watch(
+        device: AudioDeviceInfo,
+        state: MutableStateFlow<LinkState>,
+        stale: Boolean,
+    ): AutoCloseable {
         val routing = AudioManager.OnCommunicationDeviceChangedListener { current ->
             state.update { it.copy(routed = current?.id == device.id) }
         }
         audioManager.addOnCommunicationDeviceChangedListener(Executor { it.run() }, routing)
         val link: AutoCloseable? = if (device.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
-            watchSco { up -> state.update { it.copy(scoConnected = up) } }
+            watchSco(ignoreSticky = stale) { up -> state.update { it.copy(scoConnected = up) } }
         } else {
             null
         }
@@ -125,9 +131,10 @@ internal class AndroidBluetooth(private val context: Context) : BluetoothPort {
 
     /** The sticky system broadcast of the classic call link, so the current state is delivered too. */
     @Suppress("DEPRECATION") // The only broadcast of the classic call link, also sent on API 31 and newer.
-    private fun watchSco(onState: (connected: Boolean) -> Unit): AutoCloseable {
+    private fun watchSco(ignoreSticky: Boolean = false, onState: (connected: Boolean) -> Unit): AutoCloseable {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
+                if (ignoreSticky && isInitialStickyBroadcast) return
                 onState(
                     intent.getIntExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, -1) ==
                         AudioManager.SCO_AUDIO_STATE_CONNECTED,
@@ -143,17 +150,28 @@ internal class AndroidBluetooth(private val context: Context) : BluetoothPort {
     override fun startSco(): ScoLink {
         val state = MutableStateFlow(false)
         val watching: AutoCloseable = watchSco { state.value = it }
-        val mode: AudioModeHold = sharedAudioModeOwner(context).acquire(AudioManager.MODE_IN_COMMUNICATION)
-        audioManager.startBluetoothSco()
+        var mode: AudioModeHold? = null
+        var started = false
+        try {
+            mode = sharedAudioModeOwner(context).acquire(AudioManager.MODE_IN_COMMUNICATION)
+            audioManager.startBluetoothSco()
+            started = true
+        } finally {
+            if (!started) {
+                mode?.release()
+                watching.close()
+            }
+        }
+        val held: AudioModeHold = checkNotNull(mode)
         return object : ScoLink {
             override val connected: StateFlow<Boolean> = state
 
-            override fun reassert() = mode.reassert()
+            override fun reassert() = held.reassert()
 
             override fun close() {
                 audioManager.stopBluetoothSco()
                 watching.close()
-                mode.release()
+                held.release()
             }
         }
     }

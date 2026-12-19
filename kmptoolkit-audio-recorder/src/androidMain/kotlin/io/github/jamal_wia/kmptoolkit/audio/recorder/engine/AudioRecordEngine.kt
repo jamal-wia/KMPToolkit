@@ -35,6 +35,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.Toggle
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioOutputKind
 import io.github.jamal_wia.kmptoolkit.core.audio.BuiltInOutput
 import io.github.jamal_wia.kmptoolkit.core.audio.OtherAppsAudio
+import io.github.jamal_wia.kmptoolkit.core.audio.RouteBluetooth
 import io.github.jamal_wia.kmptoolkit.core.audio.Unsupported
 import io.github.jamal_wia.kmptoolkit.core.audio.UnsupportedCode
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
@@ -339,7 +340,13 @@ internal class AudioRecordEngine(
         private fun wishBuiltIn() {
             if (request.sources.microphoneInput is InputSelection.BluetoothHeadset) return
             val policy: PlaybackPolicy = request.playbackOrDefault
-            builtIn = playback.wishBuiltIn(policy.builtInOutput)
+            // A followed headset is taken by the route alone, which also says when it holds one.
+            val bluetooth: RouteBluetooth = if (request.sources.microphoneInput is InputSelection.ConnectedHeadset) {
+                RouteBluetooth.AVOID
+            } else {
+                RouteBluetooth.FOLLOW
+            }
+            builtIn = playback.wishBuiltIn(policy.builtInOutput, bluetooth)
         }
 
         private fun dropBuiltIn() {
@@ -353,7 +360,7 @@ internal class AudioRecordEngine(
             val selection: InputSelection? = request.sources.microphoneInput
             var input: ActualInput? = null
             if (selection != null) {
-                val opened: MicrophoneRoute = routing.open(selection, request.deviceLoss)
+                val opened: MicrophoneRoute = routing.open(selection, request.deviceLoss, builtIn)
                 route = opened
                 val microphone = Track(index = 0, isMicrophone = true)
                 tracks.add(microphone)
@@ -539,6 +546,7 @@ internal class AudioRecordEngine(
             tracks.forEach { it.halt() }
             releasePlayback()
             dropBuiltIn()
+            route?.stopped()
         }
 
         fun dispose() {
@@ -572,6 +580,8 @@ internal class AudioRecordEngine(
             private var current: AudioRecordPort? = null
             private var loop: ReaderLoop? = null
             private var halting: MutableStateFlow<Boolean> = MutableStateFlow(false) // replaced by every start
+            /** What the platform last said about silencing: only its end is news to the route. */
+            private val wasSilenced: MutableStateFlow<Boolean> = MutableStateFlow(false)
             var effects: AttachedProcessing? = null
                 private set
             var encoding: PcmEncoding = PcmEncoding.INT16
@@ -676,9 +686,12 @@ internal class AudioRecordEngine(
                 val record: AudioRecordPort = record()
                 val attached: AttachedProcessing? = effects
                 if (isMicrophone) {
+                    wasSilenced.value = false
                     bestEffort {
                         record.setSilenceListener { silenced ->
                             emit(index, EngineEvent.Silenced(silenced))
+                            // Told on every change of the record's configuration, not only when silencing ends.
+                            if (wasSilenced.getAndUpdate { silenced } && !silenced) route?.unsilenced()
                             attached?.let { refreshProcessing(it, record) }
                         }
                     }
@@ -691,6 +704,7 @@ internal class AudioRecordEngine(
                 if (!record.isRecording) return startRefusal()
                 // A silenced start has no configuration change to wait for.
                 if (isMicrophone && bestEffort { record.isSilenced } == true) {
+                    wasSilenced.value = true
                     emit(index, EngineEvent.Silenced(true))
                 }
                 attached?.let { refreshProcessing(it, record) }
@@ -818,6 +832,7 @@ internal class AudioRecordEngine(
                         EngineEvent.InterruptionEnded(shouldResume = true)
                     }
                     emit(index, event)
+                    if (!calling) route?.unsilenced()
                 }
 
                 /** Reads into [samples] and returns the number of values, or the platform's negative error code. */

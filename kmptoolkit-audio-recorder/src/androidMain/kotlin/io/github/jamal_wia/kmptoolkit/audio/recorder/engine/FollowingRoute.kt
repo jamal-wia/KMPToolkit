@@ -1,0 +1,349 @@
+@file:OptIn(ToolkitInternalApi::class)
+
+package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
+
+import android.media.AudioDeviceInfo as PlatformDeviceType
+import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
+import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
+import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.RouteBluetooth
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * The route of `InputSelection.ConnectedHeadset`: the first connected kind of [priority], else the built-in
+ * microphone, decided again after every device change. It never reports a lost device and never fails: what cannot be
+ * brought up is left alone and the recording goes on from the current microphone.
+ *
+ * A Bluetooth link is requested without waiting; until it is up the next connected kind, or the built-in microphone,
+ * stays pinned. The link (with its communication mode) is held only while its headset is the chosen source, and is
+ * watched while it is up: one that goes down is given up like one that never came up. [wish], the recording's wish for
+ * a built-in output, is told whether a headset is held, so that nothing else takes Bluetooth. A link that goes down
+ * is waited for once more, with the fallback microphone pinned, before its headset is given up. Every
+ * decision is made under [lock]; platform callbacks only submit to it, and events leave it in order, outside of it.
+ */
+internal class FollowingRoute(
+    private val priority: List<HeadsetKind>,
+    private val sdk: Int,
+    private val devices: DeviceCatalog,
+    private val bluetooth: BluetoothPort,
+    private val builtIn: () -> PlatformDevice?,
+    private val wish: RouteWish?,
+    linkContext: CoroutineContext,
+) : MicrophoneRoute {
+
+    private val lock: StateMachineLock = StateMachineLock()
+    private val reports: StateMachineLock = StateMachineLock()
+    private val outbox: MutableStateFlow<List<() -> Unit>> = MutableStateFlow(emptyList())
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + linkContext)
+
+    /** What the platform last named as the routed device, for an [actualInput] that waits for one. */
+    private val routed: MutableStateFlow<Int?> = MutableStateFlow(null)
+
+    // All guarded by [lock].
+    private var binding: Binding? = null
+    private var pinned: PlatformDevice? = null
+    private var link: Link? = null
+    private var reported: ActualInput? = null
+    private var closed: Boolean = false
+
+    /** Headsets whose link could not be brought up; forgotten when they leave or the input is taken again. */
+    private val failed: MutableSet<Int> = mutableSetOf()
+
+    private var observing: AutoCloseable? = null
+
+    init {
+        lock.exclusive {
+            observing = devices.observe {
+                lock.submit { follow() }
+                flush()
+            }
+            follow()
+        }
+    }
+
+    override fun bind(record: AudioRecordPort, emit: (EngineEvent) -> Unit) {
+        val bound = Binding(record, emit)
+        lock.exclusive {
+            binding = bound
+            pin(record, pinned)
+        }
+        // What was submitted while the lock was held ran inside it: its events leave here.
+        flush()
+        record.setRoutingListener {
+            lock.submit { onRouting(bound) }
+            flush()
+        }
+    }
+
+    override fun refresh(record: AudioRecordPort) {
+        lock.exclusive {
+            if (reported != null) report(describe(current(record), record))
+        }
+        flush()
+    }
+
+    override suspend fun actualInput(record: AudioRecordPort): ActualInput {
+        val known: PlatformDevice? = lock.exclusive { current(record) }
+        val device: PlatformDevice? = known
+            ?: withTimeoutOrNull(ROUTE_WAIT) { find(routed.filterNotNull().first()) }
+        return lock.exclusive { describe(device, record).also { reported = it } }.also { flush() }
+    }
+
+    /** A pause released the input: a headset given up on is tried again, and the call mode asked for once more. */
+    override fun resumed() {
+        lock.exclusive {
+            link?.hold?.reassert()
+            failed.clear()
+            follow()
+        }
+        flush()
+    }
+
+    /** A call may have taken the headset's link: it is tried again. */
+    override fun unsilenced() {
+        // Handed off: the caller may be the thread that reads the audio, and a request is a call into the system.
+        scope.launch {
+            lock.submit {
+                failed.clear()
+                follow()
+            }
+            flush()
+        }
+    }
+
+    override fun stopped() {
+        close()
+    }
+
+    override fun unbind() {
+        val bound: Binding? = lock.exclusive { binding.also { binding = null } }
+        bound?.record?.setRoutingListener(null)
+        routed.value = null
+    }
+
+    override fun close() {
+        unbind()
+        lock.exclusive {
+            closed = true
+            observing?.close()
+            observing = null
+            dropLink()
+        }
+        scope.cancel()
+        outbox.value = emptyList()
+    }
+
+    // Lock held.
+    private fun follow() {
+        if (closed) return
+        val headsets: List<PlatformDevice> = bluetoothHeadsets()
+        failed.retainAll(headsets.map { it.id }.toSet())
+        var wanted: PlatformDevice? = null
+        var cable: PlatformDevice? = null
+        // The first connected kind wins. A Bluetooth headset ahead of a cable is brought up while the cable records.
+        for (kind: HeadsetKind in priority) {
+            if (kind == HeadsetKind.BLUETOOTH) {
+                wanted = headsets.firstOrNull { it.id !in failed }
+            } else {
+                cable = cable(kind)
+                if (cable != null) break
+            }
+        }
+        // The next headset is asked for before the last one is let go, so that the mode and route do not flap.
+        val replaced: Link? = link?.takeIf { it.headset.id != wanted?.id }
+        if (replaced != null) {
+            link = null
+            replaced.waiting?.cancel()
+        }
+        if (wanted != null && link == null) connect(wanted)
+        replaced?.hold?.close()
+        wish?.bluetooth(if (link != null) RouteBluetooth.HELD else RouteBluetooth.AVOID)
+        val current: Link? = link
+        val target: PlatformDevice? = if (current != null && current.up) {
+            devices.inputs().firstOrNull { it.type == current.headset.type }
+        } else {
+            cable ?: builtIn()
+        }
+        move(target)
+    }
+
+    private fun cable(kind: HeadsetKind): PlatformDevice? {
+        val types: List<Int> = if (kind == HeadsetKind.WIRED) {
+            listOf(PlatformDeviceType.TYPE_WIRED_HEADSET)
+        } else {
+            listOf(PlatformDeviceType.TYPE_USB_HEADSET, PlatformDeviceType.TYPE_USB_DEVICE)
+        }
+        val inputs: List<PlatformDevice> = devices.inputs()
+        return types.firstNotNullOfOrNull { type -> inputs.firstOrNull { it.type == type } }
+    }
+
+    /** LE before classic. Below API 31 there is no list of them: the platform lists the classic headset itself. */
+    private fun bluetoothHeadsets(): List<PlatformDevice> = if (sdk >= 31) {
+        val offered: List<PlatformDevice> = bluetooth.communicationDevices()
+        offered.filter { it.type == PlatformDeviceType.TYPE_BLE_HEADSET } +
+            offered.filter { it.type == PlatformDeviceType.TYPE_BLUETOOTH_SCO }
+    } else {
+        // There is one call link, listed as an output and, maybe, an input: it is one headset. The output side stays
+        // listed while the link is down.
+        listOfNotNull(
+            (devices.outputs() + devices.inputs()).firstOrNull { it.type == PlatformDeviceType.TYPE_BLUETOOTH_SCO },
+        )
+    }
+
+    // Lock held. A platform that refuses, also by throwing, costs only the headset.
+    private fun connect(headset: PlatformDevice) {
+        // Before the request takes the call mode, on which the wished output would be requested over the headset.
+        wish?.bluetooth(RouteBluetooth.HELD)
+        val hold: BluetoothHold = try {
+            if (sdk >= 31) bluetooth.request(headset.id) else bluetooth.startSco()
+        } catch (@Suppress("SwallowedException", "TooGenericExceptionCaught") refused: RuntimeException) {
+            failed.add(headset.id)
+            // The next one, when there is one.
+            follow()
+            return
+        }
+        val pending = Link(headset, hold)
+        link = pending
+        pending.waiting = scope.launch {
+            var up: Boolean = awaitUp(pending, needsRouted = false)
+            lock.submit { connected(pending, up) }
+            flush()
+            while (up) {
+                val wasRouted: Boolean = awaitDown(pending)
+                lock.submit { down(pending) }
+                flush()
+                // Down is not gone: a link renegotiates. It gets the same time to come back as to come up.
+                up = awaitUp(pending, needsRouted = wasRouted)
+                lock.submit { connected(pending, up) }
+                flush()
+            }
+        }
+    }
+
+    /**
+     * Both signals are waited for. After the wait an LE headset needs to be routed and a classic one needs its call
+     * link: routed without it, it would record silence while the current microphone records. With [needsRouted] a
+     * classic one needs both, as when it lost the routing.
+     */
+    private suspend fun awaitUp(pending: Link, needsRouted: Boolean): Boolean = when (val hold: BluetoothHold = pending.hold) {
+        is CommunicationLink -> {
+            val classic: Boolean = pending.headset.type == PlatformDeviceType.TYPE_BLUETOOTH_SCO
+            withTimeoutOrNull(SCO_WAIT) { hold.state.first { it.routed && (!classic || it.scoConnected) } }
+            hold.state.value.let { if (classic) it.scoConnected && (it.routed || !needsRouted) else it.routed }
+        }
+        is ScoLink -> withTimeoutOrNull(SCO_WAIT) { hold.connected.first { it } } != null
+        else -> false
+    }
+
+    /**
+     * Until a link that was up goes down, or something else takes the communication device from it. Returns whether
+     * it had been routed.
+     */
+    private suspend fun awaitDown(pending: Link): Boolean {
+        var routed = false
+        when (val hold: BluetoothHold = pending.hold) {
+            is CommunicationLink -> {
+                val classic: Boolean = pending.headset.type == PlatformDeviceType.TYPE_BLUETOOTH_SCO
+                hold.state.first { state: LinkState ->
+                    routed = routed || state.routed
+                    routed && !state.routed || classic && !state.scoConnected
+                }
+            }
+            is ScoLink -> hold.connected.first { !it }
+            else -> Unit
+        }
+        return routed
+    }
+
+    // Lock held. The request stays; the fallback microphone records until the link is back or given up.
+    private fun down(pending: Link) {
+        if (closed || link !== pending) return
+        pending.up = false
+        follow()
+    }
+
+    // Lock held. A report of a link that was given up meanwhile changes nothing.
+    private fun connected(pending: Link, up: Boolean) {
+        if (closed || link !== pending) return
+        if (up) {
+            pending.up = true
+        } else {
+            failed.add(pending.headset.id)
+            dropLink()
+        }
+        follow()
+    }
+
+    // Lock held.
+    private fun dropLink() {
+        val dropped: Link = link ?: return
+        link = null
+        dropped.waiting?.cancel()
+        dropped.hold.close()
+    }
+
+    // Lock held.
+    private fun move(target: PlatformDevice?) {
+        if (target?.id == pinned?.id) return
+        pinned = target
+        val bound: Binding = binding ?: return
+        pin(bound.record, target)
+        // Nothing was reported yet: [actualInput] does it.
+        if (reported != null) report(describe(target ?: find(bound.record.routedDeviceId), bound.record))
+    }
+
+    private fun pin(record: AudioRecordPort, device: PlatformDevice?) {
+        // A device that vanished meanwhile is refused: the system's choice records until the change is seen.
+        if (!record.setPreferredDevice(device?.id)) record.setPreferredDevice(null)
+    }
+
+    // Lock held.
+    private fun onRouting(bound: Binding) {
+        if (binding !== bound) return
+        // A route change is also a moment to look again: a device list may have lagged behind its callback.
+        follow()
+        val id: Int = bound.record.routedDeviceId ?: return
+        routed.value = id
+        if (reported != null) find(id)?.let { report(describe(it, bound.record)) }
+    }
+
+    // Lock held.
+    private fun report(input: ActualInput) {
+        if (reported == input) return
+        reported = input
+        val bound: Binding = binding ?: return
+        outbox.update { it + { bound.emit(EngineEvent.InputChanged(input)) } }
+    }
+
+    private fun flush() {
+        reports.submit { outbox.getAndUpdate { emptyList() }.forEach { it() } }
+    }
+
+    private fun current(record: AudioRecordPort): PlatformDevice? = find(record.routedDeviceId) ?: pinned
+
+    private fun find(id: Int?): PlatformDevice? =
+        if (id == null) null else devices.inputs().firstOrNull { it.id == id }
+
+    private fun describe(device: PlatformDevice?, record: AudioRecordPort): ActualInput =
+        ActualInput(device?.toPublic(), device?.kind ?: InputKind.OTHER, record.deviceSampleRate)
+
+    private class Binding(val record: AudioRecordPort, val emit: (EngineEvent) -> Unit)
+
+    private class Link(val headset: PlatformDevice, val hold: BluetoothHold) {
+        var up: Boolean = false
+        var waiting: Job? = null
+    }
+}

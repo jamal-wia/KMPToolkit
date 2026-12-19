@@ -11,6 +11,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceId
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceInfo
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CapturePrecision
+import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
@@ -97,7 +98,13 @@ internal class Control : AudioSessionControl {
     }
     override fun deactivate() { log += "deactivate" }
     override fun restore(snapshot: SessionSnapshot) { log += "restore" }
-    override fun setPreferredInput(port: String?) { log += "prefer $port" }
+    /** Runs inside [setPreferredInput], to land a call in the middle of a move. */
+    var onPrefer: () -> Unit = {}
+
+    override fun setPreferredInput(port: String?) {
+        log += "prefer $port"
+        onPrefer()
+    }
 }
 
 internal class Instance : AudioEngineInstance {
@@ -894,5 +901,146 @@ class AvEngineCaptureTest {
         assertEquals(emptyList(), sink.audio)
         capture.close()
         assertNull(capture.devices.value.firstOrNull { it.kind == InputKind.OTHER })
+    }
+
+    private val mic = device("mic", InputKind.BUILT_IN)
+    private val jack = device("jack", InputKind.WIRED_HEADSET)
+    private val usb = device("usb", InputKind.USB)
+    private val bt = device("bt", InputKind.BLUETOOTH_SCO)
+
+    private fun routeTo(current: AudioDeviceInfo, vararg present: AudioDeviceInfo) {
+        platform.ports = present.toList()
+        platform.current = current
+        center.postNotificationName(AVAudioSessionRouteChangeNotification, null, null)
+    }
+
+    private fun preferred(): List<String> = control.log.filter { it.startsWith("prefer ") }
+
+    private fun headset(vararg priority: HeadsetKind): RecordingRequest = request(
+        sources = AudioSources.microphone(
+            if (priority.isEmpty()) {
+                InputSelection.ConnectedHeadset()
+            } else {
+                InputSelection.ConnectedHeadset(priority.toList())
+            },
+        ),
+    )
+
+    @Test
+    fun followedHeadset_allowsHandsFreeFromTheStartAndRecordsFromThePhoneWithoutOne() = runTest {
+        engine().opened(headset())
+
+        assertEquals(true, control.lastOptions?.bluetoothHfp)
+        assertEquals(true, control.lastOptions?.bluetoothHighQualityRecording)
+        assertEquals(listOf("prefer mic"), preferred())
+    }
+
+    @Test
+    fun followedHeadset_withoutBluetoothInTheListLeavesTheSessionAsBefore() = runTest {
+        platform.ports = listOf(mic, bt)
+
+        engine().opened(headset(HeadsetKind.WIRED, HeadsetKind.USB))
+
+        assertEquals(false, control.lastOptions?.bluetoothHfp)
+        assertEquals(listOf("prefer mic"), preferred())
+    }
+
+    @Test
+    fun followedHeadset_movesWithArrivalsAndRemovalsAndLosesNothing() = runTest {
+        val engine: AvEngineCapture = engine()
+        engine.opened(headset())
+        engine.start()
+
+        routeTo(bt, mic, bt)
+        routeTo(bt, mic, bt, usb)
+        routeTo(usb, mic, bt, usb)
+        routeTo(usb, mic, bt, usb, jack)
+        routeTo(jack, mic, bt, usb, jack)
+        routeTo(bt, mic, bt)
+        routeTo(mic, mic)
+
+        assertEquals(listOf("prefer mic", "prefer bt", "prefer usb", "prefer jack", "prefer bt", "prefer mic"), preferred())
+        assertTrue(EngineEvent.DeviceLost !in sink.events)
+        assertEquals(
+            listOf("bt", "usb", "jack", "bt", "mic"),
+            sink.events.filterIsInstance<EngineEvent.InputChanged>().map { it.input.device?.id?.value },
+        )
+    }
+
+    @Test
+    fun followedHeadset_repeatsItsWishOnceWhereTheSystemRecordsFromAnotherPort() = runTest {
+        platform.ports = listOf(mic, jack)
+        val engine: AvEngineCapture = engine()
+        engine.opened(headset())
+
+        routeTo(bt, mic, jack, bt)
+        routeTo(bt, mic, jack, bt)
+
+        assertEquals(listOf("prefer jack", "prefer jack"), preferred())
+    }
+
+    @Test
+    fun followedHeadset_takesBluetoothFirstWhereAskedTo() = runTest {
+        platform.ports = listOf(mic, jack)
+        engine().opened(headset(HeadsetKind.BLUETOOTH, HeadsetKind.WIRED))
+
+        routeTo(jack, mic, jack, bt)
+
+        assertEquals(listOf("prefer jack", "prefer bt"), preferred())
+    }
+
+    @Test
+    fun followedHeadset_isRefusedWhereTheSessionIsTheApps() = runTest {
+        platform.categoryOk = true
+
+        val error: RecorderError = engine(manages = false).refusal(headset())
+
+        assertEquals(
+            UnsupportedCode.COMBINATION_NOT_OFFERED,
+            assertIs<RecorderError.InputUnavailable>(error).reason?.code,
+        )
+        assertEquals(Support.Supported, engine().support(headset()).input)
+    }
+
+
+    @Test
+    fun followedHeadset_movesNoPreferenceAfterAStopOrAReleasingPause() = runTest {
+        val engine: AvEngineCapture = engine()
+        engine.opened(headset())
+        engine.start()
+
+        engine.pause()
+        routeTo(jack, mic, jack)
+        assertEquals(listOf("prefer mic"), preferred().filter { it != "prefer null" })
+        engine.resume()
+        assertEquals("prefer jack", preferred().last())
+
+        engine.stop()
+        val asked: Int = preferred().size
+        routeTo(usb, mic, usb)
+        assertEquals(asked, preferred().size)
+        engine.close()
+    }
+
+    @Test
+    fun followedHeadset_releasesTheSessionWhereAStopOrAPauseComesInTheMiddleOfAMove() = runTest {
+        for (cut in listOf<(AvEngineCapture) -> Unit>({ it.stop() }, { it.pause() })) {
+            control.log.clear()
+            platform.ports = listOf(mic)
+            platform.current = mic
+            val engine: AvEngineCapture = engine()
+            engine.opened(headset())
+            engine.start()
+            control.onPrefer = {
+                control.onPrefer = {}
+                cut(engine)
+            }
+
+            routeTo(jack, mic, jack)
+
+            assertTrue("deactivate" in control.log)
+            assertEquals(listOf("prefer mic", "prefer jack"), preferred().filter { it != "prefer null" })
+            engine.close()
+        }
     }
 }

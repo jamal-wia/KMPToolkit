@@ -399,6 +399,11 @@ Run on API 29-30 and on a current device from two vendors (A19 also on API 24-25
 | A24 | API 30+: "Privacy-sensitive", then start a recorder in another app; API 31+: "Attribution tag" `audioLab` (declared by the sample), then an undeclared one. | The other app gets no sound; the privacy dashboard names the tag; the undeclared tag is refused (`UnsupportedCaptureOption(ATTRIBUTION)`). |
 | A25 | Open "Input devices" with a wired, USB and Bluetooth headset connected. | Only microphones; built-in ones are told apart by position (API 28+); each headset is listed once. |
 
+| A26 | "Connected headset": record, plug and unplug a wired headset, then a USB one, mid-recording. Watch the "Input:" line. | The line follows each change; the recording never stops, one WAV with the same format; `AudioLost` at most for the switch. |
+| A27 | "Connected headset": switch a Bluetooth headset on and off mid-recording; once have it on before "Prepare". Include an API 30 or older phone. | The phone records until the headset's microphone is up, then it takes over; switched off, the phone records again. No error. After Stop, routing is normal. |
+| A28 | "Connected headset": wired and Bluetooth together, remove each in turn; repeat with priority "Bluetooth, wired, USB" and "no Bluetooth". | The first connected kind of the chosen priority records; without Bluetooth in the list the headset stays as it was. |
+| A29 | "Connected headset": pause, change headsets, resume; once without "Pause keeps input". | The new headset records after the resume. After release, calls and music sound normal. |
+
 ### iOS
 
 Run on the oldest supported and the current iOS.
@@ -443,6 +448,10 @@ Run on the oldest supported and the current iOS.
 | I25 | Record with "Playback policy" `EARPIECE`, then other apps `STOP`, `DUCK` and `MIX` while music plays, with and without echo cancel. | Output as asked; other apps stop, are lowered or go on. Note how quiet they get with echo cancel before iOS 17. |
 | I26 | "Start" during a phone call; then "Start in 5 s" and leave the app, with no recording running. | `StartRefused(BUSY)`, then `StartRefused(BACKGROUND_RESTRICTED)`. |
 | I27 | Live player "Loop the stream" for 5 minutes on AirPods (or AirPlay). | No audible dropout; note the underrun count. |
+| I28 | "Connected headset": record, plug and unplug a wired headset and a USB-C one mid-recording. | The "Input:" line follows; one recording, no stop; the gap of a switch is reported. |
+| I29 | "Connected headset": put AirPods in and out mid-recording (connected after "Start" once). Repeat with a Bluetooth speaker without a microphone. | The AirPods record when connected, the phone otherwise; the speaker keeps playing as it did. |
+| I30 | "Connected headset": wired and AirPods together, remove each; repeat with "Bluetooth, wired, USB" and "no Bluetooth". | The first connected kind of the priority records. |
+| I31 | "Connected headset": pause, change headsets, resume; once without "Pause keeps input". | The new headset records after the resume. |
 
 ### macOS, 14.2 or newer
 

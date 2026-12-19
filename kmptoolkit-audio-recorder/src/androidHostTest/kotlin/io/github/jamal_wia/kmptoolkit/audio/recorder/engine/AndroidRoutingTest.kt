@@ -25,16 +25,16 @@ import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
-private fun device(id: Int, type: Int): PlatformDevice =
+internal fun device(id: Int, type: Int): PlatformDevice =
     PlatformDevice(id, type, name = "d$id", isSource = true, isSink = false)
 
-private val BUILT_IN = device(1, AudioDeviceInfo.TYPE_BUILTIN_MIC)
-private val WIRED = device(2, AudioDeviceInfo.TYPE_WIRED_HEADSET)
-private val USB_HEADSET = device(3, AudioDeviceInfo.TYPE_USB_HEADSET)
-private val SCO = device(4, AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
-private val BLE = device(5, AudioDeviceInfo.TYPE_BLE_HEADSET)
+internal val BUILT_IN = device(1, AudioDeviceInfo.TYPE_BUILTIN_MIC)
+internal val WIRED = device(2, AudioDeviceInfo.TYPE_WIRED_HEADSET)
+internal val USB_HEADSET = device(3, AudioDeviceInfo.TYPE_USB_HEADSET)
+internal val SCO = device(4, AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+internal val BLE = device(5, AudioDeviceInfo.TYPE_BLE_HEADSET)
 
-private class FakeCatalog(vararg present: PlatformDevice) : DeviceCatalog {
+internal class FakeCatalog(vararg present: PlatformDevice) : DeviceCatalog {
     val present: MutableList<PlatformDevice> = present.toMutableList()
     var observers: MutableList<() -> Unit> = mutableListOf()
 
@@ -50,7 +50,7 @@ private class FakeCatalog(vararg present: PlatformDevice) : DeviceCatalog {
     fun changed() = observers.toList().forEach { it() }
 }
 
-private class FakeBluetooth(private val log: CallLog) : BluetoothPort {
+internal class FakeBluetooth(private val log: CallLog) : BluetoothPort {
     var offered: List<PlatformDevice> = emptyList()
     var refuses: Boolean = false
     val sco = MutableStateFlow(false)

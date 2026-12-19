@@ -56,6 +56,11 @@ player joins the audio player, and the iOS audio and video modules share one aud
 
 ### Added
 
+- `kmptoolkit-audio-recorder`: `InputSelection.ConnectedHeadset(priority, preferHighQuality)` and `HeadsetKind`: record
+  from whichever headset is connected (by default wired, then USB, then Bluetooth; the order and the kinds taken are the
+  app's), else the built-in microphone, following arrivals and removals for the whole recording without restarting it.
+  Android, iOS and the native desktop hosts. `kmptoolkit-audio-recorder-testing`: `ScriptedAudioInput.connectHeadset` /
+  `disconnectHeadset` and the matching `ScriptStep`s.
 - `kmptoolkit-audio-recorder`: `PlaybackPolicy.otherAppsRequired` (`false`: pause, stop or duck other apps where the
   platform can, never fail `prepare` for it) and `PreparedRecording.otherApps`.
 - `kmptoolkit-core`: `BuiltInOutput`, `AudioOutputKind` and `OtherAppsAudio` (`core.audio`), the routing words the recorder

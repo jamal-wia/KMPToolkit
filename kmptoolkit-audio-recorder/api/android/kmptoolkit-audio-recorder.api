@@ -302,6 +302,15 @@ public abstract class io/github/jamal_wia/kmptoolkit/audio/recorder/FileOutput {
 	public abstract fun getPath ()Ljava/lang/String;
 }
 
+public final class io/github/jamal_wia/kmptoolkit/audio/recorder/HeadsetKind : java/lang/Enum {
+	public static final field BLUETOOTH Lio/github/jamal_wia/kmptoolkit/audio/recorder/HeadsetKind;
+	public static final field USB Lio/github/jamal_wia/kmptoolkit/audio/recorder/HeadsetKind;
+	public static final field WIRED Lio/github/jamal_wia/kmptoolkit/audio/recorder/HeadsetKind;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/audio/recorder/HeadsetKind;
+	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/audio/recorder/HeadsetKind;
+}
+
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/InputKind : java/lang/Enum {
 	public static final field BLUETOOTH_HIGH_QUALITY Lio/github/jamal_wia/kmptoolkit/audio/recorder/InputKind;
 	public static final field BLUETOOTH_LE Lio/github/jamal_wia/kmptoolkit/audio/recorder/InputKind;
@@ -338,6 +347,17 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/InputSelection$
 
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/InputSelection$BuiltInWithBluetoothOutput : io/github/jamal_wia/kmptoolkit/audio/recorder/InputSelection {
 	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/audio/recorder/InputSelection$BuiltInWithBluetoothOutput;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/audio/recorder/InputSelection$ConnectedHeadset : io/github/jamal_wia/kmptoolkit/audio/recorder/InputSelection {
+	public fun <init> ()V
+	public fun <init> (Ljava/util/List;Z)V
+	public synthetic fun <init> (Ljava/util/List;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getPreferHighQuality ()Z
+	public final fun getPriority ()Ljava/util/List;
+	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
 

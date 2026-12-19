@@ -120,6 +120,19 @@ written as the audio arrives.
   only to the platform buffer (half a second or more). Where the platform gives no timestamp nothing is detected.
 - The silencing monitor is best effort: a device that refuses to register it records as below API 29.
 - Monitoring takes mono or stereo. No foreground service or wake lock is created.
+- `InputSelection.ConnectedHeadset`: `WIRED` is the headset jack (`TYPE_WIRED_HEADSET`), `USB` a USB headset or
+  microphone, `BLUETOOTH` an LE headset before a classic one. A cable is taken as the preferred device; a Bluetooth
+  headset asks for the communication device and mode (below Android 12: SCO) through the same shared owners as
+  `BluetoothHeadset`, only while it is the chosen source, and they are given back when it leaves, a higher kind takes
+  over or the recording stops; a pause keeps them. The link is waited for at most 4 s without holding the recording (a
+  classic headset needs its call link up, being routed is not enough). A link that goes down (its call button, another
+  app taking the communication device) is waited for another 4 s while the cable or phone records. A headset whose link
+  was refused or did not come up or back is left alone until it reconnects, a releasing pause ends or a silencing (a
+  call) is over. Where Bluetooth is not in the list, or no headset is held, the built-in output is requested while the
+  call mode is held, so that echo cancellation does not move the call to a headset; an LE headset is left to a live
+  `VoiceCommunication` player that is using it.
+  While it is up, the whole app's call audio and, on most devices, its media output move to the headset in call
+  quality. Switching during a recording has not been observed on a device.
 - **Playback (`RecordingRequest.playback`).** Without a policy the recording behaves as `PlaybackPolicy()`: a recording
   with echo cancellation or noise suppression holds the call mode, in which the system would play the reply from the
   earpiece, so the loudspeaker is requested when no headset is connected; and a transient audio focus pauses other
@@ -170,6 +183,12 @@ written as the audio arrives.
 - Echo cancellation and noise suppression come only together, gain control only with both; anything else is
   `COMBINATION_NOT_OFFERED`. Voice isolation cannot be switched on by an app: the user does it in the system picker
   (`showSystemMicrophoneModePicker`), and `AppliedProcessing.systemMicrophoneMode` reads it back.
+- `InputSelection.ConnectedHeadset` sets the session with the hands-free option from the start when its list has
+  `BLUETOOTH`, so that a headset connected later is offered. A headset with a microphone is therefore in the
+  hands-free (call quality) profile from the start of the recording even while a cable records; a Bluetooth speaker or
+  headphones without a microphone keep their A2DP output. The preferred input follows the route changes. `WIRED` is the
+  `headsetMic` port and `USB` the `usbAudio` port: a USB-C or Lightning headset is what iOS reports, so list both kinds
+  to take any cable. Refused (`COMBINATION_NOT_OFFERED`) with `managesAudioSession = false`. Not observed on a device.
 - Bluetooth: `BluetoothHeadset` enables the hands-free profile (full-band recording where iOS 26 and the headset support
   it and `preferHighQuality`), also for an LE Audio headset; every other selection keeps a headset's A2DP output.
 - Playback (`RecordingRequest.playback`, or without one the same as `PlaybackPolicy()`: loudspeaker, other apps
@@ -222,6 +241,13 @@ Elsewhere `AUTO` and `JAVA_SOUND` behave the same and `NATIVE` answers everythin
 What works: the live stream, levels, custom processors, pause and resume, the device list, the choice of the system
 default or a named device (`InputSelection.Device`), monitoring with `requireHeadphones = false`.
 
+**`InputSelection.ConnectedHeadset`** needs a native host: Java Sound tells no device kinds, so there the support query
+says `UNSUPPORTED_RUNTIME` and `prepare` fails with `InputUnavailable`. On the native hosts the device list is followed and
+the stream is reopened on the headset that wins, at the same rate (a device that cannot deliver it is left alone); the
+few missing milliseconds are reported as far as the capture times tell. `WIRED` and `USB` are what the host reports: a
+USB headset is `USB`, and some systems report the headset jack as built-in. Playback stays with the default output of
+the system. macOS means this desktop host.
+
 **Playback (`RecordingRequest.playback`).** A desktop recording leaves playback alone: it goes to the default output,
 mixed with what other applications play. So `PlaybackPolicy(BuiltInOutput.LOUDSPEAKER, OtherAppsAudio.MIX)` is
 supported and every other policy is refused (`UnsupportedPlayback(PLATFORM_CANNOT)`), except that a best-effort
@@ -253,7 +279,7 @@ What does not:
 - Noise suppression, echo cancellation, gain control and voice isolation: `UnsupportedProcessing`. What the operating
   system itself does to the signal is not visible to Java, so the read-back says `Applied.UNKNOWN`.
 - Device audio: `UnsupportedSource`.
-- A choice of input by kind (built-in, wired, Bluetooth): `InputUnavailable`. Java Sound tells no device kinds, and
+- A choice of input by kind (built-in, wired, Bluetooth, or `ConnectedHeadset`): `InputUnavailable`. Java Sound tells no device kinds, and
   monitoring that requires headphones is refused for the same reason.
 - A sample rate the device does not take under `RateConversion.PLATFORM_ONLY`: `UnsupportedFormat`. With
   `ALLOW_LIBRARY_RESAMPLER` the recorder opens 48 or 44.1 kHz and converts. A channel count it does not take is always

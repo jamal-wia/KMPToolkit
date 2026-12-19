@@ -8,6 +8,7 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.Codec
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.EncodedOutput
 import io.github.jamal_wia.kmptoolkit.audio.recorder.FileOutput
+import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Monitoring
@@ -43,8 +44,16 @@ public enum class InputChoice(public val label: String) {
     BUILT_IN("Built-in"),
     WIRED("Prefer wired"),
     BLUETOOTH("Bluetooth headset"),
+    CONNECTED_HEADSET("Connected headset"),
     BUILT_IN_WITH_BLUETOOTH_OUTPUT("Built-in mic, BT output"),
     DEVICE("Picked device"),
+}
+
+/** The priority of [InputChoice.CONNECTED_HEADSET]; the phone's microphone is always the last resort. */
+public enum class HeadsetOrder(public val label: String, public val priority: List<HeadsetKind>) {
+    DEFAULT("Wired, USB, Bluetooth", listOf(HeadsetKind.WIRED, HeadsetKind.USB, HeadsetKind.BLUETOOTH)),
+    BLUETOOTH_FIRST("Bluetooth, wired, USB", listOf(HeadsetKind.BLUETOOTH, HeadsetKind.WIRED, HeadsetKind.USB)),
+    NO_BLUETOOTH("Wired, USB (no Bluetooth)", listOf(HeadsetKind.WIRED, HeadsetKind.USB)),
 }
 
 /** The request form of the screen. Text fields stay text until [toRequest], so a half-typed number is not an error. */
@@ -60,6 +69,7 @@ public data class LabSettings(
     public val input: InputChoice = InputChoice.SYSTEM,
     public val pickedDevice: String = "",
     public val preferHighQuality: Boolean = true,
+    public val headsetOrder: HeadsetOrder = HeadsetOrder.DEFAULT,
     public val noiseSuppression: Boolean = false,
     public val echoCancellation: Boolean = false,
     public val gainControl: Boolean = false,
@@ -94,6 +104,7 @@ public data class LabSettings(
         InputChoice.BUILT_IN -> InputSelection.BuiltIn
         InputChoice.WIRED -> InputSelection.PreferWired
         InputChoice.BLUETOOTH -> InputSelection.BluetoothHeadset(preferHighQuality)
+        InputChoice.CONNECTED_HEADSET -> InputSelection.ConnectedHeadset(headsetOrder.priority, preferHighQuality)
         InputChoice.BUILT_IN_WITH_BLUETOOTH_OUTPUT -> InputSelection.BuiltInWithBluetoothOutput
         InputChoice.DEVICE -> {
             require(pickedDevice.isNotBlank()) { "pick a device in the device list first" }
