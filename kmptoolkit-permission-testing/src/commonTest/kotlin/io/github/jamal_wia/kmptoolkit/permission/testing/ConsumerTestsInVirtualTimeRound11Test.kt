@@ -1,11 +1,19 @@
 package io.github.jamal_wia.kmptoolkit.permission.testing
 
+import io.github.jamal_wia.kmptoolkit.permission.AvailabilityHandling
 import io.github.jamal_wia.kmptoolkit.permission.CommonPermission
+import io.github.jamal_wia.kmptoolkit.permission.DeviceService
+import io.github.jamal_wia.kmptoolkit.permission.ExplanationMoment
+import io.github.jamal_wia.kmptoolkit.permission.ExplanationNext
+import io.github.jamal_wia.kmptoolkit.permission.ExplanationPolicy
+import io.github.jamal_wia.kmptoolkit.permission.NotGrantedReason
 import io.github.jamal_wia.kmptoolkit.permission.Permission
+import io.github.jamal_wia.kmptoolkit.permission.PermissionAvailability
 import io.github.jamal_wia.kmptoolkit.permission.PermissionController
 import io.github.jamal_wia.kmptoolkit.permission.PermissionFlowState
 import io.github.jamal_wia.kmptoolkit.permission.PermissionRequestFlow
 import io.github.jamal_wia.kmptoolkit.permission.PermissionStatus
+import io.github.jamal_wia.kmptoolkit.permission.RequestSurface
 import io.github.jamal_wia.kmptoolkit.permission.isGranted
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -50,16 +58,16 @@ class ConsumerTestsInVirtualTimeRound11Test {
             controller.observe(CommonPermission.Microphone).map { it.isGranted }.stateIn(scope, SharingStarted.Eagerly, false)
 
         suspend fun onRecordTapped() {
-            when (microphone.start()) {
+            when (val state: PermissionFlowState = microphone.start()) {
                 PermissionFlowState.Granted -> isRecording = true
-                PermissionFlowState.AwaitingRationale -> Unit
-                PermissionFlowState.AwaitingSettings -> isSettingsPromptVisible = true
+                is PermissionFlowState.AwaitingExplanation ->
+                    isSettingsPromptVisible = state.moment == ExplanationMoment.SettingsOnly
                 else -> Unit
             }
         }
 
-        fun onOpenSettingsTapped() {
-            microphone.openSettings()
+        suspend fun onOpenSettingsTapped() {
+            microphone.explanationAccepted()
         }
     }
 
@@ -94,7 +102,10 @@ class ConsumerTestsInVirtualTimeRound11Test {
 
         presenter.onRecordTapped()
 
-        assertEquals(PermissionFlowState.AwaitingRationale, presenter.permissionState.value)
+        assertEquals(
+            PermissionFlowState.AwaitingExplanation(ExplanationMoment.AfterRefusal, ExplanationNext.SystemDialog),
+            presenter.permissionState.value,
+        )
         assertTrue(controller.requests.isEmpty(), "no dialog before the user has seen the rationale")
     }
 
@@ -179,6 +190,122 @@ class ConsumerTestsInVirtualTimeRound11Test {
         controller.clearRecordings()
         assertTrue(controller.checks.isEmpty())
         assertEquals(PermissionStatus.Granted, controller.check(CommonPermission.Camera), "clearRecordings keeps the scripted statuses")
+    }
+
+    // ---- every explanation moment, as a consumer's screen test drives it --------------------------------------
+
+    private fun asks(moment: ExplanationMoment, next: ExplanationNext): PermissionFlowState =
+        PermissionFlowState.AwaitingExplanation(moment, next)
+
+    @Test
+    fun `before the first request the screen explains and then the dialog is answered`() = runTest {
+        val controller = FakePermissionController()
+        val flow = PermissionRequestFlow(CommonPermission.Camera, controller, ExplanationPolicy(beforeFirstRequest = true))
+
+        assertEquals(asks(ExplanationMoment.BeforeFirstRequest, ExplanationNext.SystemDialog), flow.start())
+        assertTrue(controller.requests.isEmpty())
+        assertEquals(PermissionFlowState.Granted, flow.explanationAccepted())
+    }
+
+    @Test
+    fun `a settings trip that changed nothing is explained again when the policy asks for it`() = runTest {
+        val controller = FakePermissionController(defaultStatus = PermissionStatus.PermanentlyDenied)
+        val flow = PermissionRequestFlow(
+            CommonPermission.Camera,
+            controller,
+            ExplanationPolicy(stillMissingAfterSettings = true),
+        )
+
+        assertEquals(asks(ExplanationMoment.SettingsOnly, ExplanationNext.AppSettings), flow.start())
+        flow.explanationAccepted()
+        assertEquals(
+            asks(ExplanationMoment.StillMissingAfterSettings(ExplanationMoment.SettingsOnly), ExplanationNext.AppSettings),
+            flow.refresh(),
+        )
+        assertEquals(listOf<Permission>(CommonPermission.Camera), controller.openedSettings)
+    }
+
+    @Test
+    fun `a request that leaves the app for a system screen is explained and can be held there`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val controller = FakePermissionController()
+            controller.setRequestSurface(CommonPermission.Camera, RequestSurface.SystemScreen)
+            val flow = PermissionRequestFlow(CommonPermission.Camera, controller)
+
+            assertEquals(asks(ExplanationMoment.BeforeSettingsScreen, ExplanationNext.SystemScreen), flow.start())
+            controller.holdRequests = true
+            val accepted = async { flow.explanationAccepted() }
+            assertEquals(PermissionFlowState.Requesting(RequestSurface.SystemScreen), flow.state.value)
+
+            controller.holdRequests = false
+            assertEquals(PermissionFlowState.Granted, accepted.await())
+        }
+
+    @Test
+    fun `a partial grant is widened by a scripted dialog or else in the settings`() = runTest {
+        val controller = FakePermissionController(defaultStatus = PermissionStatus.Limited)
+        val policy = ExplanationPolicy(partialGrant = true)
+
+        val photos = PermissionRequestFlow(CommonPermission.Camera, controller, policy)
+        assertEquals(asks(ExplanationMoment.PartialGrant, ExplanationNext.AppSettings), photos.start())
+
+        controller.setRequestSurface(CommonPermission.Location, RequestSurface.SystemDialog)
+        controller.scriptRequest(CommonPermission.Location, PermissionStatus.Granted)
+        val location = PermissionRequestFlow(CommonPermission.Location, controller, policy)
+        assertEquals(asks(ExplanationMoment.PartialGrant, ExplanationNext.SystemDialog), location.start())
+        assertEquals(PermissionFlowState.Granted, location.explanationAccepted())
+    }
+
+    @Test
+    fun `a restriction is explained as information when the policy asks for it`() = runTest {
+        val controller = FakePermissionController(defaultStatus = PermissionStatus.Restricted)
+        val flow = PermissionRequestFlow(CommonPermission.Camera, controller, ExplanationPolicy(restricted = true))
+
+        assertEquals(asks(ExplanationMoment.Restricted, ExplanationNext.Nothing), flow.start())
+        assertEquals(PermissionFlowState.NotGranted(NotGrantedReason.Restricted), flow.explanationAccepted())
+    }
+
+    @Test
+    fun `a switched-off service is explained and resolved after the trip to its settings`() = runTest {
+        val controller = FakePermissionController(defaultStatus = PermissionStatus.Granted)
+        controller.setAvailability(
+            CommonPermission.Location,
+            PermissionAvailability.ServiceDisabled(DeviceService.Location, canOpenSettings = true),
+        )
+        val moment = ExplanationMoment.ServiceDisabled(DeviceService.Location)
+        val flow = PermissionRequestFlow(
+            CommonPermission.Location,
+            controller,
+            ExplanationPolicy(serviceDisabled = AvailabilityHandling.Explain),
+        )
+
+        assertEquals(asks(moment, ExplanationNext.ServiceSettings), flow.start())
+        assertEquals(PermissionFlowState.AwaitingReturnFromSettings(moment), flow.explanationAccepted())
+        assertEquals(listOf(DeviceService.Location), controller.openedServiceSettings)
+
+        controller.setAvailability(CommonPermission.Location, PermissionAvailability.Available)
+        assertEquals(PermissionFlowState.Granted, flow.refresh())
+        assertTrue(controller.requests.isEmpty())
+    }
+
+    @Test
+    fun `absent hardware ends the flow by default and can be explained`() = runTest {
+        val controller = FakePermissionController()
+        controller.defaultAvailability = PermissionAvailability.HardwareAbsent
+
+        assertEquals(
+            PermissionFlowState.NotGranted(NotGrantedReason.HardwareAbsent),
+            PermissionRequestFlow(CommonPermission.Camera, controller).start(),
+        )
+        assertEquals(
+            asks(ExplanationMoment.HardwareAbsent, ExplanationNext.Nothing),
+            PermissionRequestFlow(
+                CommonPermission.Camera,
+                controller,
+                ExplanationPolicy(hardwareAbsent = AvailabilityHandling.Explain),
+            ).start(),
+        )
+        assertTrue(controller.requests.isEmpty())
     }
 
     // ---- virtual time ---------------------------------------------------------------------------------------

@@ -51,6 +51,67 @@ interface FidelityWorld {
     val dialogsShown: Int
 }
 
+/** A [FidelityWorld] whose device can be changed as well: its location switch and its camera. */
+interface DeviceWorld : FidelityWorld {
+    fun locationService(on: Boolean)
+
+    fun cameraPresent(present: Boolean)
+}
+
+/**
+ * [FakeWorld] as a [DeviceWorld]. With [refusedWhileOff] it is scripted the way the fake's docs describe iOS, where
+ * a location permission reads refused while the services are off.
+ */
+class FakeDeviceWorld(private val world: FakeWorld, private val refusedWhileOff: Boolean = false) :
+    DeviceWorld, FidelityWorld by world {
+
+    private var servicesOn: Boolean = true
+    private var stored: PermissionStatus = PermissionStatus.NotDetermined
+
+    private fun showLocation() {
+        world.fake.setStatus(
+            CommonPermission.Location,
+            if (refusedWhileOff && !servicesOn) PermissionStatus.PermanentlyDenied else stored,
+        )
+    }
+
+    override fun grantInSettings(permission: Permission) {
+        if (permission == CommonPermission.Location) {
+            stored = PermissionStatus.Granted
+            showLocation()
+        } else {
+            world.grantInSettings(permission)
+        }
+    }
+
+    override fun locationService(on: Boolean) {
+        servicesOn = on
+        showLocation()
+        world.fake.setAvailability(
+            CommonPermission.Location,
+            if (on) {
+                PermissionAvailability.Available
+            } else {
+                PermissionAvailability.ServiceDisabled(DeviceService.Location, canOpenSettings = true)
+            },
+        )
+    }
+
+    override fun cameraPresent(present: Boolean) {
+        world.fake.setAvailability(
+            CommonPermission.Camera,
+            if (present) PermissionAvailability.Available else PermissionAvailability.HardwareAbsent,
+        )
+    }
+
+    override fun settingsOpenable(can: Boolean) {
+        world.settingsOpenable(can)
+        world.fake.serviceSettingsAvailable = can
+    }
+
+    override val settingsOpened: Int get() = world.settingsOpened + world.fake.openedServiceSettings.size
+}
+
 /** Where a permission can stand before a request. */
 enum class PreState { Granted, PermanentlyDenied, Restricted, Unavailable, DeniedWithRationale }
 
@@ -74,6 +135,101 @@ object FidelityScenarios {
         "decidedRequestWaitsBehindDialog" to decidedRequestWaitsBehindDialog(newWorld(), this),
         "observeDeduplicates" to observeDeduplicates(newWorld(), this),
     )
+
+    /** Availability, service settings and request surfaces: what the explanation moments are decided from. */
+    suspend fun runDeviceScenarios(newWorld: () -> DeviceWorld): Map<String, List<String>> = linkedMapOf(
+        "availability" to availability(newWorld()),
+        "serviceSettings" to serviceSettings(newWorld()),
+        "surfaces" to surfaces(newWorld),
+        "serviceFlow" to serviceFlow(newWorld()),
+        "serviceSettingsCannotOpen" to serviceSettingsCannotOpen(newWorld()),
+        "serviceEnds" to serviceEnds(newWorld()),
+        "cameraAbsentFlow" to cameraAbsentFlow(newWorld()),
+    )
+
+    private val location: Permission = CommonPermission.Location
+
+    suspend fun availability(w: DeviceWorld): List<String> {
+        val t: MutableList<String> = mutableListOf()
+        suspend fun read(step: String) {
+            t += "$step:${w.controller.availability(cam)},${w.controller.availability(location)}"
+        }
+        read("fresh")
+        w.locationService(false)
+        read("locationOff")
+        w.grantInSettings(location)
+        read("grantedWhileOff")
+        t += "statusWhileOff:${w.controller.check(location).tag()}"
+        w.locationService(true)
+        w.cameraPresent(false)
+        read("noCamera")
+        w.cameraPresent(true)
+        read("back")
+        return t
+    }
+
+    suspend fun serviceSettings(w: DeviceWorld): List<String> {
+        val t: MutableList<String> = mutableListOf()
+        t += "open:${w.controller.openServiceSettings(DeviceService.Location)}"
+        t += "opened:${w.settingsOpened}"
+        w.settingsOpenable(false)
+        t += "cannotOpen:${w.controller.openServiceSettings(DeviceService.Location)}"
+        return t
+    }
+
+    suspend fun surfaces(newWorld: () -> DeviceWorld): List<String> {
+        val t: MutableList<String> = mutableListOf()
+        val fresh: DeviceWorld = newWorld()
+        t += "NotDetermined:${fresh.controller.requestSurface(cam, fresh.controller.check(cam))}"
+        for (state in PreState.entries - PreState.DeniedWithRationale) {
+            val w: DeviceWorld = newWorld()
+            w.setUp(cam, state)
+            t += "$state:${w.controller.requestSurface(cam, w.controller.check(cam))}"
+        }
+        return t
+    }
+
+    private fun explaining(w: DeviceWorld, serviceDisabled: AvailabilityHandling): PermissionRequestFlow =
+        PermissionRequestFlow(location, w.controller, ExplanationPolicy(serviceDisabled = serviceDisabled))
+
+    suspend fun serviceFlow(w: DeviceWorld): List<String> {
+        w.grantInSettings(location)
+        w.locationService(false)
+        val flow: PermissionRequestFlow = explaining(w, AvailabilityHandling.Explain)
+        val t: MutableList<String> = mutableListOf("start:${flow.start()}", "accept:${flow.explanationAccepted()}")
+        t += "opened:${w.settingsOpened}"
+        t += "stillOff:${flow.refresh()}"
+        flow.reset()
+        flow.start()
+        flow.explanationAccepted()
+        w.locationService(true)
+        w.returnToApp()
+        t += "on:${flow.refresh()}"
+        return t
+    }
+
+    suspend fun serviceSettingsCannotOpen(w: DeviceWorld): List<String> {
+        w.grantInSettings(location)
+        w.locationService(false)
+        w.settingsOpenable(false)
+        val flow: PermissionRequestFlow = explaining(w, AvailabilityHandling.Explain)
+        flow.start()
+        return listOf("accept:${flow.explanationAccepted()}")
+    }
+
+    suspend fun serviceEnds(w: DeviceWorld): List<String> {
+        w.grantInSettings(location)
+        w.locationService(false)
+        return listOf(
+            "end:${explaining(w, AvailabilityHandling.End).start()}",
+            "ignore:${explaining(w, AvailabilityHandling.Ignore).start()}",
+        )
+    }
+
+    suspend fun cameraAbsentFlow(w: DeviceWorld): List<String> {
+        w.cameraPresent(false)
+        return listOf("start:${PermissionRequestFlow(cam, w.controller).start()}")
+    }
 
     private fun CoroutineScope.watch(world: FidelityWorld, p: Permission, into: MutableList<String>): Job =
         launch { world.controller.observe(p).collect { into += "observed:${it.tag()}" } }

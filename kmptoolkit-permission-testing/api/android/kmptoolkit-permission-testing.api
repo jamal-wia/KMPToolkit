@@ -2,22 +2,33 @@ public final class io/github/jamal_wia/kmptoolkit/permission/testing/FakePermiss
 	public fun <init> ()V
 	public fun <init> (Lio/github/jamal_wia/kmptoolkit/permission/PermissionStatus;)V
 	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/permission/PermissionStatus;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun availability (Lio/github/jamal_wia/kmptoolkit/permission/Permission;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun check (Lio/github/jamal_wia/kmptoolkit/permission/Permission;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun clearRecordings ()V
+	public final fun getAvailabilityChecks ()Ljava/util/List;
 	public final fun getBatchRequests ()Ljava/util/List;
 	public final fun getChecks ()Ljava/util/List;
+	public final fun getDefaultAvailability ()Lio/github/jamal_wia/kmptoolkit/permission/PermissionAvailability;
 	public final fun getDefaultStatus ()Lio/github/jamal_wia/kmptoolkit/permission/PermissionStatus;
 	public final fun getHoldRequests ()Z
+	public final fun getOpenedServiceSettings ()Ljava/util/List;
 	public final fun getOpenedSettings ()Ljava/util/List;
 	public final fun getRequests ()Ljava/util/List;
+	public final fun getServiceSettingsAvailable ()Z
 	public final fun getSettingsAvailable ()Z
 	public fun observe (Lio/github/jamal_wia/kmptoolkit/permission/Permission;)Lkotlinx/coroutines/flow/Flow;
+	public fun openServiceSettings (Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;)Z
 	public fun openSettings (Lio/github/jamal_wia/kmptoolkit/permission/Permission;)Z
 	public fun request (Lio/github/jamal_wia/kmptoolkit/permission/Permission;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun request (Ljava/util/Collection;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun requestSurface (Lio/github/jamal_wia/kmptoolkit/permission/Permission;Lio/github/jamal_wia/kmptoolkit/permission/PermissionStatus;)Lio/github/jamal_wia/kmptoolkit/permission/RequestSurface;
 	public final fun scriptRequest (Lio/github/jamal_wia/kmptoolkit/permission/Permission;Lio/github/jamal_wia/kmptoolkit/permission/PermissionStatus;)V
+	public final fun setAvailability (Lio/github/jamal_wia/kmptoolkit/permission/Permission;Lio/github/jamal_wia/kmptoolkit/permission/PermissionAvailability;)V
+	public final fun setDefaultAvailability (Lio/github/jamal_wia/kmptoolkit/permission/PermissionAvailability;)V
 	public final fun setDefaultStatus (Lio/github/jamal_wia/kmptoolkit/permission/PermissionStatus;)V
 	public final fun setHoldRequests (Z)V
+	public final fun setRequestSurface (Lio/github/jamal_wia/kmptoolkit/permission/Permission;Lio/github/jamal_wia/kmptoolkit/permission/RequestSurface;)V
+	public final fun setServiceSettingsAvailable (Z)V
 	public final fun setSettingsAvailable (Z)V
 	public final fun setStatus (Lio/github/jamal_wia/kmptoolkit/permission/Permission;Lio/github/jamal_wia/kmptoolkit/permission/PermissionStatus;)V
 }
