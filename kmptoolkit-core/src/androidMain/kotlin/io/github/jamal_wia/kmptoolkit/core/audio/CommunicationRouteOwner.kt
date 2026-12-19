@@ -7,8 +7,6 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import io.github.jamal_wia.kmptoolkit.core.StateMachineLock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 
@@ -289,7 +287,7 @@ internal class AndroidRoutePlatform(
 
             override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = onChange()
         }
-        audioManager.registerAudioDeviceCallback(callback, Handler(Looper.getMainLooper()))
+        audioManager.registerAudioDeviceCallback(callback, AudioEventThread.handler)
         return AutoCloseable { audioManager.unregisterAudioDeviceCallback(callback) }
     }
 }
