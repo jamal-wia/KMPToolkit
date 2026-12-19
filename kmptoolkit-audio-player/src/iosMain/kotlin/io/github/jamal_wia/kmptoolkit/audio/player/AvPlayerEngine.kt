@@ -328,7 +328,8 @@ internal class AvPlayerEngine(
         val epoch: Int = releases.load()
         // The hold of the source before is kept for this one, and given back if the load fails.
         val owner = Any()
-        sessionHold?.adopt(owner)
+        // On main: behind a start already queued there, whose claim would otherwise stay with the source before.
+        sessionHold?.let { slot: AudioSessionHoldSlot -> onMain { slot.adopt(owner) } }
         try {
             loadSource(source, epoch, owner)
         } catch (failure: Throwable) {
@@ -486,12 +487,14 @@ internal class AvPlayerEngine(
         val slot: AudioSessionHoldSlot = sessionHold ?: return true
         try {
             slot.acquire(sessionNeed, current.owner)
-        } catch (refusal: AudioSessionRefusedException) {
+        } catch (@Suppress("TooGenericExceptionCaught") failure: Throwable) {
+            // Anything else would end the process from this main-queue block; it is a play that did not start too.
+            val refused: AudioSessionRefusedException? = failure as? AudioSessionRefusedException
             current.wantsToPlay = false
             current.player.pause()
             refresh(current)
             ifCurrent(current) {
-                onStartRefused(PlaybackRefusedException(refusal.errorDomain, refusal.errorCode, refusal))
+                onStartRefused(PlaybackRefusedException(refused?.errorDomain, refused?.errorCode, failure))
             }
             return false
         }

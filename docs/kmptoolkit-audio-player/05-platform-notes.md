@@ -198,13 +198,22 @@ under a recording stops it. What decides it:
 | Any holder that asked for others to stay stopped (`resumeOtherApps = false`, `OtherAppsAudio.STOP`) | no, unless another holder paused or lowered them and wants them back, as a recording with `PAUSE` (its default) or `DUCK` does |
 | Only holders that mix with others (`OtherAppsAudio.MIX`), or only the video player | never deactivated |
 
+**In the background** the last player to let go leaves the session active, and other apps are told when the app comes
+back to the foreground (a recording, and a holder that paused or ducked them, let go at once). iOS lets an app activate
+a session in the background only if it is the Now Playing app, so this keeps a playlist that unloads between items
+going. For the same reason a `play()` from the background of a source that was only prepared can be refused unless the
+app is the Now Playing app (`MPNowPlayingInfoCenter` and remote commands). A process the system launched into the
+background counts as in the foreground until it has been there.
+
 A pause or the end of a track keeps the hold: call `unload()` when the music of others should return. A `prepare` that
 replaces a loaded source keeps the hold, so nothing is heard between two tracks. Deactivating also stops audio the app
-plays on its own outside the suite; such an app passes `resumeOtherApps = false`, or `managesAudioSession = false`.
+plays on its own outside the suite. Such an app passes `managesAudioSession = false` to its players and recorder:
+`resumeOtherApps = false` only keeps the player from asking, and a recording with `PAUSE` or `DUCK` still does.
 Whether the other app really resumes is up to that app.
 
 Activating a session is synchronous and can take about a second on a Bluetooth hands-free route. A `play()` does it on
-the main thread, and waits there while a recorder of the suite is activating one.
+the main thread, and waits there while a recorder of the suite is activating one. Deactivating, on the `unload()` or
+`release()` that lets the last hold go, runs on the main thread too.
 
 The coordinator sees only the suite's own modules. An app that runs its own `AVAudioEngine`,
 recorder or other audio next to a player passes `managesAudioSession = false` and owns the session,

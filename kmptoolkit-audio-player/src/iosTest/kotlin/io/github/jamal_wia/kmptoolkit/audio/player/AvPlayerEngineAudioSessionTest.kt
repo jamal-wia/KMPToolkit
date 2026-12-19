@@ -22,6 +22,17 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import platform.darwin.DISPATCH_TIME_NOW
+import platform.darwin.NSEC_PER_SEC
+import platform.darwin.dispatch_semaphore_create
+import platform.darwin.dispatch_semaphore_signal
+import platform.darwin.dispatch_semaphore_t
+import platform.darwin.dispatch_semaphore_wait
+import platform.darwin.dispatch_time
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,8 +61,14 @@ private class RecordingControl : AudioSessionControl {
         record("configure $category $mode")
     }
 
+    var onActivate: (() -> Unit)? = null
+
     override fun activate() {
         record("activate")
+        onActivate?.let {
+            onActivate = null
+            it()
+        }
         if (refuseActivate.value) {
             throw AudioSessionRefusedException(AudioSessionRefusedException.Stage.ACTIVATE, "fake", 7L, "refused")
         }
@@ -146,6 +163,8 @@ class AvPlayerEngineAudioSessionTest {
             player.play()
             awaitCondition("the play did not claim the session") { control.count("activate") == 1 }
             player.prepare(source())
+            // Whatever the prepare posted to main has run.
+            withContext(Dispatchers.Main) {}
         }
         assertEquals(0, control.count("restore"), "the session was let go between two sources")
 
@@ -215,6 +234,96 @@ class AvPlayerEngineAudioSessionTest {
         }
         assertIs<PlayerState.Playing>(player.stateFlow.value)
         assertNull(player.playRefusalFlow.value)
+        player.release()
+    }
+
+    /** Runs [work] off the main thread and keeps the main thread in the claim until it is done. */
+    private fun duringTheClaim(work: suspend () -> Unit) {
+        control.onActivate = {
+            val done: dispatch_semaphore_t = dispatch_semaphore_create(0)
+            CoroutineScope(Dispatchers.Default).launch { runCatching { work() } }
+                .invokeOnCompletion { dispatch_semaphore_signal(done) }
+            // A bound that only turns a hang into a failure.
+            val bound = dispatch_time(DISPATCH_TIME_NOW, 30L * NSEC_PER_SEC.toLong())
+            assertEquals(0L, dispatch_semaphore_wait(done, bound), "hang: the call off main did not return")
+        }
+    }
+
+    @Test
+    fun aReleaseDuringTheClaimLeavesNoHold() {
+        val engine: AvPlayerEngine = engine()
+        runPumped { engine.load(source()) }
+        duringTheClaim { engine.release() }
+
+        runPumped {
+            engine.start()
+            awaitRestore()
+            withContext(Dispatchers.Main) {}
+        }
+
+        assertEquals(1, control.count("deactivate"))
+        assertEquals(1, control.count("activate"))
+    }
+
+    @Test
+    fun aLoadThatFailsDuringTheClaimOfTheSourceBeforeLeavesNoHold() {
+        val engine: AvPlayerEngine = engine()
+        runPumped { engine.load(source()) }
+        duringTheClaim { engine.load(missing) }
+
+        runPumped {
+            engine.start()
+            awaitRestore()
+        }
+    }
+
+    @Test
+    fun aRefusedPlayOfASourceThatPlayedKeepsItsHold() {
+        val engine: AvPlayerEngine = engine()
+
+        runPumped {
+            engine.loadAndStart(source())
+            engine.pause()
+            control.refuseActivate.value = true
+            engine.start()
+            awaitCondition("the second start did not ask") { control.count("activate") == 2 }
+            withContext(Dispatchers.Main) {}
+        }
+        assertEquals(0, control.count("restore"))
+
+        engine.release()
+        runPumped { awaitRestore() }
+    }
+
+    @Test
+    fun anythingThrownByTheClaimIsARefusedPlay() {
+        control.onActivate = { error("broken session") }
+        val player: AudioPlayer = createAudioPlayer(engine = engine())
+
+        runPumped {
+            player.prepare(source())
+            player.play()
+            player.playRefusalFlow.first { it != null }
+        }
+
+        assertEquals("broken session", player.playRefusalFlow.value?.cause?.message)
+        assertIs<PlayerState.Paused>(player.stateFlow.value)
+        player.release()
+    }
+
+    @Test
+    fun aPlayAfterUnloadTakesOneHoldAgain() {
+        val player: AudioPlayer = createAudioPlayer(engine = engine())
+
+        for (round: Int in 1..2) {
+            runPumped {
+                player.prepare(source())
+                player.play()
+                awaitCondition("play $round did not claim") { control.count("activate") == round }
+            }
+            player.unload()
+            runPumped { awaitCondition("unload $round kept a hold") { control.count("restore") == round } }
+        }
         player.release()
     }
 

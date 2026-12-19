@@ -182,10 +182,11 @@ through the coordinator that `kmptoolkit-audio-recorder` and `kmptoolkit-audio-p
 that sets `AVAudioSessionCategoryPlayback` with mode `AVAudioSessionModeMoviePlayback` and activates
 it — without that, a video's sound is muted by the ringer switch. While a recorder of the suite holds
 the input, the category stays `PlayAndRecord`. When the last hold of the process is given back, the
-category, mode and options found before the first one are restored. A video player does not ask for the
-session to be deactivated (since 8.0.0 it is deactivated all the same when a recording or an audio player of the suite
-shared it): an app that wants other apps' audio to resume deactivates it itself
-(`setActive(false, withOptions: .notifyOthersOnDeactivation)`) when it knows no player is running. A
+category, mode and options found before the first one are restored. A video player alone never deactivates the
+session, so the music it stopped stays stopped; when a recording or an audio player of the suite shared it, the session
+is deactivated once the last holder has let go (the video's share only after its teardown), by the rules of the
+[audio player](../kmptoolkit-audio-player/05-platform-notes.md). Do not deactivate the session yourself while the
+library manages it: the app cannot see the other holders. A
 session the system refuses fails the load as `VideoPlayerState.Error`. The coordinator sees only the
 suite's modules: pass `managesAudioSession = false` when the app owns the session, for example for
 its own recording or audio engine. Interruptions (a call, Siri, a route change) are not observed: the

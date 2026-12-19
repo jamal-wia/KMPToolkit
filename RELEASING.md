@@ -463,6 +463,7 @@ Run on the oldest supported and the current iOS.
 | I34 | Music playing in another app: record, stop, "Play last WAV", then release the players. Again with only a recording, and with only "Play last WAV". | The music stays off while the player is loaded and returns when it is released; after a recording alone it returns at once. |
 | I35 | Press "Play last WAV" during a phone call, and again after the call. | During the call the log says `play refused`, not an `Error` state; after it the same file plays. |
 | I36 | iOS 14.5+, incoming calls shown as "Banner", "no interruptions from system alerts" on: call the phone during a recording and decline; again and answer. Repeat with "Full Screen", then take a call after the recording stopped. | Banner: no ringtone, the recording goes on after a decline and is interrupted by an answer. Full screen: interrupted as without the option. After the stop the call rings as usual. |
+| I37 | Music playing in another app, and an app with a playlist that unloads each item before the next (a small one of your own: the lab cannot act while the screen is locked): start it, lock the screen, let it move to the next item, then unlock and open the app. | With the screen locked the next item plays and the music stays off; the music returns when the app is in the foreground with no player left. |
 
 ### macOS, 14.2 or newer
 

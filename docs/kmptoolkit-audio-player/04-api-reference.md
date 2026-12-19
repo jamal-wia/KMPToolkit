@@ -331,7 +331,8 @@ Backed by `AVFoundation.AVPlayer`.
 - `assetBundle` / `assetSubdirectories` — where `AudioSource.Asset` is looked up: the bundle root
   first, then each subdirectory in order. Compose Multiplatform apps pass
   `listOf("compose-resources")`.
-- `managesAudioSession` — whether to hold the shared `AVAudioSession` for playback while a source is loaded.
+- `managesAudioSession` — whether to hold the shared `AVAudioSession` for playback, from the first `play()` until the
+  source is unloaded or released.
   See [`05-platform-notes.md`](05-platform-notes.md) before turning it off, and before leaving it on
   in an app that also records.
 - `resumeOtherApps` (iOS, since 8.0.0) — whether another app's music that the player stopped is told it may go on

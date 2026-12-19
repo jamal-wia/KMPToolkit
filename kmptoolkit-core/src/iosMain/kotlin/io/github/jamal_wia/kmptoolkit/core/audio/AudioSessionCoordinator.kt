@@ -29,6 +29,8 @@ import platform.AVFAudio.AVAudioSessionRouteDescription
 import platform.Foundation.NSNotification
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSNumber
+import platform.UIKit.UIApplicationDidEnterBackgroundNotification
+import platform.UIKit.UIApplicationWillEnterForegroundNotification
 
 /** The session modes the suite uses. */
 @ToolkitInternalApi
@@ -208,6 +210,12 @@ public interface AudioSessionControl {
  *   that they may go on, unless a hold asked for [AudioSessionNeed.leavesOthersStopped] and none asked with
  *   [AudioSessionNeed.resumesOthers]. An epoch with none of these (a mixing player, say) never deactivates it;
  *   one in which only [AudioSessionNeed.leavesOthersStopped] speaks for other apps does not either.
+ * - While the app is in the background, a last release that is neither an input hold nor one with
+ *   [AudioSessionNeed.resumesOthers] leaves the session as it is, active and configured, if it would have
+ *   deactivated it: iOS lets an app activate a session in the background only if it is the Now Playing one, so the
+ *   next track of a playlist could not start. The session is restored and deactivated when the app comes to the
+ *   foreground with no hold live, or by a later last release. The background is learnt from the application's
+ *   notifications: a process launched into it counts as in the foreground until it has been there.
  * - A refused [acquire] counts nothing and re-applies what the remaining holds need.
  */
 @ToolkitInternalApi
@@ -361,6 +369,12 @@ internal class DefaultAudioSessionCoordinator(
     private var othersStopped: Boolean = false
     private var othersInterrupted: Boolean = false
 
+    /** The last hold went in the background: the epoch is still to be restored and deactivated. */
+    private var endPending: Boolean = false
+
+    /** Set by observers that do not take [lock]. */
+    private val inBackground: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
     /** Set by the reset observer, which must not take [lock]; consumed under it. */
     private val resetPending: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
@@ -392,15 +406,20 @@ internal class DefaultAudioSessionCoordinator(
             )
         }
         consumeReset()
-        if (holds.isEmpty()) saved = control.snapshot()
+        // Not where an epoch the background left open still has what the app had before it.
+        if (saved == null) saved = control.snapshot()
         try {
             apply(merge(holds.map { it.need } + need))
             control.activate()
         } catch (refusal: Throwable) {
-            if (holds.isEmpty()) restoreSaved() else runCatching { apply(merge(holds.map { it.need })) }
+            when {
+                holds.isNotEmpty() -> runCatching { apply(merge(holds.map { it.need })) }
+                !endPending -> restoreSaved()
+            }
             throw refusal
         }
         Hold(need).also {
+            endPending = false
             holds.add(it)
             applyIoBuffer()
         }
@@ -423,18 +442,29 @@ internal class DefaultAudioSessionCoordinator(
             applyAlertPreference()
             if (holds.isNotEmpty()) {
                 runCatching { apply(merge(holds.map { it.need })) }
+                return@exclusive
+            }
+            val deactivates: Boolean = othersInterrupted || othersToResume
+            if (deactivates && inBackground.value && !hold.need.input && !hold.need.resumesOthers) {
+                endPending = true
             } else {
-                restoreSaved()
-                if (othersInterrupted || othersToResume) {
-                    runCatching {
-                        if (othersStopped && !othersToResume) control.deactivateQuietly() else control.deactivate()
-                    }
-                }
-                othersToResume = false
-                othersStopped = false
-                othersInterrupted = false
+                endEpoch()
             }
         }
+    }
+
+    /** Restores what the epoch started with and deactivates where other apps are owed that. Call under [lock]. */
+    private fun endEpoch() {
+        restoreSaved()
+        if (othersInterrupted || othersToResume) {
+            runCatching {
+                if (othersStopped && !othersToResume) control.deactivateQuietly() else control.deactivate()
+            }
+        }
+        endPending = false
+        othersToResume = false
+        othersStopped = false
+        othersInterrupted = false
     }
 
     private fun setPreferredInput(hold: Hold, port: String?) {
@@ -525,6 +555,19 @@ internal class DefaultAudioSessionCoordinator(
     // The coordinator lives as long as its center, so the observers are never removed. Each block
     // catches everything: an exception must not cross back into the notification center.
     private fun observe(center: NSNotificationCenter) {
+        center.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, null) { _: NSNotification? ->
+            inBackground.value = true
+        }
+        center.addObserverForName(UIApplicationWillEnterForegroundNotification, null, null) { _: NSNotification? ->
+            runCatching {
+                // Before the lock: a release that read the old value has left the epoch open for this to close.
+                inBackground.value = false
+                lock.exclusive {
+                    consumeReset()
+                    if (endPending && holds.isEmpty()) endEpoch()
+                }
+            }
+        }
         center.addObserverForName(AVAudioSessionInterruptionNotification, null, null) { notification: NSNotification? ->
             runCatching { interruptionOf(notification)?.let { eventFlow.tryEmit(it) } }
         }

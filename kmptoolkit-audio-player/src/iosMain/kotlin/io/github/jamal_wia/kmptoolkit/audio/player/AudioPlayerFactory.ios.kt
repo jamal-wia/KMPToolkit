@@ -42,8 +42,9 @@ import kotlin.coroutines.CoroutineContext
  *   (the default) deactivates the session with `notifyOthersOnDeactivation` once the suite lets go of it, so the other
  *   app may go on; `false` leaves it stopped. Another module's wish outweighs `true` where it asked for others to stay
  *   stopped, and `false` where it lowered or paused them and wants them back. Without [managesAudioSession] it has no
- *   effect. Pass `false` when the app plays audio of its own outside the suite while a player is released, as
- *   deactivating the session stops it. Since 8.0.0.
+ *   effect. It only keeps this player from asking: an app that plays audio of its own outside the suite, which
+ *   deactivating the session stops, passes `managesAudioSession = false` here and to the recorder. In the background
+ *   the deactivation of a player waits for the foreground. Since 8.0.0.
  * @return a player in [PlayerState.Idle].
  */
 @OptIn(ToolkitInternalApi::class)

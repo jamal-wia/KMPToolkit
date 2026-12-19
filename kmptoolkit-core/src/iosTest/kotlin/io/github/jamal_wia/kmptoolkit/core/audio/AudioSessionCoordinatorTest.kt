@@ -33,6 +33,8 @@ import platform.AVFAudio.AVAudioSessionMediaServicesWereResetNotification
 import platform.AVFAudio.AVAudioSessionRouteChangeNotification
 import platform.AVFAudio.AVAudioSessionRouteChangeReasonKey
 import platform.Foundation.NSNotificationCenter
+import platform.UIKit.UIApplicationDidEnterBackgroundNotification
+import platform.UIKit.UIApplicationWillEnterForegroundNotification
 import platform.darwin.DISPATCH_TIME_NOW
 import platform.darwin.NSEC_PER_SEC
 import platform.darwin.dispatch_async
@@ -462,6 +464,82 @@ class AudioSessionCoordinatorTest {
 
         coordinator.acquire(player()).release()
         assertEquals(1, control.count("deactivate"))
+    }
+
+    // --- the background ---
+
+    private fun toBackground() = center.postNotificationName(UIApplicationDidEnterBackgroundNotification, null)
+    private fun toForeground() = center.postNotificationName(UIApplicationWillEnterForegroundNotification, null)
+
+    @Test
+    fun `a player let go in the background keeps the session until the app comes back`() {
+        val playback = coordinator.acquire(interrupting())
+        toBackground()
+
+        playback.release()
+        assertEquals(0, control.count("restore"))
+        assertEquals(0, control.count("deactivate"))
+        toForeground()
+
+        assertEquals(listOf("restore", "deactivate"), control.log.takeLast(2))
+        toForeground()
+        assertEquals(1, control.count("deactivate"))
+    }
+
+    @Test
+    fun `the next track in the background takes over the open session`() {
+        val first = coordinator.acquire(interrupting())
+        toBackground()
+        first.release()
+
+        val second = coordinator.acquire(interrupting())
+        assertEquals(1, control.count("snapshot"), "what the app had before was overwritten")
+        second.release()
+        toForeground()
+
+        assertEquals(1, control.count("restore"))
+        assertEquals(1, control.count("deactivate"))
+    }
+
+    @Test
+    fun `a session left open is closed by a later release in the foreground and not while a hold lives`() {
+        val first = coordinator.acquire(interrupting())
+        toBackground()
+        first.release()
+        val second = coordinator.acquire(interrupting())
+        toForeground()
+        assertEquals(0, control.count("deactivate"), "a hold is live")
+
+        second.release()
+
+        assertEquals(1, control.count("deactivate"))
+    }
+
+    @Test
+    fun `a recording and a holder that lowered others let go at once in the background`() {
+        toBackground()
+
+        coordinator.acquire(recorder()).release()
+        assertEquals(1, control.count("deactivate"))
+        coordinator.acquire(
+            AudioSessionNeed(input = false, mode = AudioSessionMode.DEFAULT, owner = "duck", resumesOthers = true),
+        ).release()
+
+        assertEquals(2, control.count("deactivate"))
+    }
+
+    @Test
+    fun `a refused acquire leaves the session that the background left open`() {
+        val first = coordinator.acquire(interrupting())
+        toBackground()
+        first.release()
+        control.refuseActivate = true
+
+        assertFailsWith<AudioSessionRefusedException> { coordinator.acquire(interrupting()) }
+        assertEquals(0, control.count("restore"))
+        toForeground()
+
+        assertEquals(1, control.count("restore"))
     }
 
     // --- the preference for no system alerts ---

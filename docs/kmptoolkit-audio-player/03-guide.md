@@ -74,7 +74,11 @@ information only you have.
 
 On iOS the system may refuse to start a loaded source, during a phone call for example. That is not an `Error`: the
 player is `Paused`, the source stays loaded, and `playRefusalFlow` holds the `PlaybackRefusedException`. Offer `play()`
-again.
+again. The state can read `Playing` for a moment before the refusal arrives, so react to `playRefusalFlow`, not to the
+state right after `play()`.
+
+For a playlist, keep one player and `prepare` the next source: the session and the music of other apps are then left as
+they are between two tracks.
 
 ```kotlin
 player.playRefusalFlow.collect { refusal: PlaybackRefusedException? ->

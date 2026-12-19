@@ -242,7 +242,7 @@ internal class AvPlayerVideoEngine(
         try {
             loadSource(source, epoch, owner)
         } catch (failure: Throwable) {
-            sessionHold?.release(owner)
+            sessionHold?.let { slot: AudioSessionHoldSlot -> onMain { slot.release(owner) } }
             throw failure
         }
     }
@@ -388,7 +388,9 @@ internal class AvPlayerVideoEngine(
     override fun release() {
         releases.update { it + 1 }
         releaseSource()
-        sessionHold?.releaseAll()
+        // Behind the teardown: the release of the last hold may deactivate the session, not under a running player.
+        val slot: AudioSessionHoldSlot = sessionHold ?: return
+        onMain { slot.releaseAll() }
     }
 
     /** Takes the loaded or loading source out of service, leaving the session hold alone. */
