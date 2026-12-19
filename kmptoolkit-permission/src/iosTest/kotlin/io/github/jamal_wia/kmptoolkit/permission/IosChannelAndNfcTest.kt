@@ -5,10 +5,13 @@ package io.github.jamal_wia.kmptoolkit.permission
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.test.runTest
+import platform.Foundation.NSBundle
+import platform.Foundation.NSProcessInfo
 import platform.UIKit.UIApplicationOpenSettingsURLString
 import platform.UserNotifications.UNAuthorizationStatusAuthorized
 import platform.UserNotifications.UNAuthorizationStatusDenied
@@ -87,7 +90,18 @@ class IosChannelAndNfcTest {
     }
 
     @Test
-    fun `the real read finds no reader on a Simulator and never throws`() {
-        assertTrue(NfcReader.isReadingAvailable() != true)
+    fun `the real read finds no reader on a Simulator`() {
+        assertEquals(false, NfcReader.isReadingAvailable())
+    }
+
+    /** A Simulator process does not find the framework by its device path, so it is loaded from the runtime root. */
+    @Test
+    fun `the class property of the real reader session reads false on a Simulator`() {
+        val root: String = assertNotNull(NSProcessInfo.processInfo.environment["IPHONE_SIMULATOR_ROOT"] as? String)
+        val framework: NSBundle =
+            assertNotNull(NSBundle.bundleWithPath("$root/System/Library/Frameworks/CoreNFC.framework"))
+        assertTrue(framework.load())
+
+        assertEquals(false, NfcReader.classFlag("NFCReaderSession", "readingAvailable"))
     }
 }

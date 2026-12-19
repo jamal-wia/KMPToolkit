@@ -121,6 +121,26 @@ class FakeFidelityPinnedTest {
     }
 
     @Test
+    fun `the fake plays a switched off channel as the API reference describes it`() = runTest {
+        val got: List<String> =
+            FidelityScenarios.switchedChannel(FakeDeviceWorld(FakeWorld { testScheduler.runCurrent() }))
+
+        val moment = "NotificationChannelDisabled(groupBlocked=false)"
+        assertEquals(
+            listOf(
+                "status:granted",
+                "availability:$moment",
+                "Explain:AwaitingExplanation(moment=$moment, next=AppSettings)",
+                "End:NotGranted(reason=$moment)",
+                "Ignore:Granted",
+            ),
+            got.take(5),
+        )
+        assertEquals("availability:NotificationChannelDisabled(groupBlocked=true)", got[6])
+        assertEquals("availability:Available", got[16])
+    }
+
+    @Test
     fun `an unscripted request that shows UI resolves to Granted as the testing docs say`() = runTest {
         val fake = io.github.jamal_wia.kmptoolkit.permission.testing.FakePermissionController()
         assertEquals(PermissionStatus.Granted, fake.request(CommonPermission.Camera))

@@ -60,12 +60,28 @@ interface DeviceWorld : FidelityWorld {
     fun nfcReaderPresent(present: Boolean)
 }
 
+/** A [DeviceWorld] whose notification channel can be switched off: Android and the fake, since iOS has no switch. */
+interface ChannelWorld : DeviceWorld {
+    fun channelSwitches(channel: CommonPermission.NotificationChannel, channelOn: Boolean, groupOn: Boolean)
+}
+
 /**
  * [FakeWorld] as a [DeviceWorld]. With [refusedWhileOff] it is scripted the way the fake's docs describe iOS, where
  * a location permission reads refused while the services are off.
  */
 class FakeDeviceWorld(private val world: FakeWorld, private val refusedWhileOff: Boolean = false) :
-    DeviceWorld, FidelityWorld by world {
+    ChannelWorld, FidelityWorld by world {
+
+    override fun channelSwitches(channel: CommonPermission.NotificationChannel, channelOn: Boolean, groupOn: Boolean) {
+        world.fake.setAvailability(
+            channel,
+            when {
+                !groupOn -> PermissionAvailability.NotificationChannelDisabled(groupBlocked = true)
+                !channelOn -> PermissionAvailability.NotificationChannelDisabled(groupBlocked = false)
+                else -> PermissionAvailability.Available
+            },
+        )
+    }
 
     private var servicesOn: Boolean = true
     private var stored: PermissionStatus = PermissionStatus.NotDetermined
@@ -273,6 +289,23 @@ object FidelityScenarios {
             "availability:${w.controller.availability(channel)}",
             "flow:${PermissionRequestFlow(channel, w.controller, policy).start()}",
         )
+    }
+
+    /** A granted channel switched off, its group switched off, and both back on. */
+    suspend fun switchedChannel(w: ChannelWorld): List<String> {
+        val channel = CommonPermission.NotificationChannel("orders")
+        w.grantInSettings(channel)
+        val t: MutableList<String> = mutableListOf()
+        for ((channelOn, groupOn) in listOf(false to true, true to false, false to false, true to true)) {
+            w.channelSwitches(channel, channelOn, groupOn)
+            t += "status:${w.controller.check(channel).tag()}"
+            t += "availability:${w.controller.availability(channel)}"
+            for (handling in AvailabilityHandling.entries) {
+                val policy = ExplanationPolicy(notificationChannelDisabled = handling)
+                t += "$handling:${PermissionRequestFlow(channel, w.controller, policy).start()}"
+            }
+        }
+        return t
     }
 
     private fun CoroutineScope.watch(world: FidelityWorld, p: Permission, into: MutableList<String>): Job =

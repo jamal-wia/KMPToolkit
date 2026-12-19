@@ -497,16 +497,23 @@ abstract class PermissionComposeUiTests {
         val screen = Screen(this, fake)
         screen.act { screen.permission = orders }
         screen.start()
+        assertEquals(AFTER_REFUSAL, screen.state)
         val saved: Map<String, List<Any?>> = runOnIdle { screen.host.saveable.performSave() }
 
-        screen.act { screen.host.shown = false }
-        screen.act {
-            screen.host.restoreFrom(saved)
-            screen.permission = CommonPermission.NotificationChannel("chat")
-            screen.host.shown = true
+        fun restoreInto(permission: Permission) {
+            screen.act { screen.host.shown = false }
+            screen.act {
+                screen.host.restoreFrom(saved)
+                screen.permission = permission
+                screen.host.shown = true
+            }
         }
 
+        restoreInto(CommonPermission.NotificationChannel("chat"))
         assertEquals(PermissionFlowState.Idle, screen.state)
+
+        restoreInto(orders)
+        assertEquals(AFTER_REFUSAL, screen.state)
     }
 
     @Test
