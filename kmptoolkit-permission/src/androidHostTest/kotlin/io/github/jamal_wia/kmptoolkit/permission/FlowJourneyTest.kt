@@ -97,7 +97,10 @@ class FlowJourneyTest {
             flow.refresh(),
             "back from settings with nothing changed",
         )
-        flow.explanationAccepted()
+        assertEquals(
+            PermissionFlowState.NotGranted(NotGrantedReason.StillMissingAfterSettings(ExplanationMoment.SettingsOnly)),
+            flow.explanationAccepted(),
+        )
         assertEquals(1, opened.size, "accepting outside an explanation opens nothing")
         assertEquals(settingsStep, flow.start())
         assertEquals(declinedAt(ExplanationMoment.SettingsOnly), flow.explanationDeclined())
@@ -125,10 +128,12 @@ class FlowJourneyTest {
         assertEquals(refused, flow.start())
         assertEquals(refused, flow.refresh(), "refresh keeps how the flow ended")
         assertEquals(PermissionStatus.NotDetermined, silentController.check(CommonPermission.Camera), "nothing was asked, nothing was refused")
+        assertEquals(refused, flow.start(), "asks again from the ended state")
+        assertEquals(2, silent.launchCount)
         assertEquals(PermissionFlowState.Idle, flow.reset())
         assertEquals(PermissionFlowState.Idle, flow.refresh())
         assertEquals(refused, flow.start())
-        assertEquals(2, silent.launchCount)
+        assertEquals(3, silent.launchCount)
     }
 
     @Test

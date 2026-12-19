@@ -243,6 +243,8 @@ class FlowTableFuzzTest {
             var serviceScreens = 0
 
             repeat(STEPS) { step ->
+                // Counted only if the step's read succeeds: a step that threw ran no transition.
+                val reached: MutableSet<String> = mutableSetOf()
                 if (step == 0 || random.nextInt(3) != 0) {
                     controller.status = statuses.random(random)
                     controller.availability =
@@ -272,7 +274,7 @@ class FlowTableFuzzTest {
                     assertEquals(running, flow.explanationDeclined(), at)
                     assertEquals(running, flow.reset(), at)
                     assertEquals(running, flow.restore(PermissionFlowState.Granted), at)
-                    rows += "T1"
+                    reached += "T1"
                     if (failRequest) throw CancellationException("request")
                 }
 
@@ -284,7 +286,7 @@ class FlowTableFuzzTest {
                     prompted = surface
                     requests++
                     expected = if (failRequest) {
-                        rows += if (surface == RequestSurface.SystemScreen) "T13" else "T12"
+                        reached += if (surface == RequestSurface.SystemScreen) "T13" else "T12"
                         if (surface == RequestSurface.SystemScreen) {
                             PermissionFlowState.AwaitingReturnFromSettings(ExplanationMoment.BeforeSettingsScreen)
                         } else {
@@ -306,8 +308,8 @@ class FlowTableFuzzTest {
                         val obstacle: Obstacle = oracle.classify(controller.status)
                         val decided: PermissionFlowState? = when {
                             from is PermissionFlowState.AwaitingReturnFromSettings -> {
-                                rows += "T4"
-                                oracle.afterTrip(from.trip, rows)
+                                reached += "T4"
+                                oracle.afterTrip(from.trip, reached)
                             }
                             from is PermissionFlowState.AwaitingExplanation &&
                                 from.moment is ExplanationMoment.StillMissingAfterSettings &&
@@ -315,10 +317,10 @@ class FlowTableFuzzTest {
                             else -> oracle.decide(obstacle, controller.status)
                         }
                         if (decided == null) {
-                            rows += "T3"
+                            reached += "T3"
                             if (!failRead) request(promptSurface(obstacle))
                         } else {
-                            rows += "T2"
+                            reached += "T2"
                             expected = decided
                         }
                     }
@@ -330,28 +332,28 @@ class FlowTableFuzzTest {
                         val moment: ExplanationMoment = oracle.underlying(asked.moment)
                         when {
                             fresh == null -> {
-                                rows += "T6"
+                                reached += "T6"
                                 if (!failRead) request(promptSurface(obstacle))
                             }
                             fresh !is PermissionFlowState.AwaitingExplanation || obstacle.moment != moment -> {
-                                rows += "T5"
+                                reached += "T5"
                                 expected = fresh
                             }
                             fresh.next == ExplanationNext.SystemDialog -> {
-                                rows += "T7"
+                                reached += "T7"
                                 if (!failRead) request(RequestSurface.SystemDialog)
                             }
                             fresh.next == ExplanationNext.SystemScreen -> {
-                                rows += "T7"
+                                reached += "T7"
                                 if (!failRead) request(RequestSurface.SystemScreen)
                             }
                             fresh.next == ExplanationNext.Nothing -> {
-                                rows += "T10"
+                                reached += "T10"
                                 expected = oracle.ending(asked.copy(next = ExplanationNext.Nothing))
                             }
                             else -> {
                                 val app: Boolean = fresh.next == ExplanationNext.AppSettings
-                                rows += if (app) "T8" else "T9"
+                                reached += if (app) "T8" else "T9"
                                 val opens: Boolean =
                                     if (app) controller.settingsAvailable else controller.serviceSettingsAvailable
                                 expected = if (opens) {
@@ -367,7 +369,7 @@ class FlowTableFuzzTest {
                     4 -> {
                         val from: PermissionFlowState = model
                         if (from is PermissionFlowState.AwaitingExplanation) {
-                            rows += "T11"
+                            reached += "T11"
                             expected = oracle.ending(from)
                         }
                     }
@@ -375,17 +377,17 @@ class FlowTableFuzzTest {
                         reads = true
                         val from: PermissionFlowState = model
                         expected = when (from) {
-                            PermissionFlowState.Idle -> oracle.grantNow()?.also { rows += "T21" }
-                                ?: from.also { rows += "T22" }
+                            PermissionFlowState.Idle -> oracle.grantNow()?.also { reached += "T21" }
+                                ?: from.also { reached += "T22" }
                             PermissionFlowState.Granted, PermissionFlowState.Limited ->
-                                oracle.grantNow()?.also { rows += "T23" }
-                                    ?: PermissionFlowState.Idle.also { rows += "T24" }
+                                oracle.grantNow()?.also { reached += "T23" }
+                                    ?: PermissionFlowState.Idle.also { reached += "T24" }
                             is PermissionFlowState.NotGranted ->
-                                oracle.grantNow()?.takeIf { it !is PermissionFlowState.NotGranted }?.also { rows += "T25" }
+                                oracle.grantNow()?.takeIf { it !is PermissionFlowState.NotGranted }?.also { reached += "T25" }
                                     ?: if (oracle.factGone(from.reason)) {
                                         PermissionFlowState.Idle
                                     } else {
-                                        rows += "T26"
+                                        reached += "T26"
                                         from
                                     }
                             is PermissionFlowState.AwaitingExplanation -> {
@@ -398,7 +400,7 @@ class FlowTableFuzzTest {
                                     } else {
                                         oracle.decide(obstacle, controller.status) ?: PermissionFlowState.Idle
                                     }
-                                rows += when (next) {
+                                reached += when (next) {
                                     from -> "T18"
                                     PermissionFlowState.Idle -> "T20"
                                     else -> "T19"
@@ -406,27 +408,26 @@ class FlowTableFuzzTest {
                                 next
                             }
                             is PermissionFlowState.AwaitingReturnFromSettings ->
-                                oracle.afterTrip(from.trip, rows) ?: PermissionFlowState.Idle.also { rows += "T17" }
+                                oracle.afterTrip(from.trip, reached) ?: PermissionFlowState.Idle.also { reached += "T17" }
                             is PermissionFlowState.Requesting -> error("$at: the walk never rests at Requesting")
                         }
                     }
                     7 -> {
-                        rows += "T27"
+                        reached += "T27"
                         expected = PermissionFlowState.Idle
                     }
                     8 -> {
                         saved = seen.random(random)
                         if (model == PermissionFlowState.Idle) {
-                            rows += "T28"
+                            reached += "T28"
                             expected = saved
                         } else {
-                            rows += "T29"
+                            reached += "T29"
                         }
                     }
                 }
                 val throws: Boolean = reads && failRead
                 if (throws) {
-                    rows += "T30"
                     expected = model
                     prompted = null
                 }
@@ -459,7 +460,8 @@ class FlowTableFuzzTest {
                 assertEquals(requests, controller.requestCount, "$at: the number of system requests")
                 assertEquals(appScreens, controller.openedSettings.size, "$at: settings screens opened")
                 assertEquals(serviceScreens, controller.openedServiceSettings.size, "$at: service screens opened")
-                openFailedOrNot?.let { rows += if (it is PermissionFlowState.NotGranted) "openFailed" else "opened" }
+                openFailedOrNot?.let { reached += if (it is PermissionFlowState.NotGranted) "openFailed" else "opened" }
+                if (throws) rows += "T30" else rows += reached
                 seen += model
             }
         }
