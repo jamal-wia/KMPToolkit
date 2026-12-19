@@ -30,8 +30,8 @@ class JavaFxStalledNetworkR4AdversarialTest {
 
     @BeforeTest
     fun setUp() {
-        assumeRealVideo()
         previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+        assumeRealVideo()
         Thread.setDefaultUncaughtExceptionHandler { t, e -> errors += "${t.name}: $e" }
         val clip: ByteArray = TestClip::class.java.classLoader.getResourceAsStream(TestClip.ASSET)!!.use { it.readBytes() }
         server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -56,7 +56,7 @@ class JavaFxStalledNetworkR4AdversarialTest {
     @AfterTest
     fun tearDown() {
         gate.countDown()
-        server.stop(0)
+        if (::server.isInitialized) server.stop(0)
         Thread.setDefaultUncaughtExceptionHandler(previousHandler)
     }
 
