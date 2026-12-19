@@ -59,7 +59,8 @@ check the "What this is not" section for a pointer to the right one instead.
 | `kmptoolkit-storage` | Key-value storage, plain and encrypted, on Android, iOS and desktop (OS key store or app-supplied key); [migrating to 6.0](kmptoolkit-storage/07-migrating-to-6.md) | [`kmptoolkit-storage/`](kmptoolkit-storage/01-overview.md) |
 | `kmptoolkit-files` | File-system primitives for shared code | [`kmptoolkit-files/`](kmptoolkit-files/01-overview.md) |
 | `kmptoolkit-logging-overlay` | On-screen log overlay for debug builds | [`kmptoolkit-logging-overlay/`](kmptoolkit-logging-overlay/01-overview.md) |
-| `kmptoolkit-permission` | Runtime permissions, special access and roles behind one controller, plus a headless request flow ([migrating to 3.0](kmptoolkit-permission/07-migrating-to-3.md)) | [`kmptoolkit-permission/`](kmptoolkit-permission/01-overview.md) |
+| `kmptoolkit-permission` | Runtime permissions, special access and roles behind one controller, plus a headless request flow ([migrating to 3.0](kmptoolkit-permission/07-migrating-to-3.md), [to 8.0](kmptoolkit-permission/08-migrating-to-8.md)) | [`kmptoolkit-permission/`](kmptoolkit-permission/01-overview.md) |
+| `kmptoolkit-permission-compose` | Compose wiring for the permission flow | [`kmptoolkit-permission-compose/`](kmptoolkit-permission-compose/01-overview.md) |
 | `kmptoolkit-biometric` | Biometric authentication gate | [`kmptoolkit-biometric/`](kmptoolkit-biometric/01-overview.md) |
 | `kmptoolkit-activity` | The currently resumed Android activity, scoped (Android only) | [`kmptoolkit-activity/`](kmptoolkit-activity/01-overview.md) |
 | `kmptoolkit-systembars` | Status and navigation bar control | [`kmptoolkit-systembars/`](kmptoolkit-systembars/01-overview.md) |

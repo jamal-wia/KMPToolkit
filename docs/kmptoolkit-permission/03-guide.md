@@ -5,38 +5,26 @@ the Android-only grants, and the mistakes.
 
 ## The state machine
 
-`PermissionRequestFlow` has eight states. Two are questions asked of *you*, one means the OS owns
-the screen, and five are resting points.
+`PermissionRequestFlow` has seven states. One is a question asked of *you*, one means the OS owns the
+screen, one that the user was sent to a system screen, and the rest are resting points.
 
 ```
-                        ┌───────────────────────────────┐
-                        │            Idle               │◄────── refresh(), reset()
-                        └───────────────┬───────────────┘
-                                 start()│
-   ┌──────────────┬─────────────────────┼──────────────────────────┬────────────────┐
-   │              │                     │                          │                │
-Granted        Limited          Denied(explainFirst)       PermanentlyDenied   Restricted /
-   │              │                     │                          │            Unavailable
-   ▼              ▼                     ▼                          ▼                ▼
-┌───────┐   ┌─────────┐       ┌──────────────────┐        ┌──────────────────┐ ┌─────────────┐
-│Granted│   │ Limited │       │ AwaitingRationale│        │ AwaitingSettings │ │ Unavailable │
-└───────┘   └─────────┘       └────────┬─────────┘        └────────┬─────────┘ └─────────────┘
-                     acknowledged()    │  dismissed()   openSettings()│  declined()
-                                       ▼        └──────┐             ▼        └──────┐
-                                ┌────────────┐         │      (stays here; observe   │
-                                │ Requesting │         │       or refresh() on       │
-                                └─────┬──────┘         │       resume)               │
-             granted / limited / permanently denied /  │                             │
-           unavailable / denied or unanswered          ▼                             ▼
-                                       │           ┌────────┐                   ┌────────┐
-                                       └──────────►│ Denied │◄──────────────────┤ Denied │
-                                                   └────────┘                   └────────┘
+      start()                          explanationAccepted()
+  Idle ──────► AwaitingExplanation ──────────────┬──────────► Requesting ──► Granted / Limited /
+   │              │                              │               │           NotGranted
+   │              │ explanationDeclined()        │               │
+   │              ▼                              │               └──► AwaitingExplanation
+   │          NotGranted (or Limited)            │                    (a service off, ...)
+   │                                             └──► AwaitingReturnFromSettings
+   └──► Requesting, Granted, Limited, NotGranted             │ refresh()
+        (when the policy does not stop)                      ▼
+                                              Granted / Limited / NotGranted / AwaitingExplanation
 ```
 
-`start()` with a status of `Denied(explainFirst = false)` or `NotDetermined` goes straight to
-`Requesting` — there is nothing to explain yet. The complete transition table is in the KDoc on
-`PermissionRequestFlow` and in [`04-api-reference.md`](04-api-reference.md#permissionrequestflow);
-every row of it is pinned by a test.
+`start()` reads the status, the availability and what a request would show, and the
+[`ExplanationPolicy`](#which-moments-stop-the-flow) turns that into a state. The complete transition
+table is in [`04-api-reference.md`](04-api-reference.md#permissionrequestflow) and in the KDoc on
+`PermissionRequestFlow`; every row of it is pinned by a test.
 
 ## The simplest useful screen
 
@@ -53,30 +41,142 @@ class CameraPresenter(controller: PermissionController) {
 }
 ```
 
-Your UI observes `state`. When it becomes `AwaitingRationale` you show your explanation; when it
-becomes `AwaitingSettings` you offer the settings trip. Both are your components and your copy.
+Your UI observes `state`. When it becomes `AwaitingExplanation` you show your explanation and call
+`explanationAccepted()` or `explanationDeclined()`. It is your component and your copy.
 
 ## Handling each state
 
 | State | What your UI does | What it calls back |
 |---|---|---|
-| `Idle` | nothing — nothing has been asked | `start()` on the user's action |
-| `Requesting` | nothing; the OS owns the screen | — |
-| `AwaitingRationale` | your explanation, with a continue and a cancel | `rationaleAcknowledged()` / `rationaleDismissed()` |
-| `AwaitingSettings` | your prompt offering system settings | `openSettings()` / `settingsDeclined()` |
+| `Idle` | nothing — nothing is pending | `start()` on the user's action |
+| `Requesting(surface)` | nothing; the OS owns the screen | — |
+| `AwaitingExplanation(moment, next)` | your explanation, with a continue and a cancel | `explanationAccepted()` / `explanationDeclined()` |
+| `AwaitingReturnFromSettings(trip)` | nothing | `refresh()` when the screen is back in the foreground |
 | `Granted` | proceed | — |
-| `Limited` | proceed with what was granted; optionally offer to widen it | `start()` re-checks and stays `Limited`; to ask to widen it, call `controller.request(permission)`, then `refresh()` — see [Limited grants](#limited-grants) |
-| `Unavailable` | hide or disable the feature; do **not** send the user to settings | — |
-| `Denied` | degrade gracefully; leave a way to try again | `start()` again later |
+| `Limited` | proceed with what was granted | see [Limited grants](#limited-grants) |
+| `NotGranted(reason)` | degrade gracefully; leave a way to try again where it makes sense | `start()` again later |
 
 Every method that does not apply to the current state is a no-op returning the state unchanged. A
-double-tapped button therefore requests once, not twice, and nothing throws.
+double-tapped button therefore asks once, not twice, and nothing throws.
 
-`Unavailable` covers both `PermissionStatus.Restricted` (a parental control, an MDM profile or a
-device policy withholds it — the user may not be able to change that) and
-`PermissionStatus.Unavailable` (the OS, the device or your manifest has nothing to grant). Neither is
-a refusal the user can undo, which is why the flow does not offer settings for them. Read the
-controller's `check` if your UI must tell the two apart.
+### The moments, and what accepting does
+
+`next` says what `explanationAccepted()` will do:
+
+| `next` | Accepting | Label the button like |
+|---|---|---|
+| `SystemDialog` | shows the system dialog | "Continue" |
+| `SystemScreen` | opens the system screen that grants it; the request returns when the user is back | "Open settings" |
+| `AppSettings` | opens the app's settings page | "Open settings" |
+| `ServiceSettings` | opens the screen that turns the service on | "Turn on" |
+| `Nothing` | ends the flow | a single "OK": the explanation is informational |
+
+`next` is a fact of the platform, not something you configure. To show only a message, render it for
+any moment and call `explanationDeclined()` when the user closes it.
+
+### The reasons a flow ends without a grant
+
+| `NotGrantedReason` | Meaning | Worth offering |
+|---|---|---|
+| `RefusedInSystemUi` | the system dialog was refused, dismissed, or could not be shown | try again later |
+| `Declined(at)` | your explanation for `at` was declined | try again later |
+| `PermanentlyDenied` | only Settings could help and the policy does not explain that | a settings button |
+| `StillMissingAfterSettings(trip)` | the user came back without what was missing | try again later |
+| `PartialOnly` | a `Limited` grant, and the flow requires full access | widening it |
+| `Restricted` | parental controls or a device policy | nothing |
+| `HardwareAbsent` | no such hardware | hide the feature |
+| `ServiceDisabled(service)` | location or Bluetooth is off | turning it on |
+| `Unavailable` | not on this OS, or not declared | hide the feature |
+| `SettingsUnavailable` | the system screen could not be opened | a hint where to find it |
+
+`ExplanationMoment`, `NotGrantedReason` and `DeviceService` can grow in a minor release: give a `when`
+over them an `else` branch.
+
+## Which moments stop the flow
+
+`ExplanationPolicy` is the switch board. Its defaults stop after one refusal (when the platform advises
+it), when only Settings can help, and before a request that leaves the app.
+
+```kotlin
+ExplanationPolicy(
+    beforeFirstRequest = false,
+    afterRefusal = AfterRefusalExplanation.WhenAdvised,   // Always, WhenAdvised, Never
+    settingsOnly = true,
+    stillMissingAfterSettings = false,
+    beforeSettingsScreen = true,
+    partialGrant = false,
+    restricted = false,
+    serviceDisabled = AvailabilityHandling.Ignore,         // Explain, End, Ignore
+    hardwareAbsent = AvailabilityHandling.End,
+)
+```
+
+`Explain` stops for your explanation, `End` goes straight to `NotGranted`, `Ignore` does not look.
+A switch that is off does not mean the flow proceeds without the grant: it ends at the matching
+`NotGranted`, or asks straight away where asking is what is left.
+
+A policy is a plain value, so an app keeps one default and overrides it where a call site differs:
+
+```kotlin
+val appExplanations = ExplanationPolicy(beforeFirstRequest = true, stillMissingAfterSettings = true)
+
+// The navigation screen needs location on and precise.
+val navigation = PermissionRequestFlow(
+    permission = CommonPermission.Location,
+    controller = controller,
+    policy = appExplanations.copy(serviceDisabled = AvailabilityHandling.Explain, partialGrant = true),
+    requiresFullAccess = true,
+)
+```
+
+**The purpose lives at the call site.** There is no purpose type to pass: the screen that builds the
+flow already knows why it asks, so it words each moment for that purpose. Two screens asking for the
+same permission for different reasons build two flows and write two sets of copy.
+
+**Per platform.** The moments are the same; which of them happen differs. iOS shows its dialog at most
+once, so `AfterRefusal` happens only for the "always" location upgrade and `beforeFirstRequest` is the
+place to explain there ([see below](#explain-before-asking-on-ios)). `Restricted` is a device policy on
+Android and parental controls or MDM on iOS. `ServiceDisabled` and `HardwareAbsent` are read per
+permission, see [platform notes](05-platform-notes.md#availability).
+
+## Services switched off and missing hardware
+
+`availability(permission)` answers a different question from the grant: can the capability be used at
+all? By default the flow **ends** at `NotGranted(HardwareAbsent)` when the device lacks the hardware —
+asking would be pointless — and **ignores** a switched-off service, so `Granted` is reported as before.
+Set `serviceDisabled = AvailabilityHandling.Explain` to get the moment:
+
+- The grant is asked first, the service checked after a usable answer, as Android apps usually do.
+- The explanation has `next = ServiceSettings` where a screen can turn the service on. iOS has no
+  screen for the Bluetooth switch, so there `next = Nothing`.
+- On return, `refresh()` reads the switch again.
+
+**The iOS exception.** While Location Services are off, iOS reports the location permission as refused.
+Sending that user to the app's settings page would be the wrong advice, so the flow reports the
+switched-off service even with `serviceDisabled = Ignore`: it stops with
+`AwaitingExplanation(ServiceDisabled(Location), ServiceSettings)` when `settingsOnly` is `true`, and
+ends at `NotGranted(ServiceDisabled(Location))` when it is `false`. iOS offers no link to the
+system-wide switch, so the screen opened is the app's page: tell the user where the switch is
+(Settings, Privacy & Security, Location Services).
+
+With `hardwareAbsent = Ignore` the flow goes on as if the hardware were there; on an iOS device without
+motion hardware it then reaches the settings-only moment, because a request would show nothing.
+
+## Returning from settings
+
+Accepting a moment whose `next` is `AppSettings` or `ServiceSettings` opens the screen and leaves the
+flow at `AwaitingReturnFromSettings`. Call `refresh()` when your screen is back in the foreground:
+
+- the obstacle is gone: `Granted` / `Limited`;
+- it is still there: `AwaitingExplanation(StillMissingAfterSettings)` when
+  `stillMissingAfterSettings`, otherwise `NotGranted(StillMissingAfterSettings)`;
+- something else is now in the way (the service is on, but the permission is refused): the moment for
+  that.
+
+A request that opens a system screen (`Requesting(SystemScreen)`, such as a special access) returns by
+itself. If its coroutine is cancelled meanwhile, the flow waits at
+`AwaitingReturnFromSettings(BeforeSettingsScreen)` for your `refresh()`. `reset()` forgets a pending
+trip.
 
 ## The lifecycle: observe, or refresh on resume
 
@@ -94,6 +194,7 @@ controller.observe(CommonPermission.Location)
 `observe` re-reads on every activity resume (Android) or every time the app becomes active (iOS), and
 after every request through the same controller that covered the permission; it emits only on a
 change. For long-lived UI state, `stateIn` it once per screen rather than collecting per composable.
+`observe` follows the grant only, not `availability`.
 
 A flow does not observe on its own. Call `refresh()` from your screen's resume:
 
@@ -106,63 +207,104 @@ suspend fun onScreenResumed() {
 }
 ```
 
-`refresh()` never shows anything, so it is safe on every resume. It deliberately **clears** a
-`Denied` reached earlier in this flow: `Denied` records a choice the user made in *your* UI, and after
-a resume the honest answer is whatever the OS now says.
+`refresh()` never shows anything, so it is safe on every resume, and it never discards a decision the
+user made: a declined explanation or a refused dialog stays `NotGranted` until `start()` or `reset()`,
+unless the permission was granted meanwhile. An ending that states a fact (`Restricted`,
+`HardwareAbsent`, `ServiceDisabled`, `Unavailable`) returns to `Idle` once the fact is gone.
+
+## Saving the state
+
+A flow is memory only. To survive a recreation or a process death, save the state as a string and put it
+back into a new flow:
+
+```kotlin
+class RecorderViewModel(controller: PermissionController, saved: SavedStateHandle) : ViewModel() {
+
+    val microphone = PermissionRequestFlow(CommonPermission.Microphone, controller)
+
+    init {
+        saved.get<String>("microphone")?.let(PermissionFlowState::fromSavedString)?.let(microphone::restore)
+        viewModelScope.launch { microphone.refresh() }
+        viewModelScope.launch { microphone.state.collect { saved["microphone"] = it.toSavedString() } }
+    }
+}
+```
+
+`restore` is accepted only by an `Idle` flow; follow it with `refresh()`. `Requesting(SystemDialog)` is
+saved as `Idle` and `Requesting(SystemScreen)` as
+`AwaitingReturnFromSettings(BeforeSettingsScreen)`, because the system UI does not outlive the process
+in a way a new flow could await. The format is stable across releases, and `fromSavedString` returns
+`null` for anything it did not write. Keep one saved value per permission: the string does not name it.
+
+With Compose, `rememberPermissionRequestFlow` does this for you; see the
+[Compose guide](../kmptoolkit-permission-compose/03-guide.md).
+
+## Two flows for one permission
+
+Two screens can each hold a flow. The controller serializes system dialogs, so they never overlap, but
+explanations are yours and both can be on screen. Accepting the second after the first obtained the
+grant reads it again and reports `Granted` without asking.
 
 ## Denied once versus permanently denied
 
 This is the distinction that makes the module worth having.
 
-- **`AwaitingRationale`** — the OS will still show its UI. Explain, then ask again. Android reaches
-  this after the first refusal; a special access, a role or a device admin that is not granted reads
-  it too, because its request leaves your app and should be announced first.
-- **`AwaitingSettings`** — the OS will show nothing. Asking again is a silent no-op, and only a trip
-  to settings can change it. Android reaches this after the second refusal (on Android 11+ the
-  second "Don't allow"; before it, "Don't ask again"), and a role after its second refusal; **iOS
-  reaches it after the first**, because iOS shows its dialog at most once per install.
+- **`AfterRefusal`** — the OS will still show its UI. Explain, then ask again. Android reaches this
+  after the first refusal.
+- **`SettingsOnly`** — the OS will show nothing. Asking again is a silent no-op, and only a trip to
+  settings can change it. Android reaches this after the second refusal (on Android 11+ the second
+  "Don't allow"; before it, "Don't ask again"), and a role after its second refusal; **iOS reaches it
+  after the first**, because iOS shows its dialog at most once per install.
 
 A dialog the user **dismissed** — back, or a tap outside it — is neither. On Android 11+ it changes
 nothing, so the permission still reads `NotDetermined` and the next request shows the dialog again.
+The flow ends that attempt at `NotGranted(RefusedInSystemUi)`, as it does when the host could not show
+the dialog at all.
 
 On Android the distinction rests on two flags this module persists, because Android's own API cannot
 report it — see [`05-platform-notes.md`](05-platform-notes.md#the-stored-flags).
 
-## Explain *before* asking, on iOS
+## Explain before asking, on iOS
 
-Because iOS treats a refusal as final, its `AwaitingRationale` never happens — the one exception is
-the "always" location upgrade. If your permission is one users refuse when surprised by it, show
-your explanation *before* calling `start()`, while the status is still `NotDetermined`:
+Because iOS treats a refusal as final, explain *before* the first dialog for a permission users refuse
+when surprised by it:
 
 ```kotlin
-suspend fun onFeatureOpened() {
-    if (controller.check(CommonPermission.Microphone) == PermissionStatus.NotDetermined) {
-        showYourPreDialogExplanation()   // then call flow.start() from its continue button
-    } else {
-        flow.start()
-    }
-}
+val microphone = PermissionRequestFlow(
+    permission = CommonPermission.Microphone,
+    controller = controller,
+    policy = ExplanationPolicy(beforeFirstRequest = true),
+)
 ```
 
-That is a product decision, not a platform one, which is why the flow does not do it for you.
+`start()` then stops at `AwaitingExplanation(BeforeFirstRequest, SystemDialog)`. Whether that is worth a
+screen is a product decision, which is why it is off by default. See the
+[App Review note](05-platform-notes.md#app-review-and-screens-before-a-prompt) before you let the user
+decline it.
 
 ## Limited grants
 
 `PermissionStatus.Limited` — and the flow's `Limited` state — is a grant the app can use, narrower
-than it asked for. Treat it as usable (`isUsable` is `true`); whether to offer a way to widen it is
-your call, and how to widen it depends on the entry:
+than it asked for. Treat it as usable (`isUsable` is `true`). The flow offers two switches:
+
+- `partialGrant = true` stops at `AwaitingExplanation(PartialGrant)`, whose `next` is `SystemDialog`
+  where the system can widen the grant in a dialog and `AppSettings` where only Settings can. Declining
+  ends at `Limited`.
+- `requiresFullAccess = true` (a constructor parameter) ends at `NotGranted(PartialOnly)` instead of
+  `Limited`, and declining the partial-grant explanation does too.
+
+How a grant is widened depends on the entry:
 
 | Entry | Limited means | To widen it |
 |---|---|---|
 | `Location`, `LocationBackground` | approximate location only (Android 12+, iOS 14+) | Android: `request` again — the dialog offers the upgrade to precise. iOS: set `IosPermissionOptions.temporaryFullAccuracyPurposeKey` and `request(CommonPermission.Location)` again (the full accuracy it grants lifts `LocationBackground` out of `Limited` too; `request(CommonPermission.LocationBackground)` itself still returns `Limited` at once), or call `requestTemporaryFullAccuracy(purposeKey)` — see [Temporary full accuracy (iOS)](#temporary-full-accuracy-ios); without either the user changes it in settings |
-| `PhotoLibrary` | the user picked some photos (Android 14+ with `READ_MEDIA_VISUAL_USER_SELECTED` declared, iOS 14+) | Android: `request` again — the dialog lets the user change the selection. iOS: `presentLimitedPhotoLibraryPicker(viewController)` |
+| `PhotoLibrary` | the user picked some photos (Android 14+ with `READ_MEDIA_VISUAL_USER_SELECTED` declared, iOS 14+) | Android: `request` again — the dialog lets the user change the selection. iOS: `presentLimitedPhotoLibraryPicker(viewController)`, or settings |
 | `Contacts` | the user picked some contacts (iOS 18+) | the user changes it in settings, or your app uses the system contact picker |
 | `Calendar` | write-only access granted instead of full (iOS 17+) | `request` again — iOS asks for the upgrade to full access |
 | `Notifications` | provisional: delivered quietly to Notification Center (iOS) | `request` again — iOS shows the full prompt |
 
 `canPrompt` is `false` for `Limited`, because whether a request shows anything depends on the
-platform and the entry. `PermissionRequestFlow.start()` from `Limited` re-checks and lands on
-`Limited` again; call `controller.request(permission)` directly when you mean "ask to widen it".
+platform and the entry; `requestSurface` answers it.
 
 ### Temporary full accuracy (iOS)
 
@@ -305,8 +447,10 @@ suspend fun onBecomeLauncherTapped() {
 }
 ```
 
-`PermissionRequestFlow` works over all three. A special access's `AwaitingRationale` is where you say
-"we are about to take you to Settings".
+`PermissionRequestFlow` works over all three. A special access and a device admin stop at
+`AwaitingExplanation(BeforeSettingsScreen, SystemScreen)`, where you say "we are about to take you to
+Settings"; so do Android 11+ background location and the other permissions Android grants on a system
+screen. Battery-optimization exemption is reported the same way although Android shows it as an alert.
 
 A special access request that is cancelled while the user is on the Settings screen leaves the screen
 where it is; the next `check` or `observe` sees what the user did there.
@@ -359,12 +503,12 @@ suspend fun canOpenPicker(): Boolean =
   shows nothing, and the controller logs a warning naming the attribute.
 
 A granted scan still finds nothing with Bluetooth off, or — below Android 12 — with location services
-off; neither is a permission. To let the user pick one device to pair with, Android's
+off; neither is a permission, and `availability` reports both. To let the user pick one device to pair with, Android's
 `CompanionDeviceManager` shows a system chooser that needs neither permission.
 
 ## How settings screens open (Android)
 
-`openSettings()` and every special-access request leave the app for a system screen, and which task
+`openSettings()`, `openServiceSettings()` and every special-access request leave the app for a system screen, and which task
 that screen lands in decides where Back goes, what Recents shows, and whether a kiosk app's lock-task
 allowlist still applies. That decision is a `SystemScreenLauncher` from `kmptoolkit-activity`, the
 factory's `systemScreenLauncher` parameter. The default is `SystemScreenLauncher.callerTask` on the
@@ -430,8 +574,9 @@ val controller = createPermissionController(
 
 ### What the launcher receives
 
-One call per `openSettings()` or special-access request, with kind `PermissionScreen(permission)` and
-every candidate intent at once: one or more, most specific first — this app's own page, then the
+One call per `openSettings()`, special-access request or `openServiceSettings()`, with kind
+`PermissionScreen(permission)` (or `ServiceSettingsScreen(service)` for a service) and every candidate
+intent at once: one or more, most specific first — this app's own page, then the
 generic list of the same access where the platform has one, and for `openSettings` of a runtime
 permission the app's details page. `SeparateTask` and `callerTask` open the first one the device can
 show. Returning `false`, or throwing, makes that call return `false` (or the request return the
@@ -457,11 +602,12 @@ device admins); each must call back exactly once when it returns `true`, and nev
   not told about the activity already on screen, and the first request finds no activity to show its
   dialog from. Build it in `Application.onCreate`.
 - **Sending an `Unavailable` user to settings.** There is nothing to switch on there.
+- **Asking for background location first.** Without the foreground grant Android shows nothing, so the
+  flow ends at the settings-only moment. Drive `Location` to a grant, then `LocationBackground`.
 - **Treating `Limited` as refused.** An approximate location or a few photos is usually enough;
   `isUsable` is the check for "may I proceed".
-- **Driving one flow from two coroutines.** It holds mutable state and does not synchronize. The
-  controller underneath serializes requests, so no two dialogs overlap, but the flow's state would
-  follow whichever finished last.
+- **Forgetting `refresh()` on resume.** After a settings trip the flow stays at
+  `AwaitingReturnFromSettings` until something reads the system again.
 - **Treating `openSettings() == true` as consent.** It means a screen was handed to the system. Read
   the status when the user is back — `observe` does that for you.
 - **Asking on app start.** Both platforms give you one good moment to ask. Spending it on a splash
@@ -470,6 +616,9 @@ device admins); each must call back exactly once when it returns `true`, and nev
   request before the app is active returns `NotDetermined` at once.
 - **Reading `state.value` while a `start()` is in flight** expecting the outcome — it will be
   `Requesting`. Use the return value.
+- **Cancelling the coroutine that asked.** A cancelled `start()` abandons the answer: the flow returns to
+  `Idle` (or waits at `AwaitingReturnFromSettings` after a system screen). Launch it in a scope that
+  lives as long as the screen, such as `viewModelScope`.
 
 ## Read next
 
