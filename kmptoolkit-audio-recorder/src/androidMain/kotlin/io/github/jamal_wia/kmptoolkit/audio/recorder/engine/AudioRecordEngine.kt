@@ -580,6 +580,8 @@ internal class AudioRecordEngine(
             private var current: AudioRecordPort? = null
             private var loop: ReaderLoop? = null
             private var halting: MutableStateFlow<Boolean> = MutableStateFlow(false) // replaced by every start
+            /** What the platform last said about silencing: only its end is news to the route. */
+            private val wasSilenced: MutableStateFlow<Boolean> = MutableStateFlow(false)
             var effects: AttachedProcessing? = null
                 private set
             var encoding: PcmEncoding = PcmEncoding.INT16
@@ -684,10 +686,12 @@ internal class AudioRecordEngine(
                 val record: AudioRecordPort = record()
                 val attached: AttachedProcessing? = effects
                 if (isMicrophone) {
+                    wasSilenced.value = false
                     bestEffort {
                         record.setSilenceListener { silenced ->
                             emit(index, EngineEvent.Silenced(silenced))
-                            if (!silenced) route?.unsilenced()
+                            // Told on every change of the record's configuration, not only when silencing ends.
+                            if (wasSilenced.getAndUpdate { silenced } && !silenced) route?.unsilenced()
                             attached?.let { refreshProcessing(it, record) }
                         }
                     }
@@ -700,6 +704,7 @@ internal class AudioRecordEngine(
                 if (!record.isRecording) return startRefusal()
                 // A silenced start has no configuration change to wait for.
                 if (isMicrophone && bestEffort { record.isSilenced } == true) {
+                    wasSilenced.value = true
                     emit(index, EngineEvent.Silenced(true))
                 }
                 attached?.let { refreshProcessing(it, record) }

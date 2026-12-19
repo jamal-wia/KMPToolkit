@@ -30,7 +30,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * A Bluetooth link is requested without waiting; until it is up the next connected kind, or the built-in microphone,
  * stays pinned. The link (with its communication mode) is held only while its headset is the chosen source, and is
  * watched while it is up: one that goes down is given up like one that never came up. [wish], the recording's wish for
- * a built-in output, is told whether a headset is held, so that nothing else takes Bluetooth. Every
+ * a built-in output, is told whether a headset is held, so that nothing else takes Bluetooth. A link that goes down
+ * is waited for once more, with the fallback microphone pinned, before its headset is given up. Every
  * decision is made under [lock]; platform callbacks only submit to it, and events leave it in order, outside of it.
  */
 internal class FollowingRoute(
@@ -113,11 +114,14 @@ internal class FollowingRoute(
 
     /** A call may have taken the headset's link: it is tried again. */
     override fun unsilenced() {
-        lock.exclusive {
-            failed.clear()
-            follow()
+        // Handed off: the caller may be the thread that reads the audio, and a request is a call into the system.
+        scope.launch {
+            lock.submit {
+                failed.clear()
+                follow()
+            }
+            flush()
         }
-        flush()
     }
 
     override fun stopped() {
@@ -214,36 +218,45 @@ internal class FollowingRoute(
         val pending = Link(headset, hold)
         link = pending
         pending.waiting = scope.launch {
-            val up: Boolean = awaitUp(pending)
+            var up: Boolean = awaitUp(pending, needsRouted = false)
             lock.submit { connected(pending, up) }
             flush()
-            if (!up) return@launch
-            awaitDown(pending)
-            lock.submit { lost(pending) }
-            flush()
+            while (up) {
+                val wasRouted: Boolean = awaitDown(pending)
+                lock.submit { down(pending) }
+                flush()
+                // Down is not gone: a link renegotiates. It gets the same time to come back as to come up.
+                up = awaitUp(pending, needsRouted = wasRouted)
+                lock.submit { connected(pending, up) }
+                flush()
+            }
         }
     }
 
     /**
      * Both signals are waited for. After the wait an LE headset needs to be routed and a classic one needs its call
-     * link: routed without it, it would record silence while the current microphone records.
+     * link: routed without it, it would record silence while the current microphone records. With [needsRouted] a
+     * classic one needs both, as when it lost the routing.
      */
-    private suspend fun awaitUp(pending: Link): Boolean = when (val hold: BluetoothHold = pending.hold) {
+    private suspend fun awaitUp(pending: Link, needsRouted: Boolean): Boolean = when (val hold: BluetoothHold = pending.hold) {
         is CommunicationLink -> {
             val classic: Boolean = pending.headset.type == PlatformDeviceType.TYPE_BLUETOOTH_SCO
             withTimeoutOrNull(SCO_WAIT) { hold.state.first { it.routed && (!classic || it.scoConnected) } }
-            hold.state.value.let { if (classic) it.scoConnected else it.routed }
+            hold.state.value.let { if (classic) it.scoConnected && (it.routed || !needsRouted) else it.routed }
         }
         is ScoLink -> withTimeoutOrNull(SCO_WAIT) { hold.connected.first { it } } != null
         else -> false
     }
 
-    /** Until a link that was up goes down, or something else takes the communication device from it. */
-    private suspend fun awaitDown(pending: Link) {
+    /**
+     * Until a link that was up goes down, or something else takes the communication device from it. Returns whether
+     * it had been routed.
+     */
+    private suspend fun awaitDown(pending: Link): Boolean {
+        var routed = false
         when (val hold: BluetoothHold = pending.hold) {
             is CommunicationLink -> {
                 val classic: Boolean = pending.headset.type == PlatformDeviceType.TYPE_BLUETOOTH_SCO
-                var routed = false
                 hold.state.first { state: LinkState ->
                     routed = routed || state.routed
                     routed && !state.routed || classic && !state.scoConnected
@@ -252,13 +265,13 @@ internal class FollowingRoute(
             is ScoLink -> hold.connected.first { !it }
             else -> Unit
         }
+        return routed
     }
 
-    // Lock held. The headset stays connected, so it is left alone until it reconnects or the input is taken again.
-    private fun lost(pending: Link) {
+    // Lock held. The request stays; the fallback microphone records until the link is back or given up.
+    private fun down(pending: Link) {
         if (closed || link !== pending) return
-        failed.add(pending.headset.id)
-        dropLink()
+        pending.up = false
         follow()
     }
 

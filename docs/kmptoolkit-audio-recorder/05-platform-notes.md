@@ -125,10 +125,12 @@ written as the audio arrives.
   headset asks for the communication device and mode (below Android 12: SCO) through the same shared owners as
   `BluetoothHeadset`, only while it is the chosen source, and they are given back when it leaves, a higher kind takes
   over or the recording stops; a pause keeps them. The link is waited for at most 4 s without holding the recording (a
-  classic headset needs its call link up, being routed is not enough); a headset whose link was refused, never came up
-  or went down again (its call button, another app taking the communication device) is left alone until it reconnects,
-  a releasing pause ends or a call is over. Where Bluetooth is not in the list, or no headset is held, the built-in
-  output is requested while the call mode is held, so that echo cancellation does not move the call to a headset.
+  classic headset needs its call link up, being routed is not enough). A link that goes down (its call button, another
+  app taking the communication device) is waited for another 4 s while the cable or phone records. A headset whose link
+  was refused or did not come up or back is left alone until it reconnects, a releasing pause ends or a silencing (a
+  call) is over. Where Bluetooth is not in the list, or no headset is held, the built-in output is requested while the
+  call mode is held, so that echo cancellation does not move the call to a headset; an LE headset is left to a live
+  `VoiceCommunication` player that is using it.
   While it is up, the whole app's call audio and, on most devices, its media output move to the headset in call
   quality. Switching during a recording has not been observed on a device.
 - **Playback (`RecordingRequest.playback`).** Without a policy the recording behaves as `PlaybackPolicy()`: a recording

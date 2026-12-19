@@ -50,7 +50,11 @@ public enum class RouteBluetooth {
     /** The owner routes as described at [CommunicationRouteOwner]. */
     FOLLOW,
 
-    /** No Bluetooth device is requested or left to the system: the wished built-in output is, unless a cable is there. */
+    /**
+     * No classic Bluetooth link is requested: the wished built-in output is. An LE headset is avoided too, unless a
+     * player's wish (a fallback one) is live: then nothing is requested and its call audio stays where the system
+     * routes it.
+     */
     AVOID,
 
     /** The caller has its own communication device request for a headset: the owner requests nothing. */
@@ -81,8 +85,8 @@ internal enum class RouteTarget { SPEAKER, EARPIECE, CLASSIC_BLUETOOTH }
 
 /** The platform side of the route, behind a seam so a test needs no device. */
 internal interface RoutePlatform {
-    /** With [bluetooth] false, what is connected besides Bluetooth headsets. */
-    fun headset(bluetooth: Boolean): CallHeadset
+    /** What is connected, leaving classic Bluetooth and LE headsets out where [classic] or [le] is false. */
+    fun headset(classic: Boolean, le: Boolean): CallHeadset
 
     /** Routes call audio to [target] until closed; `null` when the system refuses. */
     fun route(target: RouteTarget): AutoCloseable?
@@ -153,7 +157,9 @@ internal class DefaultCommunicationRouteOwner(
         val wish: Wish = leading() ?: return null
         if (!mode.communicating) return null
         if (wishes.any { it.use == RouteBluetooth.HELD }) return null
-        return when (platform.headset(bluetooth = wishes.none { it.use == RouteBluetooth.AVOID })) {
+        val avoid: Boolean = wishes.any { it.use == RouteBluetooth.AVOID }
+        // A player's LE earbuds are not taken from it for the sake of a recording that pins its own microphone.
+        return when (platform.headset(classic = !avoid, le = !avoid || wishes.any { it.fallback })) {
             CallHeadset.SYSTEM_ROUTED -> null
             CallHeadset.CLASSIC_BLUETOOTH -> RouteTarget.CLASSIC_BLUETOOTH
             CallHeadset.NONE -> builtIn(wish)
@@ -216,9 +222,10 @@ internal class AndroidRoutePlatform(
     private var scoRoutes: Int = 0
     private var scoBefore: Boolean = false
 
-    override fun headset(bluetooth: Boolean): CallHeadset {
+    override fun headset(classic: Boolean, le: Boolean): CallHeadset {
         val types: List<Int> = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type }
-            .filter { bluetooth || it != AudioDeviceInfo.TYPE_BLE_HEADSET && it != AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+            .filter { classic || it != AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+            .filter { le || it != AudioDeviceInfo.TYPE_BLE_HEADSET }
         return when {
             types.any { it in SYSTEM_ROUTED_HEADSETS } -> CallHeadset.SYSTEM_ROUTED
             AudioDeviceInfo.TYPE_BLUETOOTH_SCO in types -> CallHeadset.CLASSIC_BLUETOOTH

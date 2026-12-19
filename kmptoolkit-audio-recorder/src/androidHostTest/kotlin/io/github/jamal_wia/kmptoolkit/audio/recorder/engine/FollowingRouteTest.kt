@@ -350,14 +350,16 @@ class FollowingRouteTest {
     }
 
     @Test
-    fun `a link that goes down after it was up is given up for the phone`() = runTest {
+    fun `a link that stays down is given up for the phone after the wait`() = runTest {
         follow()
         plug(SCO)
         assertEquals(SCO.id, record.preferred)
 
         link(LinkState(routed = true, scoConnected = false))
-
         assertEquals(BUILT_IN.id, record.preferred)
+        assertEquals("communication(4)", held().last())
+        advanceTimeBy(4_001)
+
         assertEquals(listOf(InputKind.BLUETOOTH_SCO, InputKind.BUILT_IN), kinds())
         assertEquals("communication(4).close", held().last())
         link(UP)
@@ -365,11 +367,29 @@ class FollowingRouteTest {
     }
 
     @Test
-    fun `an le headset that loses the communication device and an sco link that drops are given up`() = runTest {
+    fun `a link that comes back within the wait keeps its headset`() = runTest {
+        follow()
+        plug(SCO)
+
+        for (drop in listOf(LinkState(routed = true, scoConnected = false), LinkState(routed = false, scoConnected = true))) {
+            link(drop)
+            assertEquals(BUILT_IN.id, record.preferred)
+            advanceTimeBy(1_000)
+            link(UP)
+            assertEquals(SCO.id, record.preferred)
+        }
+        advanceTimeBy(10_000)
+
+        assertEquals(listOf("communication(4)"), held())
+    }
+
+    @Test
+    fun `an le headset that loses the communication device and an sco link that stays down are given up`() = runTest {
         val route = follow()
         plug(BLE)
         link(LinkState(routed = false, scoConnected = false))
         assertEquals(BUILT_IN.id, record.preferred)
+        advanceTimeBy(4_001)
         assertEquals("communication(5).close", held().last())
         route.close()
 
@@ -382,8 +402,9 @@ class FollowingRouteTest {
         assertEquals(SCO.id, record.preferred)
         bluetooth.sco.value = false
         runCurrent()
-
         assertEquals(BUILT_IN.id, record.preferred)
+        advanceTimeBy(4_001)
+
         assertEquals("sco.stop", held().last())
     }
 
@@ -404,6 +425,7 @@ class FollowingRouteTest {
         val route = follow()
         plug(SCO)
         link(DOWN)
+        advanceTimeBy(4_001)
         assertEquals(BUILT_IN.id, record.preferred)
 
         bluetooth.link.value = UP
@@ -491,5 +513,31 @@ class FollowingRouteTest {
             unplug(SCO)
             bluetooth.link.value = DOWN
         }
+    }
+
+    @Test
+    fun `only the end of a silencing tries a given up headset again`() = runTest {
+        bluetooth.link.value = DOWN
+        catalog.present.add(SCO)
+        bluetooth.offered = listOf(SCO)
+        val harness = CaptureHarness()
+        val engine = harness.engine(routing = routing())
+        engine.open(EngineOpenSpec(request { selection = InputSelection.ConnectedHeadset() }, 1), harness.sink)
+        engine.start()
+        advanceTimeBy(4_001)
+        val silence: (Boolean) -> Unit = checkNotNull(harness.records.built.single().silence)
+
+        // Every configuration change of the record says "not silenced", also the reroute a given up link causes.
+        repeat(3) { silence(false) }
+        runCurrent()
+        assertEquals(listOf("communication(4)", "communication(4).close"), held())
+
+        silence(true)
+        silence(false)
+        silence(false)
+        runCurrent()
+
+        assertEquals(listOf("communication(4)", "communication(4).close", "communication(4)"), held())
+        engine.close()
     }
 }

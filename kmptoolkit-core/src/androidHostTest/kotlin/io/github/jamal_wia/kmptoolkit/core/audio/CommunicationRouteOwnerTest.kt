@@ -23,7 +23,14 @@ private class FakeRoutes : RoutePlatform {
     /** What is connected once Bluetooth is left aside. */
     var besidesBluetooth: CallHeadset = CallHeadset.NONE
 
-    override fun headset(bluetooth: Boolean): CallHeadset = if (bluetooth) connected else besidesBluetooth
+    /** An LE headset is connected: the system routes a call to it. */
+    var leHeadset: Boolean = false
+
+    override fun headset(classic: Boolean, le: Boolean): CallHeadset = when {
+        leHeadset && le -> CallHeadset.SYSTEM_ROUTED
+        classic -> connected
+        else -> besidesBluetooth
+    }
 
     override fun route(target: RouteTarget): AutoCloseable? {
         if (refuse || target in refusedTargets) return null
@@ -222,5 +229,19 @@ class CommunicationRouteOwnerTest {
         assertEquals(listOf(RouteTarget.SPEAKER), platform.routed)
         wish.release()
         assertEquals(listOf(RouteTarget.CLASSIC_BLUETOOTH), platform.routed)
+    }
+
+    @Test
+    fun anAvoidingWishKeepsAnLeHeadsetForAPlayerAndNotForItself() {
+        platform.leHeadset = true
+        call()
+        owner.wish(BuiltInOutput.LOUDSPEAKER, RouteBluetooth.AVOID)
+        assertEquals(listOf(RouteTarget.SPEAKER), platform.routed)
+
+        val player: CommunicationRouteWish = owner.wish(BuiltInOutput.LOUDSPEAKER, fallback = true)
+        assertEquals(emptyList(), platform.routed)
+        player.release()
+
+        assertEquals(listOf(RouteTarget.SPEAKER), platform.routed)
     }
 }
