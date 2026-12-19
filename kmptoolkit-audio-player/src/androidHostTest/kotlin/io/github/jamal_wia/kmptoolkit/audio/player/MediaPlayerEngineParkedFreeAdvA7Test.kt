@@ -142,7 +142,11 @@ class MediaPlayerEngineParkedFreeAdvA7Test {
         assertTrue(first !== second)
         assertEquals(1, engine.queuedFrees, "control: the first free is still outstanding")
         engine.release()
-        pumpLooperUntil("the second handle's own free", bound = 10.seconds) { second.shadow().releases.get() >= 1 }
+        // The shadow counts a release on entry and the engine uncounts a free only after the platform call returned, so
+        // both are awaited: the second free is finished when its count is gone, not when its release began.
+        pumpLooperUntil("the second handle's own free", bound = 10.seconds) {
+            second.shadow().releases.get() >= 1 && engine.queuedFrees == 1
+        }
         assertEquals(1, engine.queuedFrees, "only the parked first free is left")
         assertEquals(1, first.shadow().releases.get(), "the first handle is inside its one free")
 
@@ -267,7 +271,9 @@ class MediaPlayerEngineParkedFreeAdvA7Test {
             letQueuedFreesRun(engineA)
         }
         assertEquals(1, live.shadow().releases.get(), "the queued free ran once")
-        pumpLooperUntil("the orphan's own free", bound = 10.seconds) { created.size == 2 && created[1].shadow().releases.get() >= 1 }
+        pumpLooperUntil("the orphan's own free", bound = 10.seconds) {
+            created.size == 2 && created[1].shadow().releases.get() >= 1 && engineB.queuedFrees == 0
+        }
         assertEquals(1, created[1].shadow().releases.get(), "the abandoned open freed its handle once")
         assertEquals(0, engineA.queuedFrees)
         assertEquals(0, engineB.queuedFrees)
