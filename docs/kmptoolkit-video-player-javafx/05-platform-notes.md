@@ -224,7 +224,9 @@ asks the application's class loader before this, in a lookup it can abandon, so 
   ready, or right after a play) plays from exactly where it was paused with no native seek, and the speed
   is given as one away-and-back once the playhead has moved about 200 ms at normal speed (counted only as far as
   the clock allows: the first reported time after a resume can be stale, and a tick that runs ahead of the clock (or
-  behind its anchor) restarts the count; the speed is given on a tick of the playhead, so a little later). For that
+  behind its anchor) restarts the count; the speed is given on a tick of the playhead, so a little later. Uneven
+  reports from a player that plays on cannot restart it forever: from about a second after the first report, a playhead
+  that has gone 200 ms forward over half a second gets the speed too, and one that stands still never does). For that
   time the playhead advances at normal speed, then the reported time catches up; right after the speed is given, the
   reported time stood still for about a quarter of a second (0.24 to 0.32 s, estimated from the 2x line after it) in
   all 14 resumes of the probe run before it advanced at the new speed (macOS), and the reported time right after a pause can lag the decoder by about 0.4 to 0.55 s (421 to 538 ms in two probe runs); a pause
