@@ -48,6 +48,7 @@ class TypeHygieneRound9Test {
         ExplanationMoment.Restricted -> "restricted"
         is ExplanationMoment.ServiceDisabled -> "service-" + moment.service.name
         ExplanationMoment.HardwareAbsent -> "hardware"
+        is ExplanationMoment.NotificationChannelDisabled -> "channel-" + moment.groupBlocked
     }
 
     private fun describe(reason: NotGrantedReason): String = when (reason) {
@@ -61,6 +62,7 @@ class TypeHygieneRound9Test {
         is NotGrantedReason.ServiceDisabled -> "service-" + reason.service.name
         NotGrantedReason.Unavailable -> "unavailable"
         NotGrantedReason.SettingsUnavailable -> "no-screen"
+        is NotGrantedReason.NotificationChannelDisabled -> "channel-" + reason.groupBlocked
     }
 
     /**
