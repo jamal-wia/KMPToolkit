@@ -166,6 +166,44 @@ class DocSamplesCompileAndRunTest {
         assertEquals(expected, microphone.start())
     }
 
+    @Test
+    fun `the channel and NFC samples stop at their moments`() = runTest {
+        val controller = FakePermissionController(defaultStatus = PermissionStatus.Granted)
+        controller.setAvailability(
+            CommonPermission.NotificationChannel("orders"),
+            PermissionAvailability.NotificationChannelDisabled(groupBlocked = false),
+        )
+        controller.setAvailability(
+            CommonPermission.Nfc,
+            PermissionAvailability.ServiceDisabled(DeviceService.Nfc, canOpenSettings = true),
+        )
+        val orderUpdates = PermissionRequestFlow(
+            permission = CommonPermission.NotificationChannel("orders"),
+            controller = controller,
+            policy = ExplanationPolicy(notificationChannelDisabled = AvailabilityHandling.Explain),
+        )
+        val tagReader = PermissionRequestFlow(
+            permission = CommonPermission.Nfc,
+            controller = controller,
+            policy = ExplanationPolicy(serviceDisabled = AvailabilityHandling.Explain),
+        )
+
+        assertEquals(
+            PermissionFlowState.AwaitingExplanation(
+                ExplanationMoment.NotificationChannelDisabled(groupBlocked = false),
+                ExplanationNext.AppSettings,
+            ),
+            orderUpdates.start(),
+        )
+        assertEquals(
+            PermissionFlowState.AwaitingExplanation(
+                ExplanationMoment.ServiceDisabled(DeviceService.Nfc),
+                ExplanationNext.ServiceSettings,
+            ),
+            tagReader.start(),
+        )
+    }
+
     // ---- 02-getting-started ------------------------------------------------------------------------------
 
     @Test

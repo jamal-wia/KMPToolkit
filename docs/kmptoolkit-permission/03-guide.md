@@ -85,7 +85,8 @@ any moment and call `explanationDeclined()` when the user closes it.
 | `PartialOnly` | a `Limited` grant, and the flow requires full access | widening it |
 | `Restricted` | parental controls or a device policy | nothing |
 | `HardwareAbsent` | no such hardware | hide the feature |
-| `ServiceDisabled(service)` | location or Bluetooth is off | turning it on |
+| `ServiceDisabled(service)` | location, Bluetooth or NFC is off | turning it on |
+| `NotificationChannelDisabled(groupBlocked)` | the notification channel, or its group, is off | turning it on |
 | `Unavailable` | not on this OS, or not declared | hide the feature |
 | `SettingsUnavailable` | the settings or service screen an explanation leads to could not be opened | a hint where to find it |
 
@@ -112,6 +113,7 @@ ExplanationPolicy(
     restricted = false,
     serviceDisabled = AvailabilityHandling.Ignore,         // Explain, End, Ignore
     hardwareAbsent = AvailabilityHandling.End,
+    notificationChannelDisabled = AvailabilityHandling.Ignore,
 )
 ```
 
@@ -176,6 +178,38 @@ Asking for `CommonPermission.Location` in its own flow first avoids the ending a
 
 With `hardwareAbsent = Ignore` the flow goes on as if the hardware were there; on an iOS device without
 motion hardware it then reaches the settings-only moment, because a request would show nothing.
+
+## Notification channels and NFC
+
+Two entries are about a switch more than about a grant. Like every switch they are **ignored by
+default**: a flow reports `Granted` while the channel or NFC is off, until the policy asks it to look.
+
+```kotlin
+// The channel is the app's: create it first (yourself, or by posting with kmptoolkit-notification).
+val orderUpdates = PermissionRequestFlow(
+    permission = CommonPermission.NotificationChannel("orders"),
+    controller = controller,
+    policy = ExplanationPolicy(notificationChannelDisabled = AvailabilityHandling.Explain),
+)
+
+val tagReader = PermissionRequestFlow(
+    permission = CommonPermission.Nfc,
+    controller = controller,
+    policy = ExplanationPolicy(serviceDisabled = AvailabilityHandling.Explain),
+)
+```
+
+**A channel** is asked like `Notifications` (one grant, shared by every channel value), and looked at
+only after a usable grant, since the app-wide switch overrides every channel. The moment is
+`NotificationChannelDisabled(groupBlocked)` with `next = AppSettings`: accepting opens the channel's
+page, or the app's notification page when the channel's group is what is off. A group switched back on
+with the channel still off is a new moment. A channel that does not exist yet reads available. iOS has
+no per-category switch, so the flow behaves exactly as a `Notifications` flow there.
+
+**NFC** has no runtime grant: nothing is asked. With NFC off the moment is `ServiceDisabled(Nfc)` and
+accepting shows the in-place NFC panel (Android 10+) or the NFC settings. A device without NFC (any
+iPad, the Simulator, some phones) ends at `NotGranted(HardwareAbsent)`. iOS has no NFC switch.
+Declarations are in [platform notes](05-platform-notes.md#common-permissions).
 
 ## Returning from settings
 

@@ -30,6 +30,8 @@ import platform.UIKit.UIApplicationOpenNotificationSettingsURLString
 import platform.UIKit.UIApplicationOpenSettingsURLString
 import platform.UserNotifications.UNAuthorizationStatus
 
+private const val NFC_UNREADABLE: String = "NFC reading availability"
+
 /**
  * Creates the iOS [PermissionController].
  *
@@ -54,7 +56,9 @@ import platform.UserNotifications.UNAuthorizationStatus
  *
  * [PermissionController.availability] reports Location Services switched off, a missing camera or motion
  * coprocessor, and - only once Bluetooth is authorized, so that reading it never prompts - Bluetooth
- * switched off or absent. The microphone is always available: every iPhone and iPad has one built in, and
+ * switched off or absent, and a device without an NFC reader for [CommonPermission.Nfc]. A
+ * [CommonPermission.NotificationChannel] is [CommonPermission.Notifications] in every respect: iOS has no
+ * per-category switch. The microphone is always available: every iPhone and iPad has one built in, and
  * whether the audio route has an input right now is not a lasting fact about the hardware.
  *
  * @param options how notifications are asked for, and the purpose key of the temporary full accuracy upgrade.
@@ -100,6 +104,7 @@ internal class IosPermissionController(
     private val reportedMissing: MutableStateFlow<Set<String>> = MutableStateFlow(emptySet())
 
     override suspend fun check(permission: Permission): PermissionStatus {
+        val permission: Permission = permission.unaliased()
         val missing: String = missingUsageDescription(permission) ?: return PermissionStatus.Unavailable
         if (missing.isNotEmpty()) return PermissionStatus.Unavailable
         return currentStatus(permission)
@@ -135,6 +140,7 @@ internal class IosPermissionController(
             .distinctUntilChanged()
 
     override suspend fun availability(permission: Permission): PermissionAvailability = when (permission) {
+        CommonPermission.Nfc -> nfcAvailability()
         CommonPermission.Location, CommonPermission.LocationBackground ->
             if (port.locationServicesEnabled()) {
                 PermissionAvailability.Available
@@ -152,6 +158,15 @@ internal class IosPermissionController(
             bluetoothAvailability(permission)
         CommonPermission.MotionActivity -> availableIf(port.isMotionActivityAvailable())
         else -> PermissionAvailability.Available
+    }
+
+    /** iOS has no NFC switch: the only thing to read is whether the device has a reader. */
+    private fun nfcAvailability(): PermissionAvailability {
+        val reading: Boolean? = port.isNfcReadingAvailable()
+        if (reading == null && markReported(NFC_UNREADABLE)) {
+            logger.w { "Could not read whether this device reads NFC tags; read as available" }
+        }
+        return availableIf(reading != false)
     }
 
     private fun availableIf(hardwarePresent: Boolean): PermissionAvailability =
@@ -178,6 +193,7 @@ internal class IosPermissionController(
      * [PermissionStatus.Unavailable], from which nothing shows.
      */
     override fun requestSurface(permission: Permission, status: PermissionStatus): RequestSurface {
+        val permission: Permission = permission.unaliased()
         if (usageDescriptionKeys(permission) == null || !asksFrom(permission, status)) return RequestSurface.None
         val nothingToUpgrade: Boolean = permission == CommonPermission.Notifications &&
             notificationOptionsToAsk(upgrading = status == PermissionStatus.Limited).isEmpty()
@@ -192,6 +208,8 @@ internal class IosPermissionController(
     private fun asksFrom(permission: Permission, status: PermissionStatus): Boolean = when {
         // Motion activity is asked by querying it, and there is nothing to answer without the hardware.
         permission == CommonPermission.MotionActivity && !port.isMotionActivityAvailable() -> false
+        // There is no NFC prompt: the reader session is what the user sees, and it asks nothing.
+        permission == CommonPermission.Nfc -> false
         status == PermissionStatus.NotDetermined || status is PermissionStatus.Denied -> true
         else -> status == PermissionStatus.Limited && permission.upgradesFromLimited()
     }
@@ -199,10 +217,12 @@ internal class IosPermissionController(
     /** iOS has a public link to the app's own page only; there is none to the Bluetooth switch. */
     override fun openServiceSettings(service: DeviceService): Boolean = when (service) {
         DeviceService.Location -> openSettingsPage(UIApplicationOpenSettingsURLString)
-        DeviceService.Bluetooth -> false
+        // No NFC switch exists, so no ServiceDisabled(Nfc) is ever reported here.
+        DeviceService.Bluetooth, DeviceService.Nfc -> false
     }
 
     override fun openSettings(permission: Permission): Boolean {
+        val permission: Permission = permission.unaliased()
         if (missingUsageDescription(permission) == null) return false
         // The notification page itself, where this OS has a URL for it (iOS 15.4+); the app's page
         // otherwise, which has a Notifications row.
@@ -226,10 +246,18 @@ internal class IosPermissionController(
      * Bluetooth entry, and one events authorization for both calendar entries.
      */
     private fun Permission.statusSource(): Permission = when (this) {
+        is CommonPermission.NotificationChannel -> CommonPermission.Notifications
         CommonPermission.BluetoothScan, CommonPermission.BluetoothAdvertise -> CommonPermission.BluetoothConnect
         CommonPermission.CalendarWriteOnly -> CommonPermission.Calendar
         else -> this
     }
+
+    /**
+     * A notification channel is the notification permission in everything but [availability]: iOS has no
+     * per-category switch. Unlike [statusSource] this stands for the whole entry, keys and dialog included.
+     */
+    private fun Permission.unaliased(): Permission =
+        if (this is CommonPermission.NotificationChannel) CommonPermission.Notifications else this
 
     /**
      * The `Info.plist` key [permission] needs and the app lacks: `""` when nothing is missing, `null`
@@ -248,7 +276,7 @@ internal class IosPermissionController(
 
     /** The purpose strings a request for [permission] needs; `null` for a type this controller does not know. */
     private fun usageDescriptionKeys(permission: Permission): List<String>? = when (permission) {
-        CommonPermission.Notifications -> emptyList()
+        CommonPermission.Notifications, is CommonPermission.NotificationChannel -> emptyList()
         CommonPermission.Microphone -> listOf("NSMicrophoneUsageDescription")
         CommonPermission.Camera -> listOf("NSCameraUsageDescription")
         CommonPermission.Location -> listOf("NSLocationWhenInUseUsageDescription")
@@ -266,6 +294,7 @@ internal class IosPermissionController(
         CommonPermission.CalendarWriteOnly ->
             listOf(if (isIosAtLeast(17)) "NSCalendarsWriteOnlyAccessUsageDescription" else "NSCalendarsUsageDescription")
         CommonPermission.MotionActivity -> listOf("NSMotionUsageDescription")
+        CommonPermission.Nfc -> listOf("NFCReaderUsageDescription")
         IosPermission.Tracking -> listOf("NSUserTrackingUsageDescription")
         IosPermission.SpeechRecognition -> listOf("NSSpeechRecognitionUsageDescription")
         IosPermission.Reminders ->
@@ -294,6 +323,8 @@ internal class IosPermissionController(
         CommonPermission.Calendar -> calendarStatus(port.calendarAuthorization(), writeOnly = false)
         CommonPermission.CalendarWriteOnly -> calendarStatus(port.calendarAuthorization(), writeOnly = true)
         CommonPermission.MotionActivity -> motionActivityStatus(port.motionAuthorization())
+        // No authorization exists: the purpose string, checked by the caller, is all an app needs.
+        CommonPermission.Nfc -> PermissionStatus.Granted
         IosPermission.Tracking -> trackingStatus(port.trackingAuthorization())
         IosPermission.SpeechRecognition -> speechRecognitionStatus(port.speechRecognitionAuthorization())
         IosPermission.Reminders -> remindersStatus(port.remindersAuthorization())
@@ -305,7 +336,8 @@ internal class IosPermissionController(
     private suspend fun requestOne(permission: Permission): PermissionStatus =
         requestDialog(permission).also { requestsResolved.tryEmit(permission.statusSource()) }
 
-    private suspend fun requestDialog(permission: Permission): PermissionStatus {
+    private suspend fun requestDialog(requested: Permission): PermissionStatus {
+        val permission: Permission = requested.unaliased()
         val current: PermissionStatus = check(permission)
         if (!asksFrom(permission, current)) return current
         return when (permission) {

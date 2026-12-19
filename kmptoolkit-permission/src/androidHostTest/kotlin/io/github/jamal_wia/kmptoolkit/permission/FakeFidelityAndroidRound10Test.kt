@@ -2,8 +2,12 @@ package io.github.jamal_wia.kmptoolkit.permission
 
 import android.Manifest
 import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationChannelGroup
+import android.app.NotificationManager
 import android.content.pm.PackageManager
 import android.location.LocationManager
+import android.nfc.NfcAdapter
 import io.github.jamal_wia.kmptoolkit.activity.SystemScreenKind
 import io.github.jamal_wia.kmptoolkit.activity.SystemScreenRequest
 import android.os.Looper
@@ -19,9 +23,30 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowNfcAdapter
+import org.robolectric.util.ReflectionHelpers
 
 /** The real Android controller as a [FidelityWorld]: dialogs go through a host the test holds up and answers. */
-class AndroidWorld(private val app: Application) : DeviceWorld {
+class AndroidWorld(private val app: Application) : ChannelWorld {
+
+    override fun channelSwitches(channel: CommonPermission.NotificationChannel, channelOn: Boolean, groupOn: Boolean) {
+        val manager: NotificationManager = app.getSystemService(NotificationManager::class.java)
+        val group = NotificationChannelGroup("shop", "Shop")
+        ReflectionHelpers.callInstanceMethod<Any>(
+            group,
+            "setBlocked",
+            ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType, !groupOn),
+        )
+        manager.createNotificationChannelGroup(group)
+        if (manager.getNotificationChannel(channel.channelId) == null) {
+            val created = NotificationChannel(channel.channelId, "Orders", NotificationManager.IMPORTANCE_DEFAULT)
+            created.group = "shop"
+            manager.createNotificationChannel(created)
+        }
+        // What the user's switch does: the app cannot change an existing channel by creating it again.
+        manager.getNotificationChannel(channel.channelId).importance =
+            if (channelOn) NotificationManager.IMPORTANCE_DEFAULT else NotificationManager.IMPORTANCE_NONE
+    }
 
     private val answers: MutableMap<String, Boolean> = mutableMapOf()
     private val pending: MutableList<Pair<List<String>, (Map<String, Boolean>) -> Unit>> = mutableListOf()
@@ -54,6 +79,9 @@ class AndroidWorld(private val app: Application) : DeviceWorld {
         cameraPresent(true)
         shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_LOCATION, true)
         locationService(true)
+        // NFC is the manifest's and the device's: declared, present and switched on.
+        shadowOf(app).grantPermissions(Manifest.permission.NFC)
+        nfcReaderPresent(true)
     }
 
     override val supported: Set<PreState> = PreState.entries.toSet()
@@ -121,7 +149,9 @@ class AndroidWorld(private val app: Application) : DeviceWorld {
     val screenKinds: List<SystemScreenKind> get() = screens.map { it.kind }
 
     override fun grantInSettings(permission: Permission) {
-        if (permission == CommonPermission.Location) {
+        if (permission is CommonPermission.NotificationChannel) {
+            shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        } else if (permission == CommonPermission.Location) {
             shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         } else {
             shadowOf(app).grantPermissions(string(permission))
@@ -134,6 +164,12 @@ class AndroidWorld(private val app: Application) : DeviceWorld {
 
     override fun cameraPresent(present: Boolean) {
         shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, present)
+    }
+
+    override fun nfcReaderPresent(present: Boolean) {
+        shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_NFC, present)
+        ShadowNfcAdapter.setNfcHardwareExists(true)
+        shadowOf(NfcAdapter.getDefaultAdapter(app)).setEnabled(true)
     }
 
     override fun returnToApp() {
@@ -235,6 +271,19 @@ class FakeFidelityAndroidRound10Test {
                     RequestSurface.SystemDialog,
                     refused.controller.requestSurface(CommonPermission.Camera, refused.controller.check(CommonPermission.Camera)),
                 )
+            }
+        }
+    }
+
+    @Test
+    fun `a switched off channel and group read the same on the real Android controller and on the fake`() {
+        runBlocking {
+            withTimeout(30_000) {
+                val fake: List<String> = FidelityScenarios.switchedChannel(
+                    FakeDeviceWorld(FakeWorld { repeat(20) { yield() } }),
+                )
+                val real: List<String> = FidelityScenarios.switchedChannel(AndroidWorld(app))
+                assertEquals(fake, real)
             }
         }
     }

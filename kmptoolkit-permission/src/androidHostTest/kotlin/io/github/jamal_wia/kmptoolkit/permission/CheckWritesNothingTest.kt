@@ -43,7 +43,10 @@ class CheckWritesNothingTest {
             shadowOf(application).grantPermissions(*granted.toTypedArray())
             val controller: AndroidPermissionController = testController(context = application, storage = storage, sdkInt = sdk)
             repeat(5) {
-                for (entry in CommonPermission.entries) controller.check(entry)
+                for (entry in CommonPermission.entries + CommonPermission.NotificationChannel("x")) {
+                    controller.check(entry)
+                    controller.availability(entry)
+                }
             }
             assertEquals(0, storage.writes, "API $sdk: checking granted entries wrote to the storage")
         }

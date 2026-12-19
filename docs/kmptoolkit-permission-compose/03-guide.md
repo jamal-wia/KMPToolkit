@@ -58,3 +58,6 @@ Also call `refresh()` when the screen resumes, for example with `LifecycleResume
 and `decline()`. The first answer counts: a double tap, a dismiss after a confirm, or an answer to a
 question the flow has left, do nothing. Where `next` is `ExplanationNext.None`, show a single
 acknowledging button.
+
+**One saved flow per channel.** The saved state is keyed by `permission.id`, so flows for two
+`CommonPermission.NotificationChannel` values never restore into each other.

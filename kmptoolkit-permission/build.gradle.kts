@@ -12,12 +12,12 @@ kmptoolkitPublish {
     pomDescription.set(
         "One PermissionController for every grant an app asks for on Android and iOS: runtime " +
             "permissions shared by both platforms (notifications, microphone, camera, location, " +
-            "photos, contacts, calendar, motion, Bluetooth), Android special access, roles and device " +
+            "photos, contacts, calendar, motion, Bluetooth, NFC, notification channels), Android special access, roles and device " +
             "admins, and iOS tracking, speech, reminders and Focus — with a PermissionStatus that " +
             "tells a first refusal from a permanent one and a limited, restricted or unavailable " +
             "permission from a refusal, batch requests, observation, and a headless " +
             "PermissionRequestFlow that stops at each moment to explain (refusal, settings, partial " +
-            "grant, a switched-off service, missing hardware) and says why it ended. It " +
+            "grant, a switched-off service or notification channel, missing hardware) and says why it ended. It " +
             "ships no UI and no copy, declares no permission in its own manifest, and derives its " +
             "stored flags from your own application id."
     )

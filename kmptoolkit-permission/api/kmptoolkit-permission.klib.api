@@ -33,6 +33,7 @@ final enum class io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling 
 final enum class io.github.jamal_wia.kmptoolkit.permission/DeviceService : kotlin/Enum<io.github.jamal_wia.kmptoolkit.permission/DeviceService> { // io.github.jamal_wia.kmptoolkit.permission/DeviceService|null[0]
     enum entry Bluetooth // io.github.jamal_wia.kmptoolkit.permission/DeviceService.Bluetooth|null[0]
     enum entry Location // io.github.jamal_wia.kmptoolkit.permission/DeviceService.Location|null[0]
+    enum entry Nfc // io.github.jamal_wia.kmptoolkit.permission/DeviceService.Nfc|null[0]
 
     final val entries // io.github.jamal_wia.kmptoolkit.permission/DeviceService.entries|#static{}entries[0]
         final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.jamal_wia.kmptoolkit.permission/DeviceService> // io.github.jamal_wia.kmptoolkit.permission/DeviceService.entries.<get-entries>|<get-entries>#static(){}[0]
@@ -98,6 +99,21 @@ abstract interface io.github.jamal_wia.kmptoolkit.permission/PermissionControlle
 }
 
 sealed interface io.github.jamal_wia.kmptoolkit.permission/CommonPermission : io.github.jamal_wia.kmptoolkit.permission/Permission { // io.github.jamal_wia.kmptoolkit.permission/CommonPermission|null[0]
+    final class NotificationChannel : io.github.jamal_wia.kmptoolkit.permission/CommonPermission { // io.github.jamal_wia.kmptoolkit.permission/CommonPermission.NotificationChannel|null[0]
+        constructor <init>(kotlin/String) // io.github.jamal_wia.kmptoolkit.permission/CommonPermission.NotificationChannel.<init>|<init>(kotlin.String){}[0]
+
+        final val channelId // io.github.jamal_wia.kmptoolkit.permission/CommonPermission.NotificationChannel.channelId|{}channelId[0]
+            final fun <get-channelId>(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/CommonPermission.NotificationChannel.channelId.<get-channelId>|<get-channelId>(){}[0]
+        final val id // io.github.jamal_wia.kmptoolkit.permission/CommonPermission.NotificationChannel.id|{}id[0]
+            final fun <get-id>(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/CommonPermission.NotificationChannel.id.<get-id>|<get-id>(){}[0]
+
+        final fun component1(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/CommonPermission.NotificationChannel.component1|component1(){}[0]
+        final fun copy(kotlin/String = ...): io.github.jamal_wia.kmptoolkit.permission/CommonPermission.NotificationChannel // io.github.jamal_wia.kmptoolkit.permission/CommonPermission.NotificationChannel.copy|copy(kotlin.String){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/CommonPermission.NotificationChannel.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/CommonPermission.NotificationChannel.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/CommonPermission.NotificationChannel.toString|toString(){}[0]
+    }
+
     final object AudioLibrary : io.github.jamal_wia.kmptoolkit.permission/CommonPermission { // io.github.jamal_wia.kmptoolkit.permission/CommonPermission.AudioLibrary|null[0]
         final val id // io.github.jamal_wia.kmptoolkit.permission/CommonPermission.AudioLibrary.id|{}id[0]
             final fun <get-id>(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/CommonPermission.AudioLibrary.id.<get-id>|<get-id>(){}[0]
@@ -211,6 +227,15 @@ sealed interface io.github.jamal_wia.kmptoolkit.permission/CommonPermission : io
         final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/CommonPermission.MotionActivity.toString|toString(){}[0]
     }
 
+    final object Nfc : io.github.jamal_wia.kmptoolkit.permission/CommonPermission { // io.github.jamal_wia.kmptoolkit.permission/CommonPermission.Nfc|null[0]
+        final val id // io.github.jamal_wia.kmptoolkit.permission/CommonPermission.Nfc.id|{}id[0]
+            final fun <get-id>(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/CommonPermission.Nfc.id.<get-id>|<get-id>(){}[0]
+
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/CommonPermission.Nfc.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/CommonPermission.Nfc.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/CommonPermission.Nfc.toString|toString(){}[0]
+    }
+
     final object Notifications : io.github.jamal_wia.kmptoolkit.permission/CommonPermission { // io.github.jamal_wia.kmptoolkit.permission/CommonPermission.Notifications|null[0]
         final val id // io.github.jamal_wia.kmptoolkit.permission/CommonPermission.Notifications.id|{}id[0]
             final fun <get-id>(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/CommonPermission.Notifications.id.<get-id>|<get-id>(){}[0]
@@ -240,6 +265,19 @@ sealed interface io.github.jamal_wia.kmptoolkit.permission/CommonPermission : io
 }
 
 sealed interface io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment { // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment|null[0]
+    final class NotificationChannelDisabled : io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment { // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.NotificationChannelDisabled|null[0]
+        constructor <init>(kotlin/Boolean) // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.NotificationChannelDisabled.<init>|<init>(kotlin.Boolean){}[0]
+
+        final val groupBlocked // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.NotificationChannelDisabled.groupBlocked|{}groupBlocked[0]
+            final fun <get-groupBlocked>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.NotificationChannelDisabled.groupBlocked.<get-groupBlocked>|<get-groupBlocked>(){}[0]
+
+        final fun component1(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.NotificationChannelDisabled.component1|component1(){}[0]
+        final fun copy(kotlin/Boolean = ...): io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.NotificationChannelDisabled // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.NotificationChannelDisabled.copy|copy(kotlin.Boolean){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.NotificationChannelDisabled.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.NotificationChannelDisabled.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.NotificationChannelDisabled.toString|toString(){}[0]
+    }
+
     final class ServiceDisabled : io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment { // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.ServiceDisabled|null[0]
         constructor <init>(io.github.jamal_wia.kmptoolkit.permission/DeviceService) // io.github.jamal_wia.kmptoolkit.permission/ExplanationMoment.ServiceDisabled.<init>|<init>(io.github.jamal_wia.kmptoolkit.permission.DeviceService){}[0]
 
@@ -366,6 +404,19 @@ sealed interface io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason { //
         final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.Declined.toString|toString(){}[0]
     }
 
+    final class NotificationChannelDisabled : io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason { // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.NotificationChannelDisabled|null[0]
+        constructor <init>(kotlin/Boolean) // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.NotificationChannelDisabled.<init>|<init>(kotlin.Boolean){}[0]
+
+        final val groupBlocked // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.NotificationChannelDisabled.groupBlocked|{}groupBlocked[0]
+            final fun <get-groupBlocked>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.NotificationChannelDisabled.groupBlocked.<get-groupBlocked>|<get-groupBlocked>(){}[0]
+
+        final fun component1(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.NotificationChannelDisabled.component1|component1(){}[0]
+        final fun copy(kotlin/Boolean = ...): io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.NotificationChannelDisabled // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.NotificationChannelDisabled.copy|copy(kotlin.Boolean){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.NotificationChannelDisabled.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.NotificationChannelDisabled.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.NotificationChannelDisabled.toString|toString(){}[0]
+    }
+
     final class ServiceDisabled : io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason { // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.ServiceDisabled|null[0]
         constructor <init>(io.github.jamal_wia.kmptoolkit.permission/DeviceService) // io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason.ServiceDisabled.<init>|<init>(io.github.jamal_wia.kmptoolkit.permission.DeviceService){}[0]
 
@@ -436,6 +487,19 @@ sealed interface io.github.jamal_wia.kmptoolkit.permission/NotGrantedReason { //
 }
 
 sealed interface io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability { // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability|null[0]
+    final class NotificationChannelDisabled : io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability { // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.NotificationChannelDisabled|null[0]
+        constructor <init>(kotlin/Boolean) // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.NotificationChannelDisabled.<init>|<init>(kotlin.Boolean){}[0]
+
+        final val groupBlocked // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.NotificationChannelDisabled.groupBlocked|{}groupBlocked[0]
+            final fun <get-groupBlocked>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.NotificationChannelDisabled.groupBlocked.<get-groupBlocked>|<get-groupBlocked>(){}[0]
+
+        final fun component1(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.NotificationChannelDisabled.component1|component1(){}[0]
+        final fun copy(kotlin/Boolean = ...): io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.NotificationChannelDisabled // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.NotificationChannelDisabled.copy|copy(kotlin.Boolean){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.NotificationChannelDisabled.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.NotificationChannelDisabled.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.NotificationChannelDisabled.toString|toString(){}[0]
+    }
+
     final class ServiceDisabled : io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability { // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled|null[0]
         constructor <init>(io.github.jamal_wia.kmptoolkit.permission/DeviceService, kotlin/Boolean, kotlin/Boolean = ...) // io.github.jamal_wia.kmptoolkit.permission/PermissionAvailability.ServiceDisabled.<init>|<init>(io.github.jamal_wia.kmptoolkit.permission.DeviceService;kotlin.Boolean;kotlin.Boolean){}[0]
 
@@ -599,7 +663,7 @@ sealed interface io.github.jamal_wia.kmptoolkit.permission/PermissionStatus { //
 }
 
 final class io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy { // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy|null[0]
-    constructor <init>(kotlin/Boolean = ..., io.github.jamal_wia.kmptoolkit.permission/AfterRefusalExplanation = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling = ..., io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling = ...) // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.<init>|<init>(kotlin.Boolean;io.github.jamal_wia.kmptoolkit.permission.AfterRefusalExplanation;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;io.github.jamal_wia.kmptoolkit.permission.AvailabilityHandling;io.github.jamal_wia.kmptoolkit.permission.AvailabilityHandling){}[0]
+    constructor <init>(kotlin/Boolean = ..., io.github.jamal_wia.kmptoolkit.permission/AfterRefusalExplanation = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling = ..., io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling = ..., io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling = ...) // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.<init>|<init>(kotlin.Boolean;io.github.jamal_wia.kmptoolkit.permission.AfterRefusalExplanation;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;io.github.jamal_wia.kmptoolkit.permission.AvailabilityHandling;io.github.jamal_wia.kmptoolkit.permission.AvailabilityHandling;io.github.jamal_wia.kmptoolkit.permission.AvailabilityHandling){}[0]
 
     final val afterRefusal // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.afterRefusal|{}afterRefusal[0]
         final fun <get-afterRefusal>(): io.github.jamal_wia.kmptoolkit.permission/AfterRefusalExplanation // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.afterRefusal.<get-afterRefusal>|<get-afterRefusal>(){}[0]
@@ -609,6 +673,8 @@ final class io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy { // io.
         final fun <get-beforeSettingsScreen>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.beforeSettingsScreen.<get-beforeSettingsScreen>|<get-beforeSettingsScreen>(){}[0]
     final val hardwareAbsent // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.hardwareAbsent|{}hardwareAbsent[0]
         final fun <get-hardwareAbsent>(): io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.hardwareAbsent.<get-hardwareAbsent>|<get-hardwareAbsent>(){}[0]
+    final val notificationChannelDisabled // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.notificationChannelDisabled|{}notificationChannelDisabled[0]
+        final fun <get-notificationChannelDisabled>(): io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.notificationChannelDisabled.<get-notificationChannelDisabled>|<get-notificationChannelDisabled>(){}[0]
     final val partialGrant // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.partialGrant|{}partialGrant[0]
         final fun <get-partialGrant>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.partialGrant.<get-partialGrant>|<get-partialGrant>(){}[0]
     final val restricted // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.restricted|{}restricted[0]
@@ -621,6 +687,7 @@ final class io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy { // io.
         final fun <get-stillMissingAfterSettings>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.stillMissingAfterSettings.<get-stillMissingAfterSettings>|<get-stillMissingAfterSettings>(){}[0]
 
     final fun component1(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.component1|component1(){}[0]
+    final fun component10(): io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.component10|component10(){}[0]
     final fun component2(): io.github.jamal_wia.kmptoolkit.permission/AfterRefusalExplanation // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.component2|component2(){}[0]
     final fun component3(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.component3|component3(){}[0]
     final fun component4(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.component4|component4(){}[0]
@@ -629,7 +696,7 @@ final class io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy { // io.
     final fun component7(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.component7|component7(){}[0]
     final fun component8(): io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.component8|component8(){}[0]
     final fun component9(): io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.component9|component9(){}[0]
-    final fun copy(kotlin/Boolean = ..., io.github.jamal_wia.kmptoolkit.permission/AfterRefusalExplanation = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling = ..., io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling = ...): io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.copy|copy(kotlin.Boolean;io.github.jamal_wia.kmptoolkit.permission.AfterRefusalExplanation;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;io.github.jamal_wia.kmptoolkit.permission.AvailabilityHandling;io.github.jamal_wia.kmptoolkit.permission.AvailabilityHandling){}[0]
+    final fun copy(kotlin/Boolean = ..., io.github.jamal_wia.kmptoolkit.permission/AfterRefusalExplanation = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling = ..., io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling = ..., io.github.jamal_wia.kmptoolkit.permission/AvailabilityHandling = ...): io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.copy|copy(kotlin.Boolean;io.github.jamal_wia.kmptoolkit.permission.AfterRefusalExplanation;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;io.github.jamal_wia.kmptoolkit.permission.AvailabilityHandling;io.github.jamal_wia.kmptoolkit.permission.AvailabilityHandling;io.github.jamal_wia.kmptoolkit.permission.AvailabilityHandling){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.permission/ExplanationPolicy.toString|toString(){}[0]

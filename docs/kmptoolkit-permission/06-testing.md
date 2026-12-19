@@ -61,6 +61,9 @@ own tests:
   `Location` and `LocationBackground` both. iOS reports a location permission as refused while Location
   Services are off; to test that shape, set the status to `PermanentlyDenied` and the availability to
   `ServiceDisabled(Location, canOpenSettings = true, readsAsRefusal = true)`.
+- **A channel value is its own entry.** The real controllers answer `NotificationChannel(id)` with the
+  status of `Notifications`; the fake does not. Script the channel value itself (and `Notifications`
+  too if your code reads both).
 - **Requests are serialized**, as the real controllers' are. With `holdRequests`, a test can look at
   your code while the system UI is "up", cancel the request then, or check that a second request
   waits.
@@ -185,6 +188,7 @@ Script the obstacle, pass the policy that stops for it, and assert the moment an
 | `Restricted` | `setStatus(p, Restricted)` | `restricted = true` |
 | `ServiceDisabled` | `setStatus(p, Granted)`, `setAvailability(p, ServiceDisabled(Location, true))` | `serviceDisabled = Explain` |
 | `HardwareAbsent` | `setAvailability(p, HardwareAbsent)` | `hardwareAbsent = Explain` |
+| `NotificationChannelDisabled` | `setStatus(channel, Granted)`, `setAvailability(channel, NotificationChannelDisabled(false))` | `notificationChannelDisabled = Explain` |
 
 ```kotlin
 @Test

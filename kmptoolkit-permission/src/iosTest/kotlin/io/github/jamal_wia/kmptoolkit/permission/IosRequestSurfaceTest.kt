@@ -32,8 +32,10 @@ class IosRequestSurfaceTest {
     private fun assertSurfaces(controller: PermissionController, fromLimited: Set<Permission>) {
         entries.forEach { permission: Permission ->
             statuses.forEach { status: PermissionStatus ->
-                val asks: Boolean = status == PermissionStatus.NotDetermined || status is PermissionStatus.Denied ||
-                    (status == PermissionStatus.Limited && permission in fromLimited)
+                // NFC has no prompt at all.
+                val asks: Boolean = permission != CommonPermission.Nfc &&
+                    (status == PermissionStatus.NotDetermined || status is PermissionStatus.Denied ||
+                        (status == PermissionStatus.Limited && permission in fromLimited))
                 val expected: RequestSurface = if (asks) RequestSurface.SystemDialog else RequestSurface.None
                 assertEquals(expected, controller.requestSurface(permission, status), "$permission from $status")
             }

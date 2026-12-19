@@ -380,6 +380,8 @@ class ChaosIosAuthorizationPort : IosAuthorizationPort {
 
     override fun isMotionActivityAvailable(): Boolean = true
 
+    override fun isNfcReadingAvailable(): Boolean? = true
+
     override suspend fun requestMotionActivity() = suspendingRequest("requestMotionActivity")
 
     override fun trackingAuthorization(): ATTrackingManagerAuthorizationStatus {

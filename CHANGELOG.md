@@ -73,6 +73,8 @@ reshaped around the moments an app explains. Migration recipes:
   stop at `BeforeSettingsScreen` by default. On iOS, a location permission missing while Location Services
   are off (refused or never asked) stops at the service moment without asking, whatever `serviceDisabled` says.
 - `kmptoolkit-permission` (Android): a `SystemScreenLauncher` can receive the new `ServiceSettingsScreen` kind.
+- `kmptoolkit-permission`: the new `DeviceService.Nfc` value, `CommonPermission` entries and sealed cases of
+  `PermissionAvailability`, `ExplanationMoment` and `NotGrantedReason` break an exhaustive `when` without `else`.
 - `kmptoolkit-permission-testing`: from `Limited`, `FakePermissionController` changes nothing on `scriptRequest`
   alone; add `setRequestSurface(permission, RequestSurface.SystemDialog)`.
 
@@ -85,6 +87,9 @@ reshaped around the moments an app explains. Migration recipes:
 - `kmptoolkit-permission`: `PermissionController.availability`, `requestSurface` and `openServiceSettings` (with
   default bodies), `PermissionAvailability` (with `readsAsRefusal`), `DeviceService`, `RequestSurface`, and
   `ServiceSettingsScreen` on Android.
+- `kmptoolkit-permission`: `CommonPermission.NotificationChannel(channelId)` and `CommonPermission.Nfc`, with
+  `DeviceService.Nfc`, `PermissionAvailability.NotificationChannelDisabled` (Android 8+), the moment and reason of the
+  same name, and `ExplanationPolicy.notificationChannelDisabled`. Both switches are ignored unless the policy asks.
 - `kmptoolkit-permission-compose`: new module (Android, iOS) with `rememberPermissionRequestFlow` and
   `PermissionExplanationHost`.
 - `kmptoolkit-permission-testing`: `setAvailability`, `defaultAvailability`, `availabilityChecks`,

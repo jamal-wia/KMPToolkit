@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.LocationManager
+import android.nfc.NfcAdapter
 import android.os.Build
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -20,6 +21,7 @@ import kotlin.test.assertEquals
 import kotlinx.coroutines.test.runTest
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowNfcAdapter
 
 /**
  * What [AndroidPermissionController.availability] reads: hardware and device services, per catalog
@@ -36,6 +38,7 @@ class AndroidAvailabilityTest {
         PackageManager.FEATURE_MICROPHONE,
         PackageManager.FEATURE_BLUETOOTH,
         PackageManager.FEATURE_BLUETOOTH_LE,
+        PackageManager.FEATURE_NFC,
     )
 
     private val ownFeature: Map<Permission, String> = mapOf(
@@ -46,6 +49,7 @@ class AndroidAvailabilityTest {
         CommonPermission.BluetoothConnect to PackageManager.FEATURE_BLUETOOTH,
         CommonPermission.BluetoothScan to PackageManager.FEATURE_BLUETOOTH,
         CommonPermission.BluetoothAdvertise to PackageManager.FEATURE_BLUETOOTH_LE,
+        CommonPermission.Nfc to PackageManager.FEATURE_NFC,
     )
 
     private val entries: List<Permission> = CommonPermission.entries + AndroidPermission.specialAccesses +
@@ -65,6 +69,10 @@ class AndroidAvailabilityTest {
         PermissionAvailability.ServiceDisabled(DeviceService.Bluetooth, canOpenSettings = true)
 
     private fun setFeatures(present: Set<String>) {
+        // The NFC adapter is fetched while the feature is there, and switched on.
+        shadowOf(application.packageManager).setSystemFeature(PackageManager.FEATURE_NFC, true)
+        ShadowNfcAdapter.setNfcHardwareExists(true)
+        shadowOf(NfcAdapter.getDefaultAdapter(application)).setEnabled(true)
         features.forEach { shadowOf(application.packageManager).setSystemFeature(it, it in present) }
     }
 
@@ -96,7 +104,7 @@ class AndroidAvailabilityTest {
             CommonPermission.Location, CommonPermission.LocationBackground ->
                 if (location) PermissionAvailability.Available else locationOff
 
-            CommonPermission.Camera, CommonPermission.Microphone -> PermissionAvailability.Available
+            CommonPermission.Camera, CommonPermission.Microphone, CommonPermission.Nfc -> PermissionAvailability.Available
             else -> when {
                 !bluetooth -> bluetoothOff
                 entry == CommonPermission.BluetoothScan && sdk < Build.VERSION_CODES.S && !location -> locationOff
@@ -181,7 +189,7 @@ class AndroidAvailabilityTest {
         logger: Logger,
         features: (String) -> Boolean = { true },
         location: () -> Boolean = { true },
-        bluetooth: () -> BluetoothState? = { BluetoothState.On },
+        bluetooth: () -> RadioState? = { RadioState.On },
     ): AndroidPermissionController = AndroidPermissionController(
         context = application,
         host = RecordingHost(),

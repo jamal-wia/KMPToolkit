@@ -41,6 +41,9 @@ public sealed interface CommonPermission : Permission {
     data object Calendar             // "CALENDAR"
     data object CalendarWriteOnly    // "CALENDAR_WRITE_ONLY"
     data object MotionActivity       // "MOTION_ACTIVITY"
+    data object Nfc                  // "NFC"
+
+    data class NotificationChannel(val channelId: String)   // id: NOTIFICATIONS:<channelId>
 
     public companion object {
         public val entries: List<CommonPermission>
@@ -51,6 +54,14 @@ public sealed interface CommonPermission : Permission {
 The permissions both platforms have. Each entry's KDoc states what it maps to on each platform and how
 the platform's states fold into `PermissionStatus`; the tables are in
 [`05-platform-notes.md`](05-platform-notes.md). The set can grow in a minor release.
+
+`NotificationChannel(channelId)` is notifications on one of the app's channels: its status, request,
+stored flags, `observe` and request surface are those of `Notifications`, and `availability` adds the
+channel's own switch. A blank `channelId` throws `IllegalArgumentException`. It takes a parameter, so
+it is not in `entries`.
+
+`Nfc` has no runtime grant: its status says whether the app may use NFC at all, `availability` whether
+it works now, and `requestSurface` is always `None`.
 
 ## `AndroidPermission` (Android only)
 
@@ -261,7 +272,7 @@ both platform controllers override all of them.
 ## Availability types
 
 ```kotlin
-public enum class DeviceService { Location, Bluetooth }
+public enum class DeviceService { Location, Bluetooth, Nfc }
 
 public sealed interface PermissionAvailability {
     public data object Available : PermissionAvailability
@@ -271,6 +282,7 @@ public sealed interface PermissionAvailability {
         public val canOpenSettings: Boolean,
         public val readsAsRefusal: Boolean = false,
     ) : PermissionAvailability
+    public data class NotificationChannelDisabled(public val groupBlocked: Boolean) : PermissionAvailability
 }
 
 public enum class RequestSurface { SystemDialog, SystemScreen, None }
@@ -301,6 +313,7 @@ public sealed interface ExplanationMoment {
     public data object Restricted : ExplanationMoment
     public data class ServiceDisabled(public val service: DeviceService) : ExplanationMoment
     public data object HardwareAbsent : ExplanationMoment
+    public data class NotificationChannelDisabled(public val groupBlocked: Boolean) : ExplanationMoment
 }
 
 public enum class ExplanationNext { SystemDialog, SystemScreen, AppSettings, ServiceSettings, None }
@@ -317,6 +330,7 @@ public data class ExplanationPolicy(
     public val restricted: Boolean = false,
     public val serviceDisabled: AvailabilityHandling = AvailabilityHandling.Ignore,
     public val hardwareAbsent: AvailabilityHandling = AvailabilityHandling.End,
+    public val notificationChannelDisabled: AvailabilityHandling = AvailabilityHandling.Ignore,
 )
 
 public sealed interface NotGrantedReason {
@@ -328,6 +342,7 @@ public sealed interface NotGrantedReason {
     public data object Restricted : NotGrantedReason
     public data object HardwareAbsent : NotGrantedReason
     public data class ServiceDisabled(public val service: DeviceService) : NotGrantedReason
+    public data class NotificationChannelDisabled(public val groupBlocked: Boolean) : NotGrantedReason
     public data object Unavailable : NotGrantedReason
     public data object SettingsUnavailable : NotGrantedReason
 }
@@ -338,8 +353,9 @@ means, and what to offer, is in the [guide](03-guide.md#handling-each-state). A 
 `false` ends the flow at the matching reason, or lets it ask straight away where asking is what is left:
 `beforeFirstRequest`, `afterRefusal` and `beforeSettingsScreen` request, `settingsOnly` ends at
 `PermanentlyDenied`, `stillMissingAfterSettings` at `StillMissingAfterSettings`, `partialGrant` at
-`Limited` (or `PartialOnly`), `restricted` at `Restricted`. `serviceDisabled` and `hardwareAbsent`
-choose between stopping, ending and not looking.
+`Limited` (or `PartialOnly`), `restricted` at `Restricted`. `serviceDisabled`, `hardwareAbsent` and
+`notificationChannelDisabled` choose between stopping, ending and not looking. The channel is looked at only
+on a usable grant; its moment has `next = AppSettings`.
 
 ## `PermissionRequestFlow`
 
@@ -374,6 +390,7 @@ obstacle:
 | hardware absent (unless the policy ignores it) | hardware |
 | status `Restricted` | restricted |
 | a service off, status usable or `PermanentlyDenied` (unless ignored; never ignored for a `PermanentlyDenied` the service itself produces) | service |
+| notification channel or its group off, status usable (unless ignored) | channel |
 | status `Granted` | none |
 | status `Limited` | partial grant |
 | status `PermanentlyDenied`, or nothing would show | settings only |
@@ -407,7 +424,7 @@ obstacle:
 | `AwaitingExplanation` | `refresh()`, the obstacle changed | what the fresh read decides; `Idle` where that would be a request |
 | `Idle` | `refresh()`, usable and nothing blocks it | `Granted` / `Limited` (`NotGranted(PartialOnly)` if full access is required), else unchanged |
 | `Granted` / `Limited` | `refresh()` | the current grant; `Idle` if revoked or blocked |
-| `NotGranted` | `refresh()` | `Granted` / `Limited` if now usable; `Idle` if the reason was a fact (`Restricted`, `HardwareAbsent`, `ServiceDisabled`, `Unavailable`) that no longer holds; else unchanged |
+| `NotGranted` | `refresh()` | `Granted` / `Limited` if now usable; `Idle` if the reason was a fact (`Restricted`, `HardwareAbsent`, `ServiceDisabled`, `NotificationChannelDisabled`, `Unavailable`) that no longer holds; else unchanged |
 | any but `Requesting` | `reset()` | `Idle` |
 | `Idle` | `restore(saved)` | `saved` |
 
@@ -531,7 +548,8 @@ public data class ServiceSettingsScreen(public val service: DeviceService) : Sys
 
 The kind of the request `openServiceSettings` hands the `SystemScreenLauncher`. For `Location` the
 candidate is the location settings screen; for `Bluetooth` the in-place "turn on Bluetooth" prompt
-(`BluetoothAdapter.ACTION_REQUEST_ENABLE`) and then the Bluetooth settings screen.
+(`BluetoothAdapter.ACTION_REQUEST_ENABLE`) and then the Bluetooth settings screen; for `Nfc` the
+in-place NFC panel (`Settings.Panel.ACTION_NFC`, Android 10+) and then the NFC settings screen.
 
 ## `PermissionRequestHost` (Android only)
 

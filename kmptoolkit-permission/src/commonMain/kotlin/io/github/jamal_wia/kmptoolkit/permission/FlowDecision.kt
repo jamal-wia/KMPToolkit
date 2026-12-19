@@ -9,6 +9,7 @@ internal sealed interface Obstacle {
     data object Hardware : Obstacle
     data object Restricted : Obstacle
     data class Service(val service: DeviceService, val canOpenSettings: Boolean) : Obstacle
+    data class Channel(val groupBlocked: Boolean) : Obstacle
 
     /** No obstacle: granted in full. */
     data object Usable : Obstacle
@@ -29,9 +30,11 @@ internal sealed interface Decision {
 /**
  * The order matters: a permission that does not exist, then hardware, then a restriction, then a
  * switched-off service (only when asking cannot come first: the grant is usable or permanently
- * denied, or the platform cannot grant while the service is off), then the grant itself.
+ * denied, or the platform cannot grant while the service is off), then a switched-off notification
+ * channel (only on a usable grant), then the grant itself.
  * [AvailabilityHandling.Ignore] skips the hardware row, and the service row unless the switched-off
- * service is what keeps the grant missing ([PermissionAvailability.ServiceDisabled.readsAsRefusal]).
+ * service is what keeps the grant missing ([PermissionAvailability.ServiceDisabled.readsAsRefusal]). The
+ * channel row has its own policy field.
  */
 internal fun classify(
     status: PermissionStatus,
@@ -45,6 +48,10 @@ internal fun classify(
     status is PermissionStatus.Restricted -> Obstacle.Restricted
     availability is PermissionAvailability.ServiceDisabled && serviceStands(status, availability, policy) ->
         Obstacle.Service(availability.service, availability.canOpenSettings)
+
+    availability is PermissionAvailability.NotificationChannelDisabled && status.isUsable &&
+        policy.notificationChannelDisabled != AvailabilityHandling.Ignore ->
+        Obstacle.Channel(availability.groupBlocked)
 
     status is PermissionStatus.Granted -> Obstacle.Usable
     status is PermissionStatus.Limited -> Obstacle.Partial(surface)
@@ -75,6 +82,7 @@ internal val Obstacle.moment: ExplanationMoment?
         Obstacle.Hardware -> ExplanationMoment.HardwareAbsent
         Obstacle.Restricted -> ExplanationMoment.Restricted
         is Obstacle.Service -> ExplanationMoment.ServiceDisabled(service)
+        is Obstacle.Channel -> ExplanationMoment.NotificationChannelDisabled(groupBlocked)
         is Obstacle.Partial -> ExplanationMoment.PartialGrant
         Obstacle.SettingsOnly -> ExplanationMoment.SettingsOnly
         Obstacle.SettingsScreen -> ExplanationMoment.BeforeSettingsScreen
@@ -89,7 +97,7 @@ internal val Obstacle.next: ExplanationNext
         is Obstacle.Service -> if (canOpenSettings) ExplanationNext.ServiceSettings else ExplanationNext.None
         is Obstacle.Partial ->
             if (surface == RequestSurface.SystemDialog) ExplanationNext.SystemDialog else ExplanationNext.AppSettings
-        Obstacle.SettingsOnly -> ExplanationNext.AppSettings
+        Obstacle.SettingsOnly, is Obstacle.Channel -> ExplanationNext.AppSettings
         Obstacle.SettingsScreen -> ExplanationNext.SystemScreen
         Obstacle.FirstRequest, is Obstacle.Refused -> ExplanationNext.SystemDialog
     }
@@ -115,6 +123,12 @@ internal fun decide(obstacle: Obstacle, policy: ExplanationPolicy, requiresFullA
             }
             if (stop) explain() else end(NotGrantedReason.ServiceDisabled(obstacle.service))
         }
+        is Obstacle.Channel ->
+            if (policy.notificationChannelDisabled == AvailabilityHandling.Explain) {
+                explain()
+            } else {
+                end(NotGrantedReason.NotificationChannelDisabled(obstacle.groupBlocked))
+            }
         Obstacle.Usable -> Decision.Show(PermissionFlowState.Granted)
         is Obstacle.Partial -> if (policy.partialGrant) explain() else Decision.Show(partialOutcome(requiresFullAccess))
         Obstacle.SettingsOnly -> if (policy.settingsOnly) explain() else end(NotGrantedReason.PermanentlyDenied)

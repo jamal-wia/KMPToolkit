@@ -40,6 +40,7 @@ class IosInfoPlistKeyTableDocsTest {
         CommonPermission.BluetoothConnect to listOf(setOf("NSBluetoothAlwaysUsageDescription")),
         CommonPermission.BluetoothScan to listOf(setOf("NSBluetoothAlwaysUsageDescription")),
         CommonPermission.BluetoothAdvertise to listOf(setOf("NSBluetoothAlwaysUsageDescription")),
+        CommonPermission.Nfc to listOf(setOf("NFCReaderUsageDescription")),
         IosPermission.Tracking to listOf(setOf("NSUserTrackingUsageDescription")),
         IosPermission.SpeechRecognition to listOf(setOf("NSSpeechRecognitionUsageDescription")),
         IosPermission.Reminders to listOf(setOf("NSRemindersFullAccessUsageDescription", "NSRemindersUsageDescription")),

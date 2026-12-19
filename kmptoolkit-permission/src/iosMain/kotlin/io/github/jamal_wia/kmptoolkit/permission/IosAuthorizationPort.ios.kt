@@ -123,6 +123,9 @@ internal interface IosAuthorizationPort {
 
     fun isMotionActivityAvailable(): Boolean
 
+    /** Whether the device can read NFC tags; `null` when that cannot be told. Raises no prompt. */
+    fun isNfcReadingAvailable(): Boolean?
+
     suspend fun requestMotionActivity()
 
     fun trackingAuthorization(): ATTrackingManagerAuthorizationStatus
@@ -231,6 +234,8 @@ internal object SystemIosAuthorizations : IosAuthorizationPort {
     override fun motionAuthorization(): CMAuthorizationStatus = MotionActivityAuthorization.current()
 
     override fun isMotionActivityAvailable(): Boolean = MotionActivityAuthorization.isAvailable()
+
+    override fun isNfcReadingAvailable(): Boolean? = NfcReader.isReadingAvailable()
 
     override suspend fun requestMotionActivity() = MotionActivityAuthorization.request()
 

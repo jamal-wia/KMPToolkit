@@ -60,6 +60,7 @@ class AndroidRequestSurfaceTest {
     /** Entries with no runtime dialog on [sdk]: the capability needs no grant there. */
     private fun withoutDialog(sdk: Int): Set<Permission> = buildSet {
         add(AndroidPermission.LocalNetwork) // a dialog only for an app targeting API 37, on API 37
+        add(CommonPermission.Nfc) // install-time, never asked
         if (sdk >= Build.VERSION_CODES.Q) add(CommonPermission.PhotoLibraryAdd) else add(CommonPermission.MotionActivity)
         if (sdk < Build.VERSION_CODES.S) {
             add(CommonPermission.BluetoothConnect)

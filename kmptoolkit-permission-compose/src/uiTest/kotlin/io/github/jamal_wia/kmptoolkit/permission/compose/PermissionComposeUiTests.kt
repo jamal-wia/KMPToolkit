@@ -10,6 +10,9 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.lifecycle.Lifecycle
 import io.github.jamal_wia.kmptoolkit.permission.AfterRefusalExplanation
+import io.github.jamal_wia.kmptoolkit.permission.AvailabilityHandling
+import io.github.jamal_wia.kmptoolkit.permission.DeviceService
+import io.github.jamal_wia.kmptoolkit.permission.PermissionAvailability
 import io.github.jamal_wia.kmptoolkit.permission.CommonPermission
 import io.github.jamal_wia.kmptoolkit.permission.ExplanationMoment
 import io.github.jamal_wia.kmptoolkit.permission.ExplanationNext
@@ -434,6 +437,83 @@ abstract class PermissionComposeUiTests {
         }
 
         assertEquals(PermissionFlowState.Idle, screen.state)
+    }
+
+    @Test
+    fun `a channel explanation is restored with its group flag`() = runComposeUiTest {
+        val channel: Permission = CommonPermission.NotificationChannel("orders")
+        val fake: FakePermissionController = fake(PermissionStatus.Granted)
+        fake.setStatus(channel, PermissionStatus.Granted)
+        fake.setAvailability(channel, PermissionAvailability.NotificationChannelDisabled(groupBlocked = true))
+        val screen = Screen(this, fake, refreshOnResume = false)
+        screen.act {
+            screen.policy = ExplanationPolicy(notificationChannelDisabled = AvailabilityHandling.Explain)
+            screen.permission = channel
+        }
+        screen.start()
+        val asked = PermissionFlowState.AwaitingExplanation(
+            ExplanationMoment.NotificationChannelDisabled(groupBlocked = true),
+            ExplanationNext.AppSettings,
+        )
+        assertEquals(asked, screen.state)
+
+        recreate(screen.host)
+
+        assertEquals(asked, screen.state)
+    }
+
+    @Test
+    fun `an NFC settings trip is restored and resolves as still missing`() = runComposeUiTest {
+        val nfc: Permission = CommonPermission.Nfc
+        val fake: FakePermissionController = fake(PermissionStatus.Granted)
+        fake.setStatus(nfc, PermissionStatus.Granted)
+        fake.setAvailability(nfc, PermissionAvailability.ServiceDisabled(DeviceService.Nfc, canOpenSettings = true))
+        val screen = Screen(this, fake)
+        screen.act {
+            screen.policy = ExplanationPolicy(serviceDisabled = AvailabilityHandling.Explain)
+            screen.permission = nfc
+        }
+        screen.start()
+        screen.act { screen.request!!.accept() }
+        screen.act { screen.host.handle(Lifecycle.Event.ON_PAUSE) }
+        screen.act { screen.host.handle(Lifecycle.Event.ON_STOP) }
+
+        recreate(screen.host)
+        screen.act { screen.host.handle(Lifecycle.Event.ON_RESUME) }
+
+        assertEquals(
+            PermissionFlowState.NotGranted(
+                NotGrantedReason.StillMissingAfterSettings(ExplanationMoment.ServiceDisabled(DeviceService.Nfc)),
+            ),
+            screen.state,
+        )
+    }
+
+    @Test
+    fun `two channels keep separate saved flows`() = runComposeUiTest {
+        val orders: Permission = CommonPermission.NotificationChannel("orders")
+        val fake: FakePermissionController = fake(PermissionStatus.Denied(explainFirst = true))
+        fake.setStatus(orders, PermissionStatus.Denied(explainFirst = true))
+        val screen = Screen(this, fake)
+        screen.act { screen.permission = orders }
+        screen.start()
+        assertEquals(AFTER_REFUSAL, screen.state)
+        val saved: Map<String, List<Any?>> = runOnIdle { screen.host.saveable.performSave() }
+
+        fun restoreInto(permission: Permission) {
+            screen.act { screen.host.shown = false }
+            screen.act {
+                screen.host.restoreFrom(saved)
+                screen.permission = permission
+                screen.host.shown = true
+            }
+        }
+
+        restoreInto(CommonPermission.NotificationChannel("chat"))
+        assertEquals(PermissionFlowState.Idle, screen.state)
+
+        restoreInto(orders)
+        assertEquals(AFTER_REFUSAL, screen.state)
     }
 
     @Test

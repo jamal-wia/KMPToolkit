@@ -3,6 +3,8 @@ package io.github.jamal_wia.kmptoolkit.permission
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.Context
@@ -12,6 +14,7 @@ import android.content.pm.PackageManager
 import android.content.pm.PermissionInfo
 import android.location.LocationManager
 import android.net.Uri
+import android.nfc.NfcAdapter
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -195,22 +198,62 @@ public data class PermissionScreen(
  *
  * For [DeviceService.Location] the candidate is the location settings screen. For
  * [DeviceService.Bluetooth] the candidates are the in-place "turn on Bluetooth" prompt
- * (`BluetoothAdapter.ACTION_REQUEST_ENABLE`) and then the Bluetooth settings screen.
+ * (`BluetoothAdapter.ACTION_REQUEST_ENABLE`) and then the Bluetooth settings screen. For
+ * [DeviceService.Nfc] they are the in-place NFC panel (`Settings.Panel.ACTION_NFC`, Android 10+) and then
+ * the NFC settings screen.
  */
 public data class ServiceSettingsScreen(
     /** The device service this screen turns on. */
     public val service: DeviceService,
 ) : SystemScreenKind
 
-/** The Bluetooth radio's switch, as far as [AndroidPermissionController.availability] reads it. */
-internal enum class BluetoothState { On, Off }
+/** A radio's switch (Bluetooth, NFC), as far as [AndroidPermissionController.availability] reads it. */
+internal enum class RadioState { On, Off }
+
+/** A notification channel as [AndroidPermissionController.availability] reads it. */
+internal enum class ChannelState {
+    /** No channel with that id: nothing the user switched off. */
+    Missing,
+    On,
+
+    /** The channel is switched off. */
+    Off,
+
+    /** The channel's group is switched off (Android 9+), whatever the channel's own switch says. */
+    GroupOff,
+}
 
 /** The radio's state, or `null` when the device has no Bluetooth adapter. */
 @SuppressLint("MissingPermission") // BLUETOOTH below API 31 is the app's to declare; a refusal is caught.
-private fun Context.bluetoothState(): BluetoothState? {
+private fun Context.bluetoothState(): RadioState? {
     val adapter: BluetoothAdapter = (getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
         ?: return null
-    return if (adapter.isEnabled) BluetoothState.On else BluetoothState.Off
+    return if (adapter.isEnabled) RadioState.On else RadioState.Off
+}
+
+/** The NFC switch, or `null` when the device has no NFC adapter. Needs no permission. */
+private fun Context.nfcState(): RadioState? {
+    val adapter: NfcAdapter = NfcAdapter.getDefaultAdapter(this) ?: return null
+    return if (adapter.isEnabled) RadioState.On else RadioState.Off
+}
+
+/**
+ * The app's channel [channelId]; needs no permission. [ChannelState.On] below Android 8, which has no
+ * channels. The "muted" rule is the one `kmptoolkit-notification` posts by (`Notifier.android.kt`,
+ * `isBlocked`), repeated here because that module depends on this one and not the other way round.
+ */
+private fun Context.channelState(channelId: String): ChannelState {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return ChannelState.On
+    val manager: NotificationManager =
+        getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return ChannelState.On
+    val channel: NotificationChannel = manager.getNotificationChannel(channelId) ?: return ChannelState.Missing
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val groupId: String? = channel.group
+        if (groupId != null && manager.getNotificationChannelGroup(groupId)?.isBlocked == true) {
+            return ChannelState.GroupOff
+        }
+    }
+    return if (channel.importance == NotificationManager.IMPORTANCE_NONE) ChannelState.Off else ChannelState.On
 }
 
 /** `true` when there is no location manager to ask: nothing then says the service is off. */
@@ -384,7 +427,11 @@ internal class AndroidPermissionController(
     /** Whether location services are on. May throw. */
     private val locationEnabled: () -> Boolean = { context.isLocationServiceEnabled() },
     /** The Bluetooth radio's state, `null` with no adapter. May throw. */
-    private val bluetoothState: () -> BluetoothState? = { context.bluetoothState() },
+    private val bluetoothState: () -> RadioState? = { context.bluetoothState() },
+    /** The NFC switch, `null` with no adapter. May throw. */
+    private val nfcState: () -> RadioState? = { context.nfcState() },
+    /** The app's notification channel by id. May throw. */
+    private val channelState: (String) -> ChannelState = { channelId -> context.channelState(channelId) },
 ) : PermissionController {
 
     /**
@@ -419,6 +466,9 @@ internal class AndroidPermissionController(
      * host is done with it, so no request launches while it is up. Guarded like [staleDialog].
      */
     private var staleDialogGaveUp: Boolean = false
+
+    /** Channel ids already reported as missing, so a status read on every resume warns once. */
+    private val reportedMissingChannels: MutableStateFlow<Set<String>> = MutableStateFlow(emptySet())
 
     /** Permissions already reported as undeclared, so a status observed on every resume warns once. */
     private val reportedUndeclared: MutableStateFlow<Set<String>> = MutableStateFlow(emptySet())
@@ -551,15 +601,8 @@ internal class AndroidPermissionController(
     override fun openSettings(permission: Permission): Boolean {
         val source: Permission = permission.statusSource()
         val candidates: List<Intent> = when {
-            source == CommonPermission.Notifications -> buildList {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    add(
-                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
-                    )
-                }
-                add(appDetails())
-            }
+            permission is CommonPermission.NotificationChannel -> channelSettings(permission.channelId)
+            source == CommonPermission.Notifications -> notificationSettings()
 
             source is AndroidPermission.SpecialAccess -> specialAccesses.candidates(source)
             source is AndroidPermission.Role -> listOf(resultGrants.defaultAppsSettings(), appDetails())
@@ -574,7 +617,68 @@ internal class AndroidPermissionController(
         return openScreen(SystemScreenRequest(candidates, context, PermissionScreen(permission)), permission)
     }
 
+    /** The app's notification page, which has the switches of the app and of its channel groups. */
+    private fun notificationSettings(): List<Intent> = buildList {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            add(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+            )
+        }
+        add(appDetails())
+    }
+
+    /**
+     * The channel's own page when the channel is what is switched off and the app may post at all.
+     * Otherwise the app's notification page: a missing grant is changed there, and a group has no page of
+     * its own.
+     */
+    private fun channelSettings(channelId: String): List<Intent> {
+        if (sdkInt < Build.VERSION_CODES.O || !canPostNotifications() || readChannel(channelId) != ChannelState.Off) {
+            return notificationSettings()
+        }
+        val channelPage: Intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            .putExtra(Settings.EXTRA_CHANNEL_ID, channelId)
+        return listOf(channelPage) + notificationSettings()
+    }
+
+    /** Whether the notification grant is usable; writes nothing. */
+    private fun canPostNotifications(): Boolean =
+        notificationsEnabled() &&
+            (sdkInt < Build.VERSION_CODES.TIRAMISU || isGranted(Manifest.permission.POST_NOTIFICATIONS))
+
+    /** Read as on when the read throws; a missing channel is logged once. Android 8+ only. */
+    private fun readChannel(channelId: String): ChannelState {
+        if (sdkInt < Build.VERSION_CODES.O) return ChannelState.On
+        val state: ChannelState =
+            platformRead("notification channel $channelId", ChannelState.On) { channelState(channelId) }
+        if (state == ChannelState.Missing && reportedMissingChannels.markReported(channelId)) {
+            logger.w { "Notification channel '$channelId' does not exist yet; it reads as available" }
+        }
+        return state
+    }
+
+    private fun channelAvailability(channelId: String): PermissionAvailability = when (readChannel(channelId)) {
+        ChannelState.On, ChannelState.Missing -> PermissionAvailability.Available
+        ChannelState.Off -> PermissionAvailability.NotificationChannelDisabled(groupBlocked = false)
+        ChannelState.GroupOff -> PermissionAvailability.NotificationChannelDisabled(groupBlocked = true)
+    }
+
+    private fun nfc(): PermissionAvailability {
+        if (lacks(PackageManager.FEATURE_NFC)) return PermissionAvailability.HardwareAbsent
+        // Read as on when the read throws; `null` from a read that worked means there is no adapter.
+        return when (platformRead<RadioState?>("NFC switch", RadioState.On) { nfcState() }) {
+            null -> PermissionAvailability.HardwareAbsent
+            RadioState.Off -> PermissionAvailability.ServiceDisabled(DeviceService.Nfc, canOpenSettings = true)
+            RadioState.On -> PermissionAvailability.Available
+        }
+    }
+
     override suspend fun availability(permission: Permission): PermissionAvailability = when (permission) {
+        is CommonPermission.NotificationChannel -> channelAvailability(permission.channelId)
+        CommonPermission.Nfc -> nfc()
+
         CommonPermission.Location, CommonPermission.LocationBackground ->
             if (lacks(PackageManager.FEATURE_LOCATION)) PermissionAvailability.HardwareAbsent else locationService()
 
@@ -616,10 +720,10 @@ internal class AndroidPermissionController(
     private fun bluetooth(feature: String): PermissionAvailability {
         if (lacks(feature)) return PermissionAvailability.HardwareAbsent
         // Read as on when the read throws; `null` from a read that worked means there is no adapter.
-        return when (platformRead<BluetoothState?>("Bluetooth switch", BluetoothState.On) { bluetoothState() }) {
+        return when (platformRead<RadioState?>("Bluetooth switch", RadioState.On) { bluetoothState() }) {
             null -> PermissionAvailability.HardwareAbsent
-            BluetoothState.Off -> PermissionAvailability.ServiceDisabled(DeviceService.Bluetooth, canOpenSettings = true)
-            BluetoothState.On -> PermissionAvailability.Available
+            RadioState.Off -> PermissionAvailability.ServiceDisabled(DeviceService.Bluetooth, canOpenSettings = true)
+            RadioState.On -> PermissionAvailability.Available
         }
     }
 
@@ -693,6 +797,11 @@ internal class AndroidPermissionController(
                 Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE),
                 Intent(Settings.ACTION_BLUETOOTH_SETTINGS),
             )
+
+            DeviceService.Nfc -> buildList {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) add(Intent(Settings.Panel.ACTION_NFC))
+                add(Intent(Settings.ACTION_NFC_SETTINGS))
+            }
         }
         return openScreen(SystemScreenRequest(candidates, context, ServiceSettingsScreen(service)), service)
     }
@@ -1143,7 +1252,13 @@ internal class AndroidPermissionController(
 
             // Nothing to ask, nothing to remember: the app holds it or cannot get it from any prompt.
             is RuntimeRule.StatusOnly ->
-                if (isGranted(rule.androidPermission)) PermissionStatus.Granted else PermissionStatus.Unavailable
+                if (isGranted(rule.androidPermission)) {
+                    PermissionStatus.Granted
+                } else {
+                    // NFC is the manifest's to declare: say so once.
+                    if (permission == CommonPermission.Nfc) declared(permission, listOf(rule.androidPermission))
+                    PermissionStatus.Unavailable
+                }
 
             is RuntimeRule.Dialog -> dialogStatus(permission, rule)
         }

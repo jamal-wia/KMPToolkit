@@ -12,6 +12,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import platform.UserNotifications.UNAuthorizationStatusAuthorized
 import platform.AVFAudio.AVAudioSessionRecordPermissionDenied
 import platform.AVFAudio.AVAudioSessionRecordPermissionGranted
 import platform.AVFoundation.AVAuthorizationStatusAuthorized
@@ -107,8 +108,14 @@ class IosWorld(private val scope: TestScope) : DeviceWorld {
         port.videoCaptureDevice = present
     }
 
+    override fun nfcReaderPresent(present: Boolean) {
+        port.nfcReading = present
+    }
+
     override fun grantInSettings(permission: Permission) {
-        if (permission == CommonPermission.Location) {
+        if (permission is CommonPermission.NotificationChannel) {
+            port.notification = UNAuthorizationStatusAuthorized
+        } else if (permission == CommonPermission.Location) {
             storedLocation = kCLAuthorizationStatusAuthorizedWhenInUse
             showLocation()
         } else if (permission == CommonPermission.Camera) {

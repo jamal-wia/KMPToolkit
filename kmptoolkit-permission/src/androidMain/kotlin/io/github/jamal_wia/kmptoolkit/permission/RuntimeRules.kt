@@ -81,6 +81,12 @@ internal fun runtimeRule(
             RuntimeRule.NotificationSwitch
         }
 
+    // The channel's grant is the notification grant: one question to Android, one set of stored flags.
+    is CommonPermission.NotificationChannel -> RuntimeRule.SameAs(CommonPermission.Notifications)
+
+    // A normal, install-time permission: held when the manifest declares it, never asked.
+    CommonPermission.Nfc -> RuntimeRule.StatusOnly(Manifest.permission.NFC)
+
     CommonPermission.Microphone -> RuntimeRule.Dialog(listOf(Manifest.permission.RECORD_AUDIO))
     CommonPermission.Camera -> RuntimeRule.Dialog(listOf(Manifest.permission.CAMERA))
     // Both, in one dialog: only then does Android 12+ render the Precise / Approximate choice.

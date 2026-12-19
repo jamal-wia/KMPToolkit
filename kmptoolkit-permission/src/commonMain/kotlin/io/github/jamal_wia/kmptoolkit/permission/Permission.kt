@@ -67,6 +67,33 @@ public sealed interface CommonPermission : Permission {
     }
 
     /**
+     * Post notifications on the app's channel [channelId].
+     *
+     * The grant is [Notifications]' in every respect: the same status, dialog and stored refusals. What
+     * this adds is [PermissionController.availability]: the channel's own switch.
+     *
+     * - Android 8+: [PermissionAvailability.NotificationChannelDisabled] when the user switched the channel
+     *   off, or (Android 9+) its channel group. A channel that does not exist yet reads
+     *   [PermissionAvailability.Available] and is logged once: nothing the user switched off. This
+     *   library never creates a channel. Below Android 8 there are no channels.
+     * - iOS: there is no per-category switch, so this reports exactly what [Notifications] reports.
+     *
+     * A [PermissionRequestFlow] looks at the channel only when
+     * [ExplanationPolicy.notificationChannelDisabled] asks it to; by default it reports the grant alone.
+     *
+     * Not in [entries], since it takes a parameter. Its [id] is `NOTIFICATIONS:<channelId>`.
+     *
+     * @param channelId the channel's id, as the app created it. Not blank.
+     */
+    public data class NotificationChannel(public val channelId: String) : CommonPermission {
+        init {
+            require(channelId.isNotBlank()) { "A channel id must not be blank" }
+        }
+
+        override val id: String get() = "NOTIFICATIONS:$channelId"
+    }
+
+    /**
      * Capture audio from the microphone.
      *
      * - Android: `RECORD_AUDIO`.
@@ -245,9 +272,31 @@ public sealed interface CommonPermission : Permission {
         override val id: String = "MOTION_ACTIVITY"
     }
 
+    /**
+     * Read and write NFC tags.
+     *
+     * Neither platform has a runtime grant for NFC, so the status says whether the app may use it at all
+     * and [PermissionController.availability] whether it works now. Nothing is ever asked.
+     *
+     * - Android: [PermissionStatus.Granted] when your manifest declares `android.permission.NFC`,
+     *   [PermissionStatus.Unavailable] otherwise. A device without NFC is
+     *   [PermissionAvailability.HardwareAbsent]; NFC switched off is
+     *   [PermissionAvailability.ServiceDisabled] with [DeviceService.Nfc].
+     * - iOS: [PermissionStatus.Granted] when `Info.plist` has `NFCReaderUsageDescription`,
+     *   [PermissionStatus.Unavailable] otherwise (the reader-session entitlement is yours to add and is
+     *   not checked). A device without an NFC reader is [PermissionAvailability.HardwareAbsent]; iOS has
+     *   no NFC switch.
+     *
+     * A [PermissionRequestFlow] reports a switched-off radio only when
+     * [ExplanationPolicy.serviceDisabled] asks it to; by default it reports the grant alone.
+     */
+    public data object Nfc : CommonPermission {
+        override val id: String = "NFC"
+    }
+
     public companion object {
 
-        /** Every common permission, in declaration order. */
+        /** Every common permission that takes no parameter, in declaration order. */
         public val entries: List<CommonPermission> by lazy {
             listOf(
                 Notifications,
@@ -265,6 +314,7 @@ public sealed interface CommonPermission : Permission {
                 Calendar,
                 CalendarWriteOnly,
                 MotionActivity,
+                Nfc,
             )
         }
     }

@@ -82,6 +82,18 @@ class FakeFidelityPinnedTest {
         assertEquals(listOf("accept:NotGranted(reason=SettingsUnavailable)"), got.getValue("serviceSettingsCannotOpen"))
         assertEquals(listOf("end:NotGranted(reason=$moment)", "ignore:Granted"), got.getValue("serviceEnds"))
         assertEquals(listOf("start:NotGranted(reason=HardwareAbsent)"), got.getValue("cameraAbsentFlow"))
+        assertEquals(
+            listOf(
+                "status:granted", "availability:Available", "surface:None", "request:granted", "flow:Granted",
+                "status:granted", "availability:HardwareAbsent", "surface:None", "request:granted",
+                "flow:NotGranted(reason=HardwareAbsent)",
+            ),
+            got.getValue("nfc"),
+        )
+        assertEquals(
+            listOf("status:granted", "availability:Available", "flow:Granted"),
+            got.getValue("notificationChannel"),
+        )
         // The service journeys open the service's screen, never the app's page.
         assertEquals(emptyList(), worlds.flatMap { it.fake.openedSettings })
         assertEquals(setOf(DeviceService.Location), worlds.flatMap { it.fake.openedServiceSettings }.toSet())
@@ -106,6 +118,26 @@ class FakeFidelityPinnedTest {
             ),
             refused,
         )
+    }
+
+    @Test
+    fun `the fake plays a switched off channel as the API reference describes it`() = runTest {
+        val got: List<String> =
+            FidelityScenarios.switchedChannel(FakeDeviceWorld(FakeWorld { testScheduler.runCurrent() }))
+
+        val moment = "NotificationChannelDisabled(groupBlocked=false)"
+        assertEquals(
+            listOf(
+                "status:granted",
+                "availability:$moment",
+                "Explain:AwaitingExplanation(moment=$moment, next=AppSettings)",
+                "End:NotGranted(reason=$moment)",
+                "Ignore:Granted",
+            ),
+            got.take(5),
+        )
+        assertEquals("availability:NotificationChannelDisabled(groupBlocked=true)", got[6])
+        assertEquals("availability:Available", got[16])
     }
 
     @Test
