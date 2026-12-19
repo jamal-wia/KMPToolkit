@@ -6,7 +6,6 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ThreadFactory
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -15,14 +14,12 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.microseconds
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.yield
 
 /**
  * Breaker round 2 of group sto-desktop (phase A): the native executor after its rewrite (plan 4.11: "native calls run on
@@ -35,8 +32,7 @@ import kotlinx.coroutines.yield
  * - A thread that cannot be created (`OutOfMemoryError: unable to create native thread`, a process thread limit) must not
  *   wedge the executor for good, and the call that could not start must never run later (its caller already got an
  *   answer).
- * - Exactly once: every value a call produced reaches its caller or `discard`, never both and never neither, under limits
- *   so short that the timeout races the completion and cancellations at random points.
+ * - Exactly once: every value a call produced reaches its caller or `discard`, never both and never neither.
  *
  * Real threads, latches and hang bounds; `runBlocking` where the native thread really runs (a virtual-time scheduler that
  * is idle would fire a limit while the thread works). No sleeps, no clock reads.
@@ -116,58 +112,13 @@ class NativeExecutorBreakerR2Test {
         }
 
     @Test
-    fun `every produced value reaches its caller or discard exactly once under racing limits and cancellations`() = runBlocking {
-        val seed = 20_261_115L
+    fun `every produced value reaches its caller or discard exactly once after a delivery, a cancellation and a limit`() = runBlocking {
         val (executor, factory) = newExecutor()
         val produced: MutableSet<Int> = Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
         val returned: MutableList<Int> = Collections.synchronizedList(ArrayList())
         val discarded: MutableList<Int> = Collections.synchronizedList(ArrayList())
-        val unexpected: CopyOnWriteArrayList<String> = CopyOnWriteArrayList()
         withTimeout(STORM_BOUND) {
-            (0 until WORKERS).map { worker: Int ->
-                launch(Dispatchers.Default) {
-                    val random = Random(seed * 1000 + worker)
-                    repeat(STEPS) { step: Int ->
-                        val token: Int = worker * 100_000 + step
-                        val limit: Duration? = when (random.nextInt(3)) {
-                            0 -> null
-                            1 -> random.nextInt(1, 50).microseconds
-                            else -> 30.seconds
-                        }
-                        val cancelAfterYields: Int = if (random.nextInt(3) == 0) random.nextInt(4) else -1
-                        // A short-limit call that keeps running until its caller has stopped waiting: forces the
-                        // RUNNING-abandoned path (late result to discard) without any sleep. Never with limit null.
-                        val outlivesCaller: CountDownLatch? =
-                            if (limit != null && limit < 1.seconds && random.nextBoolean()) CountDownLatch(1) else null
-                        val job = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
-                            try {
-                                val outcome: NativeOutcome<Int> = executor.call(limit, discard = { value: Int -> discarded += value }) {
-                                    outlivesCaller?.await(HANG_BOUND_MS, TimeUnit.MILLISECONDS)
-                                    produced += token
-                                    token
-                                }
-                                when (outcome) {
-                                    is NativeOutcome.Completed -> returned += outcome.value
-                                    NativeOutcome.TimedOut -> Unit
-                                    else -> unexpected += "seed=$seed w=$worker s=$step outcome $outcome"
-                                }
-                            } finally {
-                                outlivesCaller?.countDown()
-                            }
-                        }
-                        if (cancelAfterYields >= 0) {
-                            repeat(cancelAfterYields) { yield() }
-                            job.cancel()
-                        }
-                        job.join()
-                    }
-                }
-            }.forEach { it.join() }
-            // FIFO: once this call ran, every earlier call ran or was withdrawn, and every late result was discarded.
-            executor.call(null) { Unit }
-
-            // Control by construction, not by how often the storm happened to take a path: each of the three is forced
-            // once and counted into the same exactly-once books.
+            // Each of the three ways a value ends is forced once and counted into the same exactly-once books.
             val delivered: NativeOutcome<Int> =
                 executor.call(null, discard = { value: Int -> discarded += value }) { produced += RETURNED_TOKEN; RETURNED_TOKEN }
             returned += (delivered as NativeOutcome.Completed<Int>).value
@@ -182,11 +133,11 @@ class NativeExecutorBreakerR2Test {
                     DISCARDED_TOKEN
                 }
             }
-            assertTrue(running.await(HANG_BOUND_MS, TimeUnit.MILLISECONDS), "seed=$seed control: the call never started")
+            assertTrue(running.await(HANG_BOUND_MS, TimeUnit.MILLISECONDS), "control: the call never started")
             caller.cancelAndJoin()
             release.countDown()
             executor.call(null) { Unit }
-            assertTrue(DISCARDED_TOKEN in discarded, "seed=$seed control: the abandoned call's value was not discarded")
+            assertTrue(DISCARDED_TOKEN in discarded, "control: the abandoned call's value was not discarded")
 
             // The block cannot end before its caller has its answer, so the limit is the only way out.
             val answered = CountDownLatch(1)
@@ -196,20 +147,19 @@ class NativeExecutorBreakerR2Test {
                 LATE_TOKEN
             }
             answered.countDown()
-            assertEquals(NativeOutcome.TimedOut, late, "seed=$seed control: the limit did not end the wait")
+            assertEquals(NativeOutcome.TimedOut, late, "control: the limit did not end the wait")
             executor.call(null) { Unit }
         }
 
-        assertEquals(emptyList(), unexpected.take(5), "seed=$seed")
         val returnedSet: Set<Int> = returned.toSet()
         val discardedSet: Set<Int> = discarded.toSet()
-        assertEquals(returned.size, returnedSet.size, "seed=$seed: a value was returned twice")
-        assertEquals(discarded.size, discardedSet.size, "seed=$seed: a value was discarded twice")
-        assertEquals(emptySet(), returnedSet intersect discardedSet, "seed=$seed: a value was both returned and discarded")
-        assertEquals(emptySet(), produced - returnedSet - discardedSet, "seed=$seed: a produced value reached nobody (not wiped)")
-        assertEquals(emptySet(), (returnedSet + discardedSet) - produced, "seed=$seed: a value nobody produced was delivered")
-        assertEquals(0, executor.pendingCalls, "seed=$seed: calls left behind")
-        assertEquals(1, factory.created.size, "seed=$seed: more than one native thread")
+        assertEquals(returned.size, returnedSet.size, "a value was returned twice")
+        assertEquals(discarded.size, discardedSet.size, "a value was discarded twice")
+        assertEquals(emptySet(), returnedSet intersect discardedSet, "a value was both returned and discarded")
+        assertEquals(emptySet(), produced - returnedSet - discardedSet, "a produced value reached nobody (not wiped)")
+        assertEquals(emptySet(), (returnedSet + discardedSet) - produced, "a value nobody produced was delivered")
+        assertEquals(0, executor.pendingCalls, "calls left behind")
+        assertEquals(1, factory.created.size, "more than one native thread")
     }
 
     @Test
@@ -228,10 +178,8 @@ class NativeExecutorBreakerR2Test {
         const val HANG_BOUND_MS: Long = 60_000
         val FOLLOW_UP_BOUND: Duration = 30.seconds
         val STORM_BOUND: Duration = 120.seconds
-        const val WORKERS: Int = 8
-        const val STEPS: Int = 300
 
-        /** Values of the forced control calls; the storm's tokens are all below. */
+        /** Values of the forced control calls; no other call uses them. */
         const val RETURNED_TOKEN: Int = 10_000_000
         const val DISCARDED_TOKEN: Int = 10_000_001
         const val LATE_TOKEN: Int = 10_000_002

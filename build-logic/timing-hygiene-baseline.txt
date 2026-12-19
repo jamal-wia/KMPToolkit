@@ -62,12 +62,8 @@ kmptoolkit-hardware-keys/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolk
 kmptoolkit-hijri/src/iosTest/kotlin/io/github/jamal_wia/kmptoolkit/hijri/HijriDateTestFixtures.ios.kt:TH5:1
 kmptoolkit-language/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/language/AppLanguageHolderConcurrencyJvmTest.kt:TH1:1
 kmptoolkit-language/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/language/AppLanguageHolderConcurrencyJvmTest.kt:TH2:2
-kmptoolkit-logging-overlay/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/logging/overlay/LogOverlayChurnUiTest.kt:TH1:1
-kmptoolkit-logging-overlay/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/logging/overlay/LogOverlayStateScaleTest.kt:TH2:2
-kmptoolkit-logging-overlay/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/logging/overlay/OverlayLoggerStormTest.kt:TH1:1
 kmptoolkit-logging/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/logging/InterruptedSinkTest.kt:TH1:1
 kmptoolkit-logging/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/logging/LoggerContractEdgeTest.kt:TH1:1
-kmptoolkit-logging/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/logging/LoggerThreadStormTest.kt:TH1:1
 kmptoolkit-logging/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/logging/WrappedInterruptedSinkTest.kt:TH1:2
 kmptoolkit-notification/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/notification/AndroidNotificationLeaksAdversarialTest.kt:TH1:2
 kmptoolkit-notification/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/notification/AndroidNotifierStalledPlatformCallAdversarialTest.kt:TH1:2
@@ -104,12 +100,8 @@ kmptoolkit-storage/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/sto
 kmptoolkit-storage/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/AndroidStorageAdversarialTest.kt:TH3:1
 kmptoolkit-storage/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/AndroidStorageContractRound4Test.kt:TH3:1
 kmptoolkit-storage/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/AndroidStorageRound7Test.kt:TH3:1
-kmptoolkit-storage/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/AndroidStorageStormRound3Test.kt:TH1:2
-kmptoolkit-storage/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/AndroidStorageStormRound3Test.kt:TH2:2
-kmptoolkit-storage/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/AndroidStorageStormRound3Test.kt:TH3:1
 kmptoolkit-storage/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/AndroidStorageSurrogateRound4Test.kt:TH3:1
 kmptoolkit-storage/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/AndroidStorageTrailingLineBreakRound4Test.kt:TH3:1
-kmptoolkit-storage/src/jvmTest/kotlin/io/github/jamal_wia/kmptoolkit/storage/JvmKeyValueStorageStormRound3Test.kt:TH2:2
 kmptoolkit-systembars/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/systembars/ActivityChurnTest.kt:TH1:1
 kmptoolkit-systembars/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/systembars/WakeLockOverlappingControllersStormTest.kt:TH1:1
 kmptoolkit-systembars/src/androidHostTest/kotlin/io/github/jamal_wia/kmptoolkit/systembars/WakeLockStarvationTest.kt:TH1:1

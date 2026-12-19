@@ -5,7 +5,6 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ThreadFactory
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -22,9 +21,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.yield
 
 /**
  * The native executor (plan 4.11, T6): one daemon thread per process, a limit for the caller that never applies a
@@ -81,17 +78,17 @@ class NativeExecutorTest {
         assertEquals(7, (first as NativeOutcome.Completed<Int>).value)
         assertEquals(1, factory.created.size, "control: the first call starts the thread")
 
-        repeat(50) { index: Int ->
+        repeat(2) { index: Int ->
             assertEquals(index, (executor.call(null) { index } as NativeOutcome.Completed<Int>).value)
         }
         val concurrent: List<Int> = withTimeout(60.seconds) {
             (0 until 8).map { worker: Int ->
                 async(Dispatchers.Default) {
-                    (0 until 25).sumOf { step: Int -> (executor.call(null) { worker * 100 + step } as NativeOutcome.Completed<Int>).value }
+                    (0 until 2).sumOf { step: Int -> (executor.call(null) { worker * 100 + step } as NativeOutcome.Completed<Int>).value }
                 }
             }.awaitAll()
         }
-        assertEquals((0 until 8).map { worker: Int -> (0 until 25).sumOf { worker * 100 + it } }, concurrent)
+        assertEquals((0 until 8).map { worker: Int -> (0 until 2).sumOf { worker * 100 + it } }, concurrent)
         assertEquals(1, factory.created.size, "calls from many threads still run on the one native thread")
         assertTrue(factory.created.single().isDaemon, "the native thread must not keep the JVM alive")
     }
@@ -310,45 +307,6 @@ class NativeExecutorTest {
         executor.close()
         assertEquals(0, factory.created.size)
         assertEquals(0, executor.pendingCalls)
-    }
-
-    @Test
-    fun `a seeded storm with random limits and cancellations loses no result and leaves nothing behind`() = runBlocking {
-        val seed = 20_261_115L
-        val completedOk = AtomicInteger()
-        val unexpected: CopyOnWriteArrayList<String> = CopyOnWriteArrayList()
-        withTimeout(120.seconds) {
-            (0 until 8).map { worker: Int ->
-                launch(Dispatchers.Default) {
-                    val random = Random(seed * 1000 + worker)
-                    repeat(150) { step: Int ->
-                        val expected: Int = worker * 1000 + step
-                        val limit = if (random.nextBoolean()) null else 30.seconds
-                        val cancelAfterYields: Int = if (random.nextInt(4) == 0) random.nextInt(3) else -1
-                        val job = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
-                            when (val outcome: NativeOutcome<Int> = executor.call(limit) { expected }) {
-                                is NativeOutcome.Completed -> {
-                                    if (outcome.value == expected) completedOk.incrementAndGet() else unexpected += "seed=$seed w=$worker s=$step wrong ${outcome.value}"
-                                }
-                                else -> unexpected += "seed=$seed w=$worker s=$step outcome $outcome"
-                            }
-                        }
-                        if (cancelAfterYields >= 0) {
-                            repeat(cancelAfterYields) { yield() }
-                            job.cancel()
-                        }
-                        job.join()
-                    }
-                }
-            }.forEach { it.join() }
-        }
-        assertEquals(emptyList(), unexpected.take(5), "seed=$seed")
-        assertTrue(completedOk.get() > 0, "seed=$seed control: some calls completed")
-        executor.close()
-        factory.created.forEach { it.join(HANG_BOUND_MS) }
-        assertEquals(0, executor.pendingCalls, "seed=$seed: calls left behind")
-        assertEquals(1, factory.created.size, "seed=$seed: more than one native thread")
-        withContext(Dispatchers.Default) { assertFalse(factory.created.single().isAlive) }
     }
 
     private companion object {

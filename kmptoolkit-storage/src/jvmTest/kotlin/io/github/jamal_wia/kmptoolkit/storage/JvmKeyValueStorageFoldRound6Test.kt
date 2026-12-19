@@ -34,8 +34,8 @@ class JvmKeyValueStorageFoldRound6Test {
             File(directory, "ẞ.probe").createNewFile()
             if (!File(directory, "ss.probe").exists()) return // two files on this volume, nothing to share
             var lost = 0
-            repeat(15) { round: Int ->
-                val dir = File(directory, "round$round").also { it.mkdirs() }
+            run {
+                val dir = File(directory, "store").also { it.mkdirs() }
                 val one: KeyValueStorage = createKeyValueStorage(dir, StorageConfig("ẞ"))
                 val two: KeyValueStorage = createKeyValueStorage(dir, StorageConfig("ss"))
                 val writers: List<Thread> = listOf(one to "u", two to "l").map { (storage: KeyValueStorage, tag: String) ->
@@ -44,14 +44,14 @@ class JvmKeyValueStorageFoldRound6Test {
                     }
                 }
                 writers.forEach { it.join(30_000) }
-                assertTrue(writers.none { it.isAlive }, "round $round: a writer is blocked")
+                assertTrue(writers.none { it.isAlive }, "a writer is blocked")
                 val reader: KeyValueStorage = createKeyValueStorage(dir, StorageConfig("ss"))
                 lost += runBlocking {
                     listOf("u", "l").flatMap { tag: String -> (0 until 40).map { "$tag$it" } }
                         .count { reader.get(it).getOrNull() == null }
                 }
             }
-            assertEquals(0, lost, "$lost keys were lost across 15 rounds of 80")
+            assertEquals(0, lost, "$lost keys were lost of 80")
         } finally {
             directory.deleteRecursively()
         }

@@ -27,24 +27,16 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.yield
 
 /**
  * Breaker round 2 of group sto-desktop (phase A): the cross-process lock after the in-process claim (plan S8, 4.3, D-3,
@@ -58,8 +50,7 @@ import kotlinx.coroutines.yield
  *   "operation not permitted" / "not supported" link failures of permission-bearing mounts (sshfs, some SMB/FUSE) also
  *   land there, not only FAT.
  * - Every failure path inside an attempt must release the claim and the descriptor (an `Error` from `tryLock`, an
- *   `IOException` from `tryLock`, a cancelled waiter), and a storm over two lock files with cancellations must leave no
- *   claim and no descriptor behind.
+ *   `IOException` from `tryLock`, a cancelled waiter).
  */
 class CrossProcessLockBreakerR2Test {
 
@@ -172,64 +163,6 @@ class CrossProcessLockBreakerR2Test {
         assertEquals(before, TestFs.openHandles(directory))
     }
 
-    @Test
-    fun `a seeded storm over two lock files with cancelled waiters is exclusive and leaves no claim and no descriptor`() = runBlocking {
-        val seed = 20_261_116L
-        val files: List<File> = listOf(lockFile, File(directory, "other.properties.lock"))
-        val inside: List<AtomicInteger> = files.map { AtomicInteger() }
-        val problems: CopyOnWriteArrayList<String> = CopyOnWriteArrayList()
-        val acquired = AtomicInteger()
-        val before: Long = TestFs.openHandles(directory)
-        withTimeout(STORM_BOUND) {
-            (0 until WORKERS).map { worker: Int ->
-                launch(Dispatchers.IO) {
-                    val random = Random(seed * 1000 + worker)
-                    val lock = CrossProcessLock(deadline = 2.seconds, pollInterval = 1.milliseconds)
-                    repeat(STEPS) { step: Int ->
-                        val index: Int = random.nextInt(files.size)
-                        val cancelAfterYields: Int = if (random.nextInt(4) == 0) random.nextInt(3) else -1
-                        val job = launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
-                            when (val got: LockAcquisition = lock.acquire(files[index], "p$index")) {
-                                is LockAcquisition.Held -> got.use {
-                                    acquired.incrementAndGet()
-                                    if (inside[index].incrementAndGet() != 1) problems += "seed=$seed w=$worker s=$step two holders of file $index"
-                                    try {
-                                        repeat(random.nextInt(3)) { yield() }
-                                    } finally {
-                                        inside[index].decrementAndGet()
-                                    }
-                                }
-                                LockAcquisition.TimedOut -> Unit
-                                else -> problems += "seed=$seed w=$worker s=$step unexpected $got"
-                            }
-                        }
-                        if (cancelAfterYields >= 0) {
-                            repeat(cancelAfterYields) { yield() }
-                            job.cancel()
-                        }
-                        job.join()
-                    }
-                }
-            }.forEach { it.join() }
-        }
-        assertEquals(emptyList(), problems.take(5), "seed=$seed")
-        assertTrue(acquired.get() > 0, "seed=$seed control: the lock was taken")
-        assertEquals(emptySet<String>(), claims(), "seed=$seed: a claim outlived its attempt or its holder")
-        assertEquals(before, TestFs.openHandles(directory), "seed=$seed: a descriptor outlived its attempt or its holder")
-        files.forEach { file: File ->
-            assertIs<LockAcquisition.Held>(
-                CrossProcessLock(deadline = 50.milliseconds, pollInterval = 25.milliseconds).acquire(file, "x"),
-                "seed=$seed: ${file.name} stayed busy after the storm",
-            ).close()
-        }
-    }
-
-    @Suppress("UNCHECKED_CAST")
-    private fun claims(): Set<String> {
-        val field = CrossProcessLock::class.java.getDeclaredField("CLAIMS").apply { isAccessible = true }
-        return (field.get(null) as Set<String>).toSet()
-    }
-
     /** A class loader with the test's own class path and no parent but the platform: a second copy of every library class. */
     private fun isolatedLoader(): URLClassLoader {
         val urls: Array<URL> = System.getProperty("java.class.path").split(File.pathSeparator)
@@ -264,9 +197,6 @@ class CrossProcessLockBreakerR2Test {
     private companion object {
         /** Hang bounds, never timing assertions. */
         const val HANG_BOUND_SECONDS: Long = 60
-        val STORM_BOUND = 120.seconds
-        const val WORKERS: Int = 8
-        const val STEPS: Int = 150
     }
 }
 

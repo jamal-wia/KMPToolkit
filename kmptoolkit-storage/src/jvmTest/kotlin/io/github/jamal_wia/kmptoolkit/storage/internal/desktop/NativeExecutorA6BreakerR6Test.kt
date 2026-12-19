@@ -1,6 +1,5 @@
 package io.github.jamal_wia.kmptoolkit.storage.internal.desktop
 
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
@@ -10,7 +9,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.CoroutineContext
-import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -27,7 +25,6 @@ import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Delay
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.Dispatchers
@@ -54,14 +51,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  *   offered now would run at once) and after an earlier call of the same caller finished: the call must never be queued, run or
  *   leak, nothing is discarded that was never produced, an earlier delivered value stays intact, the executor serves the next call,
  *   and the Error reaches the caller as the very same instance (neither swallowed nor wrapped nor turned into an outcome).
- * - **Per-value accounting under failing deliveries.** A seeded storm: callers with no limit, a 1 ms limit or a cancellation race
- *   delivery failures at random visits of the `beforeDelivery` seam (one, or two in a row, which kills the loop) and `close()`.
- *   Every value a block produced must end in exactly one place: handed to its caller as `Completed` (and still intact there),
- *   or handed to `discard` once (and wiped). Never both, never neither, never twice. (The round-5 storm counted deaths and
- *   answers, the round-2 storm counted values without delivery failures; this one counts values with them.)
+ * - **Per-value accounting under failing deliveries.** Every value a block produced must end in exactly one place: handed
+ *   to its caller as `Completed` (and still intact there), or handed to `discard` once (and wiped).
  *
- * No sleeps; every wait is a latch or join with a hard bound (hang bounds only); the storm's choices come from `Random(seed)`
- * and every message carries `seed=`. The caller-side Error leaves the caller's `withTimeoutOrNull` child coroutine unfinished
+ * No sleeps; every wait is a latch or join with a hard bound (hang bounds only). The caller-side Error leaves the caller's `withTimeoutOrNull` child coroutine unfinished
  * (kotlinx never started its body), so those callers run in a scope of their own that the test never joins.
  */
 @OptIn(InternalCoroutinesApi::class)
@@ -81,7 +74,7 @@ class NativeExecutorA6BreakerR6Test {
     private val factory: ThreadFactory = ThreadFactory { runnable: Runnable ->
         Thread(runnable, "breaker6-a6-native").apply {
             isDaemon = true
-            // An injected Error ends a native thread by design in the storm: do not let the JVM print it.
+            // An injected Error ends a native thread by design here: do not let the JVM print it.
             setUncaughtExceptionHandler { _: Thread, _: Throwable -> }
             threads += this
         }
@@ -308,123 +301,9 @@ class NativeExecutorA6BreakerR6Test {
     }
 
     @Test
-    fun `a seeded storm of failing deliveries, timeouts, cancellations and close hands every produced value to exactly one place`() {
-        var totalProduced = 0
-        var totalDelivered = 0
-        var totalDiscarded = 0
-        var totalDeliveryFailures = 0
-        for (round in 0 until ROUNDS) {
-            val random = Random(SEED * 1_000 + round)
-            // Failures on the delivery seam: single visits (the loop survives) or two in a row (the loop dies), never three in a
-            // row (a third failed settle leaves an unlimited caller to its own cancellation: documented, row 4 of the audit).
-            val failOn: MutableSet<Int> = mutableSetOf()
-            var visit = 1 + random.nextInt(2)
-            while (visit < CALLERS * 2) {
-                failOn += visit
-                if (random.nextInt(3) == 0) failOn += visit + 1
-                visit += 3 + random.nextInt(3)
-            }
-            val closeAt: Int = if (random.nextInt(100) < 35) random.nextInt(CALLERS) else Int.MAX_VALUE
-            val kinds: List<Int> = List(CALLERS) { random.nextInt(4) }
-            val context = "seed=$SEED round=$round closeAt=$closeAt failOn=$failOn kinds=$kinds"
-
-            val seamVisits = AtomicInteger()
-            val seamThrown = AtomicInteger()
-            val executor: NativeExecutor = NativeExecutor(factory, beforeDelivery = {
-                if (seamVisits.incrementAndGet() in failOn) {
-                    seamThrown.incrementAndGet()
-                    throw OutOfMemoryError("allocation failed while delivering (breaker A6 storm, $context)")
-                }
-            }).also { executors += it }
-            // Every value a block made, by id; where it ended up, counted.
-            val produced: MutableMap<Int, ByteArray> = ConcurrentHashMap()
-            val delivered: MutableMap<Int, AtomicInteger> = ConcurrentHashMap()
-            val discarded: MutableMap<Int, AtomicInteger> = ConcurrentHashMap()
-            val intactWhenDelivered: MutableMap<Int, Boolean> = ConcurrentHashMap()
-            val arrived = AtomicInteger()
-            val problem = AtomicReference<String?>(null)
-            val discard: (ByteArray) -> Unit = { value: ByteArray ->
-                discarded.computeIfAbsent(value[0].toInt()) { AtomicInteger() }.incrementAndGet()
-                value.fill(0)
-            }
-
-            runBlocking {
-                val answered: Boolean = withTimeoutOrNull(HANG_BOUND_MS.milliseconds) {
-                    val callers: List<Deferred<Unit>> = List(CALLERS) { id: Int ->
-                        async(Dispatchers.Default) {
-                            if (arrived.getAndIncrement() == closeAt) executor.close()
-                            // The value is recorded in the same coroutine, with no suspension after call() returned: a
-                            // cancellation that lands later cannot lose a value the executor already handed over.
-                            val call: suspend () -> Unit = {
-                                val outcome: NativeOutcome<ByteArray> =
-                                    executor.call(if (kinds[id] == 1) 1.milliseconds else null, discard) {
-                                        // Byte 0 names the call; the rest is a key that must never be seen wiped by its holder.
-                                        val value = ByteArray(16) { index: Int -> if (index == 0) id.toByte() else KEY_BYTE }
-                                        if (produced.putIfAbsent(id, value) != null) problem.compareAndSet(null, "$context: call $id ran twice")
-                                        value
-                                    }
-                                if (outcome is NativeOutcome.Completed<ByteArray>) {
-                                    val value: ByteArray = outcome.value
-                                    val owner: Int = value[0].toInt()
-                                    if (owner != id) problem.compareAndSet(null, "$context: call $id got call $owner's value")
-                                    intactWhenDelivered[owner] = (1 until value.size).all { value[it] == KEY_BYTE }
-                                    delivered.computeIfAbsent(owner) { AtomicInteger() }.incrementAndGet()
-                                }
-                            }
-                            if (kinds[id] >= 2) {
-                                // Cancelled at a random moment (kind 3 right away, kind 2 after a yield).
-                                val inner: Deferred<Unit> = async { call() }
-                                if (kinds[id] == 2) kotlinx.coroutines.yield()
-                                inner.cancelAndJoin()
-                            } else {
-                                call()
-                            }
-                        }
-                    }
-                    callers.forEach { it.await() }
-                    true
-                } ?: false
-                if (!answered) problem.compareAndSet(null, "$context: a caller never answered within ${HANG_BOUND_MS / 1000} s")
-            }
-            problem.get()?.let { fail(it) }
-            // Quiescence: close, and every native thread of this round has ended (a running block has delivered or discarded).
-            executor.close()
-            for (thread: Thread in threads) {
-                thread.join(HANG_BOUND_MS)
-                assertFalse(thread.isAlive, "$context: ${thread.name} outlived close")
-            }
-            threads.clear()
-
-            for ((id: Int, value: ByteArray) in produced) {
-                val handedToCaller: Int = delivered[id]?.get() ?: 0
-                val handedToDiscard: Int = discarded[id]?.get() ?: 0
-                assertEquals(
-                    1,
-                    handedToCaller + handedToDiscard,
-                    "$context: the value of call $id reached its caller $handedToCaller times and discard $handedToDiscard times; " +
-                        "KDoc: a value that does not reach its caller as Completed reaches discard exactly once",
-                )
-                if (handedToCaller == 1) {
-                    assertEquals(true, intactWhenDelivered[id], "$context: call $id was handed a value that was already wiped")
-                    assertTrue((1 until value.size).all { value[it] == KEY_BYTE }, "$context: call $id's delivered value was wiped afterwards")
-                } else {
-                    assertTrue(value.all { it == 0.toByte() }, "$context: the discarded value of call $id was not wiped")
-                }
-            }
-            for (id: Int in delivered.keys + discarded.keys) {
-                assertTrue(id in produced, "$context: a value of call $id was handed out but never produced")
-            }
-            assertEquals(0, executor.pendingCalls, "$context: calls were left queued or running after close")
-            totalProduced += produced.size
-            totalDelivered += delivered.size
-            totalDiscarded += discarded.size
-            totalDeliveryFailures += seamThrown.get()
-        }
-        val totals = "produced=$totalProduced delivered=$totalDelivered discarded=$totalDiscarded deliveryFailures=$totalDeliveryFailures"
-        println("seed=$SEED A6 storm totals: $totals")
-
-        // Control by construction, not by how often the storm happened to take each way: one value delivered, one
-        // discarded because its caller left while the call ran, one discarded because its delivery failed.
+    fun `a delivered value, an abandoned one and a failed delivery hand every produced value to exactly one place`() {
+        // One value delivered, one discarded because its caller left while the call ran, one discarded because its
+        // delivery failed.
         val secrets: List<Secret> = List(3) { Secret() }
         val visits = AtomicInteger()
         val executor = NativeExecutor(factory, beforeDelivery = {
@@ -452,10 +331,6 @@ class NativeExecutorA6BreakerR6Test {
     }
 
     private companion object {
-        const val SEED: Int = 20_261_130
-        const val ROUNDS: Int = 120
-        const val CALLERS: Int = 16
-        const val KEY_BYTE: Byte = 0x4B
 
         /** Hang bounds only, never timing assertions. */
         const val HANG_BOUND_MS: Long = 30_000

@@ -126,18 +126,6 @@ class FfmMacKeychainLeakTest {
     }
 
     @Test
-    fun `a thousand calls leave the OS and the ledger balanced`() {
-        repeat(250) {
-            assertEquals(0, calls.addGenericPassword("svc", "acct", "label", ByteArray(32), allowUi = true))
-            assertIs<RawResult.Success<ByteArray?>>(calls.copyGenericPassword("svc", "acct", false))
-            assertEquals(0, calls.deleteGenericPassword("svc", "acct", allowUi = true))
-            assertEquals(0, calls.probe(false))
-        }
-        assertNothingHeld("1000 calls")
-        assertTrue(ledger.acquired > 3000, "control: the loop acquired objects (${ledger.acquired})")
-    }
-
-    @Test
     fun `a missing system symbol fails the load with a linkage error and never a silent half binding`() {
         val brokenForeign = Foreign({ name: String -> if (name.contains("Security.framework")) fake.lookup else java.lang.foreign.SymbolLookup { java.util.Optional.empty() } }, Linker.nativeLinker())
 

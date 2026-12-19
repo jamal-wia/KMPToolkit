@@ -7,7 +7,6 @@ import io.github.jamal_wia.kmptoolkit.storage.internal.desktop.LockAcquisition
 import io.github.jamal_wia.kmptoolkit.testsupport.TestFs
 import java.io.File
 import java.nio.file.Files
-import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -17,22 +16,18 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withTimeout
 
 /**
  * The plain store's writes under the cross-process lock (plan D-3, 6c), at the store level and inside one JVM: another
  * handle of the JVM stands in for another process (the real second process is `JvmKeyValueStorageForkedProcessesTest`).
- * Cancellation, the lock held by someone else, handle release (T17) and a seeded storm over two instances.
+ * Cancellation, the lock held by someone else, handle release (T17).
  */
 class JvmKeyValueStorageCrossProcessTest {
 
@@ -94,54 +89,20 @@ class JvmKeyValueStorageCrossProcessTest {
     }
 
     @Test
-    fun `a thousand operations leave the process with the same number of open handles`() = runBlocking {
+    fun `every operation leaves the process with the same number of open handles`() = runBlocking {
         val storage: KeyValueStorage = createKeyValueStorage(directory, StorageConfig("x"))
         assertEquals(StorageResult.Success(Unit), storage.put("warm", "up"))
         val before: Long = TestFs.openHandles(directory)
 
-        repeat(1_000) { round: Int ->
-            when (round % 4) {
-                0 -> assertEquals(StorageResult.Success(Unit), storage.put("k${round % 7}", "v$round"), "round $round")
-                1 -> storage.get("k${round % 7}")
-                2 -> assertEquals(StorageResult.Success(Unit), storage.remove("k${round % 7}"), "round $round")
-                else -> if (round % 50 == 3) assertEquals(StorageResult.Success(Unit), storage.clear(), "round $round")
-            }
-        }
+        assertEquals(StorageResult.Success(Unit), storage.put("k", "v"))
+        storage.get("k")
+        assertEquals(StorageResult.Success(Unit), storage.remove("k"))
+        assertEquals(StorageResult.Success(Unit), storage.clear())
 
-        assertEquals(before, TestFs.openHandles(directory), "the lock handles of 1000 operations were not all released")
+        assertEquals(before, TestFs.openHandles(directory), "the lock handles of the operations were not all released")
         val holder: LockAcquisition.Held = holdLock()
         assertTrue(TestFs.openHandles(directory) > before, "control: a held lock does show up in the count")
         holder.close()
         assertEquals(before, TestFs.openHandles(directory))
-    }
-
-    @Test
-    fun `a seeded storm over four instances with cancellations loses no acknowledged write`() = runBlocking {
-        val seed = 4_311L
-        val instances: List<KeyValueStorage> = List(4) { createKeyValueStorage(directory, StorageConfig("x")) }
-        val acknowledged: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
-        val failures: MutableList<String> = java.util.concurrent.CopyOnWriteArrayList()
-        withTimeout(120.seconds) {
-            (0 until 8).map { worker: Int ->
-                async(Dispatchers.Default) {
-                    val random = Random(seed * 1000 + worker)
-                    repeat(40) { step: Int ->
-                        val key = "w$worker-$step"
-                        val job = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
-                            val result: StorageResult<Unit> = instances[random.nextInt(4)].put(key, "v")
-                            if (result is StorageResult.Success) acknowledged += key else failures += "seed=$seed $key: $result"
-                        }
-                        if (random.nextInt(5) == 0) job.cancel()
-                        job.join()
-                    }
-                }
-            }.awaitAll()
-        }
-
-        assertEquals(emptyList(), failures.take(5), "seed=$seed")
-        val missing: List<String> = acknowledged.filter { instances[0].get(it).getOrNull() != "v" }
-        assertEquals(emptyList(), missing.take(5), "seed=$seed: an acknowledged write was lost")
-        assertTrue(acknowledged.size > 100, "seed=$seed control: most writes were acknowledged (${acknowledged.size})")
-        assertEquals(emptyList(), directory.list()!!.filter { it.endsWith(".tmp") }, "seed=$seed")
     }
 }

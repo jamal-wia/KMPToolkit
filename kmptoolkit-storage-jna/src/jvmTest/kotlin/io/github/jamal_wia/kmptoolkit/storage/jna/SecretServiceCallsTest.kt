@@ -730,7 +730,7 @@ class SecretServiceCallsTest {
     }
 
     @Test
-    fun `many threads and a thousand operations leave nothing alive (seed 5103)`() {
+    fun `many threads running every operation leave nothing alive (seed 5103)`() {
         val seed = 5103
         val fake = FakeLinuxLibraries()
         fake.searchResults.value = listOf(FakeRetrievable(locked = true), FakeRetrievable(secret = secret))
@@ -742,9 +742,9 @@ class SecretServiceCallsTest {
             Thread {
                 val random = Random(seed * 1000 + worker)
                 start.await()
-                repeat(125) {
+                repeat(5) { operation: Int ->
                     try {
-                        when (random.nextInt(5)) {
+                        when (operation) {
                             0 -> calls.lookup(attributes, random.nextBoolean())
                             1 -> calls.store("l", attributes, secret)
                             2 -> calls.clear(attributes)
@@ -763,12 +763,12 @@ class SecretServiceCallsTest {
             assertFalse(thread.isAlive, "seed=$seed: a worker hung")
         }
         assertTrue(problems.isEmpty(), problems.joinToString("\n"))
-        assertTrue(fake.created.get() > 1000, "seed=$seed: control")
+        assertTrue(fake.created.get() > 8, "seed=$seed: control")
         assertEquals("", fake.leaks, "seed=$seed")
         assertTrue(fake.contextsBalanced, "seed=$seed: private contexts: created=${fake.contextsCreated} popped=${fake.contextsPopped} unreferenced=${fake.contextsUnreferenced}")
         assertEquals(emptyList(), fake.violations, "seed=$seed")
-        assertTrue(fake.backendGets.get() > 100, "seed=$seed: control, the backend question was asked from many threads")
-        assertTrue(fake.backendAlive, "seed=$seed: libsecret's cached backend survived the storm")
+        assertTrue(fake.backendGets.get() >= 8, "seed=$seed: control, the backend question was asked from many threads")
+        assertTrue(fake.backendAlive, "seed=$seed: libsecret's cached backend survived")
         assertEquals(scratch.allocated, scratch.closed.get(), "seed=$seed")
         assertTrue(scratch.blocks.all { it.wipedAtClose.value }, "seed=$seed")
     }

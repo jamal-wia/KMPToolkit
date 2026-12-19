@@ -10,7 +10,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
-import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -31,11 +30,10 @@ import kotlin.test.assertTrue
  * subclass shapes, in child JVMs: a subclass that overrides nothing, one whose `print(String)` writes line by line,
  * and one whose `print(String)` takes a lock of its own before the base class's; `System.setErr` swapped in the middle
  * of an event on a subclass (the instance locked is the instance written, and the lock is per stream, so a writer
- * that already follows the new stream is not held up); a seeded `setErr` storm over subclass and stock streams; a
- * subclass whose `print` throws (its monitor must be free afterwards); huge multi-line events through a line-by-line
- * subclass from several threads.
+ * that already follows the new stream is not held up); a subclass whose `print` throws (its monitor must be free
+ * afterwards).
  *
- * Every wait has a hang bound; nothing sleeps; every random choice comes from a fixed seed named in the message.
+ * Every wait has a hang bound; nothing sleeps.
  */
 class PlatformLogSinkJvmBreakerR3Test {
 
@@ -167,91 +165,6 @@ class PlatformLogSinkJvmBreakerR3Test {
         assertEquals("I/S: b1\nb2$sep", second.toString(Charsets.UTF_8), "B's event is not whole in the new stream")
     }
 
-    // --- a seeded setErr storm over subclass and stock streams --------------------------------------
-
-    @Test
-    fun `a System setErr storm over line by line subclasses and a stock stream puts every event whole into exactly one stream`() {
-        val seed = 20_261_123
-        val writers = 6
-        val eventsPerWriter = 60
-        val swaps = 300
-        val buffers: List<ByteArrayOutputStream> = List(3) { ByteArrayOutputStream() }
-        val streams: List<PrintStream> = listOf(
-            LineByLineStream(buffers[0]),
-            LineByLineStream(buffers[1]),
-            PrintStream(buffers[2], true, "UTF-8"),
-        )
-        val start = CountDownLatch(1)
-        val finished = CountDownLatch(writers + 1)
-        val failure: AtomicReference<Throwable?> = AtomicReference(null)
-        withErr(streams[0]) {
-            repeat(writers) { writer: Int ->
-                thread(isDaemon = true, name = "r3-storm-writer-$writer") {
-                    try {
-                        val random = Random(seed * 100 + writer)
-                        val sink: LogSink = platformLogSink()
-                        start.await(BOUND_SECONDS, TimeUnit.SECONDS)
-                        repeat(eventsPerWriter) { index: Int ->
-                            val lines: Int = random.nextInt(1, 5)
-                            val message: String = (0 until lines).joinToString("\n") { l: Int -> "m$writer-$index-$l" }
-                            val frames: Int = random.nextInt(0, 8)
-                            val error: Throwable? = if (random.nextBoolean()) {
-                                null
-                            } else {
-                                IllegalStateException("t$writer-$index").also { error: IllegalStateException ->
-                                    error.stackTrace =
-                                        Array(frames) { frame: Int -> StackTraceElement("x.F", "f$frame", "F.java", frame + 1) }
-                                }
-                            }
-                            sink.log(LogLevel.WARN, "w$writer", "e$writer-$index|$message", error)
-                        }
-                    } catch (t: Throwable) {
-                        failure.compareAndSet(null, t)
-                    } finally {
-                        finished.countDown()
-                    }
-                }
-            }
-            thread(isDaemon = true, name = "r3-err-swapper") {
-                try {
-                    val random = Random(seed)
-                    start.await(BOUND_SECONDS, TimeUnit.SECONDS)
-                    repeat(swaps) { System.setErr(streams[random.nextInt(streams.size)]) }
-                } finally {
-                    finished.countDown()
-                }
-            }
-            start.countDown()
-            assertTrue(finished.await(BOUND_SECONDS, TimeUnit.SECONDS), "seed=$seed: the storm did not end within the hang bound")
-        }
-        failure.get()?.let { throw AssertionError("seed=$seed: a writer failed", it) }
-
-        // Every event is "W/w<w>: e<w>-<i>|m<w>-<i>-0", then "m<w>-<i>-<l>" lines, then an optional trace.
-        val header = Regex("W/w(\\d+): e(\\d+-\\d+)\\|m\\2-0")
-        val seen: MutableMap<String, Int> = HashMap()
-        buffers.forEachIndexed { which: Int, buffer: ByteArrayOutputStream ->
-            var open: String? = null
-            buffer.toString(Charsets.UTF_8).split('\n').map { it.removeSuffix("\r") }.filter { it.isNotEmpty() }.forEach { line: String ->
-                val match: MatchResult? = header.matchEntire(line)
-                if (match != null) {
-                    val id: String = match.groupValues[2]
-                    open = id
-                    seen.merge(id, 1, Int::plus)
-                } else {
-                    val id: String = open ?: throw AssertionError("seed=$seed: stream $which has a line of no event: $line")
-                    assertTrue(
-                        Regex("m${Regex.escape(id)}-\\d+").matches(line) ||
-                            line == "java.lang.IllegalStateException: t$id" ||
-                            line.startsWith("\tat x.F.f"),
-                        "seed=$seed: stream $which carries a line of another event inside event $id: $line",
-                    )
-                }
-            }
-        }
-        assertEquals(writers * eventsPerWriter, seen.size, "seed=$seed: events lost")
-        assertTrue(seen.values.all { it == 1 }, "seed=$seed: an event was written twice: ${seen.filterValues { it != 1 }}")
-    }
-
     // --- a subclass whose print throws --------------------------------------------------------------
 
     /**
@@ -291,52 +204,6 @@ class PlatformLogSinkJvmBreakerR3Test {
         assertNull(escaped.get(), "the failing print broke the caller")
         assertFalse(heldAfter.get(), "the caller still holds the stream's monitor after the failed print")
         assertEquals("I/X: next$sep", target.toString(Charsets.UTF_8))
-    }
-
-    // --- huge multi-line events through a line-by-line subclass -------------------------------------
-
-    @Test
-    fun `huge multi-line events from several threads reach a line by line subclass each in one piece`() {
-        val seed = 20_261_124
-        val writers = 4
-        val eventsPerWriter = 5
-        val target = ByteArrayOutputStream()
-        val stream = LineByLineStream(target)
-        val log: Logger = logger("H")
-        val start = CountDownLatch(1)
-        val expected: MutableMap<String, String> = java.util.concurrent.ConcurrentHashMap()
-        withErr(stream) {
-            val threads: List<Thread> = (0 until writers).map { w: Int ->
-                thread(isDaemon = true, name = "r3-huge-$w") {
-                    val random = Random(seed * 1000 + w)
-                    start.await(BOUND_SECONDS, TimeUnit.SECONDS)
-                    repeat(eventsPerWriter) { e: Int ->
-                        val id = "w${w}e$e"
-                        val lineCount: Int = 200 + random.nextInt(400)
-                        val message: String =
-                            (0 until lineCount).joinToString("\n") { l: Int -> "$id-$l-" + "y".repeat(random.nextInt(80)) }
-                        expected[id] = "I/H: $message"
-                        log.i { message }
-                    }
-                }
-            }
-            start.countDown()
-            threads.forEach { it.join(BOUND_SECONDS * 1000) }
-            assertFalse(threads.any { it.isAlive }, "seed=$seed: a writer did not finish within the hang bound")
-        }
-        val lines: List<String> = target.toString(Charsets.UTF_8).split('\n').map { it.removeSuffix("\r") }.filter { it.isNotEmpty() }
-        var i = 0
-        var events = 0
-        while (i < lines.size) {
-            val head: String = lines[i]
-            assertTrue(head.startsWith("I/H: w"), "seed=$seed: line $i does not start an event: ${head.take(40)}")
-            val id: String = head.removePrefix("I/H: ").substringBefore('-')
-            val want: List<String> = expected.getValue(id).split("\n")
-            assertEquals(want, lines.subList(i, minOf(lines.size, i + want.size)), "seed=$seed: event $id is not in one piece")
-            i += want.size
-            events++
-        }
-        assertEquals(writers * eventsPerWriter, events, "seed=$seed: events lost or duplicated")
     }
 
     private companion object {

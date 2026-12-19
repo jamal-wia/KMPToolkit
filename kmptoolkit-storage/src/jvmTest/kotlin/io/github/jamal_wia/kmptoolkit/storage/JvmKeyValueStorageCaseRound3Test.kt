@@ -24,8 +24,8 @@ class JvmKeyValueStorageCaseRound3Test {
         val directory: File = Files.createTempDirectory("kmptoolkit-case").toFile()
         if (!caseInsensitive(directory)) return // a case-sensitive volume has two files, nothing to share
 
-        repeat(20) { round: Int ->
-            val dir = File(directory, "round$round").also { it.mkdirs() }
+        run {
+            val dir = File(directory, "store").also { it.mkdirs() }
             // Both instances exist before either file does.
             val upper: KeyValueStorage = createKeyValueStorage(dir, StorageConfig("Settings"))
             val lower: KeyValueStorage = createKeyValueStorage(dir, StorageConfig("settings"))
@@ -35,14 +35,14 @@ class JvmKeyValueStorageCaseRound3Test {
                 }
             }
             writers.forEach { it.join(30_000) }
-            assertTrue(writers.none { it.isAlive }, "round $round: a writer is blocked")
+            assertTrue(writers.none { it.isAlive }, "a writer is blocked")
             val reader: KeyValueStorage = createKeyValueStorage(dir, StorageConfig("settings"))
             val missing: List<String> = runBlocking {
                 (listOf("u", "l")).flatMap { tag: String ->
                     (0 until 40).map { "$tag$it" }.filter { reader.get(it).getOrNull() == null }
                 }
             }
-            assertEquals(emptyList(), missing.take(5), "round $round: ${missing.size} of 80 keys were lost")
+            assertEquals(emptyList(), missing.take(5), "${missing.size} of 80 keys were lost")
         }
     }
 

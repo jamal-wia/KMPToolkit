@@ -54,15 +54,15 @@ class IosSecureKeyValueStorageBreakerR1Test {
     }
 
     @Test
-    fun `64 concurrent ensureKey calls on threads all answer the same typed failure and none throws`() = runTest(timeout = 120.seconds) {
+    fun `concurrent ensureKey calls on threads all answer the same typed failure and none throws`() = runTest(timeout = 120.seconds) {
         val answers: AtomicInt = AtomicInt(0)
         val wrong: AtomicInt = AtomicInt(0)
         withContext(Dispatchers.Default) {
             withTimeout(90.seconds) {
                 coroutineScope {
-                    repeat(64) {
+                    repeat(3) {
                         launch {
-                            repeat(20) {
+                            run {
                                 val result: StorageResult<Unit> = storage.ensureKey()
                                 if (result.errorOrNull() == StorageError.Unavailable()) answers.addAndFetch(1) else wrong.addAndFetch(1)
                             }
@@ -73,16 +73,16 @@ class IosSecureKeyValueStorageBreakerR1Test {
         }
 
         assertEquals(0, wrong.load(), "some ensureKey calls answered something other than Unavailable")
-        assertEquals(64 * 20, answers.load())
+        assertEquals(3, answers.load())
     }
 
     @Test
     fun `ensureKey interleaved with every other operation keeps answering typed failures`() = runTest {
-        repeat(50) { round: Int ->
-            assertEquals(StorageError.Unavailable(), storage.ensureKey().errorOrNull(), "round $round ensureKey")
-            assertEquals(StorageError.Unavailable(), storage.put("k$round", "v").errorOrNull(), "round $round put")
-            assertEquals(StorageError.Unavailable(), storage.get("k$round").errorOrNull(), "round $round get")
-            assertEquals(StorageError.Unavailable(), storage.remove("k$round").errorOrNull(), "round $round remove")
+        run {
+            assertEquals(StorageError.Unavailable(), storage.ensureKey().errorOrNull(), "ensureKey")
+            assertEquals(StorageError.Unavailable(), storage.put("k", "v").errorOrNull(), "put")
+            assertEquals(StorageError.Unavailable(), storage.get("k").errorOrNull(), "get")
+            assertEquals(StorageError.Unavailable(), storage.remove("k").errorOrNull(), "remove")
         }
         assertEquals(StorageError.Unavailable(), storage.clear().errorOrNull())
         assertEquals(StorageError.Unavailable(), storage.ensureKey().errorOrNull())

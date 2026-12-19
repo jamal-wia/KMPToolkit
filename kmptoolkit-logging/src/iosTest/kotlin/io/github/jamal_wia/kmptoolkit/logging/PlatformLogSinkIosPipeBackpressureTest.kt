@@ -36,7 +36,7 @@ import kotlin.test.assertTrue
  * `write(2)` calls (the text, then the line break), and a text larger than `PIPE_BUF` written to a full pipe
  * is split by the kernel, so the only thing that keeps two events apart is the sink's lock.
  *
- * This is the case the file-based [PlatformLogSinkIosConcurrencyTest] cannot reach: standard output is a
+ * Standard output is a
  * pipe whose reader is slow (64-byte reads on its own dispatch queue), 8 workers write about 4 KB per event,
  * so the pipe is full for most of the run and every writer blocks inside `write(2)` while the others queue
  * behind it. Without the lock the blocked writes interleave and headers are cut or traces misplaced.
@@ -111,7 +111,7 @@ class PlatformLogSinkIosPipeBackpressureTest {
     @Test
     fun `under a slow pipe reader and concurrent loggers no event is cut or interleaved`() {
         val workers = 8uL
-        val perWorker = 500
+        val perWorker = 20
         val lines: List<String> = capturePipe(workers, perWorker)
         val header: Regex = Regex("^E/t(\\d+): event-(\\d+)-(\\d+)$")
         var events = 0

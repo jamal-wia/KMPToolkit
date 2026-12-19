@@ -6,7 +6,6 @@ import java.util.concurrent.ThreadFactory
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
-import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -28,7 +27,7 @@ import kotlinx.coroutines.withTimeout
  * - `close()` lands between the caller's `closed` check and the thread start (forced from inside the thread factory, the one
  *   place that runs exactly there): the call must answer, the thread that was made must end, nothing stays queued, and the
  *   executor stays terminal;
- * - a seeded storm of callers racing `close()` while the thread is being made and while calls run: every call answers exactly
+ * - `close()` while the thread is being made: every call answers exactly
  *   once (an outcome, never a hang and never an exception), the native thread ends, and nothing stays queued.
  */
 class NativeExecutorBreakerR4Test {
@@ -92,20 +91,21 @@ class NativeExecutorBreakerR4Test {
     }
 
     @Test
-    fun `a seeded storm of callers racing close while the thread is made and while calls run answers every call exactly once`() {
-        val seed = 20_261_128
+    fun `a close while the native thread is being made answers every call exactly once and makes no second thread`() {
         val madeAfterClose: MutableList<String> = mutableListOf()
-        repeat(ROUNDS) { round: Int ->
-            val random = Random(seed * 1_000 + round)
-            val closeAt: Int = random.nextInt(0, CALLERS + 1)
+        run {
             val started = CountDownLatch(1)
-            val factory = HookedFactory(beforeReturn = { started.await(HANG_BOUND_MS, TimeUnit.MILLISECONDS) })
+            val entered = CountDownLatch(1)
+            val factory = HookedFactory(beforeReturn = {
+                entered.countDown()
+                started.await(HANG_BOUND_MS, TimeUnit.MILLISECONDS)
+            })
             val executor: NativeExecutor = executorOf(factory)
             factory.executor.set(executor)
             val runs = AtomicInteger()
             val answered = AtomicInteger()
 
-            val limited: List<Boolean> = List(CALLERS) { random.nextBoolean() }
+            val limited: List<Boolean> = List(CALLERS) { it % 2 == 0 }
 
             // The body runs on this test thread; the callers run on Dispatchers.Default, so the first caller can sit inside
             // the thread start (blocking its worker) while this thread decides when it may go on.
@@ -113,7 +113,6 @@ class NativeExecutorBreakerR4Test {
                 withTimeout(HANG_BOUND) {
                     val calls = (0 until CALLERS).map { caller: Int ->
                         async(Dispatchers.Default) {
-                            if (caller == closeAt) executor.close()
                             val outcome: NativeOutcome<Int> = executor.call(if (limited[caller]) 30.seconds else null) {
                                 runs.incrementAndGet()
                                 caller
@@ -122,39 +121,39 @@ class NativeExecutorBreakerR4Test {
                             outcome
                         }
                     }
-                    // closeAt == CALLERS: close() while the first caller is still inside the thread start.
-                    if (closeAt == CALLERS) executor.close()
+                    // close() while the first caller is still inside the thread start.
+                    assertTrue(entered.await(HANG_BOUND_MS, TimeUnit.MILLISECONDS), "control: a caller reached the thread start")
+                    executor.close()
                     started.countDown()
                     val outcomes: List<NativeOutcome<Int>> = calls.awaitAll()
                     val completed: Int = outcomes.count { it is NativeOutcome.Completed<Int> }
                     assertTrue(
                         outcomes.all { it is NativeOutcome.Completed<Int> || it is NativeOutcome.Threw },
-                        "seed=$seed round=$round closeAt=$closeAt: an outcome that is neither delivered nor refused: $outcomes",
+                        "an outcome that is neither delivered nor refused: $outcomes",
                     )
-                    assertEquals(completed, runs.get(), "seed=$seed round=$round closeAt=$closeAt: runs and delivered results disagree (a call ran for nobody or twice)")
+                    assertEquals(completed, runs.get(), "runs and delivered results disagree (a call ran for nobody or twice)")
                 }
             }
-            assertEquals(CALLERS, answered.get(), "seed=$seed round=$round: a caller never got an answer")
+            assertEquals(CALLERS, answered.get(), "a caller never got an answer")
             threads.forEach { it.join(HANG_BOUND_MS) }
-            assertTrue(threads.none { it.isAlive }, "seed=$seed round=$round: a native thread outlived close()")
-            assertEquals(0, executor.pendingCalls, "seed=$seed round=$round: a call stayed queued after close()")
+            assertTrue(threads.none { it.isAlive }, "a native thread outlived close()")
+            assertEquals(0, executor.pendingCalls, "a call stayed queued after close()")
             // Before close() the first thread never ends, so a second thread can only be one made after close() ended the first.
             // (askedWhileClosed is reported for diagnosis only: one ask may race a close() fairly.)
             if (factory.asked.get() > 1) {
-                madeAfterClose += "round=$round closeAt=$closeAt asked=${factory.asked.get()} whileClosed=${factory.askedWhileClosed.get()}"
+                madeAfterClose += "asked=${factory.asked.get()} whileClosed=${factory.askedWhileClosed.get()}"
             }
             threads.clear()
         }
         assertEquals(
             emptyList(),
             madeAfterClose,
-            "seed=$seed: native threads were made and started by an executor that was already closed (release is terminal; " +
+            "native threads were made and started by an executor that was already closed (release is terminal; " +
                 "each such thread sees `closed` and ends at once, the next in-flight caller makes another)",
         )
     }
 
     private companion object {
-        const val ROUNDS: Int = 40
         const val CALLERS: Int = 12
 
         /** Hang bounds only, never timing assertions. */

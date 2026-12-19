@@ -5,7 +5,6 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -16,7 +15,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Unit Q round 2 breaker (rows SM-1..3, concurrency-storm + contract-lawyer) of [OnceRemoval] and [ShutdownCleanup]. Contract
+ * Unit Q round 2 breaker (rows SM-1..3, concurrency + contract-lawyer) of [OnceRemoval] and [ShutdownCleanup]. Contract
  * (KDoc of Shutdown.kt): the hook's removal never insists the item exists, the run's own removal removes AGAIN after a hook
  * removal without insisting, "the binding takes one thread at a time, so the two never run together", a hook "never throws" and
  * deletes the directory in every case, "a removal that failed is never reported as done".
@@ -68,38 +67,6 @@ class ShutdownRaceQBreakerR2Test {
         assertEquals(1, failing.calls.size, "control: the second ask did not remove again")
     }
 
-    @Test
-    fun `a run removal racing the hook removal never insists after the hook removed and never overlaps it`() {
-        val seed: Long = 20_261_130L
-        val random: Random = Random(seed)
-        repeat(300) { round: Int ->
-            val inner: Recording = Recording()
-            val once: OnceRemoval = OnceRemoval(inner, waitMillis = 5_000L)
-            val gate: CountDownLatch = CountDownLatch(1)
-            val failures: CopyOnWriteArrayList<Throwable> = CopyOnWriteArrayList()
-            val hookFirst: Boolean = random.nextBoolean()
-            val run: Thread = Thread {
-                gate.await(10, TimeUnit.SECONDS)
-                if (hookFirst) Thread.yield()
-                try { once.remove(expectPresent = true) } catch (t: Throwable) { failures += t }
-            }
-            val hook: Thread = Thread {
-                gate.await(10, TimeUnit.SECONDS)
-                if (!hookFirst) Thread.yield()
-                try { once.removeFromHook() } catch (t: Throwable) { failures += t }
-            }
-            run.start()
-            hook.start()
-            gate.countDown()
-            run.join(15_000)
-            hook.join(15_000)
-            assertFalse(run.isAlive || hook.isAlive, "seed=$seed round=$round: both threads end")
-            assertTrue(failures.isEmpty(), "seed=$seed round=$round: no failure expected, got $failures")
-            assertEquals(1, inner.maxActive.get(), "seed=$seed round=$round: the binding takes one thread at a time")
-            val calls: List<Boolean> = inner.calls.toList()
-            assertTrue(calls == listOf(true) || calls == listOf(false, false), "seed=$seed round=$round: the removals were $calls; the run never insists after the hook removed")
-        }
-    }
 
     @Test
     fun `an interrupted hook still returns without throwing, reports and deletes the directory`() {

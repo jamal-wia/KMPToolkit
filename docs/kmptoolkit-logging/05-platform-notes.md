@@ -57,7 +57,7 @@ Things to know:
   create it are the Android host tests (`PlatformLogSinkStackTraceTest`, `PlatformLogSinkLongChainTest`),
   which run under Robolectric, where `android.util.Log` is a working shadow that records what the sink
   passes to it, and the iOS tests: `PlatformLogSinkIosChainTest` calls it and checks only that it
-  returns, `PlatformLogSinkIosConcurrencyTest` redirects standard output to a file and reads what it wrote.
+  returns, `PlatformLogSinkIosPipeBackpressureTest` redirects standard output to a pipe and reads what it wrote.
 
 ## iOS
 

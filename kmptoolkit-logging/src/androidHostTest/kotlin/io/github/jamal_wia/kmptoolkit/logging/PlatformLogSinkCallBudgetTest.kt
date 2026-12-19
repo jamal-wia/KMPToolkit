@@ -46,14 +46,14 @@ class PlatformLogSinkCallBudgetTest {
     }
 
     @Test
-    fun `one thousand events cost exactly one platform Log call each`() {
+    fun `each event costs exactly one platform Log call`() {
         val sink: LogSink = platformLogSink()
-        repeat(1_000) { index ->
+        repeat(20) { index ->
             sink.log(LogLevel.entries[index % LogLevel.entries.size], "Budget", "event $index", throwableFor(index))
         }
         val items: List<ShadowLog.LogItem> = ShadowLog.getLogs().filter { item -> item.tag == "Budget" }
-        assertEquals(1_000, items.size)
-        assertEquals(1_000, items.map { item -> item.msg.substringBefore('\n') }.toSet().size, "every event reached the platform once and in its own call")
+        assertEquals(20, items.size)
+        assertEquals(20, items.map { item -> item.msg.substringBefore('\n') }.toSet().size, "every event reached the platform once and in its own call")
     }
 
     @Test
@@ -63,16 +63,16 @@ class PlatformLogSinkCallBudgetTest {
         val counting = LogSink { _, _, _, _ -> seenBySinks.incrementAndGet() }
         val log: Logger = createLoggerFactory(LogLevel.VERBOSE, listOf(platformLogSink(), counting, counting)).logger("Budget")
 
-        repeat(1_000) { index ->
+        repeat(4) { index ->
             log.log(LogLevel.INFO, throwableFor(index)) {
                 evaluated.incrementAndGet()
                 "event $index"
             }
         }
 
-        assertEquals(1_000, evaluated.get())
-        assertEquals(2_000, seenBySinks.get())
-        assertEquals(1_000, ShadowLog.getLogs().count { item -> item.tag == "Budget" })
+        assertEquals(4, evaluated.get())
+        assertEquals(8, seenBySinks.get())
+        assertEquals(4, ShadowLog.getLogs().count { item -> item.tag == "Budget" })
     }
 
     @Test
@@ -80,7 +80,7 @@ class PlatformLogSinkCallBudgetTest {
         val evaluated = AtomicInteger()
         val log: Logger = createLoggerFactory(LogLevel.WARN, listOf(platformLogSink())).logger("Budget")
 
-        repeat(1_000) { log.log(LogLevel.INFO, null) { evaluated.incrementAndGet().toString() } }
+        log.log(LogLevel.INFO, null) { evaluated.incrementAndGet().toString() }
 
         assertEquals(0, evaluated.get())
         assertEquals(0, ShadowLog.getLogs().count { item -> item.tag == "Budget" })

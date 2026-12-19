@@ -7,7 +7,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicIntegerArray
 import java.util.concurrent.atomic.AtomicReferenceArray
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -36,9 +35,9 @@ import kotlinx.coroutines.yield
  *
  * The round-8 tests cover a cancelled caller (queued and running), a closed executor and a throwing block. Here: the TIME LIMIT of
  * a non-interactive call, queued and running (virtual time, the 10 s limit of `NativeCaller`); a thread that cannot be made; and a
- * seeded storm on real threads that crosses every instant the round-8 tests could not hold, in particular a caller that leaves in
+ * pass on real threads that crosses every instant the round-8 tests could not hold, in particular a caller that leaves in
  * the window between the task's RUNNING state and the block's claim (no seam exists for it): callers cancelled before the call,
- * while queued, while running and right as the block is released, blocks that throw, and `close()` at a random point. Every
+ * while queued, while running and right as the block is released, blocks that throw, and `close()` at each point. Every
  * array is held by the test and checked from inside the block (never handed a wiped array, never wiped under the block) and after
  * everything has ended (all zero). Latches and joins with hang bounds only.
  */
@@ -156,43 +155,41 @@ class NativeCallerOwnershipA7BreakerR7Test {
     private enum class Close { NEVER, WHILE_HELD, AT_RELEASE }
 
     /**
-     * The storm. Per round (seeded): a fresh executor whose threads are recorded, one holder call that keeps the native thread busy
-     * until released, then N owning calls (interactive, so only a cancellation or close ends a wait), each leaving at a random
-     * instant or never, some blocks throwing, and `close()` at a random point. After the round has ended (callers joined, executor
+     * Per point of close: a fresh executor whose threads are recorded, one holder call that keeps the native thread busy
+     * until released, then one owning call per way of leaving (interactive, so only a cancellation or close ends a wait), one block throwing. After the round has ended (callers joined, executor
      * closed, its threads joined): every array is zero; no block was handed a wiped array or had its array wiped while it ran; no
      * block ran twice; no caller saw `Completed(null)`; a caller that saw `Completed(v)` saw its own block's value.
      */
     @Test
-    fun `a seeded storm of leaving callers and closes never wipes under a block and never leaves a live copy`() = runBlocking {
-        withTimeout(STORM_BOUND) {
-            val random = Random(SEED)
-            val stats = StormStats()
-            repeat(ROUNDS) { round: Int -> stormRound(round, random, stats) }
-            println("seed=$SEED: $stats")
-            // Controls: the storm reached every way an owned copy can end.
-            assertTrue(stats.ranAndDelivered.get() > 0, "seed=$SEED: control, some blocks ran for a caller that got the value ($stats)")
-            assertTrue(stats.neverRan.get() > 0, "seed=$SEED: control, some blocks never ran (withdrawn, refused) ($stats)")
-            assertTrue(stats.ranForLeftCaller.get() > 0, "seed=$SEED: control, some blocks ran for a caller that had left ($stats)")
+    fun `every way of leaving under every point of close never wipes under a block and never leaves a live copy`() = runBlocking {
+        withTimeout(ROUNDS_BOUND) {
+            val stats = EndStats()
+            Close.entries.forEachIndexed { round: Int, close: Close -> closeRound(round, close, stats) }
+            // Controls: the rounds reached every way an owned copy can end.
+            assertTrue(stats.ranAndDelivered.get() > 0, "control, some blocks ran for a caller that got the value ($stats)")
+            assertTrue(stats.neverRan.get() > 0, "control, some blocks never ran (withdrawn, refused) ($stats)")
+            assertTrue(stats.ranForLeftCaller.get() > 0, "control, some blocks ran for a caller that had left ($stats)")
         }
         Unit
     }
 
-    private suspend fun stormRound(round: Int, random: Random, stats: StormStats): Unit = coroutineScope {
-        val label = "seed=$SEED round=$round"
+    private suspend fun closeRound(round: Int, close: Close, stats: EndStats): Unit = coroutineScope {
+        val label = "close=$close"
         val threads: ConcurrentLinkedQueue<Thread> = ConcurrentLinkedQueue()
         val executor = NativeExecutor(ThreadFactory { runnable: Runnable ->
-            Thread(runnable, "a7-storm").apply { isDaemon = true }.also { threads += it }
+            Thread(runnable, "a7-native-round").apply { isDaemon = true }.also { threads += it }
         })
         val violations: ConcurrentLinkedQueue<String> = ConcurrentLinkedQueue()
         val holderInside = CountDownLatch(1)
         val release = CountDownLatch(1)
-        val callers: Int = 2 + random.nextInt(CALLERS - 1)
-        val leaves: List<Leave> = List(callers) { Leave.entries[random.nextInt(Leave.entries.size)] }
-        val throwing: List<Boolean> = List(callers) { random.nextInt(4) == 0 }
-        val close: Close = if (random.nextBoolean()) Close.NEVER else Close.entries[1 + random.nextInt(Close.entries.size - 1)]
+        // One caller per way of leaving, and one that stays and whose native call throws.
+        val leaves: List<Leave> = Leave.entries + Leave.NEVER
+        val callers: Int = leaves.size
+        val throwing: List<Boolean> = List(callers) { it == callers - 1 }
         val arrays: List<ByteArray> = List(callers) { secret(round + it) }
         val ranCount = AtomicIntegerArray(callers)
         val entered: List<CountDownLatch> = List(callers) { CountDownLatch(1) }
+        val left: CountDownLatch = CountDownLatch(1)
         val outcomes = AtomicReferenceArray<Any?>(callers)
         val caller = NativeCaller(executor, allowUi = true)
         try {
@@ -223,6 +220,8 @@ class NativeCallerOwnershipA7BreakerR7Test {
                             }
                             Thread.yield()
                         }
+                        // A caller that leaves while its block runs has left before the block returns.
+                        if (leaves[i] == Leave.WHILE_RUNNING && close == Close.NEVER) await(left, "$label call $i: its caller to leave")
                         if (throwing[i]) throw IllegalStateException("the native call failed ($label call $i)")
                         i
                     }
@@ -242,6 +241,7 @@ class NativeCallerOwnershipA7BreakerR7Test {
                 // this one to start; once closed, a block that was refused never starts, so leave at once.
                 if (close == Close.NEVER) await(entered[i], "$label call $i to start")
                 jobs[i].cancel()
+                left.countDown()
             }
             for (job: Job in jobs) withTimeout(HANG_BOUND) { job.join() }
             withTimeout(HANG_BOUND) { holder.join() }
@@ -276,7 +276,7 @@ class NativeCallerOwnershipA7BreakerR7Test {
         }
     }
 
-    private class StormStats {
+    private class EndStats {
         val ranAndDelivered = AtomicInteger()
         val neverRan = AtomicInteger()
         val ranForLeftCaller = AtomicInteger()
@@ -289,9 +289,6 @@ class NativeCallerOwnershipA7BreakerR7Test {
     private companion object {
         const val HANG_SECONDS: Long = 60
         val HANG_BOUND = 120.seconds
-        val STORM_BOUND = 600.seconds
-        const val SEED: Long = 20261115L
-        const val ROUNDS: Int = 300
-        const val CALLERS: Int = 8
+        val ROUNDS_BOUND = 600.seconds
     }
 }

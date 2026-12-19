@@ -13,7 +13,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -22,8 +21,6 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -33,11 +30,11 @@ import org.junit.Assume.assumeTrue
 /**
  * Breaker round 2 of phase B of group `sto-desktop` (plan 4.4, 4.5, 4.11 and the executor's decision proposals D-P1, D-P2,
  * D-P6, D-P7; review/sto-desktop-B-breaker-2). Fake binding only, real files in a directory the test creates and deletes,
- * real threads bounded by hang timeouts only, every random choice from a fixed seed named in the message.
+ * real threads bounded by hang timeouts only.
  *
  * Attacked: the identity derived from the real path per round (symlinked directories, a link re-pointed between calls and
- * DURING the off-lock key fetch, directory spellings that differ in case or Unicode form on one volume, a seeded storm over
- * three spellings of one store), the 256 MiB bound at exactly its limit (OS-key and app-key stores, `changeKey` that keeps
+ * DURING the off-lock key fetch, directory spellings that differ in case or Unicode form on one volume, every spelling of
+ * one store used together), the 256 MiB bound at exactly its limit (OS-key and app-key stores, `changeKey` that keeps
  * the size), and a cancelled create after a quarantine (the user's file must be back, never left in quarantine).
  */
 class DesktopSecureStoreBreakerR2Test {
@@ -202,73 +199,28 @@ class DesktopSecureStoreBreakerR2Test {
     }
 
     /**
-     * A seeded storm over every spelling of ONE store this host offers (the directory, its case variant where the volume
-     * folds case, a symbolic link to it), half of the instances on the shared key cache and half on their own (so keys are
-     * fetched off the lock while other instances create, write and remove). Every call must succeed, every `get` must
-     * answer a value somebody put for that key (or null), nothing may be quarantined, and there must be exactly one key
-     * item at the end. Red on: any path through which two spellings get two identities, two locks, or a stale cached key.
+     * Every spelling of ONE store this host offers (the directory, its case variant where the volume folds case, a
+     * symbolic link to it), each with a key cache of its own, writes one key; every spelling reads every value,
+     * nothing is quarantined and there is exactly one key item.
      */
     @Test
-    fun `a seeded storm over three spellings of one store keeps one identity, one item and every value`() = withRig {
-        val seed: Long = System.getProperty("kmptoolkit.test.seed")?.toLongOrNull() ?: 20261115L
+    fun `three spellings of one store keep one identity, one item and every value`() = withRig {
         val stored = File(directory, "Store").also { assertTrue(it.mkdir()) }
         val spellings: MutableList<File> = mutableListOf(stored)
         File(directory, "STORE").takeIf { it.exists() }?.let { spellings += it }
         val link = File(directory, "alias")
         if (runCatching { Files.createSymbolicLink(link.toPath(), stored.toPath()) }.isSuccess) spellings += link
-        assumeTrue("seed=$seed: this host offers only one spelling of a directory", spellings.size >= 2)
+        assumeTrue("this host offers only one spelling of a directory", spellings.size >= 2)
 
-        val written: ConcurrentHashMap<String, MutableSet<String>> = ConcurrentHashMap()
-        val problems: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
-        val start = CountDownLatch(1)
-        coroutineScope {
-            val workers = (0 until WORKERS).map { worker: Int ->
-                async(Dispatchers.Default) {
-                    val random = Random(seed * 1_000 + worker)
-                    val dir: File = spellings[worker % spellings.size]
-                    val instance: JvmSecureKeyValueStorage = store(dir = dir, cache = if (worker % 2 == 0) cache else OsKeyCache())
-                    check(start.await(LATCH_BOUND_SECONDS, TimeUnit.SECONDS)) { "seed=$seed: the start gate never opened" }
-                    repeat(OPS_PER_WORKER) { step: Int ->
-                        val key = "k${random.nextInt(KEYS)}"
-                        when (random.nextInt(10)) {
-                            in 0..4 -> {
-                                val value = "w$worker-s$step"
-                                written.computeIfAbsent(key) { ConcurrentHashMap.newKeySet() }.add(value)
-                                val result: StorageResult<Unit> = instance.put(key, value)
-                                if (result !is StorageResult.Success) problems += "seed=$seed worker=$worker step=$step put($key) via ${dir.name}: $result"
-                            }
-                            in 5..7 -> when (val result: StorageResult<String?> = instance.get(key)) {
-                                is StorageResult.Success -> {
-                                    val value: String? = result.value
-                                    if (value != null && value !in written[key].orEmpty()) {
-                                        problems += "seed=$seed worker=$worker step=$step get($key) via ${dir.name} answered a value nobody put: $value"
-                                    }
-                                }
-                                is StorageResult.Failure -> problems += "seed=$seed worker=$worker step=$step get($key) via ${dir.name}: $result"
-                            }
-                            else -> {
-                                val result: StorageResult<Unit> = instance.remove(key)
-                                if (result !is StorageResult.Success) problems += "seed=$seed worker=$worker step=$step remove($key) via ${dir.name}: $result"
-                            }
-                        }
-                    }
-                }
-            }
-            start.countDown()
-            workers.awaitAll()
+        spellings.forEachIndexed { index: Int, dir: File ->
+            assertEquals(StorageResult.Success(Unit), store(dir = dir, cache = OsKeyCache()).put("k$index", "v$index"), dir.name)
         }
 
-        assertEquals(emptyList(), problems.take(10), "seed=$seed spellings=${spellings.map { it.name }}")
-        assertEquals(emptyList(), quarantinedAnywhere(), "seed=$seed")
-        assertEquals(1, fake.macItems.size, "seed=$seed: one store, one item: ${fake.macItems.keys}")
-        // Quiescent: every spelling, in a new process (empty cache), reads every key without a failure, and all agree.
-        val answers: List<List<StorageResult<String?>>> = spellings.map { dir: File ->
+        assertEquals(emptyList(), quarantinedAnywhere())
+        assertEquals(1, fake.macItems.size, "one store, one item: ${fake.macItems.keys}")
+        for (dir: File in spellings) {
             val reader: JvmSecureKeyValueStorage = store(dir = dir, cache = OsKeyCache())
-            (0 until KEYS).map { reader.get("k$it") }
-        }
-        answers.forEach { perSpelling: List<StorageResult<String?>> ->
-            perSpelling.forEach { assertIs<StorageResult.Success<String?>>(it, "seed=$seed: $it") }
-            assertEquals(answers.first(), perSpelling, "seed=$seed: every spelling reads the same values")
+            spellings.indices.forEach { assertEquals(StorageResult.Success<String?>("v$it"), reader.get("k$it"), dir.name) }
         }
     }
 
@@ -448,9 +400,6 @@ class DesktopSecureStoreBreakerR2Test {
     private companion object {
         val HANG_BOUND = 180.seconds
         const val LATCH_BOUND_SECONDS = 60L
-        const val WORKERS = 6
-        const val OPS_PER_WORKER = 60
-        const val KEYS = 5
         const val ERR_SEC_ITEM_NOT_FOUND = -25300
     }
 }

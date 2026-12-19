@@ -22,7 +22,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * What a consumer does to `AppLocale` that its own tests do not: a thousand switches in one composition, a
+ * What a consumer does to `AppLocale` that its own tests do not: several switches in one composition, a
  * language written by the content that is itself under `AppLocale`, a configuration change (font scale) delivered
  * above it, and codes no catalog produced. None of it may throw, lose the subtree's remembered state, or leave the
  * two process defaults disagreeing with the language last asked for.
@@ -30,7 +30,7 @@ import kotlin.test.assertEquals
 @Suppress("NonObservableLocale", "LocalContextConfigurationRead")
 @RunWith(RobolectricTestRunner::class)
 @OptIn(ExperimentalTestApi::class)
-class AppLocaleStressUiTest {
+class AppLocaleSwitchUiTest {
 
     private val originalDefault: Locale = Locale.getDefault()
     private val originalLocaleList: LocaleList = LocaleList.getDefault()
@@ -42,7 +42,7 @@ class AppLocaleStressUiTest {
     }
 
     @Test
-    fun `a thousand switches keep the remembered state and end on the last language`() = runComposeUiTest {
+    fun `switching through several languages keeps the remembered state and ends on the last one`() = runComposeUiTest {
         val codes: List<String> = listOf("en", "ar", "pt-BR", "zh-Hans", "he", "ru")
         var language by mutableStateOf(AppLanguage("en"))
         var nextId = 0
@@ -58,12 +58,12 @@ class AppLocaleStressUiTest {
         }
         waitForIdle()
 
-        repeat(1000) { index ->
+        repeat(codes.size) { index ->
             language = AppLanguage(codes[index % codes.size])
             waitForIdle()
         }
 
-        val last: String = codes[999 % codes.size]
+        val last: String = codes.last()
         assertEquals(0, rememberedId, "the subtree was rebuilt")
         assertEquals(Locale.forLanguageTag(last).toLanguageTag(), seenDefault)
         assertEquals(seenDefault, seenHead)

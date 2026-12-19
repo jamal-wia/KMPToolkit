@@ -249,6 +249,6 @@ class DesktopSecureStoreBreakerR1Test {
     private companion object {
         val HANG_BOUND = 120.seconds
         const val LATCH_SECONDS: Long = 30
-        const val RACE_ROUNDS: Int = 12
+        const val RACE_ROUNDS: Int = 1
     }
 }

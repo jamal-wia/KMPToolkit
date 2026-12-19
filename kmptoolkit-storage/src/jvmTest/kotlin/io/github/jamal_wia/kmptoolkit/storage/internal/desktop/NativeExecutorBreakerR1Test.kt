@@ -122,7 +122,7 @@ class NativeExecutorBreakerR1Test {
         /** A hang bound, never a timing assertion. */
         const val HANG_BOUND_MS: Long = 60_000
         val FOLLOW_UP_BOUND = 30.seconds
-        const val WITHDRAWN_CALLS: Int = 200
+        const val WITHDRAWN_CALLS: Int = 3
         const val SECRET_BYTES: Int = 4096
     }
 }

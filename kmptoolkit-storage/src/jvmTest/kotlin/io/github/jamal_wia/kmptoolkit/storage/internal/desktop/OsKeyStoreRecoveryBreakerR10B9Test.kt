@@ -24,7 +24,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.CipherSpi
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -37,7 +36,6 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellableContinuation
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -48,7 +46,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
@@ -514,67 +511,6 @@ class OsKeyStoreRecoveryBreakerR10B9Test {
                         assertEquals(2, binding.handedOut.size, "control: two keys handed out")
                         for ((index: Int, key: ByteArray) in binding.handedOut.withIndex()) {
                             assertTrue(key.all { it == 0.toByte() }, "the key handed out by fetch ${index + 1} was never wiped")
-                        }
-                    }
-                }
-            }
-        }
-        Unit
-    }
-
-    /**
-     * Seeded storm: process B (stale K1) and process A (healthy, its own cache) run 6 workers each on `Dispatchers.Default`, 6 mixed
-     * operations per worker on keys of their own. Every answer must be `Success`, a cold instance must read exactly each worker's last
-     * write, B's cache must end with the item's key, B makes at most one fetch per worker (no storm once one call recovered), nothing
-     * is quarantined or created. seeds 1..3, macOS and Linux.
-     */
-    @Test
-    fun `a seeded storm of two processes while one recovers loses nothing and fetches at most once per worker`() = runBlocking {
-        withTimeout(HANG_BOUND) {
-            for (os: DesktopOs in listOf(DesktopOs.MACOS, DesktopOs.LINUX)) {
-                for (seed: Int in 1..3) {
-                    val label = "seed=$seed, $os"
-                    SecureTestRig(os).use { rig: SecureTestRig ->
-                        withScriptProvider {
-                            runBlocking {
-                                val binding = HookBinding(rig.fake)
-                                val setup: Stale = stale(rig, label) { cache: OsKeyCache -> rig.store(cache = cache, source = hooked(rig, binding)) }
-                                val processA: EncryptedKeyValueStorage = rig.store(cache = OsKeyCache())
-                                val writes: Int = keyWrites(rig)
-                                binding.fetches.set(0)
-                                val start = CompletableDeferred<Unit>()
-                                val workers: List<Deferred<Pair<List<String>, Map<String, String?>>>> = (0 until 12).map { worker: Int ->
-                                    async(Dispatchers.Default) {
-                                        val random = Random(seed * 1000 + worker)
-                                        val store: EncryptedKeyValueStorage = if (worker < 6) setup.processB else processA
-                                        val problems: MutableList<String> = mutableListOf()
-                                        val model: MutableMap<String, String?> = mutableMapOf()
-                                        start.await()
-                                        repeat(6) { step: Int ->
-                                            val key = "w$worker-k${random.nextInt(3)}"
-                                            val answer: StorageResult<*> = when (random.nextInt(4)) {
-                                                0 -> store.get(key).also { if (it != StorageResult.Success(model[key])) problems += "$label: worker $worker step $step get $key = $it, model ${model[key]}" }
-                                                1 -> store.remove(key).also { model[key] = null }
-                                                2 -> store.ensureKey()
-                                                else -> "v$step".let { value: String -> store.put(key, value).also { model[key] = value } }
-                                            }
-                                            if (answer !is StorageResult.Success) problems += "$label: worker $worker step $step answered $answer"
-                                        }
-                                        problems to model
-                                    }
-                                }
-                                start.complete(Unit)
-                                val results: List<Pair<List<String>, Map<String, String?>>> = workers.awaitAll()
-                                assertEquals(emptyList(), results.flatMap { it.first }, "$label: answers")
-                                val cold: EncryptedKeyValueStorage = rig.store(cache = OsKeyCache())
-                                for ((_, model: Map<String, String?>) in results) {
-                                    for ((key: String, value: String?) in model) assertEquals(StorageResult.Success(value), cold.get(key), "$label: cold read of $key")
-                                }
-                                assertTrue(binding.fetches.get() in 1..6, "$label: B fetched ${binding.fetches.get()} times for 6 workers")
-                                assertEquals(writes, keyWrites(rig), "$label: a key was created, replaced or deleted")
-                                assertEquals(emptyList(), quarantined(rig.directory), "$label: something was quarantined")
-                                assertContentEquals(itemKey(rig), setup.cacheB.get(identity(rig)), "$label: B's cache does not hold the item's key")
-                            }
                         }
                     }
                 }

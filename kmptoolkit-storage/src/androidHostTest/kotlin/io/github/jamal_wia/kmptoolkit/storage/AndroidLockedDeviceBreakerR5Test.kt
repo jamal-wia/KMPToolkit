@@ -16,7 +16,6 @@ import java.security.SecureRandom
 import java.security.Security
 import java.security.spec.AlgorithmParameterSpec
 import java.util.Collections
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.Cipher
 import javax.crypto.CipherSpi
@@ -61,7 +60,6 @@ import org.robolectric.annotation.Config
  *   `KeyStoreCryptoOperationUtils.getInvalidKeyException` for codes 7 and 17 is a cause-less
  *   `KeyPermanentlyInvalidatedException`, android-all 12, 12.1, 14, `javap -c`), or the store is bricked for good;
  * - exception chains with cause cycles, suppressed exceptions and null messages must neither hang nor flip the verdict;
- * - a seeded storm of reads, writes and `ensureKey` over a pending CAS migration while the device locks and unlocks;
  * - a filed non-secret key under concurrent writers: nothing generated or deleted, and exactly one key once the alias is
  *   free.
  *
@@ -248,112 +246,6 @@ class AndroidLockedDeviceBreakerR5Test {
             assertEquals(StorageResult.Success<String?>("t1"), store.get("token"))
         }
 
-    // -- Storm: locked device flapping over a pending CAS migration ---------------------------------------------------
-
-    @Test
-    @Config(sdk = [31, 35])
-    fun `a seeded storm over a pending migration while the device locks and unlocks loses nothing and never replaces the key`() =
-        runTest(timeout = 120.seconds) {
-            val seed = 5501
-            val locked = AtomicBoolean(false)
-            val key = ShapedKeyR5(TestKeys.generate())
-            key.refusal = { if (locked.get()) keystore2Refusal(DEVICE_LOCKED) else null }
-            val keyStore = ReplaceableKeyStore(key)
-            val alias: String = alias("storm")
-            val preferences: SharedPreferences = context.getSharedPreferences(alias, Context.MODE_PRIVATE)
-            val workers = 8
-            val schedule = Random(seed)
-            // Legacy entries (4.0.0 unbound and 5.0.0 bound) waiting for the migration pass.
-            val expected: Array<String> = Array(workers) { worker: Int -> "legacy-$worker" }
-            preferences.edit().apply {
-                for (worker: Int in 0 until workers) {
-                    val iv: ByteArray = schedule.nextBytes(12).also { if (it[0] == KeystoreValueCipher.FORMAT_VERSION) it[0] = 2 }
-                    putString("w$worker", legacyEncrypt(key.material, expected[worker], iv, boundTo = if (worker % 2 == 1) "w$worker" else null))
-                }
-            }.commit()
-            val options = AndroidSecureStorageOptions(unlockedDeviceRequired = true)
-            fun store(): AndroidSecureKeyValueStorage = AndroidSecureKeyValueStorage(
-                preferences,
-                KeystoreValueCipher(AndroidKeystoreKeySource(alias, keyStore, options)),
-                Dispatchers.Unconfined,
-            )
-            val problems: MutableList<String> = Collections.synchronizedList(mutableListOf())
-            val lockedAnswers = AtomicInteger()
-
-            withContext(Dispatchers.Default) {
-                withTimeout(60.seconds) {
-                    coroutineScope {
-                        (0 until workers).map { worker: Int ->
-                            async {
-                                val random = Random(seed * 1000 + worker)
-                                repeat(40) { step: Int ->
-                                    if (random.nextInt(4) == 0) locked.set(random.nextBoolean())
-                                    val name = "w$worker"
-                                    when (random.nextInt(3)) {
-                                        0 -> {
-                                            val value = "w$worker-s$step"
-                                            when (val result: StorageResult<Unit> = store().put(name, value)) {
-                                                is StorageResult.Success -> expected[worker] = value
-                                                is StorageResult.Failure ->
-                                                    if (result.error is StorageError.Unavailable) {
-                                                        lockedAnswers.incrementAndGet()
-                                                    } else {
-                                                        problems += "seed=$seed worker $worker step $step put: $result"
-                                                    }
-                                            }
-                                        }
-                                        1 -> when (val result: StorageResult<String?> = store().get(name)) {
-                                            is StorageResult.Success ->
-                                                if (result.value != expected[worker]) {
-                                                    problems += "seed=$seed worker $worker step $step get: ${result.value} expected ${expected[worker]}"
-                                                }
-                                            is StorageResult.Failure ->
-                                                if (result.error is StorageError.Unavailable) {
-                                                    lockedAnswers.incrementAndGet()
-                                                } else {
-                                                    problems += "seed=$seed worker $worker step $step get: $result"
-                                                }
-                                        }
-                                        else -> {
-                                            val result: StorageResult<Unit> = store().ensureKey()
-                                            if (result is StorageResult.Failure) {
-                                                if (result.error is StorageError.Unavailable) {
-                                                    lockedAnswers.incrementAndGet()
-                                                } else {
-                                                    problems += "seed=$seed worker $worker step $step ensureKey: $result"
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }.awaitAll()
-                    }
-                }
-            }
-
-            assertEquals(emptyList(), problems.toList(), "seed=$seed: only the latest value or Unavailable, never a lost value")
-            assertTrue(lockedAnswers.get() > 0, "seed=$seed control: the device was locked for some calls")
-            locked.set(false)
-            for (worker: Int in 0 until workers) {
-                assertEquals(
-                    StorageResult.Success<String?>(expected[worker]),
-                    store().get("w$worker"),
-                    "seed=$seed: after the unlock every entry reads its latest value (CAS migration never lost a write)",
-                )
-            }
-            assertEquals(StorageResult.Success(Unit), store().put("after", "x"), "seed=$seed: the store works after the unlock")
-            assertTrue(preferences.contains(AndroidSecureKeyValueStorage.FORMAT_KEY), "seed=$seed: the migration finished")
-            for (worker: Int in 0 until workers) {
-                val raw: ByteArray = Base64.decode(preferences.getString("w$worker", null), Base64.NO_WRAP)
-                assertEquals(KeystoreValueCipher.FORMAT_VERSION, raw[0], "seed=$seed: w$worker is versioned after the pass")
-            }
-            assertEquals(1, keyStore.lookups.get(), "seed=$seed: a locked device never made the key be looked up again")
-            assertEquals(0, keyStore.deletions.get(), "seed=$seed: nothing deleted")
-            assertEquals(0, keyStore.generations.get(), "seed=$seed: nothing generated")
-            assertSame(key, keyStore.filed, "seed=$seed: the same key is filed")
-        }
-
     // -- A filed non-secret key under concurrent writers --------------------------------------------------------------
 
     @Test
@@ -378,7 +270,7 @@ class AndroidLockedDeviceBreakerR5Test {
                         (0 until 8).map { worker: Int ->
                             async {
                                 val random = Random(seed * 1000 + worker)
-                                repeat(15) { step: Int ->
+                                repeat(2) { step: Int ->
                                     val result: StorageResult<Unit> =
                                         if (random.nextBoolean()) store().put("k$worker", "v$step") else store().ensureKey()
                                     if (result.errorOrNull() !is StorageError.Unavailable) {

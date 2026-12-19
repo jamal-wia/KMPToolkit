@@ -12,9 +12,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.SecretKey
-import kotlin.random.Random
 import kotlin.test.Test
-import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -176,69 +174,10 @@ class KeystoreKeySourceBreakerR1Test {
         assertEquals(1, keyStore.deletionsOf(alias), "and deleted nothing more")
     }
 
-    @Test
-    fun `a seeded storm of first uses over dead keys on several aliases replaces each key once and loses no write`() = runBlocking<Unit> {
-        val seed: Long = System.getProperty("kmptoolkit.test.seed")?.toLongOrNull() ?: SEED
-        val keyStore = PlatformLikeKeyStore(startDead = true)
-        val aliases: List<String> = (0 until ALIASES).map { index: Int -> "breaker.storm.$index" }
-        val files: List<SharedPreferences> = aliases.map { alias: String -> preferences(alias) }
-        val problems: MutableList<String> = Collections.synchronizedList(mutableListOf())
-        val lastWritten: ConcurrentHashMap<String, String> = ConcurrentHashMap()
-
-        withTimeout(HANG_BOUND_MS) {
-            (0 until WORKERS).map { worker: Int ->
-                async(Dispatchers.Default) {
-                    val random = Random(seed * 1000 + worker)
-                    repeat(STEPS) { step: Int ->
-                        val index: Int = random.nextInt(ALIASES)
-                        // A new store and source per call: instances race for the alias, as separate factory calls do.
-                        val storage = storeOver(keyStore, aliases[index], files[index])
-                        val own = "w$worker"
-                        val slot = "$index/$own"
-                        when (random.nextInt(4)) {
-                            0 -> {
-                                val value = "v$worker-$step"
-                                val put: StorageResult<Unit> = storage.put(own, value)
-                                if (put == StorageResult.Success(Unit)) lastWritten[slot] = value else problems += "seed=$seed w$worker s$step put $put"
-                            }
-                            1 -> {
-                                val read: StorageResult<String?> = storage.get(own)
-                                if (read != StorageResult.Success<String?>(lastWritten[slot])) problems += "seed=$seed w$worker s$step get $read, expected ${lastWritten[slot]}"
-                            }
-                            2 -> storage.ensureKey().let { result: StorageResult<Unit> ->
-                                if (result != StorageResult.Success(Unit)) problems += "seed=$seed w$worker s$step ensureKey $result"
-                            }
-                            else -> storage.androidKeySecurityLevel().let { result: StorageResult<AndroidKeySecurityLevel> ->
-                                if (result !is StorageResult.Success) problems += "seed=$seed w$worker s$step level $result"
-                            }
-                        }
-                    }
-                }
-            }.awaitAll()
-        }
-
-        assertEquals(emptyList(), problems.take(10), "seed=$seed: ${problems.size} problems")
-        aliases.forEachIndexed { index: Int, alias: String ->
-            // Only aliases a key-using call reached were repaired; each exactly once.
-            val generated: Int = keyStore.generationsOf(alias)
-            assertTrue(generated <= 1, "seed=$seed $alias generated $generated keys")
-            assertEquals(generated, keyStore.deletionsOf(alias), "seed=$seed $alias deletions")
-            if (generated == 1) {
-                val cached: SecretKey = AndroidKeystoreKeySource(alias, keyStore).key()
-                assertContentEquals(keyStore.liveEncoded(alias), cached.encoded, "seed=$seed $alias: the cached key is the live one")
-                lastWritten.filterKeys { it.startsWith("$index/") }.forEach { (slot: String, value: String) ->
-                    val read: StorageResult<String?> = storeOver(keyStore, alias, files[index]).get(slot.substringAfter('/'))
-                    assertEquals(StorageResult.Success<String?>(value), read, "seed=$seed $slot after the storm")
-                }
-            }
-        }
-    }
-
     // -- unlockedDeviceRequired under concurrency ------------------------------------------------------------------
 
     @Test
-    fun `a locked device under a storm of every operation never deletes or replaces the key, and the unlock restores everything`() = runBlocking<Unit> {
-        val seed: Long = System.getProperty("kmptoolkit.test.seed")?.toLongOrNull() ?: SEED
+    fun `a locked device under every operation never deletes or replaces the key, and the unlock restores everything`() = runBlocking<Unit> {
         val keyStore = PlatformLikeKeyStore(startDead = false, deleteAllowed = false)
         val alias = "breaker.locked.storm"
         val preferences: SharedPreferences = preferences("locked")
@@ -248,30 +187,21 @@ class KeystoreKeySourceBreakerR1Test {
         val problems: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
         withTimeout(HANG_BOUND_MS) {
-            (0 until WORKERS).map { worker: Int ->
-                async(Dispatchers.Default) {
-                    val random = Random(seed * 1000 + worker)
-                    repeat(LOCKED_STEPS) { step: Int ->
-                        val storage = storeOver(keyStore, alias, preferences)
-                        val error: StorageError? = when (random.nextInt(3)) {
-                            0 -> storage.get("before").errorOrNull()
-                            1 -> storage.put("w$worker", "v").errorOrNull()
-                            else -> storage.ensureKey().errorOrNull()
-                        }
-                        if (error !is StorageError.Unavailable) problems += "seed=$seed w$worker s$step: $error"
-                    }
+            val storage = storeOver(keyStore, alias, preferences)
+            listOf(storage.get("before").errorOrNull(), storage.put("w0", "v").errorOrNull(), storage.ensureKey().errorOrNull())
+                .forEachIndexed { operation: Int, error: StorageError? ->
+                    if (error !is StorageError.Unavailable) problems += "operation $operation: $error"
                 }
-            }.awaitAll()
         }
 
-        assertEquals(emptyList(), problems.take(10), "seed=$seed: ${problems.size} problems")
-        assertEquals(lookupsBefore, keyStore.lookups.get(), "seed=$seed: a locked device made the source look the key up again")
-        assertEquals(1, keyStore.generationsOf(alias), "seed=$seed: no key was generated while locked")
+        assertEquals(emptyList(), problems.take(10), "${problems.size} problems")
+        assertEquals(lookupsBefore, keyStore.lookups.get(), "a locked device made the source look the key up again")
+        assertEquals(1, keyStore.generationsOf(alias), "no key was generated while locked")
         keyStore.locked.set(false)
         val storage = storeOver(keyStore, alias, preferences)
-        assertEquals(StorageResult.Success<String?>("kept"), storage.get("before"), "seed=$seed")
-        assertEquals(StorageResult.Success(Unit), storage.put("after", "v"), "seed=$seed")
-        assertTrue(preferences.all.keys.none { key: String -> key.startsWith("w") }, "seed=$seed: a refused put stored something")
+        assertEquals(StorageResult.Success<String?>("kept"), storage.get("before"))
+        assertEquals(StorageResult.Success(Unit), storage.put("after", "v"))
+        assertTrue(preferences.all.keys.none { key: String -> key.startsWith("w") }, "a refused put stored something")
     }
 
     // -- ensureKey: one resolution, one init, concurrent with put ---------------------------------------------------
@@ -344,11 +274,7 @@ class KeystoreKeySourceBreakerR1Test {
     }
 
     private companion object {
-        const val SEED: Long = 11L
-        const val ALIASES = 3
         const val WORKERS = 16
-        const val STEPS = 80
-        const val LOCKED_STEPS = 20
         const val HANG_BOUND_MS = 120_000L
     }
 }

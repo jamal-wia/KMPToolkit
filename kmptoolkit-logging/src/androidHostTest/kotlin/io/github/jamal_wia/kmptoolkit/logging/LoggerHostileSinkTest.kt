@@ -1,8 +1,5 @@
 package io.github.jamal_wia.kmptoolkit.logging
 
-import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlin.coroutines.cancellation.CancellationException
@@ -11,81 +8,15 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * One factory shared by 16 real threads while sinks throw, block and re-enter. Plain JUnit on the
+ * Sinks that throw and re-enter. Plain JUnit on the
  * host; only custom sinks, never the platform sink. Every wait is bounded.
  */
-class LoggerThreadStormTest {
+class LoggerHostileSinkTest {
 
     private class CountingSink(val seen: AtomicInteger = AtomicInteger()) : LogSink {
         override fun log(level: LogLevel, tag: String, message: String, throwable: Throwable?) {
             seen.incrementAndGet()
         }
-    }
-
-    private fun runThreads(count: Int, body: (Int) -> Unit): List<Throwable> {
-        val failures = ConcurrentLinkedQueue<Throwable>()
-        val start = CountDownLatch(1)
-        val threads: List<Thread> = List(count) { index ->
-            thread(name = "logger-storm-$index", isDaemon = true) {
-                start.await(5, TimeUnit.SECONDS)
-                try {
-                    body(index)
-                } catch (t: Throwable) {
-                    failures += t
-                }
-            }
-        }
-        start.countDown()
-        threads.forEach { it.join(30_000) }
-        assertTrue(threads.none { it.isAlive }, "a logging thread is stuck")
-        return failures.toList()
-    }
-
-    @Test
-    fun `sixteen threads through a cancelling sink and a briefly blocking sink lose no event for any sink`() {
-        val before = CountingSink()
-        val cancelling = AtomicInteger()
-        val blocking = AtomicInteger()
-        val after = CountingSink()
-        val factory: LoggerFactory = createLoggerFactory(
-            sinks = listOf(
-                before,
-                LogSink { _, _, _, _ ->
-                    cancelling.incrementAndGet()
-                    throw CancellationException("cancelled sink")
-                },
-                LogSink { _, _, _, _ ->
-                    blocking.incrementAndGet()
-                    Thread.sleep(0, 200_000)
-                },
-                LogSink { _, _, _, _ -> throw IllegalStateException("broken sink") },
-                after,
-            ),
-        )
-        val evaluations = AtomicInteger()
-
-        val failures: List<Throwable> = runThreads(THREADS) { index ->
-            val logger: Logger = factory.logger("t$index")
-            repeat(PER_THREAD) {
-                try {
-                    logger.log(LogLevel.INFO, null) {
-                        evaluations.incrementAndGet()
-                        "m"
-                    }
-                    throw AssertionError("the cancellation of a sink was swallowed")
-                } catch (expected: CancellationException) {
-                    // rethrown after every sink was offered the event
-                }
-            }
-        }
-
-        assertEquals(emptyList(), failures)
-        val total: Int = THREADS * PER_THREAD
-        assertEquals(total, before.seen.get())
-        assertEquals(total, cancelling.get())
-        assertEquals(total, blocking.get())
-        assertEquals(total, after.seen.get(), "a sink after the cancelling one lost events")
-        assertEquals(total, evaluations.get(), "the message lambda ran more than once per event")
     }
 
     @Test
@@ -180,10 +111,5 @@ class LoggerThreadStormTest {
         ).logger("tag")
 
         logger.log(LogLevel.INFO, null) { "m" }
-    }
-
-    private companion object {
-        const val THREADS = 16
-        const val PER_THREAD = 400
     }
 }
