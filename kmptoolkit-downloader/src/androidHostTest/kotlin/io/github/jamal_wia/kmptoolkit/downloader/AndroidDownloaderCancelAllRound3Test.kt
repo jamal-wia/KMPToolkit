@@ -92,6 +92,7 @@ class AndroidDownloaderCancelAllRound3Test {
         var activeAfterCancel = 0
         var portBusyAfterCancel = 0
         var reached = 0
+        var reachedMidRequest = 0
         // How long the last observed request took from its call to its transfer, on this machine.
         var requestNanos = 0L
         repeat(3000) { round: Int ->
@@ -128,6 +129,7 @@ class AndroidDownloaderCancelAllRound3Test {
             }
             if (port.enqueues.get() == enqueuedAtReturn) {
                 reached++
+                if (round % 2 != 0) reachedMidRequest++
                 if (active) activeAfterCancel++
                 if (portBusy) portBusyAfterCancel++
             } else {
@@ -136,7 +138,8 @@ class AndroidDownloaderCancelAllRound3Test {
                 assertTrue(!caller.isAlive, "round $round: a request never ended after its cancel")
             }
         }
-        assertTrue(reached > 100, "only $reached requests were reached by the cancel: the race is not exercised")
+        // Only the timed cancels explore the race: the other half reaches its request by construction.
+        assertTrue(reachedMidRequest > 100, "only $reachedMidRequest timed cancels reached a request: the race is not exercised")
         assertEquals(
             0 to 0,
             activeAfterCancel to portBusyAfterCancel,
