@@ -163,6 +163,29 @@ class AvPlayerEngineSeekEndGuardsAdvI6Test {
         engine.release()
     }
 
+    /** The report can arrive after two seeks have completed: the second one finds the clock off the end already. */
+    @Test
+    fun anEndReportedAfterTwoSeeksAwayIsNotACompletion() {
+        val log = EventLog()
+        val engine: AvPlayerEngine = loaded(log)
+        val item: AVPlayerItem = checkNotNull(engine.loadedItem)
+        engine.start()
+        pumpUntilPlaying(engine)
+        val realClock: (AVPlayerItem) -> Long = engine.clockMsOf
+        engine.clockMsOf = { DURATION_MS }
+        engine.seekTo(500L)
+        engine.clockMsOf = realClock
+        pumpMainUntil("the first seek to complete") { !engine.hasPendingSeek }
+        engine.seekTo(800L)
+        pumpMainUntil("the second seek to complete") { !engine.hasPendingSeek }
+        postPlayedToEnd(item)
+        assertTrue(log.outcomes.isEmpty(), "the superseded end was reported: ${log.outcomes}")
+        pumpMainUntil("the later real end") { log.outcomes.isNotEmpty() }
+        pumpMainSlices(slices = 15) { }
+        assertEquals(listOf("completed"), log.outcomes)
+        engine.release()
+    }
+
     /** A pause that follows the seek wins over the resume the dropped end asks for. */
     @Test
     fun aPauseAfterTheSupersedingSeekKeepsTheSourcePaused() {

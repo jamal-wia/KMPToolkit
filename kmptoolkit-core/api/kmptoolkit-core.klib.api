@@ -107,6 +107,27 @@ final enum class io.github.jamal_wia.kmptoolkit.core.audio/UnsupportedCode : kot
     final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.core.audio/UnsupportedCode> // io.github.jamal_wia.kmptoolkit.core.audio/UnsupportedCode.values|values#static(){}[0]
 }
 
+abstract interface <#A: kotlin/Any> io.github.jamal_wia.kmptoolkit.core/EndOfPlaybackPort { // io.github.jamal_wia.kmptoolkit.core/EndOfPlaybackPort|null[0]
+    abstract val clockMs // io.github.jamal_wia.kmptoolkit.core/EndOfPlaybackPort.clockMs|{}clockMs[0]
+        abstract fun <get-clockMs>(): kotlin/Long // io.github.jamal_wia.kmptoolkit.core/EndOfPlaybackPort.clockMs.<get-clockMs>|<get-clockMs>(){}[0]
+    abstract val durationMs // io.github.jamal_wia.kmptoolkit.core/EndOfPlaybackPort.durationMs|{}durationMs[0]
+        abstract fun <get-durationMs>(): kotlin/Long // io.github.jamal_wia.kmptoolkit.core/EndOfPlaybackPort.durationMs.<get-durationMs>|<get-durationMs>(){}[0]
+    abstract val isLooping // io.github.jamal_wia.kmptoolkit.core/EndOfPlaybackPort.isLooping|{}isLooping[0]
+        abstract fun <get-isLooping>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core/EndOfPlaybackPort.isLooping.<get-isLooping>|<get-isLooping>(){}[0]
+    abstract val pendingTargetMs // io.github.jamal_wia.kmptoolkit.core/EndOfPlaybackPort.pendingTargetMs|{}pendingTargetMs[0]
+        abstract fun <get-pendingTargetMs>(): kotlin/Long? // io.github.jamal_wia.kmptoolkit.core/EndOfPlaybackPort.pendingTargetMs.<get-pendingTargetMs>|<get-pendingTargetMs>(){}[0]
+    abstract val wantsToPlay // io.github.jamal_wia.kmptoolkit.core/EndOfPlaybackPort.wantsToPlay|{}wantsToPlay[0]
+        abstract fun <get-wantsToPlay>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core/EndOfPlaybackPort.wantsToPlay.<get-wantsToPlay>|<get-wantsToPlay>(){}[0]
+
+    abstract fun isPending(#A): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core/EndOfPlaybackPort.isPending|isPending(1:0){}[0]
+    abstract fun refresh() // io.github.jamal_wia.kmptoolkit.core/EndOfPlaybackPort.refresh|refresh(){}[0]
+    abstract fun reportCompletion() // io.github.jamal_wia.kmptoolkit.core/EndOfPlaybackPort.reportCompletion|reportCompletion(){}[0]
+    abstract fun resumeIfPlaying() // io.github.jamal_wia.kmptoolkit.core/EndOfPlaybackPort.resumeIfPlaying|resumeIfPlaying(){}[0]
+    abstract fun runBehindQueued(kotlin/Function0<kotlin/Unit>) // io.github.jamal_wia.kmptoolkit.core/EndOfPlaybackPort.runBehindQueued|runBehindQueued(kotlin.Function0<kotlin.Unit>){}[0]
+    abstract fun seekToStart(): #A // io.github.jamal_wia.kmptoolkit.core/EndOfPlaybackPort.seekToStart|seekToStart(){}[0]
+    abstract fun targetMsOf(#A): kotlin/Long // io.github.jamal_wia.kmptoolkit.core/EndOfPlaybackPort.targetMsOf|targetMsOf(1:0){}[0]
+}
+
 abstract interface io.github.jamal_wia.kmptoolkit.core.audio/AppAudioSubscription { // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioSubscription|null[0]
     abstract fun close() // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioSubscription.close|close(){}[0]
     abstract fun drain(kotlin/Function2<kotlin/Any, io.github.jamal_wia.kmptoolkit.core.audio/AppAudioFrames, kotlin/Unit>) // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioSubscription.drain|drain(kotlin.Function2<kotlin.Any,io.github.jamal_wia.kmptoolkit.core.audio.AppAudioFrames,kotlin.Unit>){}[0]
@@ -246,6 +267,14 @@ sealed interface io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent { /
         final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.MediaServicesReset.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.core.audio/AudioSessionEvent.MediaServicesReset.toString|toString(){}[0]
     }
+}
+
+final class <#A: kotlin/Any> io.github.jamal_wia.kmptoolkit.core/EndOfPlaybackArbiter { // io.github.jamal_wia.kmptoolkit.core/EndOfPlaybackArbiter|null[0]
+    constructor <init>(io.github.jamal_wia.kmptoolkit.core/EndOfPlaybackPort<#A>) // io.github.jamal_wia.kmptoolkit.core/EndOfPlaybackArbiter.<init>|<init>(io.github.jamal_wia.kmptoolkit.core.EndOfPlaybackPort<1:0>){}[0]
+
+    final fun playedToEnd() // io.github.jamal_wia.kmptoolkit.core/EndOfPlaybackArbiter.playedToEnd|playedToEnd(){}[0]
+    final fun seek(#A, kotlin/Function0<kotlin/Unit>) // io.github.jamal_wia.kmptoolkit.core/EndOfPlaybackArbiter.seek|seek(1:0;kotlin.Function0<kotlin.Unit>){}[0]
+    final fun start(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.core/EndOfPlaybackArbiter.start|start(){}[0]
 }
 
 final class io.github.jamal_wia.kmptoolkit.core.audio/AppAudioFrames { // io.github.jamal_wia.kmptoolkit.core.audio/AppAudioFrames|null[0]
