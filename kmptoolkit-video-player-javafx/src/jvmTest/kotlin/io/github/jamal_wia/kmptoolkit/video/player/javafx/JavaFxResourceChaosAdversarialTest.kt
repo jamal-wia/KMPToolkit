@@ -104,6 +104,7 @@ class JavaFxResourceChaosAdversarialTest {
 
     @Test
     fun `engines released and dropped become unreachable`() {
+        assumeRealVideo()
         // Video engines released 40 ms after start() can hit the OpenJFX macOS display link race: the cycles run in a
         // child JVM (VideoLeakChildMain, scenario reachable) that retries a known CoreVideo crash.
         val run: ChildRun = runChildRetryingKnownCrash(VideoLeakChildMain::class.java.name, listOf("reachable"))
@@ -113,6 +114,7 @@ class JavaFxResourceChaosAdversarialTest {
 
     @Test
     fun `engines released while a seek storm is queued settle with no seek counted as in flight`() {
+        assumeRealVideo()
         val engine: JavaFxVideoEngine = newEngine()
         repeat(4) { round ->
             load(engine)
@@ -147,6 +149,7 @@ class JavaFxResourceChaosAdversarialTest {
 
     @Test
     fun `a slider drag of a seek every three milliseconds does not leave the FX thread behind`() {
+        assumeRealVideo()
         val engine: JavaFxVideoEngine = newEngine()
         load(engine)
         engine.start()
@@ -167,6 +170,7 @@ class JavaFxResourceChaosAdversarialTest {
 
     @Test
     fun `a seek storm released mid flight does not leak its count into the next source of the same engine`() {
+        assumeRealVideo()
         val engine: JavaFxVideoEngine = newEngine()
         repeat(5) {
             loadAudio(engine)
@@ -226,6 +230,7 @@ class JavaFxResourceChaosAdversarialTest {
 
     @Test
     fun `extreme seek targets still count their seek as applied`() {
+        assumeRealVideo()
         val engine: JavaFxVideoEngine = newEngine()
         load(engine)
         engine.start()

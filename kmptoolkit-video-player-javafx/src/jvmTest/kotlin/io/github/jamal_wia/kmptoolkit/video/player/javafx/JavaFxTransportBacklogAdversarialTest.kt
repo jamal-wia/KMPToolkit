@@ -24,7 +24,7 @@ class JavaFxTransportBacklogAdversarialTest {
 
     @Test
     fun `a burst of forty pause play seek rounds does not keep the FX thread busy for seconds`() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         val engine = realMediaEngine()
         try {
             runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) } }

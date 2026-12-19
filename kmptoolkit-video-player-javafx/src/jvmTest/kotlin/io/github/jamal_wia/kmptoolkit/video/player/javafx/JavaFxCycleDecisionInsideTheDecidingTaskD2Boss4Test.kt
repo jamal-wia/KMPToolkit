@@ -63,7 +63,7 @@ class JavaFxCycleDecisionInsideTheDecidingTaskD2Boss4Test {
 
     @BeforeTest
     fun setUp() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         FxThread.startToolkit()
     }
 

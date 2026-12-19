@@ -34,7 +34,7 @@ class ToolkitImplicitExitAdversarialTest {
 
     @Test
     fun `the host closing its last window takes the toolkit down and the engine fails fast afterwards`() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         val result: Map<String, String> = runChild("implicit")
         assertTrue(result["crashed"] == null, "$result")
         assertEquals("ok", result["firstLoad"], "$result")
@@ -45,7 +45,7 @@ class ToolkitImplicitExitAdversarialTest {
 
     @Test
     fun `a load made right after the last window closed fails without waiting for the ready timeout`() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         val result: Map<String, String> = runChild("implicit-immediate")
         assertTrue(result["crashed"] == null, "$result")
         assertEquals("ok", result["firstLoad"], "$result")

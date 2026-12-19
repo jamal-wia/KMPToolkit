@@ -599,7 +599,7 @@ class JavaFxNativePlayerConformanceTest {
      */
     @Test
     fun `C11 a source that is not media is refused by probe or never reports READY and an error report is allowed`() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         FxThread.startToolkit()
         val sentence: ByteArray = "this is not a video, it is a sentence".toByteArray(Charsets.UTF_8)
         val clipFile: File = TestClip.copyToTempFile()
@@ -801,7 +801,7 @@ class JavaFxNativePlayerConformanceTest {
     // ---- harness -------------------------------------------------------------------------------------------------
 
     private fun clipUri(): String {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         FxThread.startToolkit()
         return TestClip.copyToTempFile().toURI().toString()
     }

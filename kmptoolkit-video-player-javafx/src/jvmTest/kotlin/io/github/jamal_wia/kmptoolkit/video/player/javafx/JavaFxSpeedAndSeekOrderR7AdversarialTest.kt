@@ -26,7 +26,7 @@ import kotlinx.coroutines.withTimeout
 class JavaFxSpeedAndSeekOrderR7AdversarialTest {
 
     private fun newPlayer(): Pair<JavaFxVideoEngine, VideoPlayer> {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         val engine = realMediaEngine(readyTimeoutMs = 15_000L)
         return engine to createVideoPlayer(engine)
     }

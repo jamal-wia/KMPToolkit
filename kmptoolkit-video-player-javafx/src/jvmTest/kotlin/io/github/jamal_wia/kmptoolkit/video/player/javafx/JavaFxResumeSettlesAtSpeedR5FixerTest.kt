@@ -23,7 +23,7 @@ class JavaFxResumeSettlesAtSpeedR5FixerTest {
 
     @BeforeTest
     fun setUp() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
     }
 
     private fun frozenResumes(speed: Float): List<String> {

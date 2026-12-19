@@ -17,7 +17,7 @@ class JavaFxOddPathAdversarialTest {
 
     @BeforeTest
     fun setUp() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
     }
 
     private val names: List<String> = listOf(

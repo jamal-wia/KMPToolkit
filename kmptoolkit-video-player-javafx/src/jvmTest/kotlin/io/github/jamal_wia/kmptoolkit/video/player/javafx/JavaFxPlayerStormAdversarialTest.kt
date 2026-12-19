@@ -112,6 +112,7 @@ class JavaFxPlayerStormAdversarialTest {
 
     @Test
     fun `a stall of the FX thread shorter than the silence bound never fails a load or a probe`() {
+        assumeRealVideo()
         val engine = realMediaEngine(readyTimeoutMs = 15_000L)
         try {
             Platform.runLater { Thread.sleep(1_200L) }
@@ -127,6 +128,7 @@ class JavaFxPlayerStormAdversarialTest {
 
     @Test
     fun `after a stall that was taken for an exit the next load works once the thread answers`() {
+        assumeRealVideo()
         val engine = realMediaEngine(readyTimeoutMs = 15_000L)
         try {
             val stalled = CountDownLatch(1)
@@ -149,6 +151,7 @@ class JavaFxPlayerStormAdversarialTest {
 
     @Test
     fun `eight players alternating a video and an audio only source under the same storm end clean`() {
+        assumeRealVideo()
         // Real video players created and disposed at this rate can hit the OpenJFX macOS display link race
         // (see `docs/kmptoolkit-video-player-javafx/05-platform-notes.md`, section "Known issue: releasing a video player on macOS can crash the JVM"), so the scenario runs in a child JVM; a known CoreVideo
         // crash of the child is retried (up to 3 attempts), anything else fails.

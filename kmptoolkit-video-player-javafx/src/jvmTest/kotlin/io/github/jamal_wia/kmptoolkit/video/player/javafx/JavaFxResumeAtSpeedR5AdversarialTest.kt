@@ -19,7 +19,7 @@ class JavaFxResumeAtSpeedR5AdversarialTest {
 
     @BeforeTest
     fun setUp() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
     }
 
     /** How many of [trials] fresh engines, paused once and started again at [speed], never moved on. */

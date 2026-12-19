@@ -33,7 +33,7 @@ class JavaFxEngineStormDeadlockR7AdversarialTest {
 
     @BeforeTest
     fun setUp() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         previousHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e -> uncaught += "${t.name}: $e" }
     }

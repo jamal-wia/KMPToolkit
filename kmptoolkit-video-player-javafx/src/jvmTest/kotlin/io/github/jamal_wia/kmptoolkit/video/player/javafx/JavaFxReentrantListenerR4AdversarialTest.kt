@@ -30,7 +30,7 @@ class JavaFxReentrantListenerR4AdversarialTest {
 
     @BeforeTest
     fun setUp() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         previousHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             errors += "${t.name}: $e @ ${e.stackTrace.take(5).joinToString(" < ")}"

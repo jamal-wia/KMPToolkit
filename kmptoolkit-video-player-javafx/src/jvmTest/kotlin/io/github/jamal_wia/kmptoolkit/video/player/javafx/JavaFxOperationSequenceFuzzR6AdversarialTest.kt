@@ -30,7 +30,7 @@ class JavaFxOperationSequenceFuzzR6AdversarialTest {
 
     @BeforeTest
     fun setUp() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
     }
 
     private fun kind(state: VideoPlayerState): String = state::class.simpleName.orEmpty()

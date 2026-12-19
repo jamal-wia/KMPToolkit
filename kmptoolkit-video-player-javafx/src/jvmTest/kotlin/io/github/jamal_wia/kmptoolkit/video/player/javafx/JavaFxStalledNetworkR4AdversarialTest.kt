@@ -30,7 +30,7 @@ class JavaFxStalledNetworkR4AdversarialTest {
 
     @BeforeTest
     fun setUp() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         previousHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e -> errors += "${t.name}: $e" }
         val clip: ByteArray = TestClip::class.java.classLoader.getResourceAsStream(TestClip.ASSET)!!.use { it.readBytes() }

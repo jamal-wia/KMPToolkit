@@ -38,7 +38,7 @@ class JavaFxResumeAfterSeekWhilePlayingAdvVBoss5RealMediaTest {
 
     @BeforeTest
     fun setUp() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
     }
 
     @AfterTest

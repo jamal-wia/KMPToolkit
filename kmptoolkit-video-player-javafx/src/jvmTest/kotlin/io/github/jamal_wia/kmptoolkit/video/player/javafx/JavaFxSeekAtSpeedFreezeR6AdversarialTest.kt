@@ -20,7 +20,7 @@ class JavaFxSeekAtSpeedFreezeR6AdversarialTest {
 
     @BeforeTest
     fun setUp() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
     }
 
     private val trials: Int = System.getProperty("kmptoolkit.test.r6.trials")?.toIntOrNull() ?: 8

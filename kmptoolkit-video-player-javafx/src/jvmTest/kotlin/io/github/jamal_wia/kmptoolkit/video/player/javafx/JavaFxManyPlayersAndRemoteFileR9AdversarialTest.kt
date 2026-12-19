@@ -24,7 +24,7 @@ class JavaFxManyPlayersAndRemoteFileR9AdversarialTest {
 
     @Test
     fun `thirty players prepared played and released from sixty threads leave a toolkit that still plays`() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         val count = 30
         val players: MutableList<VideoPlayer> = Collections.synchronizedList(mutableListOf())
         val failures: MutableList<String> = Collections.synchronizedList(mutableListOf())
@@ -74,7 +74,7 @@ class JavaFxManyPlayersAndRemoteFileR9AdversarialTest {
 
     @Test
     fun `a Remote source that is a file url plays as the docs say it is passed to JavaFX as is`() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
         val file: File = TestClip.copyToTempFile()
         val player: VideoPlayer = realMediaPlayer()
         try {

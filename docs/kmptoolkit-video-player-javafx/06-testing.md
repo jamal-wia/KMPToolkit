@@ -19,11 +19,24 @@ The playback logic of the engine (`FxPlayback`: the order of native calls, the w
 freezing, the loop point, the end of the clip) is tested in four tiers, plus an opt-in set of probes. The tiers differ in
 what they prove and in what can make them flaky, which is why they run in different Gradle tasks.
 
+**Real video is opt-in: `-Pkmptoolkit.test.realVideo=true`.** A test that decodes or releases real video through the real
+OpenJFX engine can fail because of OpenJFX itself: on Windows loads stall or the playhead jumps to the end after `play()`,
+and on macOS releasing a video player can crash the test JVM (see the known issues in `05-platform-notes.md`). Such a test
+calls `assumeRealVideo()` from `TestSupport.kt` and is reported as **skipped** in `jvmTest` unless the property is given;
+the task also prints a line saying so. Everything that needs no real video stays mandatory: the model tier (F), the tests
+with fakes, audio-only media, and sources that never decode (refused, unreadable, not media, a server that never
+answers). A new test that loads a video clip must call `assumeRealVideo()`. `jvmRealMediaTest` turns the property on
+itself. Run the gate with real video before a release and after a change to the engine:
+
+```sh
+./gradlew :kmptoolkit-video-player-javafx:jvmTest -Pjavafx.required=true -Pkmptoolkit.test.realVideo=true --rerun
+```
+
 | Tier | What it is | Where | Task | Runs |
 |---|---|---|---|---|
 | F (model) | The real `FxPlayback` and the engine over a scripted native player on a virtual clock: no media, no sleep, no real thread, every random choice from a printed seed. Asserts the contract exactly (the instants of the native calls, the speed that reaches the decoder, no frozen playhead, no violated fragile window), including seeded fuzzers and exhaustive short interleavings. | `src/jvmTest/.../javafx/model/` | `jvmTest` | on every run of the gate; seconds |
-| C (conformance) | One test per promise the engine makes about the real `MediaPlayer` (`JavaFxNativePlayerConformanceTest`, C1 to C13) and `JavaFxReferenceModelDifferentialR10AdversarialTest`, seeded public calls against a reference model on real media. Keeps the scripted native player honest. | `src/jvmTest/.../javafx/` | `jvmTest` | on every run of the gate |
-| K (real-media gate, kept) | Everything else that needs a real toolkit, real threads or real disposal: lifecycle, toolkit start and exit, source resolution, odd paths, jar and temp files, hostile media, huge pictures, leaks, storms in child JVMs, the release at the loop point, every frame owning its array, and the cases of `JavaFxVideoEngineTest`. Also the real-media sequencing classes that have no complete deterministic twin yet. | `src/jvmTest/.../javafx/` | `jvmTest` | on every run of the gate; minutes |
+| C (conformance) | One test per promise the engine makes about the real `MediaPlayer` (`JavaFxNativePlayerConformanceTest`, C1 to C13) and `JavaFxReferenceModelDifferentialR10AdversarialTest`, seeded public calls against a reference model on real media. Keeps the scripted native player honest. | `src/jvmTest/.../javafx/` | `jvmTest` | on every run of the gate; real video only with the opt-in |
+| K (real-media gate, kept) | Everything else that needs a real toolkit, real threads or real disposal: lifecycle, toolkit start and exit, source resolution, odd paths, jar and temp files, hostile media, huge pictures, leaks, storms in child JVMs, the release at the loop point, every frame owning its array, and the cases of `JavaFxVideoEngineTest`. Also the real-media sequencing classes that have no complete deterministic twin yet. | `src/jvmTest/.../javafx/` | `jvmTest` | on every run of the gate; real video only with the opt-in; minutes |
 | R (real-media soak) | The real-media sequencing classes whose contract an F test asserts exactly (speed after a seek, a resume, a loop wrap, calls from the FX thread, random operation sequences, a seek at the end of the clip, a stale playhead read under load). They measure with wall-clock sleeps on a real decoder, so their verdict depends on the machine; a red there is checked against the F twin first, never rerun until green. | `src/jvmTest/.../javafx/` | `jvmRealMediaTest` | before a release, after a change to `FxPlayback`, `JavaFxNativePlayer`, `FxThread` or `FxQueue`, and on an OpenJFX, macOS or JDK upgrade |
 | H (hazard probes) | Statistical probes (40 rounds each) of the native player's fragile windows after a play, a seek, a loop wrap and an idle rate write. They test the operating system against the assumptions of the F tier, not this code; they skip unless asked. | `JavaFxNativeHazardCharacterizationTest` | `jvmRealMediaTest` with `-Pkmptoolkit.test.hazards=true` | when the F tier's model parameters change, and on an OpenJFX or macOS upgrade |
 
@@ -155,7 +168,7 @@ The deterministic F tier alone, no media and no exclusive machine needed:
 ./gradlew :kmptoolkit-video-player-javafx:jvmTest -Pjavafx.required=true --tests 'io.github.jamal_wia.kmptoolkit.video.player.javafx.model.*'
 ```
 
-The default gate (F, C and K). It plays real media, so run it alone on an idle machine. Measured on an Apple-silicon
+The gate with real video (F, C and K, with `-Pkmptoolkit.test.realVideo=true`). It plays real media, so run it alone on an idle machine. Measured on an Apple-silicon
 Mac (J16: the 28 classes of the F tier and 57 others, 717 tests): about sixteen minutes in all, which is more than one
 command should take, so split it with `--tests` into groups of class names that each stay under ten minutes (the
 F tier and the first half of the K and C classes took 400 s; the second half took 546 s; the slowest classes are
@@ -163,7 +176,7 @@ F tier and the first half of the K and C classes took 400 s; the second half too
 `JavaFxHostileMediaR7AdversarialTest` at about 80 s and `JavaFxOddNamesPlaybackR9AdversarialTest` at about 70 s):
 
 ```sh
-./gradlew :kmptoolkit-video-player-javafx:jvmTest -Pjavafx.required=true --rerun --tests 'io.github.jamal_wia.kmptoolkit.video.player.javafx.model.*' --tests 'io.github.jamal_wia.kmptoolkit.video.player.javafx.<OneClass>' --tests '...'
+./gradlew :kmptoolkit-video-player-javafx:jvmTest -Pjavafx.required=true -Pkmptoolkit.test.realVideo=true --rerun --tests 'io.github.jamal_wia.kmptoolkit.video.player.javafx.model.*' --tests 'io.github.jamal_wia.kmptoolkit.video.player.javafx.<OneClass>' --tests '...'
 ```
 
 `jvmTest` is cached like any Gradle test task, so a second run on unchanged inputs does not run again: `--rerun` makes it

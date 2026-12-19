@@ -30,7 +30,7 @@ class JavaFxHostThreadAdversarialTest {
 
     @BeforeTest
     fun setUp() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
     }
 
     private object FxDispatcher : CoroutineDispatcher() {

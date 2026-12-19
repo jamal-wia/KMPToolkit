@@ -21,7 +21,7 @@ class JavaFxSeekAtTheEndR5AdversarialTest {
 
     @BeforeTest
     fun setUp() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
     }
 
     @Test

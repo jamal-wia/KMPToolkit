@@ -33,7 +33,7 @@ class JavaFxRateGivingR8AdversarialTest {
 
     @BeforeTest
     fun setUp() {
-        assumeJavaFxMedia()
+        assumeRealVideo()
     }
 
     @AfterTest

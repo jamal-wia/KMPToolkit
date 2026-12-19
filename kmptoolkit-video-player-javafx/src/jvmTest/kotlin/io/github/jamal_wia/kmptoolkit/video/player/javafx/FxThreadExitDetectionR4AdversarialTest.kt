@@ -144,6 +144,7 @@ class FxThreadExitDetectionR4AdversarialTest {
 
     @Test
     fun `six engines loading and playing at once with implicit exit possible never see an exit`() {
+        assumeRealVideo()
         FxThread.implicitExitPossible = { true }
         val failures: MutableList<String> = CopyOnWriteArrayList()
         val workers: List<Thread> = List(6) { index ->
