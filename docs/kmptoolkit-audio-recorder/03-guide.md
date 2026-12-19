@@ -113,6 +113,21 @@ val raw = RecordingRequest(outputs = outputs, inputSignal = InputSignal.RAW)
 if (inputs.support(raw).inputSignals[InputSignal.RAW] == Support.Supported) recorder.prepare(raw)
 ```
 
+**A speech signal from shared code.** An explicit signal is never swapped for another, so the fallback is the app's,
+decided in common code with the support query and no platform branches: `SPEECH` where offered (Android), else `RAW`
+where offered (iOS and macOS; it is the measurement mode, which Apple's own speech recognition sample uses), else
+`AUTO`.
+
+```kotlin
+suspend fun speechSignal(inputs: AudioInputs, request: (InputSignal) -> RecordingRequest): InputSignal =
+    listOf(InputSignal.SPEECH, InputSignal.RAW).firstOrNull { signal ->
+        inputs.support(request(signal)).inputSignals[signal] == Support.Supported
+    } ?: InputSignal.AUTO
+
+val signal = speechSignal(inputs) { RecordingRequest(outputs = outputs, inputSignal = it) }
+recorder.prepare(RecordingRequest(outputs = outputs, inputSignal = signal))
+```
+
 ### Studio: 48 kHz stereo 24-bit and hearing yourself
 
 ```kotlin

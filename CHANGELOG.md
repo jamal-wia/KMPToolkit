@@ -56,6 +56,7 @@ player joins the audio player, and the iOS audio and video modules share one aud
 
 ### Added
 
+- `kmptoolkit-audio-recorder`: the guide shows how shared code asks for a speech signal with a fallback.
 - `kmptoolkit-audio-recorder` (Android): `BluetoothCallMode.AVOID` on `BluetoothHeadset` and `ConnectedHeadset` asks for
   the headset without `MODE_IN_COMMUNICATION`, so that other apps' sound is not moved to the call path. Off by default
   and not verified on devices.
