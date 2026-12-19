@@ -90,7 +90,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  *   executor. Every other answer of a cancelled attempt (`Retry`, `Park`, `Drop`, every `UploadPreparation`) records
  *   nothing.
  *   *Pinned by:* UploaderEngineRollbackRound5AdversarialTest, UploaderEngineContractSuspectsRound6AdversarialTest
- *   (delivered and detached answers as close lands).
+ *   (delivered and detached answers as close lands), UploaderProtocolInterleavingUploadRound7AdversarialTest (SQLite,
+ *   `uploads - a close landing in the middle of a claim or a delivery report`).
  * - **P3, Claim ownership.** A write guarded by a claim this engine computed (`context.claim`, the read claim + 1)
  *   rather than read from the store is made only after the engine has **proved** that the claim is its own. Proof is
  *   either `markInFlight` returning `true`, or a `NonCancellable` read showing the row `IN_FLIGHT` with that claim
