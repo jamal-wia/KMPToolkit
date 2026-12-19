@@ -92,6 +92,16 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/testing/ScriptS
 	public final fun getTrack ()I
 }
 
+public final class io/github/jamal_wia/kmptoolkit/audio/recorder/testing/ScriptStep$HeadsetConnected : io/github/jamal_wia/kmptoolkit/audio/recorder/testing/ScriptStep {
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/recorder/HeadsetKind;)V
+	public final fun getKind ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/HeadsetKind;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/audio/recorder/testing/ScriptStep$HeadsetDisconnected : io/github/jamal_wia/kmptoolkit/audio/recorder/testing/ScriptStep {
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/audio/recorder/HeadsetKind;)V
+	public final fun getKind ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/HeadsetKind;
+}
+
 public final class io/github/jamal_wia/kmptoolkit/audio/recorder/testing/ScriptStep$Hold : io/github/jamal_wia/kmptoolkit/audio/recorder/testing/ScriptStep {
 	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/audio/recorder/testing/ScriptStep$Hold;
 	public fun equals (Ljava/lang/Object;)Z
@@ -125,8 +135,11 @@ public final class io/github/jamal_wia/kmptoolkit/audio/recorder/testing/Scripte
 	public fun <init> (Ljava/util/List;Lkotlin/time/TimeSource$WithComparableMarks;)V
 	public synthetic fun <init> (Ljava/util/List;Lkotlin/time/TimeSource$WithComparableMarks;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun close ()V
+	public final fun connectHeadset (Lio/github/jamal_wia/kmptoolkit/audio/recorder/HeadsetKind;)V
+	public final fun disconnectHeadset (Lio/github/jamal_wia/kmptoolkit/audio/recorder/HeadsetKind;)V
 	public final fun getActualInput ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/ActualInput;
 	public final fun getCloseCount ()I
+	public final fun getConnectedHeadsets ()Ljava/util/Set;
 	public fun getDevices ()Lkotlinx/coroutines/flow/StateFlow;
 	public final fun getOpenCount ()I
 	public final fun getOpenFailure ()Lio/github/jamal_wia/kmptoolkit/audio/recorder/RecorderError;

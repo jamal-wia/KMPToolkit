@@ -7,6 +7,10 @@ import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualSignal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioChunk
 import io.github.jamal_wia.kmptoolkit.audio.recorder.CaptureOption
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
+import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind
+import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioSources
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSignal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.RecorderError
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Support
@@ -33,11 +37,13 @@ import kotlin.reflect.KClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.testTimeSource
@@ -75,6 +81,51 @@ class TestAudioRecorderTest {
             RecorderError.UnsupportedCaptureOption(CaptureOption.INPUT_SIGNAL, refusal.reason),
             (recorder.prepare(asking(InputSignal.RAW)) as RecorderResult.Failure).error,
         )
+        recorder.release()
+    }
+
+    @Test
+    fun theScriptedInputFollowsHeadsetsForTheFollowingSelectionOnly() = runTest {
+        val input = ScriptedAudioInput(
+            listOf(ScriptStep.HeadsetConnected(HeadsetKind.WIRED), ScriptStep.HeadsetDisconnected(HeadsetKind.WIRED)),
+        )
+        input.connectHeadset(HeadsetKind.BLUETOOTH)
+        val recorder: AudioRecorder = createTestAudioRecorder(
+            input,
+            testTimeSource,
+            StandardTestDispatcher(testScheduler),
+        )
+        val following = RecordingRequest(
+            outputs = RecordingOutputs(stream = StreamOutput()),
+            sources = AudioSources.microphone(
+                InputSelection.ConnectedHeadset(listOf(HeadsetKind.WIRED, HeadsetKind.BLUETOOTH)),
+            ),
+            deviceLoss = DeviceLossPolicy.STOP,
+        )
+        fun kind(): InputKind? = recorder.input.value?.kind
+
+        recorder.prepare(following)
+        assertEquals(InputKind.BLUETOOTH_SCO, kind())
+        recorder.start()
+        input.play()
+        runCurrent()
+        assertEquals(InputKind.BLUETOOTH_SCO, kind())
+
+        recorder.pause()
+        input.disconnectHeadset(HeadsetKind.BLUETOOTH)
+        runCurrent()
+        assertEquals(InputKind.BUILT_IN, kind())
+        input.connectHeadset(HeadsetKind.USB)
+        runCurrent()
+        // USB is not in this selection's list.
+        assertEquals(InputKind.BUILT_IN, kind())
+        assertIs<RecorderState.Paused>(recorder.state.value)
+        recorder.cancel()
+
+        recorder.prepare(request())
+        input.connectHeadset(HeadsetKind.WIRED)
+        runCurrent()
+        assertNull(recorder.input.value)
         recorder.release()
     }
 

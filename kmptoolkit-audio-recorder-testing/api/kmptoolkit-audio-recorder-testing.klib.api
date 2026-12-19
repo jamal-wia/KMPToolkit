@@ -34,6 +34,20 @@ sealed interface io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptSte
             final fun <get-track>(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.Gap.track.<get-track>|<get-track>(){}[0]
     }
 
+    final class HeadsetConnected : io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep { // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.HeadsetConnected|null[0]
+        constructor <init>(io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetKind) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.HeadsetConnected.<init>|<init>(io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind){}[0]
+
+        final val kind // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.HeadsetConnected.kind|{}kind[0]
+            final fun <get-kind>(): io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetKind // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.HeadsetConnected.kind.<get-kind>|<get-kind>(){}[0]
+    }
+
+    final class HeadsetDisconnected : io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep { // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.HeadsetDisconnected|null[0]
+        constructor <init>(io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetKind) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.HeadsetDisconnected.<init>|<init>(io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind){}[0]
+
+        final val kind // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.HeadsetDisconnected.kind|{}kind[0]
+            final fun <get-kind>(): io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetKind // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.HeadsetDisconnected.kind.<get-kind>|<get-kind>(){}[0]
+    }
+
     final class InputChanged : io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep { // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.InputChanged|null[0]
         constructor <init>(io.github.jamal_wia.kmptoolkit.audio.recorder/ActualInput) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptStep.InputChanged.<init>|<init>(io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput){}[0]
 
@@ -167,6 +181,8 @@ final class io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioI
         final fun <set-actualInput>(io.github.jamal_wia.kmptoolkit.audio.recorder/ActualInput?) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.actualInput.<set-actualInput>|<set-actualInput>(io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput?){}[0]
     final var closeCount // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.closeCount|{}closeCount[0]
         final fun <get-closeCount>(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.closeCount.<get-closeCount>|<get-closeCount>(){}[0]
+    final var connectedHeadsets // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.connectedHeadsets|{}connectedHeadsets[0]
+        final fun <get-connectedHeadsets>(): kotlin.collections/Set<io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetKind> // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.connectedHeadsets.<get-connectedHeadsets>|<get-connectedHeadsets>(){}[0]
     final var openCount // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.openCount|{}openCount[0]
         final fun <get-openCount>(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.openCount.<get-openCount>|<get-openCount>(){}[0]
     final var openFailure // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.openFailure|{}openFailure[0]
@@ -184,6 +200,8 @@ final class io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioI
         final fun <set-supportAnswer>(kotlin/Function1<io.github.jamal_wia.kmptoolkit.audio.recorder/RecordingRequest, io.github.jamal_wia.kmptoolkit.audio.recorder/SupportReport>?) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.supportAnswer.<set-supportAnswer>|<set-supportAnswer>(kotlin.Function1<io.github.jamal_wia.kmptoolkit.audio.recorder.RecordingRequest,io.github.jamal_wia.kmptoolkit.audio.recorder.SupportReport>?){}[0]
 
     final fun close() // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.close|close(){}[0]
+    final fun connectHeadset(io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetKind) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.connectHeadset|connectHeadset(io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind){}[0]
+    final fun disconnectHeadset(io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetKind) // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.disconnectHeadset|disconnectHeadset(io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind){}[0]
     final fun pause(): io.github.jamal_wia.kmptoolkit.audio.recorder.engine/EngineCallResult // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.pause|pause(){}[0]
     final fun permission(): io.github.jamal_wia.kmptoolkit.audio.recorder.engine/PermissionState // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.permission|permission(){}[0]
     final fun play(): kotlin/Int // io.github.jamal_wia.kmptoolkit.audio.recorder.testing/ScriptedAudioInput.play|play(){}[0]

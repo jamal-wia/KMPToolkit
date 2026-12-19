@@ -4,6 +4,11 @@ package io.github.jamal_wia.kmptoolkit.audio.recorder.testing
 
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualFormat
 import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualInput
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputSelection
+import io.github.jamal_wia.kmptoolkit.audio.recorder.InputKind
+import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind
+import io.github.jamal_wia.kmptoolkit.audio.recorder.AudioDeviceId
+import io.github.jamal_wia.kmptoolkit.audio.recorder.ActualSignal
 import io.github.jamal_wia.kmptoolkit.audio.recorder.InterruptionReason
 import io.github.jamal_wia.kmptoolkit.audio.recorder.Applied
 import io.github.jamal_wia.kmptoolkit.audio.recorder.AppliedProcessing
@@ -54,6 +59,12 @@ public sealed interface ScriptStep {
     /** The chosen device is gone. */
     public data object DeviceLost : ScriptStep
 
+    /** A headset of [kind] is connected; see [ScriptedAudioInput.connectHeadset]. */
+    public class HeadsetConnected(public val kind: HeadsetKind) : ScriptStep
+
+    /** The headset of [kind] is gone; see [ScriptedAudioInput.disconnectHeadset]. */
+    public class HeadsetDisconnected(public val kind: HeadsetKind) : ScriptStep
+
     /** Any engine report the steps above do not name; needs the internal engine API. */
     public class Event(public val event: EngineEvent, public val track: Int = 0) : ScriptStep
 
@@ -99,6 +110,63 @@ public class ScriptedAudioInput(
      */
     public var actualInput: ActualInput? = null
 
+    /** The headsets connected now, for a recording of [InputSelection.ConnectedHeadset]. */
+    public var connectedHeadsets: Set<HeadsetKind> = emptySet()
+        private set
+
+    /** The priority of the open recording when it follows headsets. */
+    private var priority: List<HeadsetKind>? = null
+    private var recordingRate: Int? = null
+
+    /** The kind last reported as the input; `null` is the built-in microphone. */
+    private var chosen: HeadsetKind? = null
+
+    /**
+     * Connects a headset of [kind], at any time: before the recorder is prepared, while it records or while it is
+     * paused. A recording of [InputSelection.ConnectedHeadset] then follows its priority and is told of the input that
+     * records, when that changes; a recording of another selection is told nothing. A Bluetooth link is up at once:
+     * script a refused one by not connecting it.
+     */
+    public fun connectHeadset(kind: HeadsetKind) {
+        connectedHeadsets = connectedHeadsets + kind
+        follow()
+    }
+
+    /** Removes the headset of [kind]; see [connectHeadset]. Losing a followed headset is never a lost device. */
+    public fun disconnectHeadset(kind: HeadsetKind) {
+        connectedHeadsets = connectedHeadsets - kind
+        follow()
+    }
+
+    private fun winner(order: List<HeadsetKind>): HeadsetKind? = order.firstOrNull { it in connectedHeadsets }
+
+    private fun follow() {
+        val order: List<HeadsetKind> = priority ?: return
+        val now: HeadsetKind? = winner(order)
+        if (now == chosen) return
+        chosen = now
+        sink?.onEvent(generation, 0, EngineEvent.InputChanged(inputOf(now)))
+    }
+
+    private fun inputOf(headset: HeadsetKind?): ActualInput {
+        val kind: InputKind = when (headset) {
+            null -> InputKind.BUILT_IN
+            HeadsetKind.WIRED -> InputKind.WIRED_HEADSET
+            HeadsetKind.USB -> InputKind.USB
+            HeadsetKind.BLUETOOTH -> InputKind.BLUETOOTH_SCO
+        }
+        val device = AudioDeviceInfo(
+            id = AudioDeviceId("scripted-${kind.name.lowercase()}"),
+            kind = kind,
+            name = null,
+            isInput = true,
+            isOutput = false,
+            sampleRates = emptyList(),
+            maxChannelCount = null,
+        )
+        return ActualInput(device, kind, recordingRate, actualInput?.signal ?: ActualSignal.UNKNOWN)
+    }
+
     /** How often each call was made. */
     public var openCount: Int = 0
         private set
@@ -135,9 +203,12 @@ public class ScriptedAudioInput(
         gaps.clear()
         openedAt = timeSource?.markNow()
         stopped = false
+        priority = (spec.request.sources.microphoneInput as? InputSelection.ConnectedHeadset)?.priority
+        recordingRate = spec.request.format.sampleRate
+        chosen = priority?.let { winner(it) }
         return EngineOpenResult.Opened(
             format = ActualFormat(spec.request.format, null, null, CapturePrecision.FLOAT32, null),
-            input = actualInput,
+            input = if (priority == null) actualInput else inputOf(chosen),
             processing = AppliedProcessing(Applied.OFF, Applied.OFF, Applied.OFF, Applied.OFF, null),
         )
     }
@@ -173,6 +244,7 @@ public class ScriptedAudioInput(
         closeCount++
         running = false
         sink = null
+        priority = null
     }
 
     /**
@@ -208,6 +280,8 @@ public class ScriptedAudioInput(
                 is ScriptStep.InputChanged -> target.onEvent(generation, 0, EngineEvent.InputChanged(step.input))
                 is ScriptStep.Silenced -> target.onEvent(generation, 0, EngineEvent.Silenced(step.silenced))
                 ScriptStep.DeviceLost -> target.onEvent(generation, 0, EngineEvent.DeviceLost)
+                is ScriptStep.HeadsetConnected -> connectHeadset(step.kind)
+                is ScriptStep.HeadsetDisconnected -> disconnectHeadset(step.kind)
                 ScriptStep.Hold -> return consumed
             }
         }
