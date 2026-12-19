@@ -16,9 +16,11 @@ import platform.AVFAudio.AVAudioSessionRecordPermissionGranted
 import platform.AVFoundation.AVAuthorizationStatusAuthorized
 import platform.AVFoundation.AVAuthorizationStatusDenied
 import platform.AVFoundation.AVAuthorizationStatusRestricted
+import platform.CoreLocation.kCLAuthorizationStatusAuthorizedWhenInUse
+import platform.Photos.PHAuthorizationStatusLimited
 
 /** The real iOS controller, through its port, as a [FidelityWorld]. */
-class IosWorld(private val scope: TestScope) : FidelityWorld {
+class IosWorld(private val scope: TestScope) : DeviceWorld {
 
     val port: FakeIosAuthorizationPort = FakeIosAuthorizationPort()
     private var hasKey: Boolean = true
@@ -85,8 +87,18 @@ class IosWorld(private val scope: TestScope) : FidelityWorld {
 
     override val settingsOpened: Int get() = port.openedUrls.size
 
+    override fun locationService(on: Boolean) {
+        port.locationServicesOn = on
+    }
+
+    override fun cameraPresent(present: Boolean) {
+        port.videoCaptureDevice = present
+    }
+
     override fun grantInSettings(permission: Permission) {
-        if (permission == CommonPermission.Camera) {
+        if (permission == CommonPermission.Location) {
+            port.location = kCLAuthorizationStatusAuthorizedWhenInUse
+        } else if (permission == CommonPermission.Camera) {
             port.camera = AVAuthorizationStatusAuthorized
         } else {
             port.recordState = AVAudioSessionRecordPermissionGranted
@@ -128,6 +140,28 @@ class FakeFidelityIosRound10Test {
             val real: List<String> = noUiRequest(IosWorld(scope), state)
             assertEquals(fake.filterNot { it.startsWith("dialogsShown") }, real.filterNot { it.startsWith("dialogsShown") }, "$state")
             assertEquals("dialogsShown:0", real.last { it.startsWith("dialogsShown") }, "$state: a prompt for a state that shows none")
+        }
+    }
+
+    @Test
+    fun `availability surfaces and service settings read the same on the iOS controller and on the fake`() = runTest {
+        val scope: TestScope = this
+        val fake: Map<String, List<String>> =
+            FidelityScenarios.runDeviceScenarios { FakeDeviceWorld(FakeWorld { scope.testScheduler.runCurrent() }) }
+        val real: Map<String, List<String>> = FidelityScenarios.runDeviceScenarios { IosWorld(scope) }
+        assertTranscripts(fake, real, "iOS")
+    }
+
+    @Test
+    fun `a limited photo library has no dialog to widen it on the iOS controller and on the unscripted fake`() = runTest {
+        val scope: TestScope = this
+        val world = IosWorld(scope)
+        world.port.photoReadWrite = PHAuthorizationStatusLimited
+        for (controller: PermissionController in listOf(world.controller, FakeWorld { }.controller)) {
+            assertEquals(
+                RequestSurface.None,
+                controller.requestSurface(CommonPermission.PhotoLibrary, PermissionStatus.Limited),
+            )
         }
     }
 

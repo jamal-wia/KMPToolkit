@@ -1,8 +1,12 @@
 package io.github.jamal_wia.kmptoolkit.permission.testing
 
+import io.github.jamal_wia.kmptoolkit.permission.DeviceService
 import io.github.jamal_wia.kmptoolkit.permission.Permission
+import io.github.jamal_wia.kmptoolkit.permission.PermissionAvailability
 import io.github.jamal_wia.kmptoolkit.permission.PermissionController
 import io.github.jamal_wia.kmptoolkit.permission.PermissionStatus
+import io.github.jamal_wia.kmptoolkit.permission.RequestSurface
+import io.github.jamal_wia.kmptoolkit.permission.canPrompt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,6 +51,11 @@ import kotlinx.coroutines.sync.withLock
  * - **[observe] follows every change.** A flow from [observe] emits the current status and then every
  *   different status [setStatus], [request] or a changed [defaultStatus] produces — the double's
  *   stand-in for the user changing a permission in settings while the app was away.
+ * - **The device is scripted apart from the grant.** [availability] answers what [setAvailability] or
+ *   [defaultAvailability] says (a missing camera, location services switched off) and changes no status.
+ * - **[requestSurface] agrees with [request].** A status that shows no system UI reads [RequestSurface.None];
+ *   otherwise it is what [setRequestSurface] scripted, or else [RequestSurface.SystemDialog] where the request
+ *   would show one. A permission scripted [RequestSurface.None] shows nothing when requested.
  * - **Recording is independent of the answer.** A call is recorded whatever it returns; the question a
  *   recording answers is "did my code ask?", not "did the user say yes?".
  *
@@ -56,7 +65,10 @@ import kotlinx.coroutines.sync.withLock
  *
  * val flow = PermissionRequestFlow(CommonPermission.Microphone, controller)
  *
- * assertEquals(PermissionFlowState.AwaitingRationale, flow.start())
+ * assertEquals(
+ *     PermissionFlowState.AwaitingExplanation(ExplanationMoment.AfterRefusal, ExplanationNext.SystemDialog),
+ *     flow.start(),
+ * )
  * assertEquals(listOf(CommonPermission.Microphone), controller.checks)
  * ```
  *
@@ -77,6 +89,9 @@ public class FakePermissionController(
             changed()
         }
 
+    /** What [availability] answers for a permission no test has scripted. */
+    public var defaultAvailability: PermissionAvailability = PermissionAvailability.Available
+
     /** Bumped on every change a status can observe; [observe] re-reads on each bump. */
     private val revision: MutableStateFlow<Long> = MutableStateFlow(0L)
 
@@ -88,6 +103,10 @@ public class FakePermissionController(
 
     private val statuses: MutableMap<Permission, PermissionStatus> = mutableMapOf()
     private val requestOutcomes: MutableMap<Permission, PermissionStatus> = mutableMapOf()
+    private val availabilities: MutableMap<Permission, PermissionAvailability> = mutableMapOf()
+    private val surfaces: MutableMap<Permission, RequestSurface> = mutableMapOf()
+    private val recordedAvailabilityChecks: MutableList<Permission> = mutableListOf()
+    private val recordedServiceSettings: MutableList<DeviceService> = mutableListOf()
     private val recordedChecks: MutableList<Permission> = mutableListOf()
     private val recordedRequests: MutableList<Permission> = mutableListOf()
     private val recordedBatches: MutableList<List<Permission>> = mutableListOf()
@@ -107,6 +126,15 @@ public class FakePermissionController(
 
     /** Every permission passed to [openSettings] so far, including calls that returned `false`. A snapshot. */
     public val openedSettings: List<Permission> get() = recordedSettings.toList()
+
+    /** Every permission passed to [availability] so far, oldest first. A snapshot. */
+    public val availabilityChecks: List<Permission> get() = recordedAvailabilityChecks.toList()
+
+    /** Every service passed to [openServiceSettings] so far, including calls that returned `false`. A snapshot. */
+    public val openedServiceSettings: List<DeviceService> get() = recordedServiceSettings.toList()
+
+    /** What [openServiceSettings] reports. */
+    public var serviceSettingsAvailable: Boolean = true
 
     /**
      * What [openSettings] reports. Set it to `false` to exercise the rare device where no settings
@@ -153,12 +181,34 @@ public class FakePermissionController(
         requestOutcomes[permission] = outcome
     }
 
+    /**
+     * Sets what [availability] reports for [permission] from now on. The status is left alone: the grant and the
+     * device are independent, as on Android, where location can be granted with the location services off.
+     */
+    public fun setAvailability(permission: Permission, availability: PermissionAvailability) {
+        availabilities[permission] = availability
+    }
+
+    /**
+     * Sets what a request for [permission] puts on screen, for every status that shows system UI:
+     * [RequestSurface.SystemScreen] for a special access, [RequestSurface.None] for a request that shows
+     * nothing. A status that shows none ([PermissionStatus.Granted], [PermissionStatus.PermanentlyDenied],
+     * [PermissionStatus.Restricted], [PermissionStatus.Unavailable]) reads [RequestSurface.None] regardless.
+     * From [PermissionStatus.Limited] a surface other than `None` makes [request] show UI; without a
+     * [scriptRequest] the grant stays limited.
+     */
+    public fun setRequestSurface(permission: Permission, surface: RequestSurface) {
+        surfaces[permission] = surface
+    }
+
     /** Drops every recording, leaving every scripted status and outcome in place. */
     public fun clearRecordings() {
         recordedChecks.clear()
         recordedRequests.clear()
         recordedBatches.clear()
         recordedSettings.clear()
+        recordedAvailabilityChecks.clear()
+        recordedServiceSettings.clear()
     }
 
     override suspend fun check(permission: Permission): PermissionStatus {
@@ -193,6 +243,24 @@ public class FakePermissionController(
         return settingsAvailable
     }
 
+    override suspend fun availability(permission: Permission): PermissionAvailability {
+        recordedAvailabilityChecks += permission
+        return availabilities[permission] ?: defaultAvailability
+    }
+
+    /** Answers from the [status] passed in, as the real controllers do; nothing is recorded. */
+    override fun requestSurface(permission: Permission, status: PermissionStatus): RequestSurface {
+        val mayShow: Boolean = status.canPrompt || status is PermissionStatus.Limited
+        if (!mayShow) return RequestSurface.None
+        return surfaces[permission]
+            ?: if (status.canPrompt || permission in requestOutcomes) RequestSurface.SystemDialog else RequestSurface.None
+    }
+
+    override fun openServiceSettings(service: DeviceService): Boolean {
+        recordedServiceSettings += service
+        return serviceSettingsAvailable
+    }
+
     private suspend fun answer(permission: Permission): PermissionStatus {
         val current: PermissionStatus = statusOf(permission)
         if (!showsUi(permission, current)) return current
@@ -206,14 +274,15 @@ public class FakePermissionController(
     }
 
     private fun showsUi(permission: Permission, current: PermissionStatus): Boolean =
-        current is PermissionStatus.NotDetermined || current is PermissionStatus.Denied ||
-            (current is PermissionStatus.Limited && permission in requestOutcomes)
+        requestSurface(permission, current) != RequestSurface.None
 
     /** Stores the scripted outcome when the status still asks for the system UI; otherwise returns it untouched. */
     private fun settle(permission: Permission): PermissionStatus {
         val current: PermissionStatus = statusOf(permission)
         if (!showsUi(permission, current)) return current
-        val outcome: PermissionStatus = requestOutcomes[permission] ?: PermissionStatus.Granted
+        // An unscripted dialog over a limited grant leaves it as it was.
+        val outcome: PermissionStatus = requestOutcomes[permission]
+            ?: if (current == PermissionStatus.Limited) return current else PermissionStatus.Granted
         statuses[permission] = outcome
         changed()
         return outcome

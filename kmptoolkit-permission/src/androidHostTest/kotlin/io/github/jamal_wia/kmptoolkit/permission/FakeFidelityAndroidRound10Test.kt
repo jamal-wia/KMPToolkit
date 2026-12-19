@@ -2,10 +2,13 @@ package io.github.jamal_wia.kmptoolkit.permission
 
 import android.Manifest
 import android.app.Application
+import android.content.pm.PackageManager
+import android.location.LocationManager
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.jamal_wia.kmptoolkit.permission.FidelityScenarios.runAll
+import io.github.jamal_wia.kmptoolkit.permission.testing.FakePermissionController
 import io.github.jamal_wia.kmptoolkit.storage.testing.InMemoryKeyValueStorage
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -16,7 +19,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /** The real Android controller as a [FidelityWorld]: dialogs go through a host the test holds up and answers. */
-class AndroidWorld(private val app: Application) : FidelityWorld {
+class AndroidWorld(private val app: Application) : DeviceWorld {
 
     private val answers: MutableMap<String, Boolean> = mutableMapOf()
     private val pending: MutableList<Pair<List<String>, (Map<String, Boolean>) -> Unit>> = mutableListOf()
@@ -43,6 +46,13 @@ class AndroidWorld(private val app: Application) : FidelityWorld {
         isRevokedByPolicy = { revoked },
         declaredPermissions = { declared },
     )
+
+    init {
+        // Robolectric starts with no hardware at all.
+        cameraPresent(true)
+        shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_LOCATION, true)
+        locationService(true)
+    }
 
     override val supported: Set<PreState> = PreState.entries.toSet()
 
@@ -106,7 +116,19 @@ class AndroidWorld(private val app: Application) : FidelityWorld {
     override val settingsOpened: Int get() = screens.size
 
     override fun grantInSettings(permission: Permission) {
-        shadowOf(app).grantPermissions(string(permission))
+        if (permission == CommonPermission.Location) {
+            shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        } else {
+            shadowOf(app).grantPermissions(string(permission))
+        }
+    }
+
+    override fun locationService(on: Boolean) {
+        shadowOf(app.getSystemService(LocationManager::class.java)).setLocationEnabled(on)
+    }
+
+    override fun cameraPresent(present: Boolean) {
+        shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, present)
     }
 
     override fun returnToApp() {
@@ -170,6 +192,76 @@ class FakeFidelityAndroidRound10Test {
                         assertEquals("dialogsShown:0", real.last { it.startsWith("dialogsShown") }, "$state: a dialog for a state that shows none")
                     }
                 }
+            }
+        }
+    }
+
+    private fun denyAll() {
+        shadowOf(app).denyPermissions(
+            Manifest.permission.CAMERA,
+            Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        )
+    }
+
+    @Test
+    fun `availability, surfaces and service settings read the same on the real Android controller and on the fake`() {
+        runBlocking {
+            withTimeout(30_000) {
+                denyAll()
+                val fake: Map<String, List<String>> =
+                    FidelityScenarios.runDeviceScenarios { FakeDeviceWorld(FakeWorld { repeat(20) { yield() } }) }
+                val real: Map<String, List<String>> = FidelityScenarios.runDeviceScenarios {
+                    denyAll()
+                    AndroidWorld(app)
+                }
+                assertTranscripts(fake, real, "Android")
+                val refused = AndroidWorld(app)
+                denyAll()
+                refused.setUp(CommonPermission.Camera, PreState.DeniedWithRationale)
+                assertEquals(
+                    RequestSurface.SystemDialog,
+                    refused.controller.requestSurface(CommonPermission.Camera, refused.controller.check(CommonPermission.Camera)),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `a special access leaves the app for a system screen on the real Android controller and on the scripted fake`() {
+        runBlocking {
+            val special: Permission = AndroidPermission.Overlay
+            val real: PermissionController = AndroidWorld(app).controller
+            val fake = FakePermissionController()
+            fake.setStatus(special, real.check(special))
+            fake.setRequestSurface(special, RequestSurface.SystemScreen)
+
+            val expected: PermissionFlowState = PermissionFlowState.AwaitingExplanation(
+                ExplanationMoment.BeforeSettingsScreen,
+                ExplanationNext.SystemScreen,
+            )
+            assertEquals(expected, PermissionRequestFlow(special, real).start())
+            assertEquals(expected, PermissionRequestFlow(special, fake).start())
+        }
+    }
+
+    @Test
+    fun `an approximate location can be widened by a dialog on the real Android controller and on the scripted fake`() {
+        runBlocking {
+            denyAll()
+            shadowOf(app).grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION)
+            val real: PermissionController = AndroidWorld(app).controller
+            val fake = FakePermissionController()
+            fake.setStatus(CommonPermission.Location, PermissionStatus.Limited)
+            fake.scriptRequest(CommonPermission.Location, PermissionStatus.Granted)
+
+            for (controller: PermissionController in listOf(real, fake)) {
+                assertEquals(PermissionStatus.Limited, controller.check(CommonPermission.Location))
+                assertEquals(
+                    RequestSurface.SystemDialog,
+                    controller.requestSurface(CommonPermission.Location, PermissionStatus.Limited),
+                )
             }
         }
     }

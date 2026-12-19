@@ -38,6 +38,51 @@ class FakeFidelityPinnedTest {
     }
 
     @Test
+    fun `the fake plays the device scenarios as the API reference describes the real controllers`() = runTest {
+        val got: Map<String, List<String>> =
+            FidelityScenarios.runDeviceScenarios { FakeDeviceWorld(FakeWorld { testScheduler.runCurrent() }) }
+        val off = "ServiceDisabled(service=Location, canOpenSettings=true)"
+        val moment = "ServiceDisabled(service=Location)"
+        val explain = "AwaitingExplanation(moment=$moment, next=ServiceSettings)"
+
+        assertEquals(
+            listOf(
+                "fresh:Available,Available",
+                "locationOff:Available,$off",
+                "grantedWhileOff:Available,$off",
+                "statusWhileOff:granted",
+                "noCamera:HardwareAbsent,Available",
+                "back:Available,Available",
+            ),
+            got.getValue("availability"),
+        )
+        assertEquals(listOf("open:true", "opened:1", "cannotOpen:false"), got.getValue("serviceSettings"))
+        assertEquals(
+            listOf(
+                "NotDetermined:SystemDialog",
+                "Granted:None",
+                "PermanentlyDenied:None",
+                "Restricted:None",
+                "Unavailable:None",
+            ),
+            got.getValue("surfaces"),
+        )
+        assertEquals(
+            listOf(
+                "start:$explain",
+                "accept:AwaitingReturnFromSettings(trip=$moment)",
+                "opened:1",
+                "stillOff:NotGranted(reason=StillMissingAfterSettings(trip=$moment))",
+                "on:Granted",
+            ),
+            got.getValue("serviceFlow"),
+        )
+        assertEquals(listOf("accept:NotGranted(reason=SettingsUnavailable)"), got.getValue("serviceSettingsCannotOpen"))
+        assertEquals(listOf("end:NotGranted(reason=$moment)", "ignore:Granted"), got.getValue("serviceEnds"))
+        assertEquals(listOf("start:NotGranted(reason=HardwareAbsent)"), got.getValue("cameraAbsentFlow"))
+    }
+
+    @Test
     fun `an unscripted request that shows UI resolves to Granted as the testing docs say`() = runTest {
         val fake = io.github.jamal_wia.kmptoolkit.permission.testing.FakePermissionController()
         assertEquals(PermissionStatus.Granted, fake.request(CommonPermission.Camera))
