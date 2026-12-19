@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Application
 import android.content.pm.PackageManager
 import android.location.LocationManager
+import android.nfc.NfcAdapter
 import io.github.jamal_wia.kmptoolkit.activity.SystemScreenKind
 import io.github.jamal_wia.kmptoolkit.activity.SystemScreenRequest
 import android.os.Looper
@@ -19,6 +20,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowNfcAdapter
 
 /** The real Android controller as a [FidelityWorld]: dialogs go through a host the test holds up and answers. */
 class AndroidWorld(private val app: Application) : DeviceWorld {
@@ -54,6 +56,9 @@ class AndroidWorld(private val app: Application) : DeviceWorld {
         cameraPresent(true)
         shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_LOCATION, true)
         locationService(true)
+        // NFC is the manifest's and the device's: declared, present and switched on.
+        shadowOf(app).grantPermissions(Manifest.permission.NFC)
+        nfcReaderPresent(true)
     }
 
     override val supported: Set<PreState> = PreState.entries.toSet()
@@ -121,7 +126,9 @@ class AndroidWorld(private val app: Application) : DeviceWorld {
     val screenKinds: List<SystemScreenKind> get() = screens.map { it.kind }
 
     override fun grantInSettings(permission: Permission) {
-        if (permission == CommonPermission.Location) {
+        if (permission is CommonPermission.NotificationChannel) {
+            shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        } else if (permission == CommonPermission.Location) {
             shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         } else {
             shadowOf(app).grantPermissions(string(permission))
@@ -134,6 +141,12 @@ class AndroidWorld(private val app: Application) : DeviceWorld {
 
     override fun cameraPresent(present: Boolean) {
         shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, present)
+    }
+
+    override fun nfcReaderPresent(present: Boolean) {
+        shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_NFC, present)
+        ShadowNfcAdapter.setNfcHardwareExists(true)
+        shadowOf(NfcAdapter.getDefaultAdapter(app)).setEnabled(true)
     }
 
     override fun returnToApp() {

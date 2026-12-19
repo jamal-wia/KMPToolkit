@@ -1,9 +1,11 @@
 package io.github.jamal_wia.kmptoolkit.permission.testing
 
+import io.github.jamal_wia.kmptoolkit.permission.AvailabilityHandling
 import io.github.jamal_wia.kmptoolkit.permission.CommonPermission
 import io.github.jamal_wia.kmptoolkit.permission.DeviceService
 import io.github.jamal_wia.kmptoolkit.permission.ExplanationMoment
 import io.github.jamal_wia.kmptoolkit.permission.ExplanationNext
+import io.github.jamal_wia.kmptoolkit.permission.ExplanationPolicy
 import io.github.jamal_wia.kmptoolkit.permission.NotGrantedReason
 import io.github.jamal_wia.kmptoolkit.permission.Permission
 import io.github.jamal_wia.kmptoolkit.permission.PermissionAvailability
@@ -473,6 +475,46 @@ class FakePermissionControllerTest {
         assertTrue(controller.openedServiceSettings.isEmpty())
         assertTrue(controller.availabilityChecks.isEmpty())
         assertEquals(PermissionAvailability.HardwareAbsent, controller.availability(CommonPermission.Camera))
+    }
+
+    @Test
+    fun `a channel moment is scripted on the channel value and accepting records its settings`() = runTest {
+        val channel: Permission = CommonPermission.NotificationChannel("orders")
+        val controller = FakePermissionController(defaultStatus = PermissionStatus.Granted)
+        controller.setAvailability(channel, PermissionAvailability.NotificationChannelDisabled(groupBlocked = false))
+        val policy = ExplanationPolicy(notificationChannelDisabled = AvailabilityHandling.Explain)
+        val flow = PermissionRequestFlow(channel, controller, policy)
+        val moment = ExplanationMoment.NotificationChannelDisabled(groupBlocked = false)
+
+        assertEquals(PermissionFlowState.AwaitingExplanation(moment, ExplanationNext.AppSettings), flow.start())
+        assertEquals(PermissionFlowState.AwaitingReturnFromSettings(moment), flow.explanationAccepted())
+
+        assertContentEquals(listOf(channel), controller.openedSettings)
+        assertTrue(controller.requests.isEmpty())
+    }
+
+    @Test
+    fun `a channel value is not aliased to Notifications by the fake`() = runTest {
+        val controller = FakePermissionController()
+        controller.setStatus(CommonPermission.Notifications, PermissionStatus.Granted)
+
+        assertEquals(PermissionStatus.NotDetermined, controller.check(CommonPermission.NotificationChannel("orders")))
+    }
+
+    @Test
+    fun `an NFC moment records the service settings`() = runTest {
+        val controller = FakePermissionController(defaultStatus = PermissionStatus.Granted)
+        controller.setAvailability(
+            CommonPermission.Nfc,
+            PermissionAvailability.ServiceDisabled(DeviceService.Nfc, canOpenSettings = true),
+        )
+        val policy = ExplanationPolicy(serviceDisabled = AvailabilityHandling.Explain)
+        val flow = PermissionRequestFlow(CommonPermission.Nfc, controller, policy)
+
+        flow.start()
+        flow.explanationAccepted()
+
+        assertContentEquals(listOf(DeviceService.Nfc), controller.openedServiceSettings)
     }
 
     private val offLocation: PermissionAvailability =

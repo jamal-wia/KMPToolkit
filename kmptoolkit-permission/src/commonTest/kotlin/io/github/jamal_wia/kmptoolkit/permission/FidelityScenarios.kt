@@ -56,6 +56,8 @@ interface DeviceWorld : FidelityWorld {
     fun locationService(on: Boolean)
 
     fun cameraPresent(present: Boolean)
+
+    fun nfcReaderPresent(present: Boolean)
 }
 
 /**
@@ -108,6 +110,14 @@ class FakeDeviceWorld(private val world: FakeWorld, private val refusedWhileOff:
         )
     }
 
+    override fun nfcReaderPresent(present: Boolean) {
+        world.fake.setStatus(CommonPermission.Nfc, PermissionStatus.Granted)
+        world.fake.setAvailability(
+            CommonPermission.Nfc,
+            if (present) PermissionAvailability.Available else PermissionAvailability.HardwareAbsent,
+        )
+    }
+
     override fun settingsOpenable(can: Boolean) {
         world.settingsOpenable(can)
         world.fake.serviceSettingsAvailable = can
@@ -149,6 +159,8 @@ object FidelityScenarios {
         "serviceSettingsCannotOpen" to serviceSettingsCannotOpen(newWorld()),
         "serviceEnds" to serviceEnds(newWorld()),
         "cameraAbsentFlow" to cameraAbsentFlow(newWorld()),
+        "nfc" to nfc(newWorld()),
+        "notificationChannel" to notificationChannel(newWorld()),
     )
 
     private val location: Permission = CommonPermission.Location
@@ -233,6 +245,34 @@ object FidelityScenarios {
     suspend fun cameraAbsentFlow(w: DeviceWorld): List<String> {
         w.cameraPresent(false)
         return listOf("start:${PermissionRequestFlow(cam, w.controller).start()}")
+    }
+
+    /** NFC is never asked: what differs between devices is only whether there is a reader. */
+    suspend fun nfc(w: DeviceWorld): List<String> {
+        val nfc: Permission = CommonPermission.Nfc
+        val t: MutableList<String> = mutableListOf()
+        for (present in listOf(true, false)) {
+            w.nfcReaderPresent(present)
+            val status: PermissionStatus = w.controller.check(nfc)
+            t += "status:${status.tag()}"
+            t += "availability:${w.controller.availability(nfc)}"
+            t += "surface:${w.controller.requestSurface(nfc, status)}"
+            t += "request:${w.controller.request(nfc).tag()}"
+            t += "flow:${PermissionRequestFlow(nfc, w.controller).start()}"
+        }
+        return t
+    }
+
+    /** A channel that is on: the flow that looks at it ends where the notification grant ends. */
+    suspend fun notificationChannel(w: DeviceWorld): List<String> {
+        val channel: Permission = CommonPermission.NotificationChannel("orders")
+        w.grantInSettings(channel)
+        val policy = ExplanationPolicy(notificationChannelDisabled = AvailabilityHandling.Explain)
+        return listOf(
+            "status:${w.controller.check(channel).tag()}",
+            "availability:${w.controller.availability(channel)}",
+            "flow:${PermissionRequestFlow(channel, w.controller, policy).start()}",
+        )
     }
 
     private fun CoroutineScope.watch(world: FidelityWorld, p: Permission, into: MutableList<String>): Job =
