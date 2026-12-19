@@ -598,7 +598,7 @@ class AndroidLocationProviderBreakerR6Test {
                 assertTrue(spent <= 2, "cycle=$cycle: $spent registration attempts for one swap")
                 if (spent > 0) moves++
             }
-            assertTrue(moves >= 3, "control: the registration followed the swaps under fine ($moves moves)")
+            assertEquals(3, moves, "control: three of the four swaps move the registration under fine")
             assertTrue(fake.removalCount - removalsBefore <= 2 * 4, "removals ran away: ${fake.removalCount - removalsBefore}")
             job.cancelAndJoin()
             assertEquals(0, fake.registeredCount)

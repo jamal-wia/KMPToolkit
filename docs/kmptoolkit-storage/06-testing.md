@@ -282,5 +282,5 @@ rather than extending `KeyValueStorageContractTest`: Kotlin's `internal` does no
 boundary and a test source set cannot be published for another module to subclass. The cost is that
 the two could drift, so both are derived from the same documented contract, and a change to it has
 to be made in both places; the drift rule is extended to the docs by the samples check above. The fixture's suite also carries what only a fixture has: the shared
-`Backing`, the two failure knobs and their order, `ensureKey`, and seeded storms from 64 coroutines on
-`Dispatchers.Default`.
+`Backing`, the two failure knobs and their order, `ensureKey`, and one round each of 64 coroutines on
+`Dispatchers.Default` (nothing is lost, one armed failure fails exactly one operation).

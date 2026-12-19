@@ -279,7 +279,7 @@ keeps the properties it has.
 
 The validity window, the invalidation by a lock-screen removal or an enrolment change, the
 missing-lock-screen and missing-biometric failures and the prompt flow need a real Keystore and a lock screen. For an invalidated key `KeyStore.getKey` on API 31+ may answer `null` if the keystore already deleted the key when the lock screen was removed. The host tests cover the key parameters per API level, the
-mapping, the lifecycle (cancellation, a dismissed prompt, a seeded storm over a window that opens and closes) and the
+mapping, the lifecycle (cancellation, a dismissed prompt, a validity window that opens and closes) and the
 replacement of an invalidated key through a fake Keystore whose key handle refuses as the platform does.
 
 `androidKeySecurityLevel()` resolves the key if needed and returns `SOFTWARE`, `TRUSTED_ENVIRONMENT`, `STRONGBOX` or
