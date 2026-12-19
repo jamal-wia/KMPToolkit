@@ -6,14 +6,18 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 private const val PHASES: Int = 256
-private const val BASE_TAPS: Int = 32
+private const val BASE_TAPS: Int = 96
 private const val KAISER_BETA: Double = 8.0
-/** Puts the end of the transition band at the lower Nyquist frequency, so that nothing above it folds back. */
-private const val CUTOFF_MARGIN: Double = 0.84
+/**
+ * Puts the end of the transition band at the lower Nyquist frequency, so that nothing above it folds back. With
+ * [BASE_TAPS] taps the band is about a tenth of that frequency wide: at a 16 kHz output the response is flat to
+ * 7 kHz and 80 dB down from 8 kHz.
+ */
+private const val CUTOFF_MARGIN: Double = 0.93
 
 /**
  * A streaming windowed-sinc (Kaiser) sample-rate converter for interleaved audio: 256 phases with linear
- * interpolation between them, 32 taps at the lower of the two rates. Output frame `n` is the input at time
+ * interpolation between them, 96 taps at the lower of the two rates (3 ms of delay at 48 kHz to 16 kHz). Output frame `n` is the input at time
  * `n * inputRate / outputRate`, computed in whole numbers, so positions never drift however the input is cut into
  * calls. One owner; not thread-safe.
  */

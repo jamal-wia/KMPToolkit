@@ -79,6 +79,33 @@ class ResamplerTest {
         assertTrue(rms(out) < 0.00354, "rms ${rms(out)}")
     }
 
+    /** The gain in decibels of a tone of [frequency] taken from [from] to 16 kHz, measured away from the edges. */
+    private fun gainAt(frequency: Double, from: Int): Double {
+        val out: FloatArray = convert(tone(from, from, frequency), from, 16_000, 1_000)
+        // The RMS of a full sine of amplitude 0.5.
+        return 20.0 * log10(rms(out) / (0.5 / sqrt(2.0)))
+    }
+
+    @Test
+    fun aSixteenKilohertzOutputIsFlatToSevenKilohertz() {
+        for (from in listOf(48_000, 44_100)) {
+            for (frequency in listOf(100.0, 1_000.0, 4_000.0, 6_000.0, 6_500.0, 6_800.0, 7_000.0)) {
+                val gain: Double = gainAt(frequency, from)
+                assertTrue(abs(gain) < 0.1, "$from: $frequency Hz at $gain dB")
+            }
+        }
+    }
+
+    @Test
+    fun nothingAboveEightKilohertzReachesASixteenKilohertzOutput() {
+        for (from in listOf(48_000, 44_100)) {
+            for (frequency in listOf(8_050.0, 8_500.0, 9_000.0, 12_000.0, 15_000.0, 20_000.0)) {
+                val gain: Double = gainAt(frequency, from)
+                assertTrue(gain < -70.0, "$from: $frequency Hz at $gain dB")
+            }
+        }
+    }
+
     @Test
     fun aToneOfSpeechKeepsItsLevel() {
         val out: FloatArray = convert(tone(48_000, 48_000, 6_000.0), 48_000, 16_000, 1_000)

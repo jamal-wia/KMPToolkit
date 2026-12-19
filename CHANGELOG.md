@@ -56,6 +56,10 @@ player joins the audio player, and the iOS audio and video modules share one aud
 
 ### Added
 
+- `kmptoolkit-audio-recorder`: the library resampler (`RateConversion.ALLOW_LIBRARY_RESAMPLER`, desktop, a second track
+  at another rate) has a steeper anti-alias filter: a 16 kHz output is flat to 7 kHz (it was 11 dB down there) and still
+  80 dB down from 8 kHz. It delays a 48 kHz input by 3 ms (was 1 ms) and costs about three times the CPU, which is
+  still small.
 - `kmptoolkit-audio-recorder`: `RecordingRequest.silencedGrace` (default 400 ms): how long a system silencing must last
   before it ends a recording under `InterruptionPolicy.STOP`. A followed Bluetooth headset whose link comes up late is
   asked for again (after 10 s and after 30 s) and used when it comes up.
