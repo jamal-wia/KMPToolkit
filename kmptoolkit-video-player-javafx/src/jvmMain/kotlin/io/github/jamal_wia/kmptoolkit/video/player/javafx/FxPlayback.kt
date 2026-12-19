@@ -377,7 +377,12 @@ internal class FxPlayback private constructor(
 
             override fun onStatus(status: NativeStatus) {
                 setBuffering(status == NativeStatus.STALLED)
-                if (status == NativeStatus.STALLED) forgetMovement()
+                if (status == NativeStatus.STALLED) {
+                    forgetMovement()
+                    // The stalled time would count as time the playhead had to move in.
+                    deferredGauge.reset()
+                    resumeGauge.reset()
+                }
                 // JavaFX reports PLAYING some time after play(): a pulse in between may already have
                 // stopped, and a stall longer than the refresh window stops it too.
                 if (status == NativeStatus.PLAYING) {

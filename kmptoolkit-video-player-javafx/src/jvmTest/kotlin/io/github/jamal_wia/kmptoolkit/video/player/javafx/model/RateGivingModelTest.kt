@@ -261,6 +261,32 @@ class RateGivingModelTest {
         }
     }
 
+    /** A stall while a held speed counts movement: the count starts again once the player plays, not across the stall. */
+    @Test
+    fun aStallRestartsTheMovementAHeldSpeedWaitsFor() {
+        fxModel {
+            withEngine(hazardConfig = HazardConfig(settledSeekMs = 100.0)) {
+                engine.setSpeed(0.5f)
+                engine.seekTo(1_000L)
+                advanceBy(300)
+                native.script.statusLatencyMs = 800.0
+                val playAt: Double = nowMs()
+                engine.start()
+                advanceBy(350)
+                engine.setSpeed(0.75f)
+                composed.stall.stallAt(700.0)
+                composed.stall.resumeAt(1_500.0)
+                advanceBy(2_500)
+
+                val rates: List<NativeCallEntry> = native.rateWritesFrom(playAt)
+                assertEquals(listOf(1.0, 0.5, 0.75), rates.map { it.arg }, native.log.tail())
+                val recoveredAt: Double = playAt + 350.0 + 1_500.0
+                assertTrue(rates.last().tMs >= recoveredAt + 250.0, "movement counted after the stall\n${native.log}")
+                assertFalse(hazards.frozen, native.log.tail())
+            }
+        }
+    }
+
     /** A start() of the playing player issues play() again: a held speed waits for movement after that play() too. */
     @Test
     fun aStartOnAPlayingPlayerMakesAHeldSpeedWaitForMovementAgain() {
