@@ -69,7 +69,7 @@ internal class AndroidBluetooth(private val context: Context) : BluetoothPort {
         }
 
     @TargetApi(Build.VERSION_CODES.S)
-    override fun request(deviceId: Int): CommunicationLink {
+    override fun request(deviceId: Int, holdMode: Boolean): CommunicationLink {
         val device: AudioDeviceInfo = audioManager.availableCommunicationDevices.firstOrNull { it.id == deviceId }
             ?: throw CommunicationDeviceRefusedException(CommunicationDeviceRefusal.FAILED)
         val reported = MutableStateFlow(LinkState(routed = false, scoConnected = false))
@@ -80,7 +80,7 @@ internal class AndroidBluetooth(private val context: Context) : BluetoothPort {
         var mode: AudioModeHold? = null
         var granted: CommunicationDeviceHold? = null
         try {
-            mode = sharedAudioModeOwner(context).acquire(AudioManager.MODE_IN_COMMUNICATION)
+            if (holdMode) mode = sharedAudioModeOwner(context).acquire(AudioManager.MODE_IN_COMMUNICATION)
             granted = sharedCommunicationDeviceOwner(context).request(device)
         } finally {
             if (granted == null) {
@@ -89,18 +89,20 @@ internal class AndroidBluetooth(private val context: Context) : BluetoothPort {
             }
         }
         val hold: CommunicationDeviceHold = checkNotNull(granted)
-        val held: AudioModeHold = checkNotNull(mode)
+        val held: AudioModeHold? = mode
         // A device that was already in force changes nothing and is not reported.
         if (audioManager.communicationDevice?.id == deviceId) reported.update { it.copy(routed = true) }
         return object : CommunicationLink {
             override val state: StateFlow<LinkState> = reported
 
-            override fun reassert() = held.reassert()
+            override fun reassert() {
+                held?.reassert()
+            }
 
             override fun close() {
                 watching.close()
                 hold.release()
-                held.release()
+                held?.release()
             }
         }
     }
@@ -144,13 +146,13 @@ internal class AndroidBluetooth(private val context: Context) : BluetoothPort {
     }
 
     @Suppress("DEPRECATION") // startBluetoothSco is the only way to the headset microphone below API 31.
-    override fun startSco(): ScoLink {
+    override fun startSco(holdMode: Boolean): ScoLink {
         val state = MutableStateFlow(false)
         val watching: AutoCloseable = watchSco { state.value = it }
         var mode: AudioModeHold? = null
         var started = false
         try {
-            mode = sharedAudioModeOwner(context).acquire(AudioManager.MODE_IN_COMMUNICATION)
+            if (holdMode) mode = sharedAudioModeOwner(context).acquire(AudioManager.MODE_IN_COMMUNICATION)
             audioManager.startBluetoothSco()
             started = true
         } finally {
@@ -159,16 +161,18 @@ internal class AndroidBluetooth(private val context: Context) : BluetoothPort {
                 watching.close()
             }
         }
-        val held: AudioModeHold = checkNotNull(mode)
+        val held: AudioModeHold? = mode
         return object : ScoLink {
             override val connected: StateFlow<Boolean> = state
 
-            override fun reassert() = held.reassert()
+            override fun reassert() {
+                held?.reassert()
+            }
 
             override fun close() {
                 audioManager.stopBluetoothSco()
                 watching.close()
-                held.release()
+                held?.release()
             }
         }
     }

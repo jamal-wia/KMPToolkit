@@ -38,12 +38,16 @@ public abstract class InputSelection internal constructor() {
     public class BluetoothHeadset(
         /** Ask for the high quality Bluetooth recording mode. Only iOS has one: Android and desktop ignore it. */
         public val preferHighQuality: Boolean = true,
+        /** Whether taking the headset puts the phone in call mode, see [BluetoothCallMode]. */
+        public val callMode: BluetoothCallMode = BluetoothCallMode.HOLD,
     ) : InputSelection() {
         override fun equals(other: Any?): Boolean =
-            this === other || other is BluetoothHeadset && preferHighQuality == other.preferHighQuality
+            this === other || other is BluetoothHeadset && preferHighQuality == other.preferHighQuality &&
+                callMode == other.callMode
 
-        override fun hashCode(): Int = preferHighQuality.hashCode()
-        override fun toString(): String = "InputSelection.BluetoothHeadset(preferHighQuality=$preferHighQuality)"
+        override fun hashCode(): Int = 31 * preferHighQuality.hashCode() + callMode.hashCode()
+        override fun toString(): String =
+            "InputSelection.BluetoothHeadset(preferHighQuality=$preferHighQuality, callMode=$callMode)"
     }
 
     /**
@@ -83,6 +87,8 @@ public abstract class InputSelection internal constructor() {
         public val preferHighQuality: Boolean = true,
         /** Whether a better headset that arrives takes over from the one that records. */
         public val switching: HeadsetSwitching = HeadsetSwitching.TO_PREFERRED,
+        /** Whether taking a Bluetooth headset puts the phone in call mode, see [BluetoothCallMode]. */
+        public val callMode: BluetoothCallMode = BluetoothCallMode.HOLD,
     ) : InputSelection() {
         /** The kinds of headset that are taken, the preferred one first. */
         public val priority: List<HeadsetKind> = priority.toList()
@@ -97,13 +103,14 @@ public abstract class InputSelection internal constructor() {
         override fun equals(other: Any?): Boolean =
             this === other ||
                 other is ConnectedHeadset && priority == other.priority &&
-                    preferHighQuality == other.preferHighQuality && switching == other.switching
+                    preferHighQuality == other.preferHighQuality && switching == other.switching &&
+                    callMode == other.callMode
 
-        override fun hashCode(): Int =
-            31 * (31 * priority.hashCode() + preferHighQuality.hashCode()) + switching.hashCode()
+        override fun hashCode(): Int = 31 * (31 * (31 * priority.hashCode() + preferHighQuality.hashCode()) +
+            switching.hashCode()) + callMode.hashCode()
 
         override fun toString(): String = "InputSelection.ConnectedHeadset(priority=$priority, " +
-            "preferHighQuality=$preferHighQuality, switching=$switching)"
+            "preferHighQuality=$preferHighQuality, switching=$switching, callMode=$callMode)"
     }
 
     /** Sound stays in the Bluetooth headset (A2DP) while the phone's own microphone records, where possible. */
@@ -145,6 +152,30 @@ public enum class HeadsetSwitching {
      * in while a Bluetooth link comes up is not held on to: the headset that was being brought up still takes over.
      */
     STAY_WITH_CURRENT,
+}
+
+/**
+ * Whether taking a Bluetooth headset microphone on Android sets `MODE_IN_COMMUNICATION`. Android only: iOS and desktop
+ * have no such mode and ignore it.
+ *
+ * @since 8.0.0
+ */
+public enum class BluetoothCallMode {
+    /**
+     * The mode is taken with the headset, which is the documented way to reach its microphone. It affects the whole
+     * phone while held: other apps' sound moves to the call link or drops, the volume keys change the call volume.
+     */
+    HOLD,
+
+    /**
+     * The headset is asked for without the call mode. **Not verified on any device:** whether the link comes up and
+     * the headset really records depends on the Android version and the device maker, and an app that holds the call
+     * mode wins over the request. Where the link does not come up, the headset is treated as any that fails: a
+     * [InputSelection.BluetoothHeadset] fails `prepare` with [RecorderError.InputUnavailable], a followed one is given
+     * up (and asked for again) while another microphone records. [ActualInput] tells what really records. Echo
+     * cancellation and noise suppression still take the call mode themselves.
+     */
+    AVOID,
 }
 
 /**

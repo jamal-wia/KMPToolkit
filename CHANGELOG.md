@@ -56,6 +56,9 @@ player joins the audio player, and the iOS audio and video modules share one aud
 
 ### Added
 
+- `kmptoolkit-audio-recorder` (Android): `BluetoothCallMode.AVOID` on `BluetoothHeadset` and `ConnectedHeadset` asks for
+  the headset without `MODE_IN_COMMUNICATION`, so that other apps' sound is not moved to the call path. Off by default
+  and not verified on devices.
 - `kmptoolkit-audio-recorder`: the library resampler (`RateConversion.ALLOW_LIBRARY_RESAMPLER`, desktop, a second track
   at another rate) has a steeper anti-alias filter: a 16 kHz output is flat to 7 kHz (it was 11 dB down there) and still
   80 dB down from 8 kHz. It delays a 48 kHz input by 3 ms (was 1 ms) and costs about three times the CPU, which is

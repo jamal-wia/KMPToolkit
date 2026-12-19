@@ -2,6 +2,7 @@
 
 package io.github.jamal_wia.kmptoolkit.audio.recorder.engine
 
+import io.github.jamal_wia.kmptoolkit.audio.recorder.BluetoothCallMode
 import io.github.jamal_wia.kmptoolkit.audio.recorder.DeviceLossPolicy
 import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind
 import io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetSwitching
@@ -575,6 +576,16 @@ class FollowingRouteTest {
         advanceTimeBy(60_000)
 
         assertEquals(4, held().size)
+    }
+
+    @Test
+    fun `a followed headset is taken without the call mode where asked`() = runTest {
+        follow(InputSelection.ConnectedHeadset(callMode = BluetoothCallMode.AVOID))
+
+        plug(SCO)
+
+        assertEquals(SCO.id, record.preferred)
+        assertEquals(listOf(false), bluetooth.modes)
     }
 
     private fun staying(vararg priority: HeadsetKind = arrayOf(HeadsetKind.WIRED, HeadsetKind.BLUETOOTH)) =

@@ -123,6 +123,13 @@ written as the audio arrives.
 - Device and routing changes are heard on one background thread of the library, never on the main looper: what answers
   them (device lists, the call mode, the communication device) can take long on some devices.
 - Monitoring takes mono or stereo. No foreground service or wake lock is created.
+- **Call mode with a Bluetooth headset (`callMode`).** `HOLD`, the default, sets `MODE_IN_COMMUNICATION` with the
+  headset request. `BluetoothCallMode.AVOID` sends the request without it (Android 12+: `setCommunicationDevice`; below:
+  `startBluetoothSco`) so that other apps are not moved to the call path. **Not verified on any device**: whether the
+  link comes up and the record is routed to the headset without the mode depends on the version and the device maker,
+  the platform applies such a request only while the app has active audio (so it may not come up before `start`), and
+  an app that owns the mode wins. A headset that does not come up is handled as any failed one. Echo cancellation and
+  noise suppression still take the mode. iOS and desktop ignore the value.
 - `InputSelection.ConnectedHeadset`: `WIRED` is the headset jack (`TYPE_WIRED_HEADSET`), `USB` a USB headset or
   microphone, `BLUETOOTH` an LE headset before a classic one. A cable is taken as the preferred device; a Bluetooth
   headset asks for the communication device and mode (below Android 12: SCO) through the same shared owners as

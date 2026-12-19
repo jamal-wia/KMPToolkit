@@ -45,6 +45,17 @@ final enum class io.github.jamal_wia.kmptoolkit.audio.recorder/Applied : kotlin/
     final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.audio.recorder/Applied> // io.github.jamal_wia.kmptoolkit.audio.recorder/Applied.values|values#static(){}[0]
 }
 
+final enum class io.github.jamal_wia.kmptoolkit.audio.recorder/BluetoothCallMode : kotlin/Enum<io.github.jamal_wia.kmptoolkit.audio.recorder/BluetoothCallMode> { // io.github.jamal_wia.kmptoolkit.audio.recorder/BluetoothCallMode|null[0]
+    enum entry AVOID // io.github.jamal_wia.kmptoolkit.audio.recorder/BluetoothCallMode.AVOID|null[0]
+    enum entry HOLD // io.github.jamal_wia.kmptoolkit.audio.recorder/BluetoothCallMode.HOLD|null[0]
+
+    final val entries // io.github.jamal_wia.kmptoolkit.audio.recorder/BluetoothCallMode.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.jamal_wia.kmptoolkit.audio.recorder/BluetoothCallMode> // io.github.jamal_wia.kmptoolkit.audio.recorder/BluetoothCallMode.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.jamal_wia.kmptoolkit.audio.recorder/BluetoothCallMode // io.github.jamal_wia.kmptoolkit.audio.recorder/BluetoothCallMode.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.audio.recorder/BluetoothCallMode> // io.github.jamal_wia.kmptoolkit.audio.recorder/BluetoothCallMode.values|values#static(){}[0]
+}
+
 final enum class io.github.jamal_wia.kmptoolkit.audio.recorder/BroadcastTrack : kotlin/Enum<io.github.jamal_wia.kmptoolkit.audio.recorder/BroadcastTrack> { // io.github.jamal_wia.kmptoolkit.audio.recorder/BroadcastTrack|null[0]
     enum entry APP_AUDIO // io.github.jamal_wia.kmptoolkit.audio.recorder/BroadcastTrack.APP_AUDIO|null[0]
     enum entry MICROPHONE // io.github.jamal_wia.kmptoolkit.audio.recorder/BroadcastTrack.MICROPHONE|null[0]
@@ -1539,8 +1550,10 @@ abstract class io.github.jamal_wia.kmptoolkit.audio.recorder/FileOutput { // io.
 
 abstract class io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection { // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection|null[0]
     final class BluetoothHeadset : io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection { // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.BluetoothHeadset|null[0]
-        constructor <init>(kotlin/Boolean = ...) // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.BluetoothHeadset.<init>|<init>(kotlin.Boolean){}[0]
+        constructor <init>(kotlin/Boolean = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/BluetoothCallMode = ...) // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.BluetoothHeadset.<init>|<init>(kotlin.Boolean;io.github.jamal_wia.kmptoolkit.audio.recorder.BluetoothCallMode){}[0]
 
+        final val callMode // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.BluetoothHeadset.callMode|{}callMode[0]
+            final fun <get-callMode>(): io.github.jamal_wia.kmptoolkit.audio.recorder/BluetoothCallMode // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.BluetoothHeadset.callMode.<get-callMode>|<get-callMode>(){}[0]
         final val preferHighQuality // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.BluetoothHeadset.preferHighQuality|{}preferHighQuality[0]
             final fun <get-preferHighQuality>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.BluetoothHeadset.preferHighQuality.<get-preferHighQuality>|<get-preferHighQuality>(){}[0]
 
@@ -1550,8 +1563,10 @@ abstract class io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection { //
     }
 
     final class ConnectedHeadset : io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection { // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.ConnectedHeadset|null[0]
-        constructor <init>(kotlin.collections/List<io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetKind> = ..., kotlin/Boolean = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetSwitching = ...) // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.ConnectedHeadset.<init>|<init>(kotlin.collections.List<io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind>;kotlin.Boolean;io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetSwitching){}[0]
+        constructor <init>(kotlin.collections/List<io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetKind> = ..., kotlin/Boolean = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/HeadsetSwitching = ..., io.github.jamal_wia.kmptoolkit.audio.recorder/BluetoothCallMode = ...) // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.ConnectedHeadset.<init>|<init>(kotlin.collections.List<io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetKind>;kotlin.Boolean;io.github.jamal_wia.kmptoolkit.audio.recorder.HeadsetSwitching;io.github.jamal_wia.kmptoolkit.audio.recorder.BluetoothCallMode){}[0]
 
+        final val callMode // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.ConnectedHeadset.callMode|{}callMode[0]
+            final fun <get-callMode>(): io.github.jamal_wia.kmptoolkit.audio.recorder/BluetoothCallMode // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.ConnectedHeadset.callMode.<get-callMode>|<get-callMode>(){}[0]
         final val preferHighQuality // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.ConnectedHeadset.preferHighQuality|{}preferHighQuality[0]
             final fun <get-preferHighQuality>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.ConnectedHeadset.preferHighQuality.<get-preferHighQuality>|<get-preferHighQuality>(){}[0]
         final val priority // io.github.jamal_wia.kmptoolkit.audio.recorder/InputSelection.ConnectedHeadset.priority|{}priority[0]

@@ -44,6 +44,8 @@ internal class FollowingRoute(
     private val priority: List<HeadsetKind>,
     /** Whether the headset that records stays when a better one arrives. */
     private val stays: Boolean,
+    /** Whether a Bluetooth headset is taken with the communication mode. */
+    private val holdMode: Boolean,
     private val sdk: Int,
     private val devices: DeviceCatalog,
     private val bluetooth: BluetoothPort,
@@ -247,7 +249,7 @@ internal class FollowingRoute(
         // Before the request takes the call mode, on which the wished output would be requested over the headset.
         wish?.bluetooth(RouteBluetooth.HELD)
         val hold: BluetoothHold = try {
-            if (sdk >= 31) bluetooth.request(headset.id) else bluetooth.startSco()
+            if (sdk >= 31) bluetooth.request(headset.id, holdMode) else bluetooth.startSco(holdMode)
         } catch (@Suppress("SwallowedException", "TooGenericExceptionCaught") refused: RuntimeException) {
             failed.add(headset.id)
             // The next one, when there is one.
