@@ -1,8 +1,12 @@
+@file:OptIn(ToolkitInternalApi::class)
+
 package io.github.jamal_wia.kmptoolkit.audio.recorder
 
 import android.Manifest
 import android.app.Activity
 import android.app.Application
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import io.github.jamal_wia.kmptoolkit.core.audio.AudioEventThread
 import java.lang.reflect.Field
 import kotlin.test.assertEquals
 import java.util.concurrent.atomic.AtomicReferenceArray
@@ -71,6 +75,9 @@ class ActivityContextLeakTest {
             if (value is String || value is Number || value is Boolean || value is WeakReference<*>) return
             // A lock keeps only the thread that holds it, and the main looper and thread are the app's whatever the
             // library does.
+            // The suite's one audio event thread is started once for the process and is made from no screen. Its looper and
+            // queue are still walked: a message or a callback waiting there could hold one.
+            if (value === AudioEventThread.handler.looper.thread) return
             // An open file is the platform's object, it is handed nothing of the app's.
             if (value is ReentrantLock || value is FileChannel) return
             if (value === application.mainLooper || value === application.mainLooper.thread) return
