@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import platform.AVFoundation.AVPlayerItem
+import platform.AVFoundation.AVPlayerItemStatus
 import platform.AVFoundation.AVPlayerItemStatusUnknown
 import platform.Foundation.NSBundle
 import platform.Foundation.NSNotificationCenter
@@ -188,25 +189,80 @@ class AvPlayerEngineAudioSessionTest {
         assertIs<IllegalArgumentException>(failure)
     }
 
+    /** Makes the next items never become ready, so their loads stay suspended; returns what undoes it. */
+    private fun AvPlayerEngine.holdLoads(waiting: MutableStateFlow<Boolean>): () -> Unit {
+        val real: (AVPlayerItem) -> AVPlayerItemStatus = itemStatusOf
+        itemStatusOf = { _: AVPlayerItem ->
+            waiting.value = true
+            AVPlayerItemStatusUnknown
+        }
+        return { itemStatusOf = real }
+    }
+
     @Test
-    fun aCancelledLoadGivesBackTheHoldOfTheSourceBefore() {
+    fun aCancelledLoadKeepsTheHoldOfTheSourceBeforeUntilARelease() {
         val engine: AvPlayerEngine = engine()
         val waiting: MutableStateFlow<Boolean> = MutableStateFlow(false)
 
         runPumped {
             engine.loadAndStart(source())
-            // The next item never becomes ready, so its load stays suspended.
-            engine.itemStatusOf = { _: AVPlayerItem ->
-                waiting.value = true
-                AVPlayerItemStatusUnknown
-            }
+            engine.holdLoads(waiting)
             val loading: Deferred<Unit> = async { engine.load(source()) }
             waiting.first { it }
-            assertEquals(0, control.count("restore"))
             loading.cancel()
             assertIs<CancellationException>(runCatching { loading.await() }.exceptionOrNull())
+            withContext(Dispatchers.Main) {}
+            assertEquals(0, control.count("restore"), "a load that may have been replaced let the session go")
+            engine.release()
             awaitRestore()
         }
+    }
+
+    @Test
+    fun aPrepareThatReplacesAPrepareStillLoadingKeepsTheSession() {
+        val engine: AvPlayerEngine = engine()
+        val player: AudioPlayer = createAudioPlayer(engine = engine)
+        val waiting: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
+        runPumped {
+            player.prepare(source())
+            player.play()
+            awaitCondition("the play did not claim the session") { control.count("activate") == 1 }
+            val ready: () -> Unit = engine.holdLoads(waiting)
+            val replaced: Deferred<Unit> = async { player.prepare(source()) }
+            waiting.first { it }
+            ready()
+            player.prepare(source())
+            replaced.await()
+            withContext(Dispatchers.Main) {}
+        }
+        assertEquals(0, control.count("restore"), "the session was let go between two sources")
+
+        player.unload()
+        runPumped { awaitRestore() }
+        player.release()
+    }
+
+    @Test
+    fun aPrepareItsCallerCancelsGivesTheSessionBack() {
+        val engine: AvPlayerEngine = engine()
+        val player: AudioPlayer = createAudioPlayer(engine = engine)
+        val waiting: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
+        runPumped {
+            player.prepare(source())
+            player.play()
+            awaitCondition("the play did not claim the session") { control.count("activate") == 1 }
+            engine.holdLoads(waiting)
+            val loading: Deferred<Unit> = async { player.prepare(source()) }
+            waiting.first { it }
+            loading.cancel()
+            runCatching { loading.await() }
+            awaitRestore()
+        }
+
+        assertIs<PlayerState.Idle>(player.stateFlow.value)
+        player.release()
     }
 
     @Test

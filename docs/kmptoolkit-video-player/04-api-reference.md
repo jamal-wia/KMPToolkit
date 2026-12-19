@@ -229,6 +229,8 @@ state is `Paused`, so `play()` may be tried again. `playRefusalFlow` is set befo
 `domain` and `code` are the platform's, or `null`. Only the iOS player reports it today, when the audio session cannot
 be activated.
 
+A playback `Error` keeps the session hold until `unload`, `prepare` or `release`, and leaves `playRefusalFlow` as it was.
+
 ---
 
 ## `VideoPlayerReleasedException`

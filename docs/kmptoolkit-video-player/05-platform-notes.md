@@ -178,7 +178,7 @@ and pass no headers — a source with no headers creates the asset with no optio
 
 **The audio session.** With `managesAudioSession = true` (the default), a player holds the shared
 `AVAudioSession` from the first `play()` until the source is unloaded or released (or a `prepare` that replaces it
-fails or is cancelled), through the coordinator that `kmptoolkit-audio-recorder` and `kmptoolkit-audio-player` share.
+fails or its caller cancels it; one replaced by another `prepare` keeps the hold), through the coordinator that `kmptoolkit-audio-recorder` and `kmptoolkit-audio-player` share.
 `prepare` claims nothing, so a video loads during a phone call and other apps keep playing until `play()`. Alone,
 the player sets `AVAudioSessionCategoryPlayback` with mode `AVAudioSessionModeMoviePlayback` and activates it: without
 that, a video's sound is muted by the ringer switch. While a recorder of the suite holds the input, the category stays
@@ -187,8 +187,8 @@ player `Paused` with the reason in `playRefusalFlow`, the source still loaded.
 
 **Music of other apps (8.0.0).** Activating the session stops the audio of other apps. Once the last holder of the suite
 lets go, the previous category, mode and options are restored and the session is deactivated with
-`notifyOthersOnDeactivation`, behind the teardown of the video, so that they are told they may go on. A pause or the end
-of a video keeps the hold: call `unload()` when the music should return. A `prepare` that replaces a loaded source keeps
+`notifyOthersOnDeactivation`, behind the teardown of the video, so that they are told they may go on. A pause, the end
+of a video and an `Error` during playback keep the hold: call `unload()` when the music should return. A `prepare` that replaces a loaded source keeps
 it. With `resumeOtherApps = false` the player does not ask for that. The rules between holders, and what happens in the
 background (the deactivation waits for the foreground), are those of the
 [audio player](../kmptoolkit-audio-player/05-platform-notes.md). Do not deactivate the session yourself while the

@@ -233,6 +233,9 @@ one by one.
   lifecycle and call `player.play()` yourself. The same goes for `VideoPlayer(source = …, autoPlay = true)`:
   a source that finishes loading while the app is in the background is left `Ready`, not started.
   `rememberVideoPlayer` alone does not know the lifecycle and still starts when `autoPlay` is set.
+- **A refused start.** On iOS the system can refuse the `play()` of `autoPlay` or of a control, during a phone call for
+  example. The player is then `Paused` and the default controls show nothing else; observe
+  `VideoPlayer.playRefusalFlow` (`player` inside `VideoControlsScope`) to tell the user.
 - **Release.** Only players the composable created are released (`VideoPlayer(source = …)`,
   `rememberVideoPlayer`). A player you pass in is yours.
 

@@ -113,6 +113,50 @@ class RefusedPlayTest {
 
         assertEquals(VideoPlayerState.Paused(5_000L, 0L), player.stateFlow.value)
         assertSame(refusal, player.playRefusalFlow.value)
+
+        // From Completed, then from a pause with the playhead on the end.
+        engine.startRefusal = null
+        player.play()
+        engine.completePlayback()
+        engine.startRefusal = refusal
+        player.play()
+        assertEquals(VideoPlayerState.Paused(5_000L, 0L), player.stateFlow.value)
+        assertSame(refusal, player.playRefusalFlow.value)
+
+        engine.startRefusal = null
+        player.play()
+        player.pause()
+        player.seekTo(5_000L)
+        engine.startRefusal = refusal
+        player.play()
+        assertEquals(VideoPlayerState.Paused(5_000L, 0L), player.stateFlow.value)
+        assertSame(refusal, player.playRefusalFlow.value)
+        player.release()
+    }
+
+    @Test
+    fun `a refusal that reaches a player that is not playing is ignored`() = runTest {
+        val engine = FakeVideoPlaybackEngine(durationMs = 5_000L)
+        val player: VideoPlayer = newPlayer(engine)
+        player.prepare(source)
+        engine.startRefusal = refusal
+
+        engine.start()
+        assertEquals(VideoPlayerState.Ready(5_000L), player.stateFlow.value)
+        assertNull(player.playRefusalFlow.value)
+
+        engine.startRefusal = null
+        player.play()
+        player.pause()
+        engine.startRefusal = refusal
+        engine.start()
+        assertEquals(VideoPlayerState.Paused(5_000L, 0L), player.stateFlow.value)
+        assertNull(player.playRefusalFlow.value)
+
+        player.unload()
+        engine.start()
+        assertEquals(VideoPlayerState.Idle, player.stateFlow.value)
+        assertNull(player.playRefusalFlow.value)
         player.release()
     }
 

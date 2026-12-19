@@ -238,6 +238,8 @@ state is `Paused`, so `play()` may be tried again. `val playRefusalFlow: StateFl
 before that state is published and is `null` again on the next `play`, `prepare`, `unload` and `release`. Only the iOS
 player reports it today. *Since 8.0.0.*
 
+A playback `Error` keeps the session hold until `unload`, `prepare` or `release`, and leaves `playRefusalFlow` as it was.
+
 ---
 
 ## `RepeatMode`

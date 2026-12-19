@@ -13,6 +13,7 @@ import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionOptions
 import io.github.jamal_wia.kmptoolkit.core.audio.AudioSessionRefusedException
 import io.github.jamal_wia.kmptoolkit.core.audio.SessionSnapshot
 import io.github.jamal_wia.kmptoolkit.core.audio.newAudioSessionCoordinator
+import kotlin.concurrent.AtomicInt
 import kotlin.test.Test
 import platform.AVFoundation.AVPlayerItemDidPlayToEndTimeNotification
 import platform.AVFoundation.currentItem
@@ -23,16 +24,21 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import platform.Foundation.NSBundle
 import platform.Foundation.NSNotificationCenter
+import platform.darwin.dispatch_async
+import platform.darwin.dispatch_get_main_queue
+import platform.posix.usleep
 
 /** A session that only records what the coordinator did to it. Read it from any thread. */
 @OptIn(ToolkitInternalApi::class)
@@ -54,10 +60,16 @@ private class VideoRecordingControl : AudioSessionControl {
 
     override fun activate() {
         record("activate")
+        onActivate?.let {
+            onActivate = null
+            it()
+        }
         if (refuseActivate.value) {
             throw AudioSessionRefusedException(AudioSessionRefusedException.Stage.ACTIVATE, "fake", 7L, "refused")
         }
     }
+
+    var onActivate: (() -> Unit)? = null
 
     var onDeactivate: () -> Unit = {}
 
@@ -103,6 +115,13 @@ class AvPlayerVideoEngineAudioSessionTest {
         load(source())
         start()
         assertTrue(awaitCondition(WAIT_MS) { control.count("activate") > before }, "the start did not claim")
+    }
+
+    /** Whatever was posted to the main queue before this has run. */
+    private suspend fun onNextMainTurn() {
+        val turned: CompletableDeferred<Unit> = CompletableDeferred()
+        dispatch_async(dispatch_get_main_queue()) { turned.complete(Unit) }
+        turned.await()
     }
 
     private suspend fun awaitRestore() {
@@ -174,16 +193,87 @@ class AvPlayerVideoEngineAudioSessionTest {
     }
 
     @Test
-    fun `a cancelled load gives back the hold of the source before`() {
+    fun `a cancelled load keeps the hold of the source before until a release`() {
         val engine: AvPlayerVideoEngine = engine()
 
         onMain {
             engine.loadAndStart()
             // Started on Main, so the load is waiting for its item when async returns.
             val loading: Deferred<Unit> = async(start = CoroutineStart.UNDISPATCHED) { engine.load(source()) }
-            assertEquals(0, control.count("restore"))
+            assertTrue(loading.isActive, "premise: the load is under way")
             loading.cancel()
             assertIs<CancellationException>(runCatching { loading.await() }.exceptionOrNull())
+            onNextMainTurn()
+            assertEquals(0, control.count("restore"), "a load that may have been replaced let the session go")
+            engine.release()
+            awaitRestore()
+        }
+    }
+
+    @Test
+    fun `a prepare that replaces a prepare still loading keeps the session`() {
+        val player: VideoPlayer = createVideoPlayer(engine = engine())
+
+        onMain {
+            player.prepare(source())
+            player.play()
+            assertTrue(awaitCondition(WAIT_MS) { control.count("activate") == 1 }, "the play did not claim")
+            val replaced: Deferred<Unit> = async(start = CoroutineStart.UNDISPATCHED) { player.prepare(source()) }
+            assertIs<VideoPlayerState.Preparing>(player.stateFlow.value)
+            assertTrue(replaced.isActive, "premise: the first load is under way")
+            player.prepare(source())
+            replaced.await()
+            onNextMainTurn()
+            assertEquals(0, control.count("restore"), "the session was let go between two sources")
+            player.unload()
+            awaitRestore()
+            player.release()
+        }
+    }
+
+    @Test
+    fun `a prepare its caller cancels gives the session back`() {
+        val player: VideoPlayer = createVideoPlayer(engine = engine())
+
+        onMain {
+            player.prepare(source())
+            player.play()
+            assertTrue(awaitCondition(WAIT_MS) { control.count("activate") == 1 }, "the play did not claim")
+            val loading: Deferred<Unit> = async(start = CoroutineStart.UNDISPATCHED) { player.prepare(source()) }
+            assertTrue(loading.isActive, "premise: the load is under way")
+            loading.cancel()
+            runCatching { loading.await() }
+            awaitRestore()
+            assertIs<VideoPlayerState.Idle>(player.stateFlow.value)
+            player.release()
+        }
+    }
+
+    /** Runs [work] off the main thread and keeps the main thread in the claim until it is done. */
+    private fun duringTheClaim(work: suspend () -> Unit) {
+        control.onActivate = {
+            val done = AtomicInt(0)
+            CoroutineScope(Dispatchers.Default).launch { runCatching { work() } }
+                .invokeOnCompletion { done.value = 1 }
+            var waitedUs = 0L
+            // A bound that only turns a hang into a failure.
+            while (done.value == 0 && waitedUs < HANG_BOUND_US) {
+                usleep(1_000u)
+                waitedUs += 1_000L
+            }
+            assertEquals(1, done.value, "hang: the call off main did not return")
+        }
+    }
+
+    @Test
+    fun `a load that fails during the claim of the source before leaves no hold`() {
+        val engine: AvPlayerVideoEngine = engine()
+
+        onMain { engine.load(source()) }
+        duringTheClaim { engine.load(VideoSource.Asset("missing.mov")) }
+
+        onMain {
+            engine.start()
             awaitRestore()
         }
     }
@@ -226,8 +316,6 @@ class AvPlayerVideoEngineAudioSessionTest {
                 AVPlayerItemDidPlayToEndTimeNotification!!,
                 `object` = engine.player.currentItem,
             )
-            delay(SETTLE_MS)
-
             assertEquals(0f, engine.player.rate)
             assertEquals(emptyList(), control.calls.value)
             engine.release()
@@ -297,6 +385,6 @@ class AvPlayerVideoEngineAudioSessionTest {
 
     private companion object {
         const val WAIT_MS: Long = 5_000L
-        const val SETTLE_MS: Long = 300L
+        const val HANG_BOUND_US: Long = 30_000_000L
     }
 }
