@@ -298,7 +298,7 @@ class JavaFxAudioRealMediaBreakerR1Test {
     private companion object {
         const val WRAP_DROP_MS: Long = 300L
         const val INDEFINITE: Int = -1
-        const val WARM_UP: Int = 1
+        const val WARM_UP: Int = 10
         const val CYCLES: Int = 10
         const val SLACK: Int = 8
         const val MEDIA_PLAYER: String = "javafx.scene.media.MediaPlayer"

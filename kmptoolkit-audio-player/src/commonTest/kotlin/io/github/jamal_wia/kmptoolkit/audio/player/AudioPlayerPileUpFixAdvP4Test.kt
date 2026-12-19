@@ -39,7 +39,7 @@ class AudioPlayerPileUpFixAdvP4Test {
         val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
         try {
             val jobs: MutableList<Job> = mutableListOf()
-            for (step in 0 until 5) {
+            for (step in 0 until 3_000) {
                 jobs += scope.launch { player.prepare(source) }
                 runCurrent()
                 if (step == 0) {
