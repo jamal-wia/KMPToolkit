@@ -24,7 +24,7 @@ class JavaFxManyPlayersAndRemoteFileR9AdversarialTest {
 
     @Test
     fun `thirty players prepared played and released from sixty threads leave a toolkit that still plays`() {
-        assumeRealVideo()
+        assumeJavaFxMedia()
         val count = 30
         val players: MutableList<VideoPlayer> = Collections.synchronizedList(mutableListOf())
         val failures: MutableList<String> = Collections.synchronizedList(mutableListOf())
@@ -62,7 +62,7 @@ class JavaFxManyPlayersAndRemoteFileR9AdversarialTest {
         Thread.sleep(500L)
         val fresh: VideoPlayer = realMediaPlayer()
         try {
-            runBlocking { withTimeout(30_000L) { fresh.prepare(VideoSource.Asset(TestClip.ASSET)) } }
+            runBlocking { withTimeout(30_000L) { fresh.prepare(VideoSource.Asset(TestClip.AUDIO_ASSET)) } }
             fresh.setPlaybackSpeed(3f)
             fresh.play()
             awaitTrue(timeoutMs = 10_000L, message = { "the fresh player never completed: ${fresh.stateFlow.value}" }) { fresh.stateFlow.value is VideoPlayerState.Completed }

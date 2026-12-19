@@ -44,7 +44,7 @@ class JavaFxEngineAdversarialTest {
 
     @BeforeTest
     fun setUp() {
-        assumeRealVideo()
+        assumeJavaFxMedia()
     }
 
     @AfterTest
@@ -75,6 +75,7 @@ class JavaFxEngineAdversarialTest {
 
     @Test
     fun `a seek storm from eight threads leaves the playhead at the last target, not stuck at an earlier one`() {
+        assumeRealVideo()
         val engine: JavaFxVideoEngine = newEngine()
         load(engine)
         repeat(3) { round: Int ->
@@ -99,6 +100,7 @@ class JavaFxEngineAdversarialTest {
 
     @Test
     fun `eight threads releasing while frames flow free once and nothing arrives after`() {
+        assumeRealVideo()
         repeat(5) { round: Int ->
             val engine: JavaFxVideoEngine = newEngine()
             val allReturned = AtomicBoolean(false)
@@ -133,6 +135,7 @@ class JavaFxEngineAdversarialTest {
 
     @Test
     fun `releasing from inside the completion callback on the FX thread leaves the engine reusable`() {
+        assumeRealVideo()
         val engine: JavaFxVideoEngine = newEngine()
         val completed = CountDownLatch(1)
         val fxThread = AtomicBoolean(false)
@@ -161,6 +164,7 @@ class JavaFxEngineAdversarialTest {
 
     @Test
     fun `releasing from inside the size callback during the load ends that load instead of hanging it`() {
+        assumeRealVideo()
         repeat(5) { round: Int ->
             val engine: JavaFxVideoEngine = newEngine()
             engine.setListener(object : VideoPlaybackEngineListener {
@@ -203,7 +207,7 @@ class JavaFxEngineAdversarialTest {
             engine.release()
             assertEquals(0L, engine.durationMs(), "round $round: nothing stays loaded after the release")
         }
-        withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) }
+        withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.AUDIO_ASSET)) }
         assertTrue(abs(engine.durationMs() - TestClip.DURATION_MS) <= 100L)
     }
 
@@ -219,12 +223,13 @@ class JavaFxEngineAdversarialTest {
             assertEquals(0L, engine.durationMs(), "round $round: nothing stays loaded after the cancellation")
         }
         drainFxThread()
-        withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) }
+        withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.AUDIO_ASSET)) }
         assertTrue(abs(engine.durationMs() - TestClip.DURATION_MS) <= 100L)
     }
 
     @Test
     fun `thirty create load start release cycles do not accumulate threads and the FX queue drains`() {
+        assumeRealVideo()
         // Video players released 30 ms after start() can hit the OpenJFX macOS display link race: the cycles run in a
         // child JVM (VideoLeakChildMain, scenario threads) that retries a known CoreVideo crash.
         val run: ChildRun = runChildRetryingKnownCrash(VideoLeakChildMain::class.java.name, listOf("threads"))
@@ -237,6 +242,7 @@ class JavaFxEngineAdversarialTest {
 
     @Test
     fun `a listener that throws from the completion callback does not wedge the engine`() {
+        assumeRealVideo()
         val engine: JavaFxVideoEngine = newEngine()
         val completions = AtomicInteger()
         engine.setListener(object : VideoPlaybackEngineListener {
@@ -260,6 +266,7 @@ class JavaFxEngineAdversarialTest {
 
     @Test
     fun `a player under a transport storm from eight threads is released with nothing left running`() = runBlocking<Unit> {
+        assumeRealVideo()
         val player = createVideoPlayer(JavaFxVideoEngine(), VideoPlayerConfig(positionUpdateIntervalMs = 10L), Dispatchers.Default)
         withTimeout(20_000L) { player.prepare(VideoSource.Asset(TestClip.ASSET)) }
         player.play()

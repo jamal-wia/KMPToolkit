@@ -34,7 +34,7 @@ class JavaFxEngineStormDeadlockR7AdversarialTest {
     @BeforeTest
     fun setUp() {
         previousHandler = Thread.getDefaultUncaughtExceptionHandler()
-        assumeRealVideo()
+        assumeJavaFxMedia()
         Thread.setDefaultUncaughtExceptionHandler { t, e -> uncaught += "${t.name}: $e" }
     }
 
@@ -149,7 +149,7 @@ class JavaFxEngineStormDeadlockR7AdversarialTest {
             override fun onVideoSizeChanged(size: VideoSize?) = Unit
         })
         try {
-            runBlocking { withTimeout(20_000L) { fresh.load(VideoSource.Asset(TestClip.ASSET)) } }
+            runBlocking { withTimeout(20_000L) { fresh.load(VideoSource.Asset(TestClip.AUDIO_ASSET)) } }
             fresh.setSpeed(4f)
             fresh.start()
             awaitTrue(timeoutMs = 10_000L, message = { "a fresh engine never completed after the storm" }) { completed.get() }

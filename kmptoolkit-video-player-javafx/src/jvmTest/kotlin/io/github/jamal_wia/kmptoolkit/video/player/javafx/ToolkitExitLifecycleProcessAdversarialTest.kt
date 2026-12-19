@@ -44,7 +44,7 @@ class ToolkitExitLifecycleProcessAdversarialTest {
 
     @Test
     fun `an engine that was playing when the host exited the toolkit stays callable and cannot be reloaded`() {
-        assumeRealVideo()
+        assumeJavaFxMedia()
         val result: Map<String, String> = runChild("playing")
         assertTrue(result["crashed"] == null, "$result")
         assertEquals("ok", result["firstLoad"], "$result")
@@ -59,7 +59,7 @@ class ToolkitExitLifecycleProcessAdversarialTest {
 
     @Test
     fun `loads racing the exit all end within their ready timeout and nothing hangs`() {
-        assumeRealVideo()
+        assumeJavaFxMedia()
         repeat(2) {
             val result: Map<String, String> = runChild("during-load")
             assertTrue(result["crashed"] == null, "$result")
@@ -70,7 +70,7 @@ class ToolkitExitLifecycleProcessAdversarialTest {
 
     @Test
     fun `exiting the toolkit from inside the completion callback and releasing there does not hang or throw`() {
-        assumeRealVideo()
+        assumeJavaFxMedia()
         val result: Map<String, String> = runChild("callback")
         assertTrue(result["crashed"] == null, "$result")
         assertEquals("ok", result["firstLoad"], "$result")
@@ -81,7 +81,7 @@ class ToolkitExitLifecycleProcessAdversarialTest {
 
     @Test
     fun `a load that JavaFX never answers ends within about two seconds of the implicit exit, not at its ready timeout`() {
-        assumeRealVideo()
+        assumeJavaFxMedia()
         val result: Map<String, String> = runChild("implicit-during-load")
         assertTrue(result["crashed"] == null, "$result")
         // Where JavaFX reports an error at once the load is over before the window closes: nothing to judge.

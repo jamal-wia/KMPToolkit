@@ -488,9 +488,8 @@ class JavaFxVideoEngineTest {
 
     @Test
     fun cancellingALoadLeavesNothingPlayable() = runBlocking {
-        assumeRealVideo()
         val job = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
-            engine.load(VideoSource.Asset(TestClip.ASSET))
+            engine.load(VideoSource.Asset(TestClip.AUDIO_ASSET))
         }
         job.cancelAndJoin()
         assertTrue(job.isCancelled)
@@ -501,15 +500,14 @@ class JavaFxVideoEngineTest {
         assertTrue(listener.events.isEmpty(), "${listener.events}")
 
         // And the engine is still usable.
-        withTimeout(LOAD_TIMEOUT_MS) { engine.load(VideoSource.Asset(TestClip.ASSET)) }
+        withTimeout(LOAD_TIMEOUT_MS) { engine.load(VideoSource.Asset(TestClip.AUDIO_ASSET)) }
         assertTrue(engine.durationMs() > 0L)
     }
 
     @Test
     fun releaseDuringALoadFailsThatLoad() = runBlocking {
-        assumeRealVideo()
         val loading = async(Dispatchers.Default) {
-            runCatching { engine.load(VideoSource.Asset(TestClip.ASSET)) }
+            runCatching { engine.load(VideoSource.Asset(TestClip.AUDIO_ASSET)) }
         }
         engine.release()
         val result: Result<Unit> = withTimeout(LOAD_TIMEOUT_MS) { loading.await() }

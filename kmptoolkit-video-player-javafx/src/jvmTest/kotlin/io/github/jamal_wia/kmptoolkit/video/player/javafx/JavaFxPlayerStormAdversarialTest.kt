@@ -112,11 +112,10 @@ class JavaFxPlayerStormAdversarialTest {
 
     @Test
     fun `a stall of the FX thread shorter than the silence bound never fails a load or a probe`() {
-        assumeRealVideo()
         val engine = realMediaEngine(readyTimeoutMs = 15_000L)
         try {
             Platform.runLater { Thread.sleep(1_200L) }
-            runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) } }
+            runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.AUDIO_ASSET)) } }
             assertTrue(isJavaFxMediaAvailable())
             Platform.runLater { Thread.sleep(1_200L) }
             assertTrue(isJavaFxMediaAvailable(), "a 1.2 s stall was taken for an exit")
@@ -128,20 +127,19 @@ class JavaFxPlayerStormAdversarialTest {
 
     @Test
     fun `after a stall that was taken for an exit the next load works once the thread answers`() {
-        assumeRealVideo()
         val engine = realMediaEngine(readyTimeoutMs = 15_000L)
         try {
             val stalled = CountDownLatch(1)
             Platform.runLater { Thread.sleep(2_600L); stalled.countDown() }
             val outcome: Result<Unit> =
-                runCatching { runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) } } }
+                runCatching { runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.AUDIO_ASSET)) } } }
             outcome.exceptionOrNull()?.let {
                 assertTrue(it is JavaFxVideoPlayerException.RuntimeUnavailable, "unexpected $it")
             }
             assertTrue(stalled.await(10L, TimeUnit.SECONDS))
             drainFxThread()
             engine.release()
-            runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.ASSET)) } }
+            runBlocking { withTimeout(20_000L) { engine.load(VideoSource.Asset(TestClip.AUDIO_ASSET)) } }
             assertTrue(isJavaFxMediaAvailable(), "a recovered thread must count as running again")
         } finally {
             engine.release()

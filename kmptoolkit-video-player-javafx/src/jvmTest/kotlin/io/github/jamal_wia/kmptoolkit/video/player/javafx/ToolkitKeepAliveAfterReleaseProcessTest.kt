@@ -21,7 +21,7 @@ class ToolkitKeepAliveAfterReleaseProcessTest {
 
     @BeforeTest
     fun setUp() {
-        assumeRealVideo()
+        assumeJavaFxMedia()
     }
 
     /** A child JVM whose output lines are handed over as they arrive, so the test waits on events, never on the clock. */

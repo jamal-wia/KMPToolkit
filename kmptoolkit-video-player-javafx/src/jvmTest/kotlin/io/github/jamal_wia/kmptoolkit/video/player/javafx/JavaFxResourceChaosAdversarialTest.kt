@@ -170,7 +170,6 @@ class JavaFxResourceChaosAdversarialTest {
 
     @Test
     fun `a seek storm released mid flight does not leak its count into the next source of the same engine`() {
-        assumeRealVideo()
         val engine: JavaFxVideoEngine = newEngine()
         repeat(5) {
             loadAudio(engine)
@@ -181,7 +180,7 @@ class JavaFxResourceChaosAdversarialTest {
             storm.join(10_000L)
             drainFxThread()
         }
-        load(engine)
+        loadAudio(engine)
         engine.seekTo(1_000L)
         drainFxThread()
         assertEquals(0, seeksInFlight(engine), "a count from an earlier source leaked")
@@ -230,9 +229,8 @@ class JavaFxResourceChaosAdversarialTest {
 
     @Test
     fun `extreme seek targets still count their seek as applied`() {
-        assumeRealVideo()
         val engine: JavaFxVideoEngine = newEngine()
-        load(engine)
+        loadAudio(engine)
         engine.start()
         for (target: Long in listOf(Long.MAX_VALUE, Long.MIN_VALUE, -1L, 0L, 3_000L, 1L shl 60)) {
             engine.seekTo(target)

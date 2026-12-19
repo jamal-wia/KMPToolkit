@@ -599,7 +599,7 @@ class JavaFxNativePlayerConformanceTest {
      */
     @Test
     fun `C11 a source that is not media is refused by probe or never reports READY and an error report is allowed`() {
-        assumeRealVideo()
+        assumeJavaFxMedia()
         FxThread.startToolkit()
         val sentence: ByteArray = "this is not a video, it is a sentence".toByteArray(Charsets.UTF_8)
         val clipFile: File = TestClip.copyToTempFile()
@@ -649,7 +649,7 @@ class JavaFxNativePlayerConformanceTest {
 
             if (hostile.isNotEmpty()) {
                 // The control is created after every hostile player, so each of them has been alive at least as long as it took.
-                val (control: Rig, _) = createReady(clipUri()) { }
+                val (control: Rig, _) = createReady(TestClip.copyAudioToTempFile().toURI().toString()) { }
 
                 val futures: Array<CompletableFuture<ReadyReading>> = hostile.map { it.rig.events.readyWatch.future }.toTypedArray()
                 try {
