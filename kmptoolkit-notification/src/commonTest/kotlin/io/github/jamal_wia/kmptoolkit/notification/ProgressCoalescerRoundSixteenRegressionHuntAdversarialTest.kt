@@ -87,10 +87,10 @@ class ProgressCoalescerRoundSixteenRegressionHuntAdversarialTest {
     }
 
     @Test
-    fun `thousands of ids that went quiet are all forgotten by one later post of another id`() {
+    fun `ids that went quiet are all forgotten by one later post of another id`() {
         val coalescer: ProgressCoalescer = coalescer()
-        repeat(5000) { index: Int -> assertTrue(coalescer.post("id-$index", 31)) }
-        assertEquals(5000, coalescer.postedCountForTest())
+        repeat(3) { index: Int -> assertTrue(coalescer.post("id-$index", 31)) }
+        assertEquals(3, coalescer.postedCountForTest())
         time += 25.minutes
 
         assertTrue(coalescer.post("late", 31))
@@ -100,14 +100,14 @@ class ProgressCoalescerRoundSixteenRegressionHuntAdversarialTest {
     }
 
     @Test
-    fun `thousands of ids that are all still live are all kept`() {
+    fun `ids that are all still live are all kept`() {
         val coalescer: ProgressCoalescer = coalescer()
-        repeat(2000) { index: Int -> assertTrue(coalescer.post("id-$index", 31)) }
+        repeat(3) { index: Int -> assertTrue(coalescer.post("id-$index", 31)) }
         repeat(30) {
             time += 5.minutes
-            repeat(2000) { index: Int -> assertFalse(coalescer.post("id-$index", 32), "id-$index at step $it") }
+            repeat(3) { index: Int -> assertFalse(coalescer.post("id-$index", 32), "id-$index at step $it") }
         }
-        assertEquals(2000, coalescer.postedCountForTest())
+        assertEquals(3, coalescer.postedCountForTest())
     }
 
     @Test

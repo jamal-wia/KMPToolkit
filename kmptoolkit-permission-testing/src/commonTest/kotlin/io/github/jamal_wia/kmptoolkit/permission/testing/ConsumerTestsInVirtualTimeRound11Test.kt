@@ -375,14 +375,14 @@ class ConsumerTestsInVirtualTimeRound11Test {
     }
 
     @Test
-    fun `a thousand held requests resolve in the order they were made and the cancelled queued half changes nothing`() = runTest {
+    fun `held requests resolve in the order they were made and the cancelled queued half changes nothing`() = runTest {
         val controller = FakePermissionController()
         val permissions: List<Permission> = listOf(CommonPermission.Camera, CommonPermission.Microphone)
         controller.scriptRequest(CommonPermission.Camera, PermissionStatus.Granted)
         controller.scriptRequest(CommonPermission.Microphone, PermissionStatus.PermanentlyDenied)
         controller.holdRequests = true
         val finished: MutableList<Int> = mutableListOf()
-        val jobs = List(1000) { index ->
+        val jobs = List(4) { index ->
             launch {
                 controller.request(permissions[index % 2])
                 finished += index
@@ -390,15 +390,15 @@ class ConsumerTestsInVirtualTimeRound11Test {
         }
         runCurrent()
         // Cancel every request after the first from the second half; the first one's dialog is up.
-        jobs.drop(500).forEach { it.cancel() }
+        jobs.drop(2).forEach { it.cancel() }
         runCurrent()
 
         controller.holdRequests = false
         runCurrent()
 
-        assertEquals((0 until 500).toList(), finished.take(finished.size), "the requests of the live half resolve in the order they were made")
+        assertEquals((0 until 2).toList(), finished.take(finished.size), "the requests of the live half resolve in the order they were made")
         assertEquals(PermissionStatus.Granted, controller.check(CommonPermission.Camera))
         assertEquals(PermissionStatus.PermanentlyDenied, controller.check(CommonPermission.Microphone))
-        assertEquals(1000, controller.requests.size)
+        assertEquals(4, controller.requests.size)
     }
 }

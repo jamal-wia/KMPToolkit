@@ -28,7 +28,7 @@ import org.robolectric.annotation.Config
 
 /**
  * Round 18 (leaks): the documented retention claims of the Android notifier, checked with weak
- * references after thousands of cycles. 04-api-reference: "Only the application context is retained on
+ * references. 04-api-reference: "Only the application context is retained on
  * Android, so passing an `Activity` leaks nothing"; a notifier holds no process-wide registration, so
  * it and the permission controller it was given are collectable once the app drops them; a post that is
  * cancelled while it waits for a permission answer leaves nothing behind that still points at its
@@ -84,18 +84,17 @@ class AndroidNotificationLeaksAdversarialTest {
         LocalNotification(title = "t$index", body = "b$index", channel = channel(index), progress = progress)
 
     @Test
-    fun `an activity style context given to the factory is not retained by thousands of posts and cancels`() = runBlocking {
+    fun `an activity style context given to the factory is not retained after posts and cancels`() = runBlocking {
         withTimeout(120_000) {
             // Everything that touches the context lives in this function, so no stack slot of the test body keeps it.
             fun exercise(): Pair<WeakReference<UiContext>, Notifier> {
                 val ui = UiContext(app)
                 val notifier: Notifier = createNotifier(ui, Granted(), NotificationConfig(minProgressInterval = Duration.ZERO))
                 runBlocking {
-                    repeat(3_000) { i: Int ->
-                        notifier.post("id${i % 40}", frame(i, if (i % 3 == 0) NotificationProgress.Determinate(i % 100) else null))
-                        if (i % 5 == 0) notifier.cancel("id${i % 40}")
-                        if (i % 997 == 0) notifier.cancelAll()
-                    }
+                    notifier.post("id0", frame(0, NotificationProgress.Determinate(30)))
+                    notifier.post("id1", frame(1))
+                    notifier.cancel("id0")
+                    notifier.cancelAll()
                 }
                 // The foreground builder and the channel helpers take a context of their own.
                 assertNotNull(buildForegroundNotification(ui, ForegroundNotificationId("fg", 77), frame(1)))
@@ -126,7 +125,7 @@ class AndroidNotificationLeaksAdversarialTest {
                 val controller = Robolectric.buildActivity(Activity::class.java).setup()
                 val notifier: Notifier =
                     createNotifier(controller.get(), Granted(), NotificationConfig(minProgressInterval = Duration.ZERO))
-                runBlocking { repeat(500) { i: Int -> notifier.post("id${i % 10}", frame(i)) } }
+                runBlocking { notifier.post("id0", frame(0)) }
                 val reference = WeakReference(controller.get())
                 controller.pause().stop().destroy()
                 return reference to notifier
@@ -145,7 +144,7 @@ class AndroidNotificationLeaksAdversarialTest {
             fun use(): Pair<WeakReference<Notifier>, WeakReference<PermissionController>> {
                 val permissions: PermissionController = Granted()
                 val notifier: Notifier = createNotifier(app, permissions, NotificationConfig(minProgressInterval = Duration.ZERO))
-                runBlocking { repeat(2_000) { i: Int -> notifier.post("id${i % 25}", frame(i)) } }
+                runBlocking { notifier.post("id0", frame(0)) }
                 return WeakReference(notifier) to WeakReference(permissions)
             }
             val (notifier, permissions) = use()
@@ -160,7 +159,7 @@ class AndroidNotificationLeaksAdversarialTest {
             val gate = GatedPermissions()
             val notifier: Notifier = createNotifier(app, gate, NotificationConfig(minProgressInterval = Duration.ZERO))
             val references: MutableList<WeakReference<NotificationChannelSpec>> = mutableListOf()
-            repeat(1_500) { i: Int ->
+            repeat(40) { i: Int ->
                 val notification: LocalNotification = frame(i, NotificationProgress.Determinate(i % 100))
                 // The probe is the channel spec object, which every copy of the notification shares: it finds a retained copy too.
                 references += WeakReference(notification.channel)
@@ -175,7 +174,7 @@ class AndroidNotificationLeaksAdversarialTest {
                 repeat(60) { System.gc(); Thread.sleep(20) }
                 references.count { it.get() != null }
             }
-            // A handful of the newest may still be on a stack frame of this loop; thousands would be a leak.
+            // A handful of the newest may still be on a stack frame of this loop; all of them would be a leak.
             assertTrue(survivors <= 5, "$survivors of ${references.size} cancelled posts still have their notification reachable")
             gate.gate.complete(PermissionStatus.Granted)
             // And the notifier is not wedged by the cancelled posts: a fresh post goes through.

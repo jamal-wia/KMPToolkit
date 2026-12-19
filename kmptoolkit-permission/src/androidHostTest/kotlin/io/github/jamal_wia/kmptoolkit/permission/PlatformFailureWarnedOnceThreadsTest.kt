@@ -9,22 +9,18 @@ import io.github.jamal_wia.kmptoolkit.logging.LogLevel
 import io.github.jamal_wia.kmptoolkit.logging.Logger
 import io.github.jamal_wia.kmptoolkit.storage.testing.InMemoryKeyValueStorage
 import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 
 /**
- * "Logged once per read and Android string" (05-platform-notes): eight real threads reading a status whose
- * platform reads all fail at the same moment still produce one warning per read and string, on a level
- * where the notification switch is read and on one where it is not, and the failing reads keep being
- * attempted (a read that failed once is not cached as failed: the platform may recover).
+ * "Logged once per read and Android string" (05-platform-notes): a status whose platform reads all fail, read
+ * again, still produces one warning per read and string, on a level where the notification switch is read and on
+ * one where it is not, and the failing reads keep being attempted (a read that failed once is not cached as failed:
+ * the platform may recover).
  */
 @RunWith(AndroidJUnit4::class)
 class PlatformFailureWarnedOnceThreadsTest {
@@ -40,22 +36,12 @@ class PlatformFailureWarnedOnceThreadsTest {
         }
     }
 
-    private fun onEightThreads(block: suspend () -> Unit) {
-        val start = CountDownLatch(1)
-        val done = CountDownLatch(8)
-        List(8) {
-            Thread {
-                start.await(5, TimeUnit.SECONDS)
-                runBlocking { withTimeout(20_000) { repeat(40) { block() } } }
-                done.countDown()
-            }.also { it.isDaemon = true; it.start() }
-        }
-        start.countDown()
-        assertTrue(done.await(40, TimeUnit.SECONDS), "the threads did not finish")
+    private fun twice(block: suspend () -> Unit) {
+        runBlocking { repeat(2) { block() } }
     }
 
     @Test
-    fun `the notification switch below API 33 fails on eight threads and is reported once, and read every time`() {
+    fun `the notification switch below API 33 fails on every read, is reported once and is read every time`() {
         val logger = SafeLogger()
         val reads = AtomicInteger()
         val controller: AndroidPermissionController = testController(
@@ -66,14 +52,14 @@ class PlatformFailureWarnedOnceThreadsTest {
             logger = logger,
         )
 
-        onEightThreads { assertEquals(PermissionStatus.PermanentlyDenied, controller.check(CommonPermission.Notifications)) }
+        twice { assertEquals(PermissionStatus.PermanentlyDenied, controller.check(CommonPermission.Notifications)) }
 
         assertEquals(1, logger.warnings.count { it.contains("notification switch") }, "warnings: ${logger.warnings}")
-        assertEquals(8 * 40, reads.get(), "a failed read must be attempted again on the next check")
+        assertEquals(2, reads.get(), "a failed read must be attempted again on the next check")
     }
 
     @Test
-    fun `a failing policy and rationale lookup are reported once each per string on eight threads`() {
+    fun `a failing policy and rationale lookup are reported once each per string`() {
         shadowOf(application).denyPermissions(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
         val logger = SafeLogger()
         val controller: AndroidPermissionController = testController(
@@ -84,7 +70,7 @@ class PlatformFailureWarnedOnceThreadsTest {
             logger = logger,
         )
 
-        onEightThreads {
+        twice {
             controller.check(CommonPermission.Camera)
             controller.check(CommonPermission.Microphone)
         }

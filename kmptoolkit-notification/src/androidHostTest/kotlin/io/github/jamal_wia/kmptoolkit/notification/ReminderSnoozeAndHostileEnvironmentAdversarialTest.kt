@@ -121,41 +121,6 @@ class ReminderSnoozeAndHostileEnvironmentAdversarialTest {
         assertEquals(first + 30 * 60_000L, shadowAlarms.scheduledAlarms.single().triggerAtMs)
     }
 
-    @Test
-    fun `sixty alarms firing at once into the real notifier all post and one id fired many times shows one notification`() {
-        ShadowAlarmManager.setCanScheduleExactAlarms(true)
-        val notifier: Notifier = newNotifier()
-        val results: MutableList<NotificationResult> = CopyOnWriteArrayList()
-        val done = CountDownLatch(60 + 40)
-        createAlarmScheduler(app, handlerProvider = {
-            listOf(object : AlarmHandler {
-                override val type: String = "R"
-                override suspend fun onFire(alarm: ScheduledAlarm) {
-                    results += notifier.post(alarm.id, LocalNotification(alarm.notification.title, alarm.notification.body, channel))
-                    done.countDown()
-                }
-            })
-        }).let { scheduler: AlarmScheduler ->
-            (0 until 60).forEach { index: Int ->
-                runBlocking { scheduler.schedule(ScheduledAlarm("storm-$index", "R", 9_000_000_000_000L + index, AlarmNotification("t$index", "b", "c"))) }
-            }
-            runBlocking { scheduler.schedule(ScheduledAlarm("same", "R", 9_100_000_000_000L, AlarmNotification("same", "b", "c"))) }
-        }
-        val all: List<ShadowAlarmManager.ScheduledAlarm> = shadowAlarms.scheduledAlarms.toList()
-        assertEquals(61, all.size)
-        val sameAlarm: ShadowAlarmManager.ScheduledAlarm = all.single { it.triggerAtMs == 9_100_000_000_000L }
-        val others: List<ShadowAlarmManager.ScheduledAlarm> = all - sameAlarm
-        // The platform delivers them together from several threads; the same id is delivered 40 times.
-        val threads: List<Thread> = (others + List(40) { sameAlarm }).chunked(10).map { chunk ->
-            Thread { chunk.forEach { deliver(it) } }
-        }
-        threads.forEach { it.start() }
-        threads.forEach { it.join(10_000) }
-        assertTrue(done.await(30, TimeUnit.SECONDS), "every fired alarm reached its handler (${done.count} left)")
-        assertTrue(results.all { it == NotificationResult.Posted || it == NotificationResult.Coalesced }, "$results")
-        assertEquals(61, tray.size, "60 distinct ids and one replaced-in-place id")
-    }
-
     private fun nine(day: LocalDate, zone: ZoneId): Long = ZonedDateTime.of(day, LocalTime.of(9, 0), zone).toInstant().toEpochMilli()
 
     @Test

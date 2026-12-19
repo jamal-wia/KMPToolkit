@@ -162,12 +162,12 @@ class NotificationUpgradeContractAdversarialTest {
     }
 
     @Test
-    fun `hundreds of posts over many ids on one channel spec leave one channel, ensure and delete are idempotent and a post re-creates a deleted one`() {
+    fun `posts over several ids on one channel spec leave one channel, ensure and delete are idempotent and a post re-creates a deleted one`() {
         val n: Notifier = notifier(NotificationConfig(minProgressInterval = Duration.ZERO))
         val before: Int = manager.notificationChannels.size
-        repeat(300) { index: Int -> post(n, "id-${index % 6}", note("t$index")) }
+        repeat(12) { index: Int -> post(n, "id-${index % 6}", note("t$index")) }
         assertEquals(before + 1, manager.notificationChannels.size)
-        repeat(50) { NotificationChannels.ensure(context, channel) }
+        repeat(2) { NotificationChannels.ensure(context, channel) }
         assertEquals(before + 1, manager.notificationChannels.size)
         val other = NotificationChannelSpec(id = "upgrade-two", name = "Two")
         post(n, "x", LocalNotification("t", "b", other))

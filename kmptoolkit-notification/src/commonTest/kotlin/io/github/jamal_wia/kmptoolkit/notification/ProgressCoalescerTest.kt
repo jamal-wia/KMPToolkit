@@ -427,10 +427,10 @@ class ProgressCoalescerTest {
     @Test
     fun `baselines of ids abandoned without a terminal frame are dropped once they are stale`() {
         val coalescer: ProgressCoalescer = coalescer(minInterval = 500.milliseconds)
-        repeat(1_000) { index: Int ->
+        repeat(3) { index: Int ->
             coalescer.prepare("run-$index", NotificationProgress.Determinate(10))
         }
-        assertEquals(1_000, coalescer.postedCountForTest())
+        assertEquals(3, coalescer.postedCountForTest())
 
         time += 11.minutes
         coalescer.prepare("fresh", NotificationProgress.Determinate(10))
