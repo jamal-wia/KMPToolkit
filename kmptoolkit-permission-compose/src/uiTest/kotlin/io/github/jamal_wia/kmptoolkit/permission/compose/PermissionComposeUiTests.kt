@@ -47,6 +47,8 @@ internal class Screen(
     var controller: PermissionController by mutableStateOf(wrap(fake))
     var requiresFullAccess: Boolean by mutableStateOf(false)
     lateinit var flow: PermissionRequestFlow
+    var recompositionRequest: Int by mutableStateOf(0)
+    var compositions: Int = 0
     lateinit var scope: CoroutineScope
     var request: PermissionExplanationRequest? = null
 
@@ -56,10 +58,13 @@ internal class Screen(
         test.runOnUiThread { host.handle(Lifecycle.Event.ON_RESUME) }
         test.setContent {
             host.Content {
+                recompositionRequest
+                compositions++
                 val remembered: PermissionRequestFlow = rememberPermissionRequestFlow(
                     permission = permission,
                     controller = controller,
-                    policy = policy,
+                    // Equal to the previous one, never the same instance.
+                    policy = policy.copy(),
                     requiresFullAccess = requiresFullAccess,
                     refreshOnResume = refreshOnResume,
                 )
@@ -315,15 +320,93 @@ abstract class PermissionComposeUiTests {
     }
 
     @Test
-    fun `an unchanged recomposition keeps the same flow`() = runComposeUiTest {
+    fun `an unchanged recomposition keeps the same flow and reads nothing`() = runComposeUiTest {
         val screen = Screen(this, fake(PermissionStatus.Denied(explainFirst = true)))
         val first: PermissionRequestFlow = screen.flow
+        val compositions: Int = screen.compositions
+        val checks: Int = screen.fake.checks.size
 
-        screen.start()
-        screen.act { screen.policy = ExplanationPolicy() }
+        screen.act { screen.recompositionRequest++ }
 
+        assertEquals(compositions + 1, screen.compositions)
         assertSame(first, screen.flow)
+        assertEquals(checks, screen.fake.checks.size)
     }
+
+    @Test
+    fun `a first composition with refreshOnResume reads a grant already held`() = runComposeUiTest {
+        val screen = Screen(this, fake(PermissionStatus.Granted))
+
+        assertEquals(PermissionFlowState.Granted, screen.state)
+        assertEquals(listOf(CAMERA), screen.fake.checks)
+    }
+
+    @Test
+    fun `a change of policy while a dialog is up keeps the flow until the answer`() = runComposeUiTest {
+        val screen = Screen(this, fake(PermissionStatus.NotDetermined))
+        screen.act {
+            screen.fake.holdRequests = true
+            screen.fake.scriptRequest(CAMERA, PermissionStatus.Denied(explainFirst = true))
+        }
+        screen.start()
+        val asking: PermissionRequestFlow = screen.flow
+
+        screen.act { screen.policy = ExplanationPolicy(restricted = true) }
+        assertSame(asking, screen.flow)
+        assertEquals(PermissionFlowState.Requesting(RequestSurface.SystemDialog), screen.state)
+
+        screen.act { screen.fake.holdRequests = false }
+
+        assertNotSame(asking, screen.flow)
+        assertEquals(screen.policy, screen.flow.policy)
+        assertEquals(PermissionFlowState.NotGranted(NotGrantedReason.RefusedInSystemUi), screen.state)
+    }
+
+    @Test
+    fun `a new controller while a dialog is up does not lose the refusal`() = runComposeUiTest {
+        val screen = Screen(this, fake(PermissionStatus.NotDetermined))
+        screen.act {
+            screen.fake.holdRequests = true
+            screen.fake.scriptRequest(CAMERA, PermissionStatus.PermanentlyDenied)
+        }
+        screen.start()
+        val asking: PermissionRequestFlow = screen.flow
+        val replacement: FakePermissionController = fake(PermissionStatus.PermanentlyDenied)
+
+        screen.act { screen.controller = replacement }
+        assertSame(asking, screen.flow)
+
+        screen.act { screen.fake.holdRequests = false }
+
+        assertNotSame(asking, screen.flow)
+        assertEquals(SETTINGS_ONLY, screen.state)
+    }
+
+    @Test
+    fun `a change of policy while a system screen is up keeps the flow until the answer`() =
+        runComposeUiTest {
+            val screen = Screen(this, fake(PermissionStatus.NotDetermined), wrap = ::SystemScreenController)
+            screen.act { screen.policy = ExplanationPolicy(beforeSettingsScreen = false) }
+            screen.act {
+                screen.fake.holdRequests = true
+                screen.fake.scriptRequest(CAMERA, PermissionStatus.Denied(explainFirst = true))
+            }
+            screen.start()
+            val asking: PermissionRequestFlow = screen.flow
+
+            screen.act { screen.policy = ExplanationPolicy(beforeSettingsScreen = false, restricted = true) }
+            assertSame(asking, screen.flow)
+
+            screen.act { screen.fake.holdRequests = false }
+
+            assertNotSame(asking, screen.flow)
+            assertEquals(
+                PermissionFlowState.NotGranted(
+                    NotGrantedReason.StillMissingAfterSettings(ExplanationMoment.BeforeSettingsScreen),
+                ),
+                screen.state,
+            )
+        }
 
     @Test
     fun `another permission starts at Idle`() = runComposeUiTest {

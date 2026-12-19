@@ -26,7 +26,8 @@ import kotlinx.coroutines.launch
  * @param flow the flow to explain for; it may be owned by this composition or by a `ViewModel`.
  * @param scope where [PermissionRequestFlow.explanationAccepted] runs, including the system request it
  *   makes: the scope that owns the flow, such as `viewModelScope`, or the default, which lives as long
- *   as this call stays in the composition.
+ *   as this call stays in the composition. Pass the owner's scope for a flow owned by a `ViewModel`:
+ *   the default is cancelled by an activity recreation, which abandons the request.
  * @param content the explanation.
  */
 @Composable
