@@ -4,6 +4,7 @@ import io.github.jamal_wia.kmptoolkit.logging.Logger
 import io.github.jamal_wia.kmptoolkit.logging.NoopLogger
 import io.github.jamal_wia.kmptoolkit.logging.w
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -31,6 +32,8 @@ import platform.UIKit.UIApplicationOpenSettingsURLString
 import platform.UserNotifications.UNAuthorizationStatus
 
 private const val NFC_UNREADABLE: String = "NFC reading availability"
+private const val ALARM_AUTHORIZATION_MISSING: String = "alarm authorization missing"
+private const val ALARM_AUTHORIZATION_UNREADABLE: String = "alarm authorization unreadable"
 
 /**
  * Creates the iOS [PermissionController].
@@ -61,7 +64,8 @@ private const val NFC_UNREADABLE: String = "NFC reading availability"
  * per-category switch. The microphone is always available: every iPhone and iPad has one built in, and
  * whether the audio route has an input right now is not a lasting fact about the hardware.
  *
- * @param options how notifications are asked for, and the purpose key of the temporary full accuracy upgrade.
+ * @param options how notifications are asked for, the purpose key of the temporary full accuracy upgrade, and the
+ *   AlarmKit calls behind [IosPermission.Alarms].
  * @param logger where a rejected authorization request or a missing purpose string is reported.
  * @throws IllegalStateException when `options.temporaryFullAccuracyPurposeKey` is set and is not a key of the
  *   app's `NSLocationTemporaryUsageDescriptionDictionary`: reported here, not at request time, so that
@@ -79,12 +83,14 @@ public fun createPermissionController(
  *   string" path is testable in a test bundle that has none.
  * @param port every platform call the controller makes — a seam, so the controller's own logic is testable
  *   against a scripted fake; the real platform by default.
+ * @param hasAlarmKit whether this OS has AlarmKit (iOS 26+) — a seam, so the older-OS answer is testable.
  */
 internal class IosPermissionController(
     private val logger: Logger,
     private val options: IosPermissionOptions,
     private val hasUsageDescription: (String) -> Boolean,
     private val port: IosAuthorizationPort = SystemIosAuthorizations,
+    private val hasAlarmKit: Boolean = isIosAtLeast(26),
 ) : PermissionController {
 
     init {
@@ -105,6 +111,8 @@ internal class IosPermissionController(
 
     override suspend fun check(permission: Permission): PermissionStatus {
         val permission: Permission = permission.unaliased()
+        // Before the purpose string: below iOS 26 there is nothing for the app to configure.
+        if (permission == IosPermission.Alarms && !hasAlarmKit) return PermissionStatus.Unavailable
         val missing: String = missingUsageDescription(permission) ?: return PermissionStatus.Unavailable
         if (missing.isNotEmpty()) return PermissionStatus.Unavailable
         return currentStatus(permission)
@@ -300,6 +308,7 @@ internal class IosPermissionController(
         IosPermission.Reminders ->
             listOf(if (isIosAtLeast(17)) "NSRemindersFullAccessUsageDescription" else "NSRemindersUsageDescription")
         IosPermission.FocusStatus -> listOf("NSFocusStatusUsageDescription")
+        IosPermission.Alarms -> listOf("NSAlarmKitUsageDescription")
         else -> null
     }
 
@@ -329,6 +338,7 @@ internal class IosPermissionController(
         IosPermission.SpeechRecognition -> speechRecognitionStatus(port.speechRecognitionAuthorization())
         IosPermission.Reminders -> remindersStatus(port.remindersAuthorization())
         IosPermission.FocusStatus -> focusStatusStatus(port.focusStatusAuthorization())
+        IosPermission.Alarms -> checkAlarms()
         else -> PermissionStatus.Unavailable
     }
 
@@ -383,6 +393,7 @@ internal class IosPermissionController(
                 currentStatus(permission)
             }
             IosPermission.FocusStatus -> focusStatusStatus(port.requestFocusStatus())
+            IosPermission.Alarms -> requestAlarms()
             else -> current
         }
     }
@@ -409,6 +420,40 @@ internal class IosPermissionController(
         }
         val status: CLAuthorizationStatus = port.requestAlways()
         return backgroundLocationStatus(status, port.alwaysUpgradeAsked, port.isLocationAccuracyReduced())
+    }
+
+    /** The app's AlarmKit read; [PermissionStatus.Unavailable], logged once, when it is missing or throws. */
+    private suspend fun checkAlarms(): PermissionStatus {
+        val authorization: IosAlarmAuthorization? = options.alarmAuthorization
+        if (authorization == null) {
+            if (markReported(ALARM_AUTHORIZATION_MISSING)) {
+                logger.w { "Alarms reads Unavailable: set IosPermissionOptions.alarmAuthorization" }
+            }
+            return PermissionStatus.Unavailable
+        }
+        return try {
+            alarmStatus(authorization.status())
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            if (markReported(ALARM_AUTHORIZATION_UNREADABLE)) {
+                logger.w { "Reading the alarm authorization failed: $error" }
+            }
+            PermissionStatus.Unavailable
+        }
+    }
+
+    /** A failed request is logged and answered with what the authorization reads afterwards. */
+    private suspend fun requestAlarms(): PermissionStatus {
+        val authorization: IosAlarmAuthorization = options.alarmAuthorization ?: return checkAlarms()
+        return try {
+            alarmStatus(authorization.request())
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            logger.w { "Alarm authorization failed: $error" }
+            checkAlarms()
+        }
     }
 
     /** The one common authorization iOS answers only asynchronously. */

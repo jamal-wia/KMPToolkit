@@ -81,7 +81,7 @@ two features asking at once never put two prompts on screen.
 |---|---|---|
 | `CommonPermission` | `commonMain` | the 16 permissions both platforms have, under a name neither owns: notifications, microphone, camera, location (foreground and background), the audio library, photos (read, and add-only), contacts, calendar (full and write-only), motion activity, Bluetooth (connect, scan, advertise) and NFC; plus `NotificationChannel(channelId)`, notifications on one channel of the app |
 | `AndroidPermission` | `androidMain` | Android-only runtime permissions (nearby Wi-Fi devices, local network, body sensors), 13 special accesses, roles, device admins, and `Runtime(name)` for any other permission by its manifest name |
-| `IosPermission` | `iosMain` | App Tracking Transparency, speech recognition, reminders, Focus status |
+| `IosPermission` | `iosMain` | App Tracking Transparency, speech recognition, reminders, Focus status, AlarmKit alarms |
 
 The split is enforced by the compiler: shared code cannot name `AndroidPermission.ExactAlarm`,
 because there is nothing on iOS it could mean. Shared code that needs a platform permission takes a

@@ -127,6 +127,20 @@ class ChaosIosAuthorizationPort : IosAuthorizationPort {
     val speech: Cell<SFSpeechRecognizerAuthorizationStatus> =
         Cell(SFSpeechRecognizerAuthorizationStatus.SFSpeechRecognizerAuthorizationStatusNotDetermined)
     val focus: Cell<INFocusStatusAuthorizationStatus> = Cell(INFocusStatusAuthorizationStatusNotDetermined)
+    val alarms: Cell<IosAlarmAuthorizationStatus> = Cell(IosAlarmAuthorizationStatus.NotDetermined)
+
+    /** The app's AlarmKit calls over [alarms], counted and held like the port's own. */
+    val alarmAuthorization: IosAlarmAuthorization = object : IosAlarmAuthorization {
+        override suspend fun status(): IosAlarmAuthorizationStatus {
+            record("alarmAuthorization")
+            return alarms.value
+        }
+
+        override suspend fun request(): IosAlarmAuthorizationStatus {
+            suspendingRequest("requestAlarms")
+            return alarms.value
+        }
+    }
     private val upgradeAsked: Cell<Boolean> = Cell(false)
     val locationServicesOn: Cell<Boolean> = Cell(true)
     val bluetoothPower: Cell<CBManagerState?> = Cell(CBManagerStatePoweredOn)
@@ -213,6 +227,8 @@ class ChaosIosAuthorizationPort : IosAuthorizationPort {
                 else SFSpeechRecognizerAuthorizationStatus.SFSpeechRecognizerAuthorizationStatusDenied
             "requestFocusStatus" -> focus.value =
                 if (granted) INFocusStatusAuthorizationStatusAuthorized else INFocusStatusAuthorizationStatusDenied
+            "requestAlarms" -> alarms.value =
+                if (granted) IosAlarmAuthorizationStatus.Authorized else IosAlarmAuthorizationStatus.Denied
         }
     }
 
@@ -517,6 +533,11 @@ fun ChaosIosAuthorizationPort.setState(permission: Permission, state: Int) {
             off -> INFocusStatusAuthorizationStatusDenied
             else -> INFocusStatusAuthorizationStatusNotDetermined
         }
+        IosPermission.Alarms -> alarms.value = when {
+            on -> IosAlarmAuthorizationStatus.Authorized
+            off -> IosAlarmAuthorizationStatus.Denied
+            else -> IosAlarmAuthorizationStatus.NotDetermined
+        }
         else -> error("no script for $permission")
     }
 }
@@ -561,5 +582,6 @@ fun ChaosIosAuthorizationPort.expectedStatus(permission: Permission): Permission
     IosPermission.SpeechRecognition -> speechRecognitionStatus(speech.value)
     IosPermission.Reminders -> remindersStatus(reminders.value)
     IosPermission.FocusStatus -> focusStatusStatus(focus.value)
+    IosPermission.Alarms -> alarmStatus(alarms.value)
     else -> PermissionStatus.Unavailable
 }

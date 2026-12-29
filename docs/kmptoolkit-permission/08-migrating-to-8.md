@@ -73,6 +73,10 @@ when (val state = flow.start()) {
 exhaustive `when` without `else` over `CommonPermission`, `DeviceService`, `PermissionAvailability`,
 `ExplanationMoment` or `NotGrantedReason` has to handle them.
 
+8.0 also adds `IosPermission.Alarms` (handle it in an exhaustive `when` over `IosPermission`) and
+`IosPermissionOptions.alarmAuthorization`: recompile code built against 7.x, and pass the new argument
+(`nil` for none) from Swift code that calls the initializer.
+
 ## Custom controllers
 
 `availability`, `requestSurface`, `mayPromptWhenPermanentlyDenied` and `openServiceSettings` have default bodies, so your own

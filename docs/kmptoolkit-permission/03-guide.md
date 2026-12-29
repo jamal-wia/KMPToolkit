@@ -482,6 +482,43 @@ ExactReminders(controller, exactAlarm = null)   // nothing to grant on iOS
 A controller asked about a type it does not know — an `AndroidPermission` handed to the iOS
 controller through such a parameter, say — answers `Unavailable` and shows nothing.
 
+## Alarms (iOS 26+)
+
+`IosPermission.Alarms` is the AlarmKit authorization. AlarmKit has a Swift API only and Kotlin cannot call
+it, so the app hands the controller two functions, and this module stays free of Swift for everyone who
+does not schedule alarms. For example, with Swift code of yours wrapping `AlarmManager.shared` and passing
+its two calls to Kotlin:
+
+```kotlin
+// iosMain
+class AlarmKitAuthorizationCalls(
+    private val read: () -> IosAlarmAuthorizationStatus,
+    private val ask: (done: (IosAlarmAuthorizationStatus) -> Unit) -> Unit,
+) : IosAlarmAuthorization {
+    override suspend fun status(): IosAlarmAuthorizationStatus = read()
+
+    override suspend fun request(): IosAlarmAuthorizationStatus =
+        suspendCancellableCoroutine { continuation ->
+            ask { answer -> if (continuation.isActive) continuation.resume(answer) }
+        }
+}
+
+val controller: PermissionController = createPermissionController(
+    options = IosPermissionOptions(alarmAuthorization = AlarmKitAuthorizationCalls(read, ask)),
+)
+```
+
+`read` maps `AlarmManager.shared.authorizationState` to the three values; `ask` awaits
+`AlarmManager.shared.requestAuthorization()` and calls `done` with the result, or with the current state
+if it throws. Both sit behind `if #available(iOS 26.0, *)`; the controller calls neither below iOS 26.
+
+Add `NSAlarmKitUsageDescription` to `Info.plist`. `IosPermission.Alarms` then drives a
+`PermissionRequestFlow` like any other entry. Ask before you schedule: AlarmKit shows the prompt by itself
+when an alarm is scheduled while the authorization is undetermined, without your explanation in front of it.
+
+On Android there is no such entry: what an alarm needs is `AndroidPermission.ExactAlarm` and, for a
+full-screen alarm, `AndroidPermission.FullScreenNotifications`.
+
 ## Special access, roles and device admins
 
 On Android three kinds of grant are not the permission dialog, and all three go through the same

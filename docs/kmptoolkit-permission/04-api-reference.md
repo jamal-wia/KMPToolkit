@@ -139,6 +139,7 @@ public sealed interface IosPermission : Permission {
     data object SpeechRecognition   // "SPEECH_RECOGNITION"
     data object Reminders           // "REMINDERS"
     data object FocusStatus         // "FOCUS_STATUS"
+    data object Alarms              // "ALARMS"
 
     public companion object {
         public val entries: List<IosPermission>
@@ -147,7 +148,8 @@ public sealed interface IosPermission : Permission {
 ```
 
 `ATTrackingManager`, `SFSpeechRecognizer`, EventKit reminders (full access from iOS 17) and
-`INFocusStatusCenter`. Each needs its purpose string — see
+`INFocusStatusCenter`, and AlarmKit (iOS 26+) through the app's own
+[`IosAlarmAuthorization`](#iosalarmauthorization-ios-only). Each needs its purpose string — see
 [`05-platform-notes.md`](05-platform-notes.md#ios).
 
 ## `PermissionStatus`
@@ -622,6 +624,7 @@ controller is created and `request` keeps its promise that nothing throws.
 public data class IosPermissionOptions(
     public val notificationOptions: Set<IosNotificationOption> = setOf(Alert, Badge, Sound),
     public val temporaryFullAccuracyPurposeKey: String? = null,
+    public val alarmAuthorization: IosAlarmAuthorization? = null,
 )
 
 public enum class IosNotificationOption { Alert, Badge, Sound, Provisional, CriticalAlert }
@@ -638,10 +641,42 @@ from `Limited` (the user chose approximate location) asks iOS for temporary full
 key, as Android offers the precise upgrade, and returns the new status. When it is `null` (the
 default) such a request returns `Limited` at once, as in 4.x. A blank key throws
 `IllegalArgumentException`; a key absent from `Info.plist` makes `createPermissionController` throw
-`IllegalStateException` naming it. The parameter is the last one, so existing Kotlin calls compile
-unchanged, but the constructor and `copy` signatures changed: code compiled against 5.0.0 must be
-recompiled, and Swift code that calls the initializer must pass the new argument (Kotlin default
-arguments are not exported to Swift).
+`IllegalStateException` naming it.
+
+`alarmAuthorization` answers [`IosPermission.Alarms`](#iosalarmauthorization-ios-only); `null` (the
+default) makes that entry `Unavailable`.
+
+Each new parameter is added last, so existing Kotlin calls compile unchanged, but the constructor and
+`copy` signatures change with it (in 5.x for the purpose key, in 8.0 for `alarmAuthorization`): code
+compiled against an earlier version must be recompiled, and Swift code that calls the initializer must
+pass the new argument (Kotlin default arguments are not exported to Swift).
+
+### `IosAlarmAuthorization` (iOS only)
+
+```kotlin
+public interface IosAlarmAuthorization {
+    public suspend fun status(): IosAlarmAuthorizationStatus
+    public suspend fun request(): IosAlarmAuthorizationStatus
+}
+
+public enum class IosAlarmAuthorizationStatus { NotDetermined, Denied, Authorized }
+```
+
+The app's two AlarmKit calls behind `IosPermission.Alarms`: `AlarmManager.authorizationState` and
+`AlarmManager.requestAuthorization()`. AlarmKit has a Swift API only, so this module links neither it nor
+any Swift code — see [the guide](03-guide.md#alarms-ios-26).
+
+| Situation | `check` | `request` |
+|---|---|---|
+| below iOS 26, no `NSAlarmKitUsageDescription`, or `alarmAuthorization` is `null` | `Unavailable` | `Unavailable`, `request()` is not called |
+| `NotDetermined` | `NotDetermined` | calls `request()`, returns its answer |
+| `Denied` | `PermanentlyDenied` | the same, `request()` is not called |
+| `Authorized` | `Granted` | the same, `request()` is not called |
+| `status()` throws | `Unavailable`, logged once | `Unavailable`, `request()` is not called |
+| `request()` throws | — | logged; what `status()` reads now |
+
+A `CancellationException` from either function is passed on to the caller. Below iOS 26 neither function
+is called.
 
 ### `requestTemporaryFullAccuracy` (iOS only)
 

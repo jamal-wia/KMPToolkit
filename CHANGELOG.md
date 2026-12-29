@@ -38,6 +38,10 @@ reshaped around the moments an app explains. Migration recipes:
   Source compatible for Kotlin callers otherwise, but binary incompatible: code compiled against 7.x that builds or
   copies a `ScheduledAlarm` or calls `createAlarmScheduler` must be recompiled. Swift callers, who get no Kotlin
   defaults, now pass `delivery` to `ScheduledAlarm` and `alarmClockEngine` (`nil` for none) to `createAlarmScheduler`.
+- `kmptoolkit-permission` (iOS): `IosPermission` gains `Alarms`, so an exhaustive `when` over it needs the new
+  branch, and `IosPermissionOptions` has a new last property, `alarmAuthorization`. Source compatible for Kotlin
+  callers otherwise, but binary incompatible: code compiled against 7.x that builds or copies `IosPermissionOptions`
+  must be recompiled, and Swift callers pass `alarmAuthorization` (`nil` for none).
 - `kmptoolkit-audio-recorder`: `AudioRecorder` is rebuilt. `prepare(RecordingRequest)` returns `PreparedRecording`;
   `stop()` returns `RecordingResult`; `levelSamples` is replaced by `levelReadings`; `audio`, `events`, `input` and
   `processing` are new; implementing the interface needs the `ToolkitInheritanceApi` opt-in.
@@ -100,6 +104,9 @@ reshaped around the moments an app explains. Migration recipes:
 
 ### Added
 
+- `kmptoolkit-permission` (iOS): `IosPermission.Alarms` (`ALARMS`, `NSAlarmKitUsageDescription`, iOS 26+) for the
+  AlarmKit authorization. AlarmKit is Swift-only, so the app supplies its two calls as an `IosAlarmAuthorization` in
+  `IosPermissionOptions.alarmAuthorization`; without it the entry reads `Unavailable`.
 - `kmptoolkit-scheduler`: per-alarm `ScheduledAlarm.delivery`. `AlarmDelivery.AlarmClock` is armed on Android with
   `AlarmManager.setAlarmClock`, with an `AlarmShowIntentResolver` for what the system's "next alarm" opens (the launcher
   activity by default), and `AlarmClockFallback` chooses between arming a standard alarm (`FellBack`) and changing

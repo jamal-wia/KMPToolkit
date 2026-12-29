@@ -86,11 +86,12 @@ one dialog.
 | `SpeechRecognition` | `NSSpeechRecognitionUsageDescription` |
 | `Reminders` | `NSRemindersFullAccessUsageDescription` (iOS 17+) and `NSRemindersUsageDescription` (below) |
 | `FocusStatus` | `NSFocusStatusUsageDescription`, and the Communication Notifications capability |
+| `Alarms` | `NSAlarmKitUsageDescription` (iOS 26+) |
 
 **App Store review looks at what the binary links, not at what it calls.** Linking this module links
 CoreLocation, CoreBluetooth, MediaPlayer, Photos, Contacts, EventKit, CoreMotion,
 AppTrackingTransparency, Speech and Intents into your iOS app even if you only ever request the
-microphone, and App Store Connect has been known to ask for the matching purpose strings on the
+microphone (AlarmKit is not among them: the app supplies that call), and App Store Connect has been known to ask for the matching purpose strings on the
 strength of that alone. If it does, add the strings — they are shown only if a request is made.
 
 ## Availability
@@ -532,6 +533,7 @@ iOS 18 limited contacts status — are reached behind a runtime OS check.
 | `SpeechRecognition` | `SFSpeechRecognizer.authorizationStatus()` + `requestAuthorization` | **Clean.** |
 | `Reminders` | `EKEventStore.authorizationStatus(for: .reminder)` + `requestFullAccessToReminders` (iOS 17+) or `requestAccess(to: .reminder)` | **Clean.** |
 | `FocusStatus` | `INFocusStatusCenter.default.authorizationStatus` + `requestAuthorization` | **Clean.** |
+| `Alarms` | the app's `IosAlarmAuthorization` over `AlarmManager.authorizationState` + `requestAuthorization()` | **Supplied by the app.** AlarmKit is Swift-only. iOS 26+; `Unavailable` below. |
 
 `openSettings` on iOS opens `UIApplicationOpenSettingsURLString` (or the notification page) on the
 main queue, so `true` means "handed to UIKit" rather than "the settings screen is up". There is no
