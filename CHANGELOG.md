@@ -112,6 +112,8 @@ reshaped around the moments an app explains. Migration recipes:
   `RingingProblem`) and the Android ringing: `createAlarmRinging` with a foreground service, sound, vibration,
   notifications with stop and snooze, `AndroidRingOptions`, `AlarmRingingListener`, and a fallback notification where the
   service may not run. No built-in full-screen ringing screen and no iOS ringing yet.
+- New artifact `kmptoolkit-scheduler-ringing-testing` (Android, iOS): `FakeAlarmRinging`, an `AlarmRinging` that rings
+  when a test says so, records stop, snooze and cancel, and scripts a refused snooze and device problems.
 - `kmptoolkit-scheduler`: per-alarm `ScheduledAlarm.delivery`. `AlarmDelivery.AlarmClock` is armed on Android with
   `AlarmManager.setAlarmClock`, with an `AlarmShowIntentResolver` for what the system's "next alarm" opens (the launcher
   activity by default), and `AlarmClockFallback` chooses between arming a standard alarm (`FellBack`) and changing
