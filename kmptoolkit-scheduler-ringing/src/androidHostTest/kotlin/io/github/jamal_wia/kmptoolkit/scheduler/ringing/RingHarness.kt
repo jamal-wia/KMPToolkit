@@ -59,8 +59,17 @@ class FullScreenShadowNotificationManager : ShadowNotificationManager() {
     @Implementation(minSdk = 34)
     fun canUseFullScreenIntent(): Boolean = allowed
 
+    /** Run once, just before a notification of this tag is removed. */
+    @Implementation
+    override fun cancel(tag: String?, id: Int) {
+        val hook: (() -> Unit)? = onCancel.remove(tag)
+        hook?.invoke()
+        super.cancel(tag, id)
+    }
+
     companion object {
         var allowed: Boolean = true
+        val onCancel: MutableMap<String?, () -> Unit> = mutableMapOf()
     }
 }
 
@@ -236,6 +245,7 @@ internal fun allow(permissions: List<String> = allPermissions) {
     shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(*permissions.toTypedArray())
     ShadowAlarmManager.setCanScheduleExactAlarms(true)
     FullScreenShadowNotificationManager.allowed = true
+    FullScreenShadowNotificationManager.onCancel.clear()
 }
 
 internal fun forbid(permission: String) {

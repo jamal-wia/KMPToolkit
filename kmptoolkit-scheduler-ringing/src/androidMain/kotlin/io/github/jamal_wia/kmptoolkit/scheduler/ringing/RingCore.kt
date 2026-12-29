@@ -4,7 +4,6 @@ import io.github.jamal_wia.kmptoolkit.scheduler.AlarmFailure
 import io.github.jamal_wia.kmptoolkit.scheduler.AlarmScheduleResult
 import io.github.jamal_wia.kmptoolkit.scheduler.AlarmScheduler
 import io.github.jamal_wia.kmptoolkit.scheduler.ScheduledAlarm
-import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -12,7 +11,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -75,11 +73,14 @@ internal sealed interface LimitOutcome {
  *
  * The operations are serialised, so a cancel cannot be overtaken by a snooze in flight, and an alarm
  * that fires during its own snooze rings afterwards instead of being removed with the old ring. Each
- * one answers what it did, decided under the lock, so two callers never both end one ring.
+ * one answers what it did, decided under the lock, so two callers never both end one ring. What has to
+ * follow a change (a notification, an event) runs under the same lock, through [transition] or the
+ * callbacks, so that the next change of the same id cannot get in between.
  *
  * @param timers runs the ring limits. It must live as long as the core, with a `SupervisorJob`: once
  *   it is cancelled no limit runs again, and nothing says so.
- * @param onLimit told what a passed limit did, outside the lock. What it throws is logged.
+ * @param onLimit told what a passed limit did, under the lock: it must be quick and must not call back.
+ *   What it throws is logged.
  * @param log takes what consumer code threw where there is no caller to hand it to.
  */
 internal class RingCore(
@@ -87,7 +88,7 @@ internal class RingCore(
     private val snoozeIds: SnoozeIds,
     private val timers: CoroutineScope,
     private val now: () -> Long,
-    private val onLimit: suspend (LimitOutcome) -> Unit,
+    private val onLimit: (LimitOutcome) -> Unit,
     private val log: (Exception) -> Unit,
 ) {
 
@@ -128,13 +129,16 @@ internal class RingCore(
      * replaces the old one.
      *
      * [presentation] and [behaviour] are consumer code and run outside the lock; what they throw
-     * propagates and changes nothing. A [cancel] that lands meanwhile wins.
+     * propagates and changes nothing. A [cancel] that lands meanwhile wins, and so does one [dropped]
+     * knows of, which cancelled the alarm before this call. [then] runs under the lock.
      */
     suspend fun start(
         fired: ScheduledAlarm,
         presentation: (ScheduledAlarm) -> RingPresentation,
         behaviour: (RingPresentation) -> RingBehaviour,
         resumed: Boolean = false,
+        dropped: () -> Boolean = { false },
+        then: (StartOutcome) -> Unit = {},
     ): StartOutcome {
         val alarm: ScheduledAlarm = snoozeIds.originalOf(fired)
         val pending = Starting(alarm.id)
@@ -146,52 +150,84 @@ internal class RingCore(
             val shown: RingPresentation = presentation(alarm)
             val ring = Ring(alarm, shown, behaviour(shown))
             return mutex.withLock {
-                val dropped: Boolean = pending.cancelled || (resumed && isAnswered(alarm))
-                if (dropped) StartOutcome.Cancelled else add(ring)
+                val gone: Boolean = pending.cancelled || dropped() || (resumed && isAnswered(alarm))
+                val outcome: StartOutcome = if (gone) StartOutcome.Cancelled else add(ring)
+                then(outcome)
+                outcome
             }
         } finally {
             withContext(NonCancellable) { mutex.withLock { starting -= pending } }
         }
     }
 
-    /**
-     * Ends the ring of [id] and returns it, or null if it was not ringing. Either way a ring of it is not
-     * resumed afterwards: the one of [occurrence], a fire time, or any for null.
-     */
-    suspend fun stop(id: String, occurrence: Long? = null): Ring? = mutex.withLock {
-        answered.update { it + (id to occurrence) }
-        end(id)
+    /** The core while it is locked: several steps that no other change can get in between. */
+    inner class Transition {
+
+        /** The rings now, oldest first. */
+        val rings: List<Ring> get() = state.value.rings
+
+        fun ring(id: String): Ring? = state.value.find(id)
+
+        /** Whether [id] rings, but not the [occurrence] asked about; null asks about any. */
+        fun ringsAnother(id: String, occurrence: Long?): Boolean =
+            occurrence != null && ring(id)?.let { it.alarm.fireAtEpochMillis != occurrence } == true
+
+        /**
+         * Ends the ring of [id] and returns it, or null if it was not ringing. Either way a ring of it is
+         * not resumed afterwards: the one of [occurrence], a fire time, or any for null. Another
+         * occurrence than [occurrence] keeps ringing.
+         */
+        fun stop(id: String, occurrence: Long? = null): Ring? {
+            val another: Boolean = ringsAnother(id, occurrence)
+            answered.update { it + (id to occurrence) }
+            return if (another) null else end(id)
+        }
+
+        /** Gives the ring of [id] another limit, counted from now; the same limit keeps running. */
+        fun limit(id: String, deadline: RingDeadline?) {
+            val ring: Ring = ring(id) ?: return
+            if (ring.behaviour.deadline == deadline) return
+            change { it.started(ring.copy(behaviour = ring.behaviour.copy(deadline = deadline))) }
+            limits.remove(id)?.cancel()
+            deadline?.let { startLimit(id, it) }
+        }
+
+        /**
+         * Once begun it is finished, whatever happens to the caller: a snooze must not end up both armed
+         * and ringing. What the scheduler throws is a [SnoozeOutcome.Refused]. Another occurrence than
+         * [occurrence] is [SnoozeOutcome.NotRinging] and keeps ringing.
+         */
+        suspend fun snooze(id: String, occurrence: Long? = null): SnoozeOutcome {
+            if (!ringsAnother(id, occurrence)) return snoozeLocked(id)
+            answered.update { it + (id to occurrence) }
+            return SnoozeOutcome.NotRinging
+        }
+
+        /**
+         * Snoozes a ring this process does not hold: its notification outlived the process that posted
+         * it. If the id rings after all, that ring is snoozed, unless it is another occurrence.
+         */
+        suspend fun snoozeDetached(fired: ScheduledAlarm, presentation: RingPresentation): SnoozeOutcome {
+            val alarm: ScheduledAlarm = snoozeIds.originalOf(fired)
+            if (ringsAnother(alarm.id, alarm.fireAtEpochMillis)) return SnoozeOutcome.NotRinging
+            return snoozeRing(ring(alarm.id) ?: Ring(alarm, presentation))
+        }
     }
 
-    /** Gives the ring of [id] another limit, counted from now; the same limit keeps running. */
-    suspend fun limit(id: String, deadline: RingDeadline?): Unit = mutex.withLock {
-        val ring: Ring = state.value.find(id) ?: return
-        if (ring.behaviour.deadline == deadline) return
-        change { it.started(ring.copy(behaviour = ring.behaviour.copy(deadline = deadline))) }
-        limits.remove(id)?.cancel()
-        deadline?.let { startLimit(id, it) }
-    }
+    /** Runs [block] with the core locked. It must not ask the app anything or wait for the listener. */
+    suspend fun <T> transition(block: suspend Transition.() -> T): T = mutex.withLock { Transition().block() }
 
-    /**
-     * Once begun it is finished, whatever happens to the caller: a snooze must not end up both armed
-     * and ringing. What the scheduler throws is a [SnoozeOutcome.Refused].
-     */
-    suspend fun snooze(id: String): SnoozeOutcome = mutex.withLock { snoozeLocked(id) }
+    suspend fun stop(id: String, occurrence: Long? = null): Ring? = transition { stop(id, occurrence) }
 
-    /**
-     * Snoozes a ring this process does not hold: its notification outlived the process that posted it.
-     * If the id rings after all, that ring is snoozed.
-     */
-    suspend fun snoozeDetached(fired: ScheduledAlarm, presentation: RingPresentation): SnoozeOutcome = mutex.withLock {
-        val alarm: ScheduledAlarm = snoozeIds.originalOf(fired)
-        snoozeRing(state.value.find(alarm.id) ?: Ring(alarm, presentation))
-    }
+    suspend fun limit(id: String, deadline: RingDeadline?): Unit = transition { limit(id, deadline) }
+
+    suspend fun snooze(id: String): SnoozeOutcome = transition { snooze(id) }
 
     /**
      * Removes the alarm, its snooze and its ring, and returns the ring it ended. The ring ends even if
-     * the scheduler throws.
+     * the scheduler throws. [then] runs under the lock, also when it does.
      */
-    suspend fun cancel(id: String): Ring? = mutex.withLock {
+    suspend fun cancel(id: String, then: (Ring?) -> Unit = {}): Ring? = mutex.withLock {
         starting.filter { it.id == id }.forEach { it.cancelled = true }
         answered.update { it + (id to null) }
         var ended: Ring? = null
@@ -201,6 +237,7 @@ internal class RingCore(
                 scheduler().cancelAll(listOf(id, snoozeIds.snoozeId(id)))
             } finally {
                 ended = end(id)
+                then(ended)
             }
         }
         ended
@@ -278,12 +315,12 @@ internal class RingCore(
 
     private suspend fun expire(id: String, limit: RingDeadline) {
         val self: Job = currentCoroutineContext().job
-        val outcome: LimitOutcome = mutex.withLock {
+        mutex.withLock {
             if (limits[id] !== self) return
             // Out of the map first: ending the ring must not cancel the job that is ending it.
             limits.remove(id)
             val ring: Ring = state.value.find(id) ?: return
-            when (limit.action) {
+            val outcome: LimitOutcome = when (limit.action) {
                 RingDeadline.Action.Stop -> {
                     end(id)
                     LimitOutcome.Stopped(ring)
@@ -302,11 +339,14 @@ internal class RingCore(
                     }
                 }
             }
+            tellLimit(outcome)
         }
+    }
+
+    private fun tellLimit(outcome: LimitOutcome) {
         try {
             onLimit(outcome)
         } catch (exception: Exception) {
-            if (exception is CancellationException) currentCoroutineContext().ensureActive()
             log(exception)
         }
     }
