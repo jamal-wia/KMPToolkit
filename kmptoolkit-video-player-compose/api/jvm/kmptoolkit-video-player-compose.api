@@ -2,13 +2,6 @@ public final class io/github/jamal_wia/kmptoolkit/video/player/compose/Buffering
 	public static final fun BufferingIndicator-vz2T9sI (Landroidx/compose/ui/Modifier;Lio/github/jamal_wia/kmptoolkit/video/player/compose/VideoControlsColors;FFLjava/lang/String;Landroidx/compose/runtime/Composer;II)V
 }
 
-public final class io/github/jamal_wia/kmptoolkit/video/player/compose/ComposableSingletons$VideoPlayerKt {
-	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/video/player/compose/ComposableSingletons$VideoPlayerKt;
-	public fun <init> ()V
-	public final fun getLambda$-1133930939$io_github_jamal_wia_kmptoolkit_video_player_compose ()Lkotlin/jvm/functions/Function3;
-	public final fun getLambda$189963911$io_github_jamal_wia_kmptoolkit_video_player_compose ()Lkotlin/jvm/functions/Function3;
-}
-
 public final class io/github/jamal_wia/kmptoolkit/video/player/compose/DefaultVideoControlsKt {
 	public static final fun DefaultVideoControls (Lio/github/jamal_wia/kmptoolkit/video/player/compose/VideoControlsScope;Landroidx/compose/ui/Modifier;Lio/github/jamal_wia/kmptoolkit/video/player/compose/VideoControlsColors;Lio/github/jamal_wia/kmptoolkit/video/player/compose/VideoControlsDimensions;Lio/github/jamal_wia/kmptoolkit/video/player/compose/VideoControlsLabels;Landroidx/compose/ui/text/TextStyle;Lkotlin/jvm/functions/Function0;ZLjava/util/List;JZZZZLkotlin/jvm/functions/Function1;Landroidx/compose/runtime/Composer;III)V
 }
