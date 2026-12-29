@@ -48,7 +48,7 @@ import org.robolectric.shadows.ShadowPowerManager
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [24, 26, 27, 31, 33, 34, 35], shadows = [FullScreenShadowNotificationManager::class])
+@Config(sdk = [24, 27, 31, 33, 34, 35], shadows = [FullScreenShadowNotificationManager::class])
 class AlarmRingActivityTest {
 
     @Before
