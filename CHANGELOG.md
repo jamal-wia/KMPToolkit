@@ -110,6 +110,8 @@ reshaped around the moments an app explains. Migration recipes:
 - New artifact `kmptoolkit-scheduler-ringing` (Android, iOS): the shared types of alarms that ring until stopped
   (`AlarmRinging`, `RingPresentationResolver`, `RingPresentation`, `RingSnooze`, `RingPlatformOptions`,
   `RingingProblem`). No ringing is implemented yet.
+- New artifact `kmptoolkit-scheduler-ringing-testing` (Android, iOS): `FakeAlarmRinging`, an `AlarmRinging` that rings
+  when a test says so, records stop, snooze and cancel, and scripts a refused snooze and device problems.
 - `kmptoolkit-scheduler`: per-alarm `ScheduledAlarm.delivery`. `AlarmDelivery.AlarmClock` is armed on Android with
   `AlarmManager.setAlarmClock`, with an `AlarmShowIntentResolver` for what the system's "next alarm" opens (the launcher
   activity by default), and `AlarmClockFallback` chooses between arming a standard alarm (`FellBack`) and changing
