@@ -216,6 +216,30 @@ class AlarmRingServiceTest {
     }
 
     @Test
+    fun anIntentOvertakenByASecondEndIsReleasedToo() = runTest {
+        val ring = RingHarness(this)
+        ring.ring(alarm("a"))
+        ring.ring(alarm("b"))
+        val service: AlarmRingService = ring.ring(alarm("c"))
+        ring.sent()
+        ring.controller.stop("c")
+        ring.run()
+        val first: List<Intent> = ring.sent()
+        ring.controller.stop("b")
+        ring.run()
+        val second: List<Intent> = ring.sent()
+
+        (first + second).forEach { ring.deliver(it) }
+        val third: List<Intent> = ring.sent()
+        third.forEach { ring.deliver(it) }
+
+        assertEquals(listOf("a"), third.map { RingAlarmCodec.read(it)?.id }.distinct())
+        assertEquals(emptyList(), ring.sent(), "an intent of a ringing alarm starts no further round")
+        // Starts 1-3, then a (4), b (5) and a (6): b's is the last stale one.
+        assertEquals(5, shadowOf(service).stopSelfId, "every intent of b is released")
+    }
+
+    @Test
     fun aRestartedProcessRingsAgainWhatItsStartIntentCarries() = runTest {
         val dead = RingHarness(this)
         dead.fire()

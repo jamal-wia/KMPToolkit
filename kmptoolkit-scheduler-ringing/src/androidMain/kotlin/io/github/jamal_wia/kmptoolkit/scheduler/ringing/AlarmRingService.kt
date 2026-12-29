@@ -148,6 +148,9 @@ internal class AlarmRingService : Service() {
                 }
             }
             render()
+            // An intent of an alarm ended while it was on its way would stay with the system otherwise.
+            val current: RingList = controller.core.ringing.value
+            if (ofThisProcess && current.rings.isNotEmpty() && current.find(alarm.id) == null) resend(current)
             return START_REDELIVER_INTENT
         }
 
@@ -192,7 +195,11 @@ internal class AlarmRingService : Service() {
             val ids: Set<String> = list.rings.map { it.id }.toSet()
             val ended: Boolean = (rung - ids).isNotEmpty()
             rung = ids
-            if (!ended) return
+            if (ended) resend(list)
+        }
+
+        /** Sends an intent per ringing alarm, so that the ones received so far can be released. */
+        private fun resend(list: RingList) {
             staleUpTo = lastStartId
             for (ring: Ring in list.rings) {
                 try {
