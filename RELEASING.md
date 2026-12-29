@@ -80,8 +80,8 @@ The build machine needs:
    reach a consumer (they need `kotlin.mpp.enableCInteropCommonization=true`, set in `gradle.properties`).
    Both frameworks are static, and a static framework links even when a Swift library is missing, so also build the
    `AudioLab` host app against the published artifacts, which does a real app link and covers
-   `kmptoolkit-scheduler-ringing`: run the Xcode build with
-   `ORG_GRADLE_PROJECT_usePublishedArtifacts=true` in its environment.
+   `kmptoolkit-scheduler-ringing`. Run it from a terminal (the Xcode window does not get the variable):
+   `ORG_GRADLE_PROJECT_usePublishedArtifacts=true xcodebuild -project sample/ios-host/AudioLab.xcodeproj -scheme AudioLab -sdk iphonesimulator -destination "generic/platform=iOS Simulator" build`.
    An app whose own Kotlin sources were
    not compiled still assembles, so confirm the sample's classes are in the APK —
    `unzip -p sample/build/outputs/apk/debug/sample-debug.apk 'classes*.dex' | grep -a -c sample/MainActivity`
