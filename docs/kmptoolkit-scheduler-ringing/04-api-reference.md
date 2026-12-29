@@ -1,6 +1,6 @@
 # API reference
 
-Package `io.github.jamal_wia.kmptoolkit.scheduler.ringing`. All of it is common code.
+Package `io.github.jamal_wia.kmptoolkit.scheduler.ringing`. The [Android](#android) types are in `androidMain`, the [iOS](#ios) types in `iosMain`, the rest is common code.
 
 ## AlarmRinging
 
@@ -64,6 +64,74 @@ or a countdown, `VibratePermission` to alarms that vibrate, `FullScreenIntent` t
 |---|---|
 | `ExactAlarmAccess`, `NotificationsOff`, `FullScreenIntent`, `ForegroundServicePermission`, `VibratePermission`, `WakeLockPermission` | Android |
 | `UnsupportedOsVersion`, `UsageDescription`, `AlarmAuthorization`, `WidgetExtension` | iOS |
+
+## Android
+
+### createAlarmRinging
+
+```kotlin
+public fun createAlarmRinging(
+    context: Context,
+    scheduler: () -> AlarmScheduler,
+    config: AndroidAlarmRingingConfig,
+    presentation: RingPresentationResolver,
+    listener: AlarmRingingListener = AlarmRingingListener {},
+): AndroidAlarmRinging
+```
+
+Call it in `Application.onCreate`; the latest instance serves the system's components. `scheduler` is asked at use time
+and its calls must return promptly: a snooze in flight holds back `stop`. A throwing `presentation` gives a ring with
+the alarm's own notification title and body and no buttons, stopped by touching or dismissing its notification; a blank
+`stopLabel` does the same. Members of the result are safe to call from any thread.
+
+### AndroidAlarmRinging
+
+| Member | Contract |
+|---|---|
+| `handler(type)` | The `AlarmHandler` that makes a fired alarm of `type` ring. It never throws. |
+| `ringing: StateFlow<List<RingingAlarm>>` | The alarms ringing now, oldest first. |
+| `originalOf(alarm)` | A snooze with the alarm's own id and without the reserved payload key; any other alarm unchanged. |
+
+`RingingAlarm(alarm, presentation)` has `id`.
+
+### AndroidAlarmRingingConfig and RingChannel
+
+| Property | Meaning |
+|---|---|
+| `channel: RingChannel` | Channel of a ringing alarm; silent. |
+| `fallbackChannel: RingChannel` | Channel with the alarm sound, used without the service. Another id than `channel`'s. |
+| `notificationId: Int` | Not 0. Used without a tag for the newest alarm, with the alarm's id as tag for the others. |
+| `smallIcon: Int` | Drawable resource. |
+| `snoozeIdSuffix: String` | `#snooze` by default. `<another id> + suffix` is reserved; keep it across app versions. |
+
+`RingChannel(id, name)`: neither blank.
+
+### AndroidRingOptions
+
+| Property | Default | Meaning |
+|---|---|---|
+| `sound: RingSound` | `SystemAlarm` | `SystemAlarm`, `FromUri(uri)` or `Silent`. |
+| `fadeIn: Duration` | zero | Time to full volume. |
+| `vibration: RingVibration` | `Default` | `Default`, `Pattern(timingsMillis)` (off, on, off, on...) or `None`. |
+| `screen: RingScreen` | `BuiltIn` | `BuiltIn` (no screen yet), `Custom(pendingIntent)` or `None`. |
+| `limit: RingLimit?` | `null` | `RingLimit(after, action)`, `action` being `Stop` or `Snooze`. |
+
+A negative or infinite `fadeIn`, a limit that is not positive and finite, and a pattern that never vibrates throw
+`IllegalArgumentException`.
+
+### AlarmRingingListener
+
+`suspend fun onEvent(event: AlarmRingingEvent)`, one event at a time on a background thread; what it throws is logged.
+Delivery is best effort: the
+broadcast of an alarm or a button waits for it five seconds at most. Every event has `id`, the app's own.
+
+| Event | When |
+|---|---|
+| `Started(ringing)` | An alarm began to ring, or was resumed after its process died. |
+| `Stopped(id, by)` | It ended without a snooze: `Request`, `Cancel`, `Button`, `Limit` or `NothingToShow`. |
+| `Snoozed(id, snooze, untilEpochMillis, result)` | A snooze was armed; `snooze` scheduled again restores it. |
+| `SnoozeRefused(id, result)` | No snooze could be armed; it keeps ringing. Repeats with each period of a snoozing limit. |
+| `Degraded(id, problems, onlyNotification)` | It does not ring in full; `onlyNotification` for the fallback. |
 
 ## iOS
 

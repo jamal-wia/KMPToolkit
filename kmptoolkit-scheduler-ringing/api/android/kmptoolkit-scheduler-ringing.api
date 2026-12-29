@@ -6,6 +6,182 @@ public abstract interface class io/github/jamal_wia/kmptoolkit/scheduler/ringing
 	public abstract fun stop (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
+public abstract interface class io/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRingingEvent {
+	public abstract fun getId ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRingingEvent$Degraded : io/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRingingEvent {
+	public fun <init> (Ljava/lang/String;Ljava/util/Set;Z)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/util/Set;
+	public final fun component3 ()Z
+	public final fun copy (Ljava/lang/String;Ljava/util/Set;Z)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRingingEvent$Degraded;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRingingEvent$Degraded;Ljava/lang/String;Ljava/util/Set;ZILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRingingEvent$Degraded;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getId ()Ljava/lang/String;
+	public final fun getOnlyNotification ()Z
+	public final fun getProblems ()Ljava/util/Set;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRingingEvent$SnoozeRefused : io/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRingingEvent {
+	public fun <init> (Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$Failed;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$Failed;
+	public final fun copy (Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$Failed;)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRingingEvent$SnoozeRefused;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRingingEvent$SnoozeRefused;Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$Failed;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRingingEvent$SnoozeRefused;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getId ()Ljava/lang/String;
+	public final fun getResult ()Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$Failed;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRingingEvent$Snoozed : io/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRingingEvent {
+	public fun <init> (Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/scheduler/ScheduledAlarm;JLio/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$Armed;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Lio/github/jamal_wia/kmptoolkit/scheduler/ScheduledAlarm;
+	public final fun component3 ()J
+	public final fun component4 ()Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$Armed;
+	public final fun copy (Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/scheduler/ScheduledAlarm;JLio/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$Armed;)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRingingEvent$Snoozed;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRingingEvent$Snoozed;Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/scheduler/ScheduledAlarm;JLio/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$Armed;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRingingEvent$Snoozed;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getId ()Ljava/lang/String;
+	public final fun getResult ()Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmScheduleResult$Armed;
+	public final fun getSnooze ()Lio/github/jamal_wia/kmptoolkit/scheduler/ScheduledAlarm;
+	public final fun getUntilEpochMillis ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRingingEvent$Started : io/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRingingEvent {
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingingAlarm;)V
+	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingingAlarm;
+	public final fun copy (Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingingAlarm;)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRingingEvent$Started;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRingingEvent$Started;Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingingAlarm;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRingingEvent$Started;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getId ()Ljava/lang/String;
+	public final fun getRinging ()Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingingAlarm;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRingingEvent$Stopped : io/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRingingEvent {
+	public fun <init> (Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmStopReason;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmStopReason;
+	public final fun copy (Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmStopReason;)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRingingEvent$Stopped;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRingingEvent$Stopped;Ljava/lang/String;Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmStopReason;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRingingEvent$Stopped;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBy ()Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmStopReason;
+	public fun getId ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class io/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRingingListener {
+	public abstract fun onEvent (Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRingingEvent;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmStopReason : java/lang/Enum {
+	public static final field Button Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmStopReason;
+	public static final field Cancel Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmStopReason;
+	public static final field Limit Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmStopReason;
+	public static final field NothingToShow Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmStopReason;
+	public static final field Request Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmStopReason;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmStopReason;
+	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmStopReason;
+}
+
+public abstract interface class io/github/jamal_wia/kmptoolkit/scheduler/ringing/AndroidAlarmRinging : io/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRinging {
+	public abstract fun getRinging ()Lkotlinx/coroutines/flow/StateFlow;
+	public abstract fun handler (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmHandler;
+	public abstract fun originalOf (Lio/github/jamal_wia/kmptoolkit/scheduler/ScheduledAlarm;)Lio/github/jamal_wia/kmptoolkit/scheduler/ScheduledAlarm;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/scheduler/ringing/AndroidAlarmRingingConfig {
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingChannel;Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingChannel;IILjava/lang/String;)V
+	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingChannel;Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingChannel;IILjava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingChannel;
+	public final fun component2 ()Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingChannel;
+	public final fun component3 ()I
+	public final fun component4 ()I
+	public final fun component5 ()Ljava/lang/String;
+	public final fun copy (Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingChannel;Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingChannel;IILjava/lang/String;)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AndroidAlarmRingingConfig;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AndroidAlarmRingingConfig;Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingChannel;Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingChannel;IILjava/lang/String;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AndroidAlarmRingingConfig;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getChannel ()Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingChannel;
+	public final fun getFallbackChannel ()Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingChannel;
+	public final fun getNotificationId ()I
+	public final fun getSmallIcon ()I
+	public final fun getSnoozeIdSuffix ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/scheduler/ringing/AndroidAlarmRingingKt {
+	public static final fun createAlarmRinging (Landroid/content/Context;Lkotlin/jvm/functions/Function0;Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AndroidAlarmRingingConfig;Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingPresentationResolver;Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRingingListener;)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AndroidAlarmRinging;
+	public static synthetic fun createAlarmRinging$default (Landroid/content/Context;Lkotlin/jvm/functions/Function0;Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AndroidAlarmRingingConfig;Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingPresentationResolver;Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AlarmRingingListener;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AndroidAlarmRinging;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/scheduler/ringing/AndroidRingOptions : io/github/jamal_wia/kmptoolkit/scheduler/ringing/RingPlatformOptions {
+	public fun <init> ()V
+	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingSound;JLio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingVibration;Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingScreen;Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingLimit;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingSound;JLio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingVibration;Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingScreen;Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingLimit;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingSound;
+	public final fun component2-UwyO8pc ()J
+	public final fun component3 ()Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingVibration;
+	public final fun component4 ()Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingScreen;
+	public final fun component5 ()Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingLimit;
+	public final fun copy-WPwdCS8 (Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingSound;JLio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingVibration;Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingScreen;Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingLimit;)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AndroidRingOptions;
+	public static synthetic fun copy-WPwdCS8$default (Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AndroidRingOptions;Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingSound;JLio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingVibration;Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingScreen;Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingLimit;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/AndroidRingOptions;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getFadeIn-UwyO8pc ()J
+	public final fun getLimit ()Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingLimit;
+	public final fun getScreen ()Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingScreen;
+	public final fun getSound ()Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingSound;
+	public final fun getVibration ()Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingVibration;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/scheduler/ringing/RingChannel {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingChannel;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingChannel;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingChannel;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getId ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/scheduler/ringing/RingLimit {
+	public synthetic fun <init> (JLio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingLimitAction;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (JLio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingLimitAction;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-UwyO8pc ()J
+	public final fun component2 ()Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingLimitAction;
+	public final fun copy-VtjQ1oo (JLio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingLimitAction;)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingLimit;
+	public static synthetic fun copy-VtjQ1oo$default (Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingLimit;JLio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingLimitAction;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingLimit;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAction ()Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingLimitAction;
+	public final fun getAfter-UwyO8pc ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/scheduler/ringing/RingLimitAction : java/lang/Enum {
+	public static final field Snooze Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingLimitAction;
+	public static final field Stop Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingLimitAction;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingLimitAction;
+	public static fun values ()[Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingLimitAction;
+}
+
 public abstract interface class io/github/jamal_wia/kmptoolkit/scheduler/ringing/RingPlatformOptions {
 }
 
@@ -37,6 +213,34 @@ public abstract interface class io/github/jamal_wia/kmptoolkit/scheduler/ringing
 	public abstract fun presentationFor (Lio/github/jamal_wia/kmptoolkit/scheduler/ScheduledAlarm;)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingPresentation;
 }
 
+public abstract interface class io/github/jamal_wia/kmptoolkit/scheduler/ringing/RingScreen {
+}
+
+public final class io/github/jamal_wia/kmptoolkit/scheduler/ringing/RingScreen$BuiltIn : io/github/jamal_wia/kmptoolkit/scheduler/ringing/RingScreen {
+	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingScreen$BuiltIn;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/scheduler/ringing/RingScreen$Custom : io/github/jamal_wia/kmptoolkit/scheduler/ringing/RingScreen {
+	public fun <init> (Landroid/app/PendingIntent;)V
+	public final fun component1 ()Landroid/app/PendingIntent;
+	public final fun copy (Landroid/app/PendingIntent;)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingScreen$Custom;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingScreen$Custom;Landroid/app/PendingIntent;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingScreen$Custom;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getIntent ()Landroid/app/PendingIntent;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/scheduler/ringing/RingScreen$None : io/github/jamal_wia/kmptoolkit/scheduler/ringing/RingScreen {
+	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingScreen$None;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class io/github/jamal_wia/kmptoolkit/scheduler/ringing/RingSnooze {
 	public synthetic fun <init> (Ljava/lang/String;JLkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
@@ -46,6 +250,76 @@ public final class io/github/jamal_wia/kmptoolkit/scheduler/ringing/RingSnooze {
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getDuration-UwyO8pc ()J
 	public final fun getLabel ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class io/github/jamal_wia/kmptoolkit/scheduler/ringing/RingSound {
+}
+
+public final class io/github/jamal_wia/kmptoolkit/scheduler/ringing/RingSound$FromUri : io/github/jamal_wia/kmptoolkit/scheduler/ringing/RingSound {
+	public fun <init> (Landroid/net/Uri;)V
+	public final fun component1 ()Landroid/net/Uri;
+	public final fun copy (Landroid/net/Uri;)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingSound$FromUri;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingSound$FromUri;Landroid/net/Uri;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingSound$FromUri;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getUri ()Landroid/net/Uri;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/scheduler/ringing/RingSound$Silent : io/github/jamal_wia/kmptoolkit/scheduler/ringing/RingSound {
+	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingSound$Silent;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/scheduler/ringing/RingSound$SystemAlarm : io/github/jamal_wia/kmptoolkit/scheduler/ringing/RingSound {
+	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingSound$SystemAlarm;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class io/github/jamal_wia/kmptoolkit/scheduler/ringing/RingVibration {
+}
+
+public final class io/github/jamal_wia/kmptoolkit/scheduler/ringing/RingVibration$Default : io/github/jamal_wia/kmptoolkit/scheduler/ringing/RingVibration {
+	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingVibration$Default;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/scheduler/ringing/RingVibration$None : io/github/jamal_wia/kmptoolkit/scheduler/ringing/RingVibration {
+	public static final field INSTANCE Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingVibration$None;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/scheduler/ringing/RingVibration$Pattern : io/github/jamal_wia/kmptoolkit/scheduler/ringing/RingVibration {
+	public fun <init> (Ljava/util/List;)V
+	public final fun component1 ()Ljava/util/List;
+	public final fun copy (Ljava/util/List;)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingVibration$Pattern;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingVibration$Pattern;Ljava/util/List;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingVibration$Pattern;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getTimingsMillis ()Ljava/util/List;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/jamal_wia/kmptoolkit/scheduler/ringing/RingingAlarm {
+	public fun <init> (Lio/github/jamal_wia/kmptoolkit/scheduler/ScheduledAlarm;Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingPresentation;)V
+	public final fun component1 ()Lio/github/jamal_wia/kmptoolkit/scheduler/ScheduledAlarm;
+	public final fun component2 ()Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingPresentation;
+	public final fun copy (Lio/github/jamal_wia/kmptoolkit/scheduler/ScheduledAlarm;Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingPresentation;)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingingAlarm;
+	public static synthetic fun copy$default (Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingingAlarm;Lio/github/jamal_wia/kmptoolkit/scheduler/ScheduledAlarm;Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingPresentation;ILjava/lang/Object;)Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingingAlarm;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAlarm ()Lio/github/jamal_wia/kmptoolkit/scheduler/ScheduledAlarm;
+	public final fun getId ()Ljava/lang/String;
+	public final fun getPresentation ()Lio/github/jamal_wia/kmptoolkit/scheduler/ringing/RingPresentation;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }

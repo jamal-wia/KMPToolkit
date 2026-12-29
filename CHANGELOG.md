@@ -110,10 +110,13 @@ reshaped around the moments an app explains. Migration recipes:
 - New artifact `kmptoolkit-scheduler-ringing` (Android, iOS): the shared types of alarms that ring until stopped
   (`AlarmRinging`, `RingPresentationResolver`, `RingPresentation`, `RingSnooze`, `RingPlatformOptions`,
   `RingingProblem`).
+- `kmptoolkit-scheduler-ringing` (Android): `createAlarmRinging` with a foreground service, sound, vibration,
+  notifications with stop and snooze, `AndroidRingOptions`, `AlarmRingingListener`, and a fallback notification where the
+  service may not run. No built-in full-screen ringing screen yet.
 - `kmptoolkit-scheduler-ringing` (iOS): ringing through AlarmKit (iOS 26+), with the Swift code inside the artifact.
   `createAlarmRinging` returns an `IosAlarmRinging` whose `engine` carries the scheduler's alarm clocks; it adds
   authorization, countdowns, time-of-day and weekly schedules, timers, pause and resume. Snoozes and countdowns need a
-  widget extension in the app. Android does not ring through this module yet.
+  widget extension in the app.
 - `kmptoolkit-scheduler` (iOS): now depends on `kmptoolkit-core`, for the internal hook through which
   `IosAlarmRinging.schedule` replaces a pending notification.
 - New artifact `kmptoolkit-scheduler-ringing-testing` (Android, iOS): `FakeAlarmRinging`, an `AlarmRinging` that rings

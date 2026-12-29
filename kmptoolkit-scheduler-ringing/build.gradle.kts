@@ -41,6 +41,8 @@ kotlin {
         }
         androidHostTest.dependencies {
             implementation(project(":kmptoolkit-scheduler-testing"))
+            // The fake is compared with the real transitions (RingFakeFidelityTest).
+            implementation(project(":kmptoolkit-scheduler-ringing-testing"))
             implementation(libs.junit)
             implementation(libs.kotlinx.coroutines.test)
         }
