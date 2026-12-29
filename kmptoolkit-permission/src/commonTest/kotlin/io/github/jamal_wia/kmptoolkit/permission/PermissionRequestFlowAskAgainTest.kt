@@ -43,6 +43,40 @@ class PermissionRequestFlowAskAgainTest {
         return flow
     }
 
+    private val ends = ExplanationPolicy(settingsOnly = false)
+    private val permanent = PermissionFlowState.NotGranted(NotGrantedReason.PermanentlyDenied)
+
+    private fun endingFlow() = PermissionRequestFlow(CommonPermission.Camera, controller, ends)
+
+    @Test
+    fun `with no settings moment each tap asks once and a resume asks nothing`(): TestResult = runTest {
+        val flow = endingFlow()
+
+        assertEquals(permanent, flow.start())
+        assertEquals(1, controller.requestCount)
+        assertEquals(permanent, flow.refresh())
+        assertEquals(1, controller.requestCount)
+        assertEquals(permanent, flow.start())
+        assertEquals(2, controller.requestCount)
+    }
+
+    @Test
+    fun `with no settings moment a tap after Ask every time is granted by the dialog`(): TestResult = runTest {
+        val flow = endingFlow()
+        flow.start()
+        controller.requestOutcome = PermissionStatus.Granted
+
+        assertEquals(PermissionFlowState.Granted, flow.start())
+    }
+
+    @Test
+    fun `with no settings moment a permission that cannot prompt is not asked on a tap`(): TestResult = runTest {
+        controller.mayPrompt = false
+
+        assertEquals(permanent, endingFlow().start())
+        assertEquals(0, controller.requestCount)
+    }
+
     @Test
     fun `an answer with nothing on screen is still missing after settings`(): TestResult = runTest {
         val flow = awayFlow()

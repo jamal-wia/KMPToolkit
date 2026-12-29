@@ -16,8 +16,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.jamal_wia.kmptoolkit.permission.PermissionController
 import io.github.jamal_wia.kmptoolkit.permission.RequestSurface
 import io.github.jamal_wia.kmptoolkit.permission.canPrompt
-import io.github.jamal_wia.kmptoolkit.permission.testing.FakePermissionController
-import kotlinx.coroutines.CompletableDeferred
 import io.github.jamal_wia.kmptoolkit.permission.Permission
 import io.github.jamal_wia.kmptoolkit.permission.PermissionStatus
 
@@ -61,24 +59,6 @@ internal fun ComposeUiTest.recreate(host: TestHost) {
         host.shown = true
     }
     waitForIdle()
-}
-
-/** An Android runtime dialog permission after "Ask every time": its dialog is answered through [answer]. */
-internal class AskEveryTimeController(
-    private val delegate: FakePermissionController,
-) : PermissionController by delegate {
-    val answer: CompletableDeferred<PermissionStatus> = CompletableDeferred()
-    var requests: Int = 0
-        private set
-
-    override fun mayPromptWhenPermanentlyDenied(permission: Permission): Boolean = true
-
-    override suspend fun request(permission: Permission): PermissionStatus {
-        requests++
-        val status: PermissionStatus = answer.await()
-        delegate.setStatus(permission, status)
-        return status
-    }
 }
 
 /** A controller whose requests leave the app for a system screen. */

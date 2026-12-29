@@ -80,7 +80,7 @@ any moment and call `explanationDeclined()` when the user closes it.
 |---|---|---|
 | `RefusedInSystemUi` | the system dialog was refused, dismissed, or could not be shown | try again later, and a way to settings (`controller.openSettings(permission)`): see [the case no app can see](05-platform-notes.md#the-one-case-no-app-can-see) |
 | `Declined(at)` | your explanation for `at` was declined | try again later |
-| `PermanentlyDenied` | only Settings could help and the policy does not explain that | a settings button: `controller.openSettings(permission)`, then `flow.refresh()` on return |
+| `PermanentlyDenied` | only Settings could help and the policy does not explain that | a settings button: `controller.openSettings(permission)`, then `flow.start()` on the next tap |
 | `StillMissingAfterSettings(trip)` | the user came back without what was missing | try again later |
 | `PartialOnly` | a `Limited` grant, and the flow requires full access | widening it |
 | `Restricted` | parental controls or a device policy | nothing |
@@ -229,6 +229,11 @@ granted; a permanent denial is answered at once with nothing on screen. This `re
 until the dialog is answered, so do not cancel it because the screen paused, since the dialog itself
 pauses it. `rememberPermissionRequestFlow` takes care of that.
 
+With `settingsOnly = false` the flow sends nobody to settings, so there is no trip to return from.
+There `start()` makes that one request itself when such a permission is permanently denied: a user who
+picked "Ask every time" gets the dialog on the next tap, and a permanent denial ends at
+`NotGranted(PermanentlyDenied)` again.
+
 A request that opens a system screen (`Requesting(SystemScreen)`, such as a special access) returns by
 itself. If its coroutine is cancelled meanwhile, the flow waits at
 `AwaitingReturnFromSettings(BeforeSettingsScreen)` for your `refresh()`. `reset()` forgets a pending
@@ -280,13 +285,18 @@ class RecorderViewModel(controller: PermissionController, saved: SavedStateHandl
 
     init {
         saved.get<String>("microphone")?.let(PermissionFlowState::fromSavedString)?.let(microphone::restore)
-        viewModelScope.launch { microphone.refresh() }
         viewModelScope.launch { microphone.state.collect { saved["microphone"] = it.toSavedString() } }
+    }
+
+    fun onScreenResumed() {
+        viewModelScope.launch { microphone.refresh() }
     }
 }
 ```
 
-`restore` is accepted only by an `Idle` flow; follow it with `refresh()`. `Requesting(SystemDialog)` is
+`restore` is accepted only by an `Idle` flow; follow it with `refresh()` from the screen's resume, not
+from `init`: before an activity is resumed Android cannot tell a permanent denial, and a restored
+settings trip would be dropped without its request. `Requesting(SystemDialog)` is
 saved as `Idle` and `Requesting(SystemScreen)` as
 `AwaitingReturnFromSettings(BeforeSettingsScreen)`, because the system UI does not outlive the process
 in a way a new flow could await. The format is stable across releases, and `fromSavedString` returns
@@ -307,8 +317,7 @@ This is the distinction that makes the module worth having.
 
 - **`AfterRefusal`** — the OS will still show its UI. Explain, then ask again. Android reaches this
   after the first refusal.
-- **`SettingsOnly`** — asking may show nothing; settings can change it (on Android see "Ask every
-  time" below). Android reaches this after the second refusal (on Android 11+ the second
+- **`SettingsOnly`** — asking may show nothing; settings can change it (on Android see ["Ask every time"](#returning-from-settings)). Android reaches this after the second refusal (on Android 11+ the second
   "Don't allow"; before it, "Don't ask again"), and a role after its second refusal; **iOS reaches it
   after the first**, because iOS shows its dialog at most once per install.
 
@@ -662,6 +671,9 @@ device admins); each must call back exactly once when it returns `true`, and nev
   flow ends at the settings-only moment. Drive `Location` to a grant, then `LocationBackground`.
 - **Treating `Limited` as refused.** An approximate location or a few photos is usually enough;
   `isUsable` is the check for "may I proceed".
+- **Calling `request` from a resume.** Ask on a user's action. A request answered with nothing on screen
+  may still pause and resume the activity, so a request made on every resume repeats without end. On
+  resume use `check`, `observe` or `flow.refresh()`.
 - **Forgetting `refresh()` on resume.** After a settings trip the flow stays at
   `AwaitingReturnFromSettings` until something reads the system again.
 - **Treating `openSettings() == true` as consent.** It means a screen was handed to the system. Read

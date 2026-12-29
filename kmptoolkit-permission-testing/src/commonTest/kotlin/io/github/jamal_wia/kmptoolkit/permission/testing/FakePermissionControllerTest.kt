@@ -519,4 +519,19 @@ class FakePermissionControllerTest {
 
     private val offLocation: PermissionAvailability =
         PermissionAvailability.ServiceDisabled(DeviceService.Location, canOpenSettings = true)
+
+    @Test
+    fun `a permission set to prompt when permanently denied takes the scripted answer`() = runTest {
+        val controller = FakePermissionController(PermissionStatus.PermanentlyDenied)
+        controller.setMayPromptWhenPermanentlyDenied(CommonPermission.Camera, true)
+
+        assertTrue(controller.mayPromptWhenPermanentlyDenied(CommonPermission.Camera))
+        assertFalse(controller.mayPromptWhenPermanentlyDenied(CommonPermission.Microphone))
+        assertEquals(PermissionStatus.PermanentlyDenied, controller.request(CommonPermission.Camera), "no script")
+
+        controller.scriptRequest(CommonPermission.Camera, PermissionStatus.Granted)
+        controller.scriptRequest(CommonPermission.Microphone, PermissionStatus.Granted)
+        assertEquals(PermissionStatus.Granted, controller.request(CommonPermission.Camera))
+        assertEquals(PermissionStatus.PermanentlyDenied, controller.request(CommonPermission.Microphone))
+    }
 }

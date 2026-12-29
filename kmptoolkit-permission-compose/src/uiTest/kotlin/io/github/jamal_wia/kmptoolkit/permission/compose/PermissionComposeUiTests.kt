@@ -344,29 +344,52 @@ abstract class PermissionComposeUiTests {
         assertEquals(listOf(CAMERA), screen.fake.checks)
     }
 
+    /** A screen on a settings trip for a permission that "Ask every time" leaves permanently denied. */
+    private fun ComposeUiTest.awayFromAskEveryTime(refreshOnResume: Boolean): Screen {
+        val screen = Screen(this, fake(PermissionStatus.PermanentlyDenied), refreshOnResume = refreshOnResume)
+        screen.act {
+            screen.fake.setMayPromptWhenPermanentlyDenied(CAMERA, true)
+            screen.fake.scriptRequest(CAMERA, PermissionStatus.Granted)
+            screen.fake.holdRequests = true
+        }
+        screen.start()
+        screen.act { screen.scope.launch { screen.flow.explanationAccepted() } }
+        assertEquals(AWAY, screen.state)
+        return screen
+    }
+
+    /** The dialog pauses the screen, is answered, and the screen resumes. */
+    private fun ComposeUiTest.answerTheDialogOf(screen: Screen) {
+        assertEquals(PermissionFlowState.Requesting(RequestSurface.SystemDialog), screen.state)
+        screen.act { screen.host.handle(Lifecycle.Event.ON_PAUSE) }
+        assertEquals(PermissionFlowState.Requesting(RequestSurface.SystemDialog), screen.state)
+
+        screen.act { screen.fake.holdRequests = false }
+        screen.act { screen.host.handle(Lifecycle.Event.ON_RESUME) }
+
+        assertEquals(PermissionFlowState.Granted, screen.state)
+        assertEquals(listOf(CAMERA), screen.fake.requests)
+    }
+
     @Test
     fun `the pause of its own dialog does not cancel the request made on the return from settings`() =
         runComposeUiTest {
-            lateinit var controller: AskEveryTimeController
-            val screen = Screen(
-                this,
-                fake(PermissionStatus.PermanentlyDenied),
-                wrap = { delegate -> AskEveryTimeController(delegate as FakePermissionController).also { controller = it } },
-            )
-            screen.start()
-            screen.act { screen.scope.launch { screen.flow.explanationAccepted() } }
-            assertEquals(AWAY, screen.state)
+            val screen: Screen = awayFromAskEveryTime(refreshOnResume = true)
             screen.leaveAndReturn()
-            assertEquals(PermissionFlowState.Requesting(RequestSurface.SystemDialog), screen.state)
 
+            answerTheDialogOf(screen)
+        }
+
+    @Test
+    fun `a restored trip without refreshOnResume keeps its request through the pause of its dialog`() =
+        runComposeUiTest {
+            val screen: Screen = awayFromAskEveryTime(refreshOnResume = false)
             screen.act { screen.host.handle(Lifecycle.Event.ON_PAUSE) }
-            assertEquals(PermissionFlowState.Requesting(RequestSurface.SystemDialog), screen.state)
-
-            screen.act { controller.answer.complete(PermissionStatus.Granted) }
+            recreate(screen.host)
+            assertEquals(AWAY, screen.state)
             screen.act { screen.host.handle(Lifecycle.Event.ON_RESUME) }
 
-            assertEquals(PermissionFlowState.Granted, screen.state)
-            assertEquals(1, controller.requests)
+            answerTheDialogOf(screen)
         }
 
     @Test

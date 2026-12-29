@@ -47,9 +47,13 @@ class AskEveryTimeTest {
 
     private val launches: MutableList<List<String>> = mutableListOf()
 
+    /** Runs as the host is asked to launch: a place to lose the activity. */
+    private var onLaunch: () -> Unit = {}
+
     private val host: PermissionRequestHost = object : PermissionRequestHost {
         override fun launch(androidPermissions: List<String>, onResult: (Map<String, Boolean>) -> Unit): Boolean {
             launches += androidPermissions
+            onLaunch()
             if (!canShow) return false
             if (changesRationale) rationale = rationaleAfterAnswer
             if (answer) shadowOf(application).grantPermissions(*androidPermissions.toTypedArray())
@@ -160,6 +164,37 @@ class AskEveryTimeTest {
         assertEquals(PermissionStatus.PermanentlyDenied, controller.request(CommonPermission.Camera))
 
         assertEquals(written, storage.writes)
+    }
+
+    @Test
+    fun `an interrupted or unshown request with no activity to ask stays permanent`(): TestResult = runTest {
+        val controller: AndroidPermissionController = controller()
+        controller.refuseForGood(CommonPermission.Camera)
+        controller.refuseForGood(CommonPermission.Microphone)
+        val both: List<Permission> = listOf(CommonPermission.Camera, CommonPermission.Microphone)
+        val permanent: Map<Permission, PermissionStatus> = both.associateWith { PermissionStatus.PermanentlyDenied }
+        changesRationale = true
+        rationaleAfterAnswer = null
+
+        silent = true
+        assertEquals(PermissionStatus.PermanentlyDenied, controller.request(CommonPermission.Camera))
+        rationale = false
+        assertEquals(permanent, controller.request(both))
+    }
+
+    @Test
+    fun `an unshown request that loses the activity stays permanent`(): TestResult = runTest {
+        val controller: AndroidPermissionController = controller()
+        controller.refuseForGood(CommonPermission.Camera)
+        controller.refuseForGood(CommonPermission.Microphone)
+        val both: List<Permission> = listOf(CommonPermission.Camera, CommonPermission.Microphone)
+        canShow = false
+        changesRationale = false
+        onLaunch = { rationale = null }
+
+        assertEquals(PermissionStatus.PermanentlyDenied, controller.request(CommonPermission.Camera))
+        rationale = false
+        assertEquals(both.associateWith { PermissionStatus.PermanentlyDenied }, controller.request(both))
     }
 
     @Test

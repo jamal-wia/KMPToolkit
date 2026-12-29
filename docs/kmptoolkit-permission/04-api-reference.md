@@ -212,7 +212,9 @@ both platform controllers override all of them.
   nothing to show) it returns that status at once. The exception is an Android runtime permission that
   reads `PermanentlyDenied` (here and in the batch form): the system is still asked, because "Ask every
   time" in settings reads the same. Asking may show nothing; the status then stays `PermanentlyDenied` and
-  nothing new is stored. A grant or a refusal made in the dialog is recorded as usual. On Android, system UI is put on screen only while
+  nothing new is stored. A grant or a refusal made in the dialog is recorded as usual. So call `request`
+  on a user's action, never from a resume: even a silent answer may pause and resume the activity, and a
+  request made on each resume repeats without end. On Android, system UI is put on screen only while
   an activity of the app is resumed; a request made in between - just after a previous answer, or
   before the first resume - waits up to a second for one.
 - **`request(permissions)`** — one entry per distinct permission, in iteration order. On Android every
@@ -252,7 +254,8 @@ both platform controllers override all of them.
 - **`requestSurface`** says what `request` would put on screen while the status is `status`. It does not
   suspend and shows nothing. See [`05-platform-notes.md`](05-platform-notes.md#what-a-request-shows).
 - **`mayPromptWhenPermanentlyDenied`** is `true` when `request` may still show a dialog although the
-  status reads `PermanentlyDenied`: an Android runtime permission asked in a dialog over the app (not
+  status reads `PermanentlyDenied` (for a flow and for decorators, not for a button's label, since it
+  also covers a real permanent denial): an Android runtime permission asked in a dialog over the app (not
   one answered on a settings screen, such as background location from API 30, and not a background one
   whose foreground permission is missing). `false` on iOS and for roles, special accesses, device admins
   and the notification switch. `requestSurface` still answers `None` for `PermanentlyDenied`.
@@ -417,6 +420,7 @@ obstacle:
 | `AwaitingReturnFromSettings` | `start()` | as `refresh()`, except that where a request is what is left it is made |
 | `AwaitingReturnFromSettings(SettingsOnly)` | `start()` / `refresh()`, still settings only, `PermanentlyDenied` and `mayPromptWhenPermanentlyDenied` | `Requesting(SystemDialog)`, then the answer; `PermanentlyDenied` again is still missing after settings |
 | that `Requesting` | caller cancelled, or the controller throws | still missing after settings, per the policy; the exception reaches the caller |
+| any but `Requesting` | `start()` that would end at `NotGranted(PermanentlyDenied)`, and `mayPromptWhenPermanentlyDenied` | `Requesting(SystemDialog)`, then the answer |
 | `AwaitingExplanation` | `explanationAccepted()`, the obstacle changed | what the fresh read decides |
 | `AwaitingExplanation`, next `SystemDialog` / `SystemScreen` | `explanationAccepted()` | `Requesting`, then the answer |
 | `AwaitingExplanation`, next `AppSettings` / `ServiceSettings` | `explanationAccepted()` | `AwaitingReturnFromSettings`, and the screen is opened; if it cannot be, `NotGranted(SettingsUnavailable)` |

@@ -876,7 +876,7 @@ internal class AndroidPermissionController(
         if (dialogs.size < 2) return emptyMap()
 
         val answers: Map<String, Boolean> = launchDialog(dialogs.values.flatten().distinct(), waits)
-            ?: return dialogs.mapValues { (source, _) -> runtimeStatus(source) }
+            ?: return dialogs.mapValues { (source, strings) -> undecided(source, before.getValue(source), strings) }
         return dialogs.mapValues { (source, strings) ->
             settle(source, before.getValue(source), strings, answers.filterKeys { it in strings }, waits)
                 .also { announceResolved(source) }
@@ -932,7 +932,7 @@ internal class AndroidPermissionController(
     ): PermissionStatus {
         // The platform answers an interrupted request with no entries: nothing was decided, so nothing
         // is recorded, and the status is whatever it was.
-        if (answers.isEmpty()) return runtimeStatus(permission)
+        if (answers.isEmpty()) return undecided(permission, before, strings)
         val dialog: RuntimeRule.Dialog = ruleOf(permission) as RuntimeRule.Dialog
         return when (dialog.grantOf(answers)) {
             Grant.Full -> {
@@ -947,8 +947,7 @@ internal class AndroidPermissionController(
 
             Grant.None -> if (before == PermissionStatus.PermanentlyDenied) {
                 awaitRationaleOnce(strings, waits)
-                // With still no activity to ask, nothing was learned: not the "cannot tell" refusal.
-                if (rationaleFor(strings) == null) before else runtimeStatus(permission)
+                undecided(permission, before, strings)
             } else {
                 // Recorded only now, after the dialog actually resolved. Recording it before launching
                 // would turn a dialog that never appeared into a permanent denial the user never made.
@@ -962,6 +961,17 @@ internal class AndroidPermissionController(
             }
         }
     }
+
+    /**
+     * The status after a request that recorded nothing. From `PermanentlyDenied` with no activity to read
+     * the rationale from it stays [before]: nothing was learned, so not the "cannot tell" refusal.
+     */
+    private suspend fun undecided(permission: Permission, before: PermissionStatus, strings: List<String>): PermissionStatus =
+        if (before == PermissionStatus.PermanentlyDenied && rationaleFor(strings) == null) {
+            before
+        } else {
+            runtimeStatus(permission)
+        }
 
     private suspend fun awaitRationaleOnce(strings: List<String>, waits: CallWaits) {
         if (rationaleFor(strings) == null && waits.rationale.compareAndSet(expect = false, update = true)) awaitActivity()

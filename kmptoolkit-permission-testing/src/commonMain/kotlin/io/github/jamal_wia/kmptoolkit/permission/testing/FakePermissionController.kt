@@ -49,6 +49,8 @@ import kotlinx.coroutines.sync.withLock
  *   dialog are answered too, so use [setStatus] if a test needs that. Like the iOS controller, and
  *   unlike the Android one, the fake does not make the next request wait for a cancelled request's
  *   dialog.
+ * - **"Ask every time" is opt-in.** [setMayPromptWhenPermanentlyDenied] makes a permanently denied
+ *   permission one that still takes the scripted answer.
  * - **[observe] follows every change.** A flow from [observe] emits the current status and then every
  *   different status [setStatus], [request] or a changed [defaultStatus] produces — the double's
  *   stand-in for the user changing a permission in settings while the app was away.
@@ -107,6 +109,7 @@ public class FakePermissionController(
     private val requestOutcomes: MutableMap<Permission, PermissionStatus> = mutableMapOf()
     private val availabilities: MutableMap<Permission, PermissionAvailability> = mutableMapOf()
     private val surfaces: MutableMap<Permission, RequestSurface> = mutableMapOf()
+    private val promptingWhenDenied: MutableSet<Permission> = mutableSetOf()
     private val recordedAvailabilityChecks: MutableList<Permission> = mutableListOf()
     private val recordedServiceSettings: MutableList<DeviceService> = mutableListOf()
     private val recordedChecks: MutableList<Permission> = mutableListOf()
@@ -221,6 +224,18 @@ public class FakePermissionController(
         recordedServiceSettings.clear()
     }
 
+    /**
+     * Sets whether [permission] behaves as an Android runtime permission does after "Ask every time": with
+     * `true`, [mayPromptWhenPermanentlyDenied] answers `true` and a request from
+     * [PermissionStatus.PermanentlyDenied] resolves to what [scriptRequest] says; without a script the
+     * status stays, as with a real permanent denial. `false` by default. [requestSurface] is unaffected.
+     */
+    public fun setMayPromptWhenPermanentlyDenied(permission: Permission, mayPrompt: Boolean) {
+        if (mayPrompt) promptingWhenDenied += permission else promptingWhenDenied -= permission
+    }
+
+    override fun mayPromptWhenPermanentlyDenied(permission: Permission): Boolean = permission in promptingWhenDenied
+
     override suspend fun check(permission: Permission): PermissionStatus {
         recordedChecks += permission
         return statusOf(permission)
@@ -283,7 +298,8 @@ public class FakePermissionController(
     }
 
     private fun showsUi(permission: Permission, current: PermissionStatus): Boolean =
-        requestSurface(permission, current) != RequestSurface.None
+        requestSurface(permission, current) != RequestSurface.None ||
+            (current == PermissionStatus.PermanentlyDenied && mayPromptWhenPermanentlyDenied(permission))
 
     /** Stores the scripted outcome when the status still asks for the system UI; otherwise returns it untouched. */
     private fun settle(permission: Permission): PermissionStatus {
@@ -291,7 +307,11 @@ public class FakePermissionController(
         if (!showsUi(permission, current)) return current
         // An unscripted dialog over a limited grant leaves it as it was.
         val outcome: PermissionStatus = requestOutcomes[permission]
-            ?: if (current == PermissionStatus.Limited) return current else PermissionStatus.Granted
+            ?: if (current == PermissionStatus.Limited || current == PermissionStatus.PermanentlyDenied) {
+                return current
+            } else {
+                PermissionStatus.Granted
+            }
         statuses[permission] = outcome
         changed()
         return outcome

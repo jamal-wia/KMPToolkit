@@ -17,4 +17,6 @@ Manifest and `Info.plist` requirements are those of
 - Compose Multiplatform does not restore saved state after a relaunch, so a flow starts at `Idle` again.
   iOS terminates an app when the user changes one of its privacy permissions in Settings, and the next
   `start()` or `refresh()` reads the new grant.
-- Returning from Settings without a change resumes the lifecycle, which refreshes the flow.
+- Returning from Settings without a change resumes the lifecycle, which refreshes the flow. On Android
+  that refresh may make one request first, for a permission that reads permanently denied ("Ask every
+  time" reads the same); the other platforms ask nothing.

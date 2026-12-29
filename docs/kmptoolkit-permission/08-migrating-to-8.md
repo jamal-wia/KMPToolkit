@@ -59,10 +59,12 @@ when (val state = flow.start()) {
 - **Switched-off services are ignored** unless the policy says otherwise, as before.
 - **Android asks again from `PermanentlyDenied`.** `request` now asks the system for a runtime permission
   in that state, because "Ask every time" picked in settings reads the same. A permanent denial is
-  answered with nothing on screen and the status stays.
+  answered with nothing on screen and the status stays. So request on a user's action only: a request made
+  from a resume callback can repeat without end; on resume use `check`, `observe` or `flow.refresh()`.
 - **A return from settings can show a dialog.** After a settings-only trip on Android, `refresh()` makes
   that one request before the flow reports "still missing". Do not cancel `refresh()` because the screen
-  paused; see [`03-guide.md`](03-guide.md#returning-from-settings).
+  paused; see [`03-guide.md`](03-guide.md#returning-from-settings). With `settingsOnly = false`, `start()`
+  makes that request instead.
 
 ## New cases
 

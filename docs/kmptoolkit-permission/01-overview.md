@@ -33,7 +33,7 @@ moments stop it is an [`ExplanationPolicy`](03-guide.md#which-moments-stop-the-f
 |---|---|---|
 | `BeforeFirstRequest` | before the first system dialog | no |
 | `AfterRefusal` | refused once, the system would ask again | when the platform advises it |
-| `SettingsOnly` | the system would show nothing; only Settings can grant | yes |
+| `SettingsOnly` | a request may show nothing; the way forward is Settings | yes |
 | `StillMissingAfterSettings` | back from a system screen without it | no |
 | `BeforeSettingsScreen` | granted on a system screen, so asking leaves the app | yes |
 | `PartialGrant` | granted narrower than asked | no |

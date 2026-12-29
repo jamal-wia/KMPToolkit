@@ -32,6 +32,9 @@ import kotlinx.coroutines.flow.Flow
  *   status, because the OS would show nothing either. The exception is an Android runtime permission
  *   that reads [PermissionStatus.PermanentlyDenied]: the system is still asked, because "Ask every
  *   time" in settings reads the same. Asking may show nothing; the status then stays as it was.
+ *   So call [request] on a user's action, never from a resume callback: even a request answered with
+ *   nothing on screen may pause and resume the activity, which would ask again without end. On resume use
+ *   [check], [observe] or [PermissionRequestFlow.refresh].
  * - **Requests are serialized.** Neither platform shows two permission prompts at once, so a request
  *   made while another is in flight — from any coroutine, for any permission — waits for it to finish
  *   before its own UI is shown.
@@ -139,6 +142,9 @@ public interface PermissionController {
      * after "Ask every time" is picked in system settings it reads like a permanent denial, and only
      * asking tells the two apart (a permanent one is answered at once, with nothing on screen). Does not
      * suspend, never shows UI and never throws.
+     *
+     * Meant for a flow and for decorators, not for choosing a button's label: `true` also covers a real
+     * permanent denial.
      *
      * The default is `false`.
      */

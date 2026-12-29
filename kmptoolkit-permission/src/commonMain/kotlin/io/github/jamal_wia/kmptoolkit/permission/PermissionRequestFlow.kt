@@ -63,6 +63,7 @@ import kotlinx.coroutines.flow.StateFlow
  * | `AwaitingReturnFromSettings` | `start()` | as `refresh()`, except that where a request is what is left it is made |
  * | `AwaitingReturnFromSettings` | `start()` / `refresh()`, still settings only, `PermanentlyDenied` and [PermissionController.mayPromptWhenPermanentlyDenied] | `Requesting(SystemDialog)`, then the answer; `PermanentlyDenied` again is still missing after settings |
  * | that `Requesting` | caller cancelled, or the controller throws | still missing after settings, per the policy; the exception reaches the caller |
+ * | any but `Requesting` | `start()` ending at `NotGranted(PermanentlyDenied)`, `mayPromptWhenPermanentlyDenied` | `Requesting(SystemDialog)`, then the answer |
  * | `AwaitingExplanation` | `explanationAccepted()`, the obstacle changed | what the fresh read decides |
  * | `AwaitingExplanation`, next `SystemDialog` / `SystemScreen` | `explanationAccepted()` | `Requesting`, then the answer |
  * | `AwaitingExplanation`, next `AppSettings` / `ServiceSettings` | `explanationAccepted()` | `AwaitingReturnFromSettings`, and the screen is opened; if it cannot be, `NotGranted(SettingsUnavailable)` |
@@ -153,6 +154,9 @@ public class PermissionRequestFlow(
      * shows the system UI. The other methods that can show it are [explanationAccepted] and, on the
      * return from Settings only, [refresh].
      *
+     * Where the policy sends nobody to Settings (`settingsOnly = false`) and the permission may prompt
+     * although permanently denied, the tap asks once; an unchanged denial ends where it would have.
+     *
      * @return the state reached.
      */
     public suspend fun start(): PermissionFlowState = onTap { before: Published ->
@@ -169,7 +173,11 @@ public class PermissionRequestFlow(
             else -> decisionFor(reading.obstacle)
         }
         when (decision) {
-            is Decision.Show -> moveFrom(before, decision.state)
+            is Decision.Show -> if (asksOnTap(decision, reading)) {
+                prompt(before, RequestSurface.SystemDialog)
+            } else {
+                moveFrom(before, decision.state)
+            }
             is Decision.Prompt -> prompt(before, decision.surface)
         }
     }
@@ -301,6 +309,16 @@ public class PermissionRequestFlow(
         }
         return Decision.Show(stillMissing)
     }
+
+    /**
+     * A tap that would only end at "permanently denied", with a policy that sends nobody to Settings, for
+     * a permission that may still prompt: the app may have sent the user there itself, and picked "Ask
+     * every time" leaves the status as it was. Only for [start]: [refresh] stays silent, so no loop.
+     */
+    private fun asksOnTap(decision: Decision.Show, reading: Reading): Boolean =
+        decision.state == PermissionFlowState.NotGranted(NotGrantedReason.PermanentlyDenied) &&
+            reading.status == PermissionStatus.PermanentlyDenied &&
+            controller.mayPromptWhenPermanentlyDenied(permission)
 
     /**
      * Whether a return from Settings for [trip] leaves something only asking can tell: "Ask every time"

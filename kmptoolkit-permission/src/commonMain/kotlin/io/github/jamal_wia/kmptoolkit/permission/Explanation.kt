@@ -13,7 +13,7 @@ public sealed interface ExplanationMoment {
     /** The user refused once and can still be asked again. */
     public data object AfterRefusal : ExplanationMoment
 
-    /** A request would show nothing: only the app's settings page can change the grant. */
+    /** A request may show nothing: the way forward is the app's settings page. */
     public data object SettingsOnly : ExplanationMoment
 
     /**
