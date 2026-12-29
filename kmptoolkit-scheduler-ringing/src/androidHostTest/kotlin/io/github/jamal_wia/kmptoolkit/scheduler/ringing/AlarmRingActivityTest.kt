@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.view.View
 import android.view.ViewGroup
@@ -19,6 +20,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -395,6 +397,14 @@ class AlarmRingActivityTest {
         }
     }
 
+    /** The screen intent of the alarm `a`, if one was ever made: its data is the id in hex. */
+    private fun RingHarness.madeScreenIntent(): PendingIntent? = PendingIntent.getActivity(
+        app,
+        "a".hashCode(),
+        Intent(app, AlarmRingActivity::class.java).setData(Uri.parse("kmptoolkit-ringing://alarm/0061")),
+        PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+    )
+
     @Test
     fun aLateStartOfAnEndedAlarmOpensNoScreen() = runTest {
         val ring = RingHarness(this)
@@ -405,8 +415,17 @@ class AlarmRingActivityTest {
             Robolectric.buildService(AlarmRingService::class.java).create()
 
         service.get().onStartCommand(start, 0, 1)
-
-        assertEquals(null, shadowOf(service.get()).lastForegroundNotification.fullScreenIntent)
         ring.run()
+
+        assertNull(ring.madeScreenIntent())
+    }
+
+    @Test
+    fun aRingingAlarmHasAScreenIntentOfItsOwn() = runTest {
+        val ring = RingHarness(this)
+
+        ring.ring()
+
+        assertEquals(ring.front().fullScreenIntent, ring.madeScreenIntent())
     }
 }
