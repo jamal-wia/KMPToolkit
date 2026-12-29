@@ -1,0 +1,87 @@
+// Klib ABI Dump
+// Targets: [iosArm64, iosSimulatorArm64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <io.github.jamal-wia:kmptoolkit-scheduler-ringing>
+final enum class io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingingProblem : kotlin/Enum<io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingingProblem> { // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingingProblem|null[0]
+    enum entry AlarmAuthorization // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingingProblem.AlarmAuthorization|null[0]
+    enum entry ExactAlarmAccess // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingingProblem.ExactAlarmAccess|null[0]
+    enum entry ForegroundServicePermission // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingingProblem.ForegroundServicePermission|null[0]
+    enum entry FullScreenIntent // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingingProblem.FullScreenIntent|null[0]
+    enum entry NotificationsOff // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingingProblem.NotificationsOff|null[0]
+    enum entry UnsupportedOsVersion // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingingProblem.UnsupportedOsVersion|null[0]
+    enum entry UsageDescription // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingingProblem.UsageDescription|null[0]
+    enum entry VibratePermission // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingingProblem.VibratePermission|null[0]
+    enum entry WakeLockPermission // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingingProblem.WakeLockPermission|null[0]
+    enum entry WidgetExtension // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingingProblem.WidgetExtension|null[0]
+
+    final val entries // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingingProblem.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingingProblem> // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingingProblem.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingingProblem // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingingProblem.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingingProblem> // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingingProblem.values|values#static(){}[0]
+}
+
+abstract fun interface io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentationResolver { // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentationResolver|null[0]
+    abstract fun presentationFor(io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm): io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentationResolver.presentationFor|presentationFor(io.github.jamal_wia.kmptoolkit.scheduler.ScheduledAlarm){}[0]
+}
+
+abstract interface io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmRinging { // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmRinging|null[0]
+    abstract fun isRinging(kotlin/String): kotlinx.coroutines.flow/Flow<kotlin/Boolean> // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmRinging.isRinging|isRinging(kotlin.String){}[0]
+    abstract suspend fun cancel(kotlin/String) // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmRinging.cancel|cancel(kotlin.String){}[0]
+    abstract suspend fun readiness(): kotlin.collections/Set<io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingingProblem> // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmRinging.readiness|readiness(){}[0]
+    abstract suspend fun snooze(kotlin/String): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmRinging.snooze|snooze(kotlin.String){}[0]
+    abstract suspend fun stop(kotlin/String) // io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmRinging.stop|stop(kotlin.String){}[0]
+}
+
+abstract interface io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPlatformOptions // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPlatformOptions|null[0]
+
+final class io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation { // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation|null[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin/String? = ..., io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingSnooze? = ..., kotlin/Int? = ..., kotlin/String? = ..., io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPlatformOptions? = ...) // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation.<init>|<init>(kotlin.String;kotlin.String;kotlin.String?;io.github.jamal_wia.kmptoolkit.scheduler.ringing.RingSnooze?;kotlin.Int?;kotlin.String?;io.github.jamal_wia.kmptoolkit.scheduler.ringing.RingPlatformOptions?){}[0]
+
+    final val body // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation.body|{}body[0]
+        final fun <get-body>(): kotlin/String? // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation.body.<get-body>|<get-body>(){}[0]
+    final val platform // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation.platform|{}platform[0]
+        final fun <get-platform>(): io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPlatformOptions? // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation.platform.<get-platform>|<get-platform>(){}[0]
+    final val snooze // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation.snooze|{}snooze[0]
+        final fun <get-snooze>(): io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingSnooze? // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation.snooze.<get-snooze>|<get-snooze>(){}[0]
+    final val soundFileName // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation.soundFileName|{}soundFileName[0]
+        final fun <get-soundFileName>(): kotlin/String? // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation.soundFileName.<get-soundFileName>|<get-soundFileName>(){}[0]
+    final val stopLabel // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation.stopLabel|{}stopLabel[0]
+        final fun <get-stopLabel>(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation.stopLabel.<get-stopLabel>|<get-stopLabel>(){}[0]
+    final val tintArgb // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation.tintArgb|{}tintArgb[0]
+        final fun <get-tintArgb>(): kotlin/Int? // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation.tintArgb.<get-tintArgb>|<get-tintArgb>(){}[0]
+    final val title // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation.title|{}title[0]
+        final fun <get-title>(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation.title.<get-title>|<get-title>(){}[0]
+
+    final fun component1(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation.component1|component1(){}[0]
+    final fun component2(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation.component2|component2(){}[0]
+    final fun component3(): kotlin/String? // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation.component3|component3(){}[0]
+    final fun component4(): io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingSnooze? // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation.component4|component4(){}[0]
+    final fun component5(): kotlin/Int? // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation.component5|component5(){}[0]
+    final fun component6(): kotlin/String? // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation.component6|component6(){}[0]
+    final fun component7(): io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPlatformOptions? // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation.component7|component7(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/String = ..., kotlin/String? = ..., io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingSnooze? = ..., kotlin/Int? = ..., kotlin/String? = ..., io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPlatformOptions? = ...): io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation.copy|copy(kotlin.String;kotlin.String;kotlin.String?;io.github.jamal_wia.kmptoolkit.scheduler.ringing.RingSnooze?;kotlin.Int?;kotlin.String?;io.github.jamal_wia.kmptoolkit.scheduler.ringing.RingPlatformOptions?){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation.toString|toString(){}[0]
+}
+
+final class io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingSnooze { // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingSnooze|null[0]
+    constructor <init>(kotlin/String, kotlin.time/Duration) // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingSnooze.<init>|<init>(kotlin.String;kotlin.time.Duration){}[0]
+
+    final val duration // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingSnooze.duration|{}duration[0]
+        final fun <get-duration>(): kotlin.time/Duration // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingSnooze.duration.<get-duration>|<get-duration>(){}[0]
+    final val label // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingSnooze.label|{}label[0]
+        final fun <get-label>(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingSnooze.label.<get-label>|<get-label>(){}[0]
+
+    final fun component1(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingSnooze.component1|component1(){}[0]
+    final fun component2(): kotlin.time/Duration // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingSnooze.component2|component2(){}[0]
+    final fun copy(kotlin/String = ..., kotlin.time/Duration = ...): io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingSnooze // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingSnooze.copy|copy(kotlin.String;kotlin.time.Duration){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingSnooze.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingSnooze.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingSnooze.toString|toString(){}[0]
+}

@@ -21,7 +21,9 @@ public sealed interface AlarmDelivery {
      * [AlarmClockUnavailable.NotConfigured].
      *
      * It does not ring by itself on Android: the [AlarmHandler] runs as for any other alarm and shows
-     * the ringing UI. It is not a promise against a vendor's power manager either.
+     * the ringing UI. Ringing until stopped, with snooze, is what the separate
+     * `kmptoolkit-scheduler-ringing` module is for. It is not a promise against a vendor's power
+     * manager either.
      *
      * @param whenUnavailable what to do when an alarm clock cannot be armed.
      */
