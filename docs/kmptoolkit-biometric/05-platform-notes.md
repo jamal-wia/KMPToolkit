@@ -98,6 +98,11 @@ Cancelling `authenticate` is safe from any thread, at any moment: a cancellation
 sheet has been started stops it from appearing, and one that arrives later dismisses it, with no result
 delivered. The prompt itself is always driven on the main thread.
 
+### Fingerprint on Android 9 and older needs a matching `androidx.core`
+
+There `androidx.biometric` reaches the fingerprint sensor through a class of `androidx.core` that versions 1.18 and 1.19
+left empty: with either of them the gate finds no usable sensor. Resolve `androidx.core` 1.20.0 or newer.
+
 ### Authenticator strength
 
 `BIOMETRIC_ONLY` maps to `BIOMETRIC_STRONG` by default and never silently to `BIOMETRIC_WEAK`. The weak
