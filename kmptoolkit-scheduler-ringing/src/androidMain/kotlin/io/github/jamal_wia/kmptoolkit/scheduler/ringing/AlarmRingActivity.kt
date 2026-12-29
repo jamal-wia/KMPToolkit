@@ -122,6 +122,12 @@ internal class AlarmRingActivity : Activity() {
         known = current.core.ringing.value.rings.map { it.id }.toSet()
     }
 
+    /**
+     * Draws the latest state. One accepted gap: when the service's own alarm ends and a new one is added
+     * within one main-thread turn, the service moves its notification to the new alarm, an update that
+     * opens no screen. That alarm still sounds; closing the gap would cost a duplicate notification or a
+     * moment out of the foreground.
+     */
     private fun render() {
         val current: RingController = controller ?: return
         val alarm: ScheduledAlarm = opened ?: return
@@ -202,6 +208,7 @@ internal class AlarmRingActivity : Activity() {
      */
     private inner class Views {
 
+        private val root = LinearLayout(this@AlarmRingActivity)
         private val texts = LinearLayout(this@AlarmRingActivity)
         private val title: TextView
         private val body: TextView
@@ -250,8 +257,9 @@ internal class AlarmRingActivity : Activity() {
                 }
             }
 
-            val root = LinearLayout(context)
             root.orientation = LinearLayout.VERTICAL
+            // Until there is something to write, so that no blank button is seen or read out.
+            root.visibility = View.INVISIBLE
             root.fitsSystemWindows = true
             root.addView(scroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
             root.addView(buttons, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -260,6 +268,7 @@ internal class AlarmRingActivity : Activity() {
 
         fun show(content: Content) {
             val presentation: RingPresentation = content.presentation
+            root.visibility = View.VISIBLE
             write(title, presentation.title)
             write(body, presentation.body)
             write(snooze, presentation.snooze?.label)

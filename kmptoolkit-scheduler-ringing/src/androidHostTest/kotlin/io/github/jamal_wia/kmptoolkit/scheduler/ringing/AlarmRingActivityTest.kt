@@ -442,9 +442,12 @@ class AlarmRingActivityTest {
         val screen: ActivityController<AlarmRingActivity> =
             Robolectric.buildActivity(AlarmRingActivity::class.java, shadowOf(intent).savedIntent).setup()
         assertEquals(0, asked)
+        assertTrue(screen.buttons().none { it.isShown })
         ring.run()
+        shadowOf(Looper.getMainLooper()).idle()
 
         assertEquals(1, asked)
+        assertTrue(screen.buttons().all { it.isShown })
         assertEquals(listOf("snooze", "stop"), screen.buttons().map { it.text.toString() })
     }
 
