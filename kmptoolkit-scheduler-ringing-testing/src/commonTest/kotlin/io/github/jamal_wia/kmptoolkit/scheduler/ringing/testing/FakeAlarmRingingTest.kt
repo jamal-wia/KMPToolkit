@@ -1,5 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing
 
+import io.github.jamal_wia.kmptoolkit.scheduler.AlarmClockFallback
+import io.github.jamal_wia.kmptoolkit.scheduler.AlarmDelivery
 import io.github.jamal_wia.kmptoolkit.scheduler.AlarmNotification
 import io.github.jamal_wia.kmptoolkit.scheduler.AlarmScheduler
 import io.github.jamal_wia.kmptoolkit.scheduler.ScheduledAlarm
@@ -16,6 +18,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.toList
@@ -23,6 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 
 /** Derived from the contract of [AlarmRinging] and [RingPresentationResolver]. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -115,11 +120,12 @@ class FakeAlarmRingingTest {
         ringing.fire(alarm())
         ringing.snooze("wake")
         ringing.fire(alarm(fireAt = 500L))
+        scheduler.schedule(alarm(fireAt = 900L)) // the app arms the next occurrence
 
         ringing.stop("wake")
 
         assertEquals(setOf("wake"), ringing.snoozed.keys)
-        assertEquals(listOf("wake"), scheduler.armed.map { it.id })
+        assertEquals(listOf(900L), scheduler.armed.map { it.fireAtEpochMillis })
     }
 
     @Test
@@ -231,16 +237,19 @@ class FakeAlarmRingingTest {
     }
 
     @Test
-    fun aThrowingSchedulerStillEndsTheRing() = runTest {
+    fun aThrowingSchedulerEndsTheRingButLeavesThePendingSnooze() = runTest {
         val recording = RecordingAlarmScheduler()
         val failing: AlarmScheduler = object : AlarmScheduler by recording {
             override suspend fun cancel(id: String): Unit = error("refused")
         }
         val ringing = FakeAlarmRinging(snoozable, failing)
         ringing.fire(alarm())
+        ringing.snooze("wake")
+        ringing.fire(alarm(fireAt = 500L))
 
         assertFailsWith<IllegalStateException> { ringing.cancel("wake") }
         assertEquals(emptyList(), ringing.ringing)
+        assertEquals(setOf("wake"), ringing.snoozed.keys)
     }
 
     @Test
@@ -316,6 +325,102 @@ class FakeAlarmRingingTest {
 
         assertEquals(setOf(RingingProblem.NotificationsOff, RingingProblem.ExactAlarmAccess), ringing.readiness())
         assertEquals(listOf("wake"), ringing.ringingIds)
+    }
+
+    @Test
+    fun aSnoozeIsAnAlarmClockWhateverTheAlarmWas() = runTest {
+        val ringing = FakeAlarmRinging(snoozable)
+        val strict = AlarmDelivery.AlarmClock(AlarmClockFallback.Fail)
+        ringing.fire(alarm("standard"))
+        ringing.fire(alarm("clock").copy(delivery = strict))
+
+        ringing.snooze("standard")
+        ringing.snooze("clock")
+
+        assertEquals(AlarmDelivery.AlarmClock(), ringing.snoozed.getValue("standard").delivery)
+        assertEquals(strict, ringing.snoozed.getValue("clock").delivery)
+    }
+
+    @Test
+    fun aSecondSnoozeOfAnIdReplacesThePendingOne() = runTest {
+        var now = 0L
+        val ringing = FakeAlarmRinging(snoozable, nowEpochMillis = { now })
+        ringing.fire(alarm())
+        ringing.snooze("wake")
+        ringing.fire(alarm(fireAt = 500L))
+        now = 1_000L
+
+        assertTrue(ringing.snooze("wake"))
+
+        assertEquals(listOf(1_000L + nineMinutes), ringing.snoozed.values.map { it.fireAtEpochMillis })
+    }
+
+    @Test
+    fun aCancelWhileTheResolverRunsWins() = runTest {
+        var cancelDuringResolution = false
+        var ringing: FakeAlarmRinging? = null
+        val seen: MutableList<Boolean> = mutableListOf()
+        ringing = FakeAlarmRinging({
+            if (cancelDuringResolution) launch(start = CoroutineStart.UNDISPATCHED) { ringing!!.cancel(it.id) }
+            snoozable.presentationFor(it)
+        })
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { ringing.isRinging("wake").toList(seen) }
+        ringing.fire(alarm())
+        ringing.snooze("wake")
+        cancelDuringResolution = true
+
+        assertFalse(ringing.fireSnooze("wake"))
+        ringing.fire(alarm())
+
+        assertEquals(emptyList(), ringing.ringing)
+        assertEquals(emptyMap(), ringing.snoozed)
+        assertEquals(listOf(false, true, false), seen)
+    }
+
+    @Test
+    fun aStopWhileTheResolverRunsIsANoOpAndTheAlarmRings() = runTest {
+        var ringing: FakeAlarmRinging? = null
+        ringing = FakeAlarmRinging({
+            launch(start = CoroutineStart.UNDISPATCHED) { ringing!!.stop(it.id) }
+            snoozable.presentationFor(it)
+        })
+
+        ringing.fire(alarm())
+
+        assertEquals(listOf("wake"), ringing.stopCalls)
+        assertEquals(listOf("wake"), ringing.ringingIds)
+    }
+
+    @Test
+    fun nothingIsLostUnderParallelUse() = runTest {
+        val ringing = FakeAlarmRinging(snoozable)
+        val ids: List<String> = List(500) { "alarm-$it" }
+
+        withContext(Dispatchers.Default) {
+            ids.forEach { id ->
+                launch {
+                    ringing.fire(alarm(id))
+                    ringing.snooze(id)
+                    ringing.fireSnooze(id)
+                    ringing.stop(id)
+                }
+            }
+        }
+
+        assertEquals(emptyList(), ringing.ringing)
+        assertEquals(emptyMap(), ringing.snoozed)
+        assertEquals(ids.toSet(), ringing.snoozeCalls.toSet())
+        assertEquals(ids.size, ringing.stopCalls.size)
+    }
+
+    @Test
+    fun laterEditsOfTheScriptedProblemsDoNotReachTheFake() = runTest {
+        val ringing = FakeAlarmRinging(snoozable)
+        val problems: MutableSet<RingingProblem> = mutableSetOf(RingingProblem.NotificationsOff)
+        ringing.problems = problems
+        problems.clear()
+
+        assertEquals(setOf(RingingProblem.NotificationsOff), ringing.readiness())
     }
 
     @Test

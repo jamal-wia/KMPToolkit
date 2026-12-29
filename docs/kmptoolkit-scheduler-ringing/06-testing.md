@@ -12,7 +12,9 @@ dependencies {
 
 ## Ring, then act
 
-Nothing rings by itself. The test says when an alarm fires:
+Nothing rings by itself. The test says when an alarm fires, and the presentation is resolved then, as on Android. iOS
+resolves it when the alarm is scheduled, so in a test of shared code do not rely on a change of language or settings
+between scheduling and firing.
 
 ```kotlin
 val ringing = FakeAlarmRinging(presentation = myPresentations, nowEpochMillis = { 0L })
@@ -34,6 +36,14 @@ ringing.fireSnooze(wakeUp.id) // it rings again
 | `problems = setOf(RingingProblem.NotificationsOff)` | `readiness()` answers it; alarms still ring |
 | A presentation without `snooze` | `snooze` answers `false` |
 
+A scheduler scripted to fail does not refuse a snooze; set `refuseSnooze` as well.
+
+## Ended without your code
+
+The user can end a ring on the notification or, on iOS, on the system's screen, and an Android ring can reach its limit.
+Your code only sees `isRinging` turn `false`. To test that, call `stop` or `snooze` from the test and then
+`clearRecordings()`.
+
 ## The armed alarm
 
 Pass the scheduler your code arms alarms with, and `cancel` removes the alarm from it, as the real ringing does:
@@ -43,13 +53,18 @@ val scheduler = RecordingAlarmScheduler() // from kmptoolkit-scheduler-testing
 val ringing = FakeAlarmRinging(presentation = myPresentations, scheduler = scheduler)
 ```
 
+- A fired alarm stays in `armed`, although a real one is gone once it has fired. Assert that your code armed the next
+  occurrence through `scheduleCalls` or the new fire time.
+- Assert on `armed`, not `cancelledIds`: the real ringing also cancels a snooze id of its own, through `cancelAll`.
+- If the scheduler's `cancel` throws, the ring ends and a pending snooze stays.
+
 ## API
 
 | Member | Contract |
 |---|---|
 | `FakeAlarmRinging(presentation, scheduler = null, nowEpochMillis = { 0 })` | `nowEpochMillis` is where a snooze counts from; no real clock is read. |
-| `fire(alarm)` | Rings it. An id that rings stays one ring, in its place; its pending snooze stays. |
-| `fireSnooze(id)` | Rings the pending snooze of `id`; `false` if there is none. |
+| `fire(alarm)` | Rings it. An id that rings stays one ring, in its place; its pending snooze stays. A `cancel` while the resolver runs wins. |
+| `fireSnooze(id)` | Rings the pending snooze of `id`; `false` if there is none or it was cancelled meanwhile. |
 | `ringing` | `FakeRing(alarm, presentation)` of everything ringing, oldest first. |
 | `snoozed` | Pending snoozes by the app id; `fireAtEpochMillis` is when each rings. |
 | `stopCalls`, `snoozeCalls`, `cancelCalls` | The ids asked for, whatever the outcome. |
@@ -59,4 +74,5 @@ val ringing = FakeAlarmRinging(presentation = myPresentations, scheduler = sched
 ## What it does not do
 
 It makes no sound, shows nothing, has no time limit of a ring and ignores platform options. A snooze is kept in
-`snoozed`; it is not armed on the scheduler.
+`snoozed`; it is not armed on the scheduler. The fake may be used from several coroutines; the scheduler and resolver you
+pass must be safe for that themselves (`RecordingAlarmScheduler` is not thread-safe).
