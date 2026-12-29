@@ -37,6 +37,24 @@ class SchedulerDocumentedShapeAdversarialTest {
     }
 
     @Test
+    fun `delivery comes after the payload and defaults to standard - an alarm clock falls back by default`() {
+        assertEquals(AlarmDelivery.Standard, ScheduledAlarm("id", "TYPE", 0L, notification).delivery)
+        val clock: AlarmDelivery = AlarmDelivery.AlarmClock()
+        assertEquals(clock, ScheduledAlarm("id", "TYPE", 0L, notification, emptyMap(), clock).delivery)
+        assertEquals(AlarmClockFallback.Standard, AlarmDelivery.AlarmClock().whenUnavailable)
+        assertEquals(listOf("Standard", "Fail"), AlarmClockFallback.entries.map { it.name })
+    }
+
+    @Test
+    fun `FellBack holds only an exact or inexact result`() {
+        val reason: AlarmClockUnavailable = AlarmClockUnavailable.LimitReached
+        assertFailsWith<IllegalArgumentException> { AlarmScheduleResult.FellBack(reason, AlarmScheduleResult.AlarmClock) }
+        assertFailsWith<IllegalArgumentException> {
+            AlarmScheduleResult.FellBack(reason, AlarmScheduleResult.FellBack(reason, AlarmScheduleResult.Exact))
+        }
+    }
+
+    @Test
     fun `AlarmSchedulerConfig positional order and the printed key defaults`() {
         val defaults = AlarmSchedulerConfig()
         assertNull(defaults.alarmIntentScheme)
@@ -55,27 +73,33 @@ class SchedulerDocumentedShapeAdversarialTest {
         assertEquals(listOf("EXACT_ALARM_PERMISSION_MISSING", "EXACT_ALARM_PERMISSION_REVOKED"), InexactReason.entries.map { it.name })
         val failures: List<AlarmFailure> = listOf(
             AlarmFailure.NotificationPermissionDenied, AlarmFailure.SchedulerUnavailable, AlarmFailure.PlatformError(null),
+            AlarmFailure.AlarmClockNotAvailable(AlarmClockUnavailable.NotConfigured),
         )
         val names: List<String> = failures.map { failure: AlarmFailure ->
             when (failure) {
                 AlarmFailure.NotificationPermissionDenied -> "denied"
                 AlarmFailure.SchedulerUnavailable -> "unavailable"
                 is AlarmFailure.PlatformError -> "platform"
+                is AlarmFailure.AlarmClockNotAvailable -> "clock"
             }
         }
-        assertEquals(3, names.toSet().size)
+        assertEquals(4, names.toSet().size)
         val results: List<AlarmScheduleResult> = listOf(
             AlarmScheduleResult.Exact,
             AlarmScheduleResult.Inexact(InexactReason.EXACT_ALARM_PERMISSION_MISSING),
             AlarmScheduleResult.Failed(AlarmFailure.PlatformError("x")),
+            AlarmScheduleResult.AlarmClock,
+            AlarmScheduleResult.FellBack(AlarmClockUnavailable.PermissionDenied, AlarmScheduleResult.Exact),
         )
         assertEquals(
-            listOf("exact", "inexact", "failed"),
+            listOf("exact", "inexact", "failed", "clock", "fellback"),
             results.map { result: AlarmScheduleResult ->
                 when (result) {
                     AlarmScheduleResult.Exact -> "exact"
                     is AlarmScheduleResult.Inexact -> "inexact"
                     is AlarmScheduleResult.Failed -> "failed"
+                    AlarmScheduleResult.AlarmClock -> "clock"
+                    is AlarmScheduleResult.FellBack -> "fellback"
                 }
             },
         )

@@ -21,15 +21,116 @@ A reconcile pass is usually the simplest correct design: on every app start, can
 table says is stale and re-schedule everything still in the future. Re-scheduling an id that is
 already armed replaces it, so a reconcile pass is idempotent and cheap.
 
+## Choosing a delivery
+
+`ScheduledAlarm.delivery` is set per alarm:
+
+| Delivery | Use for | Android |
+|---|---|---|
+| `AlarmDelivery.Standard` (default) | reminders, nudges, deadlines | `setExactAndAllowWhileIdle` |
+| `AlarmDelivery.AlarmClock()` | something the user set as an alarm and expects to wake them | `setAlarmClock` |
+
+An alarm clock is the strongest request Android has: the system does not move it and leaves low-power modes to
+deliver it. It is also visible (the system may show it as the next alarm, and tapping that opens your
+`AlarmShowIntentResolver`'s intent, the launcher activity by default) and it costs battery, so do not use it for
+ordinary reminders. It is **not** a promise: a force-stop or reboot still drops it, and a vendor's power manager may
+still interfere. It does not ring by itself either; see [the ringing recipe](#ringing-android).
+
+When it cannot be armed, `whenUnavailable` decides: `AlarmClockFallback.Standard` (default) arms the standard alarm
+and answers `FellBack(reason, armed)`; `AlarmClockFallback.Fail` changes nothing and answers
+`Failed(AlarmClockNotAvailable(reason))`.
+
+```kotlin
+val result: AlarmScheduleResult = scheduler.schedule(
+    alarm.copy(delivery = AlarmDelivery.AlarmClock(whenUnavailable = AlarmClockFallback.Fail)),
+)
+```
+
+## Ringing (Android)
+
+The library arms the alarm and runs your handler; ringing is the handler's job. A high-importance channel with the
+alarm audio usage, a full-screen notification of category alarm, stop and snooze are enough for most apps. Your app
+declares `POST_NOTIFICATIONS` (and requests it) and `USE_FULL_SCREEN_INTENT`; since Android 14 the latter is not granted
+to every app, and without it the notification shows as a heads-up (`kmptoolkit-permission` has
+`FullScreenNotifications`). Android keeps a channel's sound as first created, so use a channel only alarms post to.
+
+```kotlin
+class RingingAlarmHandler(private val context: Context) : AlarmHandler {
+
+    override val type: String = "WAKE_UP"
+
+    override suspend fun onFire(alarm: ScheduledAlarm) {
+        val manager: NotificationManagerCompat = NotificationManagerCompat.from(context)
+        manager.createNotificationChannel(
+            NotificationChannelCompat.Builder(alarm.notification.channelId, NotificationManagerCompat.IMPORTANCE_HIGH)
+                .setName(context.getString(R.string.alarm_channel_name))
+                .setSound(
+                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+                    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build(),
+                )
+                .build(),
+        )
+        val screen: PendingIntent = PendingIntent.getActivity(
+            context,
+            0,
+            Intent(context, RingingActivity::class.java).setData(Uri.fromParts("alarm", alarm.id, null)),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val notification: Notification = NotificationCompat.Builder(context, alarm.notification.channelId)
+            .setSmallIcon(R.drawable.ic_alarm)
+            .setContentTitle(alarm.notification.title)
+            .setContentText(alarm.notification.body)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setFullScreenIntent(screen, true)
+            .setContentIntent(screen)
+            .setOngoing(true)
+            .build()
+        // Keep the sound repeating until the user answers.
+        notification.flags = notification.flags or Notification.FLAG_INSISTENT
+        if (manager.areNotificationsEnabled()) manager.notify(alarm.id, RINGING_NOTIFICATION_ID, notification)
+    }
+
+    companion object {
+        const val RINGING_NOTIFICATION_ID: Int = 3
+    }
+}
+```
+
+In `RingingActivity` (which needs `android:showWhenLocked` and `android:turnScreenOn` in the manifest, or the matching
+`Activity` calls), stop and snooze are:
+
+```kotlin
+fun stop(context: Context, id: String) {
+    NotificationManagerCompat.from(context).cancel(id, RingingAlarmHandler.RINGING_NOTIFICATION_ID)
+}
+
+suspend fun snooze(context: Context, scheduler: AlarmScheduler, alarm: ScheduledAlarm) {
+    stop(context, alarm.id)
+    scheduler.schedule(alarm.copy(fireAtEpochMillis = System.currentTimeMillis() + SNOOZE_MILLIS))
+}
+```
+
+Put what `snooze` needs (id, type, texts, channel) into the activity's intent, or read it from your own alarm table by
+the id. `alarm.copy` keeps the delivery, so a snoozed alarm clock stays one.
+
+For ringing that must outlive the notification's own sound (a volume ramp, vibration patterns, a long melody), start a
+foreground service from `onFire`; an exact alarm is one of the cases in which Android allows that from the background.
+The service type and its permission are your app's choice and declaration.
+
 ## Deciding what to do about an inexact result
 
-`schedule` returns three shapes:
+`schedule` returns these shapes:
 
 | Result | Armed? | Meaning |
 |---|---|---|
 | `AlarmScheduleResult.Exact` | yes | Fires at the requested instant. |
 | `AlarmScheduleResult.Inexact(reason)` | yes | Fires, but the OS may delay it — typically minutes. |
-| `AlarmScheduleResult.Failed(reason)` | no | Nothing will fire. |
+| `AlarmScheduleResult.AlarmClock` | yes | Armed as an alarm clock, as asked. |
+| `AlarmScheduleResult.FellBack(reason, armed)` | yes | No alarm clock; `armed` (`Exact` or `Inexact`) was armed instead. |
+| `AlarmScheduleResult.Failed(reason)` | no | Nothing new will fire. |
+
+`Exact`, `Inexact`, `AlarmClock` and `FellBack` are all `AlarmScheduleResult.Armed`.
 
 `Inexact` is the interesting one, and only you can judge it:
 
@@ -144,6 +245,18 @@ class ReArmAlarmsReceiver : BroadcastReceiver() {
         }
     }
 }
+```
+
+The same pass belongs in a receiver of `AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED` (Android
+12+, sent when the access is **granted**): revoking exact-alarm access deletes the app's exact alarms, alarm clocks
+included, with no broadcast at that moment, so re-scheduling on grant is what brings them back.
+
+```xml
+<receiver android:name=".ReArmOnExactAccessReceiver" android:exported="false">
+    <intent-filter>
+        <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+    </intent-filter>
+</receiver>
 ```
 
 This deliberately stays in your app: the permission would otherwise be merged into every consumer's

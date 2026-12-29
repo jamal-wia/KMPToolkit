@@ -20,6 +20,11 @@ internal object AlarmIntents {
     private const val EXTRA_BODY = AlarmExtraNames.BODY
     private const val EXTRA_CHANNEL = AlarmExtraNames.CHANNEL
     private const val EXTRA_PAYLOAD = AlarmExtraNames.PAYLOAD
+    private const val EXTRA_DELIVERY = AlarmExtraNames.DELIVERY
+
+    // Values of EXTRA_DELIVERY. A wire format: an armed alarm outlives the app version that wrote it.
+    private const val DELIVERY_CLOCK_OR_STANDARD = "alarm_clock:standard"
+    private const val DELIVERY_CLOCK_OR_FAIL = "alarm_clock:fail"
 
     /**
      * The explicit-component broadcast intent carrying the whole alarm.
@@ -38,6 +43,17 @@ internal object AlarmIntents {
             putExtra(EXTRA_BODY, alarm.notification.body)
             putExtra(EXTRA_CHANNEL, alarm.notification.channelId)
             putExtra(EXTRA_PAYLOAD, alarm.payload.toBundle())
+            // Not written for Standard, whose intent is then the one earlier versions wrote.
+            val delivery: AlarmDelivery = alarm.delivery
+            if (delivery is AlarmDelivery.AlarmClock) {
+                putExtra(
+                    EXTRA_DELIVERY,
+                    when (delivery.whenUnavailable) {
+                        AlarmClockFallback.Standard -> DELIVERY_CLOCK_OR_STANDARD
+                        AlarmClockFallback.Fail -> DELIVERY_CLOCK_OR_FAIL
+                    },
+                )
+            }
         }
 
     /**
@@ -77,6 +93,11 @@ internal object AlarmIntents {
                 channelId = intent.getStringExtra(EXTRA_CHANNEL).orEmpty(),
             ),
             payload = intent.getBundleExtra(EXTRA_PAYLOAD).toStringMap(),
+            delivery = when (intent.getStringExtra(EXTRA_DELIVERY)) {
+                DELIVERY_CLOCK_OR_STANDARD -> AlarmDelivery.AlarmClock(AlarmClockFallback.Standard)
+                DELIVERY_CLOCK_OR_FAIL -> AlarmDelivery.AlarmClock(AlarmClockFallback.Fail)
+                else -> AlarmDelivery.Standard
+            },
         )
     }
 

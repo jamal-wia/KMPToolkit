@@ -222,4 +222,25 @@ class AlarmWireFormatFixtureAdversarialTest {
         )
         assertTrue(found != null, "the lookup of the earlier version still resolves the armed alarm")
     }
+
+    @Test
+    fun `the delivery extra of an alarm clock is pinned - an earlier alarm without it reads as standard`() {
+        val scheduler: AlarmScheduler = createAlarmScheduler(context)
+        val notification = AlarmNotification("t", "b", "c")
+        for ((fallback: AlarmClockFallback, wire: String) in listOf(
+            AlarmClockFallback.Standard to "alarm_clock:standard",
+            AlarmClockFallback.Fail to "alarm_clock:fail",
+        )) {
+            runBlocking {
+                scheduler.schedule(
+                    ScheduledAlarm("pin", "T", 9_000_000_000_000L, notification, delivery = AlarmDelivery.AlarmClock(fallback)),
+                )
+            }
+            val armed: Intent = shadowOf(requireNotNull(shadowAlarmManager.scheduledAlarms.single().operation)).savedIntent
+            assertEquals(wire, armed.getStringExtra("kmptoolkit_alarm_delivery"))
+        }
+        val earlier: Intent = shadowOf(armAsEarlierVersion("old")).savedIntent
+        val keys: AlarmIntentKeys = AlarmIntentKeys.from(AlarmSchedulerConfig(), context.packageName)
+        assertEquals(AlarmDelivery.Standard, AlarmIntents.fromIntent(earlier, keys)?.delivery)
+    }
 }

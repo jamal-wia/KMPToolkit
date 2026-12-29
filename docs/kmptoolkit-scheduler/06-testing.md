@@ -52,11 +52,14 @@ fun `a downgraded alarm is surfaced to the user`() = runTest {
 
 | Member | Meaning |
 |---|---|
-| `resultFor: (ScheduledAlarm) -> AlarmScheduleResult` | Decides what `schedule` returns. Assignable mid-test, so one instance can succeed for some alarms and fail for others. Defaults to `Exact`. |
+| `resultFor: (ScheduledAlarm) -> AlarmScheduleResult` | Decides what `schedule` returns. Assignable mid-test, so one instance can succeed for some alarms and fail for others. By default every alarm succeeds as asked: `AlarmClock` for `AlarmDelivery.AlarmClock`, `Exact` otherwise. |
 | `armed: List<ScheduledAlarm>` | Currently armed alarms, in the order their ids were first scheduled. |
 | `scheduleCalls: List<ScheduledAlarm>` | Every `schedule` call in order, including replacements and failures, each as it was at the call. |
 | `cancelledIds: List<String>` | Every id passed to `cancel` / `cancelAll`, including ids that were never armed. |
 | `clear()` | Drops recordings and armed alarms; leaves `resultFor` alone. |
+
+The alarm-clock answers are scripted the same way, for example
+`resultFor = { AlarmScheduleResult.FellBack(AlarmClockUnavailable.PermissionDenied, AlarmScheduleResult.Exact) }`.
 
 It mirrors the real schedulers where it matters: scheduling an id that is already armed **replaces**
 it, and an alarm whose result is `Failed` is **not** armed — it appears in `scheduleCalls` only.

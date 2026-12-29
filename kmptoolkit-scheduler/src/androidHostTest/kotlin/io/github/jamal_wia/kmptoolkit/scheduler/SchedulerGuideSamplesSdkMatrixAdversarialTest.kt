@@ -89,6 +89,8 @@ class SchedulerGuideSamplesSdkMatrixAdversarialTest {
             AlarmScheduleResult.Exact -> "exact"
             is AlarmScheduleResult.Inexact -> "inexact ${result.reason}"
             is AlarmScheduleResult.Failed -> "failed ${result.reason}"
+            AlarmScheduleResult.AlarmClock -> "alarm clock"
+            is AlarmScheduleResult.FellBack -> "fell back ${result.reason}"
         }
         val expected: String =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "inexact EXACT_ALARM_PERMISSION_MISSING" else "exact"

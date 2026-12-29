@@ -126,11 +126,15 @@ val result: AlarmScheduleResult = scheduler.schedule(
 )
 
 when (result) {
-    AlarmScheduleResult.Exact -> Unit
+    AlarmScheduleResult.Exact, AlarmScheduleResult.AlarmClock -> Unit
+    is AlarmScheduleResult.FellBack -> markNotAnAlarmClock(result.reason)
     is AlarmScheduleResult.Inexact -> markMayBeLate(result.reason)
     is AlarmScheduleResult.Failed -> markNotScheduled(result.reason)
 }
 ```
+
+`AlarmClock` and `FellBack` only come back for an alarm that asked for an alarm clock with
+`delivery = AlarmDelivery.AlarmClock()`; see [Choosing a delivery](03-guide.md#choosing-a-delivery).
 
 Cancelling takes the same id:
 

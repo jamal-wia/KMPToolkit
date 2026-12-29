@@ -48,7 +48,8 @@ internal class SchedulerDocsNewcomerSamples {
         suspend fun scheduleAndHandle(lessonId: String) {
             val result: AlarmScheduleResult = scheduler.schedule(studyAlarm(lessonId, 1_700_000_000_000L))
             when (result) {
-                AlarmScheduleResult.Exact -> Unit
+                AlarmScheduleResult.Exact, AlarmScheduleResult.AlarmClock -> Unit
+                is AlarmScheduleResult.FellBack -> marks += "markNotAnAlarmClock:${result.reason}"
                 is AlarmScheduleResult.Inexact -> marks += "markMayBeLate:${result.reason}"
                 is AlarmScheduleResult.Failed -> marks += "markNotScheduled:${result.reason}"
             }

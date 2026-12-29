@@ -18,6 +18,10 @@ reshaped around the moments an app explains. Migration recipes:
 
 ### Breaking
 
+- `kmptoolkit-scheduler`: `AlarmScheduleResult` gains `AlarmClock` and `FellBack` and the `Armed` supertype, and
+  `AlarmFailure` gains `AlarmClockNotAvailable`, so an exhaustive `when` over either needs the new branches. They are
+  only answered to an alarm that asks for `AlarmDelivery.AlarmClock`. `ScheduledAlarm` has a new last property,
+  `delivery`, and `kmptoolkit_alarm_delivery` is now a reserved name that `AlarmSchedulerConfig` rejects.
 - `kmptoolkit-audio-recorder`: `AudioRecorder` is rebuilt. `prepare(RecordingRequest)` returns `PreparedRecording`;
   `stop()` returns `RecordingResult`; `levelSamples` is replaced by `levelReadings`; `audio`, `events`, `input` and
   `processing` are new; implementing the interface needs the `ToolkitInheritanceApi` opt-in.
@@ -80,6 +84,12 @@ reshaped around the moments an app explains. Migration recipes:
 
 ### Added
 
+- `kmptoolkit-scheduler`: per-alarm `ScheduledAlarm.delivery`. `AlarmDelivery.AlarmClock` is armed on Android with
+  `AlarmManager.setAlarmClock`, with an `AlarmShowIntentResolver` for what the system's "next alarm" opens (the launcher
+  activity by default), and `AlarmClockFallback` chooses between arming a standard alarm (`FellBack`) and changing
+  nothing (`Failed(AlarmClockNotAvailable)`) when exact-alarm access is missing. The guide adds a ringing recipe.
+- `kmptoolkit-scheduler-testing`: `RecordingAlarmScheduler` answers `AlarmClock` by default for an alarm that asks for
+  one.
 - `kmptoolkit-permission`: `ExplanationPolicy` chooses which of nine moments stop the flow (before the first
   request, after a refusal, settings only, still missing after settings, before a system screen, partial grant,
   restricted, service disabled, hardware absent); `requiresFullAccess`; typed `NotGrantedReason`s; `restore()`,
@@ -265,6 +275,8 @@ reshaped around the moments an app explains. Migration recipes:
 
 ### Fixed
 
+- `kmptoolkit-scheduler`: the platform notes said `SCHEDULE_EXACT_ALARM` is granted on install to apps targeting API
+  33+; on Android 14+ it is denied by default for most new installs.
 - `kmptoolkit-video-player-javafx` (and `kmptoolkit-audio-player-javafx`, which plays through the same engine): a speed set shortly after `play()`,
   a seek or a loop wrap is no longer lost when the player plays on but reports its time unevenly; the playback stayed
   at normal speed for good.

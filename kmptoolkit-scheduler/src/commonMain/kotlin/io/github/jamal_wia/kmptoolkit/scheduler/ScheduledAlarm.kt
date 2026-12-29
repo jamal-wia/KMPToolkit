@@ -29,6 +29,7 @@ package io.github.jamal_wia.kmptoolkit.scheduler
  *   serialization dependency. On iOS these entries land in `userInfo` verbatim, which is all a tap
  *   handler ever receives; populating them with the same keys your remote pushes use lets one tap
  *   handler serve both sources.
+ * @param delivery how the alarm is to be delivered; see [AlarmDelivery].
  */
 public data class ScheduledAlarm(
     val id: String,
@@ -36,6 +37,7 @@ public data class ScheduledAlarm(
     val fireAtEpochMillis: Long,
     val notification: AlarmNotification,
     val payload: Map<String, String> = emptyMap(),
+    val delivery: AlarmDelivery = AlarmDelivery.Standard,
 ) {
     init {
         require(id.isNotBlank()) { "ScheduledAlarm.id must not be blank." }

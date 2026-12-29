@@ -1,5 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.scheduler.testing
 
+import io.github.jamal_wia.kmptoolkit.scheduler.AlarmClockUnavailable
+import io.github.jamal_wia.kmptoolkit.scheduler.AlarmDelivery
 import io.github.jamal_wia.kmptoolkit.scheduler.AlarmFailure
 import io.github.jamal_wia.kmptoolkit.scheduler.AlarmNotification
 import io.github.jamal_wia.kmptoolkit.scheduler.AlarmScheduleResult
@@ -156,5 +158,29 @@ class RecordingAlarmSchedulerTest {
         scheduler.schedule(alarm("first", fireAt = 99L))
 
         assertEquals(listOf("first", "second"), scheduler.armed.map { it.id })
+    }
+
+    @Test
+    fun `an alarm clock is reported as one by default`() = runTest {
+        val scheduler = RecordingAlarmScheduler()
+
+        val result: AlarmScheduleResult = scheduler.schedule(alarm("a").copy(delivery = AlarmDelivery.AlarmClock()))
+
+        assertEquals(AlarmScheduleResult.AlarmClock, result)
+        assertEquals(listOf("a"), scheduler.armed.map { it.id })
+    }
+
+    @Test
+    fun `a scripted fallback is armed and a scripted alarm clock refusal is not`() = runTest {
+        val fellBack: AlarmScheduleResult =
+            AlarmScheduleResult.FellBack(AlarmClockUnavailable.PermissionDenied, AlarmScheduleResult.Exact)
+        val refused: AlarmScheduleResult =
+            AlarmScheduleResult.Failed(AlarmFailure.AlarmClockNotAvailable(AlarmClockUnavailable.LimitReached))
+        val scheduler = RecordingAlarmScheduler(resultFor = { if (it.id == "a") fellBack else refused })
+
+        assertEquals(fellBack, scheduler.schedule(alarm("a").copy(delivery = AlarmDelivery.AlarmClock())))
+        assertEquals(refused, scheduler.schedule(alarm("b").copy(delivery = AlarmDelivery.AlarmClock())))
+
+        assertEquals(listOf("a"), scheduler.armed.map { it.id })
     }
 }

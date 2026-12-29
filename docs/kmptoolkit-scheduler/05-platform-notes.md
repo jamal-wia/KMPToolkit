@@ -17,7 +17,7 @@ manifest:
 
 | Permission | Granted | Use when |
 |---|---|---|
-| `SCHEDULE_EXACT_ALARM` | By the user, in Settings > Apps > *your app* > Alarms & reminders. Auto-granted on install for API 33+ apps, but revocable at any time. | The user schedules the alarms themselves — reminders, timers, task deadlines. |
+| `SCHEDULE_EXACT_ALARM` | By the user, in Settings > Apps > *your app* > Alarms & reminders. On Android 14+ it is **denied by default** for most new installs of apps targeting API 33+, and it can be revoked at any time. | The user schedules the alarms themselves — reminders, timers, task deadlines. |
 | `USE_EXACT_ALARM` | At install, not revocable. | The app's core purpose *is* alarms or calendar-style notifications. Google Play restricts it to those categories and will reject a listing that claims it otherwise. |
 
 Neither is needed below API 31 — the scheduler does not even check there.
@@ -31,6 +31,9 @@ The permission can also disappear *between* the check and the call — Android 1
 revoke it at any moment. That case is caught, the alarm is armed inexactly instead of lost, and the
 result is `Inexact(EXACT_ALARM_PERMISSION_REVOKED)`. Both paths are covered by the module's own
 Robolectric tests.
+
+Revoking the access deletes the app's exact alarms, alarm clocks included, with no broadcast at that moment; see
+[re-arming](03-guide.md#reboot-re-arming).
 
 To send the user to the setting:
 
@@ -104,6 +107,11 @@ The scheduler uses `AlarmManager.setExactAndAllowWhileIdle(RTC_WAKEUP, ...)` whe
 - **`RTC_WAKEUP`** wakes the device, and the time base is wall-clock — so changing the system clock
   or time zone moves the alarm. If your reminder is "07:00 local time", re-schedule on
   `ACTION_TIMEZONE_CHANGED`.
+
+- **`setAlarmClock`** (`AlarmDelivery.AlarmClock`) is what Android documents as never adjusted: the system leaves
+  low-power modes to deliver it, and it is not subject to the nine-minute rate limit above. It needs the same exact-alarm
+  access, the user may see it as their next alarm, and it costs battery. It is still an `AlarmManager` alarm: reboot,
+  force-stop, the 500-alarm cap and a vendor's power manager apply to it too.
 
 What breaks delivery entirely:
 

@@ -38,7 +38,11 @@ val result: AlarmScheduleResult = scheduler.schedule(
 
 `result` is not a `Boolean`. Android 12+ can refuse exact scheduling, so the answer is one of
 "armed exactly", "armed but the OS may deliver it minutes late, and here is why", or "not armed at
-all, and here is why". Only the caller knows whether a downgrade is acceptable — see
+all, and here is why".
+
+An alarm can also ask to be an **alarm clock** (`delivery = AlarmDelivery.AlarmClock()`): Android arms it with
+`setAlarmClock`, and the answer says whether it got that or what was armed instead. See
+[Choosing a delivery](03-guide.md#choosing-a-delivery). Only the caller knows whether a downgrade is acceptable — see
 [`03-guide.md`](03-guide.md#deciding-what-to-do-about-an-inexact-result).
 
 Dependencies: `kotlinx-coroutines-core` and nothing else. No DI framework, no notification library,

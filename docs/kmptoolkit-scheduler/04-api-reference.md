@@ -14,6 +14,7 @@ public fun createAlarmScheduler(
     context: Context,
     handlers: List<AlarmHandler> = emptyList(),
     config: AlarmSchedulerConfig = AlarmSchedulerConfig(),
+    showIntentResolver: AlarmShowIntentResolver = /* the launcher activity */,
 ): AlarmScheduler
 ```
 
@@ -31,6 +32,7 @@ public fun createAlarmScheduler(
     context: Context,
     handlerProvider: () -> Collection<AlarmHandler>,
     config: AlarmSchedulerConfig = AlarmSchedulerConfig(),
+    showIntentResolver: AlarmShowIntentResolver = /* the launcher activity */,
 ): AlarmScheduler
 ```
 
@@ -41,6 +43,20 @@ depend on the scheduler themselves, which the list overload turns into a constru
 - Same process-scoped registration, same `Application.onCreate` rule, same last-call-wins rule.
 - The provider must be cheap to call repeatedly and must not throw; an exception from it drops that
   alarm.
+
+### `AlarmShowIntentResolver` (Android)
+
+```kotlin
+public fun interface AlarmShowIntentResolver {
+    public fun showIntentFor(alarm: ScheduledAlarm): PendingIntent?
+}
+```
+
+What opens when the user taps the system's "next alarm" for an `AlarmDelivery.AlarmClock` alarm; `null` for nothing.
+Called once per such `schedule`, on the calling coroutine, before the scheduler's lock, and not for `Standard` alarms.
+An exception from it propagates out of `schedule` with nothing armed or changed. The default opens the app's launcher
+activity with an immutable `PendingIntent`, and gives `null` when there is none. The scheduler holds the resolver, so
+it must not capture UI objects.
 
 ### `createAlarmScheduler` (iOS)
 
@@ -85,6 +101,7 @@ public data class ScheduledAlarm(
     val fireAtEpochMillis: Long,
     val notification: AlarmNotification,
     val payload: Map<String, String> = emptyMap(),
+    val delivery: AlarmDelivery = AlarmDelivery.Standard,
 )
 ```
 
@@ -95,6 +112,42 @@ public data class ScheduledAlarm(
 | `fireAtEpochMillis` | Milliseconds since the Unix epoch, UTC. A `Long` rather than a date-time type so the module needs no date-time dependency. Past values are accepted. |
 | `notification` | What the OS shows. Required because iOS must be given the text at schedule time. |
 | `payload` | Carried through to the tap: Android intent extras, iOS `userInfo`. Keys must not collide with `config.alarmIdKey` / `alarmTypeKey`, which share the same flat dictionary on iOS. |
+| `delivery` | How the alarm is delivered, see `AlarmDelivery`. Android carries it in the alarm's intent, so the handler receives it back; an alarm armed by an earlier version reads as `Standard`. |
+
+## `AlarmDelivery`
+
+```kotlin
+public sealed interface AlarmDelivery {
+    public data object Standard : AlarmDelivery
+    public data class AlarmClock(
+        val whenUnavailable: AlarmClockFallback = AlarmClockFallback.Standard,
+    ) : AlarmDelivery
+}
+
+public enum class AlarmClockFallback { Standard, Fail }
+```
+
+`Standard` is an exact-time alarm. `AlarmClock` is an alarm the system treats as an alarm clock: on Android
+`AlarmManager.setAlarmClock`, which needs exact-alarm access on Android 12+. `whenUnavailable` says what `schedule` does
+when that cannot be armed: `Standard` arms a standard alarm (`FellBack`), `Fail` changes nothing
+(`Failed(AlarmClockNotAvailable)`).
+
+Replacement and cancellation do not depend on the delivery: one id is one alarm, whichever way each was armed.
+
+## `AlarmClockUnavailable`
+
+| Case | Meaning |
+|---|---|
+| `UnsupportedOsVersion` | The OS version has no alarm-clock mechanism that can be used. |
+| `NotConfigured` | iOS: no engine was passed, or an `Info.plist` key the engine needs is missing. |
+| `PermissionNotRequested` | The permission has not been asked for; `schedule` never prompts. |
+| `PermissionDenied` | Denied. On Android: no exact-alarm access. |
+| `LimitReached` | The system accepts no further alarm clocks from this app. |
+| `PlatformError(message: String?)` | Another refusal; `message` is for logs only. |
+
+On Android the only reason is `PermissionDenied`. Any other refusal of `AlarmManager` (the 500-alarm cap, a restarting
+system server) is `Failed(PlatformError)` for an alarm clock as for a standard alarm, with no fallback, because the
+standard call would be refused the same way.
 
 ## `AlarmNotification`
 
@@ -114,8 +167,11 @@ field by design: Android takes the sound from the channel, iOS resolves it throu
 
 ```kotlin
 public sealed interface AlarmScheduleResult {
-    public data object Exact : AlarmScheduleResult
-    public data class Inexact(val reason: InexactReason) : AlarmScheduleResult
+    public sealed interface Armed : AlarmScheduleResult
+    public data object Exact : Armed
+    public data class Inexact(val reason: InexactReason) : Armed
+    public data object AlarmClock : Armed
+    public data class FellBack(val reason: AlarmClockUnavailable, val armed: Armed) : Armed
     public data class Failed(val reason: AlarmFailure) : AlarmScheduleResult
 }
 ```
@@ -124,6 +180,8 @@ public sealed interface AlarmScheduleResult {
 |---|---|---|
 | `Exact` | yes | Android accepted `setExactAndAllowWhileIdle`, or iOS accepted the notification request. |
 | `Inexact` | yes | Android could not schedule exactly and fell back to `setAndAllowWhileIdle`. |
+| `AlarmClock` | yes | An `AlarmDelivery.AlarmClock` alarm was armed as one. |
+| `FellBack` | yes | An alarm clock was asked for with `AlarmClockFallback.Standard` and could not be armed; `armed` is `Exact` or `Inexact` (anything else is an `IllegalArgumentException` at construction). If the fallback fails too, the result is `Failed` with the fallback's reason. |
 | `Failed` | **no** | Nothing was armed. On Android this includes any `RuntimeException` from `AlarmManager`, not only a refusal. Whatever the platform call died of, including an `Error` that then propagates (an `OutOfMemoryError` while the request is marshalled), the `PendingIntent` slot the call took is released, so a failed call never counts toward the four slots. A refused *replacement* leaves the alarm that was armed exactly as it was, content and time included. On Android an id owns four `PendingIntent` slots, and a retirement that did not happen leaves its slot occupied (the platform refused the cancel, or the process died in the one platform call between arming the new alarm and retiring the old one); when all four are occupied, a further `schedule` of that id answers `Failed(PlatformError)` without touching anything, and `cancel(id)` frees the slots so the id can be scheduled again. |
 
 ## `InexactReason`
@@ -141,6 +199,7 @@ Android-only; iOS never returns `Inexact`.
 |---|---|
 | `NotificationPermissionDenied` | iOS notification authorization is denied, so a scheduled notification would be discarded. Nothing was armed. |
 | `SchedulerUnavailable` | The platform scheduling service could not be obtained (`ALARM_SERVICE` returned nothing). Not expected on a healthy device. |
+| `AlarmClockNotAvailable(reason: AlarmClockUnavailable)` | An alarm clock was asked for with `AlarmClockFallback.Fail`. Nothing was changed: an earlier alarm of the id stays. |
 | `PlatformError(message: String?)` | The platform rejected the request for another reason — e.g. iOS's cap of 64 pending local notifications (checked before adding, because iOS itself drops the excess silently), or Android's 500 concurrent alarms per app. `message` is for logs only: the platform's own untranslated text, or, where the library itself refuses (the iOS pending cap, or an Android id whose four `PendingIntent` slots are all occupied), a fixed English description from this library. It is never shown to a user and is not a stable value to match on. |
 
 ## `AlarmHandler`
@@ -176,7 +235,7 @@ public data class AlarmSchedulerConfig(
 )
 ```
 
-These are the identifiers this module writes into a platform artifact that you may change. The five
+These are the identifiers this module writes into a platform artifact that you may change. The six
 reserved `kmptoolkit_alarm_*` intent extras (named below) are fixed names the module owns and are not
 configurable.
 
@@ -189,7 +248,7 @@ configurable.
 Throws `IllegalArgumentException` at construction if a key is blank, the two keys are equal, a key is
 one of the names the module writes into the same Android intent extras (`kmptoolkit_alarm_fire_at`,
 `kmptoolkit_alarm_title`, `kmptoolkit_alarm_body`, `kmptoolkit_alarm_channel`,
-`kmptoolkit_alarm_payload`; the check applies on iOS too, so a config is portable), or the
+`kmptoolkit_alarm_payload`, `kmptoolkit_alarm_delivery`; the check applies on iOS too, so a config is portable), or the
 scheme is non-null and invalid. There is no iOS background-task id here because the module registers
 none — iOS scheduling goes through `UNUserNotificationCenter`.
 
