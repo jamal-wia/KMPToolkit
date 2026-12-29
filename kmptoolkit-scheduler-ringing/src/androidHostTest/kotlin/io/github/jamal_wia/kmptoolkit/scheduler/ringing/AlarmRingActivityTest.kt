@@ -8,10 +8,12 @@ import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.ScrollView
 import android.widget.TextClock
 import android.widget.TextView
 import io.github.jamal_wia.kmptoolkit.scheduler.AlarmFailure
@@ -20,9 +22,12 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -34,6 +39,7 @@ import org.junit.Before
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.android.controller.ServiceController
@@ -42,7 +48,7 @@ import org.robolectric.shadows.ShadowPowerManager
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [24, 26, 31, 33, 34, 35], shadows = [FullScreenShadowNotificationManager::class])
+@Config(sdk = [24, 26, 27, 31, 33, 34, 35], shadows = [FullScreenShadowNotificationManager::class])
 class AlarmRingActivityTest {
 
     @Before
@@ -72,10 +78,21 @@ class AlarmRingActivityTest {
 
     /** What is written on the screen, the clock and the buttons aside. */
     private fun ActivityController<AlarmRingActivity>.texts(): List<String> = views()
-        .filter { it is TextView && it !is Button && it !is TextClock }
+        .filter { it is TextView && it !is Button && it !is TextClock && it.visibility == View.VISIBLE }
         .map { (it as TextView).text.toString() }
 
-    private fun ActivityController<AlarmRingActivity>.buttons(): List<Button> = views().filterIsInstance<Button>()
+    private fun ActivityController<AlarmRingActivity>.buttons(): List<Button> =
+        views().filterIsInstance<Button>().filter { it.visibility == View.VISIBLE }
+
+    /** Waits out the moment in which a changed screen ignores presses. */
+    private fun TestScope.settle(ring: RingHarness) {
+        advanceTimeBy(501.milliseconds)
+        ring.run()
+    }
+
+    private fun ActivityController<AlarmRingActivity>.titleView(): TextView = views()
+        .filterIsInstance<TextView>()
+        .first { it !is Button && it !is TextClock }
 
     private fun ActivityController<AlarmRingActivity>.press(ring: RingHarness, label: String) {
         buttons().single { it.text.toString() == label }.performClick()
@@ -205,6 +222,7 @@ class AlarmRingActivityTest {
         val screen: ActivityController<AlarmRingActivity> = ring.open(ring.front().fullScreenIntent)
 
         screen.press(ring, "stop")
+        settle(ring)
         screen.press(ring, "stop")
 
         assertEquals(emptyList(), ring.controller.ringing.value)
@@ -226,10 +244,12 @@ class AlarmRingActivityTest {
         ring.run()
         assertEquals("a", screen.texts().first())
 
+        settle(ring)
         screen.press(ring, "stop")
         assertEquals("b", screen.texts().first())
         assertFalse(screen.closed())
 
+        settle(ring)
         screen.press(ring, "stop")
         assertTrue(screen.closed())
     }
@@ -347,7 +367,7 @@ class AlarmRingActivityTest {
         val screen: ActivityController<AlarmRingActivity> = ring.open(ring.front().fullScreenIntent)
         assertEquals(emptyList(), screen.buttons())
 
-        screen.views().single { it.hasOnClickListeners() }.performClick()
+        screen.views().single { it.isClickable && it !is Button }.performClick()
         ring.run()
 
         assertEquals(emptyList(), ring.controller.ringing.value)
@@ -371,30 +391,181 @@ class AlarmRingActivityTest {
 
     /** The system takes a full-screen intent from a new notification only, so the first one needs it. */
     @Test
-    fun aRestoredRingOpensItsScreenFromTheFirstNotificationUnlessTheAppTakesNone() = runTest {
-        for (taken: Boolean in listOf(true, false)) {
+    fun aRestoredRingOpensItsScreenFromTheFirstNotificationWithoutAskingTheApp() = runTest {
+        val app = RuntimeEnvironment.getApplication()
+        val own: PendingIntent =
+            PendingIntent.getActivity(app, 1, Intent("screen").setPackage(app.packageName), PendingIntent.FLAG_IMMUTABLE)
+        for (chosen: RingScreen in listOf(RingScreen.BuiltIn, RingScreen.Custom(own), RingScreen.None)) {
+            val shown: RingPresentation = presentation().copy(platform = AndroidRingOptions(screen = chosen))
             val dead = RingHarness(this)
+            dead.presented = { shown }
             dead.fire()
             val start: Intent = dead.sent().single()
             RingingDispatch.reset()
             val ring = RingHarness(this)
+            var asked = 0
             ring.presented = {
-                val screen: RingScreen = if (taken) RingScreen.BuiltIn else RingScreen.None
-                presentation().copy(platform = AndroidRingOptions(screen = screen))
+                asked++
+                shown
             }
             val service: ServiceController<AlarmRingService> =
                 Robolectric.buildService(AlarmRingService::class.java).create()
 
             service.get().onStartCommand(start, 0, 1)
 
-            assertEquals(taken, shadowOf(service.get()).lastForegroundNotification.fullScreenIntent != null)
+            val first: PendingIntent? = shadowOf(service.get()).lastForegroundNotification.fullScreenIntent
+            assertEquals(0, asked)
+            when (chosen) {
+                RingScreen.BuiltIn -> assertNotNull(first)
+                is RingScreen.Custom -> assertEquals(own, first)
+                RingScreen.None -> assertNull(first)
+            }
             ring.run()
-            assertEquals(taken, shadowOf(service.get()).lastForegroundNotification.fullScreenIntent != null)
+            assertEquals(first, shadowOf(service.get()).lastForegroundNotification.fullScreenIntent)
             ring.controller.stop("a")
             ring.run()
             service.destroy()
             RingingDispatch.reset()
         }
+    }
+
+    @Test
+    fun theScreenAsksTheAppOffTheMainThreadAndDrawsWhenItAnswered() = runTest {
+        val (ring: RingHarness, intent: PendingIntent) = orphaned()
+        var asked = 0
+        ring.presented = {
+            asked++
+            presentation()
+        }
+
+        val screen: ActivityController<AlarmRingActivity> =
+            Robolectric.buildActivity(AlarmRingActivity::class.java, shadowOf(intent).savedIntent).setup()
+        assertEquals(0, asked)
+        ring.run()
+
+        assertEquals(1, asked)
+        assertEquals(listOf("snooze", "stop"), screen.buttons().map { it.text.toString() })
+    }
+
+    @Test
+    fun aRefusedSnoozeStillBeingReportedDoesNotHoldBackStop() = runTest {
+        val ring = RingHarness(this)
+        ring.ring()
+        ring.scheduler.resultFor = { AlarmScheduleResult.Failed(AlarmFailure.PlatformError("cap")) }
+        val heard = CompletableDeferred<Unit>()
+        ring.listening = { if (it is AlarmRingingEvent.SnoozeRefused) heard.await() }
+        val screen: ActivityController<AlarmRingActivity> = ring.open(ring.front().fullScreenIntent)
+
+        screen.press(ring, "snooze")
+        screen.press(ring, "stop")
+
+        assertEquals(emptyList(), ring.controller.ringing.value)
+        assertTrue(screen.closed())
+        heard.complete(Unit)
+    }
+
+    @Test
+    fun aRecreationKeepsTheNewerAlarmItHadTurnedTo() = runTest {
+        val ring = RingHarness(this)
+        ring.titles()
+        ring.ring(alarm("a"))
+        val screen: ActivityController<AlarmRingActivity> = ring.open(ring.front().fullScreenIntent)
+        ring.ring(alarm("b"))
+        assertEquals("b", screen.texts().first())
+
+        screen.recreate()
+        ring.run()
+
+        assertEquals("b", screen.texts().first())
+    }
+
+    @Test
+    fun aSecondTapOfADoubleTapDoesNotStopTheNextAlarm() = runTest {
+        val ring = RingHarness(this)
+        ring.titles()
+        ring.ring(alarm("a"))
+        ring.ring(alarm("b"))
+        val screen: ActivityController<AlarmRingActivity> = ring.open(ring.front().contentIntent)
+        settle(ring)
+        val first: String = screen.texts().first()
+
+        screen.press(ring, "stop")
+        screen.press(ring, "stop")
+
+        assertEquals(1, ring.controller.ringing.value.size)
+        assertTrue(ring.controller.ringing.value.none { it.id == first })
+        settle(ring)
+        screen.press(ring, "stop")
+        assertEquals(emptyList(), ring.controller.ringing.value)
+    }
+
+    @Test
+    fun aChangeOfAlarmUpdatesTheSameViewsAndTheTitleIsAnnounced() = runTest {
+        val ring = RingHarness(this)
+        ring.titles()
+        ring.ring(alarm("a"))
+        val screen: ActivityController<AlarmRingActivity> = ring.open(ring.front().fullScreenIntent)
+        val title: TextView = screen.titleView()
+        val stop: Button = screen.buttons().single { it.text.toString() == "stop" }
+
+        ring.ring(alarm("b"))
+
+        assertSame(title, screen.titleView())
+        assertSame(stop, screen.buttons().single { it.text.toString() == "stop" })
+        assertEquals("b", title.text.toString())
+        assertEquals(View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE, title.accessibilityLiveRegion)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) assertTrue(title.isAccessibilityHeading)
+    }
+
+    @Test
+    fun theButtonsAreOnScreenInALowWindowWithALargeFontAndALongText() = runTest {
+        for (window: String in listOf("w640dp-h320dp-land", "w320dp-h640dp-port")) {
+            RuntimeEnvironment.setQualifiers(window)
+            RuntimeEnvironment.setFontScale(2f)
+            val ring = RingHarness(this)
+            ring.presented = { presentation().copy(body = "a long text ".repeat(40)) }
+            ring.ring()
+            val screen: ActivityController<AlarmRingActivity> = ring.open(ring.front().fullScreenIntent)
+            shadowOf(Looper.getMainLooper()).idle()
+            val content: View = screen.get().findViewById(android.R.id.content)
+
+            assertEquals(2, screen.buttons().size)
+            for (button: Button in screen.buttons()) {
+                var bottom: Int = button.bottom
+                var parent: View = button.parent as View
+                while (parent !== content) {
+                    assertFalse(parent is ScrollView)
+                    bottom += parent.top
+                    parent = parent.parent as View
+                }
+                assertTrue(button.height > 0 && button.width > 0)
+                assertTrue(bottom <= content.height, "$window: $bottom > ${content.height}")
+            }
+            ring.controller.stop("a")
+            ring.run()
+            screen.destroy()
+            ring.destroyService()
+            RingingDispatch.reset()
+        }
+    }
+
+    @Test
+    fun eachLaterAlarmPostsANewNotificationThatTakesTheScreen() = runTest {
+        val ring = RingHarness(this)
+        ring.titles()
+        ring.ring(alarm("a"))
+        assertNull(ring.posted("b"))
+
+        ring.ring(alarm("b"))
+
+        assertEquals("a", ring.front().title())
+        assertNotNull(requireNotNull(ring.posted("b")).fullScreenIntent)
+
+        ring.controller.stop("a")
+        ring.run()
+
+        assertEquals("b", ring.front().title())
+        assertNull(ring.posted("b"))
     }
 
     /** The screen intent of the alarm `a`, if one was ever made: its data is the id in hex. */

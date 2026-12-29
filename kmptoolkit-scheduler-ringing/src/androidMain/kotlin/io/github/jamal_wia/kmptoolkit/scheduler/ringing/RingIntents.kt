@@ -28,15 +28,25 @@ internal object RingIntents {
     const val NOTIFICATION_ID: String = "kmptoolkit_ringing_notification_id"
     const val SMALL_ICON: String = "kmptoolkit_ringing_small_icon"
 
+    private const val SCREEN: String = "kmptoolkit_ringing_screen"
+
     private const val SCHEME: String = "kmptoolkit-ringing"
 
-    fun service(context: Context, alarm: ScheduledAlarm, process: String, config: AndroidAlarmRingingConfig): Intent =
+    /** [screen] is the ring's screen: a restarted service shows it before it can ask the app anything. */
+    fun service(
+        context: Context,
+        alarm: ScheduledAlarm,
+        process: String,
+        config: AndroidAlarmRingingConfig,
+        screen: PendingIntent?,
+    ): Intent =
         RingAlarmCodec.write(Intent(context, AlarmRingService::class.java), alarm)
             .putExtra(PROCESS, process)
             .putExtra(CHANNEL_ID, config.channel.id)
             .putExtra(CHANNEL_NAME, config.channel.name)
             .putExtra(NOTIFICATION_ID, config.notificationId)
             .putExtra(SMALL_ICON, config.smallIcon)
+            .putExtra(SCREEN, screen)
 
     fun action(
         context: Context,
@@ -59,6 +69,10 @@ internal object RingIntents {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
     }
+
+    /** The screen [service] put into [intent], or null for none. */
+    @Suppress("DEPRECATION") // The typed getter is broken on API 33.
+    fun screenOf(intent: Intent): PendingIntent? = intent.getParcelableExtra(SCREEN)
 
     /** Opens the built-in screen on [alarm]. */
     fun screen(context: Context, alarm: ScheduledAlarm, notificationId: Int): PendingIntent {
