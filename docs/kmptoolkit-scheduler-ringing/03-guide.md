@@ -57,6 +57,28 @@ can be shown or played: the alarm does not ring, and `Stopped` with `NothingToSh
 
 With notifications off and the service able to run, it rings for one minute at most: nobody could stop it.
 
+## Android: the built-in ringing screen
+
+An alarm takes the screen by default (`RingScreen.BuiltIn`): the time, `title`, `body` and the snooze and stop buttons of
+its `RingPresentation`, over the lock screen, with the display turned on. It follows the newest ringing alarm; touching
+an older alarm's notification shows that one. It closes when nothing is left to show, however the alarms ended. Leaving
+it does not stop the alarm. With a blank `stopLabel` a touch of the screen stops.
+
+The buttons take `tintArgb`. For everything else, define the style the screen uses in your app's resources; yours
+replaces the library's:
+
+```xml
+<style name="KMPToolkitRingingScreen" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+    <item name="android:windowBackground">@color/alarm_background</item>
+    <item name="android:textAppearanceLarge">@style/AlarmTitle</item>
+    <item name="android:textAppearanceMedium">@style/AlarmBody</item>
+    <item name="android:buttonStyle">@style/AlarmButton</item>
+</style>
+```
+
+Keep an action bar off in it. Android shows the screen over the lock screen or an idle device; while the device is in use
+it shows a heads-up notification instead, which opens the screen when touched.
+
 ## Android: your own ringing screen
 
 ```kotlin
@@ -67,8 +89,10 @@ presentation.copy(platform = AndroidRingOptions(screen = RingScreen.Custom(scree
 ```
 
 The activity draws `ringing.ringing` and answers with `ringing.stop(id)` and `ringing.snooze(id)`; it sets
-`showWhenLocked` and `turnScreenOn` itself. Close it when the list is empty. Leaving it does not stop the alarm. Android
-shows it over the lock screen or an idle device; while the device is in use it shows a heads-up notification instead.
+`showWhenLocked` and `turnScreenOn` itself (window flags before Android 8.1). Leaving it does not stop the alarm.
+
+Close it when an alarm it showed has left the list, not merely because the list is empty: after the process was killed
+the screen can start before the ring is back, and a fallback notification of a dead process has no ring at all.
 
 ## Android: the system's "next alarm"
 

@@ -83,7 +83,7 @@ public enum class AlarmStopReason {
     /** A call to [AlarmRinging.cancel]. */
     Cancel,
 
-    /** The stop button of the notification. */
+    /** The stop button of the notification or of the built-in screen. */
     Button,
 
     /** A [RingLimit], or the one-minute limit of a ring that has no visible control. */

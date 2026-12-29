@@ -113,7 +113,7 @@ the alarm's own notification title and body and no buttons, stopped by touching 
 | `sound: RingSound` | `SystemAlarm` | `SystemAlarm`, `FromUri(uri)` or `Silent`. |
 | `fadeIn: Duration` | zero | Time to full volume. |
 | `vibration: RingVibration` | `Default` | `Default`, `Pattern(timingsMillis)` (off, on, off, on...) or `None`. |
-| `screen: RingScreen` | `BuiltIn` | `BuiltIn` (no screen yet), `Custom(pendingIntent)` or `None`. |
+| `screen: RingScreen` | `BuiltIn` | `BuiltIn` (the library's screen), `Custom(pendingIntent)` or `None`. |
 | `limit: RingLimit?` | `null` | `RingLimit(after, action)`, `action` being `Stop` or `Snooze`. |
 
 A negative or infinite `fadeIn`, a limit that is not positive and finite, and a pattern that never vibrates throw
@@ -128,7 +128,7 @@ broadcast of an alarm or a button waits for it five seconds at most. Every event
 | Event | When |
 |---|---|
 | `Started(ringing)` | An alarm began to ring, or was resumed after its process died. |
-| `Stopped(id, by)` | It ended without a snooze: `Request`, `Cancel`, `Button`, `Limit` or `NothingToShow`. |
+| `Stopped(id, by)` | It ended without a snooze: `Request`, `Cancel`, `Button` (notification or built-in screen), `Limit` or `NothingToShow`. |
 | `Snoozed(id, snooze, untilEpochMillis, result)` | A snooze was armed; `snooze` scheduled again restores it. |
 | `SnoozeRefused(id, result)` | No snooze could be armed; it keeps ringing. Repeats with each period of a snoozing limit. |
 | `Degraded(id, problems, onlyNotification)` | It does not ring in full; `onlyNotification` for the fallback. |

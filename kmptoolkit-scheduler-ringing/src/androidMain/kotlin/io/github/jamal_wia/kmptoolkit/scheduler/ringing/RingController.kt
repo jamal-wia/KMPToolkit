@@ -264,7 +264,8 @@ internal class RingController(
         return emit(AlarmRingingEvent.Stopped(id, AlarmStopReason.NothingToShow))
     }
 
-    private fun present(alarm: ScheduledAlarm): RingPresentation = try {
+    /** The app's presentation of [alarm], or a plain one of its own texts if the resolver throws. */
+    fun present(alarm: ScheduledAlarm): RingPresentation = try {
         presentations.presentationFor(alarm)
     } catch (exception: CancellationException) {
         throw exception
@@ -307,7 +308,7 @@ internal class RingController(
     }
 
     private fun problemsOf(ring: Ring, channelId: String): Set<RingingProblem> {
-        val takesScreen: Boolean = RingScreens.intentFor(context, ring.options.screen, ring.alarm) != null
+        val takesScreen: Boolean = ring.options.screen != RingScreen.None
         return device.problems(channelId).filterNot { problem ->
             (problem == RingingProblem.VibratePermission && !ring.behaviour.vibrates) ||
                 (problem == RingingProblem.FullScreenIntent && !takesScreen)

@@ -118,7 +118,7 @@ internal class AlarmRingService : Service() {
             // Nothing here may wait for the core: the system gives a foreground start a few seconds.
             val newest: Ring? = rings.rings.lastOrNull()
             if (restore) controller.holdForStart()
-            if (!foreground(newest ?: provisional(alarm), fired.takeIf { restore })) return START_NOT_STICKY
+            if (!foreground(newest ?: provisional(alarm, restore), fired.takeIf { restore })) return START_NOT_STICKY
             front = newest?.let { shown(it) }
             controller.serviceRunning.value = true
             staleUpTo?.let {
@@ -242,10 +242,24 @@ internal class AlarmRingService : Service() {
 
         private fun shown(ring: Ring): Shown = Shown(ring, controller.reposts.value[ring.id] ?: 0)
 
-        private fun provisional(alarm: ScheduledAlarm): Ring = Ring(
-            alarm,
-            RingPresentation(title = alarm.notification.title, stopLabel = "", body = alarm.notification.body),
-        )
+        /**
+         * What the service shows before the core holds a ring. A ring being restored opens its screen
+         * from here: the system takes a full-screen intent from a new notification, not from an update.
+         * An intent about an alarm already ended must open none.
+         */
+        private fun provisional(alarm: ScheduledAlarm, restoring: Boolean): Ring {
+            val screen: RingScreen =
+                if (restoring) optionsOf(controller.present(alarm)).screen else RingScreen.None
+            return Ring(
+                alarm,
+                RingPresentation(
+                    title = alarm.notification.title,
+                    stopLabel = "",
+                    body = alarm.notification.body,
+                    platform = AndroidRingOptions(screen = screen),
+                ),
+            )
+        }
 
         private fun holdAwake() {
             if (wakeLock != null || !controller.device.has(Manifest.permission.WAKE_LOCK)) return

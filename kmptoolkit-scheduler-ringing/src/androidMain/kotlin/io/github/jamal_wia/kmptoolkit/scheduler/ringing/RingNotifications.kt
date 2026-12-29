@@ -97,7 +97,7 @@ internal class RingNotifications(
             builder.setPriority(Notification.PRIORITY_MAX)
         }
         shown.tintArgb?.let { builder.setColor(it) }
-        val screen: PendingIntent? = RingScreens.intentFor(context, ring.options.screen, ring.alarm)
+        val screen: PendingIntent? = RingScreens.intentFor(context, ring.options.screen, ring.alarm, config.notificationId)
         if (screen != null && front) builder.setFullScreenIntent(screen, true)
 
         // Without a stop text there can be no button, so touching the notification has to stop it.

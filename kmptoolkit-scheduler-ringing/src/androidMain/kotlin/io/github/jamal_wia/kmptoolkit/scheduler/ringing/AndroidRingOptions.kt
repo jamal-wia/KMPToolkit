@@ -12,7 +12,8 @@ import kotlin.time.Duration
  * @param fadeIn how long the sound takes to reach full volume; zero starts at full volume. It changes
  *   only the volume of this sound, never the user's alarm volume.
  * @param vibration how the device vibrates.
- * @param screen what takes over the screen.
+ * @param screen what takes over the screen. Android shows it over the lock screen or an idle device;
+ *   while the device is in use it shows a heads-up notification instead.
  * @param limit what happens when nobody answers; null rings until stopped.
  */
 public data class AndroidRingOptions(
@@ -74,8 +75,11 @@ public sealed interface RingVibration {
 public sealed interface RingScreen {
 
     /**
-     * The library's own ringing screen. This version has none yet: such an alarm shows its
-     * notification only.
+     * The library's own ringing screen: the time, the title, the body and the stop and snooze buttons
+     * of the [RingPresentation], over the lock screen, the display turned on. The buttons take
+     * [RingPresentation.tintArgb]; an app changes the rest by defining the style
+     * `KMPToolkitRingingScreen` in its resources. With a blank [RingPresentation.stopLabel] a touch of
+     * the screen stops. Leaving the screen does not stop the alarm.
      */
     public data object BuiltIn : RingScreen
 

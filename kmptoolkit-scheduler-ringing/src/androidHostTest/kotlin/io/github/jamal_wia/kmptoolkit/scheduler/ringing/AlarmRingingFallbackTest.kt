@@ -238,7 +238,7 @@ class AlarmRingingFallbackTest {
             val shown: RingScreen = when (it.id) {
                 "a" -> RingScreen.Custom(screen)
                 "b" -> RingScreen.None
-                else -> RingScreen.BuiltIn // No screen yet, so no right is missing.
+                else -> RingScreen.BuiltIn
             }
             presentation().copy(platform = AndroidRingOptions(screen = shown))
         }
@@ -249,9 +249,9 @@ class AlarmRingingFallbackTest {
         ring.run()
 
         val degraded: List<AlarmRingingEvent.Degraded> = ring.events.filterIsInstance<AlarmRingingEvent.Degraded>()
-        assertEquals(listOf("a"), degraded.map { it.id })
-        assertEquals(setOf(RingingProblem.FullScreenIntent), degraded.single().problems)
-        assertFalse(degraded.single().onlyNotification)
+        assertEquals(listOf("a", "c"), degraded.map { it.id })
+        assertTrue(degraded.all { it.problems == setOf(RingingProblem.FullScreenIntent) })
+        assertTrue(degraded.none { it.onlyNotification })
     }
 
     /** Call after the controller exists: it is the one that creates the channels. */

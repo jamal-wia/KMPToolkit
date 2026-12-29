@@ -101,7 +101,10 @@ internal class RingCore(
      * occurrence. Only a resumed ring is held against it: its intent was written by a dead process and
      * may arrive after the user already answered.
      */
-    private val answered: MutableSet<Pair<String, Long?>> = mutableSetOf() // guarded by mutex
+    private val answered: MutableStateFlow<Set<Pair<String, Long?>>> = MutableStateFlow(emptySet()) // written under mutex
+
+    /** Changes whenever something is ended; ask [isAnswered]. */
+    val answers: StateFlow<Set<Pair<String, Long?>>> = answered.asStateFlow()
 
     /** A start whose consumer code is still running. */
     private class Starting(val id: String) {
@@ -136,14 +139,14 @@ internal class RingCore(
         val alarm: ScheduledAlarm = snoozeIds.originalOf(fired)
         val pending = Starting(alarm.id)
         mutex.withLock {
-            if (resumed && wasAnswered(alarm)) return StartOutcome.Cancelled
+            if (resumed && isAnswered(alarm)) return StartOutcome.Cancelled
             starting += pending
         }
         try {
             val shown: RingPresentation = presentation(alarm)
             val ring = Ring(alarm, shown, behaviour(shown))
             return mutex.withLock {
-                val dropped: Boolean = pending.cancelled || (resumed && wasAnswered(alarm))
+                val dropped: Boolean = pending.cancelled || (resumed && isAnswered(alarm))
                 if (dropped) StartOutcome.Cancelled else add(ring)
             }
         } finally {
@@ -156,7 +159,7 @@ internal class RingCore(
      * resumed afterwards: the one of [occurrence], a fire time, or any for null.
      */
     suspend fun stop(id: String, occurrence: Long? = null): Ring? = mutex.withLock {
-        answered += id to occurrence
+        answered.update { it + (id to occurrence) }
         end(id)
     }
 
@@ -190,7 +193,7 @@ internal class RingCore(
      */
     suspend fun cancel(id: String): Ring? = mutex.withLock {
         starting.filter { it.id == id }.forEach { it.cancelled = true }
-        answered += id to null
+        answered.update { it + (id to null) }
         var ended: Ring? = null
         // One step: a cancellation must not leave the snooze armed or the alarm ringing.
         withContext(NonCancellable) {
@@ -220,13 +223,14 @@ internal class RingCore(
     private fun end(id: String): Ring? {
         limits.remove(id)?.cancel()
         val ring: Ring? = state.value.find(id)
-        if (ring != null) answered += id to ring.alarm.fireAtEpochMillis
+        if (ring != null) answered.update { it + (id to ring.alarm.fireAtEpochMillis) }
         change { it.ended(id) }
         return ring
     }
 
-    private fun wasAnswered(alarm: ScheduledAlarm): Boolean =
-        (alarm.id to null) in answered || (alarm.id to alarm.fireAtEpochMillis) in answered
+    /** Whether this occurrence of [alarm] was ended in this process. */
+    fun isAnswered(alarm: ScheduledAlarm): Boolean =
+        (alarm.id to null) in answered.value || (alarm.id to alarm.fireAtEpochMillis) in answered.value
 
     private fun change(transition: (RingList) -> RingList) {
         state.update(transition)
@@ -246,7 +250,7 @@ internal class RingCore(
             when (val result: AlarmScheduleResult = arm(snooze)) {
                 is AlarmScheduleResult.Failed -> SnoozeOutcome.Refused(result)
                 is AlarmScheduleResult.Armed -> {
-                    answered += ring.id to ring.alarm.fireAtEpochMillis
+                    answered.update { it + (ring.id to ring.alarm.fireAtEpochMillis) }
                     end(ring.id)
                     SnoozeOutcome.Armed(ring, snooze, until, result)
                 }
