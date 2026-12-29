@@ -118,6 +118,8 @@ reshaped around the moments an app explains. Migration recipes:
   `createAlarmRinging` returns an `IosAlarmRinging` whose `engine` carries the scheduler's alarm clocks; it adds
   authorization, countdowns, time-of-day and weekly schedules, timers, pause and resume. Snoozes and countdowns need a
   widget extension in the app.
+- `kmptoolkit-scheduler` (Android): `cancel` also drops an alarm whose broadcast is already on its way to its
+  handler. The module now depends on `kmptoolkit-core` on Android too.
 - `kmptoolkit-scheduler` (iOS): now depends on `kmptoolkit-core`, for the internal hook through which
   `IosAlarmRinging.schedule` replaces a pending notification.
 - New artifact `kmptoolkit-scheduler-ringing-testing` (Android, iOS): `FakeAlarmRinging`, an `AlarmRinging` that rings

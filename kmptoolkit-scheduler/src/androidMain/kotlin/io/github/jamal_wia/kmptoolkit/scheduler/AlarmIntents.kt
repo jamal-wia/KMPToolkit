@@ -22,6 +22,14 @@ internal object AlarmIntents {
     private const val EXTRA_PAYLOAD = AlarmExtraNames.PAYLOAD
     private const val EXTRA_DELIVERY = AlarmExtraNames.DELIVERY
 
+    /** When the alarm was armed, a stamp of [AlarmCancellations]. */
+    private const val EXTRA_ARMED_AT = "kmptoolkit_scheduler_armed_at"
+
+    fun stampArming(intent: Intent): Intent = intent.putExtra(EXTRA_ARMED_AT, AlarmCancellations.stamp())
+
+    /** Zero for an alarm armed by a version that wrote no stamp. */
+    fun armedAt(intent: Intent): Long = intent.getLongExtra(EXTRA_ARMED_AT, 0L)
+
     // Values of EXTRA_DELIVERY. A wire format: an armed alarm outlives the app version that wrote it.
     private const val DELIVERY_CLOCK_OR_STANDARD = "alarm_clock:standard"
     private const val DELIVERY_CLOCK_OR_FAIL = "alarm_clock:fail"

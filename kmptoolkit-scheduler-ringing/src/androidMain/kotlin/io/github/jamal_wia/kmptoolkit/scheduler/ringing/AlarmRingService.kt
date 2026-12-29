@@ -190,7 +190,10 @@ internal class AlarmRingService : Service() {
             val list: RingList = controller.core.ringing.value
             val newest: Ring? = list.rings.lastOrNull()
             if (newest == null) {
-                if (restoring == 0) quit()
+                if (restoring == 0) {
+                    quit()
+                    controller.settleAfterQuit()
+                }
                 return
             }
             holdAwake()
@@ -287,7 +290,6 @@ internal class AlarmRingService : Service() {
         private fun quit() {
             others.keys.forEach { controller.notifications.cancel(it) }
             close()
-            controller.releaseStart()
             stopForeground(STOP_FOREGROUND_REMOVE)
             session = null
             stopSelf(lastStartId)

@@ -1,0 +1,57 @@
+package io.github.jamal_wia.kmptoolkit.scheduler
+
+import android.os.SystemClock
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
+
+/**
+ * Which alarms were cancelled, so that a broadcast AlarmManager had already sent is not delivered.
+ * Each arming and each cancel takes a [stamp]: a delivery armed before the last cancel of its id is
+ * over. The stamps follow the clock of the current boot, which an armed alarm does not outlive, so they
+ * hold for an alarm armed by an earlier process too.
+ */
+internal object AlarmCancellations {
+
+    private val last: MutableStateFlow<Long> = MutableStateFlow(0L)
+    private val cancelled: MutableStateFlow<Map<String, Long>> = MutableStateFlow(emptyMap())
+
+    /** Greater than every stamp taken before, also where the clock has not moved. */
+    fun stamp(): Long = last.updateAndGet { maxOf(SystemClock.elapsedRealtimeNanos(), it + 1) }
+
+    fun cancel(id: String) {
+        val at: Long = stamp()
+        cancelled.update { it + (id to at) }
+    }
+
+    fun isCancelled(id: String, armedAt: Long): Boolean = cancelled.value[id]?.let { it > armedAt } == true
+
+    /** Test seam. */
+    fun reset() {
+        cancelled.value = emptyMap()
+    }
+}
+
+/** The alarm a handler is being given, as the receiver got it. */
+internal class AlarmDeliveryContext(
+    val id: String,
+    val armedAt: Long,
+) : AbstractCoroutineContextElement(Key) {
+
+    companion object Key : CoroutineContext.Key<AlarmDeliveryContext>
+}
+
+/**
+ * Called from [AlarmHandler.onFire]: a check that answers whether the alarm being delivered has been
+ * cancelled meanwhile. For a handler that takes its alarm into account only later, under a lock of its
+ * own. Outside a delivery it answers false.
+ */
+@ToolkitInternalApi
+public suspend fun alarmCancellationCheck(): () -> Boolean {
+    val delivery: AlarmDeliveryContext = currentCoroutineContext()[AlarmDeliveryContext] ?: return { false }
+    return { AlarmCancellations.isCancelled(delivery.id, delivery.armedAt) }
+}

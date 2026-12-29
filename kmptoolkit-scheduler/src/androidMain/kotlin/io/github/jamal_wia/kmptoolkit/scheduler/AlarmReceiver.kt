@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Receives the broadcast `AlarmManager` sends at an alarm's fire time, rebuilds the
@@ -28,6 +29,8 @@ internal class AlarmReceiver : BroadcastReceiver() {
         val registration: AlarmDispatch.Registration = AlarmDispatch.current() ?: return
         val alarm: ScheduledAlarm = AlarmIntents.fromIntent(intent, registration.keys) ?: return
 
+        val armedAt: Long = AlarmIntents.armedAt(intent)
+
         // Nullable: the framework only supplies a PendingResult while genuinely dispatching a
         // broadcast, so a directly invoked onReceive gets null here and must still run the handler.
         val pendingResult: PendingResult? = goAsync()
@@ -44,7 +47,10 @@ internal class AlarmReceiver : BroadcastReceiver() {
                     // failure is not the handler's, so it must not take the process down with it.
                     null
                 }
-                handler?.onFire(alarm)
+                // Asked after the provider, which may take long: a cancel in the meantime wins.
+                if (handler != null && !AlarmCancellations.isCancelled(alarm.id, armedAt)) {
+                    withContext(AlarmDeliveryContext(alarm.id, armedAt)) { handler.onFire(alarm) }
+                }
             } finally {
                 pendingResult?.finish()
             }

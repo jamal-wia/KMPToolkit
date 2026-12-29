@@ -192,7 +192,7 @@ internal class AndroidAlarmScheduler(
         val pendingIntent: PendingIntent = PendingIntent.getBroadcast(
             context,
             AlarmIntents.requestCode(alarm.id, targetSlot),
-            AlarmIntents.toIntent(context, alarm, keys),
+            AlarmIntents.stampArming(AlarmIntents.toIntent(context, alarm, keys)),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         // Dropped on every exit that did not arm it, an Error (an OutOfMemoryError while the request
@@ -304,6 +304,7 @@ internal class AndroidAlarmScheduler(
     override suspend fun cancel(id: String) {
         val manager: AlarmManager = alarmManager ?: return
         platformCalls.withLock {
+            AlarmCancellations.cancel(id)
             // Each slot on its own, so a refusal for one does not skip the others.
             for (slot: Int in SLOTS) {
                 try {

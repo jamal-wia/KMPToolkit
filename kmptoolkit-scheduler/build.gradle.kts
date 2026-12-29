@@ -31,6 +31,10 @@ kotlin {
             // is expressible without coroutines, and the public API is suspend regardless.
             implementation(libs.kotlinx.coroutines.core)
         }
+        androidMain.dependencies {
+            // api: @ToolkitInternalApi marks the hook kmptoolkit-scheduler-ringing drops a cancelled delivery through.
+            api(project(":kmptoolkit-core"))
+        }
         iosMain.dependencies {
             // api: @ToolkitInternalApi marks the hook kmptoolkit-scheduler-ringing replaces a notification through.
             api(project(":kmptoolkit-core"))

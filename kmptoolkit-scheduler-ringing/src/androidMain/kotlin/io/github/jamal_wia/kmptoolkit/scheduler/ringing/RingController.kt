@@ -7,9 +7,11 @@ import android.content.Intent
 import android.os.Build
 import android.os.PowerManager
 import android.util.Log
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.scheduler.AlarmHandler
 import io.github.jamal_wia.kmptoolkit.scheduler.AlarmScheduler
 import io.github.jamal_wia.kmptoolkit.scheduler.ScheduledAlarm
+import io.github.jamal_wia.kmptoolkit.scheduler.alarmCancellationCheck
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.minutes
@@ -83,6 +85,9 @@ internal class RingController(
 
     private val resuming: MutableStateFlow<Set<Job>> = MutableStateFlow(emptySet())
 
+    /** Fired alarms in the list that have not yet been given their service or fallback. */
+    private val launching: MutableStateFlow<Int> = MutableStateFlow(0)
+
     private class Delivery(val event: AlarmRingingEvent, val done: CompletableDeferred<Unit>)
 
     private val events: Channel<Delivery> = Channel(Channel.UNLIMITED)
@@ -115,21 +120,18 @@ internal class RingController(
         stopRing(id, AlarmStopReason.Request, tellAnyway = false, occurrence = null)
     }
 
-    override suspend fun snooze(id: String): Boolean {
-        val outcome: SnoozeOutcome = core.snooze(id)
+    override suspend fun snooze(id: String): Boolean = core.transition {
+        val outcome: SnoozeOutcome = snooze(id)
         after(id, outcome)
-        return outcome is SnoozeOutcome.Armed
+        outcome is SnoozeOutcome.Armed
     }
 
     override suspend fun cancel(id: String) {
-        var ended: Ring? = null
-        try {
-            ended = core.cancel(id)
-        } finally {
+        core.cancel(id) { ended ->
             remove(id)
             releaseStartIfSilent()
+            if (ended != null) emit(AlarmRingingEvent.Stopped(id, AlarmStopReason.Cancel))
         }
-        if (ended != null) emit(AlarmRingingEvent.Stopped(id, AlarmStopReason.Cancel))
     }
 
     override fun isRinging(id: String): Flow<Boolean> = core.isRinging(id)
@@ -152,35 +154,61 @@ internal class RingController(
     }
 
     /** A fired alarm: start the ring, then the service, or the fallback where it may not run. */
+    @OptIn(ToolkitInternalApi::class)
     private suspend fun fire(fired: ScheduledAlarm) {
-        val outcome: StartOutcome = core.start(fired, ::present, ::behaviour)
-        val ring: Ring = when (outcome) {
-            is StartOutcome.Started -> outcome.ring
-            is StartOutcome.Updated -> outcome.ring
-            StartOutcome.Cancelled -> return
-        }
         var told: Deferred<Unit>? = null
-        if (outcome is StartOutcome.Started) told = emit(AlarmRingingEvent.Started(ring.ringingAlarm))
-        val started: Boolean = !device.serviceBlocked() && startService(fired, ring)
-        val onlyNotification: Boolean = !started && !serviceRunning.value
-        val problems: Set<RingingProblem> = problemsOf(ring, channelFor(onlyNotification))
-        var nothing = false
-        if (onlyNotification) {
-            fallbacks.update { it + ring.id }
-            nothing = !fallBack(ring)
+        var counted = false
+        var onlyNotification = false
+        try {
+            val outcome: StartOutcome = core.start(
+                fired,
+                ::present,
+                ::behaviour,
+                dropped = alarmCancellationCheck(),
+            ) { outcome ->
+                if (outcome is StartOutcome.Started) told = emit(AlarmRingingEvent.Started(outcome.ring.ringingAlarm))
+                if (outcome != StartOutcome.Cancelled) {
+                    launching.update { it + 1 }
+                    counted = true
+                }
+            }
+            val ring: Ring = when (outcome) {
+                is StartOutcome.Started -> outcome.ring
+                is StartOutcome.Updated -> outcome.ring
+                StartOutcome.Cancelled -> return
+            }
+            val started: Boolean = !device.serviceBlocked() && startService(fired, ring)
+            core.transition {
+                // In this step, so that a service that quits meanwhile leaves the fallback to this call.
+                launching.update { it - 1 }
+                counted = false
+                onlyNotification = !started && !serviceRunning.value
+                // Ended meanwhile: whoever did it has cleaned up and told the listener.
+                val current: Ring = ring(ring.id) ?: return@transition
+                val problems: Set<RingingProblem> = problemsOf(current, channelFor(onlyNotification))
+                var nothing = false
+                if (onlyNotification) {
+                    fallbacks.update { it + current.id }
+                    nothing = !fallBack(current)
+                }
+                if (onlyNotification || problems.isNotEmpty()) {
+                    told = emit(AlarmRingingEvent.Degraded(current.id, problems, onlyNotification))
+                }
+                if (nothing) told = emit(AlarmRingingEvent.Stopped(current.id, AlarmStopReason.NothingToShow))
+            }
+        } finally {
+            if (counted) launching.update { it - 1 }
         }
-        if (onlyNotification || problems.isNotEmpty()) {
-            told = emit(AlarmRingingEvent.Degraded(ring.id, problems, onlyNotification))
-        }
-        if (nothing) told = emit(AlarmRingingEvent.Stopped(ring.id, AlarmStopReason.NothingToShow))
-        // Without a service only the broadcast keeps the process alive.
-        told?.let { awaitDelivery(it) }
+        // Without a service only the broadcast keeps the process alive; with one, holding it would
+        // hold back the next alarm and the Stop button.
+        if (onlyNotification) told?.let { awaitDelivery(it) }
     }
 
     /** A ring whose process died, brought back by its intent, unless it was answered meanwhile. */
     suspend fun restore(fired: ScheduledAlarm) {
-        val outcome: StartOutcome = core.start(fired, ::present, ::behaviour, resumed = true)
-        if (outcome is StartOutcome.Started) emit(AlarmRingingEvent.Started(outcome.ring.ringingAlarm))
+        core.start(fired, ::present, ::behaviour, resumed = true) { outcome ->
+            if (outcome is StartOutcome.Started) emit(AlarmRingingEvent.Started(outcome.ring.ringingAlarm))
+        }
     }
 
     /**
@@ -197,7 +225,33 @@ internal class RingController(
     /** The service could not go to the foreground: every ring needs its own notification. */
     suspend fun fallBackAll() {
         resuming.value.joinAll()
-        for (ring: Ring in core.ringing.value.rings) {
+        core.transition {
+            fallBackRings()
+            releaseStart()
+        }
+    }
+
+    /**
+     * The service has quit on an empty list. An alarm may have joined while it did, found the service
+     * still running and left the ring to it: unless a start is on its way, that ring gets the fallback.
+     */
+    fun settleAfterQuit() {
+        scope.launch {
+            guarded {
+                core.transition {
+                    val startPending: Boolean = handover.isInitialized() && handover.value.isHeld
+                    if (rings.isNotEmpty()) {
+                        if (serviceRunning.value || launching.value > 0 || startPending) return@transition
+                        fallBackRings()
+                    }
+                    releaseStart()
+                }
+            }
+        }
+    }
+
+    private fun RingCore.Transition.fallBackRings() {
+        for (ring: Ring in rings) {
             // Claimed in one step: two refusals must not both post and report it.
             if (ring.id in fallbacks.getAndUpdate { it + ring.id }) continue
             val problems: Set<RingingProblem> = problemsOf(ring, config.fallbackChannel.id)
@@ -205,18 +259,21 @@ internal class RingController(
             emit(AlarmRingingEvent.Degraded(ring.id, problems, onlyNotification = true))
             if (!shown) emit(AlarmRingingEvent.Stopped(ring.id, AlarmStopReason.NothingToShow))
         }
-        releaseStart()
     }
 
     /** The service took over a fallback ring: its notifications are now the ringing channel's. */
     suspend fun takenOver(ring: Ring) {
-        core.limit(ring.id, deadlineFor(ring.options, config.channel.id))
+        core.transition {
+            val current: Ring = ring(ring.id) ?: return@transition
+            limit(current.id, deadlineFor(current.options, config.channel.id))
+        }
     }
 
     /**
      * A button or a dismissal. An intent of another process may be about a ring this one does not know,
      * which then is still on screen; one of this process is about an alarm already ended. Returns once
-     * the listener has had the event, or after a while: the broadcast keeps the process alive till then.
+     * the core has decided; where no service keeps the process alive, only after the listener has had
+     * the event, or after a while.
      *
      * @param expiresAt when the system takes this notification away by itself, or null.
      */
@@ -225,7 +282,10 @@ internal class RingController(
         alarm: ScheduledAlarm,
         ofThisProcess: Boolean,
         expiresAt: Long? = null,
-    ): Unit = guarded { answer(action, alarm, ofThisProcess, expiresAt)?.let { awaitDelivery(it) } }
+    ): Unit = guarded {
+        val told: Deferred<Unit> = answer(action, alarm, ofThisProcess, expiresAt) ?: return@guarded
+        if (!serviceRunning.value || core.ringing.value.rings.isEmpty()) awaitDelivery(told)
+    }
 
     /**
      * [onAction] without waiting for the listener: returns once the core has decided, with the event
@@ -239,40 +299,55 @@ internal class RingController(
     ): Deferred<Unit>? {
         val original: ScheduledAlarm = originalOf(alarm)
         val id: String = original.id
-        val ring: Ring? = core.ringing.value.find(id)
         val expired: Boolean = expiresAt != null && now() >= expiresAt
         return when {
-            action == RingIntents.ACTION_SNOOZE -> when {
-                ring != null -> after(id, core.snooze(id))
-                !ofThisProcess -> after(id, core.snoozeDetached(alarm, present(original)))
-                else -> {
-                    remove(id)
-                    null
-                }
-            }
+            action == RingIntents.ACTION_SNOOZE -> snoozeButton(alarm, original, ofThisProcess)
 
             expired -> stopRing(id, AlarmStopReason.Limit, !ofThisProcess, original.fireAtEpochMillis)
 
             action == RingIntents.ACTION_STOP ->
                 stopRing(id, AlarmStopReason.Button, !ofThisProcess, original.fireAtEpochMillis)
 
-            else -> dismissed(alarm, id, ring == null && !ofThisProcess)
+            else -> dismissed(alarm, id, core.ringing.value.find(id) == null && !ofThisProcess)
+        }
+    }
+
+    private suspend fun snoozeButton(
+        alarm: ScheduledAlarm,
+        original: ScheduledAlarm,
+        ofThisProcess: Boolean,
+    ): Deferred<Unit>? {
+        val id: String = original.id
+        // The app's code, so asked before the core is locked.
+        val detached: RingPresentation? =
+            if (!ofThisProcess && core.ringing.value.find(id) == null) present(original) else null
+        return core.transition {
+            when {
+                ring(id) != null -> after(id, snooze(id, original.fireAtEpochMillis))
+                detached != null -> after(id, snoozeDetached(alarm, detached))
+                else -> {
+                    remove(id)
+                    null
+                }
+            }
         }
     }
 
     /** A swiped notification is posted again. */
     private suspend fun dismissed(alarm: ScheduledAlarm, id: String, orphan: Boolean): Deferred<Unit>? {
         if (!orphan) {
-            repost(id)
+            core.transition { repost(id) }
             return null
         }
         restore(alarm)
-        val restored: Ring = core.ringing.value.find(id) ?: return null
-        val problems: Set<RingingProblem> = problemsOf(restored, config.fallbackChannel.id)
-        fallbacks.update { it + id }
-        if (fallBack(restored)) return null
-        emit(AlarmRingingEvent.Degraded(id, problems, onlyNotification = true))
-        return emit(AlarmRingingEvent.Stopped(id, AlarmStopReason.NothingToShow))
+        return core.transition {
+            val restored: Ring = ring(id) ?: return@transition null
+            val problems: Set<RingingProblem> = problemsOf(restored, config.fallbackChannel.id)
+            fallbacks.update { it + id }
+            if (fallBack(restored)) return@transition null
+            emit(AlarmRingingEvent.Degraded(id, problems, onlyNotification = true))
+            emit(AlarmRingingEvent.Stopped(id, AlarmStopReason.NothingToShow))
+        }
     }
 
     /** The app's presentation of [alarm], never asked on the main thread, or a plain one of its own texts if the resolver throws. */
@@ -349,23 +424,17 @@ internal class RingController(
         RingScreens.intentFor(context, ring.options.screen, ring.alarm, config.notificationId)
 
     /** Posts the fallback of a claimed ring, or ends it and answers false where nothing can be shown. */
-    private suspend fun fallBack(ring: Ring): Boolean {
+    private fun RingCore.Transition.fallBack(ring: Ring): Boolean {
         if (!device.canNotify(config.fallbackChannel.id)) {
-            core.stop(ring.id, ring.alarm.fireAtEpochMillis)
+            stop(ring.id, ring.alarm.fireAtEpochMillis)
             remove(ring.id)
             return false
         }
         val deadline: RingDeadline? = deadlineFor(ring.options, config.fallbackChannel.id)
-        core.limit(ring.id, deadline)
+        limit(ring.id, deadline)
         postFallback(ring, deadline)
-        if (core.ringing.value.find(ring.id) == null) {
-            // Ended while this was posted.
-            remove(ring.id)
-        } else if (serviceRunning.value) {
-            // The service came up meanwhile: what was just posted must not sound beside it.
-            remove(ring.id)
-            bumpRepost(ring.id)
-        }
+        // The service came up meanwhile: what was just posted must not sound beside it.
+        if (serviceRunning.value) remove(ring.id)
         return true
     }
 
@@ -391,7 +460,9 @@ internal class RingController(
 
     private fun remove(id: String) {
         fallbacks.update { it - id }
-        reposts.update { it - id }
+        // Counted up, never dropped: the service posts again a ring of this id that has rung anew
+        // before it looked, even one equal to the ring it showed last.
+        bumpRepost(id)
         notifications.cancel(id)
     }
 
@@ -400,11 +471,14 @@ internal class RingController(
         reason: AlarmStopReason,
         tellAnyway: Boolean,
         occurrence: Long?,
-    ): Deferred<Unit>? {
-        val ended: Ring? = core.stop(id, occurrence)
+    ): Deferred<Unit>? = core.transition {
+        // An answer to an occurrence that is over leaves the one ringing now, and its notification, alone.
+        val another: Boolean = ringsAnother(id, occurrence)
+        val ended: Ring? = stop(id, occurrence)
+        if (another) return@transition null
         remove(id)
         releaseStartIfSilent()
-        return if (ended != null || tellAnyway) emit(AlarmRingingEvent.Stopped(id, reason)) else null
+        if (ended != null || tellAnyway) emit(AlarmRingingEvent.Stopped(id, reason)) else null
     }
 
     private fun after(id: String, outcome: SnoozeOutcome): Deferred<Unit>? = when (outcome) {
@@ -426,9 +500,9 @@ internal class RingController(
     private fun snoozed(id: String, outcome: SnoozeOutcome.Armed): AlarmRingingEvent.Snoozed =
         AlarmRingingEvent.Snoozed(id, outcome.alarm, outcome.untilEpochMillis, outcome.result)
 
-    private suspend fun onLimit(outcome: LimitOutcome) {
+    private fun onLimit(outcome: LimitOutcome) {
         val id: String = outcome.ring.id
-        val told: Deferred<Unit> = when (outcome) {
+        when (outcome) {
             is LimitOutcome.Stopped -> {
                 remove(id)
                 emit(AlarmRingingEvent.Stopped(id, AlarmStopReason.Limit))
@@ -441,7 +515,6 @@ internal class RingController(
 
             is LimitOutcome.SnoozeRefused -> emit(AlarmRingingEvent.SnoozeRefused(id, outcome.result))
         }
-        awaitDelivery(told)
     }
 
     /** Bounded: a listener that hangs must not hold a broadcast until the system kills the app. */
