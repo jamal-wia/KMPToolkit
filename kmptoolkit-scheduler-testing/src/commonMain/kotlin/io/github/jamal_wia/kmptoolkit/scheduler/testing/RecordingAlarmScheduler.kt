@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.scheduler.testing
 
+import io.github.jamal_wia.kmptoolkit.scheduler.AlarmDelivery
 import io.github.jamal_wia.kmptoolkit.scheduler.AlarmScheduleResult
 import io.github.jamal_wia.kmptoolkit.scheduler.AlarmScheduler
 import io.github.jamal_wia.kmptoolkit.scheduler.ScheduledAlarm
@@ -22,6 +23,14 @@ import io.github.jamal_wia.kmptoolkit.scheduler.ScheduledAlarm
  *
  * scheduler.resultFor = { AlarmScheduleResult.Inexact(InexactReason.EXACT_ALARM_PERMISSION_MISSING) }
  * // ...assert your code surfaces the downgrade
+ *
+ * // An alarm clock that was refused, with and without the fallback:
+ * scheduler.resultFor = {
+ *     AlarmScheduleResult.FellBack(AlarmClockUnavailable.PermissionDenied, AlarmScheduleResult.Exact)
+ * }
+ * scheduler.resultFor = {
+ *     AlarmScheduleResult.Failed(AlarmFailure.AlarmClockNotAvailable(AlarmClockUnavailable.LimitReached))
+ * }
  * ```
  *
  * Replacement semantics match the real schedulers: scheduling an id that is already armed replaces
@@ -41,8 +50,17 @@ public class RecordingAlarmScheduler(
     /**
      * Decides what [schedule] returns for a given alarm. Assignable mid-test, so one instance can
      * report success for some alarms and a downgrade or failure for others.
+     *
+     * By default every alarm succeeds as it asked: [AlarmScheduleResult.AlarmClock] for
+     * [AlarmDelivery.AlarmClock], [AlarmScheduleResult.Exact] otherwise. The double does not check
+     * that a scripted result fits the alarm.
      */
-    public var resultFor: (ScheduledAlarm) -> AlarmScheduleResult = { AlarmScheduleResult.Exact },
+    public var resultFor: (ScheduledAlarm) -> AlarmScheduleResult = { alarm: ScheduledAlarm ->
+        when (alarm.delivery) {
+            AlarmDelivery.Standard -> AlarmScheduleResult.Exact
+            is AlarmDelivery.AlarmClock -> AlarmScheduleResult.AlarmClock
+        }
+    },
 ) : AlarmScheduler {
 
     private val armedById: MutableMap<String, ScheduledAlarm> = mutableMapOf()

@@ -31,6 +31,13 @@ reshaped around the moments an app explains. Migration recipes:
   `ExplanationPolicy(settingsOnly = false)`, `start()` makes that request instead. Call `request` on a user's action
   only: from a resume callback it can now repeat without end.
 - `kmptoolkit-permission-testing`: new `FakePermissionController.setMayPromptWhenPermanentlyDenied`, off by default.
+- `kmptoolkit-scheduler`: `AlarmScheduleResult` gains `AlarmClock` and `FellBack` and the `Armed` supertype, and
+  `AlarmFailure` gains `AlarmClockNotAvailable`, so an exhaustive `when` over either needs the new branches. They are
+  only answered to an alarm that asks for `AlarmDelivery.AlarmClock`. `ScheduledAlarm` has a new last property,
+  `delivery`, and `kmptoolkit_alarm_delivery` is now a reserved name that `AlarmSchedulerConfig` rejects.
+  Source compatible for Kotlin callers otherwise, but binary incompatible: code compiled against 7.x that builds or
+  copies a `ScheduledAlarm` or calls `createAlarmScheduler` must be recompiled. Swift callers, who get no Kotlin
+  defaults, now pass `delivery` to `ScheduledAlarm` and `alarmClockEngine` (`nil` for none) to `createAlarmScheduler`.
 - `kmptoolkit-audio-recorder`: `AudioRecorder` is rebuilt. `prepare(RecordingRequest)` returns `PreparedRecording`;
   `stop()` returns `RecordingResult`; `levelSamples` is replaced by `levelReadings`; `audio`, `events`, `input` and
   `processing` are new; implementing the interface needs the `ToolkitInheritanceApi` opt-in.
@@ -93,6 +100,15 @@ reshaped around the moments an app explains. Migration recipes:
 
 ### Added
 
+- `kmptoolkit-scheduler`: per-alarm `ScheduledAlarm.delivery`. `AlarmDelivery.AlarmClock` is armed on Android with
+  `AlarmManager.setAlarmClock`, with an `AlarmShowIntentResolver` for what the system's "next alarm" opens (the launcher
+  activity by default), and `AlarmClockFallback` chooses between arming a standard alarm (`FellBack`) and changing
+  nothing (`Failed(AlarmClockNotAvailable)`) when exact-alarm access is missing. The guide adds a ringing recipe.
+- `kmptoolkit-scheduler` (iOS): `AlarmClockEngine`, the new last parameter of `createAlarmScheduler`, arms
+  `AlarmDelivery.AlarmClock` with a mechanism you supply; one id stays one alarm across it and the notifications.
+  Without an engine an alarm clock is `NotConfigured`.
+- `kmptoolkit-scheduler-testing`: `RecordingAlarmScheduler` answers `AlarmClock` by default for an alarm that asks for
+  one.
 - `kmptoolkit-permission`: `ExplanationPolicy` chooses which of nine moments stop the flow (before the first
   request, after a refusal, settings only, still missing after settings, before a system screen, partial grant,
   restricted, service disabled, hardware absent); `requiresFullAccess`; typed `NotGrantedReason`s; `restore()`,
@@ -278,6 +294,8 @@ reshaped around the moments an app explains. Migration recipes:
 
 ### Fixed
 
+- `kmptoolkit-scheduler`: the platform notes said `SCHEDULE_EXACT_ALARM` is granted on install to apps targeting API
+  33+; on Android 14+ it is denied by default for most new installs.
 - `kmptoolkit-video-player-javafx` (and `kmptoolkit-audio-player-javafx`, which plays through the same engine): a speed set shortly after `play()`,
   a seek or a loop wrap is no longer lost when the player plays on but reports its time unevenly; the playback stayed
   at normal speed for good.

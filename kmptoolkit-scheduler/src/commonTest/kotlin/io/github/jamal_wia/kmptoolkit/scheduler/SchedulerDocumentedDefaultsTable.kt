@@ -20,12 +20,14 @@ internal class SchedulerDocumentedDefaultsTable {
         val answer: AlarmScheduleResult = recorder.schedule(alarm)
         val rows: List<Row> = listOf(
             Row("04 ScheduledAlarm.payload", emptyMap<String, String>(), alarm.payload),
+            Row("04 ScheduledAlarm.delivery", AlarmDelivery.Standard, alarm.delivery),
+            Row("04 AlarmDelivery.AlarmClock.whenUnavailable", AlarmClockFallback.Standard, AlarmDelivery.AlarmClock().whenUnavailable),
             Row("04 AlarmSchedulerConfig.alarmIntentScheme (null derives <applicationId>.alarm)", null, config.alarmIntentScheme),
             Row("04 AlarmSchedulerConfig.alarmIdKey", "alarm_id", config.alarmIdKey),
             Row("04 AlarmSchedulerConfig.alarmTypeKey", "alarm_type", config.alarmTypeKey),
             Row("04 DEFAULT_ALARM_ID_KEY", "alarm_id", AlarmSchedulerConfig.DEFAULT_ALARM_ID_KEY),
             Row("04 DEFAULT_ALARM_TYPE_KEY", "alarm_type", AlarmSchedulerConfig.DEFAULT_ALARM_TYPE_KEY),
-            Row("06 RecordingAlarmScheduler.resultFor defaults to Exact", AlarmScheduleResult.Exact, answer),
+            Row("06 RecordingAlarmScheduler.resultFor answers Exact for a standard alarm", AlarmScheduleResult.Exact, answer),
             Row("06 armed holds the scheduled alarm", listOf(alarm), recorder.armed),
             Row("06 scheduleCalls holds every call", listOf(alarm), recorder.scheduleCalls),
             Row("06 cancelledIds starts empty", emptyList<String>(), recorder.cancelledIds),

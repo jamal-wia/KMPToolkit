@@ -1,7 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.scheduler
 
 /**
- * These are the identifiers this module writes into a platform artifact that you may change. The five
+ * These are the identifiers this module writes into a platform artifact that you may change. The six
  * reserved `kmptoolkit_alarm_*` intent extras (named below) are fixed names the module owns and are not
  * configurable.
  *
@@ -32,7 +32,7 @@ package io.github.jamal_wia.kmptoolkit.scheduler
  * @throws IllegalArgumentException if a key is blank, the two keys are equal, a key is one of the
  *   names this module writes into the same intent extras for its own use (`kmptoolkit_alarm_fire_at`,
  *   `kmptoolkit_alarm_title`, `kmptoolkit_alarm_body`, `kmptoolkit_alarm_channel`,
- *   `kmptoolkit_alarm_payload`: the key would overwrite or be overwritten by that entry and the alarm
+ *   `kmptoolkit_alarm_payload`, `kmptoolkit_alarm_delivery`: the key would overwrite or be overwritten by that entry and the alarm
  *   would be corrupted or dropped), or [alarmIntentScheme] is non-null and not a valid URI scheme. Failing at construction beats
  *   failing months later on an alarm that silently never fired.
  */
@@ -102,6 +102,7 @@ internal object AlarmExtraNames {
     const val BODY: String = "kmptoolkit_alarm_body"
     const val CHANNEL: String = "kmptoolkit_alarm_channel"
     const val PAYLOAD: String = "kmptoolkit_alarm_payload"
+    const val DELIVERY: String = "kmptoolkit_alarm_delivery"
 
-    val ALL: Set<String> = setOf(FIRE_AT, TITLE, BODY, CHANNEL, PAYLOAD)
+    val ALL: Set<String> = setOf(FIRE_AT, TITLE, BODY, CHANNEL, PAYLOAD, DELIVERY)
 }

@@ -93,6 +93,8 @@ class SchedulerDocsSamplesAdversarialTest {
             AlarmScheduleResult.Exact -> "exact"
             is AlarmScheduleResult.Inexact -> "inexact ${result.reason}"
             is AlarmScheduleResult.Failed -> "failed ${result.reason}"
+            AlarmScheduleResult.AlarmClock -> "alarm clock"
+            is AlarmScheduleResult.FellBack -> "fell back ${result.reason}"
         }
         assertEquals("exact", verdict)
         assertEquals(fireAtEpochMillis, shadowAlarmManager.scheduledAlarms.single().triggerAtMs)

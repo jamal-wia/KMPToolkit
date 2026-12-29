@@ -5,13 +5,20 @@ package io.github.jamal_wia.kmptoolkit.scheduler
  *
  * Scheduling an exact alarm is a request the OS is free to downgrade or refuse, and the caller is
  * the only one who knows whether a downgrade is acceptable — a medication reminder is not a
- * newsletter. So this type never hides a degradation behind a `Boolean`: the three cases are
- * "armed exactly", "armed, but the OS may deliver it late", and "not armed at all", and the two
- * non-exact ones carry a typed reason.
+ * newsletter. So this type never hides a degradation behind a `Boolean`: the cases are
+ * "armed exactly", "armed, but the OS may deliver it late", "armed as an alarm clock", "asked for an
+ * alarm clock, armed something else", and "not armed at all", and the degraded ones carry a typed
+ * reason. [Armed] is the common type of every case in which something will fire.
  *
  * Nothing here is meant to be shown to a user. Map it to your own copy if you surface it.
  */
 public sealed interface AlarmScheduleResult {
+
+    /** Something is armed. */
+    public sealed interface Armed : AlarmScheduleResult
+
+    /** What a [AlarmDelivery.Standard] alarm can be armed as: [Exact] or [Inexact]. */
+    public sealed interface StandardArmed : Armed
 
     /**
      * The alarm is armed for the exact instant requested.
@@ -20,7 +27,7 @@ public sealed interface AlarmScheduleResult {
      * requested time even in Doze. On iOS it means `UNUserNotificationCenter` accepted the pending
      * request; see `05-platform-notes.md` for what "exact" does and does not guarantee there.
      */
-    public data object Exact : AlarmScheduleResult
+    public data object Exact : StandardArmed
 
     /**
      * The alarm **is** armed, but only inexactly — the OS may deliver it late, typically by
@@ -30,9 +37,24 @@ public sealed interface AlarmScheduleResult {
      * live with drift needs to do nothing. A caller that cannot should treat this as a failure,
      * cancel the alarm, and ask the user to grant exact-alarm permission.
      */
-    public data class Inexact(val reason: InexactReason) : AlarmScheduleResult
+    public data class Inexact(val reason: InexactReason) : StandardArmed
 
-    /** The alarm is **not** armed. Nothing will fire. */
+    /** The alarm is armed as an alarm clock, as [AlarmDelivery.AlarmClock] asked. */
+    public data object AlarmClock : Armed
+
+    /**
+     * An alarm clock was asked for and could not be armed; [armed] was armed instead, because the
+     * alarm's [AlarmDelivery.AlarmClock.whenUnavailable] is [AlarmClockFallback.Standard].
+     */
+    public data class FellBack(
+        val reason: AlarmClockUnavailable,
+        val armed: StandardArmed,
+    ) : Armed
+
+    /**
+     * The alarm of this call is **not** armed, and nothing new will fire. An alarm armed earlier under
+     * the same id is generally left as it was; see [AlarmScheduler.schedule].
+     */
     public data class Failed(val reason: AlarmFailure) : AlarmScheduleResult
 }
 
@@ -81,4 +103,11 @@ public sealed interface AlarmFailure {
      *   localized, never to be shown to a user, and not a stable value to match on.
      */
     public data class PlatformError(val message: String?) : AlarmFailure
+
+    /**
+     * An alarm clock was asked for with [AlarmClockFallback.Fail] and could not be armed. Nothing was
+     * changed: an alarm already armed under the id stays as it was, subject to what the platform does
+     * to it (revoking Android's exact-alarm access deletes the app's exact alarms).
+     */
+    public data class AlarmClockNotAvailable(val reason: AlarmClockUnavailable) : AlarmFailure
 }

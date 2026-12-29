@@ -41,6 +41,11 @@ val result: AlarmScheduleResult = scheduler.schedule(
 all, and here is why". Only the caller knows whether a downgrade is acceptable — see
 [`03-guide.md`](03-guide.md#deciding-what-to-do-about-an-inexact-result).
 
+An alarm can also ask to be an **alarm clock** (`delivery = AlarmDelivery.AlarmClock()`): Android arms it with
+`setAlarmClock`, iOS hands it to an `AlarmClockEngine` you supply (the module has none of its own), and the answer says
+whether it got that or what was armed instead. See
+[Choosing a delivery](03-guide.md#choosing-a-delivery).
+
 Dependencies: `kotlinx-coroutines-core` and nothing else. No DI framework, no notification library,
 no Compose.
 
