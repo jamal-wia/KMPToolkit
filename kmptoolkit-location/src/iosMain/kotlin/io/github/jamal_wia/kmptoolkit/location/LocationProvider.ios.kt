@@ -35,7 +35,7 @@ import platform.CoreLocation.kCLDistanceFilterNone
  * ends or is cancelled the manager is already stopped and released: the collector is not resumed
  * until the main-queue release has run.
  *
- * The minimum is iOS 15: that is what Kotlin/Native 2.4.21 links for every iOS target by default
+ * The minimum is iOS 15: that is what Kotlin/Native 2.5.0 links for every iOS target by default
  * (`minVersion.ios = 15.0` in its `konan.properties`), so the iOS 14 APIs `authorizationStatus` and
  * `accuracyAuthorization` are always present; the iOS 15 and 13.4 fix properties are still read behind
  * a version check.

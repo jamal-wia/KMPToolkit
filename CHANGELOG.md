@@ -19,6 +19,10 @@ reshaped around the moments an app explains. New: alarm clocks in the scheduler,
 
 ### Breaking
 
+- The toolkit is built with Kotlin 2.5.0 (was 2.4.21), which raises the minimum of its consumers:
+  - iOS: Kotlin 2.5.0 or newer. An older compiler refuses the published libraries ("Incompatible ABI version 2.5.0").
+    With it comes its toolchain: Kotlin 2.5.0 supports Xcode 27.0 and builds Apple targets on Apple silicon Macs only.
+  - Android and desktop (JVM): Kotlin 2.4 or newer; `kotlin-stdlib` in your dependency graph moves to 2.5.0.
 - `kmptoolkit-permission` (Android): behaviour change. `request` (single and several) now asks the system for a runtime
   permission that reads `PermanentlyDenied`, because "Ask every time" picked in system settings reads the same and the
   dialog does appear then. A permanent denial is answered at once with nothing on screen, the status stays
