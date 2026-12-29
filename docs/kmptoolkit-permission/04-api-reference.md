@@ -174,7 +174,7 @@ public val PermissionStatus.canPrompt: Boolean
 | `Limited` | usable, narrower than asked | approximate-only location; photos the user picked (API 34+) | reduced-accuracy location; limited photo library; limited contacts (iOS 18+); write-only calendar for `Calendar`; provisional notifications |
 | `Denied(explainFirst = true)` | refused, the system UI can be shown again, explain first | after the first refusal through the dialog; a special access, role (refused once) or device admin not granted | "when in use" for `LocationBackground`, before the upgrade was asked |
 | `Denied(explainFirst = false)` | refused, no explanation advised | asked before, but no activity to read the rationale from | never |
-| `PermanentlyDenied` | asking shows nothing; only settings | the second refusal; a role refused twice; notifications switched off below API 33 | any refusal |
+| `PermanentlyDenied` | asking may show nothing; settings can change it. Android: also "Ask every time" picked after a refusal, where `request` shows the dialog | the second refusal; a role refused twice; notifications switched off below API 33 | any refusal |
 | `NotDetermined` | the next request shows the system UI, as far as the app can tell | never asked; a dismissed dialog; a permission refused in settings before the app ever asked | never asked |
 | `Restricted` | withheld by something other than the user | revoked by a device policy | parental controls or an MDM profile |
 | `Unavailable` | nothing to grant here | not on this API level or device; not declared in the manifest; `BluetoothScan` without `neverForLocation`; a type the controller does not know | no purpose string in `Info.plist`; a type the controller does not know |
@@ -195,11 +195,12 @@ public interface PermissionController {
     public suspend fun availability(permission: Permission): PermissionAvailability = PermissionAvailability.Available
     public fun requestSurface(permission: Permission, status: PermissionStatus): RequestSurface =
         if (status.canPrompt) RequestSurface.SystemDialog else RequestSurface.None
+    public fun mayPromptWhenPermanentlyDenied(permission: Permission): Boolean = false
     public fun openServiceSettings(service: DeviceService): Boolean = false
 }
 ```
 
-The last three have default bodies, which are what a controller that knows nothing more should answer;
+The last four have default bodies, which are what a controller that knows nothing more should answer;
 both platform controllers override all of them.
 
 - **`check`** shows no UI. It suspends on both platforms — iOS answers some authorizations
@@ -208,7 +209,10 @@ both platform controllers override all of them.
 - **`request`** shows the system UI — the dialog, the Settings screen, the role chooser — and returns
   the status once the user has answered it or come back from it. When the current status shows no
   UI (`Granted`, `PermanentlyDenied`, `Restricted`, `Unavailable`, and `Limited` where the platform has
-  nothing to show) it returns that status at once. On Android, system UI is put on screen only while
+  nothing to show) it returns that status at once. The exception is an Android runtime permission that
+  reads `PermanentlyDenied` (here and in the batch form): the system is still asked, because "Ask every
+  time" in settings reads the same. Asking may show nothing; the status then stays `PermanentlyDenied` and
+  nothing new is stored. A grant or a refusal made in the dialog is recorded as usual. On Android, system UI is put on screen only while
   an activity of the app is resumed; a request made in between - just after a previous answer, or
   before the first resume - waits up to a second for one.
 - **`request(permissions)`** — one entry per distinct permission, in iteration order. On Android every
@@ -247,6 +251,11 @@ both platform controllers override all of them.
   [`05-platform-notes.md`](05-platform-notes.md#availability).
 - **`requestSurface`** says what `request` would put on screen while the status is `status`. It does not
   suspend and shows nothing. See [`05-platform-notes.md`](05-platform-notes.md#what-a-request-shows).
+- **`mayPromptWhenPermanentlyDenied`** is `true` when `request` may still show a dialog although the
+  status reads `PermanentlyDenied`: an Android runtime permission asked in a dialog over the app (not
+  one answered on a settings screen, such as background location from API 30, and not a background one
+  whose foreground permission is missing). `false` on iOS and for roles, special accesses, device admins
+  and the notification switch. `requestSurface` still answers `None` for `PermanentlyDenied`.
 - **`openServiceSettings`** opens the screen that turns `service` on; `true` means what it means for
   `openSettings`. On iOS, `Location` opens the app's page (the only public link) and `Bluetooth`
   returns `false`.
@@ -295,7 +304,7 @@ flow with the grant missing reports the service instead of asking, even under `A
 the iOS controller sets it, for `Location` and `LocationBackground`. `DeviceService` can grow in a minor release;
 `RequestSurface` does not grow.
 
-A decorator around a real controller must forward `availability`, `requestSurface` and `openServiceSettings`
+A decorator around a real controller must forward `availability`, `requestSurface`, `mayPromptWhenPermanentlyDenied` and `openServiceSettings`
 (`by delegate` does). Their default bodies are right only for a controller that knows nothing of the device: with
 them a flow announces a system screen as a dialog, and reads a switched-off Location Services on iOS as the
 user's refusal.
@@ -406,6 +415,8 @@ obstacle:
 | any other but `AwaitingReturnFromSettings` | `start()` | what the fresh read decides; a request goes to `Requesting`, then the answer |
 | `AwaitingExplanation(StillMissingAfterSettings)` | `start()`, the same obstacle | the same question |
 | `AwaitingReturnFromSettings` | `start()` | as `refresh()`, except that where a request is what is left it is made |
+| `AwaitingReturnFromSettings(SettingsOnly)` | `start()` / `refresh()`, still settings only, `PermanentlyDenied` and `mayPromptWhenPermanentlyDenied` | `Requesting(SystemDialog)`, then the answer; `PermanentlyDenied` again is still missing after settings |
+| that `Requesting` | caller cancelled, or the controller throws | still missing after settings, per the policy; the exception reaches the caller |
 | `AwaitingExplanation` | `explanationAccepted()`, the obstacle changed | what the fresh read decides |
 | `AwaitingExplanation`, next `SystemDialog` / `SystemScreen` | `explanationAccepted()` | `Requesting`, then the answer |
 | `AwaitingExplanation`, next `AppSettings` / `ServiceSettings` | `explanationAccepted()` | `AwaitingReturnFromSettings`, and the screen is opened; if it cannot be, `NotGranted(SettingsUnavailable)` |
@@ -440,7 +451,8 @@ exception reaches the caller.
 it started from, so a stale result never overwrites a newer state: the newer one wins and is what the
 call returns. One exception serves the user: when a `refresh()` returns the flow to `Idle` while
 `start()` or `explanationAccepted()` is reading, the tap is not lost; it reads again and goes on. A
-double-tapped button asks once. `refresh()` never shows system UI. The flow holds no platform
+double-tapped button asks once. `refresh()` shows system UI only for the one request on the return from
+settings (the table above). The flow holds no platform
 resource.
 
 ## `PermissionFlowState`

@@ -5,7 +5,7 @@ package io.github.jamal_wia.kmptoolkit.permission
  *
  * Seven cases, because that is what it takes to decide the next move without asking the OS a second
  * question: whether you may proceed ([Granted], or [Limited] for a narrower grant), whether asking
- * again would show something ([NotDetermined], [Denied]), whether asking again would do nothing at all
+ * again would show something ([NotDetermined], [Denied]), whether asking again may show nothing at all
  * ([PermanentlyDenied]), and whether the permission is out of the user's reach ([Restricted]) or does
  * not exist here at all ([Unavailable]). The distinction between [Denied] and [PermanentlyDenied] is
  * the one most hand-rolled permission code gets wrong: it is the difference between a prompt the user
@@ -48,6 +48,9 @@ public sealed interface PermissionStatus {
      *
      * On Android this is a second refusal — the second "Don't allow" on Android 11+, "Don't ask again"
      * before it; a dialog the user merely dismissed is not one. On iOS it is any refusal.
+     *
+     * Android answers "Ask every time", picked in settings after a refusal, the same way, so
+     * [PermissionController.request] still asks the system for a runtime permission in this state.
      */
     public data object PermanentlyDenied : PermissionStatus
 
@@ -92,8 +95,8 @@ public val PermissionStatus.isUsable: Boolean
  * Whether requesting this permission would put the system UI on screen.
  *
  * True for [PermissionStatus.NotDetermined] and [PermissionStatus.Denied]. False for
- * [PermissionStatus.Granted] (nothing to ask), [PermissionStatus.PermanentlyDenied] (asking is a
- * no-op), [PermissionStatus.Restricted] and [PermissionStatus.Unavailable]. Also false for
+ * [PermissionStatus.Granted] (nothing to ask), [PermissionStatus.PermanentlyDenied] (asking may
+ * show nothing), [PermissionStatus.Restricted] and [PermissionStatus.Unavailable]. Also false for
  * [PermissionStatus.Limited], whose re-request shows something on some platforms and entries and not
  * on others — see its KDoc. Use it to decide whether an "Enable X" button should prompt or open
  * settings.

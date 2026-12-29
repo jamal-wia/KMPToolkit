@@ -45,7 +45,8 @@ import kotlinx.coroutines.launch
  * @param policy which moments stop for an explanation.
  * @param requiresFullAccess whether a limited grant is not enough.
  * @param refreshOnResume whether to call [PermissionRequestFlow.refresh] every time the lifecycle of
- *   this composition resumes, which covers the return from a system screen. A composition that is
+ *   this composition resumes, which covers the return from a system screen (and the one request that
+ *   return may make on Android, which is not cancelled by the pause its dialog causes). A composition that is
  *   already resumed reads the system at once, so a permission already held makes a new flow
  *   [PermissionFlowState.Granted] without [PermissionRequestFlow.start]. A restored flow is refreshed
  *   even when this is `false`: on resume, until it is at a state other than [PermissionFlowState.Idle].
@@ -90,7 +91,7 @@ public fun rememberPermissionRequestFlow(
         // Keyed by the flow, and run at once when already resumed: a rebuilt flow is refreshed too.
         LifecycleResumeEffect(built) {
             val refresh: Job = scope.launch { built.flow.refresh() }
-            onPauseOrDispose { refresh.cancel() }
+            onPauseOrDispose { refresh.cancelUnlessRequesting(built.flow) }
         }
     } else if (built.isRestored) {
         val scope: CoroutineScope = rememberCoroutineScope()
@@ -102,10 +103,18 @@ public fun rememberPermissionRequestFlow(
             } else {
                 null
             }
-            onPauseOrDispose { refresh?.cancel() }
+            onPauseOrDispose { refresh?.cancelUnlessRequesting(built.flow) }
         }
     }
     return built.flow
+}
+
+/**
+ * A refresh may be making its one request after Settings, and the dialog pauses the composition: that
+ * one is left to finish. Leaving the composition still cancels it, with its scope.
+ */
+private fun Job.cancelUnlessRequesting(flow: PermissionRequestFlow) {
+    if (flow.state.value !is PermissionFlowState.Requesting) cancel()
 }
 
 /** Observes [flow] so that the composition runs again when its system UI is gone. */

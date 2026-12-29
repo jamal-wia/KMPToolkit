@@ -345,6 +345,31 @@ abstract class PermissionComposeUiTests {
     }
 
     @Test
+    fun `the pause of its own dialog does not cancel the request made on the return from settings`() =
+        runComposeUiTest {
+            lateinit var controller: AskEveryTimeController
+            val screen = Screen(
+                this,
+                fake(PermissionStatus.PermanentlyDenied),
+                wrap = { delegate -> AskEveryTimeController(delegate as FakePermissionController).also { controller = it } },
+            )
+            screen.start()
+            screen.act { screen.scope.launch { screen.flow.explanationAccepted() } }
+            assertEquals(AWAY, screen.state)
+            screen.leaveAndReturn()
+            assertEquals(PermissionFlowState.Requesting(RequestSurface.SystemDialog), screen.state)
+
+            screen.act { screen.host.handle(Lifecycle.Event.ON_PAUSE) }
+            assertEquals(PermissionFlowState.Requesting(RequestSurface.SystemDialog), screen.state)
+
+            screen.act { controller.answer.complete(PermissionStatus.Granted) }
+            screen.act { screen.host.handle(Lifecycle.Event.ON_RESUME) }
+
+            assertEquals(PermissionFlowState.Granted, screen.state)
+            assertEquals(1, controller.requests)
+        }
+
+    @Test
     fun `a change of policy while a dialog is up keeps the flow until the answer`() = runComposeUiTest {
         val screen = Screen(this, fake(PermissionStatus.NotDetermined))
         screen.act {

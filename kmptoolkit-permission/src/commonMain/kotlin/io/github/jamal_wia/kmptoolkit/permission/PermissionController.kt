@@ -29,7 +29,9 @@ import kotlinx.coroutines.flow.Flow
  *   for one.
  *   When the current status is [PermissionStatus.Granted], [PermissionStatus.PermanentlyDenied],
  *   [PermissionStatus.Restricted] or [PermissionStatus.Unavailable] it shows nothing and returns that
- *   status, because the OS would show nothing either.
+ *   status, because the OS would show nothing either. The exception is an Android runtime permission
+ *   that reads [PermissionStatus.PermanentlyDenied]: the system is still asked, because "Ask every
+ *   time" in settings reads the same. Asking may show nothing; the status then stays as it was.
  * - **Requests are serialized.** Neither platform shows two permission prompts at once, so a request
  *   made while another is in flight — from any coroutine, for any permission — waits for it to finish
  *   before its own UI is shown.
@@ -37,9 +39,10 @@ import kotlinx.coroutines.flow.Flow
  *   Settings screen stays on screen and the user's answer lands in the OS regardless. The next
  *   [check], and every [observe], sees it.
  *
- * **Decorating a controller.** [availability], [requestSurface] and [openServiceSettings] have default
+ * **Decorating a controller.** [availability], [requestSurface], [mayPromptWhenPermanentlyDenied] and
+ * [openServiceSettings] have default
  * bodies for controllers that know nothing of the device, such as a test double. A decorator around a
- * real controller must forward all three, most simply with `by delegate`; with the defaults a
+ * real controller must forward all four, most simply with `by delegate`; with the defaults a
  * [PermissionRequestFlow] explains the wrong moments: a system screen is announced as a dialog, and a
  * switched-off Location Services on iOS as the user's refusal.
  *
@@ -129,6 +132,17 @@ public interface PermissionController {
      */
     public fun requestSurface(permission: Permission, status: PermissionStatus): RequestSurface =
         if (status.canPrompt) RequestSurface.SystemDialog else RequestSurface.None
+
+    /**
+     * Whether [request] may still put a system dialog on screen for [permission] although its status is
+     * [PermissionStatus.PermanentlyDenied]. `true` for an Android runtime permission asked in a dialog:
+     * after "Ask every time" is picked in system settings it reads like a permanent denial, and only
+     * asking tells the two apart (a permanent one is answered at once, with nothing on screen). Does not
+     * suspend, never shows UI and never throws.
+     *
+     * The default is `false`.
+     */
+    public fun mayPromptWhenPermanentlyDenied(permission: Permission): Boolean = false
 
     /**
      * Opens the screen that turns [service] on.

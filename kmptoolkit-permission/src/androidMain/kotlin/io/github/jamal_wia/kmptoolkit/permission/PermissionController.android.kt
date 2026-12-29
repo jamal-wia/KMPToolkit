@@ -742,6 +742,14 @@ internal class AndroidPermissionController(
         }
     }
 
+    /**
+     * A runtime permission asked in a dialog over the app. "Ask every time" in system settings reads
+     * like a permanent denial (no grant, no rationale, a remembered refusal), so only asking tells them
+     * apart; a permanent one is answered at once with nothing on screen.
+     */
+    override fun mayPromptWhenPermanentlyDenied(permission: Permission): Boolean =
+        runtimeSurface(permission.statusSource()) == RequestSurface.SystemDialog
+
     private fun runtimeSurface(source: Permission): RequestSurface {
         val dialog: RuntimeRule.Dialog = ruleOf(source) as? RuntimeRule.Dialog ?: return RequestSurface.None
         val strings: List<String> = dialog.androidPermissions
@@ -843,7 +851,7 @@ internal class AndroidPermissionController(
     }
 
     /**
-     * Shows one system dialog for every runtime permission in [permissions] that can still prompt, and
+     * Shows one system dialog for every runtime permission in [permissions] that may still prompt, and
      * returns the status each of those sources reached, keyed by status source; the others are left to
      * [requestOne].
      *
@@ -855,11 +863,14 @@ internal class AndroidPermissionController(
         waits: CallWaits,
     ): Map<Permission, PermissionStatus> {
         val dialogs: MutableMap<Permission, List<String>> = linkedMapOf()
+        val before: MutableMap<Permission, PermissionStatus> = mutableMapOf()
         for (permission in permissions) {
             val source: Permission = permission.statusSource()
             if (foregroundOf(source) != null || source in dialogs) continue
             val dialog: RuntimeRule.Dialog = ruleOf(source) as? RuntimeRule.Dialog ?: continue
-            if (!runtimeStatus(source).mayShowDialog() || source.isScanWithoutDisavowal()) continue
+            val status: PermissionStatus = runtimeStatus(source)
+            if (!status.mayAskRuntime() || source.isScanWithoutDisavowal()) continue
+            before[source] = status
             dialogs[source] = declared(source, dialog.androidPermissions)
         }
         if (dialogs.size < 2) return emptyMap()
@@ -867,7 +878,7 @@ internal class AndroidPermissionController(
         val answers: Map<String, Boolean> = launchDialog(dialogs.values.flatten().distinct(), waits)
             ?: return dialogs.mapValues { (source, _) -> runtimeStatus(source) }
         return dialogs.mapValues { (source, strings) ->
-            settle(source, strings, answers.filterKeys { it in strings }, waits)
+            settle(source, before.getValue(source), strings, answers.filterKeys { it in strings }, waits)
                 .also { announceResolved(source) }
         }
     }
@@ -879,7 +890,7 @@ internal class AndroidPermissionController(
         waits: CallWaits,
     ): PermissionStatus {
         val current: PermissionStatus = runtimeStatus(permission)
-        if (!current.mayShowDialog()) {
+        if (!current.mayAskRuntime()) {
             logger.d {
                 val entry: String = if (requested == permission) "$permission" else "$requested (as $permission)"
                 "Not showing a dialog for $entry: already $current"
@@ -897,17 +908,24 @@ internal class AndroidPermissionController(
         val dialog: RuntimeRule.Dialog = ruleOf(permission) as? RuntimeRule.Dialog ?: return current
         val strings: List<String> = declared(permission, dialog.androidPermissions)
         val answers: Map<String, Boolean> = launchDialog(strings, waits) ?: return current
-        return settle(permission, strings, answers, waits)
+        return settle(permission, current, strings, answers, waits)
     }
 
     /**
-     * Records and reports the outcome of a dialog that showed [strings] for [permission].
+     * Records and reports the outcome of a dialog that showed [strings] for [permission], which read
+     * [before] when it was launched.
+     *
+     * A refusal of a permission already [PermissionStatus.PermanentlyDenied] records nothing: the system
+     * may have answered at once without showing anything, and the refusal that made it permanent is
+     * already stored. A dialog the user did see and refuse shows in the rationale, which the status read
+     * records.
      *
      * [waits] carries the call's "already waited for an activity" mark: a batch of refused permissions
      * in a backgrounded app waits once, not once per permission.
      */
     private suspend fun settle(
         permission: Permission,
+        before: PermissionStatus,
         strings: List<String>,
         answers: Map<String, Boolean>,
         waits: CallWaits,
@@ -927,7 +945,11 @@ internal class AndroidPermissionController(
                 PermissionStatus.Limited
             }
 
-            Grant.None -> {
+            Grant.None -> if (before == PermissionStatus.PermanentlyDenied) {
+                awaitRationaleOnce(strings, waits)
+                // With still no activity to ask, nothing was learned: not the "cannot tell" refusal.
+                if (rationaleFor(strings) == null) before else runtimeStatus(permission)
+            } else {
                 // Recorded only now, after the dialog actually resolved. Recording it before launching
                 // would turn a dialog that never appeared into a permanent denial the user never made.
                 markAsked(permission)
@@ -935,10 +957,14 @@ internal class AndroidPermissionController(
                 // The answer arrives just before the activity is resumed again, and a continuation that
                 // runs in that gap finds no activity to ask for the rationale. Waiting for the resume
                 // turns "cannot tell" back into an answer in all but a backgrounded app.
-                if (rationaleFor(strings) == null && waits.rationale.compareAndSet(expect = false, update = true)) awaitActivity()
+                awaitRationaleOnce(strings, waits)
                 runtimeStatus(permission)
             }
         }
+    }
+
+    private suspend fun awaitRationaleOnce(strings: List<String>, waits: CallWaits) {
+        if (rationaleFor(strings) == null && waits.rationale.compareAndSet(expect = false, update = true)) awaitActivity()
     }
 
     /**
@@ -1225,6 +1251,14 @@ internal class AndroidPermissionController(
     /** Whether a request from this status may put a dialog on screen. */
     private fun PermissionStatus.mayShowDialog(): Boolean =
         this is PermissionStatus.NotDetermined || this is PermissionStatus.Denied || this is PermissionStatus.Limited
+
+    /**
+     * Whether a runtime request from this status is worth launching: also from `PermanentlyDenied`,
+     * which "Ask every time" reads as. Only for the status of a [RuntimeRule.Dialog]; the notification
+     * switch reads `PermanentlyDenied` too and has no dialog to launch.
+     */
+    private fun PermissionStatus.mayAskRuntime(): Boolean =
+        mayShowDialog() || this is PermissionStatus.PermanentlyDenied
 
     /** The strings of [androidPermissions] the manifest declares, without reporting; all of them when it cannot be read. */
     private fun declaredQuietly(androidPermissions: List<String>): List<String> {

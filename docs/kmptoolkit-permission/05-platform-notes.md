@@ -177,10 +177,16 @@ the `ActivityAccess`, never retained) for the rationale hint, and two persisted 
 | no, revoked by policy | — | — | — | `Restricted` |
 | no | `true` | — | — | `Denied(explainFirst = true)`; "refused before" is recorded |
 | no | `false` | no | — | `NotDetermined` |
-| no | `false` | yes | yes | `PermanentlyDenied` |
+| no | `false` | yes | yes | `PermanentlyDenied`, or "Ask every time" (see below) |
 | no | `false` | yes | no | `NotDetermined` — a dismissed dialog, which Android 11+ shows again (an asked entry written before 1.5.0 reads `PermanentlyDenied`) |
 | no | no activity to ask | no | — | `NotDetermined` |
 | no | no activity to ask | yes | — | `Denied(explainFirst = false)` — nothing permanent is concluded without an answer |
+
+**"Ask every time"**, picked in system settings after a refusal (camera, microphone, location),
+reports exactly what a permanent denial reports, so it reads `PermanentlyDenied`. `request` therefore
+asks the system for a runtime permission in that state too: "Ask every time" shows the dialog, a
+permanent denial is answered at once with nothing on screen. In the second case the status stays
+`PermanentlyDenied` and nothing is stored.
 
 The dialog's answer arrives just before the requesting activity is resumed. A request whose
 continuation runs in that gap waits, up to a second, for the activity to be back before it reads the

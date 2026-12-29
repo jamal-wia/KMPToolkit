@@ -222,6 +222,13 @@ flow at `AwaitingReturnFromSettings`. Call `refresh()` when your screen is back 
 - something else is now in the way (the service is on, but the permission is refused): the moment for
   that.
 
+On Android a runtime permission that was set to "Ask every time" in settings still reads
+`PermanentlyDenied`. So after a `SettingsOnly` trip, `refresh()` (and `start()`) makes one `request`
+before it says "still missing": the dialog shows for "Ask every time" and a grant ends the flow as
+granted; a permanent denial is answered at once with nothing on screen. This `refresh()` suspends
+until the dialog is answered, so do not cancel it because the screen paused, since the dialog itself
+pauses it. `rememberPermissionRequestFlow` takes care of that.
+
 A request that opens a system screen (`Requesting(SystemScreen)`, such as a special access) returns by
 itself. If its coroutine is cancelled meanwhile, the flow waits at
 `AwaitingReturnFromSettings(BeforeSettingsScreen)` for your `refresh()`. `reset()` forgets a pending
@@ -256,7 +263,7 @@ suspend fun onScreenResumed() {
 }
 ```
 
-`refresh()` never shows anything, so it is safe on every resume, and it never discards a decision the
+`refresh()` shows nothing except that one dialog after a settings trip, so it is safe on every resume, and it never discards a decision the
 user made: a declined explanation or a refused dialog stays `NotGranted` until `start()` or `reset()`,
 unless the permission was granted meanwhile. An ending that states a fact (`Restricted`,
 `HardwareAbsent`, `ServiceDisabled`, `Unavailable`) returns to `Idle` once the fact is gone.
@@ -300,8 +307,8 @@ This is the distinction that makes the module worth having.
 
 - **`AfterRefusal`** — the OS will still show its UI. Explain, then ask again. Android reaches this
   after the first refusal.
-- **`SettingsOnly`** — the OS will show nothing. Asking again is a silent no-op, and only a trip to
-  settings can change it. Android reaches this after the second refusal (on Android 11+ the second
+- **`SettingsOnly`** — asking may show nothing; settings can change it (on Android see "Ask every
+  time" below). Android reaches this after the second refusal (on Android 11+ the second
   "Don't allow"; before it, "Don't ask again"), and a role after its second refusal; **iOS reaches it
   after the first**, because iOS shows its dialog at most once per install.
 
