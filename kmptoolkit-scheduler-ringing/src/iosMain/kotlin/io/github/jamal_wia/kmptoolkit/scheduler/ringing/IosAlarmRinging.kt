@@ -1,14 +1,19 @@
 package io.github.jamal_wia.kmptoolkit.scheduler.ringing
 
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.scheduler.AlarmClockEngine
 import io.github.jamal_wia.kmptoolkit.scheduler.AlarmClockUnavailable
 import io.github.jamal_wia.kmptoolkit.scheduler.AlarmScheduler
 import io.github.jamal_wia.kmptoolkit.scheduler.ScheduledAlarm
+import io.github.jamal_wia.kmptoolkit.scheduler.replacePendingNotification
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.pow
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
@@ -56,8 +61,8 @@ public interface IosAlarmRinging : AlarmRinging {
 
     /**
      * Arms [alarm], replacing an alarm of the same id: the new one is armed first, then the old one is
-     * removed, so a refused replacement keeps it. An old alarm that is alerting or snoozed is left as it
-     * is; a weekly one is removed whole.
+     * removed, the scheduler's pending notification of the id included, so a refused replacement keeps
+     * it. An old alarm that is alerting or snoozed is left as it is; a weekly one is removed whole.
      *
      * This alarm is not known to `AlarmScheduler`: it has no notification fallback, and is removed with
      * [cancel] (or by an `AlarmScheduler` that has [engine], while it waits to alert).
@@ -65,6 +70,7 @@ public interface IosAlarmRinging : AlarmRinging {
      * @return null on success, otherwise why nothing was armed.
      * @throws IllegalArgumentException for an intent that is not a `LiveActivityIntent`.
      */
+    @Throws(IllegalArgumentException::class, CancellationException::class)
     public suspend fun schedule(alarm: AlarmKitAlarm): AlarmClockUnavailable?
 
     /** Pauses the countdown of [id]. A no-op without one. */
@@ -84,10 +90,17 @@ public interface IosAlarmRinging : AlarmRinging {
  *   the cycle between the two. Only [AlarmRinging.cancel] uses it.
  * @param presentation texts and look of each alarm the scheduler hands to the engine.
  */
+@OptIn(ToolkitInternalApi::class)
 public fun createAlarmRinging(
     scheduler: () -> AlarmScheduler,
     presentation: RingPresentationResolver,
-): IosAlarmRinging = AlarmKitRinging(scheduler, presentation, SystemAlarmKit, ::systemEpochMillis)
+): IosAlarmRinging = AlarmKitRinging(
+    scheduler = scheduler,
+    presentations = presentation,
+    port = SystemAlarmKit,
+    now = ::systemEpochMillis,
+    replacingNotification = { id, arm -> replacePendingNotification(id, arm) },
+)
 
 private fun systemEpochMillis(): Long = (NSDate().timeIntervalSince1970 * 1000).toLong()
 
@@ -107,17 +120,23 @@ internal class AlarmKitRinging(
     private val presentations: RingPresentationResolver,
     private val port: AlarmKitPort,
     private val now: () -> Long,
+    /** `replacePendingNotification` of the scheduler. */
+    private val replacingNotification: suspend (String, suspend () -> AlarmClockUnavailable?) -> AlarmClockUnavailable?,
 ) : IosAlarmRinging {
 
     override val engine: AlarmClockEngine = object : AlarmClockEngine {
         override suspend fun schedule(alarm: ScheduledAlarm): AlarmClockUnavailable? {
             unavailability()?.let { return it }
-            return arm(
+            val request: AlarmKitRequest = requestOf(
                 id = alarm.id,
                 schedule = AlarmKitSchedule.Fixed(alarm.fireAtEpochMillis),
                 presentation = presentations.presentationFor(alarm),
                 metadata = alarm.payload,
+                // The scheduler promises the alert at the fire time, so nothing counts down before it.
+                preAlerts = false,
             )
+            // Not through the notification hook: the scheduler holds its lock here and removes the notification.
+            return arm(alarm.id, request)
         }
 
         override suspend fun cancel(ids: List<String>) {
@@ -133,10 +152,13 @@ internal class AlarmKitRinging(
     }
 
     override val authorization: Flow<AlarmKitAuthorization> =
-        port.authorizationChanges.map { port.authorization() }.distinctUntilChanged()
+        port.authorizationChanges.distinctUntilChanged()
 
     override val alarms: Flow<List<AlarmKitAlarmState>> =
-        port.alarmChanges.map { listed().map { AlarmKitAlarmState(it.uuid, it.state) } }.distinctUntilChanged()
+        port.alarmChanges
+            .filterNotNull()
+            .map { present -> present.map { AlarmKitAlarmState(it.uuid, it.state) } }
+            .distinctUntilChanged()
 
     override suspend fun requestAuthorization(): AlarmKitAuthorization {
         if (port.isSupported && port.hasUsageDescription &&
@@ -149,16 +171,18 @@ internal class AlarmKitRinging(
 
     override suspend fun schedule(alarm: AlarmKitAlarm): AlarmClockUnavailable? {
         unavailability()?.let { return it }
-        return arm(alarm.id, alarm.schedule, alarm.presentation, alarm.metadata)
+        val request: AlarmKitRequest =
+            requestOf(alarm.id, alarm.schedule, alarm.presentation, alarm.metadata, preAlerts = true)
+        return replacingNotification(alarm.id) { arm(alarm.id, request) }
     }
 
     override suspend fun stop(id: String) {
-        forEachOf(id, { it.state == AlarmKitState.Alerting }) { report("stop", id, port.stop(it.uuid)) }
+        forEachOf("stop", id, { it.state == AlarmKitState.Alerting }) { report("stop", id, port.stop(it.uuid)) }
     }
 
     override suspend fun snooze(id: String): Boolean {
         var snoozed = false
-        forEachOf(id, { it.state == AlarmKitState.Alerting && it.hasPostAlert }) { alarm ->
+        forEachOf("snooze", id, { it.state == AlarmKitState.Alerting && it.hasPostAlert }) { alarm ->
             val refusal: String? = port.countdown(alarm.uuid)
             report("snooze", id, refusal)
             if (refusal == null) snoozed = true
@@ -172,28 +196,47 @@ internal class AlarmKitRinging(
                 // Removes the notification of a fallback too.
                 scheduler().cancel(id)
             } finally {
-                forEachOf(id, { true }) { alarm ->
-                    // An alerting alarm is stopped first so that it falls silent whatever cancel does with it.
-                    if (alarm.state == AlarmKitState.Alerting) report("stop", id, port.stop(alarm.uuid))
-                    val refusal: String? = port.cancel(alarm.uuid)
-                    // Stopping a one-shot alarm removes it, so its cancel is refused.
-                    if (alarm.state != AlarmKitState.Alerting) report("cancel", id, refusal)
+                removeAll(id)
+            }
+        }
+    }
+
+    /** Every alarm of the id, in every state. */
+    private suspend fun removeAll(id: String) {
+        if (!port.isSupported) return
+        alarmKitLock.withLock {
+            val present: List<PortAlarm>? = port.alarms()
+            if (present == null) {
+                // The UUIDs follow from the id, so nothing has to be listed. Empty slots refuse.
+                log("the alarms cannot be listed, removing every slot of $id")
+                slotsOf(id).forEach { uuid ->
+                    port.stop(uuid)
+                    port.cancel(uuid)
                 }
+                return@withLock
+            }
+            of(id, present).forEach { alarm ->
+                // An alerting alarm is stopped first so that it falls silent whatever cancel does with it.
+                if (alarm.state == AlarmKitState.Alerting) report("stop", id, port.stop(alarm.uuid))
+                val refusal: String? = port.cancel(alarm.uuid)
+                // Stopping a one-shot alarm removes it, so its cancel is refused.
+                if (alarm.repeats || alarm.state != AlarmKitState.Alerting) report("cancel", id, refusal)
             }
         }
     }
 
     override suspend fun pause(id: String) {
-        forEachOf(id, { it.state == AlarmKitState.Countdown }) { report("pause", id, port.pause(it.uuid)) }
+        forEachOf("pause", id, { it.state == AlarmKitState.Countdown }) { report("pause", id, port.pause(it.uuid)) }
     }
 
     override suspend fun resume(id: String) {
-        forEachOf(id, { it.state == AlarmKitState.Paused }) { report("resume", id, port.resume(it.uuid)) }
+        forEachOf("resume", id, { it.state == AlarmKitState.Paused }) { report("resume", id, port.resume(it.uuid)) }
     }
 
     override fun isRinging(id: String): Flow<Boolean> =
         port.alarmChanges
-            .map { of(id, listed()).any { it.state == AlarmKitState.Alerting } }
+            .filterNotNull()
+            .map { present -> of(id, present).any { it.state == AlarmKitState.Alerting } }
             .distinctUntilChanged()
 
     override suspend fun readiness(): Set<RingingProblem> {
@@ -217,13 +260,7 @@ internal class AlarmKitRinging(
         }
     }
 
-    private suspend fun arm(
-        id: String,
-        schedule: AlarmKitSchedule?,
-        presentation: RingPresentation,
-        metadata: Map<String, String>,
-    ): AlarmClockUnavailable? {
-        val request: AlarmKitRequest = requestOf(id, schedule, presentation, metadata)
+    private suspend fun arm(id: String, request: AlarmKitRequest): AlarmClockUnavailable? {
         val needsWidget: Boolean = request.preAlertSeconds != null || request.postAlertSeconds != null
         // Without the extension the system may drop such an alarm instead of alerting.
         if (needsWidget && !port.hasWidgetExtension) return AlarmClockUnavailable.NotConfigured
@@ -240,7 +277,9 @@ internal class AlarmKitRinging(
             currentCoroutineContext().ensureActive()
             // Not cancellable: the system may have accepted the alarm when the cancellation arrives, and the
             // answer is what says whether there is something to remove.
-            val refusal: AlarmClockUnavailable? = withContext(NonCancellable) { port.schedule(free, request) }
+            // The lead is counted from here, after any wait for the lock.
+            val timed: AlarmKitRequest = request.copy(schedule = ahead(request.schedule))
+            val refusal: AlarmClockUnavailable? = withContext(NonCancellable) { port.schedule(free, timed) }
             if (refusal != null) return@withLock refusal
             if (!currentCoroutineContext().isActive) {
                 report("cancel", id, port.cancel(free))
@@ -258,30 +297,41 @@ internal class AlarmKitRinging(
         alarms.filter { alarm ->
             alarm.repeats ||
                 alarm.state == AlarmKitState.Scheduled ||
-                // A countdown before the first alert. AlarmKit does not tell it from the snooze of such a timer.
-                (alarm.hasPreAlert && alarm.state != AlarmKitState.Alerting)
+                countsDownToFirstAlert(alarm)
         }.forEach { report("cancel", it.uuid, port.cancel(it.uuid)) }
     }
+
+    /**
+     * AlarmKit reports the countdown before the first alert and a snooze alike. A fixed date tells them apart;
+     * a timer or a time of day does not, and counts as not fired.
+     */
+    private fun countsDownToFirstAlert(alarm: PortAlarm): Boolean =
+        alarm.hasPreAlert && alarm.state != AlarmKitState.Alerting &&
+            (alarm.alertEpochMillis == null || now() < alarm.alertEpochMillis)
+
+    private fun ahead(schedule: AlarmKitSchedule?): AlarmKitSchedule? =
+        if (schedule is AlarmKitSchedule.Fixed) {
+            AlarmKitSchedule.Fixed(maxOf(schedule.epochMillis, now() + MINIMUM_LEAD_MILLIS))
+        } else {
+            schedule
+        }
 
     private fun requestOf(
         id: String,
         schedule: AlarmKitSchedule?,
         presentation: RingPresentation,
         metadata: Map<String, String>,
+        preAlerts: Boolean,
     ): AlarmKitRequest {
         val options: AlarmKitOptions? = presentation.platform as? AlarmKitOptions
         val countdown: AlarmKitCountdown? = options?.countdown
         val custom: AlarmKitCustomButton? = options?.customButton
-        val snooze: RingSnooze? = presentation.snooze.takeIf { custom == null }
-        val preAlertSeconds: Double? = countdown?.preAlert?.inWholeMilliseconds?.let { it / 1000.0 }
+        val snooze: RingSnooze? = presentation.snooze
+        val preAlertSeconds: Double? =
+            countdown?.preAlert?.takeIf { preAlerts }?.inWholeMilliseconds?.let { it / 1000.0 }
         val counts: Boolean = preAlertSeconds != null || snooze != null
         return AlarmKitRequest(
-            schedule = when (schedule) {
-                is AlarmKitSchedule.Fixed ->
-                    AlarmKitSchedule.Fixed(maxOf(schedule.epochMillis, now() + MINIMUM_LEAD_MILLIS))
-
-                else -> schedule
-            },
+            schedule = schedule,
             title = presentation.title,
             localizedTitle = options?.localizedTitle,
             stopLabel = presentation.stopLabel,
@@ -295,19 +345,29 @@ internal class AlarmKitRinging(
             countdownTitle = if (counts) countdown?.title ?: presentation.title else null,
             pause = countdown?.pause.takeIf { counts },
             tintArgb = presentation.tintArgb,
+            darkButtonText = presentation.tintArgb?.let(::isLight) == true,
             soundFileName = presentation.soundFileName,
             metadata = metadata + (METADATA_ID_KEY to id),
             stopIntent = options?.stopIntent,
         )
     }
 
-    private suspend fun forEachOf(id: String, matching: (PortAlarm) -> Boolean, action: (PortAlarm) -> Unit) {
+    private suspend fun forEachOf(
+        action: String,
+        id: String,
+        matching: (PortAlarm) -> Boolean,
+        perform: (PortAlarm) -> Unit,
+    ) {
         if (!port.isSupported) return
-        alarmKitLock.withLock { of(id, listed()).filter(matching).forEach(action) }
+        alarmKitLock.withLock {
+            val present: List<PortAlarm> = port.alarms() ?: run {
+                // Acting blind could end a snooze that is meant to stay.
+                log("the alarms cannot be listed, so there is nothing to $action for $id")
+                return@withLock
+            }
+            of(id, present).filter(matching).forEach(perform)
+        }
     }
-
-    private fun listed(): List<PortAlarm> =
-        if (port.isSupported) port.alarms().orEmpty() else emptyList()
 
     private fun slotsOf(id: String): List<String> = List(ALARM_KIT_SLOTS) { alarmKitIdentifier(id, it) }
 
@@ -323,4 +383,14 @@ internal class AlarmKitRinging(
     private fun log(message: String) {
         println("KmpToolkitSchedulerRinging: $message")
     }
+}
+
+/** Whether black text reads better than white on this colour, by the WCAG contrast of each. */
+private fun isLight(argb: Int): Boolean {
+    fun linear(shift: Int): Double {
+        val channel: Double = ((argb shr shift) and 0xFF) / 255.0
+        return if (channel <= 0.04045) channel / 12.92 else ((channel + 0.055) / 1.055).pow(2.4)
+    }
+    // The luminance at which the contrast with black equals the contrast with white.
+    return 0.2126 * linear(16) + 0.7152 * linear(8) + 0.0722 * linear(0) > 0.179
 }

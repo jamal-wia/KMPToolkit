@@ -30,6 +30,7 @@ class IosAlarmRingingTest {
     private val kit: FakeAlarmKit = FakeAlarmKit()
     private var presentation: RingPresentation = RingPresentation(title = "Wake", stopLabel = "Stop")
     private var resolved: Int = 0
+    private var clock: Long = NOW
     private val scheduler: FakeScheduler = FakeScheduler()
     private val ringing: AlarmKitRinging = AlarmKitRinging(
         scheduler = { scheduler },
@@ -38,7 +39,8 @@ class IosAlarmRingingTest {
             presentation
         },
         port = kit,
-        now = { NOW },
+        now = { clock },
+        replacingNotification = kit::replacingNotification,
     )
 
     private val snoozing: RingPresentation =
@@ -113,18 +115,17 @@ class IosAlarmRingingTest {
         presentation = snoozing
         assertEquals(AlarmClockUnavailable.NotConfigured, arm())
 
-        presentation = RingPresentation(
+        val counting = RingPresentation(
             title = "T",
             stopLabel = "S",
             platform = AlarmKitOptions(countdown = AlarmKitCountdown(title = "c", preAlert = 1.minutes)),
         )
-        assertEquals(AlarmClockUnavailable.NotConfigured, arm())
+        assertEquals(AlarmClockUnavailable.NotConfigured, ringing.schedule(AlarmKitAlarm("a", null, counting)))
         assertTrue(kit.calls.isEmpty())
     }
 
     @Test
-    fun aCustomButtonTakesThePlaceOfTheSnooze() = runTest {
-        kit.hasWidgetExtension = false
+    fun aCustomButtonTakesThePlaceOfTheSnoozeButtonAndKeepsItsDuration() = runTest {
         presentation = snoozing.copy(
             platform = AlarmKitOptions(
                 customButton = AlarmKitCustomButton("Open", "arrow.up", FakeIntent),
@@ -136,8 +137,122 @@ class IosAlarmRingingTest {
 
         val request: AlarmKitRequest = kit.requests.getValue(slot(0))
         assertEquals(SecondaryButton("Open", "arrow.up", FakeIntent), request.secondary)
-        assertNull(request.postAlertSeconds)
+        assertEquals(540.0, request.postAlertSeconds)
         assertEquals(FakeIntent, request.stopIntent)
+        kit.set(slot(0), AlarmKitState.Alerting)
+        assertTrue(ringing.snooze("a"))
+    }
+
+    @Test
+    fun theSchedulerAlarmAlertsAtItsFireTimeWithoutAPreAlert() = runTest {
+        kit.hasWidgetExtension = false
+        presentation = RingPresentation(
+            title = "T",
+            stopLabel = "S",
+            platform = AlarmKitOptions(countdown = AlarmKitCountdown(title = "c", preAlert = 1.minutes)),
+        )
+
+        assertNull(arm())
+
+        val request: AlarmKitRequest = kit.requests.getValue(slot(0))
+        assertNull(request.preAlertSeconds)
+        assertEquals(AlarmKitSchedule.Fixed(NOW + 60_000), request.schedule)
+    }
+
+    @Test
+    fun aLightTintGetsDarkButtonText() = runTest {
+        for ((tint, dark) in listOf(null to false, 0xFF000080.toInt() to false, 0xFFFFEB3B.toInt() to true)) {
+            presentation = snoozing.copy(tintArgb = tint)
+            arm()
+            assertEquals(dark, kit.requests.getValue(kit.held.keys.single()).darkButtonText, "tint $tint")
+        }
+    }
+
+    @Test
+    fun scheduleReplacesThePendingNotificationOnlyWhenItArmed() = runTest {
+        kit.notifications += "a"
+        kit.limit = 0
+        val weekly: AlarmKitAlarm = weekly()
+
+        assertEquals(AlarmClockUnavailable.LimitReached, ringing.schedule(weekly))
+        assertEquals(setOf("a"), kit.notifications)
+
+        kit.limit = 1
+        assertNull(ringing.schedule(weekly))
+        assertTrue(kit.notifications.isEmpty())
+    }
+
+    @Test
+    fun aFixedAlarmWithAPreAlertIsReplacedBeforeItsFirstAlertAndKeptWhenSnoozed() = runTest {
+        val counting = AlarmKitAlarm(
+            id = "a",
+            schedule = AlarmKitSchedule.Fixed(NOW + 60_000),
+            presentation = snoozing.copy(
+                platform = AlarmKitOptions(countdown = AlarmKitCountdown(title = "c", preAlert = 1.minutes)),
+            ),
+        )
+        ringing.schedule(counting)
+        kit.set(slot(0), AlarmKitState.Countdown)
+        clock = NOW + 90_000
+
+        ringing.schedule(counting.copy(schedule = AlarmKitSchedule.Fixed(NOW + 600_000)))
+        assertContentEquals(listOf(slot(1)), kit.held.keys.toList())
+
+        kit.set(slot(1), AlarmKitState.Countdown)
+        clock = NOW + 600_000 + 60_000
+        ringing.schedule(counting.copy(schedule = AlarmKitSchedule.Fixed(NOW + 900_000)))
+        ringing.engine.cancel(listOf("a"))
+        assertContentEquals(listOf(slot(1)), kit.held.keys.toList())
+    }
+
+    @Test
+    fun theLeadIsCountedAfterTheWaitForAnotherCall() = runTest {
+        val gate: CompletableDeferred<Unit> = CompletableDeferred()
+        kit.gate = gate
+        val first = launch(start = CoroutineStart.UNDISPATCHED) { arm("a") }
+        val second = launch(start = CoroutineStart.UNDISPATCHED) { arm("b", fireAt = NOW + 2_000) }
+        clock = NOW + 10_000
+        gate.complete(Unit)
+        first.join()
+        second.join()
+
+        assertEquals(AlarmKitSchedule.Fixed(NOW + 11_000), kit.requests.getValue(slot(0, "b")).schedule)
+    }
+
+    @Test
+    fun cancelRemovesEverySlotWhenTheAlarmsCannotBeListed() = runTest {
+        presentation = snoozing
+        arm()
+        kit.set(slot(0), AlarmKitState.Countdown)
+        arm()
+        kit.set(slot(1), AlarmKitState.Alerting)
+        kit.listable = false
+
+        ringing.cancel("a")
+
+        assertTrue(kit.held.isEmpty())
+    }
+
+    @Test
+    fun nothingActsOrEmitsBlindWhenTheAlarmsCannotBeListed() = runTest {
+        presentation = snoozing
+        arm()
+        kit.set(slot(0), AlarmKitState.Alerting)
+        kit.calls.clear()
+        val rings: MutableList<Boolean> = mutableListOf()
+        val states: MutableList<List<AlarmKitAlarmState>> = mutableListOf()
+        kit.listable = false
+        val jobs = listOf(collectInto(ringing.isRinging("a"), rings), collectInto(ringing.alarms, states))
+
+        ringing.stop("a")
+        assertFalse(ringing.snooze("a"))
+        ringing.pause("a")
+        ringing.resume("a")
+
+        assertTrue(kit.calls.isEmpty())
+        assertTrue(rings.isEmpty())
+        assertTrue(states.isEmpty())
+        jobs.forEach { it.cancelAndJoin() }
     }
 
     @Test
@@ -372,6 +487,7 @@ class IosAlarmRingingTest {
             presentations = { presentation },
             port = kit,
             now = { NOW },
+            replacingNotification = kit::replacingNotification,
         )
         arm()
         kit.set(slot(0), AlarmKitState.Alerting)
@@ -389,6 +505,7 @@ class IosAlarmRingingTest {
             presentations = { presentation },
             port = kit,
             now = { NOW },
+            replacingNotification = kit::replacingNotification,
         )
         arm()
 

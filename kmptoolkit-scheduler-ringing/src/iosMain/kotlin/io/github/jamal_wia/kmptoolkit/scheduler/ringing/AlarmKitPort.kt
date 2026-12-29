@@ -38,11 +38,11 @@ internal interface AlarmKitPort {
     /** The app's alarms, or null when the system would not list them. */
     fun alarms(): List<PortAlarm>?
 
-    /** Emits once it observes and then at every change of the alarms. */
-    val alarmChanges: Flow<Unit>
+    /** The alarms now and at every change, as [alarms]. */
+    val alarmChanges: Flow<List<PortAlarm>?>
 
-    /** Emits once it observes and then at every change of the authorization. */
-    val authorizationChanges: Flow<Unit>
+    /** The authorization now and at every change. */
+    val authorizationChanges: Flow<AlarmKitAuthorization>
 }
 
 internal data class PortAlarm(
@@ -51,6 +51,8 @@ internal data class PortAlarm(
     val hasPreAlert: Boolean = false,
     val hasPostAlert: Boolean = false,
     val repeats: Boolean = false,
+    /** When a fixed-date alarm first alerts, its pre-alert countdown included; null for any other. */
+    val alertEpochMillis: Long? = null,
 )
 
 /** One alarm as it is handed to AlarmKit; every decision has been made. */
@@ -65,6 +67,7 @@ internal data class AlarmKitRequest(
     val countdownTitle: String?,
     val pause: AlarmKitPause?,
     val tintArgb: Int?,
+    val darkButtonText: Boolean,
     val soundFileName: String?,
     val metadata: Map<String, String>,
     val stopIntent: Any?,

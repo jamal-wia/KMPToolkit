@@ -44,12 +44,7 @@ internal object SystemAlarmKit : AlarmKitPort {
 
     override fun isLiveActivityIntent(intent: Any): Boolean = KMPTAlarmKitBridge.isLiveActivityIntent(intent)
 
-    override fun authorization(): AlarmKitAuthorization = when (KMPTAlarmKitBridge.authorizationState()) {
-        1L -> AlarmKitAuthorization.NotDetermined
-        2L -> AlarmKitAuthorization.Denied
-        3L -> AlarmKitAuthorization.Authorized
-        else -> AlarmKitAuthorization.Unsupported
-    }
+    override fun authorization(): AlarmKitAuthorization = authorizationOf(KMPTAlarmKitBridge.authorizationState())
 
     override suspend fun requestAuthorization() {
         suspendCancellableCoroutine { continuation ->
@@ -80,27 +75,45 @@ internal object SystemAlarmKit : AlarmKitPort {
 
     override fun resume(uuid: String): String? = KMPTAlarmKitBridge.resume(uuid)
 
-    override fun alarms(): List<PortAlarm>? = KMPTAlarmKitBridge.alarms()?.map { item ->
+    override fun alarms(): List<PortAlarm>? = KMPTAlarmKitBridge.alarms()?.let(::portAlarms)
+
+    override val alarmChanges: Flow<List<PortAlarm>?>
+        get() = observing { send ->
+            KMPTAlarmKitBridge.observeAlarms { entries: List<*>? -> send(entries?.let(::portAlarms)) }
+        }
+
+    override val authorizationChanges: Flow<AlarmKitAuthorization>
+        get() = observing { send ->
+            KMPTAlarmKitBridge.observeAuthorization { code: Long -> send(authorizationOf(code)) }
+        }
+
+    private fun authorizationOf(code: Long): AlarmKitAuthorization = when (code) {
+        1L -> AlarmKitAuthorization.NotDetermined
+        2L -> AlarmKitAuthorization.Denied
+        3L -> AlarmKitAuthorization.Authorized
+        else -> AlarmKitAuthorization.Unsupported
+    }
+
+    private fun portAlarms(entries: List<*>): List<PortAlarm> = entries.map { item ->
         val entry: KMPTAlarmKitEntry = item as KMPTAlarmKitEntry
+        val fixedSeconds: Double = entry.fixedEpochSeconds()
         PortAlarm(
             uuid = entry.uuid(),
             state = AlarmKitState.entries[entry.state().toInt()],
             hasPreAlert = entry.hasPreAlert(),
             hasPostAlert = entry.hasPostAlert(),
             repeats = entry.repeats(),
+            alertEpochMillis = if (fixedSeconds > 0) {
+                ((fixedSeconds + entry.preAlertSeconds()) * 1000).toLong()
+            } else {
+                null
+            },
         )
     }
 
-    override val alarmChanges: Flow<Unit>
-        get() = observing { onChange -> KMPTAlarmKitBridge.observeAlarms(onChange) }
-
-    override val authorizationChanges: Flow<Unit>
-        get() = observing { onChange -> KMPTAlarmKitBridge.observeAuthorization(onChange) }
-
-    /** A signal per change; the collector reads the current value, so signals may be conflated. */
-    private fun observing(observe: (() -> Unit) -> KMPTAlarmKitObservation): Flow<Unit> = callbackFlow {
-        val observation: KMPTAlarmKitObservation = observe { trySend(Unit) }
-        trySend(Unit)
+    /** The observer delivers the current value first; only the latest one matters to a slow collector. */
+    private fun <T> observing(observe: (send: (T) -> Unit) -> KMPTAlarmKitObservation): Flow<T> = callbackFlow {
+        val observation: KMPTAlarmKitObservation = observe { value -> trySend(value) }
         awaitClose { observation.cancel() }
     }.conflate()
 }
@@ -139,6 +152,7 @@ internal fun specOf(request: AlarmKitRequest): KMPTAlarmKitSpec {
     spec.setResumeLabel(request.pause?.resumeLabel)
     spec.setHasTint(request.tintArgb != null)
     spec.setTintArgb(request.tintArgb?.toLong() ?: 0L)
+    spec.setDarkButtonText(request.darkButtonText)
     spec.setSoundFileName(request.soundFileName)
     spec.setMetadata(request.metadata.entries.associate { (key, value) -> key as Any? to value })
     spec.setStopIntent(request.stopIntent)

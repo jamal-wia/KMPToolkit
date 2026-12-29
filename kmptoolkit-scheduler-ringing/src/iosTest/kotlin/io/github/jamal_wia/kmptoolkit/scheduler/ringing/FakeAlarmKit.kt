@@ -55,6 +55,14 @@ internal class FakeAlarmKit : AlarmKitPort {
     override fun authorization(): AlarmKitAuthorization =
         if (isSupported) state else AlarmKitAuthorization.Unsupported
 
+    /** The scheduler's pending notifications, by id. */
+    val notifications: MutableSet<String> = mutableSetOf()
+
+    suspend fun replacingNotification(
+        id: String,
+        arm: suspend () -> AlarmClockUnavailable?,
+    ): AlarmClockUnavailable? = arm().also { refusal -> if (refusal == null) notifications.remove(id) }
+
     override suspend fun requestAuthorization() {
         prompts++
         state = answer
@@ -73,6 +81,8 @@ internal class FakeAlarmKit : AlarmKitPort {
             hasPreAlert = request.preAlertSeconds != null,
             hasPostAlert = request.postAlertSeconds != null,
             repeats = (request.schedule as? AlarmKitSchedule.Daytime)?.weekdays?.isNotEmpty() == true,
+            alertEpochMillis = (request.schedule as? AlarmKitSchedule.Fixed)
+                ?.let { it.epochMillis + ((request.preAlertSeconds ?: 0.0) * 1000).toLong() },
         )
         requests[uuid] = request
         changed()
@@ -104,12 +114,13 @@ internal class FakeAlarmKit : AlarmKitPort {
 
     override fun alarms(): List<PortAlarm>? = if (listable) held.values.toList() else null
 
-    override val alarmChanges: Flow<Unit> = alarmVersion.observed()
+    override val alarmChanges: Flow<List<PortAlarm>?> = alarmVersion.observed { alarms() }
 
-    override val authorizationChanges: Flow<Unit> = authorizationVersion.observed()
+    override val authorizationChanges: Flow<AlarmKitAuthorization> =
+        authorizationVersion.observed { authorization() }
 
-    private fun Flow<Int>.observed(): Flow<Unit> =
-        map { }.onStart { observers++ }.onCompletion { observers-- }
+    private fun <T> Flow<Int>.observed(read: () -> T): Flow<T> =
+        map { read() }.onStart { observers++ }.onCompletion { observers-- }
 }
 
 internal object FakeIntent

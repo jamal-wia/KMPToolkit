@@ -42,7 +42,10 @@ public data class AlarmKitAlarm(
     }
 }
 
-/** When an [AlarmKitAlarm] alerts. */
+/**
+ * When an [AlarmKitAlarm] is due. It is the time AlarmKit alerts at; with a pre-alert countdown
+ * ([AlarmKitCountdown.preAlert]) it is the time AlarmKit starts counting down, and the alert follows.
+ */
 public sealed interface AlarmKitSchedule {
 
     /** Once, at this instant. An instant that has passed is moved to one second from now. */
@@ -78,7 +81,8 @@ public enum class AlarmKitWeekday { Monday, Tuesday, Wednesday, Thursday, Friday
  *   system when the alarm is shown.
  * @param countdown a countdown before the alert and the texts of countdowns, the snooze's included.
  * @param customButton a second button that runs the app's own intent. It takes the place of the snooze
- *   button, so [RingPresentation.snooze] is then ignored.
+ *   button; [RingPresentation.snooze] keeps its duration, so [AlarmRinging.snooze] still works, and the
+ *   widget extension is then needed.
  * @param stopIntent an `AppIntents.LiveActivityIntent` made in the app's Swift, performed when the
  *   alarm is stopped from the system UI. Not every dismissal runs it.
  *
@@ -102,6 +106,7 @@ public data class AlarmKitLocalizedText(
  *
  * @param title shown while counting down.
  * @param preAlert how long it counts down before alerting; null alerts without one. Positive and finite.
+ *   Only [IosAlarmRinging.schedule] uses it: an `AlarmScheduler` alarm alerts at its fire time.
  * @param pause the pause and resume buttons; null offers neither.
  * @throws IllegalArgumentException for a [preAlert] that is not positive and finite.
  */

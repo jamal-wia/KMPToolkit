@@ -98,10 +98,10 @@ public interface IosAlarmRinging : AlarmRinging {
 |---|---|
 | `engine` | Arms a fixed-date alarm with the presentation resolved at schedule time. Never prompts. |
 | `requestAuthorization` | The only call that prompts. Without the usage description, before iOS 26 or once answered it returns the state. |
-| `schedule` | Arms or replaces by id; `null` on success. Throws `IllegalArgumentException` for an intent that is not a `LiveActivityIntent`. |
+| `schedule` | Arms or replaces by id, the scheduler's pending notification included; `null` on success. Throws `IllegalArgumentException` for an intent that is not a `LiveActivityIntent`. |
 | `stop` | Silences an alerting alarm of the id. A snooze stays. |
 | `snooze` | `true` if an alerting alarm with a snooze was put into its countdown. |
-| `cancel` | Calls `AlarmScheduler.cancel` and removes every alarm of the id in every state. |
+| `cancel` | Calls `AlarmScheduler.cancel` and removes every alarm of the id in every state, listed or not. |
 | `pause`, `resume` | Act on a counting or paused alarm; otherwise nothing. |
 | `alarms` | The app's alarms by UUID and state, now and at every change. |
 | `readiness` | `UnsupportedOsVersion` alone before iOS 26; else any of `UsageDescription`, `AlarmAuthorization`, `WidgetExtension`. |
@@ -118,7 +118,7 @@ public interface IosAlarmRinging : AlarmRinging {
 | `AlarmKitLocalizedText` | `key`, `table` |
 | `AlarmKitCountdown` | `title`, `preAlert`, `pause` |
 | `AlarmKitPause` | `pauseLabel`, `pausedTitle`, `resumeLabel` |
-| `AlarmKitCustomButton` | `label`, `systemImageName`, `intent`; replaces the snooze button |
+| `AlarmKitCustomButton` | `label`, `systemImageName`, `intent`; replaces the snooze button, the snooze duration stays |
 | `AlarmKitAlarmState` | `uuid`, `state` (`Scheduled`, `Countdown`, `Paused`, `Alerting`) |
 
 ### alarmKitIdentifier

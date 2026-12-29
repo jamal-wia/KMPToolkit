@@ -57,7 +57,8 @@ When an alarm clock cannot be armed, the scheduler falls back to one notificatio
 
 ### Replacing an alarm
 
-A replacement is armed beside the old alarm and the old one is removed afterwards, so a refusal keeps the old one. An old
+A replacement is armed beside the old alarm and the old one is removed afterwards, so a refusal keeps the old one; this
+holds for `IosAlarmRinging.schedule` over a notification the scheduler armed under the id too. An old
 alarm that is alerting or snoozed is left to finish: scheduling tomorrow's occurrence while today's is snoozed keeps both.
 A weekly alarm is removed whole, whatever it is doing. Use `AlarmRinging.cancel` to remove everything of an id.
 
@@ -141,7 +142,7 @@ struct AlarmWidgets: WidgetBundle {
 }
 ```
 
-Set `NSSupportsLiveActivities` to `true` in the app's `Info.plist`. Buttons that pause or cancel from the widget are the
+Buttons that pause or cancel from the widget are the
 app's own App Intents, which call `AlarmManager.shared` with the alarm's `state.alarmID`.
 
 `context.attributes.metadata?.values` holds the alarm's payload and its id under `kmptoolkit_alarm_id`.
@@ -152,6 +153,7 @@ An intent runs app code from the alarm's buttons. It must be a `LiveActivityInte
 into a library is not found by the system. Make it in Swift and pass it through `AlarmKitOptions`:
 
 ```swift
+@available(iOS 17.0, *)
 struct AlarmStoppedIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Alarm stopped"
     @Parameter(title: "Id") var id: String
@@ -168,12 +170,17 @@ let options = AlarmKitOptions(
 )
 ```
 
+`AlarmKitOptions` is visible to Swift under that name only if your framework exports the module: declare the dependency
+as `api` and add `export(...)` of `io.github.jamal-wia:kmptoolkit-scheduler-ringing` to the framework.
+
 Do not treat `stopIntent` as "the alarm ended": not every dismissal runs it.
 
 ### The full AlarmKit set
 
 `IosAlarmRinging.schedule(AlarmKitAlarm)` arms what the shared API cannot express: a time of day, weekly repetition, a
-countdown before the alert, a timer, pause and resume. Such an alarm has no notification fallback.
+countdown before the alert, a timer, pause and resume. Such an alarm has no notification fallback. With a pre-alert
+countdown, the scheduled time is when the countdown starts, and the alert follows it. An `AlarmScheduler` alarm alerts at
+its fire time and ignores `preAlert`.
 
 ```kotlin
 ringing.schedule(

@@ -12,6 +12,9 @@
   twice.
 - A custom sound (`soundFileName`) may not repeat on some iOS versions; the default sound does.
 - The system limits the number of alarms per app and publishes no number.
-- A countdown before the alert and the snooze of the same timer look alike to AlarmKit. A replacement therefore removes
-  a timer that is counting down, snoozed or not.
+- A countdown before the alert and a snooze look alike to AlarmKit. A fixed date tells them apart. For a timer or a
+  one-time time of day with a pre-alert it does not, so a replacement removes such a countdown, snoozed or not.
+- When the system will not list the alarms, `cancel` removes every slot of the id, while `stop`, `snooze`, `pause` and
+  `resume` do nothing and log, and the flows emit nothing.
+- Button text is black on a light tint and white otherwise.
 - Removing an alarm that the system refuses to remove is logged; the alarm may still alert.

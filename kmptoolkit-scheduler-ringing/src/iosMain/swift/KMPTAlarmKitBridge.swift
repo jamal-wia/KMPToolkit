@@ -6,6 +6,7 @@ import AlarmKit
 import AppIntents
 import Foundation
 import SwiftUI
+import UIKit
 
 /// The metadata of every alarm of the library. An app's widget extension declares a type of the same name and fields.
 @available(iOS 26.0, *)
@@ -42,6 +43,7 @@ public final class KMPTAlarmKitSpec: NSObject {
     @objc public var tintArgb: Int64 = 0
     @objc public var soundFileName: String?
     @objc public var metadata: [String: String] = [:]
+    @objc public var darkButtonText: Bool = false
     @objc public var stopIntent: Any?
 }
 
@@ -54,13 +56,21 @@ public final class KMPTAlarmKitEntry: NSObject {
     @objc public let hasPreAlert: Bool
     @objc public let hasPostAlert: Bool
     @objc public let repeats: Bool
+    /// The date of a fixed schedule in epoch seconds, else 0.
+    @objc public let fixedEpochSeconds: Double
+    @objc public let preAlertSeconds: Double
 
-    init(uuid: String, state: Int, hasPreAlert: Bool, hasPostAlert: Bool, repeats: Bool) {
+    init(
+        uuid: String, state: Int, hasPreAlert: Bool, hasPostAlert: Bool, repeats: Bool,
+        fixedEpochSeconds: Double, preAlertSeconds: Double
+    ) {
         self.uuid = uuid
         self.state = state
         self.hasPreAlert = hasPreAlert
         self.hasPostAlert = hasPostAlert
         self.repeats = repeats
+        self.fixedEpochSeconds = fixedEpochSeconds
+        self.preAlertSeconds = preAlertSeconds
     }
 }
 
@@ -94,12 +104,7 @@ public final class KMPTAlarmKitBridge: NSObject {
     /// 0 unsupported, 1 not determined, 2 denied, 3 authorized.
     @objc public static func authorizationState() -> Int {
         guard #available(iOS 26.0, *) else { return 0 }
-        switch AlarmManager.shared.authorizationState {
-        case .notDetermined: return 1
-        case .denied: return 2
-        case .authorized: return 3
-        @unknown default: return 2
-        }
+        return code(AlarmManager.shared.authorizationState)
     }
 
     @objc public static func requestAuthorization(_ completion: @escaping () -> Void) {
@@ -127,15 +132,13 @@ public final class KMPTAlarmKitBridge: NSObject {
             metadata: KMPTAlarmMetadata(values: spec.metadata),
             tintColor: parts.tint
         )
-        var sound = AlertConfiguration.AlertSound.default
-        if let file = spec.soundFileName { sound = .named(file) }
         let configuration = AlarmManager.AlarmConfiguration<KMPTAlarmMetadata>(
             countdownDuration: parts.countdownDuration,
             schedule: parts.schedule,
             attributes: attributes,
             stopIntent: spec.stopIntent as? any LiveActivityIntent,
             secondaryIntent: spec.customIntent as? any LiveActivityIntent,
-            sound: sound
+            sound: parts.sound
         )
         Task {
             do {
@@ -149,18 +152,24 @@ public final class KMPTAlarmKitBridge: NSObject {
         }
     }
 
-    /// The presentation, schedule and countdown `schedule` would hand to AlarmKit, as JSON. For the library's tests.
+    /// What `schedule` would hand to AlarmKit, intents aside, as JSON. For the library's tests.
     @objc public static func describe(_ spec: KMPTAlarmKitSpec) -> String? {
         guard #available(iOS 26.0, *) else { return nil }
         let parts = Parts(spec)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
+        encoder.dateEncodingStrategy = .secondsSince1970
         func json<T: Encodable>(_ value: T?) -> String {
             guard let value, let data = try? encoder.encode(value) else { return "null" }
             return String(decoding: data, as: UTF8.self)
         }
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        UIColor(parts.tint).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        let tint = [red, green, blue, alpha].map { Int(($0 * 255).rounded()) }
         return "{\"countdownDuration\":\(json(parts.countdownDuration)),"
-            + "\"presentation\":\(json(parts.presentation)),\"schedule\":\(json(parts.schedule))}"
+            + "\"metadata\":\(json(KMPTAlarmMetadata(values: spec.metadata))),"
+            + "\"presentation\":\(json(parts.presentation)),\"schedule\":\(json(parts.schedule)),"
+            + "\"sound\":\(json(String(describing: parts.sound))),\"tint\":\(json(tint))}"
     }
 
     @objc public static func stop(_ uuid: String) -> String? {
@@ -191,44 +200,76 @@ public final class KMPTAlarmKitBridge: NSObject {
     /// The app's alarms, or null when the system would not list them.
     @objc public static func alarms() -> [KMPTAlarmKitEntry]? {
         guard #available(iOS 26.0, *) else { return [] }
-        guard let alarms = try? AlarmManager.shared.alarms else { return nil }
-        return alarms.map { alarm in
-            let state: Int
-            switch alarm.state {
-            case .scheduled: state = 0
-            case .countdown: state = 1
-            case .paused: state = 2
-            case .alerting: state = 3
-            @unknown default: state = 0
-            }
-            var repeats = false
-            if case .relative(let relative)? = alarm.schedule, case .weekly(let days) = relative.repeats {
-                repeats = !days.isEmpty
-            }
-            return KMPTAlarmKitEntry(
-                uuid: alarm.id.uuidString,
-                state: state,
-                hasPreAlert: alarm.countdownDuration?.preAlert != nil,
-                hasPostAlert: alarm.countdownDuration?.postAlert != nil,
-                repeats: repeats
-            )
+        return (try? AlarmManager.shared.alarms)?.map { entry($0) }
+    }
+
+    /// Calls `onChange` on an arbitrary thread with the alarms now (null when they cannot be listed), then with
+    /// those of every update.
+    @objc public static func observeAlarms(
+        _ onChange: @escaping ([KMPTAlarmKitEntry]?) -> Void
+    ) -> KMPTAlarmKitObservation {
+        guard #available(iOS 26.0, *) else {
+            onChange([])
+            return KMPTAlarmKitObservation(task: nil)
+        }
+        return KMPTAlarmKitObservation(task: Task {
+            // Subscribed before the first read, so that a change in between is not lost.
+            var updates = AlarmManager.shared.alarmUpdates.makeAsyncIterator()
+            onChange(alarms())
+            while let changed = try? await updates.next() { onChange(changed.map { entry($0) }) }
+        })
+    }
+
+    /// Calls `onChange` on an arbitrary thread with the authorization state now, then with every change.
+    @objc public static func observeAuthorization(_ onChange: @escaping (Int) -> Void) -> KMPTAlarmKitObservation {
+        guard #available(iOS 26.0, *) else {
+            onChange(0)
+            return KMPTAlarmKitObservation(task: nil)
+        }
+        return KMPTAlarmKitObservation(task: Task {
+            var updates = AlarmManager.shared.authorizationUpdates.makeAsyncIterator()
+            onChange(authorizationState())
+            while let changed = try? await updates.next() { onChange(code(changed)) }
+        })
+    }
+
+    @available(iOS 26.0, *)
+    private static func code(_ state: AlarmManager.AuthorizationState) -> Int {
+        switch state {
+        case .notDetermined: return 1
+        case .denied: return 2
+        case .authorized: return 3
+        @unknown default: return 2
         }
     }
 
-    /// Calls `onChange` on an arbitrary thread whenever the app's alarms change.
-    @objc public static func observeAlarms(_ onChange: @escaping () -> Void) -> KMPTAlarmKitObservation {
-        guard #available(iOS 26.0, *) else { return KMPTAlarmKitObservation(task: nil) }
-        return KMPTAlarmKitObservation(task: Task {
-            for await _ in AlarmManager.shared.alarmUpdates { onChange() }
-        })
-    }
-
-    /// Calls `onChange` on an arbitrary thread whenever the authorization changes.
-    @objc public static func observeAuthorization(_ onChange: @escaping () -> Void) -> KMPTAlarmKitObservation {
-        guard #available(iOS 26.0, *) else { return KMPTAlarmKitObservation(task: nil) }
-        return KMPTAlarmKitObservation(task: Task {
-            for await _ in AlarmManager.shared.authorizationUpdates { onChange() }
-        })
+    @available(iOS 26.0, *)
+    private static func entry(_ alarm: Alarm) -> KMPTAlarmKitEntry {
+        let state: Int
+        switch alarm.state {
+        case .scheduled: state = 0
+        case .countdown: state = 1
+        case .paused: state = 2
+        case .alerting: state = 3
+        @unknown default: state = 0
+        }
+        var repeats = false
+        var fixedEpochSeconds: Double = 0
+        switch alarm.schedule {
+        case .fixed(let date)?: fixedEpochSeconds = date.timeIntervalSince1970
+        case .relative(let relative)?:
+            if case .weekly(let days) = relative.repeats { repeats = !days.isEmpty }
+        default: break
+        }
+        return KMPTAlarmKitEntry(
+            uuid: alarm.id.uuidString,
+            state: state,
+            hasPreAlert: alarm.countdownDuration?.preAlert != nil,
+            hasPostAlert: alarm.countdownDuration?.postAlert != nil,
+            repeats: repeats,
+            fixedEpochSeconds: fixedEpochSeconds,
+            preAlertSeconds: alarm.countdownDuration?.preAlert ?? 0
+        )
     }
 
     @available(iOS 26.0, *)
@@ -250,11 +291,12 @@ private struct Parts {
     let schedule: Alarm.Schedule?
     let countdownDuration: Alarm.CountdownDuration?
     let tint: Color
+    let sound: AlertConfiguration.AlertSound
 
     init(_ spec: KMPTAlarmKitSpec) {
         func text(_ value: String) -> LocalizedStringResource { "\(value)" }
         func button(_ label: String, _ symbol: String) -> AlarmButton {
-            AlarmButton(text: text(label), textColor: .white, systemImageName: symbol)
+            AlarmButton(text: text(label), textColor: spec.darkButtonText ? .black : .white, systemImageName: symbol)
         }
 
         var title = text(spec.title)
@@ -319,6 +361,12 @@ private struct Parts {
             tint = Color(.sRGB, red: channel(16), green: channel(8), blue: channel(0), opacity: channel(24))
         } else {
             tint = .accentColor
+        }
+
+        if let file = spec.soundFileName {
+            sound = .named(file)
+        } else {
+            sound = .default
         }
     }
 }
