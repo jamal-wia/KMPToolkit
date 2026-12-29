@@ -11,8 +11,11 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
+import io.github.jamal_wia.kmptoolkit.scheduler.AlarmScheduleResult
+import io.github.jamal_wia.kmptoolkit.scheduler.AlarmScheduler
 import io.github.jamal_wia.kmptoolkit.scheduler.ScheduledAlarm
 import io.github.jamal_wia.kmptoolkit.scheduler.testing.RecordingAlarmScheduler
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -76,12 +79,18 @@ internal class FakePlayers : RingPlayers {
     val tried: MutableList<RingSource> = mutableListOf()
     var playable: (RingSource) -> Boolean = { true }
 
+    /** A source this answers false for opens and never says it can be heard. */
+    var ready: (RingSource) -> Boolean = { true }
+
     val playing: List<FakePlayback> get() = opened.filterNot { it.released }
 
-    override fun open(source: RingSource, volume: Float, onFailure: () -> Unit): RingPlayback? {
+    override fun open(source: RingSource, volume: Float, onReady: () -> Unit, onFailure: () -> Unit): RingPlayback? {
         tried += source
         if (!playable(source)) return null
-        return FakePlayback(source, volume, onFailure).also { opened += it }
+        val playback = FakePlayback(source, volume, onFailure)
+        opened += playback
+        if (ready(source)) onReady()
+        return playback
     }
 }
 
@@ -89,14 +98,17 @@ internal class FakePlayers : RingPlayers {
 internal class RefusingContext(base: Context) : ContextWrapper(base) {
     var refusal: RuntimeException? = null
 
+    /** The system drops a start without saying why. */
+    var drops: Boolean = false
+
     override fun startForegroundService(service: Intent): ComponentName? {
         refusal?.let { throw it }
-        return super.startForegroundService(service)
+        return if (drops) null else super.startForegroundService(service)
     }
 
     override fun startService(service: Intent): ComponentName? {
         refusal?.let { throw it }
-        return super.startService(service)
+        return if (drops) null else super.startService(service)
     }
 }
 
@@ -116,9 +128,19 @@ internal class RingHarness(
 
     private val dispatcher = StandardTestDispatcher(test.testScheduler)
 
+    /** While set, a snooze stays in flight, holding the core's lock. */
+    var gate: CompletableDeferred<Unit>? = null
+
+    private val gated: AlarmScheduler = object : AlarmScheduler by scheduler {
+        override suspend fun schedule(alarm: ScheduledAlarm): AlarmScheduleResult {
+            gate?.await()
+            return scheduler.schedule(alarm)
+        }
+    }
+
     val controller: RingController = RingController(
         context = context,
-        scheduler = { scheduler },
+        scheduler = { gated },
         config = ringingConfig,
         presentations = { presented(it) },
         listener = { event ->

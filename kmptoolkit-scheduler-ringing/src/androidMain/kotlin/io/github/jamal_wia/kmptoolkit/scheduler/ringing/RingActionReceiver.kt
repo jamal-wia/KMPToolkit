@@ -23,10 +23,11 @@ internal class RingActionReceiver : BroadcastReceiver() {
             return
         }
         val process: String? = intent.getStringExtra(RingIntents.PROCESS)
+        val expiresAt: Long? = intent.getLongExtra(RingIntents.EXPIRES_AT, 0L).takeIf { it > 0L }
         val pendingResult: PendingResult? = goAsync()
         controller.scope.launch {
             try {
-                controller.onAction(action, alarm, ofThisProcess = process == controller.process)
+                controller.onAction(action, alarm, process == controller.process, expiresAt)
             } finally {
                 pendingResult?.finish()
             }

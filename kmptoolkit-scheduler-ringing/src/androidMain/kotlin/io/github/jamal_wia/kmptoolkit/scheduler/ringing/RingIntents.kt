@@ -19,6 +19,9 @@ internal object RingIntents {
      */
     const val PROCESS: String = "kmptoolkit_ringing_process"
 
+    /** When the system takes a fallback notification away by itself; its dismissal is then the limit. */
+    const val EXPIRES_AT: String = "kmptoolkit_ringing_expires_at"
+
     // Enough to show a notification when a restarted service finds no configuration.
     const val CHANNEL_ID: String = "kmptoolkit_ringing_channel_id"
     const val CHANNEL_NAME: String = "kmptoolkit_ringing_channel_name"
@@ -41,6 +44,7 @@ internal object RingIntents {
         alarm: ScheduledAlarm,
         process: String,
         notificationId: Int,
+        expiresAt: Long? = null,
     ): PendingIntent {
         val intent: Intent = RingAlarmCodec.write(Intent(context, RingActionReceiver::class.java), alarm)
             .setAction(action)
@@ -48,6 +52,7 @@ internal object RingIntents {
             .setData(Uri.Builder().scheme(SCHEME).authority("alarm").appendPath(hex(alarm.id)).build())
             .putExtra(PROCESS, process)
             .putExtra(NOTIFICATION_ID, notificationId)
+        expiresAt?.let { intent.putExtra(EXPIRES_AT, it) }
         return PendingIntent.getBroadcast(
             context,
             alarm.id.hashCode(),

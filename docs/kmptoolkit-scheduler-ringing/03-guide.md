@@ -39,7 +39,8 @@ alarm mutes nothing. The same id firing twice is one ring.
 
 `AndroidRingOptions`, passed as `RingPresentation.platform`, chooses the sound, a fade-in, the vibration, the screen and
 a limit. The sound is alarm audio at the user's alarm volume, which the library never changes; during a call it is
-quieter. A sound that cannot be played gives way to the system alarm, the ringtone and then a generated tone.
+quieter. A sound that cannot be played, or is not ready within five seconds, gives way to the system alarm, the ringtone
+and then a generated tone.
 
 A ring goes on until it is stopped, snoozed, cancelled or its limit passes. A swiped-away notification is posted again.
 If Android kills the process, the ring comes back with it, its limit starting again, and `Started` is told once more.
@@ -50,8 +51,9 @@ A reboot ends it.
 Without the foreground-service permissions, without exact-alarm access on Android 14 and later, or when the system
 refuses the start, a notification on the fallback channel rings instead: the system plays the alarm sound and repeats
 it until the user answers or opens the notification shade. Stop and snooze work, and the listener gets `Degraded` with
-`onlyNotification = true`. Such a ring has no limit once its process is gone. With notifications off as well nothing can
-be shown or played, and the alarm does not ring.
+`onlyNotification = true`. On Android 8 and later the system takes such a notification away when a `Stop` limit passes;
+a limit that snoozes works only while the process runs. With notifications, or the fallback channel, off as well nothing
+can be shown or played: the alarm does not ring, and `Stopped` with `NothingToShow` follows `Degraded`.
 
 With notifications off and the service able to run, it rings for one minute at most: nobody could stop it.
 

@@ -122,12 +122,13 @@ A negative or infinite `fadeIn`, a limit that is not positive and finite, and a 
 ### AlarmRingingListener
 
 `suspend fun onEvent(event: AlarmRingingEvent)`, one event at a time on a background thread; what it throws is logged.
-Delivery is best effort. Every event has `id`, the app's own.
+Delivery is best effort: the
+broadcast of an alarm or a button waits for it five seconds at most. Every event has `id`, the app's own.
 
 | Event | When |
 |---|---|
 | `Started(ringing)` | An alarm began to ring, or was resumed after its process died. |
-| `Stopped(id, by)` | It ended without a snooze: `Request`, `Cancel`, `Button` or `Limit`. |
+| `Stopped(id, by)` | It ended without a snooze: `Request`, `Cancel`, `Button`, `Limit` or `NothingToShow`. |
 | `Snoozed(id, snooze, untilEpochMillis, result)` | A snooze was armed; `snooze` scheduled again restores it. |
 | `SnoozeRefused(id, result)` | No snooze could be armed; it keeps ringing. Repeats with each period of a snoozing limit. |
 | `Degraded(id, problems, onlyNotification)` | It does not ring in full; `onlyNotification` for the fallback. |

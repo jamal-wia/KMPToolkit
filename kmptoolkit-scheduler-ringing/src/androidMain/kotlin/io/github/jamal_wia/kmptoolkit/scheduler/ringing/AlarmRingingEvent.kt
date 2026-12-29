@@ -88,4 +88,10 @@ public enum class AlarmStopReason {
 
     /** A [RingLimit], or the one-minute limit of a ring that has no visible control. */
     Limit,
+
+    /**
+     * The service may not run and notifications are off, so there was nothing to show or play. A
+     * [AlarmRingingEvent.Degraded] with the reasons comes with it.
+     */
+    NothingToShow,
 }

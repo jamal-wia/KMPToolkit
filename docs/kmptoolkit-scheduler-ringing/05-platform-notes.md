@@ -13,9 +13,9 @@ The library declares none. Your app declares:
 | `POST_NOTIFICATIONS` (requested at runtime, 13+) | Rings with no visible control for one minute; with the fallback, nothing |
 | `USE_FULL_SCREEN_INTENT` | A heads-up notification instead of your screen; still rings |
 | `VIBRATE` | No vibration |
-| `WAKE_LOCK` | The ring may stall while the phone sleeps |
+| `WAKE_LOCK` | The ring may start late or stall while the phone sleeps |
 
-`AlarmRinging.readiness()` reports what is missing, a ringing channel the user blocked included.
+`AlarmRinging.readiness()` reports what is missing, a ringing or fallback channel the user blocked included.
 
 ### Components
 

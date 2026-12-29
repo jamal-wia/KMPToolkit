@@ -62,9 +62,14 @@ internal class AlarmRingService : Service() {
         if (notificationId == 0) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val name: String = intent.getStringExtra(RingIntents.CHANNEL_NAME) ?: return
-            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(
-                NotificationChannel(channelId, name, NotificationManager.IMPORTANCE_LOW),
-            )
+            val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+            // Never touch an existing channel: Android lets a lower importance overwrite a higher one.
+            if (manager.getNotificationChannel(channelId) == null) {
+                val channel = NotificationChannel(channelId, name, NotificationManager.IMPORTANCE_HIGH)
+                channel.setSound(null, null)
+                channel.enableVibration(false)
+                manager.createNotificationChannel(channel)
+            }
         }
         val notification: Notification = RingNotifications.newBuilder(this, channelId)
             .setSmallIcon(intent.getIntExtra(RingIntents.SMALL_ICON, 0))
@@ -111,17 +116,8 @@ internal class AlarmRingService : Service() {
             val restore: Boolean = !ofThisProcess && rings.find(alarm.id) == null
             // Nothing here may wait for the core: the system gives a foreground start a few seconds.
             val newest: Ring? = rings.rings.lastOrNull()
-            try {
-                toForeground(
-                    controller.config.notificationId,
-                    controller.notifications.ringing(newest ?: provisional(alarm), front = true),
-                )
-            } catch (exception: Exception) {
-                controller.log(exception)
-                quit()
-                controller.scope.launch { controller.serviceRefused(fired, ofThisProcess) }
-                return START_NOT_STICKY
-            }
+            if (restore) controller.holdForStart()
+            if (!foreground(newest ?: provisional(alarm), fired.takeIf { restore })) return START_NOT_STICKY
             front = newest?.let { shown(it) }
             controller.serviceRunning.value = true
             staleUpTo?.let {
@@ -134,24 +130,48 @@ internal class AlarmRingService : Service() {
                 restoring++
                 scope.launch {
                     try {
-                        controller.restore(fired)
+                        controller.guarded { controller.restore(fired) }
                     } finally {
                         restoring--
                     }
-                    render()
+                    controller.guarded { render() }
                 }
             }
             if (!observing) {
                 observing = true
                 scope.launch {
-                    combine(controller.core.ringing, controller.reposts) { _, _ -> }.collect { render() }
+                    combine(controller.core.ringing, controller.reposts) { _, _ -> }
+                        .collect { controller.guarded { render() } }
                 }
             }
-            render()
+            try {
+                render()
+            } catch (exception: Exception) {
+                controller.log(exception)
+            }
             // An intent of an alarm ended while it was on its way would stay with the system otherwise.
             val current: RingList = controller.core.ringing.value
             if (ofThisProcess && current.rings.isNotEmpty() && current.find(alarm.id) == null) resend(current)
             return START_REDELIVER_INTENT
+        }
+
+        /**
+         * Shows [ring] as the service's own notification. A refusal ends the session, and every ring,
+         * [orphan] resumed first, gets a fallback notification instead.
+         */
+        private fun foreground(ring: Ring, orphan: ScheduledAlarm? = null): Boolean = try {
+            toForeground(controller.config.notificationId, controller.notifications.ringing(ring, front = true))
+            true
+        } catch (exception: Exception) {
+            controller.log(exception)
+            quit()
+            controller.scope.launch {
+                controller.guarded {
+                    orphan?.let { controller.restore(it) }
+                    controller.fallBackAll()
+                }
+            }
+            false
         }
 
         /** Makes the device match the core. It reads the latest state, so a late call does no harm. */
@@ -164,6 +184,7 @@ internal class AlarmRingService : Service() {
                 return
             }
             holdAwake()
+            controller.releaseStart()
             val older: List<Ring> = list.rings.dropLast(1)
             val shownOlder: Map<String, Shown> = older.associate { it.id to shown(it) }
 
@@ -171,10 +192,13 @@ internal class AlarmRingService : Service() {
             val takenOver: Set<String> = list.rings.map { it.id }.filter { it in controller.fallbacks.value }.toSet()
             takenOver.forEach { controller.notifications.cancel(it) }
             controller.fallbacks.update { it - takenOver }
+            list.rings.filter { it.id in takenOver }.forEach { ring ->
+                controller.scope.launch { controller.guarded { controller.takenOver(ring) } }
+            }
 
             val next: Shown = shown(newest)
             if (next != front) {
-                toForeground(controller.config.notificationId, controller.notifications.ringing(newest, front = true))
+                if (!foreground(newest)) return
                 front = next
             }
             // Whatever is tagged and no longer among the older ones has ended or is now the service's own.
@@ -233,6 +257,7 @@ internal class AlarmRingService : Service() {
         private fun quit() {
             others.keys.forEach { controller.notifications.cancel(it) }
             close()
+            controller.releaseStart()
             stopForeground(STOP_FOREGROUND_REMOVE)
             session = null
             stopSelf(lastStartId)

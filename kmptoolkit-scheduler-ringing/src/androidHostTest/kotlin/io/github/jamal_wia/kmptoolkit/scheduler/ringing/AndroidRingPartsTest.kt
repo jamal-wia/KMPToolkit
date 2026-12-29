@@ -11,10 +11,14 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -23,6 +27,7 @@ import org.robolectric.shadows.ShadowMediaPlayer
 import org.robolectric.shadows.util.DataSource
 
 /** The library's manifest, the real players and the validation of the options. */
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [24, 34])
 class AndroidRingPartsTest {
@@ -53,27 +58,52 @@ class AndroidRingPartsTest {
         assertFalse(assertNotNull(receiver).exported)
     }
 
-    @Test
-    fun aMediaSourceThatCannotBeOpenedIsNull() {
-        val uri: Uri = Uri.parse("content://app/broken")
-        ShadowMediaPlayer.addException(DataSource.toDataSource(context, uri), java.io.IOException("broken"))
-
-        assertNull(AndroidRingPlayers(context).open(RingSource.Media(uri), 1f) {})
+    private fun TestScope.players(): AndroidRingPlayers {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        return AndroidRingPlayers(context, io = dispatcher, main = dispatcher)
     }
 
     @Test
-    fun aMediaSourceOpensAndReleases() {
+    fun aMediaSourceThatCannotBeOpenedSaysSoLater() = runTest {
+        val uri: Uri = Uri.parse("content://app/broken")
+        ShadowMediaPlayer.addException(DataSource.toDataSource(context, uri), java.io.IOException("broken"))
+        var failures = 0
+
+        assertNotNull(players().open(RingSource.Media(uri), 1f, {}) { failures++ })
+        assertEquals(0, failures, "not during open")
+        runCurrent()
+
+        assertEquals(1, failures)
+    }
+
+    @Test
+    fun aMediaSourceIsOpenedOffTheCallAndReleases() = runTest {
         val uri: Uri = Uri.parse("content://app/good")
         ShadowMediaPlayer.addMediaInfo(DataSource.toDataSource(context, uri), ShadowMediaPlayer.MediaInfo(1_000, 0))
         val created: MutableList<MediaPlayer> = mutableListOf()
         ShadowMediaPlayer.setCreateListener { player, _ -> created += player }
 
-        val playback: RingPlayback = assertNotNull(AndroidRingPlayers(context).open(RingSource.Media(uri), 0.5f) {})
+        val playback: RingPlayback = assertNotNull(players().open(RingSource.Media(uri), 0.5f, {}) {})
+        assertFalse(created.single().isLooping, "nothing is opened on the caller's thread")
+        runCurrent()
 
         assertTrue(created.single().isLooping)
         playback.setVolume(1f)
         playback.release()
         playback.setVolume(0.5f)
+    }
+
+    @Test
+    fun aSourceReleasedWhileItOpensIsNeverHeard() = runTest {
+        val uri: Uri = Uri.parse("content://app/slow")
+        ShadowMediaPlayer.addMediaInfo(DataSource.toDataSource(context, uri), ShadowMediaPlayer.MediaInfo(1_000, 0))
+        var ready = 0
+
+        val playback: RingPlayback = assertNotNull(players().open(RingSource.Media(uri), 1f, { ready++ }) {})
+        playback.release()
+        runCurrent()
+
+        assertEquals(0, ready)
     }
 
     @Test

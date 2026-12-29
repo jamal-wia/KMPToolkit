@@ -13,10 +13,15 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** One thing that can be heard. */
 internal sealed interface RingSource {
@@ -34,10 +39,11 @@ internal interface RingPlayback {
 
 internal fun interface RingPlayers {
     /**
-     * Starts [source] looping at [volume], or returns null if it cannot be played. A failure found
-     * later is told through [onFailure], never during this call.
+     * Starts [source] looping at [volume], or returns null if it cannot be played. [onReady] says it can
+     * be heard, during this call or later; a failure found later is told through [onFailure], never
+     * during this call.
      */
-    fun open(source: RingSource, volume: Float, onFailure: () -> Unit): RingPlayback?
+    fun open(source: RingSource, volume: Float, onReady: () -> Unit, onFailure: () -> Unit): RingPlayback?
 }
 
 /**
@@ -60,6 +66,9 @@ internal class RingAudio(
     private var playing: Playing? = null
     private var playback: RingPlayback? = null
     private var fade: Job? = null
+    private var watchdog: Job? = null
+    private var sources: List<RingSource> = emptyList()
+    private var index: Int = 0
     private var faded: Float = 1f
     private var focus: Any? = null
     private var modeListener: Any? = null
@@ -77,7 +86,8 @@ internal class RingAudio(
         }
         openSession()
         startFade(next.fadeIn)
-        open(sources(next.sound), 0)
+        sources = sources(next.sound)
+        open(0)
     }
 
     fun release() {
@@ -92,24 +102,61 @@ internal class RingAudio(
         add(RingSource.Tone)
     }.distinct()
 
-    private fun open(sources: List<RingSource>, index: Int) {
-        val source: RingSource = sources.getOrNull(index) ?: run {
+    private fun open(at: Int) {
+        index = at
+        val source: RingSource = sources.getOrNull(at) ?: run {
             Log.w(TAG, "No alarm sound could be played.")
             return
         }
         var opened: RingPlayback? = null
-        opened = players.open(source, volume()) {
-            // A late failure of a player already replaced means nothing.
-            if (opened != null && playback === opened) {
-                playback = null
-                opened?.release()
-                open(sources, index + 1)
+        var ready = false
+        // A late answer of a player already replaced means nothing.
+        fun current(): Boolean = opened != null && playback === opened
+        fun giveWay() {
+            if (!current()) return
+            releasePlayer()
+            open(at + 1)
+        }
+        // A tone cannot change its volume later, so it does not take the fade's first step.
+        val volume: Float = if (source == RingSource.Tone) callVolume() else volume()
+        opened = players.open(
+            source,
+            volume,
+            onReady = {
+                ready = true
+                if (current()) watchdog?.cancel()
+            },
+            onFailure = ::giveWay,
+        )
+        if (opened == null) {
+            open(at + 1)
+            return
+        }
+        playback = opened
+        // A source that neither gets ready nor fails would keep the alarm silent.
+        if (!ready && source is RingSource.Media) {
+            watchdog = scope.launch {
+                delay(READY_TIMEOUT)
+                giveWay()
             }
         }
-        if (opened == null) open(sources, index + 1) else playback = opened
     }
 
-    private fun volume(): Float = faded * if (inCall) IN_CALL_VOLUME else 1f
+    private fun volume(): Float = faded * callVolume()
+
+    private fun callVolume(): Float = if (inCall) IN_CALL_VOLUME else 1f
+
+    /** Reads the audio mode again, after a sign that a call may have begun or ended. */
+    private fun modeMayHaveChanged(mode: Int = manager.mode) {
+        if (isCall(mode) == inCall) return
+        inCall = isCall(mode)
+        if (sources.getOrNull(index) == RingSource.Tone && playback != null) {
+            releasePlayer()
+            open(index)
+        } else {
+            playback?.setVolume(volume())
+        }
+    }
 
     private fun startFade(duration: Duration) {
         if (duration == Duration.ZERO) {
@@ -129,6 +176,12 @@ internal class RingAudio(
     private fun releasePlayback() {
         fade?.cancel()
         fade = null
+        releasePlayer()
+    }
+
+    private fun releasePlayer() {
+        watchdog?.cancel()
+        watchdog = null
         playback?.release()
         playback = null
     }
@@ -137,10 +190,7 @@ internal class RingAudio(
         inCall = isCall(manager.mode)
         if (focus == null) focus = requestFocus()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && modeListener == null) {
-            val listener = AudioManager.OnModeChangedListener { mode ->
-                inCall = isCall(mode)
-                playback?.setVolume(volume())
-            }
+            val listener = AudioManager.OnModeChangedListener { mode -> modeMayHaveChanged(mode) }
             val handler = Handler(Looper.getMainLooper())
             manager.addOnModeChangedListener({ handler.post(it) }, listener)
             modeListener = listener
@@ -159,16 +209,20 @@ internal class RingAudio(
     private fun isCall(mode: Int): Boolean =
         mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION
 
-    /** Returns the token that abandons it. A refusal changes nothing: an alarm rings without focus. */
+    /**
+     * Returns the token that abandons it. A refusal changes nothing: an alarm rings without focus. A
+     * call takes and returns the focus, which is how it is noticed before Android 12.
+     */
     private fun requestFocus(): Any {
+        val listener = AudioManager.OnAudioFocusChangeListener { modeMayHaveChanged() }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val request: AudioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
                 .setAudioAttributes(attributes())
+                .setOnAudioFocusChangeListener(listener, Handler(Looper.getMainLooper()))
                 .build()
             manager.requestAudioFocus(request)
             return request
         }
-        val listener = AudioManager.OnAudioFocusChangeListener { }
         @Suppress("DEPRECATION")
         manager.requestAudioFocus(listener, AudioManager.STREAM_ALARM, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
         return listener
@@ -187,6 +241,7 @@ internal class RingAudio(
         private const val TAG: String = "KMPToolkitRinging"
         private const val FADE_STEPS: Int = 20
         const val IN_CALL_VOLUME: Float = 0.2f
+        val READY_TIMEOUT: Duration = 5.seconds
 
         fun attributes(): AudioAttributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ALARM)
@@ -195,54 +250,84 @@ internal class RingAudio(
     }
 }
 
-/** [MediaPlayer] for files, [ToneGenerator] for the last resort. */
-internal class AndroidRingPlayers(context: Context) : RingPlayers {
+/**
+ * [MediaPlayer] for files, [ToneGenerator] for the last resort. Opening a source may block on a slow
+ * provider, so it happens on [io]; everything else, callbacks included, on [main].
+ */
+internal class AndroidRingPlayers(
+    context: Context,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+    main: CoroutineDispatcher = MainLooperDispatcher(),
+) : RingPlayers {
 
     private val context: Context = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + main)
 
-    override fun open(source: RingSource, volume: Float, onFailure: () -> Unit): RingPlayback? = try {
+    override fun open(
+        source: RingSource,
+        volume: Float,
+        onReady: () -> Unit,
+        onFailure: () -> Unit,
+    ): RingPlayback? = try {
         when (source) {
-            is RingSource.Media -> media(source.uri, volume, onFailure)
-            RingSource.Tone -> tone(volume)
+            is RingSource.Media -> media(source.uri, volume, onReady, onFailure)
+            RingSource.Tone -> tone(volume)?.also { onReady() }
         }
     } catch (exception: Exception) {
         Log.w(TAG, "Cannot play $source.", exception)
         null
     }
 
-    private fun media(uri: Uri, volume: Float, onFailure: () -> Unit): RingPlayback {
+    private fun media(uri: Uri, volume: Float, onReady: () -> Unit, onFailure: () -> Unit): RingPlayback {
+        // Made on the main thread, so that its callbacks come there.
         val player = MediaPlayer()
         var current: Float = volume
         var released = false
-        try {
-            player.setAudioAttributes(RingAudio.attributes())
-            player.setDataSource(context, uri)
-            player.isLooping = true
-            player.setOnErrorListener { _, _, _ ->
-                onFailure()
-                true
+        var opening = true
+        player.setAudioAttributes(RingAudio.attributes())
+        player.setOnErrorListener { _, _, _ ->
+            if (!released) onFailure()
+            true
+        }
+        player.setOnPreparedListener {
+            if (!released) {
+                it.setVolume(current, current)
+                it.start()
+                onReady()
             }
-            player.setOnPreparedListener {
-                if (!released) {
-                    it.setVolume(current, current)
-                    it.start()
+        }
+        scope.launch {
+            var failure: Exception? = null
+            withContext(io) {
+                try {
+                    player.setDataSource(context, uri)
+                    player.isLooping = true
+                } catch (exception: Exception) {
+                    failure = exception
                 }
             }
-            // Not prepare(): an app's uri may be slow, and this runs on the main thread.
-            player.prepareAsync()
-        } catch (exception: Exception) {
-            player.release()
-            throw exception
+            opening = false
+            when {
+                // Released while it was opening: only now may the player be touched again.
+                released -> player.release()
+                failure != null -> {
+                    Log.w(TAG, "Cannot play $uri.", failure)
+                    onFailure()
+                }
+
+                else -> player.prepareAsync()
+            }
         }
         return object : RingPlayback {
             override fun setVolume(volume: Float) {
                 current = volume
-                if (!released) player.setVolume(volume, volume)
+                if (!released && !opening) player.setVolume(volume, volume)
             }
 
             override fun release() {
+                if (released) return
                 released = true
-                player.release()
+                if (!opening) player.release()
             }
         }
     }
@@ -254,7 +339,7 @@ internal class AndroidRingPlayers(context: Context) : RingPlayers {
             return null
         }
         return object : RingPlayback {
-            // A generator's volume is fixed at creation; the last resort does not fade.
+            // A generator's volume is fixed at creation; a change of it means a new one.
             override fun setVolume(volume: Float) = Unit
 
             override fun release() {

@@ -1,6 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.scheduler.ringing
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
@@ -8,6 +9,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioManager
 import android.os.Build
+import android.os.PowerManager
 import android.os.Vibrator
 import io.github.jamal_wia.kmptoolkit.scheduler.AlarmFailure
 import io.github.jamal_wia.kmptoolkit.scheduler.AlarmScheduleResult
@@ -17,10 +19,16 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -108,26 +116,323 @@ class AlarmRingServiceTest {
             { it.press(it.front(), "stop") },
             { it.press(it.front(), "snooze") },
             { it.destroyService() },
+            { advanceTimeBy(2.minutes + 1.seconds) },
+            {
+                // The newest alarm ends and the system refuses to show the older one as the service's own.
+                it.ring(alarm("b"))
+                shadowOf(it.service()).setThrowInStartForeground(SecurityException("no"))
+                it.controller.stop("b")
+            },
         )
-        for (exit: suspend (RingHarness) -> Unit in exits) {
+        for ((number, exit) in exits.withIndex()) {
             val ring = RingHarness(this)
-            val service: AlarmRingService = ring.ring()
+            ring.presented = { options(AndroidRingOptions(limit = RingLimit(2.minutes))) }
+            ring.ring()
+            val audio = ring.app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val requested = shadowOf(audio).lastAudioFocusRequest
 
             exit(ring)
             ring.run()
 
-            assertEquals(emptyList(), ring.players.playing)
-            assertFalse(shadowOf(vibrator).isVibrating)
-            assertFalse(assertNotNull(ShadowPowerManager.getLatestWakeLock()).isHeld)
-            val audio = ring.app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            assertEquals(emptyList(), ring.players.playing, "exit $number")
+            assertFalse(shadowOf(vibrator).isVibrating, "exit $number")
+            assertFalse(assertNotNull(ShadowPowerManager.getLatestWakeLock()).isHeld, "exit $number")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                assertNotNull(shadowOf(audio).lastAbandonedAudioFocusRequest)
+                assertSame(requested.audioFocusRequest, shadowOf(audio).lastAbandonedAudioFocusRequest, "exit $number")
             } else {
-                assertNotNull(shadowOf(audio).lastAbandonedAudioFocusListener)
+                assertSame(requested.listener, shadowOf(audio).lastAbandonedAudioFocusListener, "exit $number")
             }
-            assertNotNull(service)
             ring.sent()
         }
+    }
+
+    @Test
+    fun aRefusalAfterTheRingStartedGivesEveryAlarmAFallbackInsteadOfCrashing() = runTest {
+        val ring = RingHarness(this)
+        ring.ring(alarm("a"))
+        val service: AlarmRingService = ring.ring(alarm("b"))
+        shadowOf(service).setThrowInStartForeground(SecurityException("no"))
+
+        ring.controller.stop("b")
+        ring.run()
+
+        assertTrue(assertNotNull(ring.posted("a")).flags and Notification.FLAG_INSISTENT != 0)
+        assertEquals(listOf("a"), ring.controller.ringing.value.map { it.id })
+        assertTrue(assertIs<AlarmRingingEvent.Degraded>(ring.events.last()).onlyNotification)
+        assertEquals(emptyList(), ring.players.playing)
+    }
+
+    @Test
+    fun theForegroundNotificationWaitsForNothing() = runTest {
+        val ring = RingHarness(this)
+        ring.fire(alarm("a"))
+        ring.fire(alarm("b"))
+        val intents: List<Intent> = ring.sent()
+        ring.gate = CompletableDeferred()
+        launch(start = CoroutineStart.UNDISPATCHED) { ring.controller.snooze("a") }
+        val service: AlarmRingService =
+            org.robolectric.Robolectric.buildService(AlarmRingService::class.java).create().get()
+
+        // Nothing is run: the core's lock is held and no coroutine of the ringing gets a turn.
+        service.onStartCommand(intents.last(), 0, 1)
+
+        assertNotNull(shadowOf(service).lastForegroundNotification)
+        ring.gate?.complete(Unit)
+        ring.run()
+        service.onDestroy()
+    }
+
+    @Test
+    fun thePhoneStaysAwakeFromTheAlarmUntilTheServiceTakesOver() = runTest {
+        val ring = RingHarness(this)
+
+        ring.fire()
+
+        val handover: PowerManager.WakeLock = assertNotNull(ShadowPowerManager.getLatestWakeLock())
+        assertTrue(handover.isHeld)
+        ring.deliver(ring.sent().single())
+        assertFalse(handover.isHeld)
+        assertTrue(assertNotNull(ShadowPowerManager.getLatestWakeLock()).isHeld)
+    }
+
+    @Test
+    fun theStartLockIsReleasedByAStopAndByEveryPathWithoutAService() = runTest {
+        val paths: List<suspend (RingHarness) -> Unit> = listOf(
+            {
+                it.fire()
+                it.controller.stop("a")
+            },
+            {
+                it.fire()
+                it.controller.cancel("a")
+            },
+            {
+                it.context.refusal = IllegalStateException("refused")
+                it.fire()
+            },
+            {
+                it.context.drops = true
+                it.fire()
+            },
+        )
+        for (path: suspend (RingHarness) -> Unit in paths) {
+            ShadowPowerManager.clearWakeLocks()
+            val ring = RingHarness(this)
+
+            path(ring)
+
+            assertFalse(ShadowPowerManager.getLatestWakeLock()?.isHeld == true)
+            ring.controller.cancel("a")
+            ring.sent()
+        }
+    }
+
+    @Test
+    fun aStartTheSystemDropsSilentlyGivesTheFallback() = runTest {
+        val ring = RingHarness(this)
+        ring.context.drops = true
+
+        ring.fire()
+
+        assertTrue(assertNotNull(ring.posted("a")).flags and Notification.FLAG_INSISTENT != 0)
+        assertTrue(assertIs<AlarmRingingEvent.Degraded>(ring.events.last()).onlyNotification)
+    }
+
+    /** The intent and the notification a dead process left behind for the alarm `a`. */
+    private suspend fun TestScope.leftBehind(): Pair<Intent, Notification> {
+        val dead = RingHarness(this)
+        dead.ring()
+        val shown: Notification = dead.front()
+        dead.fire()
+        val intent: Intent = dead.sent().single()
+        dead.destroyService()
+        RingingDispatch.reset()
+        return intent to shown
+    }
+
+    @Test
+    fun whatWasAnsweredInANewProcessIsNotResumedByTheOldIntent() = runTest {
+        val answers: List<suspend (RingHarness, Notification) -> Unit> = listOf(
+            { ring, shown -> ring.press(shown, "stop") },
+            { ring, shown -> ring.press(shown, "snooze") },
+            { ring, _ -> ring.controller.stop("a") },
+            { ring, _ -> ring.controller.cancel("a") },
+        )
+        for ((number, answer) in answers.withIndex()) {
+            val (intent: Intent, shown: Notification) = leftBehind()
+            val ring = RingHarness(this)
+
+            answer(ring, shown)
+            ring.run()
+            val service: AlarmRingService = ring.deliver(intent)
+
+            assertEquals(emptyList(), ring.controller.ringing.value, "answer $number")
+            assertEquals(emptyList(), ring.players.playing, "answer $number")
+            assertTrue(shadowOf(service).isForegroundStopped, "answer $number")
+            RingingDispatch.reset()
+        }
+    }
+
+    @Test
+    fun whatIsAnsweredAfterTheRingWasResumedEndsIt() = runTest {
+        val answers: List<suspend (RingHarness, Notification) -> Unit> = listOf(
+            { ring, shown -> ring.press(shown, "stop") },
+            { ring, shown -> ring.press(shown, "snooze") },
+            { ring, _ -> ring.controller.stop("a") },
+            { ring, _ -> ring.controller.cancel("a") },
+        )
+        for ((number, answer) in answers.withIndex()) {
+            val (intent: Intent, shown: Notification) = leftBehind()
+            val ring = RingHarness(this)
+            ring.deliver(intent)
+
+            answer(ring, shown)
+            ring.run()
+            // A second copy of the old intent does not resume it either.
+            ring.deliver(intent)
+
+            assertEquals(emptyList(), ring.controller.ringing.value, "answer $number")
+            assertEquals(emptyList(), ring.players.playing, "answer $number")
+            RingingDispatch.reset()
+        }
+    }
+
+    @Test
+    fun aPlaceholderNeverLowersTheAlarmChannel() = runTest {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return@runTest
+        val ring = RingHarness(this)
+        ring.fire()
+        val intent: Intent = ring.sent().single()
+        RingingDispatch.reset()
+
+        ring.deliver(intent)
+
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, ring.notifications.getNotificationChannel(CHANNEL).importance)
+    }
+
+    @Test
+    fun aRingWithoutButtonsIsShownAtOnce() = runTest {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return@runTest
+        val ring = RingHarness(this)
+        ring.presented = { error("no text") }
+
+        ring.ring()
+
+        val behaviour = Notification::class.java.getDeclaredField("mFgsDeferBehavior").apply { isAccessible = true }
+        assertEquals(Notification.FOREGROUND_SERVICE_IMMEDIATE, behaviour.get(ring.front()))
+    }
+
+    @Test
+    fun aSourceThatNeverGetsReadyGivesWayAfterFiveSeconds() = runTest {
+        val ring = RingHarness(this)
+        ring.presented = { options(AndroidRingOptions(sound = RingSound.FromUri(appSound))) }
+        ring.players.ready = { it != RingSource.Media(appSound) }
+        ring.ring()
+        val silent: FakePlayback = ring.players.playing.single()
+
+        advanceTimeBy(RingAudio.READY_TIMEOUT - 1.seconds)
+        ring.run()
+        assertFalse(silent.released)
+        advanceTimeBy(2.seconds)
+        ring.run()
+
+        assertTrue(silent.released)
+        assertEquals(1, ring.players.playing.size)
+        advanceTimeBy(1.minutes)
+        ring.run()
+        assertEquals(2, ring.players.opened.size, "a source that is ready stays")
+    }
+
+    @Test
+    fun theLastResortToneDoesNotTakeTheFadeAndFollowsACall() = runTest {
+        val audio = RuntimeEnvironment.getApplication().getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        audio.mode = AudioManager.MODE_IN_CALL
+        val ring = RingHarness(this)
+        ring.presented = { options(AndroidRingOptions(fadeIn = 20.seconds)) }
+        ring.players.playable = { it == RingSource.Tone }
+        ring.ring()
+        assertEquals(RingAudio.IN_CALL_VOLUME, ring.players.playing.single().level)
+
+        audio.mode = AudioManager.MODE_NORMAL
+        shadowOf(audio).lastAudioFocusRequest.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+
+        assertEquals(1f, ring.players.playing.single().level)
+    }
+
+    @Test
+    fun aCallThatBeginsAndEndsDuringTheRingChangesTheVolume() = runTest {
+        val audio = RuntimeEnvironment.getApplication().getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        audio.mode = AudioManager.MODE_NORMAL
+        val ring = RingHarness(this)
+        ring.ring()
+        val focus = shadowOf(audio).lastAudioFocusRequest.listener
+
+        audio.mode = AudioManager.MODE_IN_CALL
+        focus.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        assertEquals(RingAudio.IN_CALL_VOLUME, ring.players.playing.single().level)
+        audio.mode = AudioManager.MODE_NORMAL
+        focus.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+
+        assertEquals(1f, ring.players.playing.single().level)
+    }
+
+    @Test
+    fun aListenerThatHangsDoesNotHoldTheAlarmBroadcast() = runTest {
+        val ring = RingHarness(this)
+        ring.listening = { awaitCancellation() }
+
+        val fired = launch { ring.fire() }
+        advanceTimeBy(6.seconds)
+        ring.run()
+
+        assertTrue(fired.isCompleted)
+        assertEquals(1, ring.sent().size)
+    }
+
+    @Test
+    fun aButtonHoldsItsBroadcastUntilTheListenerHasTheEvent() = runTest {
+        val ring = RingHarness(this)
+        ring.ring()
+        val heard = CompletableDeferred<Unit>()
+        ring.listening = { if (it is AlarmRingingEvent.Snoozed) heard.await() }
+
+        val press = launch {
+            ring.controller.onAction(RingIntents.ACTION_SNOOZE, alarm("a"), ofThisProcess = true)
+        }
+        ring.run()
+        assertFalse(press.isCompleted)
+        heard.complete(Unit)
+        ring.run()
+
+        assertTrue(press.isCompleted)
+    }
+
+    @Test
+    fun aFallbackPostedWhileTheServiceRunsIsHandedToIt() = runTest {
+        val ring = RingHarness(this)
+        ring.fire()
+        ring.sent()
+        ring.controller.serviceRunning.value = true
+
+        ring.controller.fallBackAll()
+
+        assertNull(ring.posted("a"))
+        assertEquals(emptySet(), ring.controller.fallbacks.value)
+        assertEquals(1, ring.controller.reposts.value["a"])
+        ring.controller.stop("a")
+        assertEquals(emptyMap(), ring.controller.reposts.value)
+    }
+
+    @Test
+    fun twoRefusalsAtOncePostAndReportOneFallback() = runTest {
+        val ring = RingHarness(this)
+        ring.fire()
+
+        launch { ring.controller.fallBackAll() }
+        launch { ring.controller.fallBackAll() }
+        ring.run()
+
+        assertEquals(1, ring.events.filterIsInstance<AlarmRingingEvent.Degraded>().size)
     }
 
     @Test

@@ -51,8 +51,12 @@ internal class RingNotifications(
     }
 
     /** Posted when the service may not run: the system plays it, again and again, until answered. */
-    fun postFallback(ring: Ring) {
-        val builder: Notification.Builder = builder(config.fallbackChannel.id, ring, front = true)
+    fun postFallback(ring: Ring, expiresAt: Long?, now: Long) {
+        val builder: Notification.Builder = builder(config.fallbackChannel.id, ring, front = true, expiresAt)
+        // The process may be frozen by then, so the system has to take it away.
+        if (expiresAt != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            builder.setTimeoutAfter((expiresAt - now).coerceAtLeast(1L))
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             @Suppress("DEPRECATION")
             builder.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM), RingAudio.attributes())
@@ -72,7 +76,12 @@ internal class RingNotifications(
         manager.cancel(id, config.notificationId)
     }
 
-    private fun builder(channelId: String, ring: Ring, front: Boolean): Notification.Builder {
+    private fun builder(
+        channelId: String,
+        ring: Ring,
+        front: Boolean,
+        expiresAt: Long? = null,
+    ): Notification.Builder {
         val shown: RingPresentation = ring.presentation
         val builder: Notification.Builder = newBuilder(context, channelId)
             .setSmallIcon(config.smallIcon)
@@ -93,30 +102,36 @@ internal class RingNotifications(
 
         // Without a stop text there can be no button, so touching the notification has to stop it.
         if (shown.stopLabel.isBlank()) {
-            val stop: PendingIntent = action(RingIntents.ACTION_STOP, ring)
+            val stop: PendingIntent = action(RingIntents.ACTION_STOP, ring, expiresAt)
             builder.setContentIntent(stop).setDeleteIntent(stop)
         } else {
             screen?.let { builder.setContentIntent(it) }
-            builder.setDeleteIntent(action(RingIntents.ACTION_DISMISSED, ring))
+            builder.setDeleteIntent(action(RingIntents.ACTION_DISMISSED, ring, expiresAt))
             builder.addAction(button(shown.stopLabel, action(RingIntents.ACTION_STOP, ring)))
         }
         shown.snooze?.let { builder.addAction(button(it.label, action(RingIntents.ACTION_SNOOZE, ring))) }
         return builder
     }
 
-    private fun action(action: String, ring: Ring): PendingIntent =
-        RingIntents.action(context, action, ring.alarm, process, config.notificationId)
+    private fun action(action: String, ring: Ring, expiresAt: Long? = null): PendingIntent =
+        RingIntents.action(context, action, ring.alarm, process, config.notificationId, expiresAt)
 
     private fun button(label: String, intent: PendingIntent): Notification.Action =
         Notification.Action.Builder(Icon.createWithResource(context, config.smallIcon), label, intent).build()
 
     companion object {
-        fun newBuilder(context: Context, channelId: String): Notification.Builder =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        fun newBuilder(context: Context, channelId: String): Notification.Builder {
+            val builder: Notification.Builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 Notification.Builder(context, channelId)
             } else {
                 @Suppress("DEPRECATION")
                 Notification.Builder(context)
             }
+            // Otherwise a service notification without buttons may be held back for some seconds.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+            }
+            return builder
+        }
     }
 }

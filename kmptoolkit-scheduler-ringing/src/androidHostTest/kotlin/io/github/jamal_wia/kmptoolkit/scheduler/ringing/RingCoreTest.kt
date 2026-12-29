@@ -265,6 +265,36 @@ class RingCoreTest {
     }
 
     @Test
+    fun aStopWhileARingIsBeingResumedWins() = runTest {
+        val core: RingCore = core()
+
+        val outcome: StartOutcome = core.start(
+            alarm("a"),
+            {
+                launch(start = CoroutineStart.UNDISPATCHED) { core.stop("a") }
+                presentation()
+            },
+            { RingBehaviour() },
+            resumed = true,
+        )
+
+        assertEquals(StartOutcome.Cancelled, outcome)
+        assertIs<StartOutcome.Started>(core.fire(alarm("a")), "a firing is never held against an old answer")
+    }
+
+    @Test
+    fun anAnswerToOneOccurrenceDoesNotDropAnother() = runTest {
+        val core: RingCore = core()
+        core.stop("a", occurrence = 1_000L)
+
+        val old = core.start(alarm("a"), { presentation() }, { RingBehaviour() }, resumed = true)
+        val later = core.start(alarm("a", fireAt = 2_000L), { presentation() }, { RingBehaviour() }, resumed = true)
+
+        assertEquals(StartOutcome.Cancelled, old)
+        assertIs<StartOutcome.Started>(later)
+    }
+
+    @Test
     fun cancelEndsTheRingEvenWhenTheSchedulerThrows() = runTest {
         val broken = object : AlarmScheduler by recording {
             override suspend fun cancelAll(ids: Collection<String>) = error("broken")
