@@ -16,6 +16,7 @@ public final class io/github/jamal_wia/kmptoolkit/permission/testing/FakePermiss
 	public final fun getRequests ()Ljava/util/List;
 	public final fun getServiceSettingsAvailable ()Z
 	public final fun getSettingsAvailable ()Z
+	public fun mayPromptWhenPermanentlyDenied (Lio/github/jamal_wia/kmptoolkit/permission/Permission;)Z
 	public fun observe (Lio/github/jamal_wia/kmptoolkit/permission/Permission;)Lkotlinx/coroutines/flow/Flow;
 	public fun openServiceSettings (Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;)Z
 	public fun openSettings (Lio/github/jamal_wia/kmptoolkit/permission/Permission;)Z

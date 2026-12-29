@@ -3,10 +3,12 @@ package io.github.jamal_wia.kmptoolkit.permission
 import android.Manifest
 import android.app.Application
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.jamal_wia.kmptoolkit.storage.testing.InMemoryKeyValueStorage
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -27,6 +29,11 @@ class AskEveryTimeTest {
 
     private val application: Application = ApplicationProvider.getApplicationContext()
     private val storage: InMemoryKeyValueStorage = InMemoryKeyValueStorage()
+
+    @BeforeTest
+    fun hasCamera() {
+        shadowOf(application.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true)
+    }
 
     /** What the "user", or the system on their behalf, answers to the next dialog. */
     private var answer: Boolean = false

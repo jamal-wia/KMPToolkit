@@ -230,7 +230,9 @@ class FakeFidelityAndroidRound10Test {
                         assertEquals(real.take(3), fake.take(3), "$state fake")
                     } else {
                         assertEquals(fake.filterNot { it.startsWith("dialogsShown") }, real.filterNot { it.startsWith("dialogsShown") }, "$state")
-                        assertEquals("dialogsShown:0", real.last { it.startsWith("dialogsShown") }, "$state: a dialog for a state that shows none")
+                        // A permanent refusal is still launched, once per call: "Ask every time" reads the same.
+                        val launched: Int = if (state == PreState.PermanentlyDenied) 2 else 0
+                        assertEquals("dialogsShown:$launched", real.last { it.startsWith("dialogsShown") }, "$state: launches")
                     }
                 }
             }

@@ -100,7 +100,7 @@ class ContractLiteralTest {
     }
 
     @Test
-    fun `a request for a permission refused for good shows nothing and returns it`() = runTest {
+    fun `a request for a permission refused for good asks the system and returns it unchanged`() = runTest {
         deny(camera)
         var rationale: Boolean? = false
         val host = RecordingHost(answers = { false })
@@ -120,7 +120,7 @@ class ContractLiteralTest {
         assertEquals(PermissionStatus.PermanentlyDenied, controller.request(CommonPermission.Camera))
         val batch: Map<Permission, PermissionStatus> = controller.request(listOf(CommonPermission.Camera))
 
-        assertEquals(launches, host.launchCount, "no UI for a permanently denied permission")
+        assertEquals(launches + 2, host.launchCount, "one launch per call, answered by the system at once")
         assertEquals(PermissionStatus.PermanentlyDenied, batch.getValue(CommonPermission.Camera))
     }
 
