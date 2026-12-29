@@ -3,6 +3,9 @@ name: Publish to Maven Central
 on:
   release:
     types: [created]
+  # A rehearsal, started by hand: every step but the publishing one, which is skipped for this event and is the only
+  # step that is given the publishing secrets.
+  workflow_dispatch:
 
 concurrency:
   group: maven-publish
@@ -60,8 +63,12 @@ jobs:
       # A failure here stops the release before anything is published.
       - name: Check that the Swift shim links
         run: |
+          # The simulator is named: Kotlin's default is whichever the newest installed iOS runtime lists first, and the
+          # image carries runtimes newer than this Xcode. No iPhone of iOS 27.0 fails the step here.
+          simulator=$(xcrun simctl list devices available -j | jq -er \
+            '[.devices["com.apple.CoreSimulator.SimRuntime.iOS-27-0"][] | select(.name | startswith("iPhone"))][0].udid')
           $GRADLE :kmptoolkit-scheduler-ringing:linkDebugTestIosArm64 \
-            :kmptoolkit-scheduler-ringing:iosSimulatorArm64Test --no-configuration-cache
+            :kmptoolkit-scheduler-ringing:iosSimulatorArm64Test --device "$simulator" --no-configuration-cache
           otool -l kmptoolkit-scheduler-ringing/build/bin/iosArm64/debugTest/test.kexe > "$RUNNER_TEMP/load-commands.txt"
           awk '
             $1 == "cmd" { command = $2 }
@@ -81,6 +88,7 @@ jobs:
       # The full test suite is run locally before a release is cut (RELEASING.md step 1), so beyond the link
       # check above the workflow only publishes.
       - name: Publish to Maven Central
+        if: github.event_name == 'release'
         run: $GRADLE publishAndReleaseToMavenCentral --no-configuration-cache
         env:
           ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}

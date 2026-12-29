@@ -162,7 +162,7 @@ A few habits are worth forming:
   which a "signed out" path then acts on. Use `get()` and handle the failure.
 - **Check the result of a write** for anything you will later assume is there. A `put` that returned
   `Failure` and was ignored turns into a read that looks like a fresh install. The stores' functions are annotated for the compiler's
-  return-value checker, so a dropped result is a warning when you enable it.
+  return-value checker, so a dropped result is a warning: by default from Kotlin 2.5.0, with the checker enabled before that.
 - **Logging a result is safe.** `StorageResult.Success.toString()` prints a constant and never the value, and an error's cause
   names the rule that was broken and never a stored value, so a log line or a crash report cannot carry a secret.
   The keys of entries may appear; values never do. In a test compare `.value` to see the values in a failure message.

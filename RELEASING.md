@@ -56,6 +56,8 @@ The build machine needs:
    rather than left as a placeholder.
 5. **Commit and push** the version bump on a task branch, per `.claude/CLAUDE.md` § Branches and commits.
    Do not tag or release from this commit yet — get it reviewed and merged to `main` first.
+   Once the workflow file of that commit is on `main`, rehearse it: **Actions → Publish to Maven Central → Run
+   workflow** (on `main`) runs every step of the next point except the publishing one, and cannot publish.
 6. **Create a GitHub Release** against the merged commit on `main`, tagged `x.y.z` (no `v` prefix,
    matching `kmptoolkit.version`). This is a manual, human action — the assistant does not create
    GitHub releases (see `.claude/CLAUDE.md` § Publishing).

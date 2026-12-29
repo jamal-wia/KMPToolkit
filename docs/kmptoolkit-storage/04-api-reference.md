@@ -19,8 +19,8 @@ public interface KeyValueStorage {
 
 A string-keyed, string-valued store whose contents survive a process restart: `SharedPreferences` on Android, an `NSUserDefaults`
 suite on iOS, a properties file on desktop. The interface and every function that returns a `StorageResult` carry
-`@MustUseReturnValues`; a consumer who enables Kotlin's return-value checker gets a warning for an ignored result, one who does
-not is unaffected.
+`@MustUseReturnValues`. Kotlin 2.5.0 and newer warn about an ignored result by default; an older compiler warns only when its
+return-value checker is enabled.
 
 | Member | Contract |
 |---|---|

@@ -27,7 +27,7 @@ suspend fun react(storage: EncryptedKeyValueStorage, result: StorageResult.Failu
 ```
 
 The `when (val key ...)` form avoids a smart cast on `error.key`, which Kotlin refuses for a public property declared in another module. The `.also(::logIfFailure)`
-keeps the compiler's return-value checker satisfied (every `StorageResult`-returning function is annotated; a consumer who enables the checker gets a warning for an ignored result).
+keeps the compiler's return-value checker satisfied (every `StorageResult`-returning function is annotated; Kotlin 2.5.0 and newer warn about an ignored result by default, an older compiler only with the checker enabled).
 
 `StorageOperation` gains `ENSURE_KEY` and `CHANGE_KEY`, and `StorageOperation`, `UnsupportedReason` and `SecureStorageProtection` may grow in a minor version, so a `when` over any of them takes an `else`
 that treats an unknown value as a failure to log, never as a reason to retry or to delete:
