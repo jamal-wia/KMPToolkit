@@ -115,8 +115,10 @@ AlarmShowIntentResolver { armed -> editAlarmIntent(ringing.originalOf(armed).id)
 ## Android: after a reboot
 
 Re-arm the alarms from your own list. For a pending snooze, keep `AlarmRingingEvent.Snoozed.snooze` when you are told of
-it, and schedule it again as it is while `untilEpochMillis` is still ahead. Drop it once you are told `Started`,
-`Stopped` or cancel the id.
+it, and schedule it again as it is while `untilEpochMillis` is still ahead. Drop it when you are told `Started` with
+`ringing.alarm.fireAtEpochMillis` equal to the saved `untilEpochMillis` (the snooze itself rings), when a newer
+`Snoozed` replaces it, or when you cancel the id. Keep it on `Stopped`: that ends one ring, and a pending snooze stays
+armed, as when the next occurrence rings and is stopped during a snooze.
 
 ## Repeating alarms
 
@@ -207,6 +209,8 @@ runs.
 
 The library stores nothing, and iOS gives the app no reboot signal. When the app starts, compare `alarms` with your own
 list and schedule what is missing.
+
+Arming and these calls run on the caller's thread and talk to the system, so arm a long list off the main thread.
 
 When an alarm clock cannot be armed, the scheduler falls back to one notification or fails, as the alarm's
 `AlarmClockFallback` says:

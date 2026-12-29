@@ -31,16 +31,18 @@ internal object SystemAlarmKit : AlarmKitPort {
     override val hasUsageDescription: Boolean
         get() = !(NSBundle.mainBundle.objectForInfoDictionaryKey(USAGE_DESCRIPTION_KEY) as? String).isNullOrBlank()
 
-    override val hasWidgetExtension: Boolean
-        get() {
-            val plugIns: String = NSBundle.mainBundle.builtInPlugInsPath ?: return false
-            val names: List<*> = NSFileManager.defaultManager.contentsOfDirectoryAtPath(plugIns, null) ?: return false
-            return names.any { name ->
-                val extension = NSBundle.bundleWithPath("$plugIns/$name")
-                    ?.objectForInfoDictionaryKey("NSExtension") as? Map<*, *>
-                extension?.get("NSExtensionPointIdentifier") == WIDGET_EXTENSION_POINT
-            }
+    // Read once: the installed bundle does not change while the process runs.
+    override val hasWidgetExtension: Boolean by lazy { findWidgetExtension() }
+
+    private fun findWidgetExtension(): Boolean {
+        val plugIns: String = NSBundle.mainBundle.builtInPlugInsPath ?: return false
+        val names: List<*> = NSFileManager.defaultManager.contentsOfDirectoryAtPath(plugIns, null) ?: return false
+        return names.any { name ->
+            val extension = NSBundle.bundleWithPath("$plugIns/$name")
+                ?.objectForInfoDictionaryKey("NSExtension") as? Map<*, *>
+            extension?.get("NSExtensionPointIdentifier") == WIDGET_EXTENSION_POINT
         }
+    }
 
     override fun isLiveActivityIntent(intent: Any): Boolean = KMPTAlarmKitBridge.isLiveActivityIntent(intent)
 

@@ -124,9 +124,13 @@ internal class AlarmRingService : Service() {
             // An intent about an alarm already ended must open no screen.
             val ring: Ring = held ?: provisional(alarm, screen.takeIf { restore })
             val takesScreen: Boolean = held == null || held.id == rings.rings.last().id
-            if (!foreground(ring, takesScreen, fired.takeIf { restore })) return START_NOT_STICKY
+            if (!foreground(ring, takesScreen, fired.takeIf { restore })) {
+                controller.startReceived(alarm.id)
+                return START_NOT_STICKY
+            }
             front = held?.let { shown(it) }
             controller.serviceRunning.value = true
+            controller.startReceived(alarm.id)
             staleUpTo?.let {
                 if (startId > it) {
                     stopSelf(it)
@@ -190,7 +194,10 @@ internal class AlarmRingService : Service() {
             val list: RingList = controller.core.ringing.value
             val newest: Ring? = list.rings.lastOrNull()
             if (newest == null) {
-                if (restoring == 0) quit()
+                if (restoring == 0) {
+                    quit()
+                    controller.settleAfterQuit()
+                }
                 return
             }
             holdAwake()
@@ -287,7 +294,6 @@ internal class AlarmRingService : Service() {
         private fun quit() {
             others.keys.forEach { controller.notifications.cancel(it) }
             close()
-            controller.releaseStart()
             stopForeground(STOP_FOREGROUND_REMOVE)
             session = null
             stopSelf(lastStartId)

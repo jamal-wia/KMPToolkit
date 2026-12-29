@@ -1,3 +1,7 @@
+public final class io/github/jamal_wia/kmptoolkit/scheduler/AlarmCancellationsKt {
+	public static final fun alarmCancellationCheck (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
 public final class io/github/jamal_wia/kmptoolkit/scheduler/AlarmClockFallback : java/lang/Enum {
 	public static final field Fail Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmClockFallback;
 	public static final field Standard Lio/github/jamal_wia/kmptoolkit/scheduler/AlarmClockFallback;

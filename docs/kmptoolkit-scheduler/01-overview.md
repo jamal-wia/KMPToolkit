@@ -46,8 +46,8 @@ An alarm can also ask to be an **alarm clock** (`delivery = AlarmDelivery.AlarmC
 whether it got that or what was armed instead. See
 [Choosing a delivery](03-guide.md#choosing-a-delivery).
 
-Dependencies: `kotlinx-coroutines-core`, plus on iOS the internal `kmptoolkit-core`, and nothing else. No DI framework, no notification library,
-no Compose.
+Dependencies: `kotlinx-coroutines-core` and the internal `kmptoolkit-core`, and nothing else. No DI framework, no
+notification library, no Compose.
 
 ## What this is **not**
 

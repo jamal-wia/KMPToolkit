@@ -37,6 +37,7 @@ internal object AlarmDispatch {
     /** Test seam: drops the registration so one test cannot see another's handlers. */
     fun reset() {
         registration.value = null
+        AlarmCancellations.reset()
     }
 
     class Registration(
