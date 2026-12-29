@@ -35,6 +35,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import platform.Foundation.NSCalendar
 import platform.Foundation.NSCalendarUnitHour
 import platform.Foundation.NSCalendarUnitMinute
@@ -165,8 +166,8 @@ private fun AlarmKitPanel(id: String, flags: Set<String>) {
         Action("1 hour in the past") { arm("past", AlarmKitSchedule.Fixed(labNowMillis() - 3_600_000)) }
         Action("Pause") { scope.launch { ringing.pause(id); log.add("pause $id") } }
         Action("Resume") { scope.launch { ringing.resume(id); log.add("resume $id") } }
-        Action("Find the alarm limit") { scope.launch { findLimit() } }
-        Action("Cancel the limit alarms") { scope.launch { cancelLimitAlarms() } }
+        Action("Find the alarm limit") { scope.launch { onLimitAlarms { findLimit() } } }
+        Action("Cancel the limit alarms") { scope.launch { onLimitAlarms { cancelLimitAlarms() } } }
     }
 }
 
@@ -189,6 +190,21 @@ private fun inTwoMinutes(weekly: Boolean): AlarmKitSchedule.Daytime {
         minute = parts.minute.toInt(),
         weekdays = if (weekly) setOf(today) else emptySet(),
     )
+}
+
+/** One walk over the limit alarms at a time: two would overwrite each other's count and leave alarms armed. */
+private val limitWalk: Mutex = Mutex()
+
+private suspend fun onLimitAlarms(walk: suspend () -> Unit) {
+    if (!limitWalk.tryLock()) {
+        log.add("limit: still working, wait for its line")
+        return
+    }
+    try {
+        walk()
+    } finally {
+        limitWalk.unlock()
+    }
 }
 
 /** Arms stop-only alarms a day ahead until AlarmKit refuses one. */
