@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -40,8 +39,6 @@ import io.github.jamal_wia.kmptoolkit.files.FileAccess
 import io.github.jamal_wia.kmptoolkit.files.FileResult
 import io.github.jamal_wia.kmptoolkit.files.createAppDirectories
 import io.github.jamal_wia.kmptoolkit.files.createFileAccess
-import io.github.jamal_wia.kmptoolkit.permission.PermissionController
-import io.github.jamal_wia.kmptoolkit.permission.createPermissionController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -224,8 +221,6 @@ private val controller: Lazy<LabController> = lazy {
     LabController(platform.value, CoroutineScope(SupervisorJob() + Dispatchers.Default))
 }
 
-private val permissionController: Lazy<PermissionController> = lazy { createPermissionController() }
-
 private val permissionChecklist: Lazy<PermissionChecklistStore> = lazy {
     PermissionChecklistStore(
         platform.value.files,
@@ -234,21 +229,31 @@ private val permissionChecklist: Lazy<PermissionChecklistStore> = lazy {
     )
 }
 
-/** What the SwiftUI host shows: the Audio Lab, or the permission screen. */
+/** What the SwiftUI host shows: the Audio Lab, the permission screen or the alarm screen. */
 public fun MainViewController(): UIViewController = ComposeUIViewController {
     MaterialTheme {
         Surface {
-            var permissionsOpen: Boolean by rememberSaveable { mutableStateOf(false) }
+            var screen: String by rememberSaveable { mutableStateOf(AUDIO_SCREEN) }
             Column(Modifier.safeDrawingPadding()) {
-                TextButton(onClick = { permissionsOpen = !permissionsOpen }) {
-                    Text(if (permissionsOpen) "Open Audio Lab" else "Open permission explanations")
+                Buttons {
+                    listOf(AUDIO_SCREEN, PERMISSION_SCREEN, ALARM_SCREEN).forEach { name: String ->
+                        Switch(name, screen == name) { screen = name }
+                    }
                 }
-                if (permissionsOpen) {
-                    PermissionLabScreen(permissionController.value, platform.value, permissionChecklist.value)
-                } else {
-                    AudioLabScreen(controller.value)
+                when (screen) {
+                    PERMISSION_SCREEN -> PermissionLabScreen(
+                        iosPermissions,
+                        platform.value,
+                        permissionChecklist.value,
+                    )
+                    ALARM_SCREEN -> IosAlarmLabScreen()
+                    else -> AudioLabScreen(controller.value)
                 }
             }
         }
     }
 }
+
+private const val AUDIO_SCREEN: String = "Audio Lab"
+private const val PERMISSION_SCREEN: String = "Permissions"
+private const val ALARM_SCREEN: String = "Alarms"

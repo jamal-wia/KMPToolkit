@@ -10,6 +10,11 @@
 		A10000000000000000000001 /* AudioLabApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000001; };
 		A10000000000000000000011 /* SampleHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000011; };
 		A10000000000000000000014 /* AudioLabBroadcast.appex in Embed */ = {isa = PBXBuildFile; fileRef = A20000000000000000000014; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A10000000000000000000021 /* AlarmIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000021; };
+		A10000000000000000000022 /* AlarmWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000022; };
+		A10000000000000000000023 /* alarm_lab.wav in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000023; };
+		A10000000000000000000024 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = A90000000000000000000001; };
+		A10000000000000000000025 /* AlarmLabWidget.appex in Embed */ = {isa = PBXBuildFile; fileRef = A20000000000000000000026; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -19,6 +24,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = A40000000000000000000002;
 			remoteInfo = AudioLabBroadcast;
+		};
+		AA0000000000000000000002 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A60000000000000000000001;
+			proxyType = 1;
+			remoteGlobalIDString = A40000000000000000000003;
+			remoteInfo = AlarmLabWidget;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -30,6 +42,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				A10000000000000000000014,
+				A10000000000000000000025,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -45,6 +58,12 @@
 		A20000000000000000000013 /* AudioLabBroadcast.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AudioLabBroadcast.entitlements; sourceTree = "<group>"; };
 		A20000000000000000000004 /* AudioLab.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AudioLab.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A20000000000000000000014 /* AudioLabBroadcast.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = AudioLabBroadcast.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A20000000000000000000021 /* AlarmIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlarmIntents.swift; sourceTree = "<group>"; };
+		A20000000000000000000022 /* AlarmWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlarmWidget.swift; sourceTree = "<group>"; };
+		A20000000000000000000023 /* alarm_lab.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = alarm_lab.wav; sourceTree = "<group>"; };
+		A20000000000000000000024 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
+		A20000000000000000000025 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A20000000000000000000026 /* AlarmLabWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = AlarmLabWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -53,6 +72,7 @@
 			children = (
 				A30000000000000000000002,
 				A30000000000000000000004,
+				A30000000000000000000005,
 				A30000000000000000000003,
 			);
 			sourceTree = "<group>";
@@ -63,6 +83,9 @@
 				A20000000000000000000001,
 				A20000000000000000000002,
 				A20000000000000000000003,
+				A20000000000000000000021,
+				A20000000000000000000023,
+				A90000000000000000000001,
 			);
 			path = AudioLab;
 			sourceTree = "<group>";
@@ -82,11 +105,44 @@
 			children = (
 				A20000000000000000000004,
 				A20000000000000000000014,
+				A20000000000000000000026,
 			);
 			name = Products;
 			sourceTree = "<group>";
 		};
+		A30000000000000000000005 /* AlarmLabWidget */ = {
+			isa = PBXGroup;
+			children = (
+				A20000000000000000000022,
+				A20000000000000000000025,
+			);
+			path = AlarmLabWidget;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
+
+/* Begin PBXVariantGroup section */
+		A90000000000000000000001 /* Localizable.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				A20000000000000000000024,
+			);
+			name = Localizable.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A50000000000000000000004 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000023,
+				A10000000000000000000024,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXNativeTarget section */
 		A40000000000000000000001 /* AudioLab */ = {
@@ -95,12 +151,14 @@
 			buildPhases = (
 				A50000000000000000000001,
 				A50000000000000000000002,
+				A50000000000000000000004,
 				A50000000000000000000003,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				AB0000000000000000000001,
+				AB0000000000000000000002,
 			);
 			name = AudioLab;
 			productName = AudioLab;
@@ -121,6 +179,21 @@
 			name = AudioLabBroadcast;
 			productName = AudioLabBroadcast;
 			productReference = A20000000000000000000014;
+			productType = "com.apple.product-type.app-extension";
+		};
+		A40000000000000000000003 /* AlarmLabWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A70000000000000000000004;
+			buildPhases = (
+				A50000000000000000000022,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = AlarmLabWidget;
+			productName = AlarmLabWidget;
+			productReference = A20000000000000000000026;
 			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
@@ -148,6 +221,7 @@
 			targets = (
 				A40000000000000000000001,
 				A40000000000000000000002,
+				A40000000000000000000003,
 			);
 		};
 /* End PBXProject section */
@@ -183,6 +257,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000001,
+				A10000000000000000000021,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -194,6 +269,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A50000000000000000000022 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000022,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -201,6 +284,11 @@
 			isa = PBXTargetDependency;
 			target = A40000000000000000000002;
 			targetProxy = AA0000000000000000000001;
+		};
+		AB0000000000000000000002 = {
+			isa = PBXTargetDependency;
+			target = A40000000000000000000003;
+			targetProxy = AA0000000000000000000002;
 		};
 /* End PBXTargetDependency section */
 
@@ -343,6 +431,50 @@
 			};
 			name = Release;
 		};
+		A80000000000000000000031 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				"CODE_SIGN_IDENTITY[sdk=iphonesimulator*]" = "-";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = AlarmLabWidget/Info.plist;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "io.github.jamal-wia.kmptoolkit.sample.alarmwidget";
+				PRODUCT_NAME = AlarmLabWidget;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				SKIP_INSTALL = YES;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+			};
+			name = Debug;
+		};
+		A80000000000000000000032 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				"CODE_SIGN_IDENTITY[sdk=iphonesimulator*]" = "-";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = AlarmLabWidget/Info.plist;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "io.github.jamal-wia.kmptoolkit.sample.alarmwidget";
+				PRODUCT_NAME = AlarmLabWidget;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				SKIP_INSTALL = YES;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -369,6 +501,15 @@
 			buildConfigurations = (
 				A80000000000000000000021 /* Debug */,
 				A80000000000000000000022 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		A70000000000000000000004 /* Build configuration list for AlarmLabWidget */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A80000000000000000000031 /* Debug */,
+				A80000000000000000000032 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

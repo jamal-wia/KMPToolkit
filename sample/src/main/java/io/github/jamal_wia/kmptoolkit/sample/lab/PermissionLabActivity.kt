@@ -61,7 +61,7 @@ private fun Context.createLabChannel() {
 private const val LAB_GROUP_ID: String = "lab"
 
 /** One per process: the controller outlives a recreated activity, and the checklist file has one writer. */
-private class PermissionLab(application: SampleApplication) {
+internal class PermissionLab(application: SampleApplication) {
     val platform: LabPlatform = AndroidLabPlatform(application)
 
     val permissions: PermissionController = createPermissionController(
