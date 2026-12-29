@@ -88,3 +88,181 @@ it, and schedule it again as it is while `untilEpochMillis` is still ahead. Drop
 
 The library has no text. `RingPresentationResolver` is asked when the alarm fires on Android, so the language the user
 has by then applies, and when the alarm is scheduled on iOS.
+
+## iOS (AlarmKit)
+
+The alarm is drawn by the system: a title, a stop button and at most one more button. There is no body text, no app code
+runs when it alerts, and how long it sounds is the system's choice.
+
+`stop`, `snooze` and `cancel` act as in the table above. `isRinging` and `alarms` are live only while the app's process
+runs.
+
+When an alarm clock cannot be armed, the scheduler falls back to one notification or fails, as the alarm's
+`AlarmClockFallback` says:
+
+| Reason | When |
+|---|---|
+| `UnsupportedOsVersion` | Before iOS 26. |
+| `NotConfigured` | No usage description, or a snooze or countdown without a widget extension. |
+| `PermissionNotRequested` / `PermissionDenied` | The AlarmKit authorization. |
+| `LimitReached` | The system accepts no more alarms. An alarm armed earlier under the id stays. |
+| `PlatformError` | Anything else AlarmKit answered. |
+
+### Replacing an alarm
+
+A replacement is armed beside the old alarm and the old one is removed afterwards, so a refusal keeps the old one; this
+holds for `IosAlarmRinging.schedule` over a notification the scheduler armed under the id too. An old
+alarm that is alerting or snoozed is left to finish: scheduling tomorrow's occurrence while today's is snoozed keeps both.
+A weekly alarm is removed whole, whatever it is doing. Use `AlarmRinging.cancel` to remove everything of an id.
+
+### Widget extension (iOS)
+
+AlarmKit shows a countdown, a snooze included, through a widget extension of the app. Without one the system may drop the
+alarm instead of alerting, so the library refuses such an alarm. Add a Widget Extension target in Xcode with a Live
+Activity. The metadata type must have this name and this field:
+
+```swift
+import ActivityKit
+import AlarmKit
+import SwiftUI
+import WidgetKit
+
+@available(iOS 26.0, *)
+struct KMPTAlarmMetadata: AlarmMetadata {
+    let values: [String: String]
+}
+
+@available(iOS 26.0, *)
+struct AlarmLiveActivity: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: AlarmAttributes<KMPTAlarmMetadata>.self) { context in
+            AlarmCountdownView(attributes: context.attributes, state: context.state)
+                .padding()
+        } dynamicIsland: { context in
+            DynamicIsland {
+                DynamicIslandExpandedRegion(.center) {
+                    AlarmCountdownView(attributes: context.attributes, state: context.state)
+                }
+            } compactLeading: {
+                Image(systemName: "alarm")
+            } compactTrailing: {
+                AlarmRemainingView(state: context.state)
+            } minimal: {
+                Image(systemName: "alarm")
+            }
+            .keylineTint(context.attributes.tintColor)
+        }
+    }
+}
+
+@available(iOS 26.0, *)
+struct AlarmCountdownView: View {
+    let attributes: AlarmAttributes<KMPTAlarmMetadata>
+    let state: AlarmPresentationState
+
+    var body: some View {
+        VStack {
+            if case .paused = state.mode, let paused = attributes.presentation.paused {
+                Text(paused.title)
+            } else if let countdown = attributes.presentation.countdown {
+                Text(countdown.title)
+            }
+            AlarmRemainingView(state: state)
+        }
+        .foregroundStyle(attributes.tintColor)
+    }
+}
+
+@available(iOS 26.0, *)
+struct AlarmRemainingView: View {
+    let state: AlarmPresentationState
+
+    var body: some View {
+        if case .countdown(let countdown) = state.mode {
+            Text(timerInterval: Date.now...max(Date.now, countdown.fireDate))
+                .monospacedDigit()
+        }
+    }
+}
+
+@main
+struct AlarmWidgets: WidgetBundle {
+    var body: some Widget {
+        if #available(iOS 26.0, *) {
+            AlarmLiveActivity()
+        }
+    }
+}
+```
+
+Buttons that pause or cancel from the widget are the
+app's own App Intents, which call `AlarmManager.shared` with the alarm's `state.alarmID`.
+
+`context.attributes.metadata?.values` holds the alarm's payload and its id under `kmptoolkit_alarm_id`.
+
+### Intents
+
+An intent runs app code from the alarm's buttons. It must be a `LiveActivityIntent` of the app target; an intent compiled
+into a library is not found by the system. Make it in Swift and pass it through `AlarmKitOptions`:
+
+```swift
+@available(iOS 17.0, *)
+struct AlarmStoppedIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Alarm stopped"
+    @Parameter(title: "Id") var id: String
+    init() {}
+    init(id: String) { self.id = id }
+    func perform() async throws -> some IntentResult { .result() }
+}
+
+let options = AlarmKitOptions(
+    localizedTitle: nil,
+    countdown: nil,
+    customButton: nil,
+    stopIntent: AlarmStoppedIntent(id: alarm.id)
+)
+```
+
+`AlarmKitOptions` is visible to Swift under that name only if your framework exports the module: declare the dependency
+as `api` and add `export(...)` of `io.github.jamal-wia:kmptoolkit-scheduler-ringing` to the framework.
+
+Do not treat `stopIntent` as "the alarm ended": not every dismissal runs it.
+
+### The full AlarmKit set
+
+`IosAlarmRinging.schedule(AlarmKitAlarm)` arms what the shared API cannot express: a time of day, weekly repetition, a
+countdown before the alert, a timer, pause and resume. Such an alarm has no notification fallback. With a pre-alert
+countdown, the scheduled time is when the countdown starts, and the alert follows it. An `AlarmScheduler` alarm alerts at
+its fire time and ignores `preAlert`.
+
+```kotlin
+ringing.schedule(
+    AlarmKitAlarm(
+        id = "weekdays",
+        schedule = AlarmKitSchedule.Daytime(
+            hour = 7,
+            minute = 30,
+            weekdays = setOf(AlarmKitWeekday.Monday, AlarmKitWeekday.Friday),
+        ),
+        presentation = RingPresentation(title = texts.title, stopLabel = texts.stop),
+    ),
+)
+```
+
+### With `kmptoolkit-permission`
+
+`IosPermission.Alarms` needs the app to hand it the authorization. Over the ringing it is:
+
+```kotlin
+class RingingAlarmAuthorization(private val ringing: IosAlarmRinging) : IosAlarmAuthorization {
+    override suspend fun status(): IosAlarmAuthorizationStatus = ringing.authorization.first().toPermission()
+
+    override suspend fun request(): IosAlarmAuthorizationStatus = ringing.requestAuthorization().toPermission()
+
+    private fun AlarmKitAuthorization.toPermission(): IosAlarmAuthorizationStatus = when (this) {
+        AlarmKitAuthorization.Authorized -> IosAlarmAuthorizationStatus.Authorized
+        AlarmKitAuthorization.NotDetermined -> IosAlarmAuthorizationStatus.NotDetermined
+        AlarmKitAuthorization.Denied, AlarmKitAuthorization.Unsupported -> IosAlarmAuthorizationStatus.Denied
+    }
+}
+```

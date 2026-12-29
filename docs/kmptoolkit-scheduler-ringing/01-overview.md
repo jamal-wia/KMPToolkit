@@ -7,7 +7,10 @@ Alarms that **ring until stopped**, with stop and snooze, on top of
 
 Android rings: a foreground service with sound, vibration and a notification with stop and snooze, and a fallback
 notification where the service may not run. The library's own full-screen ringing screen is not there yet; an app can
-give its own. iOS (AlarmKit) has the shared types only, so nothing rings there yet.
+give its own.
+
+iOS rings through AlarmKit on iOS 26 and later. The module carries its own Swift code for that, so the app adds only the
+dependency. On iOS the system draws the alarm and decides how long it sounds. See the [platform notes](05-platform-notes.md).
 
 ## How it fits with the scheduler
 
@@ -18,7 +21,8 @@ give its own. iOS (AlarmKit) has the shared types only, so nothing rings there y
 ## What this is not
 
 - Not a scheduler: it keeps no list of alarms, and after a reboot the app re-arms from its own.
-- Not repeating alarms: the app arms the next occurrence.
+- Not repeating alarms in the shared API: the app arms the next occurrence. iOS can also repeat weekly through
+  `IosAlarmRinging.schedule`.
 - Not for plain reminders: `kmptoolkit-scheduler` alone is enough, and adds no components to your app.
 
 ## Testing

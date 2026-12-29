@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.scheduler
 
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -218,6 +219,29 @@ internal class IosAlarmScheduler(
     /** A bundled custom sound by name, or the platform default when the channel resolves to none. */
     private fun toSound(soundFileName: String?): UNNotificationSound =
         soundFileName?.let { UNNotificationSound.soundNamed(it) } ?: UNNotificationSound.defaultSound
+}
+
+/**
+ * For a mechanism outside [AlarmScheduler] that arms an alarm under a scheduler id: runs [arm] and, when
+ * it reports success (`null`), removes the pending notification of [id]. Both happen under the
+ * scheduler's lock, so no schedule or cancel comes in between. [arm] must not call an [AlarmScheduler]
+ * (it would wait for that lock forever); a refusal or an exception leaves the notification armed.
+ */
+@ToolkitInternalApi
+public suspend fun replacePendingNotification(
+    id: String,
+    arm: suspend () -> AlarmClockUnavailable?,
+): AlarmClockUnavailable? = replacePendingNotification(id, SystemNotificationCenter, arm)
+
+internal suspend fun replacePendingNotification(
+    id: String,
+    center: NotificationCenterPort,
+    arm: suspend () -> AlarmClockUnavailable?,
+): AlarmClockUnavailable? = scheduleLock.withLock {
+    val refusal: AlarmClockUnavailable? = arm()
+    // Not cancellable: the id must not stay armed twice.
+    if (refusal == null) withContext(NonCancellable) { center.remove(listOf(id)) }
+    refusal
 }
 
 /**
