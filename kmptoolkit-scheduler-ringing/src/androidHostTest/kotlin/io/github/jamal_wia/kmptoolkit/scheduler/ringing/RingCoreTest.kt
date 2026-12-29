@@ -203,7 +203,7 @@ class RingCoreTest {
         val core: RingCore = core()
         core.fire(alarm("a"))
 
-        advanceTimeBy(100 * 24 * 60.minutes)
+        advanceTimeBy((100 * 24 * 60).minutes)
 
         assertEquals(listOf("a"), core.ids())
     }
