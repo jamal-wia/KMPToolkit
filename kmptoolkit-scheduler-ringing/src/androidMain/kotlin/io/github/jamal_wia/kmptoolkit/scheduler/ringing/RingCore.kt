@@ -26,22 +26,32 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** How long a ring may last and what happens then. */
-internal data class RingDeadline(val after: Duration, val action: Action) {
+/** What [RingCore.start] did. */
+internal sealed interface StartOutcome {
+    data class Started(val ring: Ring) : StartOutcome
 
-    enum class Action { Stop, Snooze }
+    /** The id was ringing already. */
+    data class Updated(val ring: Ring) : StartOutcome
 
-    init {
-        require(after.isPositive()) { "A ring limit must be positive, was $after." }
-    }
+    /** The id was cancelled while its presentation was being resolved; nothing rings. */
+    data object Cancelled : StartOutcome
 }
 
 internal sealed interface SnoozeOutcome {
     data object NotRinging : SnoozeOutcome
     data object NotOffered : SnoozeOutcome
 
-    /** The snooze is armed and the ring is over. */
-    data class Armed(val untilEpochMillis: Long, val result: AlarmScheduleResult.Armed) : SnoozeOutcome
+    /**
+     * The snooze is armed and [ring] is over.
+     *
+     * @param alarm the snooze as it was armed: scheduling it again, after a reboot, restores it.
+     */
+    data class Armed(
+        val ring: Ring,
+        val alarm: ScheduledAlarm,
+        val untilEpochMillis: Long,
+        val result: AlarmScheduleResult.Armed,
+    ) : SnoozeOutcome
 
     /** Nothing was armed; the alarm keeps ringing. */
     data class Refused(val result: AlarmScheduleResult.Failed) : SnoozeOutcome
@@ -64,10 +74,13 @@ internal sealed interface LimitOutcome {
  * shows nothing: whoever does follows [ringing].
  *
  * The operations are serialised, so a cancel cannot be overtaken by a snooze in flight, and an alarm
- * that fires during its own snooze rings afterwards instead of being removed with the old ring.
+ * that fires during its own snooze rings afterwards instead of being removed with the old ring. Each
+ * one answers what it did, decided under the lock, so two callers never both end one ring.
  *
- * @param timers runs the ring limits; cancelling it drops them.
- * @param onLimit told what a passed limit did, outside the lock.
+ * @param timers runs the ring limits. It must live as long as the core, with a `SupervisorJob`: once
+ *   it is cancelled no limit runs again, and nothing says so.
+ * @param onLimit told what a passed limit did, outside the lock. What it throws is logged.
+ * @param log takes what consumer code threw where there is no caller to hand it to.
  */
 internal class RingCore(
     private val scheduler: () -> AlarmScheduler,
@@ -75,70 +88,116 @@ internal class RingCore(
     private val timers: CoroutineScope,
     private val now: () -> Long,
     private val onLimit: suspend (LimitOutcome) -> Unit,
+    private val log: (Exception) -> Unit,
 ) {
 
     private val mutex = Mutex()
     private val state = MutableStateFlow(RingList())
     private val limits: MutableMap<String, Job> = mutableMapOf() // guarded by mutex
+    private val starting: MutableSet<Starting> = mutableSetOf() // guarded by mutex
+
+    /** A start whose consumer code is still running. */
+    private class Starting(val id: String) {
+        var cancelled: Boolean = false
+    }
 
     val ringing: StateFlow<RingList> = state.asStateFlow()
 
     fun isRinging(id: String): Flow<Boolean> = state.map { it.find(id) != null }.distinctUntilChanged()
 
     /**
-     * Starts the ring of a fired alarm, a snooze included. A second firing of an id that rings
-     * updates it and leaves its place and its limit.
+     * Starts the ring of a fired alarm, a snooze included.
      *
-     * [presentation] and [deadline] are consumer code and run before the lock; what they throw
-     * propagates and changes nothing.
+     * A firing of an id that rings keeps its place. With the same fire time it is a repeated delivery
+     * and keeps the limit; with another one it is a new occurrence, whose own limit, or none,
+     * replaces the old one.
+     *
+     * [presentation] and [behaviour] are consumer code and run outside the lock; what they throw
+     * propagates and changes nothing. A [cancel] that lands meanwhile wins.
      */
     suspend fun start(
         fired: ScheduledAlarm,
         presentation: (ScheduledAlarm) -> RingPresentation,
-        deadline: (RingPresentation) -> RingDeadline?,
-    ) {
+        behaviour: (RingPresentation) -> RingBehaviour,
+    ): StartOutcome {
         val alarm: ScheduledAlarm = snoozeIds.originalOf(fired)
-        val ring = Ring(alarm, presentation(alarm))
-        val limit: RingDeadline? = deadline(ring.presentation)
-        mutex.withLock {
-            val isNew: Boolean = state.value.find(ring.id) == null
-            state.update { it.started(ring) }
-            if (isNew && limit != null) startLimit(ring.id, limit)
+        val pending = Starting(alarm.id)
+        mutex.withLock { starting += pending }
+        try {
+            val shown: RingPresentation = presentation(alarm)
+            val ring = Ring(alarm, shown, behaviour(shown))
+            return mutex.withLock { if (pending.cancelled) StartOutcome.Cancelled else add(ring) }
+        } finally {
+            withContext(NonCancellable) { mutex.withLock { starting -= pending } }
         }
     }
 
-    suspend fun stop(id: String) {
-        mutex.withLock { end(id) }
-    }
+    /** Ends the ring of [id] and returns it, or null if it was not ringing. */
+    suspend fun stop(id: String): Ring? = mutex.withLock { end(id) }
 
+    /**
+     * Once begun it is finished, whatever happens to the caller: a snooze must not end up both armed
+     * and ringing. What the scheduler throws is a [SnoozeOutcome.Refused].
+     */
     suspend fun snooze(id: String): SnoozeOutcome = mutex.withLock { snoozeLocked(id) }
 
-    suspend fun cancel(id: String) {
-        mutex.withLock {
-            // One step: a cancellation must not leave the snooze armed or the alarm ringing.
-            withContext(NonCancellable) {
+    /**
+     * Removes the alarm, its snooze and its ring, and returns the ring it ended. The ring ends even if
+     * the scheduler throws.
+     */
+    suspend fun cancel(id: String): Ring? = mutex.withLock {
+        starting.filter { it.id == id }.forEach { it.cancelled = true }
+        var ended: Ring? = null
+        // One step: a cancellation must not leave the snooze armed or the alarm ringing.
+        withContext(NonCancellable) {
+            try {
                 scheduler().cancelAll(listOf(id, snoozeIds.snoozeId(id)))
-                end(id)
+            } finally {
+                ended = end(id)
             }
         }
+        ended
     }
 
-    private fun end(id: String) {
+    private fun add(ring: Ring): StartOutcome {
+        val old: Ring? = state.value.find(ring.id)
+        state.update { it.started(ring) }
+        if (old == null || old.alarm.fireAtEpochMillis != ring.alarm.fireAtEpochMillis) {
+            limits.remove(ring.id)?.cancel()
+            ring.behaviour.deadline?.let { startLimit(ring.id, it) }
+        }
+        return if (old == null) StartOutcome.Started(ring) else StartOutcome.Updated(ring)
+    }
+
+    private fun end(id: String): Ring? {
         limits.remove(id)?.cancel()
+        val ring: Ring? = state.value.find(id)
         state.update { it.ended(id) }
+        return ring
     }
 
     private suspend fun snoozeLocked(id: String): SnoozeOutcome {
         val ring: Ring = state.value.find(id) ?: return SnoozeOutcome.NotRinging
         val duration: Duration = ring.presentation.snooze?.duration ?: return SnoozeOutcome.NotOffered
-        val until: Long = now() + duration.inWholeMilliseconds
-        return when (val result: AlarmScheduleResult = scheduler().schedule(snoozeIds.snoozeOf(ring.alarm, until))) {
-            is AlarmScheduleResult.Failed -> SnoozeOutcome.Refused(result)
-            is AlarmScheduleResult.Armed -> {
-                end(id)
-                SnoozeOutcome.Armed(until, result)
+        return withContext(NonCancellable) {
+            val until: Long = now() + duration.inWholeMilliseconds
+            val snooze: ScheduledAlarm = snoozeIds.snoozeOf(ring.alarm, until)
+            when (val result: AlarmScheduleResult = arm(snooze)) {
+                is AlarmScheduleResult.Failed -> SnoozeOutcome.Refused(result)
+                is AlarmScheduleResult.Armed -> {
+                    end(id)
+                    SnoozeOutcome.Armed(ring, snooze, until, result)
+                }
             }
         }
+    }
+
+    /** Called where a cancellation cannot reach, so one thrown here is the scheduler's own failure. */
+    private suspend fun arm(alarm: ScheduledAlarm): AlarmScheduleResult = try {
+        scheduler().schedule(alarm)
+    } catch (exception: Exception) {
+        log(exception)
+        AlarmScheduleResult.Failed(AlarmFailure.PlatformError(exception.message))
     }
 
     private fun startLimit(id: String, limit: RingDeadline) {
@@ -164,7 +223,7 @@ internal class RingCore(
                     LimitOutcome.Stopped(ring)
                 }
 
-                RingDeadline.Action.Snooze -> when (val snooze: SnoozeOutcome = snoozeAtLimit(id)) {
+                RingDeadline.Action.Snooze -> when (val snooze: SnoozeOutcome = snoozeLocked(id)) {
                     is SnoozeOutcome.Armed -> LimitOutcome.Snoozed(ring, snooze)
                     is SnoozeOutcome.Refused -> {
                         startLimit(id, limit)
@@ -178,14 +237,11 @@ internal class RingCore(
                 }
             }
         }
-        onLimit(outcome)
-    }
-
-    /** Nobody is there to catch what a scheduler throws from a timer, so it counts as a refusal. */
-    private suspend fun snoozeAtLimit(id: String): SnoozeOutcome = try {
-        snoozeLocked(id)
-    } catch (exception: Exception) {
-        if (exception is CancellationException) currentCoroutineContext().ensureActive()
-        SnoozeOutcome.Refused(AlarmScheduleResult.Failed(AlarmFailure.PlatformError(exception.message)))
+        try {
+            onLimit(outcome)
+        } catch (exception: Exception) {
+            if (exception is CancellationException) currentCoroutineContext().ensureActive()
+            log(exception)
+        }
     }
 }

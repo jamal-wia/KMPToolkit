@@ -29,6 +29,19 @@ class RingListTest {
     }
 
     @Test
+    fun aRingWithoutSoundOrVibrationTakesNeitherFromAnOlderOne() {
+        val silent: Ring = ring("b").copy(behaviour = RingBehaviour(sounds = false))
+        val still: Ring = ring("c").copy(behaviour = RingBehaviour(vibrates = false))
+
+        val list: RingList = RingList().started(ring("a")).started(silent)
+        assertEquals("a", list.soundOwner?.id)
+        assertEquals("b", list.vibrationOwner?.id)
+        assertEquals("c", list.started(still).soundOwner?.id)
+        assertEquals("b", list.started(still).vibrationOwner?.id)
+        assertNull(RingList().started(silent).soundOwner)
+    }
+
+    @Test
     fun endingAnIdThatDoesNotRingChangesNothing() {
         val list: RingList = RingList().started(ring("a"))
 

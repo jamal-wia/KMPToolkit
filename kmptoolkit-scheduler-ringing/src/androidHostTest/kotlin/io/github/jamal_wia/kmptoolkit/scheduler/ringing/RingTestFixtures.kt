@@ -10,10 +10,11 @@ internal fun alarm(
     id: String,
     delivery: AlarmDelivery = AlarmDelivery.AlarmClock(),
     payload: Map<String, String> = mapOf("k" to "v"),
+    fireAt: Long = 1_000L,
 ): ScheduledAlarm = ScheduledAlarm(
     id = id,
     type = "wake",
-    fireAtEpochMillis = 1_000L,
+    fireAtEpochMillis = fireAt,
     notification = AlarmNotification("title", "body", "channel"),
     payload = payload,
     delivery = delivery,

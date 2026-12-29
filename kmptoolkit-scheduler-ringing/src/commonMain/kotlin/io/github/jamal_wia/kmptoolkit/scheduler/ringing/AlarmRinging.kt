@@ -19,7 +19,8 @@ public interface AlarmRinging {
      * Arms [id] to ring again after its snooze duration and ends the current ringing.
      *
      * @return `false` if [id] is not ringing, offers no snooze ([RingPresentation.snooze] is null),
-     *   or the snooze could not be armed. In the last case the alarm keeps ringing.
+     *   or the snooze could not be armed, the scheduler throwing included. In the last case the alarm
+     *   keeps ringing.
      */
     public suspend fun snooze(id: String): Boolean
 
@@ -43,9 +44,16 @@ public interface AlarmRinging {
  *
  * Android asks when the alarm fires, so the current language applies; iOS asks when the alarm is
  * scheduled.
+ *
+ * It may be called on any thread, not necessarily the main one. The alarm waits for it, so it must
+ * return quickly, without network or other slow work. It must not throw: an alarm that cannot be
+ * presented may not ring.
  */
 public fun interface RingPresentationResolver {
 
-    /** How [alarm] is presented. [ScheduledAlarm.id] is the app's own id, also for a snoozed ring. */
+    /**
+     * How [alarm] is presented. [ScheduledAlarm.id] is the app's own id, also for a snoozed ring,
+     * whose [ScheduledAlarm.fireAtEpochMillis] is the time of the snooze.
+     */
     public fun presentationFor(alarm: ScheduledAlarm): RingPresentation
 }

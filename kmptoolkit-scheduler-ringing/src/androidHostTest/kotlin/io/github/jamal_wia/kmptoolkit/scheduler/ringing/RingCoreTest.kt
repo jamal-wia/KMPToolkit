@@ -9,14 +9,19 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -30,6 +35,7 @@ class RingCoreTest {
 
     private val recording = RecordingAlarmScheduler()
     private val outcomes: MutableList<LimitOutcome> = mutableListOf()
+    private val logged: MutableList<Exception> = mutableListOf()
 
     private fun TestScope.core(scheduler: AlarmScheduler = recording): RingCore = RingCore(
         scheduler = { scheduler },
@@ -37,15 +43,14 @@ class RingCoreTest {
         timers = backgroundScope,
         now = { currentTime },
         onLimit = { outcomes += it },
+        log = { logged += it },
     )
 
     private suspend fun RingCore.fire(
         fired: ScheduledAlarm,
         snooze: Duration? = 5.minutes,
         limit: RingDeadline? = null,
-    ) {
-        start(fired, { presentation(snooze) }, { limit })
-    }
+    ): StartOutcome = start(fired, { presentation(snooze) }, { RingBehaviour(deadline = limit) })
 
     private fun RingCore.ids(): List<String> = ringing.value.rings.map { it.id }
 
@@ -94,7 +99,8 @@ class RingCoreTest {
         core.fire(alarm("a"))
         recording.resultFor = { throw IllegalStateException("resolver") }
 
-        assertFailsWith<IllegalStateException> { core.snooze("a") }
+        assertIs<SnoozeOutcome.Refused>(core.snooze("a"))
+        assertEquals("resolver", logged.single().message)
         assertEquals(listOf("a"), core.ids())
         core.stop("a")
         assertEquals(emptyList(), core.ids())
@@ -167,22 +173,176 @@ class RingCoreTest {
     }
 
     @Test
-    fun aSnoozeCancelledInFlightKeepsRinging() = runTest {
-        val core: RingCore = core(Gated(recording, CompletableDeferred()))
+    fun aCallerCancelledDuringASnoozeStillGetsItFinished() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        // Arms and then honours a cancellation, as a scheduler that switches dispatchers does.
+        val core: RingCore = core(Gated(recording, gate, afterArming = { currentCoroutineContext().ensureActive() }))
         core.fire(alarm("a"))
         val snooze = launch(start = CoroutineStart.UNDISPATCHED) { core.snooze("a") }
 
-        snooze.cancelAndJoin()
+        snooze.cancel()
+        gate.complete(Unit)
+        snooze.join()
+
+        assertEquals(emptyList(), core.ids())
+        assertEquals(listOf("a#snooze"), recording.armed.map { it.id })
+    }
+
+    @Test
+    fun aCallerCancelledWhileWaitingItsTurnSnoozesNothing() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val core: RingCore = core(Gated(recording, gate))
+        core.fire(alarm("a"))
+        core.fire(alarm("b"))
+        launch(start = CoroutineStart.UNDISPATCHED) { core.snooze("a") }
+        val waiting = launch(start = CoroutineStart.UNDISPATCHED) { core.snooze("b") }
+
+        waiting.cancel()
+        gate.complete(Unit)
+        waiting.join()
+        runCurrent()
+
+        assertEquals(listOf("b"), core.ids())
+        assertEquals(listOf("a#snooze"), recording.armed.map { it.id })
+    }
+
+    @Test
+    fun theSnoozeAnsweredCanBeScheduledAgainAndRingsAsTheSameAlarm() = runTest {
+        val core: RingCore = core()
+        core.fire(alarm("a"))
+        val outcome: SnoozeOutcome.Armed = assertIs<SnoozeOutcome.Armed>(core.snooze("a"))
+        assertEquals("a", outcome.ring.id)
+        assertEquals(recording.armed.single(), outcome.alarm)
+        recording.clear()
+
+        recording.schedule(outcome.alarm)
+        core.fire(recording.armed.single())
 
         assertEquals(listOf("a"), core.ids())
-        assertEquals(emptyList(), recording.armed)
+    }
+
+    @Test
+    fun ofTwoStopsAtOnceOneGetsTheRing() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val core: RingCore = core(Gated(recording, gate))
+        core.fire(alarm("a"))
+        core.fire(alarm("b"))
+        launch(start = CoroutineStart.UNDISPATCHED) { core.snooze("b") }
+        val first = async(start = CoroutineStart.UNDISPATCHED) { core.stop("a") }
+        val second = async(start = CoroutineStart.UNDISPATCHED) { core.stop("a") }
+
+        gate.complete(Unit)
+
+        assertEquals(listOf("a"), listOfNotNull(first.await(), second.await()).map { it.id })
+    }
+
+    @Test
+    fun startAndCancelSayWhatTheyDid() = runTest {
+        val core: RingCore = core()
+
+        assertIs<StartOutcome.Started>(core.fire(alarm("a")))
+        assertIs<StartOutcome.Updated>(core.fire(alarm("a")))
+        assertEquals("a", core.cancel("a")?.id)
+        assertNull(core.cancel("a"))
+    }
+
+    @Test
+    fun aCancelWhileThePresentationIsResolvedWins() = runTest {
+        val core: RingCore = core()
+
+        val outcome: StartOutcome = core.start(
+            alarm("a"),
+            {
+                launch(start = CoroutineStart.UNDISPATCHED) { core.cancel("a") }
+                presentation()
+            },
+            { RingBehaviour() },
+        )
+
+        assertEquals(StartOutcome.Cancelled, outcome)
+        assertEquals(emptyList(), core.ids())
+        assertIs<StartOutcome.Started>(core.fire(alarm("a")))
+    }
+
+    @Test
+    fun cancelEndsTheRingEvenWhenTheSchedulerThrows() = runTest {
+        val broken = object : AlarmScheduler by recording {
+            override suspend fun cancelAll(ids: Collection<String>) = error("broken")
+        }
+        val core: RingCore = core(broken)
+        core.fire(alarm("a"))
+
+        assertFailsWith<IllegalStateException> { core.cancel("a") }
+
+        assertEquals(emptyList(), core.ids())
+    }
+
+    @Test
+    fun aNewOccurrenceBringsItsOwnLimit() = runTest {
+        val core: RingCore = core()
+        core.fire(alarm("a"), limit = RingDeadline(10.minutes, RingDeadline.Action.Stop))
+        advanceTimeBy(9.minutes)
+
+        core.fire(alarm("a", fireAt = 2_000L), limit = RingDeadline(10.minutes, RingDeadline.Action.Stop))
+        advanceTimeBy(9.minutes)
+        assertEquals(listOf("a"), core.ids())
+        advanceTimeBy(2.minutes)
+
+        assertEquals(emptyList(), core.ids())
+        assertEquals(1, outcomes.size)
+    }
+
+    @Test
+    fun aNewOccurrenceWithoutALimitDropsTheOldOne() = runTest {
+        val core: RingCore = core()
+        core.fire(alarm("a"), limit = RingDeadline(1.minutes, RingDeadline.Action.Stop))
+
+        core.fire(alarm("a", fireAt = 2_000L))
+        advanceTimeBy(60.minutes)
+
+        assertEquals(listOf("a"), core.ids())
+        assertTrue(outcomes.isEmpty())
+    }
+
+    @Test
+    fun eachRingHasItsOwnLimit() = runTest {
+        val core: RingCore = core()
+        core.fire(alarm("a"), limit = RingDeadline(2.minutes, RingDeadline.Action.Stop))
+        core.fire(alarm("b"), limit = RingDeadline(1.minutes, RingDeadline.Action.Stop))
+
+        advanceTimeBy(1.minutes + 1.seconds)
+        assertEquals(listOf("a"), core.ids())
+        advanceTimeBy(1.minutes)
+
+        assertEquals(emptyList(), core.ids())
+        assertEquals(listOf("b", "a"), outcomes.map { it.ring.id })
+    }
+
+    @Test
+    fun aThrowingLimitListenerIsLoggedAndLeavesTheOtherLimits() = runTest {
+        // A plain Job: without the guard one failure would cancel every limit.
+        val core = RingCore(
+            scheduler = { recording },
+            snoozeIds = SnoozeIds(),
+            timers = CoroutineScope(backgroundScope.coroutineContext + Job()),
+            now = { currentTime },
+            onLimit = { error("listener ${it.ring.id}") },
+            log = { logged += it },
+        )
+        core.fire(alarm("a"), limit = RingDeadline(1.minutes, RingDeadline.Action.Stop))
+        core.fire(alarm("b"), limit = RingDeadline(2.minutes, RingDeadline.Action.Stop))
+
+        advanceTimeBy(3.minutes)
+
+        assertEquals(emptyList(), core.ids())
+        assertEquals(listOf("listener a", "listener b"), logged.map { it.message })
     }
 
     @Test
     fun aThrowingResolverChangesNothing() = runTest {
         val core: RingCore = core()
 
-        assertFailsWith<IllegalStateException> { core.start(alarm("a"), { error("no text") }, { null }) }
+        assertFailsWith<IllegalStateException> { core.start(alarm("a"), { error("no text") }, { RingBehaviour() }) }
 
         assertEquals(emptyList(), core.ids())
     }
@@ -298,14 +458,15 @@ class RingCoreTest {
         assertFailsWith<IllegalArgumentException> { RingDeadline(Duration.ZERO, RingDeadline.Action.Stop) }
     }
 
-    /** Holds every `schedule` at [gate] before it reaches [delegate]. */
+    /** Holds every `schedule` at [gate] before it reaches [delegate], then runs [afterArming]. */
     private class Gated(
         private val delegate: AlarmScheduler,
         private val gate: CompletableDeferred<Unit>,
+        private val afterArming: suspend () -> Unit = {},
     ) : AlarmScheduler by delegate {
         override suspend fun schedule(alarm: ScheduledAlarm): AlarmScheduleResult {
             gate.await()
-            return delegate.schedule(alarm)
+            return delegate.schedule(alarm).also { afterArming() }
         }
     }
 }

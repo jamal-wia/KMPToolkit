@@ -8,7 +8,11 @@ import io.github.jamal_wia.kmptoolkit.scheduler.ScheduledAlarm
  *
  * A snooze is armed under an id of its own, because the app may arm the next occurrence under the
  * alarm's id while this one rings. It carries the alarm's id in its payload rather than having it cut
- * out of the snooze id, which an app id ending in the suffix would break.
+ * out of the snooze id, so the way back never mistakes an app's own id for a snooze.
+ *
+ * The way there is not as safe: `<another alarm's id> + suffix` is reserved. An app alarm with such an
+ * id is replaced by that other alarm's snooze and removed by its cancel. The suffix must also stay the
+ * same across app versions, or a snooze armed under the old one can no longer be cancelled.
  */
 internal class SnoozeIds(private val suffix: String = DEFAULT_SUFFIX) {
 
