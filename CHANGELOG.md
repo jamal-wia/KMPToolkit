@@ -107,6 +107,9 @@ reshaped around the moments an app explains. Migration recipes:
 - `kmptoolkit-permission` (iOS): `IosPermission.Alarms` (`ALARMS`, `NSAlarmKitUsageDescription`, iOS 26+) for the
   AlarmKit authorization. AlarmKit is Swift-only, so the app supplies its two calls as an `IosAlarmAuthorization` in
   `IosPermissionOptions.alarmAuthorization`; without it the entry reads `Unavailable`.
+- New artifact `kmptoolkit-scheduler-ringing` (Android, iOS): the shared types of alarms that ring until stopped
+  (`AlarmRinging`, `RingPresentationResolver`, `RingPresentation`, `RingSnooze`, `RingPlatformOptions`,
+  `RingingProblem`). No ringing is implemented yet.
 - `kmptoolkit-scheduler`: per-alarm `ScheduledAlarm.delivery`. `AlarmDelivery.AlarmClock` is armed on Android with
   `AlarmManager.setAlarmClock`, with an `AlarmShowIntentResolver` for what the system's "next alarm" opens (the launcher
   activity by default), and `AlarmClockFallback` chooses between arming a standard alarm (`FellBack`) and changing
