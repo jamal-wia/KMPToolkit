@@ -20,6 +20,13 @@ dependencies {
     testImplementation(kotlin("test"))
     // Gradle TestKit is part of Gradle itself, not a library: it runs the real test-worker guard on small fixture builds.
     testImplementation(gradleTestKit())
+    // The wiring of `kmptoolkit.swiftshim` is checked on a real Kotlin Multiplatform project.
+    testImplementation(libs.kotlin.gradlePlugin)
+}
+
+// Annotations only, and not in the artifacts the main build resolves: keep an offline machine able to run the tests.
+configurations.testRuntimeClasspath {
+    exclude(group = "com.google.errorprone", module = "error_prone_annotations")
 }
 
 tasks.test {
@@ -55,6 +62,10 @@ gradlePlugin {
         register("publish") {
             id = "kmptoolkit.publish"
             implementationClass = "io.github.jamal_wia.kmptoolkit.buildlogic.PublishConventionPlugin"
+        }
+        register("swiftshim") {
+            id = "kmptoolkit.swiftshim"
+            implementationClass = "io.github.jamal_wia.kmptoolkit.buildlogic.SwiftShimConventionPlugin"
         }
         register("ffm") {
             id = "kmptoolkit.ffm"

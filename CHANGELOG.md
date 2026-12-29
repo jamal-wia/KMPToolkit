@@ -298,6 +298,7 @@ reshaped around the moments an app explains. Migration recipes:
 - `kmptoolkit-audio-recorder`: `elapsed` leaves out the pre-roll, `level` also follows the input while waiting for
   sound, and a file that was deleted or replaced during the recording is reported `complete = false` with
   `FileError.NotFound`.
+- Build: the internal `kmptoolkit.swiftshim` convention plugin compiles a module's Swift sources into a static archive per iOS target and embeds it in the klib through a cinterop. It runs on a Mac only; other hosts skip it and infer the iOS ABI dump.
 
 ### Fixed
 
