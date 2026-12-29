@@ -28,7 +28,7 @@ It is armed under `<id>#snooze` on Android, with the alarm's id in its payload u
 - an `AlarmShowIntentResolver` sees the snooze as it is armed, with the suffixed id and the reserved key, not the
   alarm's id.
 
-After a reboot a pending snooze is gone, like every armed alarm. To restore it, the app has to schedule the snooze as it
+After an Android reboot a pending snooze is gone, like every armed alarm. To restore it, the app has to schedule the snooze as it
 was armed, id and payload included; arming it under the alarm's id would replace the next occurrence.
 
 ## Android: how an alarm rings
@@ -49,7 +49,7 @@ A reboot ends it.
 ## Android: when the service may not run
 
 Without the foreground-service permissions, without exact-alarm access on Android 14 and later, or when the system
-refuses the start, a notification on the fallback channel rings instead: the system plays the alarm sound and repeats
+refuses the start (which Android 12 and 13 normally do without exact-alarm access), a notification on the fallback channel rings instead: the system plays the alarm sound and repeats
 it until the user answers or opens the notification shade. Stop and snooze work, and the listener gets `Degraded` with
 `onlyNotification = true`. On Android 8 and later the system takes such a notification away when a `Stop` limit passes;
 a limit that snoozes works only while the process runs. With notifications, or the fallback channel, off as well nothing
@@ -118,6 +118,80 @@ Re-arm the alarms from your own list. For a pending snooze, keep `AlarmRingingEv
 it, and schedule it again as it is while `untilEpochMillis` is still ahead. Drop it once you are told `Started`,
 `Stopped` or cancel the id.
 
+## Repeating alarms
+
+The shared API arms one occurrence. The two platforms repeat differently, so give your shared code one interface and
+implement it per platform:
+
+```kotlin
+interface DailyAlarm {
+    /** Arms `id` to ring every day at this time; `false` if it was not armed as an alarm clock. */
+    suspend fun arm(id: String, hour: Int, minute: Int): Boolean
+}
+```
+
+**Android** arms the next occurrence, and the one after it when that rings:
+
+```kotlin
+class AndroidDailyAlarm(private val scheduler: () -> AlarmScheduler) : DailyAlarm {
+    override suspend fun arm(id: String, hour: Int, minute: Int): Boolean {
+        val next: Calendar = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, hour)
+            set(Calendar.MINUTE, minute)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DAY_OF_MONTH, 1)
+        }
+        val result: AlarmScheduleResult = scheduler().schedule(
+            ScheduledAlarm(
+                id = id,
+                type = "wake-up",
+                fireAtEpochMillis = next.timeInMillis,
+                notification = AlarmNotification(title = "Wake up", body = "", channelId = "alarms"),
+                delivery = AlarmDelivery.AlarmClock(),
+            ),
+        )
+        return result == AlarmScheduleResult.AlarmClock
+    }
+}
+```
+
+Re-arm from the listener you pass to `createAlarmRinging`:
+
+```kotlin
+AlarmRingingListener { event: AlarmRingingEvent ->
+    if (event is AlarmRingingEvent.Started) {
+        val time = myAlarms.timeOf(event.id) // your own storage
+        dailyAlarm.arm(event.id, time.hour, time.minute)
+    }
+}
+```
+
+Compute the next occurrence from your own time of day and the current time, **never from `fireAtEpochMillis`**:
+`Started` is also told for a snoozed ring, whose fire time is the snooze's, and again when a ring is resumed after its
+process died. Delivery of events is best effort, so also arm your alarms when the app starts, and after a reboot and a
+time-zone change (`ACTION_TIMEZONE_CHANGED`).
+
+**iOS** runs no app code when an alarm alerts, so AlarmKit itself has to repeat:
+
+```kotlin
+// iosMain
+class IosDailyAlarm(
+    private val ringing: IosAlarmRinging,
+    private val presentation: RingPresentation,
+) : DailyAlarm {
+    override suspend fun arm(id: String, hour: Int, minute: Int): Boolean = ringing.schedule(
+        AlarmKitAlarm(
+            id = id,
+            schedule = AlarmKitSchedule.Daytime(hour, minute, weekdays = AlarmKitWeekday.entries.toSet()),
+            presentation = presentation,
+        ),
+    ) == null
+}
+```
+
+It has no notification fallback: before iOS 26 it answers `UnsupportedOsVersion` and nothing is armed.
+
 ## Texts and language
 
 The library has no text. `RingPresentationResolver` is asked when the alarm fires on Android, so the language the user
@@ -131,6 +205,9 @@ runs when it alerts, and how long it sounds is the system's choice.
 `stop`, `snooze` and `cancel` act as in the table above. `isRinging` and `alarms` are live only while the app's process
 runs.
 
+The library stores nothing, and iOS gives the app no reboot signal. When the app starts, compare `alarms` with your own
+list and schedule what is missing.
+
 When an alarm clock cannot be armed, the scheduler falls back to one notification or fails, as the alarm's
 `AlarmClockFallback` says:
 
@@ -141,6 +218,9 @@ When an alarm clock cannot be armed, the scheduler falls back to one notificatio
 | `PermissionNotRequested` / `PermissionDenied` | The AlarmKit authorization. |
 | `LimitReached` | The system accepts no more alarms. An alarm armed earlier under the id stays. |
 | `PlatformError` | Anything else AlarmKit answered. |
+
+The fallback is a notification, so iOS shows it only if the app may post notifications: ask for that too, or use
+`AlarmClockFallback.Fail`.
 
 ### Replacing an alarm
 
@@ -153,7 +233,8 @@ A weekly alarm is removed whole, whatever it is doing. Use `AlarmRinging.cancel`
 
 AlarmKit shows a countdown, a snooze included, through a widget extension of the app. Without one the system may drop the
 alarm instead of alerting, so the library refuses such an alarm. Add a Widget Extension target in Xcode with a Live
-Activity. The metadata type must have this name and this field:
+Activity, and set `NSSupportsLiveActivities` to `YES` in the **app's** `Info.plist`. The metadata type must have this
+name and this field:
 
 ```swift
 import ActivityKit
@@ -229,17 +310,53 @@ struct AlarmWidgets: WidgetBundle {
 }
 ```
 
-Buttons that pause or cancel from the widget are the
-app's own App Intents, which call `AlarmManager.shared` with the alarm's `state.alarmID`.
+Already have a widget extension? Add only `AlarmLiveActivity()` to your bundle, inside
+`if #available(iOS 26.0, *)`. The library only sees that the app has a widget extension, so make sure the alarm's Live
+Activity is in it.
+
+Buttons that pause or cancel from the widget are the app's own App Intents, which call `AlarmManager.shared` with the alarm's `state.alarmID`.
 
 `context.attributes.metadata?.values` holds the alarm's payload and its id under `kmptoolkit_alarm_id`.
 
 ### Intents
 
 An intent runs app code from the alarm's buttons. It must be a `LiveActivityIntent` of the app target; an intent compiled
-into a library is not found by the system. Make it in Swift and pass it through `AlarmKitOptions`:
+into a library is not found by the system. So Swift makes the intent, and Kotlin puts it into `AlarmKitOptions`.
+
+Let your shared resolver take the options of the platform:
+
+```kotlin
+// commonMain
+fun alarmPresentations(
+    texts: AlarmTexts, // your own strings
+    platformOptions: (ScheduledAlarm) -> RingPlatformOptions?,
+): RingPresentationResolver = RingPresentationResolver { alarm: ScheduledAlarm ->
+    RingPresentation(title = alarm.notification.title, stopLabel = texts.stop, platform = platformOptions(alarm))
+}
+```
+
+Android passes `{ AndroidRingOptions(fadeIn = 30.seconds) }`, for example. On iOS the factory asks the host app for
+the intent:
+
+```kotlin
+// iosMain
+class IosAlarms(texts: AlarmTexts, stopIntent: (String) -> Any?) {
+    val scheduler: AlarmScheduler
+    val ringing: IosAlarmRinging = createAlarmRinging(
+        scheduler = { scheduler },
+        presentation = alarmPresentations(texts) { alarm -> AlarmKitOptions(stopIntent = stopIntent(alarm.id)) },
+    )
+
+    init {
+        scheduler = createAlarmScheduler(alarmClockEngine = ringing.engine)
+    }
+}
+```
 
 ```swift
+import AppIntents
+import Shared // your Kotlin framework
+
 @available(iOS 17.0, *)
 struct AlarmStoppedIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Alarm stopped"
@@ -249,16 +366,15 @@ struct AlarmStoppedIntent: LiveActivityIntent {
     func perform() async throws -> some IntentResult { .result() }
 }
 
-let options = AlarmKitOptions(
-    localizedTitle: nil,
-    countdown: nil,
-    customButton: nil,
-    stopIntent: AlarmStoppedIntent(id: alarm.id)
-)
+let alarms = IosAlarms(texts: texts, stopIntent: { (id: String) -> Any? in
+    if #available(iOS 17.0, *) { return AlarmStoppedIntent(id: id) }
+    return nil
+})
 ```
 
-`AlarmKitOptions` is visible to Swift under that name only if your framework exports the module: declare the dependency
-as `api` and add `export(...)` of `io.github.jamal-wia:kmptoolkit-scheduler-ringing` to the framework.
+Swift does not name a type of the library here, so the framework needs no `export(...)`. To build `AlarmKitOptions` in
+Swift instead, declare the dependency as `api` and `export(...)`
+`io.github.jamal-wia:kmptoolkit-scheduler-ringing` from the framework.
 
 Do not treat `stopIntent` as "the alarm ended": not every dismissal runs it.
 
@@ -281,6 +397,20 @@ ringing.schedule(
         presentation = RingPresentation(title = texts.title, stopLabel = texts.stop),
     ),
 )
+```
+
+### Which alarm is yours
+
+`alarms` lists UUIDs. Match them against every slot of the ids you know:
+
+```kotlin
+// iosMain
+fun statesById(knownIds: List<String>, alarms: List<AlarmKitAlarmState>): List<Pair<String, AlarmKitState>> {
+    val idByUuid: Map<String, String> = knownIds
+        .flatMap { id -> List(ALARM_KIT_SLOTS) { slot -> alarmKitIdentifier(id, slot) to id } }
+        .toMap()
+    return alarms.mapNotNull { alarm -> idByUuid[alarm.uuid]?.let { id -> id to alarm.state } }
+}
 ```
 
 ### With `kmptoolkit-permission`

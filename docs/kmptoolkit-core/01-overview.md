@@ -62,7 +62,7 @@ for the same reason, and so that playback can be the echo reference of the captu
   no build change either: `kmptoolkit-audio-player` and `kmptoolkit-video-player` expose this artifact as an `api`
   dependency, so the import resolves.) It is pulled in
   transitively by the modules that use it:
-  `kmptoolkit-audio-player`, `kmptoolkit-audio-recorder`, `kmptoolkit-video-player`, `kmptoolkit-location`, `kmptoolkit-files`, `kmptoolkit-permission`, `kmptoolkit-scheduler` (iOS) and the
+  `kmptoolkit-audio-player`, `kmptoolkit-audio-recorder`, `kmptoolkit-video-player`, `kmptoolkit-location`, `kmptoolkit-files`, `kmptoolkit-permission`, `kmptoolkit-scheduler` (iOS), `kmptoolkit-scheduler-ringing` and the
   `jvm` source set of `kmptoolkit-storage` expose it as an `api` dependency (their `@ToolkitInternalApi` and
   `@ToolkitInheritanceApi` declarations have to be resolvable from the modules that opt in), while
   `kmptoolkit-storage-jna` and `kmptoolkit-systembars` (on iOS) use it as an

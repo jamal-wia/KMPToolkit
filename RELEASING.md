@@ -78,6 +78,10 @@ The build machine needs:
    `./gradlew :sample:broadcast:linkDebugFrameworkIosArm64 :sample:shared:linkDebugFrameworkIosArm64 -PusePublishedArtifacts`.
    The iOS link is the only check that the cinterop klibs of `kmptoolkit-core` and their linker options
    reach a consumer (they need `kotlin.mpp.enableCInteropCommonization=true`, set in `gradle.properties`).
+   Both frameworks are static, and a static framework links even when a Swift library is missing, so also build the
+   `AudioLab` host app against the published artifacts, which does a real app link and covers
+   `kmptoolkit-scheduler-ringing`. Run it from a terminal (the Xcode window does not get the variable):
+   `ORG_GRADLE_PROJECT_usePublishedArtifacts=true xcodebuild -project sample/ios-host/AudioLab.xcodeproj -scheme AudioLab -sdk iphonesimulator -destination "generic/platform=iOS Simulator" build`.
    An app whose own Kotlin sources were
    not compiled still assembles, so confirm the sample's classes are in the APK —
    `unzip -p sample/build/outputs/apk/debug/sample-debug.apk 'classes*.dex' | grep -a -c sample/MainActivity`
@@ -582,7 +586,9 @@ device (iOS), and record the device, the OS version and the result of each row i
 
 ## Manual publish (fallback)
 
-If the CI workflow is unavailable, publish locally from a machine with the one-time setup above:
+If the CI workflow is unavailable, publish locally from a machine with the one-time setup above. Use the same Xcode as
+`.github/workflows/publish.yml` (`xcode-select`): a newer one can raise the minimum Xcode of every consumer of
+`kmptoolkit-scheduler-ringing`.
 
 ```bash
 ./gradlew checkKotlinAbi testAndroidHostTest

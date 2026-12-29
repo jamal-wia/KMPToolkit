@@ -1,12 +1,18 @@
 package io.github.jamal_wia.kmptoolkit.scheduler.ringing
 
 import android.content.Context
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInheritanceApi
 import io.github.jamal_wia.kmptoolkit.scheduler.AlarmHandler
 import io.github.jamal_wia.kmptoolkit.scheduler.AlarmScheduler
 import io.github.jamal_wia.kmptoolkit.scheduler.ScheduledAlarm
 import kotlinx.coroutines.flow.StateFlow
 
-/** [AlarmRinging] on Android: a foreground service with sound, vibration and a notification. */
+/**
+ * [AlarmRinging] on Android: a foreground service with sound, vibration and a notification.
+ *
+ * Only this library implements it, so implementing it requires opting in to [ToolkitInheritanceApi].
+ */
+@SubclassOptInRequired(ToolkitInheritanceApi::class)
 public interface AndroidAlarmRinging : AlarmRinging {
 
     /** The handler that makes a fired alarm of [type] ring. Pass it to `createAlarmScheduler`. */

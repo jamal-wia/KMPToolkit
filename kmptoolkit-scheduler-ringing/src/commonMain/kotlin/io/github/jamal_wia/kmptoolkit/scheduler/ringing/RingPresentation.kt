@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.scheduler.ringing
 
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInheritanceApi
 import kotlin.time.Duration
 
 /**
@@ -43,6 +44,8 @@ public data class RingSnooze(
 
 /**
  * Presentation options of one platform. The implementations are types of this module; a platform
- * ignores options that are not its own.
+ * ignores options that are not its own. An implementation of an app's own would be ignored, so
+ * implementing it requires opting in to [ToolkitInheritanceApi].
  */
+@SubclassOptInRequired(ToolkitInheritanceApi::class)
 public interface RingPlatformOptions

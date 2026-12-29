@@ -36,6 +36,9 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
+            // api: the public interfaces carry @SubclassOptInRequired(ToolkitInheritanceApi::class), so a
+            // consumer needs core on its compile classpath to opt in.
+            api(project(":kmptoolkit-core"))
             // api: ScheduledAlarm and Flow are part of this module's own public API.
             api(project(":kmptoolkit-scheduler"))
             api(libs.kotlinx.coroutines.core)

@@ -1,12 +1,13 @@
 package io.github.jamal_wia.kmptoolkit.scheduler.ringing
 
+import android.Manifest
 import android.app.PendingIntent
 import android.content.Context
-import android.Manifest
 import android.content.Intent
 import android.os.Build
 import android.os.PowerManager
 import android.util.Log
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInheritanceApi
 import io.github.jamal_wia.kmptoolkit.scheduler.AlarmHandler
 import io.github.jamal_wia.kmptoolkit.scheduler.AlarmScheduler
 import io.github.jamal_wia.kmptoolkit.scheduler.ScheduledAlarm
@@ -19,10 +20,10 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,6 +39,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * [RingCore] transitions, keeps the fallback notifications and tells the listener. Sound, vibration and
  * the notifications of a running ring are [AlarmRingService]'s, which follows the core.
  */
+@OptIn(ToolkitInheritanceApi::class)
 internal class RingController(
     private val context: Context,
     scheduler: () -> AlarmScheduler,

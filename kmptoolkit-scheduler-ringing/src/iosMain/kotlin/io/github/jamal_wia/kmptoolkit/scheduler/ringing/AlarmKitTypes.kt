@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.scheduler.ringing
 
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInheritanceApi
 import kotlin.time.Duration
 
 /** The app's AlarmKit authorization. */
@@ -88,6 +89,7 @@ public enum class AlarmKitWeekday { Monday, Tuesday, Wednesday, Thursday, Friday
  *
  * Scheduling throws `IllegalArgumentException` for an intent that is not a `LiveActivityIntent`.
  */
+@OptIn(ToolkitInheritanceApi::class)
 public data class AlarmKitOptions(
     val localizedTitle: AlarmKitLocalizedText? = null,
     val countdown: AlarmKitCountdown? = null,

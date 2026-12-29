@@ -177,7 +177,7 @@ Replacement and cancellation do not depend on the delivery: one id is one alarm,
 | Case | Meaning |
 |---|---|
 | `UnsupportedOsVersion` | The OS version has no alarm-clock mechanism that can be used. |
-| `NotConfigured` | iOS: no engine was passed, or an `Info.plist` key the engine needs is missing. |
+| `NotConfigured` | iOS: no engine was passed, or the app lacks something the engine needs: an `Info.plist` key or, for an alarm with a snooze or a countdown, a widget extension. |
 | `PermissionNotRequested` | The permission has not been asked for; `schedule` never prompts. |
 | `PermissionDenied` | Denied. On Android: no exact-alarm access. |
 | `LimitReached` | The system accepts no further alarm clocks from this app. |
