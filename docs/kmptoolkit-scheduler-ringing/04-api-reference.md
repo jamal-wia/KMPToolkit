@@ -64,3 +64,70 @@ or a countdown, `VibratePermission` to alarms that vibrate, `FullScreenIntent` t
 |---|---|
 | `ExactAlarmAccess`, `NotificationsOff`, `FullScreenIntent`, `ForegroundServicePermission`, `VibratePermission`, `WakeLockPermission` | Android |
 | `UnsupportedOsVersion`, `UsageDescription`, `AlarmAuthorization`, `WidgetExtension` | iOS |
+
+## iOS
+
+Everything below is in `iosMain`.
+
+### createAlarmRinging
+
+```kotlin
+public fun createAlarmRinging(
+    scheduler: () -> AlarmScheduler,
+    presentation: RingPresentationResolver,
+): IosAlarmRinging
+```
+
+`scheduler` is the one that was given `engine`; it is asked for lazily and used by `cancel` only.
+
+### IosAlarmRinging
+
+```kotlin
+public interface IosAlarmRinging : AlarmRinging {
+    public val engine: AlarmClockEngine
+    public val authorization: Flow<AlarmKitAuthorization>
+    public suspend fun requestAuthorization(): AlarmKitAuthorization
+    public suspend fun schedule(alarm: AlarmKitAlarm): AlarmClockUnavailable?
+    public suspend fun pause(id: String)
+    public suspend fun resume(id: String)
+    public val alarms: Flow<List<AlarmKitAlarmState>>
+}
+```
+
+| Member | Contract |
+|---|---|
+| `engine` | Arms a fixed-date alarm with the presentation resolved at schedule time. Never prompts. |
+| `requestAuthorization` | The only call that prompts. Without the usage description, before iOS 26 or once answered it returns the state. |
+| `schedule` | Arms or replaces by id; `null` on success. Throws `IllegalArgumentException` for an intent that is not a `LiveActivityIntent`. |
+| `stop` | Silences an alerting alarm of the id. A snooze stays. |
+| `snooze` | `true` if an alerting alarm with a snooze was put into its countdown. |
+| `cancel` | Calls `AlarmScheduler.cancel` and removes every alarm of the id in every state. |
+| `pause`, `resume` | Act on a counting or paused alarm; otherwise nothing. |
+| `alarms` | The app's alarms by UUID and state, now and at every change. |
+| `readiness` | `UnsupportedOsVersion` alone before iOS 26; else any of `UsageDescription`, `AlarmAuthorization`, `WidgetExtension`. |
+
+### Types
+
+| Type | Contents |
+|---|---|
+| `AlarmKitAuthorization` | `Unsupported`, `NotDetermined`, `Denied`, `Authorized` |
+| `AlarmKitAlarm` | `id`, `schedule` (`null` for a timer), `presentation`, `metadata` |
+| `AlarmKitSchedule` | `Fixed(epochMillis)`, `Daytime(hour, minute, weekdays)` |
+| `AlarmKitWeekday` | `Monday` .. `Sunday` |
+| `AlarmKitOptions` | `localizedTitle`, `countdown`, `customButton`, `stopIntent`; a `RingPlatformOptions` |
+| `AlarmKitLocalizedText` | `key`, `table` |
+| `AlarmKitCountdown` | `title`, `preAlert`, `pause` |
+| `AlarmKitPause` | `pauseLabel`, `pausedTitle`, `resumeLabel` |
+| `AlarmKitCustomButton` | `label`, `systemImageName`, `intent`; replaces the snooze button |
+| `AlarmKitAlarmState` | `uuid`, `state` (`Scheduled`, `Countdown`, `Paused`, `Alerting`) |
+
+### alarmKitIdentifier
+
+```kotlin
+public const val ALARM_KIT_SLOTS: Int = 4
+public fun alarmKitIdentifier(id: String, slot: Int = 0): String
+```
+
+The upper-case UUID behind an id in one slot, for the app's own intents and widget. An id has four slots because a
+replacement is armed beside the old alarm, and alerting and snoozed alarms keep theirs. With all four held by alarms that
+have alerted, scheduling answers `PlatformError` and changes nothing.
