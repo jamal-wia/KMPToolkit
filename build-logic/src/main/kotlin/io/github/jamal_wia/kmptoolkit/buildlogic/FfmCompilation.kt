@@ -17,6 +17,7 @@ import org.gradle.kotlin.dsl.register
 import org.gradle.kotlin.dsl.withType
 import org.gradle.process.CommandLineArgumentProvider
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
+import org.jetbrains.kotlin.gradle.dsl.ReturnValueCheckerMode
 import org.jetbrains.kotlin.gradle.plugin.KotlinCompilation
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinJvmCompilation
 import org.jetbrains.kotlin.gradle.targets.jvm.KotlinJvmTarget
@@ -116,6 +117,8 @@ class FfmConventionPlugin : Plugin<Project> {
             compilation.compileTaskProvider.configure {
                 compilerOptions.jvmTarget.set(DESKTOP_JVM_TARGET)
                 (this as KotlinJvmCompile).kotlinJavaToolchain.toolchain.use(launcher25)
+                // Kotlin takes every compilation not named `main` for a test one; the shipped `ffm` sources keep the check.
+                if (compilation !== ffmTest) returnValueCheckerMode.set(ReturnValueCheckerMode.Check)
             }
         }
         ffmCheck.compileTaskProvider.configure {

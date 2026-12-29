@@ -74,7 +74,7 @@ private class DesktopLabPlatform : LabPlatform {
     override fun exportText(text: String): String {
         val target = File(directory, "audio-lab-export-${System.currentTimeMillis()}.txt")
         target.writeText(text)
-        runCatching { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null) }
+        val _ = runCatching { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null) }
         return "written to ${target.absolutePath} and copied"
     }
 

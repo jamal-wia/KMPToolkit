@@ -78,7 +78,7 @@ internal object PlatformIosCapture : IosCapturePlatform, IosMixerTapPlatform {
             override fun remove() {
                 if (removed) return
                 removed = true
-                runCatching { AudioGraph.removeTap(mixer) }
+                val _ = runCatching { AudioGraph.removeTap(mixer) }
             }
         }
     }
@@ -197,7 +197,7 @@ internal object PlatformIosCapture : IosCapturePlatform, IosMixerTapPlatform {
             override fun remove() {
                 if (removed) return
                 removed = true
-                runCatching { AudioGraph.removeTap(input) }
+                val _ = runCatching { AudioGraph.removeTap(input) }
             }
         }
     }

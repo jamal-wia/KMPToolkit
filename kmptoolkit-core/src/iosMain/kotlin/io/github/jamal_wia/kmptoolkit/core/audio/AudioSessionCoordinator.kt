@@ -430,7 +430,7 @@ internal class DefaultAudioSessionCoordinator(
             control.activate()
         } catch (refusal: Throwable) {
             when {
-                holds.isNotEmpty() -> runCatching { apply(merge(holds.map { it.need })) }
+                holds.isNotEmpty() -> { val _ = runCatching { apply(merge(holds.map { it.need })) } }
                 !endPending -> restoreSaved()
             }
             throw refusal
@@ -452,13 +452,13 @@ internal class DefaultAudioSessionCoordinator(
             if (preferredBy === hold) {
                 preferredBy = null
                 preferredPort = null
-                runCatching { control.setPreferredInput(null) }
+                val _ = runCatching { control.setPreferredInput(null) }
             }
             applyIoBuffer()
             quietAlerts.remove(hold)
             applyAlertPreference()
             if (holds.isNotEmpty()) {
-                runCatching { apply(merge(holds.map { it.need })) }
+                val _ = runCatching { apply(merge(holds.map { it.need })) }
                 return@exclusive
             }
             val deactivates: Boolean = othersInterrupted || othersToResume
@@ -474,7 +474,7 @@ internal class DefaultAudioSessionCoordinator(
     private fun endEpoch() {
         restoreSaved()
         if (othersInterrupted || othersToResume) {
-            runCatching {
+            val _ = runCatching {
                 if (othersStopped && !othersToResume) control.deactivateQuietly() else control.deactivate()
             }
         }
@@ -506,13 +506,13 @@ internal class DefaultAudioSessionCoordinator(
     private fun applyAlertPreference() {
         val before: Boolean? = alertsBefore
         if (quietAlerts.isNotEmpty() && before == null) {
-            runCatching {
+            val _ = runCatching {
                 alertsBefore = control.prefersNoSystemAlertInterruptions()
                 control.setPrefersNoSystemAlertInterruptions(true)
             }
         } else if (quietAlerts.isEmpty() && before != null) {
             alertsBefore = null
-            runCatching { control.setPrefersNoSystemAlertInterruptions(before) }
+            val _ = runCatching { control.setPrefersNoSystemAlertInterruptions(before) }
         }
     }
 
@@ -532,7 +532,7 @@ internal class DefaultAudioSessionCoordinator(
             } catch (refusal: Throwable) {
                 preferredBy = null
                 preferredPort = null
-                runCatching { control.setPreferredInput(null) }
+                val _ = runCatching { control.setPreferredInput(null) }
                 throw refusal
             }
         }
@@ -551,7 +551,7 @@ internal class DefaultAudioSessionCoordinator(
         val wanted: Double? = holds.mapNotNull { it.need.preferredIoBufferSeconds }.minOrNull()
         if (wanted == appliedIoBuffer) return
         appliedIoBuffer = wanted
-        runCatching { control.setPreferredIoBufferDuration(wanted) }
+        val _ = runCatching { control.setPreferredIoBufferDuration(wanted) }
     }
 
     /** Puts back what the epoch started with. Call under [lock]. */
@@ -586,13 +586,13 @@ internal class DefaultAudioSessionCoordinator(
         }
         // Becoming active too: an application launched with scenes can read as in the background before it is shown.
         for (name in listOf(UIApplicationWillEnterForegroundNotification, UIApplicationDidBecomeActiveNotification)) {
-            center.addObserverForName(name, null, null) { _: NSNotification? -> runCatching { enteredForeground() } }
+            center.addObserverForName(name, null, null) { _: NSNotification? -> val _ = runCatching { enteredForeground() } }
         }
         center.addObserverForName(AVAudioSessionInterruptionNotification, null, null) { notification: NSNotification? ->
-            runCatching { interruptionOf(notification)?.let { eventFlow.tryEmit(it) } }
+            val _ = runCatching { interruptionOf(notification)?.let { eventFlow.tryEmit(it) } }
         }
         center.addObserverForName(AVAudioSessionRouteChangeNotification, null, null) { notification: NSNotification? ->
-            runCatching {
+            val _ = runCatching {
                 val reason: NSNumber? = notification?.userInfo?.get(AVAudioSessionRouteChangeReasonKey) as? NSNumber
                 val previous = notification?.userInfo?.get(AVAudioSessionRouteChangePreviousRouteKey)
                     as? AVAudioSessionRouteDescription
@@ -602,7 +602,7 @@ internal class DefaultAudioSessionCoordinator(
             }
         }
         center.addObserverForName(AVAudioSessionMediaServicesWereResetNotification, null, null) { _: NSNotification? ->
-            runCatching {
+            val _ = runCatching {
                 resetPending.value = true
                 eventFlow.tryEmit(AudioSessionEvent.MediaServicesReset)
             }

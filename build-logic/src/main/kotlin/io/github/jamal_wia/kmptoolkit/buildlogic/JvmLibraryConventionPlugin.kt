@@ -46,6 +46,7 @@ class JvmLibraryConventionPlugin : Plugin<Project> {
 
             extensions.configure<KotlinMultiplatformExtension> {
                 explicitApi()
+                ignoreUnusedResultsInTests(this)
 
                 jvm()
                 pinDesktopBytecode(this)

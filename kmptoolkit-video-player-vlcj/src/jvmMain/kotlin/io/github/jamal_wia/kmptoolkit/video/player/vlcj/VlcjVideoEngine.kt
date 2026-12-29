@@ -1133,7 +1133,7 @@ internal class VlcjVideoEngine(
                 // low-level-sync: blocking-thread - shared with the Cleaner action, which cannot suspend
                 synchronized(state) {
                     if (disposed) {
-                        teardown.execute { runCatching { created.release() } }
+                        teardown.execute { val _ = runCatching { created.release() } }
                         throw IllegalStateException("The engine was disposed")
                     }
                     runtime = created
@@ -1158,7 +1158,7 @@ internal class VlcjVideoEngine(
                 disposed = true
                 runtime.also { runtime = null }
             } ?: return
-            teardown.execute { runCatching { released.release() } }
+            teardown.execute { val _ = runCatching { released.release() } }
         }
     }
 
@@ -1203,9 +1203,9 @@ internal class NativeSession(private val player: VlcNativePlayer, private val me
 
     /** Stops and releases the native player, then discards the media. Call once, after claiming. */
     fun close() {
-        runCatching { player.stopParsing() }
-        runCatching { player.stop() }
-        runCatching { player.release() }
+        val _ = runCatching { player.stopParsing() }
+        val _ = runCatching { player.stop() }
+        val _ = runCatching { player.release() }
         media.discard()
     }
 }

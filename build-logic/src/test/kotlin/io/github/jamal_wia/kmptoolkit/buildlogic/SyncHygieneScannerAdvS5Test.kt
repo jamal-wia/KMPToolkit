@@ -7,7 +7,7 @@ import kotlin.test.assertEquals
  * Round 5 (lexer-adversary + catalogue) tests that pass on the scanner: Kotlin 2.4 syntax the earlier rounds did not use,
  * the round 4 fixes attacked from new sides, and the invariant behind every "comments between tokens" sentence of the KDoc
  * ("Spaces, line breaks and comments between tokens do not matter, except where Kotlin itself ends a statement at a line break").
- * Every input is legal on kotlinc 2.4.21 (the project's compiler); the ones the compiler only warns about say so.
+ * Every input is legal on kotlinc 2.4.21; the ones the compiler only warns about say so.
  */
 class SyncHygieneScannerAdvS5Test {
     private fun lines(rule: String, text: String, path: String = "commonMain/kotlin/p/F.kt"): List<Int> =

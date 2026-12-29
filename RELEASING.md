@@ -21,9 +21,8 @@ on the repository (see `.github/workflows/publish.yml`).
 
 The build machine needs:
 
-- **macOS with Xcode**, for the iOS targets. Kotlin/Native 2.4 supports Xcode 26.4, which is what
-  CI selects; a newer Xcode may build with a compatibility warning, but a release is built on the
-  supported one.
+- **macOS with Xcode**, for the iOS targets, on Apple silicon. Kotlin/Native 2.5.0 supports Xcode 27.0,
+  which is what CI selects; a release is built on the supported one.
 - **JDK 21** for the Gradle daemon (`gradle/gradle-daemon-jvm.properties`); Gradle provisions it
   through the toolchain resolver if it is missing, as it does the JDK 25 that the
   `kmptoolkit-video-player-javafx` tests run on.
@@ -57,12 +56,17 @@ The build machine needs:
    rather than left as a placeholder.
 5. **Commit and push** the version bump on a task branch, per `.claude/CLAUDE.md` § Branches and commits.
    Do not tag or release from this commit yet — get it reviewed and merged to `main` first.
+   Once the workflow file of that commit is on `main`, rehearse it: **Actions → Publish to Maven Central → Run
+   workflow** (on `main`) runs every step of the next point except the publishing one, and cannot publish.
 6. **Create a GitHub Release** against the merged commit on `main`, tagged `x.y.z` (no `v` prefix,
    matching `kmptoolkit.version`). This is a manual, human action — the assistant does not create
    GitHub releases (see `.claude/CLAUDE.md` § Publishing).
-7. **The `publish.yml` workflow fires automatically** on the release. It runs `checkKotlinAbi`, then
-   `publishAndReleaseToMavenCentral` for every module. It does not run the tests: step 1 is the only
-   test gate, so do not skip it.
+7. **The `publish.yml` workflow fires automatically** on the release. It runs on the `xcode-27` runner image with
+   Xcode 27.0: `checkKotlinAbi`, then the link check of the Swift shim of `kmptoolkit-scheduler-ringing`
+   (a device test binary is linked, AlarmKit, AppIntents and ActivityKit must be weak in it, and the module's
+   iOS simulator tests run), then `publishAndReleaseToMavenCentral` for every module. A failure before the last
+   step publishes nothing. It does not run the rest of the tests: step 1 is the only full test gate, so do not
+   skip it.
 8. **Monitor the deployment** in the [Central Portal](https://central.sonatype.com/publishing) —
    `automaticRelease = true` means a successful build publishes without a manual "release" click,
    but validation failures (missing POM fields, unsigned artifacts) still show up there first.

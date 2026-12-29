@@ -127,7 +127,7 @@ internal class AvEngineMonitor(
         observer?.cancel()
         observer = null
         lock.exclusive { muted = false }
-        runCatching { lease?.release() }
+        val _ = runCatching { lease?.release() }
         lease = null
         hold?.release()
         hold = null

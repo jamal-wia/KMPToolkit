@@ -100,7 +100,7 @@ scheduler.schedule(
 
 ## iOS
 
-Building for iOS needs **Xcode 26.4 or newer**; the app may still target iOS 15.
+Building for iOS needs **Xcode 27.0 or newer** and Kotlin 2.5.0 or newer; the app may still target iOS 15.
 
 Add the usage description to the app's `Info.plist`; without it no alarm clock is armed:
 

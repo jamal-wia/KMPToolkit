@@ -299,7 +299,7 @@ internal class DefaultLiveAudioPlayer(
     override fun release() {
         gate.exclusive {
             if (mutableState.getAndUpdate { LivePlaybackState.Released } != LivePlaybackState.Released) {
-                runCatching { engine.close() }
+                val _ = runCatching { engine.close() }
                 dropQueued()
             }
         }

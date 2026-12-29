@@ -197,7 +197,7 @@ internal class AppAudioCapture(
         } ?: return
         capture.observer?.cancel()
         capture.playerAudio?.close()
-        runCatching { capture.lease?.release() }
+        val _ = runCatching { capture.lease?.release() }
         capture.lease = null
         capture.hold?.release()
         capture.hold = null

@@ -378,7 +378,9 @@ let alarms = IosAlarms(texts: texts, stopIntent: { (id: String) -> Any? in
 
 Swift does not name a type of the library here, so the framework needs no `export(...)`. To build `AlarmKitOptions` in
 Swift instead, declare the dependency as `api` and `export(...)`
-`io.github.jamal-wia:kmptoolkit-scheduler-ringing` from the framework.
+`io.github.jamal-wia:kmptoolkit-scheduler-ringing` from the framework. With Kotlin 2.5.0 the framework link then
+prints `C-interop library cannot be used in -Xexport-library` for the module's `swiftShim` library. It is about the
+embedded Swift shim and is harmless: `AlarmKitOptions` is still exported.
 
 Do not treat `stopIntent` as "the alarm ended": not every dismissal runs it.
 

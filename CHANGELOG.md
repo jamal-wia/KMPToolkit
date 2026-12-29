@@ -19,6 +19,13 @@ reshaped around the moments an app explains. New: alarm clocks in the scheduler,
 
 ### Breaking
 
+- The toolkit is built with Kotlin 2.5.0 (was 2.4.21), which raises the minimum of its consumers:
+  - iOS: Kotlin 2.5.0 or newer. An older compiler refuses the published libraries ("Incompatible ABI version 2.5.0").
+    Kotlin 2.5.0 is made for Xcode 27.0 and needs an Apple silicon Mac; of this suite only
+    `kmptoolkit-scheduler-ringing` itself requires Xcode 27.0.
+  - Android and desktop (JVM): Kotlin 2.4 or newer; `kotlin-stdlib` in your dependency graph moves to 2.5.0.
+  - With Kotlin 2.5.0 a dropped `StorageResult` (`kmptoolkit-storage`) is a warning by default, and an error under
+    `allWarningsAsErrors`: handle it, or write `val _ = ...`.
 - `kmptoolkit-permission` (Android): behaviour change. `request` (single and several) now asks the system for a runtime
   permission that reads `PermanentlyDenied`, because "Ask every time" picked in system settings reads the same and the
   dialog does appear then. A permanent denial is answered at once with nothing on screen, the status stays
@@ -112,7 +119,7 @@ reshaped around the moments an app explains. New: alarm clocks in the scheduler,
 - New artifact `kmptoolkit-scheduler-ringing` (Android, iOS): alarms that ring until stopped, with stop and snooze
   (`AlarmRinging`, `RingPresentationResolver`, `RingPresentation`). The interfaces only the library implements
   (`RingPlatformOptions`, `AndroidAlarmRinging`, `IosAlarmRinging`) need the `ToolkitInheritanceApi` opt-in to
-  implement. Building for iOS needs Xcode 26.4 or newer.
+  implement. Building for iOS needs Xcode 27.0 or newer.
   - Android: `createAlarmRinging` with a foreground service, sound, vibration, notifications with stop and snooze,
     `AndroidRingOptions`, `AlarmRingingListener`, a built-in full-screen ringing screen (restyled through the style
     `KMPToolkitRingingScreen`, or replaced with `RingScreen.Custom`), and a fallback notification where the service may

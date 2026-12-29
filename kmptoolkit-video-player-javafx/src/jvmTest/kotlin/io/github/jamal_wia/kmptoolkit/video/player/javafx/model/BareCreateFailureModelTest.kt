@@ -39,18 +39,22 @@ class BareCreateFailureModelTest {
     private val bare: Throwable = ScriptedBareCreateFailure()
     private val specific: Throwable = IllegalStateException("scripted MEDIA_INACCESSIBLE")
 
-    /** Opens a clip whose script is [script]; returns what the load threw, and how much virtual time it took. */
+    /**
+     * Opens a clip whose script is [script]; returns what the load threw, and how much virtual time passed from the
+     * moment the player was built. Not from the start of the open: its probe runs on a real IO thread, and the clock
+     * this loop advances meanwhile says how busy the machine is, not how long the load waited.
+     */
     private fun FxModelScope.openFailing(script: StatusScript, sink: CountingSink = CountingSink()): Pair<Throwable?, Long> {
         val backend: ComposedBackend = composeAll(ScriptedBackend(host, script = script))
         // timing-hygiene-ignore: TH2 bound the real-time hang bound of an open whose IO hop is real
         val deadline: Long = System.nanoTime() + BOUND_MS * 1_000_000L
+        var builtAtNanos = 0L
         var elapsedMs = 0L
         val thrown: Throwable? = runBlocking {
-            val opening = async { runCatching { FxPlayback.open("scripted:${TestClip.ASSET}", sink, 30, READY_TIMEOUT_MS, backend, onCreated = {}) } }
+            val opening = async { runCatching { FxPlayback.open("scripted:${TestClip.ASSET}", sink, 30, READY_TIMEOUT_MS, backend, onCreated = { builtAtNanos = host.nanoTime() }) } }
             while (!opening.isCompleted) {
                 host.runUntilIdle()
                 advanceBy(1)
-                elapsedMs++
                 yield()
                 // timing-hygiene-ignore: TH2 bound the real-time hang bound of an open whose IO hop is real
                 if (!opening.isCompleted && System.nanoTime() - deadline > 0L) {
@@ -59,6 +63,7 @@ class BareCreateFailureModelTest {
                 }
                 Thread.onSpinWait()
             }
+            elapsedMs = (host.nanoTime() - builtAtNanos) / 1_000_000L
             opening.await().exceptionOrNull()
         }
         advanceBy(50)

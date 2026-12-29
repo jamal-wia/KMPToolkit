@@ -364,7 +364,7 @@ class UploaderStorageUpgradeRound8AdversarialTest {
             }
         }
         assertNotNull(refused, "the page cap never filled; the test did not exercise a full disk")
-        assertTrue(accepted.isNotEmpty(), "nothing fitted under the cap (pages=$pagesNow), first refusal: ${refused?.cause}")
+        assertTrue(accepted.isNotEmpty(), "nothing fitted under the cap (pages=$pagesNow), first refusal: ${refused.cause}")
         assertEquals(accepted, storage.store.getAllActive().map { it.id }, "an accepted row was lost or a refused one appeared")
         // a transaction that cannot finish leaves nothing of itself behind
         val txFailure: UploaderStorageException? = try {

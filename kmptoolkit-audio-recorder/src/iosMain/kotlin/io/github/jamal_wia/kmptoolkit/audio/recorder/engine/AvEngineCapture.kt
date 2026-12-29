@@ -536,7 +536,7 @@ internal class AvEngineCapture(
                     val port: String? = route.port?.id?.value
                     if (port != null) {
                         // A followed headset the session refuses leaves the system's choice; nothing fails for it.
-                        if (follows) runCatching { taken.setPreferredInput(port) } else taken.setPreferredInput(port)
+                        if (follows) { val _ = runCatching { taken.setPreferredInput(port) } } else taken.setPreferredInput(port)
                     }
                     lock.exclusive { preferredId = port }
                     if (port == null && plan.voiceProcessing) keepOffBluetoothMicrophone(taken)
@@ -585,7 +585,7 @@ internal class AvEngineCapture(
             val inputs: List<AudioDeviceInfo> = deviceList.value
             if (inputs.any { it.kind == InputKind.WIRED_HEADSET || it.kind == InputKind.USB }) return
             val builtIn: AudioDeviceInfo = inputs.firstOrNull { it.kind == InputKind.BUILT_IN } ?: return
-            runCatching { taken.setPreferredInput(builtIn.id.value) }
+            val _ = runCatching { taken.setPreferredInput(builtIn.id.value) }
         }
 
         // Stereo from the built-in microphones has to be asked for; the tap reports what the input then gives.
@@ -644,8 +644,8 @@ internal class AvEngineCapture(
                     started = false
                     lease.also { lease = null }
                 }
-                runCatching { running?.stop() }
-                runCatching { running?.release() }
+                val _ = runCatching { running?.stop() }
+                val _ = runCatching { running?.release() }
                 // Before the stereo pattern goes: the route's maximum still counts two channels then.
                 if (managesAudioSession) platform.resetInputChannels()
                 if (stereo) {
@@ -768,7 +768,7 @@ internal class AvEngineCapture(
             if (voice) platform.setDucking(engine, request.playback?.otherApps == OtherAppsAudio.DUCK)
             // Voice processing switches the session to voice chat behind the coordinator's back, and switching it
             // off leaves it there: a raw recording would go on with the system's voice equalisation.
-            if (voiceWasOn && !voice && !interruptedNow) runCatching { lock.exclusive { hold }?.reconfigure() }
+            if (voiceWasOn && !voice && !interruptedNow) { val _ = runCatching { lock.exclusive { hold }?.reconfigure() } }
             voiceWasOn = voice
         }
 
@@ -876,7 +876,7 @@ internal class AvEngineCapture(
                     moved || again
                 }
                 if (!ask) return@exclusive
-                runCatching { held.setPreferredInput(id) }
+                val _ = runCatching { held.setPreferredInput(id) }
                 // A stop that came in from within the call released the input: nothing more is asked for it.
                 if (moved && lock.exclusive { hold === held }) takeStereo(wanted)
             }
