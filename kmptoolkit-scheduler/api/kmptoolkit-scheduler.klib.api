@@ -32,6 +32,11 @@ abstract fun interface io.github.jamal_wia.kmptoolkit.scheduler/AlarmSoundResolv
     abstract fun soundFor(kotlin/String): kotlin/String? // io.github.jamal_wia.kmptoolkit.scheduler/AlarmSoundResolver.soundFor|soundFor(kotlin.String){}[0]
 }
 
+abstract interface io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockEngine { // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockEngine|null[0]
+    abstract suspend fun cancel(kotlin.collections/List<kotlin/String>) // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockEngine.cancel|cancel(kotlin.collections.List<kotlin.String>){}[0]
+    abstract suspend fun schedule(io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm): io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockUnavailable? // io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockEngine.schedule|schedule(io.github.jamal_wia.kmptoolkit.scheduler.ScheduledAlarm){}[0]
+}
+
 abstract interface io.github.jamal_wia.kmptoolkit.scheduler/AlarmHandler { // io.github.jamal_wia.kmptoolkit.scheduler/AlarmHandler|null[0]
     abstract val type // io.github.jamal_wia.kmptoolkit.scheduler/AlarmHandler.type|{}type[0]
         abstract fun <get-type>(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler/AlarmHandler.type.<get-type>|<get-type>(){}[0]
@@ -283,4 +288,4 @@ final class io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm { // io.gith
 }
 
 final fun (kotlin.collections/Collection<io.github.jamal_wia.kmptoolkit.scheduler/AlarmHandler>).io.github.jamal_wia.kmptoolkit.scheduler/handlerFor(kotlin/String): io.github.jamal_wia.kmptoolkit.scheduler/AlarmHandler? // io.github.jamal_wia.kmptoolkit.scheduler/handlerFor|handlerFor@kotlin.collections.Collection<io.github.jamal_wia.kmptoolkit.scheduler.AlarmHandler>(kotlin.String){}[0]
-final fun io.github.jamal_wia.kmptoolkit.scheduler/createAlarmScheduler(io.github.jamal_wia.kmptoolkit.scheduler/AlarmSoundResolver = ..., io.github.jamal_wia.kmptoolkit.scheduler/AlarmSchedulerConfig = ...): io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduler // io.github.jamal_wia.kmptoolkit.scheduler/createAlarmScheduler|createAlarmScheduler(io.github.jamal_wia.kmptoolkit.scheduler.AlarmSoundResolver;io.github.jamal_wia.kmptoolkit.scheduler.AlarmSchedulerConfig){}[0]
+final fun io.github.jamal_wia.kmptoolkit.scheduler/createAlarmScheduler(io.github.jamal_wia.kmptoolkit.scheduler/AlarmSoundResolver = ..., io.github.jamal_wia.kmptoolkit.scheduler/AlarmSchedulerConfig = ..., io.github.jamal_wia.kmptoolkit.scheduler/AlarmClockEngine? = ...): io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduler // io.github.jamal_wia.kmptoolkit.scheduler/createAlarmScheduler|createAlarmScheduler(io.github.jamal_wia.kmptoolkit.scheduler.AlarmSoundResolver;io.github.jamal_wia.kmptoolkit.scheduler.AlarmSchedulerConfig;io.github.jamal_wia.kmptoolkit.scheduler.AlarmClockEngine?){}[0]

@@ -41,7 +41,8 @@ val result: AlarmScheduleResult = scheduler.schedule(
 all, and here is why".
 
 An alarm can also ask to be an **alarm clock** (`delivery = AlarmDelivery.AlarmClock()`): Android arms it with
-`setAlarmClock`, and the answer says whether it got that or what was armed instead. See
+`setAlarmClock`, iOS hands it to an `AlarmClockEngine` you supply (the module has none of its own), and the answer says
+whether it got that or what was armed instead. See
 [Choosing a delivery](03-guide.md#choosing-a-delivery). Only the caller knows whether a downgrade is acceptable — see
 [`03-guide.md`](03-guide.md#deciding-what-to-do-about-an-inexact-result).
 

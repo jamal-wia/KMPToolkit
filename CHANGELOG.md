@@ -88,6 +88,9 @@ reshaped around the moments an app explains. Migration recipes:
   `AlarmManager.setAlarmClock`, with an `AlarmShowIntentResolver` for what the system's "next alarm" opens (the launcher
   activity by default), and `AlarmClockFallback` chooses between arming a standard alarm (`FellBack`) and changing
   nothing (`Failed(AlarmClockNotAvailable)`) when exact-alarm access is missing. The guide adds a ringing recipe.
+- `kmptoolkit-scheduler` (iOS): `AlarmClockEngine`, the new last parameter of `createAlarmScheduler`, arms
+  `AlarmDelivery.AlarmClock` with a mechanism you supply; one id stays one alarm across it and the notifications.
+  Without an engine an alarm clock is `NotConfigured`.
 - `kmptoolkit-scheduler-testing`: `RecordingAlarmScheduler` answers `AlarmClock` by default for an alarm that asks for
   one.
 - `kmptoolkit-permission`: `ExplanationPolicy` chooses which of nine moments stop the flow (before the first

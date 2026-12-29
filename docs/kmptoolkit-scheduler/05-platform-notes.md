@@ -91,6 +91,9 @@ system prompt. Scheduling while authorization is **denied** returns
 provisional authorization does deliver notifications quietly, so refusing either would throw away
 an alarm the OS would have honored.
 
+`AlarmDelivery.AlarmClock` needs an `AlarmClockEngine`; whatever that engine uses (an `Info.plist` usage description,
+an authorization of its own) is its requirement, not this module's.
+
 ## Delivery guarantees
 
 ### Android

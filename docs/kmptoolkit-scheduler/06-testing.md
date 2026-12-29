@@ -111,7 +111,8 @@ For reference when judging whether a behavior is already guaranteed:
   the derived and configured intent scheme, the intent round trip, and receiver dispatch for a
   matching type, an unknown type, an unregistered process, and an unrelated intent.
 
-- **`iosTest`** — the 64-pending-request pre-check of the iOS scheduler against a fake notification
+- **`iosTest`** — the alarm-clock seam against a fake engine and center (every unavailable reason with both fallbacks,
+  one id never armed twice, cancellation and a concurrent cancel); the 64-pending-request pre-check of the iOS scheduler against a fake notification
   center: below the cap, a new request at the cap refused, re-scheduling a pending id at the cap
   accepted, a cancel freeing room, and concurrent requests (also across scheduler instances) at 63
   pending admitting exactly one; an exception from inside the critical section (a throwing

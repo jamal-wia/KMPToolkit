@@ -64,11 +64,43 @@ it must not capture UI objects.
 public fun createAlarmScheduler(
     soundResolver: AlarmSoundResolver = AlarmSoundResolver { null },
     config: AlarmSchedulerConfig = AlarmSchedulerConfig(),
+    alarmClockEngine: AlarmClockEngine? = null,
 ): AlarmScheduler
 ```
 
 Creates the `UNUserNotificationCenter`-backed scheduler. No handlers: iOS runs none of your code at
-fire time. It never requests notification authorization — that stays your app's call.
+fire time. It never requests notification authorization — that stays your app's call. `alarmClockEngine` arms
+`AlarmDelivery.AlarmClock` alarms; without one they are `NotConfigured`.
+
+### `AlarmClockEngine` (iOS)
+
+```kotlin
+public interface AlarmClockEngine {
+    public suspend fun schedule(alarm: ScheduledAlarm): AlarmClockUnavailable?
+    public suspend fun cancel(ids: List<String>)
+}
+```
+
+| Member | Contract of an implementation |
+|---|---|
+| `schedule` | Arms `alarm`, replacing what the engine holds under `alarm.id`; returns `null` on success, otherwise why nothing was armed. A call that returns a reason or throws, cancellation included, leaves the new alarm unarmed and should leave an earlier one as it was. Never prompts and never throws for a platform refusal. |
+| `cancel` | Removes the alarms with these ids, ignoring ids it holds none for. Never throws for a platform refusal. |
+
+Both are called while the scheduler holds its process-wide lock: they never overlap, and they must not call back into an
+`AlarmScheduler`.
+
+What the scheduler does around it:
+
+- An alarm clock the engine accepts answers `AlarmClock`, and the pending notification of the id is removed. The
+  notification permission and the 64-request cap are not consulted.
+- A refusal with `AlarmClockFallback.Fail` answers `Failed(AlarmClockNotAvailable(reason))` and changes nothing.
+- A refusal with `AlarmClockFallback.Standard` arms the notification, then removes the engine's alarm of the id and
+  answers `FellBack(reason, Exact)`. If the notification cannot be armed, the answer is its `Failed` and the engine's
+  earlier alarm stays.
+- A `Standard` alarm that was armed removes the engine's alarm of the id.
+- `cancel` and `cancelAll` clear both kinds.
+- A cancellation that lands after the new alarm was armed, while the other kind is being removed, does not undo it: the
+  id is never left armed twice.
 
 ## `AlarmScheduler`
 

@@ -25,10 +25,10 @@ already armed replaces it, so a reconcile pass is idempotent and cheap.
 
 `ScheduledAlarm.delivery` is set per alarm:
 
-| Delivery | Use for | Android |
-|---|---|---|
-| `AlarmDelivery.Standard` (default) | reminders, nudges, deadlines | `setExactAndAllowWhileIdle` |
-| `AlarmDelivery.AlarmClock()` | something the user set as an alarm and expects to wake them | `setAlarmClock` |
+| Delivery | Use for | Android | iOS |
+|---|---|---|---|
+| `AlarmDelivery.Standard` (default) | reminders, nudges, deadlines | `setExactAndAllowWhileIdle` | local notification |
+| `AlarmDelivery.AlarmClock()` | something the user set as an alarm and expects to wake them | `setAlarmClock` | your `AlarmClockEngine` |
 
 An alarm clock is the strongest request Android has: the system does not move it and leaves low-power modes to
 deliver it. It is also visible (the system may show it as the next alarm, and tapping that opens your
@@ -45,6 +45,25 @@ val result: AlarmScheduleResult = scheduler.schedule(
     alarm.copy(delivery = AlarmDelivery.AlarmClock(whenUnavailable = AlarmClockFallback.Fail)),
 )
 ```
+
+## Alarm clocks on iOS
+
+A local notification is silenced by Focus and the mute switch; an alarm clock needs another mechanism (AlarmKit, iOS
+26+), which is Swift-only and which this module does not include. Pass your own `AlarmClockEngine` to use one:
+
+```kotlin
+val scheduler: AlarmScheduler = createAlarmScheduler(alarmClockEngine = MyAlarmClockEngine())
+```
+
+Without an engine every alarm clock is `NotConfigured`: with the default fallback it is armed as a notification and
+answered `FellBack(NotConfigured, Exact)`.
+
+The engine arms and cancels, the scheduler does the rest: one id is one alarm across the engine and the notifications
+(the new one is armed first, then the other kind is removed), `cancel` clears both, and an alarm the engine takes needs
+neither notification permission nor one of the 64 pending places. The engine must not prompt for its permission from
+`schedule`; request it where it makes sense in your app and answer `PermissionNotRequested` until then. Its contract is
+in the [API reference](04-api-reference.md#alarmclockengine-ios). If a later version of your app stops passing an engine,
+cancel its alarms first: a scheduler without it cannot remove them.
 
 ## Ringing (Android)
 
