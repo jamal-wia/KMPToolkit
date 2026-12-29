@@ -54,7 +54,10 @@ public sealed interface AlarmClockUnavailable {
     /** The OS version has no alarm-clock mechanism the library or the engine can use. */
     public data object UnsupportedOsVersion : AlarmClockUnavailable
 
-    /** iOS: no `AlarmClockEngine` was passed, or the app's `Info.plist` lacks the key the engine needs. */
+    /**
+     * iOS: no `AlarmClockEngine` was passed, or the app lacks something the engine needs, such as an
+     * `Info.plist` key or a widget extension.
+     */
     public data object NotConfigured : AlarmClockUnavailable
 
     /** The permission has not been asked for yet; `schedule` never shows the prompt itself. */

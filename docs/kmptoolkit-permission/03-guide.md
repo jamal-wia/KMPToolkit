@@ -484,6 +484,9 @@ controller through such a parameter, say — answers `Unavailable` and shows not
 
 ## Alarms (iOS 26+)
 
+With [`kmptoolkit-scheduler-ringing`](../kmptoolkit-scheduler-ringing/03-guide.md#with-kmptoolkit-permission), use its
+adapter instead: it is Kotlin only, and you write none of the Swift below.
+
 `IosPermission.Alarms` is the AlarmKit authorization. AlarmKit has a Swift API only and Kotlin cannot call
 it, so the app implements `IosAlarmAuthorization` in Swift, and this module stays free of Swift for everyone
 who does not schedule alarms. In the app target, with `Shared` standing for your Kotlin framework (which

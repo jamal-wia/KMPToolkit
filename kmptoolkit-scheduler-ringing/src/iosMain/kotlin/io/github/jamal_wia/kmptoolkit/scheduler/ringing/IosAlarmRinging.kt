@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.scheduler.ringing
 
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInheritanceApi
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.scheduler.AlarmClockEngine
 import io.github.jamal_wia.kmptoolkit.scheduler.AlarmClockUnavailable
@@ -39,7 +40,10 @@ import platform.Foundation.timeIntervalSince1970
  *
  * The app needs `NSAlarmKitUsageDescription` in `Info.plist`, and a widget extension for alarms with a
  * snooze or a countdown.
+ *
+ * Only this library implements it, so implementing it requires opting in to [ToolkitInheritanceApi].
  */
+@SubclassOptInRequired(ToolkitInheritanceApi::class)
 public interface IosAlarmRinging : AlarmRinging {
 
     /**
@@ -115,6 +119,7 @@ private const val MINIMUM_LEAD_MILLIS: Long = 1_000
  */
 private val alarmKitLock: Mutex = Mutex()
 
+@OptIn(ToolkitInheritanceApi::class)
 internal class AlarmKitRinging(
     private val scheduler: () -> AlarmScheduler,
     private val presentations: RingPresentationResolver,

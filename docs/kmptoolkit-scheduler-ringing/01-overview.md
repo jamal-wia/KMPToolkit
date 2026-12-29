@@ -19,9 +19,9 @@ dependency. On iOS the system draws the alarm and decides how long it sounds. Se
 
 ## What this is not
 
-- Not a scheduler: it keeps no list of alarms, and after a reboot the app re-arms from its own.
-- Not repeating alarms in the shared API: the app arms the next occurrence. iOS can also repeat weekly through
-  `IosAlarmRinging.schedule`.
+- Not a scheduler: it keeps no list of alarms. After an Android reboot the app re-arms from its own.
+- Not repeating alarms in the shared API: see [repeating alarms](03-guide.md#repeating-alarms), which arms the next
+  occurrence on Android and repeats weekly through `IosAlarmRinging.schedule` on iOS.
 - Not for plain reminders: `kmptoolkit-scheduler` alone is enough, and adds no components to your app.
 
 ## Testing

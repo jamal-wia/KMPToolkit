@@ -4,9 +4,9 @@
 logic run in a plain unit test, without a device.
 
 ```kotlin
-dependencies {
-    implementation("io.github.jamal-wia:kmptoolkit-scheduler-ringing")
-    testImplementation("io.github.jamal-wia:kmptoolkit-scheduler-ringing-testing")
+commonTest.dependencies {
+    implementation(project.dependencies.platform("io.github.jamal-wia:kmptoolkit-bom:<version>"))
+    implementation("io.github.jamal-wia:kmptoolkit-scheduler-ringing-testing")
 }
 ```
 
@@ -72,6 +72,9 @@ val ringing = FakeAlarmRinging(presentation = myPresentations, scheduler = sched
 | `clearRecordings()` | Drops the recorded calls only. |
 
 ## What it does not do
+
+It implements `AlarmRinging` only. Code that uses `AndroidAlarmRinging.ringing` or `IosAlarmRinging` needs a small fake
+of your own, which opts in to `ToolkitInheritanceApi`; better, have such code ask for the narrow thing it uses.
 
 It makes no sound, shows nothing, has no time limit of a ring and ignores platform options. A snooze is kept in
 `snoozed`; it is not armed on the scheduler. The fake may be used from several coroutines; the scheduler and resolver you

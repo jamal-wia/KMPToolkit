@@ -22,6 +22,10 @@ public interface AlarmRinging {
 | `isRinging` | Whether `id` rings now. On iOS known only while the app's process runs. |
 | `readiness` | What is missing for a full ring on this device; empty when nothing is. |
 
+`RingPlatformOptions`, `AndroidAlarmRinging` and `IosAlarmRinging` are implemented by this library only: implementing
+one requires the `ToolkitInheritanceApi` opt-in of `kmptoolkit-core`, because a release may add members to it.
+`AlarmRinging` is open.
+
 ## RingPresentationResolver
 
 ```kotlin
@@ -53,7 +57,7 @@ return quickly, and it must not throw: an alarm that cannot be presented may not
 
 ## RingPlatformOptions
 
-A marker for the options of one platform. Its implementations are types of this module.
+A marker for the options of one platform. Its implementations are types of this module; see the opt-in above.
 
 ## RingingProblem
 
@@ -100,7 +104,7 @@ the alarm's own notification title and body and no buttons, stopped by touching 
 |---|---|
 | `channel: RingChannel` | Channel of a ringing alarm; silent. |
 | `fallbackChannel: RingChannel` | Channel with the alarm sound, used without the service. Another id than `channel`'s. |
-| `notificationId: Int` | Not 0. Used without a tag for the newest alarm, with the alarm's id as tag for the others. |
+| `notificationId: Int` | Not 0. Used without a tag for the oldest ringing alarm, with the alarm's id as tag for the others and for the fallback. |
 | `smallIcon: Int` | Drawable resource. |
 | `snoozeIdSuffix: String` | `#snooze` by default. `<another id> + suffix` is reserved; keep it across app versions. |
 
@@ -114,7 +118,7 @@ the alarm's own notification title and body and no buttons, stopped by touching 
 | `fadeIn: Duration` | zero | Time to full volume. |
 | `vibration: RingVibration` | `Default` | `Default`, `Pattern(timingsMillis)` (off, on, off, on...) or `None`. |
 | `screen: RingScreen` | `BuiltIn` | `BuiltIn` (the library's screen), `Custom(pendingIntent)` or `None`. |
-| `limit: RingLimit?` | `null` | `RingLimit(after, action)`, `action` being `Stop` or `Snooze`. |
+| `limit: RingLimit?` | `null` | `RingLimit(after, action)`, `action` being a `RingLimitAction`: `Stop` or `Snooze`. |
 
 A negative or infinite `fadeIn`, a limit that is not positive and finite, and a pattern that never vibrates throw
 `IllegalArgumentException`.
@@ -128,7 +132,7 @@ broadcast of an alarm or a button waits for it five seconds at most. Every event
 | Event | When |
 |---|---|
 | `Started(ringing)` | An alarm began to ring, or was resumed after its process died. |
-| `Stopped(id, by)` | It ended without a snooze: `Request`, `Cancel`, `Button` (notification or built-in screen), `Limit` or `NothingToShow`. |
+| `Stopped(id, by)` | It ended without a snooze; `by` is an `AlarmStopReason`: `Request`, `Cancel`, `Button` (notification or built-in screen), `Limit` or `NothingToShow`. |
 | `Snoozed(id, snooze, untilEpochMillis, result)` | A snooze was armed; `snooze` scheduled again restores it. |
 | `SnoozeRefused(id, result)` | No snooze could be armed; it keeps ringing. Repeats with each period of a snoozing limit. |
 | `Degraded(id, problems, onlyNotification)` | It does not ring in full; `onlyNotification` for the fallback. |
@@ -187,7 +191,7 @@ public interface IosAlarmRinging : AlarmRinging {
 | `AlarmKitCountdown` | `title`, `preAlert`, `pause` |
 | `AlarmKitPause` | `pauseLabel`, `pausedTitle`, `resumeLabel` |
 | `AlarmKitCustomButton` | `label`, `systemImageName`, `intent`; replaces the snooze button, the snooze duration stays |
-| `AlarmKitAlarmState` | `uuid`, `state` (`Scheduled`, `Countdown`, `Paused`, `Alerting`) |
+| `AlarmKitAlarmState` | `uuid`, `state`: an `AlarmKitState` (`Scheduled`, `Countdown`, `Paused`, `Alerting`) |
 
 ### alarmKitIdentifier
 
