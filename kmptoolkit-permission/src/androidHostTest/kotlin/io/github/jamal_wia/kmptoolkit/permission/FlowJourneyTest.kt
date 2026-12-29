@@ -97,6 +97,7 @@ class FlowJourneyTest {
             flow.refresh(),
             "back from settings with nothing changed",
         )
+        assertEquals(3, host.launchCount, "the return asks once, for \"Ask every time\"")
         assertEquals(
             PermissionFlowState.NotGranted(NotGrantedReason.StillMissingAfterSettings(ExplanationMoment.SettingsOnly)),
             flow.explanationAccepted(),
@@ -110,7 +111,7 @@ class FlowJourneyTest {
         shadowOf(application).grantPermissions(camera)
         assertEquals(PermissionFlowState.Granted, flow.refresh())
         assertEquals(PermissionFlowState.Granted, flow.start())
-        assertEquals(2, host.launchCount, "a granted permission shows nothing")
+        assertEquals(3, host.launchCount, "a granted permission shows nothing")
     }
 
     @Test

@@ -57,6 +57,14 @@ when (val state = flow.start()) {
 - **Android 11+ background location stops at `BeforeSettingsScreen`** by default, because asking leaves
   the app. So do the other requests that open a screen.
 - **Switched-off services are ignored** unless the policy says otherwise, as before.
+- **Android asks again from `PermanentlyDenied`.** `request` now asks the system for a runtime permission
+  in that state, because "Ask every time" picked in settings reads the same. A permanent denial is
+  answered with nothing on screen and the status stays. So request on a user's action only: a request made
+  from a resume callback can repeat without end; on resume use `check`, `observe` or `flow.refresh()`.
+- **A return from settings can show a dialog.** After a settings-only trip on Android, `refresh()` makes
+  that one request before the flow reports "still missing". Do not cancel `refresh()` because the screen
+  paused; see [`03-guide.md`](03-guide.md#returning-from-settings). With `settingsOnly = false`, `start()`
+  makes that request instead.
 
 ## New cases
 
@@ -67,9 +75,9 @@ exhaustive `when` without `else` over `CommonPermission`, `DeviceService`, `Perm
 
 ## Custom controllers
 
-`availability`, `requestSurface` and `openServiceSettings` have default bodies, so your own
+`availability`, `requestSurface`, `mayPromptWhenPermanentlyDenied` and `openServiceSettings` have default bodies, so your own
 `PermissionController` and decorators compile unchanged. A decorator around a real controller must forward
-all three: one that uses `by delegate` does, one written member by member gets the defaults and the flow then
+all four: one that uses `by delegate` does, one written member by member gets the defaults and the flow then
 shows wrong moments.
 
 ## Android

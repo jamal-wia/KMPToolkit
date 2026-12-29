@@ -29,8 +29,8 @@ import org.robolectric.shadows.ShadowActivity
  * the real host and a real activity, with the activity recreated (a configuration change) at every point
  * of each of two dialogs: before the pause, while paused behind the dialog, between the answer and the
  * resume, and after the resume. Every combination must read `Denied(explainFirst = true)` after the first
- * refusal, `PermanentlyDenied` after the second, show exactly two dialogs, and show none for a third
- * request.
+ * refusal, `PermanentlyDenied` after the second and show exactly two dialogs; a third request asks the
+ * system again, whose instant refusal leaves it `PermanentlyDenied`.
  */
 @RunWith(AndroidJUnit4::class)
 class RecreationAtEveryStepJourneyTest {
@@ -96,8 +96,8 @@ class RecreationAtEveryStepJourneyTest {
             assertEquals(PermissionStatus.Denied(explainFirst = true), dialog(first % 4, rationaleAfter = true), "$tag: after the first refusal")
             assertEquals(PermissionStatus.PermanentlyDenied, dialog(second % 4, rationaleAfter = false), "$tag: after the second refusal")
             assertEquals(2, host.launches, "$tag: dialogs shown")
-            assertEquals(PermissionStatus.PermanentlyDenied, controller.request(CommonPermission.Camera), "$tag: third request")
-            assertEquals(2, host.launches, "$tag: the third request showed a dialog")
+            assertEquals(PermissionStatus.PermanentlyDenied, dialog(recreateAt = 2, rationaleAfter = false), "$tag: third request")
+            assertEquals(3, host.launches, "$tag: the third request asks the system once")
         } finally {
             access.release()
             screen.close()

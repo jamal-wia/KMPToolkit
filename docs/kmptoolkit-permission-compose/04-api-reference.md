@@ -18,7 +18,9 @@ public fun rememberPermissionRequestFlow(
 A flow scoped to the composition, saved with it and restored through `restore()` and `refresh()`. A
 change of `permission` gives a new flow at `Idle`; a change of the other flow inputs gives one carrying
 the previous state on, built after a running request has finished. `refreshOnResume` calls `refresh()`
-on every lifecycle resume; without it a restored flow is still refreshed on resume while it is at `Idle`. See the [guide](03-guide.md#the-remembered-flow).
+on every lifecycle resume; without it a restored flow is still refreshed on resume while it is at `Idle`.
+Such a `refresh()` is cancelled on pause, except while it is `Requesting`: after a settings trip on
+Android it may show one dialog, which pauses the screen. See the [guide](03-guide.md#the-remembered-flow).
 
 ## `PermissionExplanationHost`
 

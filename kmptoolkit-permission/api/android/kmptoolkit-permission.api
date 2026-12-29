@@ -659,6 +659,7 @@ public final class io/github/jamal_wia/kmptoolkit/permission/PermissionAvailabil
 public abstract interface class io/github/jamal_wia/kmptoolkit/permission/PermissionController {
 	public fun availability (Lio/github/jamal_wia/kmptoolkit/permission/Permission;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun check (Lio/github/jamal_wia/kmptoolkit/permission/Permission;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun mayPromptWhenPermanentlyDenied (Lio/github/jamal_wia/kmptoolkit/permission/Permission;)Z
 	public abstract fun observe (Lio/github/jamal_wia/kmptoolkit/permission/Permission;)Lkotlinx/coroutines/flow/Flow;
 	public fun openServiceSettings (Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;)Z
 	public abstract fun openSettings (Lio/github/jamal_wia/kmptoolkit/permission/Permission;)Z
@@ -669,6 +670,7 @@ public abstract interface class io/github/jamal_wia/kmptoolkit/permission/Permis
 
 public final class io/github/jamal_wia/kmptoolkit/permission/PermissionController$DefaultImpls {
 	public static fun availability (Lio/github/jamal_wia/kmptoolkit/permission/PermissionController;Lio/github/jamal_wia/kmptoolkit/permission/Permission;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun mayPromptWhenPermanentlyDenied (Lio/github/jamal_wia/kmptoolkit/permission/PermissionController;Lio/github/jamal_wia/kmptoolkit/permission/Permission;)Z
 	public static fun openServiceSettings (Lio/github/jamal_wia/kmptoolkit/permission/PermissionController;Lio/github/jamal_wia/kmptoolkit/permission/DeviceService;)Z
 	public static fun requestSurface (Lio/github/jamal_wia/kmptoolkit/permission/PermissionController;Lio/github/jamal_wia/kmptoolkit/permission/Permission;Lio/github/jamal_wia/kmptoolkit/permission/PermissionStatus;)Lio/github/jamal_wia/kmptoolkit/permission/RequestSurface;
 }

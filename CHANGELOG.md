@@ -18,6 +18,19 @@ reshaped around the moments an app explains. Migration recipes:
 
 ### Breaking
 
+- `kmptoolkit-permission` (Android): behaviour change. `request` (single and several) now asks the system for a runtime
+  permission that reads `PermanentlyDenied`, because "Ask every time" picked in system settings reads the same and the
+  dialog does appear then. A permanent denial is answered at once with nothing on screen, the status stays
+  `PermanentlyDenied` and nothing is stored. Code that relied on such a request never reaching the system (or the
+  `PermissionRequestHost`) sees it now. Roles, special accesses, device admins and the notification switch are
+  unchanged.
+- `kmptoolkit-permission`: behaviour change. After a settings-only trip, `PermissionRequestFlow.refresh()` and `start()`
+  make one request before reporting "still missing after settings" when the status is still `PermanentlyDenied` and the
+  permission may prompt (Android runtime dialog permissions), so `refresh()` can show a dialog there. New:
+  `PermissionController.mayPromptWhenPermanentlyDenied` (default `false`; a decorator forwards it). With
+  `ExplanationPolicy(settingsOnly = false)`, `start()` makes that request instead. Call `request` on a user's action
+  only: from a resume callback it can now repeat without end.
+- `kmptoolkit-permission-testing`: new `FakePermissionController.setMayPromptWhenPermanentlyDenied`, off by default.
 - `kmptoolkit-audio-recorder`: `AudioRecorder` is rebuilt. `prepare(RecordingRequest)` returns `PreparedRecording`;
   `stop()` returns `RecordingResult`; `levelSamples` is replaced by `levelReadings`; `audio`, `events`, `input` and
   `processing` are new; implementing the interface needs the `ToolkitInheritanceApi` opt-in.

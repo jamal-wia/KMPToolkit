@@ -38,6 +38,11 @@ internal class ScriptedPermissionController(
     /** What [availability] answers. */
     var availability: PermissionAvailability = PermissionAvailability.Available
 
+    /** What [mayPromptWhenPermanentlyDenied] answers; `true` is an Android runtime dialog permission. */
+    var mayPrompt: Boolean = false
+
+    override fun mayPromptWhenPermanentlyDenied(permission: Permission): Boolean = mayPrompt
+
     /** What [requestSurface] answers; `null` is the interface default. */
     var surface: RequestSurface? = null
 

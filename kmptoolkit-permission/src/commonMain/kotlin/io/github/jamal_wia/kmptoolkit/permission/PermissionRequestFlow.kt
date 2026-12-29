@@ -61,6 +61,9 @@ import kotlinx.coroutines.flow.StateFlow
  * | any other but `AwaitingReturnFromSettings` | `start()` | what the fresh read decides; a request goes to `Requesting`, then the answer |
  * | `AwaitingExplanation(StillMissingAfterSettings)` | `start()`, the same obstacle | the same question |
  * | `AwaitingReturnFromSettings` | `start()` | as `refresh()`, except that where a request is what is left it is made |
+ * | `AwaitingReturnFromSettings` | `start()` / `refresh()`, still settings only, `PermanentlyDenied` and [PermissionController.mayPromptWhenPermanentlyDenied] | `Requesting(SystemDialog)`, then the answer; `PermanentlyDenied` again is still missing after settings |
+ * | that `Requesting` | caller cancelled, or the controller throws | still missing after settings, per the policy; the exception reaches the caller |
+ * | any but `Requesting` | `start()` ending at `NotGranted(PermanentlyDenied)`, `mayPromptWhenPermanentlyDenied` | `Requesting(SystemDialog)`, then the answer |
  * | `AwaitingExplanation` | `explanationAccepted()`, the obstacle changed | what the fresh read decides |
  * | `AwaitingExplanation`, next `SystemDialog` / `SystemScreen` | `explanationAccepted()` | `Requesting`, then the answer |
  * | `AwaitingExplanation`, next `AppSettings` / `ServiceSettings` | `explanationAccepted()` | `AwaitingReturnFromSettings`, and the screen is opened; if it cannot be, `NotGranted(SettingsUnavailable)` |
@@ -87,7 +90,10 @@ import kotlinx.coroutines.flow.StateFlow
  * fact itself (`Restricted`, `HardwareAbsent`, `ServiceDisabled`) where nothing could be done, and
  * `NotGranted(Declined(moment))` otherwise.
  *
- * [refresh] never shows system UI and never discards a decision the user made: a
+ * [refresh] shows system UI in one case only, once per return from Settings: a permission that may
+ * still prompt although it reads [PermissionStatus.PermanentlyDenied] ("Ask every time" on Android) is
+ * asked before the flow reports it still missing. Do not cancel that call because the screen paused:
+ * the dialog itself pauses it. [refresh] never discards a decision the user made: a
  * [PermissionFlowState.NotGranted] stays until [start] or [reset], unless the permission was granted
  * meanwhile or the fact it reports is gone. Every method that does not apply to the current state is a no-op returning the unchanged
  * state, because taps and lifecycle callbacks arrive out of order and twice.
@@ -145,7 +151,11 @@ public class PermissionRequestFlow(
 
     /**
      * Runs the decision from the top, on a user's tap: finishes at once, stops for an explanation, or
-     * shows the system UI. The only method besides [explanationAccepted] that can show it.
+     * shows the system UI. The other methods that can show it are [explanationAccepted] and, on the
+     * return from Settings only, [refresh].
+     *
+     * Where the policy sends nobody to Settings (`settingsOnly = false`) and the permission may prompt
+     * although permanently denied, the tap asks once; an unchanged denial ends where it would have.
      *
      * @return the state reached.
      */
@@ -153,6 +163,9 @@ public class PermissionRequestFlow(
         val current: PermissionFlowState = before.state
         if (current is PermissionFlowState.Requesting) return@onTap current
         val reading: Reading = read()
+        if (current is PermissionFlowState.AwaitingReturnFromSettings && asksAgain(current.trip, reading)) {
+            return@onTap askAgain(before, current.trip, reading)
+        }
         val decision: Decision = when {
             current is PermissionFlowState.AwaitingReturnFromSettings -> afterTrip(current.trip, reading)
             current is PermissionFlowState.AwaitingExplanation && current.stillMissingStands(reading) ->
@@ -160,7 +173,11 @@ public class PermissionRequestFlow(
             else -> decisionFor(reading.obstacle)
         }
         when (decision) {
-            is Decision.Show -> moveFrom(before, decision.state)
+            is Decision.Show -> if (asksOnTap(decision, reading)) {
+                prompt(before, RequestSurface.SystemDialog)
+            } else {
+                moveFrom(before, decision.state)
+            }
             is Decision.Prompt -> prompt(before, decision.surface)
         }
     }
@@ -221,8 +238,11 @@ public class PermissionRequestFlow(
     }
 
     /**
-     * Brings the state up to date with the OS without ever showing system UI: for coming back to the
-     * foreground. Resolves a pending settings trip, follows grants and revocations made elsewhere, and
+     * Brings the state up to date with the OS: for coming back to the foreground. It shows no system UI,
+     * with one exception: on the return from Settings, a permission that still reads
+     * [PermissionStatus.PermanentlyDenied] but may prompt
+     * ([PermissionController.mayPromptWhenPermanentlyDenied]) is requested once, and this suspends until
+     * that is answered. Resolves a pending settings trip, follows grants and revocations made elsewhere, and
      * keeps a [PermissionFlowState.NotGranted] the user chose.
      *
      * A no-op while [PermissionFlowState.Requesting].
@@ -232,6 +252,9 @@ public class PermissionRequestFlow(
         val current: PermissionFlowState = before.state
         if (current is PermissionFlowState.Requesting) return current
         val reading: Reading = read()
+        if (current is PermissionFlowState.AwaitingReturnFromSettings && asksAgain(current.trip, reading)) {
+            return askAgain(before, current.trip, reading) ?: mutableState.value.state
+        }
         val next: PermissionFlowState? = when (current) {
             PermissionFlowState.Idle -> currentGrant(reading)
             PermissionFlowState.Granted, PermissionFlowState.Limited ->
@@ -286,6 +309,45 @@ public class PermissionRequestFlow(
         }
         return Decision.Show(stillMissing)
     }
+
+    /**
+     * A tap that would only end at "permanently denied", with a policy that sends nobody to Settings, for
+     * a permission that may still prompt: the app may have sent the user there itself, and picked "Ask
+     * every time" leaves the status as it was. Only for [start]: [refresh] stays silent, so no loop.
+     */
+    private fun asksOnTap(decision: Decision.Show, reading: Reading): Boolean =
+        decision.state == PermissionFlowState.NotGranted(NotGrantedReason.PermanentlyDenied) &&
+            reading.status == PermissionStatus.PermanentlyDenied &&
+            controller.mayPromptWhenPermanentlyDenied(permission)
+
+    /**
+     * Whether a return from Settings for [trip] leaves something only asking can tell: "Ask every time"
+     * reads like the permanent denial that sent the user there.
+     */
+    private fun asksAgain(trip: ExplanationMoment, reading: Reading): Boolean =
+        trip == ExplanationMoment.SettingsOnly &&
+            reading.obstacle == Obstacle.SettingsOnly &&
+            reading.status == PermissionStatus.PermanentlyDenied &&
+            controller.mayPromptWhenPermanentlyDenied(permission)
+
+    /**
+     * The one request of a return from Settings. A request that ends without an answer still ends the
+     * trip as still missing: left at `AwaitingReturnFromSettings`, the next resume would ask again, and
+     * the dialog itself causes one. `null` when [from] was superseded.
+     */
+    private suspend fun askAgain(from: Published, trip: ExplanationMoment, reading: Reading): PermissionFlowState? =
+        prompt(
+            from = from,
+            surface = RequestSurface.SystemDialog,
+            unanswered = shown(afterTrip(trip, reading)),
+            answered = { answer: PermissionStatus ->
+                if (answer == PermissionStatus.PermanentlyDenied) {
+                    shown(afterTrip(trip, readingOf(answer)))
+                } else {
+                    afterAnswer(answer, RequestSurface.SystemDialog)
+                }
+            },
+        )
 
     /** A decision as [refresh] may apply it: never a request. */
     private fun shown(decision: Decision): PermissionFlowState = when (decision) {
@@ -343,16 +405,22 @@ public class PermissionRequestFlow(
     /**
      * Shows the system UI and maps the answer. [PermissionFlowState.Requesting] is published before
      * suspending, and only over the state the caller observed; `null` when that state was superseded.
+     * [unanswered] replaces it when the request ends without an answer, [answered] maps the answer.
      */
-    private suspend fun prompt(from: Published, surface: RequestSurface): PermissionFlowState? {
+    private suspend fun prompt(
+        from: Published,
+        surface: RequestSurface,
+        unanswered: PermissionFlowState = settledForSaving(PermissionFlowState.Requesting(surface)),
+        answered: suspend (PermissionStatus) -> PermissionFlowState = { answer -> afterAnswer(answer, surface) },
+    ): PermissionFlowState? {
         val requesting = Published(PermissionFlowState.Requesting(surface))
         if (!mutableState.compareAndSet(from, requesting)) return null
         val next: PermissionFlowState = try {
-            afterAnswer(controller.request(permission), surface)
+            answered(controller.request(permission))
         } catch (failure: Throwable) {
             // Nothing was decided and nobody is left to receive an answer; left at Requesting, the flow
             // could never move again. A system screen outlives its caller, so it stays a pending trip.
-            mutableState.compareAndSet(requesting, Published(settledForSaving(requesting.state)))
+            mutableState.compareAndSet(requesting, Published(unanswered))
             throw failure
         }
         return moveFrom(requesting, next) ?: mutableState.value.state

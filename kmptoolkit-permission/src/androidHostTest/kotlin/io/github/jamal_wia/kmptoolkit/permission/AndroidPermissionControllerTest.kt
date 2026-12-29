@@ -387,15 +387,15 @@ class AndroidPermissionControllerTest {
     }
 
     @Test
-    fun `requesting a permanently denied permission shows no dialog`() = runTest {
+    fun `requesting a permanently denied permission asks the system and keeps it permanent`() = runTest {
         deny(Manifest.permission.CAMERA)
         markRefusedOnce(CommonPermission.Camera)
-        val host = StubHost()
+        val host = StubHost(granted = false)
 
         val status: PermissionStatus = handler(host = host).request(CommonPermission.Camera)
 
         assertEquals(PermissionStatus.PermanentlyDenied, status)
-        assertEquals(0, host.launchCount)
+        assertEquals(1, host.launchCount)
     }
 
     @Test

@@ -54,6 +54,9 @@ own tests:
   nothing is shown unless `setRequestSurface` says otherwise, because only some platforms and permissions
   can widen a limited grant: `scriptRequest` alone changes nothing there. To model a widening dialog,
   call `setRequestSurface(permission, RequestSurface.SystemDialog)` too.
+- **"Ask every time" is opt-in.** After `setMayPromptWhenPermanentlyDenied(permission, true)` the fake
+  answers `mayPromptWhenPermanentlyDenied` with `true`, and a `request` from `PermanentlyDenied` takes the
+  `scriptRequest` answer (without one the status stays, as with a real permanent denial). Off by default.
 - **`requestSurface` agrees with `request`.** A status that shows no UI reads `None`; otherwise it is what
   was scripted, or `SystemDialog` from `NotDetermined` and `Denied`.
 - **The device is scripted apart from the grant.** `setAvailability` changes no status, and it is per

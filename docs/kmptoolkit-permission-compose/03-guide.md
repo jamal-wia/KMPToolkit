@@ -12,6 +12,8 @@ The flow itself, its states and its policy, are covered in
   composition is already resumed. A permission already held therefore makes a new flow `Granted` without
   `start()`. A restored flow is refreshed even with `refreshOnResume = false`: on each resume while it is at `Idle`, so that
   the answer to a dialog that was up during a recreation is picked up.
+- One `refresh()` can show a dialog: the request made on the return from settings for a permission set
+  to "Ask every time" (Android). The pause that dialog causes does not cancel it.
 - A change of `permission` gives a new flow at `Idle`. A change of `controller`, `policy` or
   `requiresFullAccess` gives a new flow that carries the previous state on, so **pass the same
   controller instance on every recomposition** (remember it, or take it from your dependency graph).
@@ -48,8 +50,16 @@ PermissionExplanationHost(viewModel.microphone, scope = viewModel.viewModelScope
 }
 ```
 
-Also call `refresh()` when the screen resumes, for example with `LifecycleResumeEffect`; only
-`rememberPermissionRequestFlow` does it for you.
+Also call `refresh()` when the screen resumes; only `rememberPermissionRequestFlow` does it for you.
+Launch it in the `ViewModel`'s scope and do not cancel it on pause: after a settings trip on Android
+`refresh()` may make one request, and its dialog pauses the screen.
+
+```kotlin
+LifecycleResumeEffect(viewModel) {
+    viewModel.onScreenResumed() // viewModelScope.launch { microphone.refresh() }
+    onPauseOrDispose {} // nothing to cancel: the dialog of that request is itself a pause
+}
+```
 
 ## The explanation request
 
