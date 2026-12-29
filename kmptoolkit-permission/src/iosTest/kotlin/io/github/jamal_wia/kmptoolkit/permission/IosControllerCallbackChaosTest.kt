@@ -43,7 +43,10 @@ class IosControllerCallbackChaosTest {
         port: ChaosIosAuthorizationPort,
         logger: Logger = NoopLogger,
         hasKey: (String) -> Boolean = { true },
-    ): PermissionController = IosPermissionController(logger, IosPermissionOptions(), hasKey, port)
+    ): PermissionController {
+        val options = IosPermissionOptions(alarmAuthorization = port.alarmAuthorization)
+        return IosPermissionController(logger, options, hasKey, port, hasAlarmKit = true)
+    }
 
     private fun TestScope.collecting(
         controller: PermissionController,
@@ -422,7 +425,7 @@ class IosControllerCallbackChaosTest {
         CommonPermission.AudioLibrary, CommonPermission.BluetoothConnect, CommonPermission.PhotoLibrary,
         CommonPermission.PhotoLibraryAdd, CommonPermission.Contacts, CommonPermission.Calendar,
         CommonPermission.MotionActivity, IosPermission.Tracking, IosPermission.SpeechRecognition,
-        IosPermission.Reminders, IosPermission.FocusStatus,
+        IosPermission.Reminders, IosPermission.FocusStatus, IosPermission.Alarms,
     )
 
     @Test

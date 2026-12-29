@@ -45,7 +45,8 @@ public class FakePermissionController(
 
 It works with every `Permission` — `CommonPermission` in shared tests, `AndroidPermission` and
 `IosPermission` in platform tests — and models the OS in the ways that matter, each asserted by its
-own tests:
+own tests. `IosPermission.Alarms` is scripted like any other entry: the fake needs no
+`IosAlarmAuthorization`.
 
 - **A request changes the status.** The `check` that follows a `request` agrees with what the request
   returned.

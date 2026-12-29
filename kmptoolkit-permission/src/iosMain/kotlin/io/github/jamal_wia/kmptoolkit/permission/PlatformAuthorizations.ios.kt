@@ -270,7 +270,14 @@ internal fun isIosAtLeast(major: Long, minor: Long = 0): Boolean =
     }
 
 /** Whether the app's `Info.plist` has [key] — the purpose string a request for it requires. */
-internal fun hasInfoPlistKey(key: String): Boolean = NSBundle.mainBundle.objectForInfoDictionaryKey(key) != null
+internal fun hasInfoPlistKey(key: String): Boolean =
+    declaresPurpose(key, NSBundle.mainBundle.objectForInfoDictionaryKey(key))
+
+/** Whether [value] under [key] counts as present. AlarmKit refuses to schedule with an empty purpose string. */
+internal fun declaresPurpose(key: String, value: Any?): Boolean =
+    if (key == ALARM_USAGE_DESCRIPTION_KEY) (value as? String)?.isNotBlank() == true else value != null
+
+internal const val ALARM_USAGE_DESCRIPTION_KEY: String = "NSAlarmKitUsageDescription"
 
 /** The keys of the app's `NSLocationTemporaryUsageDescriptionDictionary`; empty when the entry is absent or not a dictionary. */
 internal fun temporaryUsagePurposeKeysInInfoPlist(): Set<String> =

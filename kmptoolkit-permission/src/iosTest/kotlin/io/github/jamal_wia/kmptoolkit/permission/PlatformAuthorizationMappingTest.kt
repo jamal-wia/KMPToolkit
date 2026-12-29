@@ -293,6 +293,7 @@ class PlatformAuthorizationMappingTest {
             IosPermission.SpeechRecognition to "NSSpeechRecognitionUsageDescription",
             IosPermission.Reminders to remindersKey,
             IosPermission.FocusStatus to "NSFocusStatusUsageDescription",
+            IosPermission.Alarms to "NSAlarmKitUsageDescription",
         ).forEach { (permission, key) ->
             val controller: PermissionController = controller(hasKey = { it != key })
 

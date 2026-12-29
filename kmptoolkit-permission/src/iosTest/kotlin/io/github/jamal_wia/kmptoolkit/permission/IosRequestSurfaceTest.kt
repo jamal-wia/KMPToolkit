@@ -16,7 +16,7 @@ import platform.Speech.SFSpeechRecognizerAuthorizationStatus
 class IosRequestSurfaceTest {
 
     private val entries: List<Permission> = CommonPermission.entries + IosPermission.Tracking +
-        IosPermission.SpeechRecognition + IosPermission.Reminders + IosPermission.FocusStatus
+        IosPermission.SpeechRecognition + IosPermission.Reminders + IosPermission.FocusStatus + IosPermission.Alarms
 
     private val statuses: List<PermissionStatus> = listOf(
         PermissionStatus.NotDetermined, PermissionStatus.Denied(explainFirst = true),

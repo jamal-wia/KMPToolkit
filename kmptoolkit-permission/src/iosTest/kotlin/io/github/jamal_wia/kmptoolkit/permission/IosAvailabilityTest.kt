@@ -45,7 +45,7 @@ class IosAvailabilityTest {
 
     private suspend fun PermissionController.every(): Map<Permission, PermissionAvailability> =
         (CommonPermission.entries + IosPermission.Tracking + IosPermission.SpeechRecognition +
-            IosPermission.Reminders + IosPermission.FocusStatus).associateWith { availability(it) }
+            IosPermission.Reminders + IosPermission.FocusStatus + IosPermission.Alarms).associateWith { availability(it) }
 
     private fun unavailable(all: Map<Permission, PermissionAvailability>): Map<Permission, PermissionAvailability> =
         all.filterValues { it != PermissionAvailability.Available }
