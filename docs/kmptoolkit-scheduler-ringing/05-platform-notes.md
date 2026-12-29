@@ -8,12 +8,15 @@ The library declares none. Your app declares:
 
 | Permission | Without it |
 |---|---|
-| `SCHEDULE_EXACT_ALARM` or `USE_EXACT_ALARM` | The alarm is late; on 14+ only the fallback notification |
+| `SCHEDULE_EXACT_ALARM` or `USE_EXACT_ALARM` | The alarm is late; on Android 12+ usually only the fallback notification |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SYSTEM_EXEMPTED` | The fallback notification |
 | `POST_NOTIFICATIONS` (requested at runtime, 13+) | Rings with no visible control for one minute; with the fallback, nothing |
 | `USE_FULL_SCREEN_INTENT` | A heads-up notification instead of the full screen; still rings |
 | `VIBRATE` | No vibration |
 | `WAKE_LOCK` | The ring may start late or stall while the phone sleeps |
+
+`USE_EXACT_ALARM` exists from Android 13 (API 33): an app that declares it also declares `SCHEDULE_EXACT_ALARM` with
+`android:maxSdkVersion="32"`. The block to copy is in [getting started](02-getting-started.md#android).
 
 `AlarmRinging.readiness()` reports what is missing, a ringing or fallback channel the user blocked included.
 
@@ -25,9 +28,15 @@ activity of the built-in ringing screen, all `exported="false"`. The screen's th
 
 ### Google Play
 
-Alarm, timer and calendar apps may declare `USE_EXACT_ALARM`; others use `SCHEDULE_EXACT_ALARM` and ask the user.
-`USE_FULL_SCREEN_INTENT` needs a declaration in Play Console. Play also asks about foreground service types; follow what
-your console shows for `systemExempted`.
+- **Exact alarms.** Alarm, timer and calendar apps may declare `USE_EXACT_ALARM`. Others use `SCHEDULE_EXACT_ALARM`,
+  which is denied by default on Android 14+ for most new installs: send the user to the setting
+  (`AndroidPermission.ExactAlarm` of `kmptoolkit-permission`).
+- **Full screen.** `USE_FULL_SCREEN_INTENT` needs a declaration in Play Console. Apps whose core function is alarms or
+  calls get it by default after that. Any other app must send the user to the setting on Android 14+
+  (`AndroidPermission.FullScreenNotifications`); until then the alarm rings with a heads-up notification. An app
+  installed from the IDE does not show what Play will grant.
+- **Foreground service type.** Play asks about foreground service types; follow what your console shows for
+  `systemExempted`. The reason to give: the service continues an alarm the user set, started by an exact alarm.
 
 ### Limits
 
@@ -37,11 +46,17 @@ your console shows for `systemExempted`.
 
 ## iOS
 
+- Building an app with this module needs Xcode 26.4 or newer, whether or not it ever rings; the app may still target
+  iOS 15.
+- A fallback notification is shown only if the app may post notifications.
 - AlarmKit needs iOS 26. The module links it weakly, so the app still runs on older versions, where alarm clocks fall
   back or fail.
 - The app declares `NSAlarmKitUsageDescription`. The library declares nothing and shows no prompt from `schedule`.
 - An alarm with a snooze or a countdown needs a [widget extension](03-guide.md#widget-extension-ios). The library sees
-  that the app has a widget extension, not that it declares the alarm's Live Activity.
+  that the app has a widget extension, not that it declares the alarm's Live Activity. The app's `Info.plist` sets
+  `NSSupportsLiveActivities` to `YES`.
+- The library keeps no list of alarms and iOS gives no reboot signal: reconcile `IosAlarmRinging.alarms` with your own
+  list when the app starts.
 - AlarmKit overrides silent mode and Focus.
 - Use one Kotlin framework for the module in an app: two frameworks that both contain it define the same Swift classes
   twice.

@@ -124,9 +124,13 @@ internal class AlarmRingService : Service() {
             // An intent about an alarm already ended must open no screen.
             val ring: Ring = held ?: provisional(alarm, screen.takeIf { restore })
             val takesScreen: Boolean = held == null || held.id == rings.rings.last().id
-            if (!foreground(ring, takesScreen, fired.takeIf { restore })) return START_NOT_STICKY
+            if (!foreground(ring, takesScreen, fired.takeIf { restore })) {
+                controller.startReceived(alarm.id)
+                return START_NOT_STICKY
+            }
             front = held?.let { shown(it) }
             controller.serviceRunning.value = true
+            controller.startReceived(alarm.id)
             staleUpTo?.let {
                 if (startId > it) {
                     stopSelf(it)

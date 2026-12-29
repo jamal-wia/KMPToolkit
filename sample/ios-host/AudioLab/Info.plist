@@ -30,6 +30,9 @@
 	<!-- The alarm screen: without it AlarmKit arms nothing. -->
 	<key>NSAlarmKitUsageDescription</key>
 	<string>The sample rings the alarms you schedule.</string>
+	<!-- A snooze and a countdown are drawn by a Live Activity. -->
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Audio Lab records the microphone for the device checks.</string>
 	<!-- The permission explanation screen asks for these. -->

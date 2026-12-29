@@ -1,7 +1,7 @@
 package io.github.jamal_wia.kmptoolkit.scheduler.ringing
 
 /**
- * The identifiers the ringing uses in the app's name. None has a default the app could collide with.
+ * The identifiers the ringing uses in the app's name. Only the snooze suffix has a default.
  *
  * @param channel the notification channel of a ringing alarm. It is silent: the service makes the sound.
  * @param fallbackChannel the channel used when the service may not start; it has the alarm sound, so

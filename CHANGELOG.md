@@ -7,11 +7,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) — with o
 1.0.0**, a breaking API change is called out explicitly under its own `Breaking` heading rather than
 silently folded into `Changed`, since minor version bumps are not yet a compatibility guarantee.
 
-## [8.0.0] - 2026-12-15
+## [8.0.0] - 2026-12-29
 
 8.0.0. The audio recorder is rebuilt around a PCM pipeline and captures on Android, iOS and desktop, a live audio
 player joins the audio player, the iOS audio and video modules share one audio session, and the permission flow is
-reshaped around the moments an app explains. Migration recipes:
+reshaped around the moments an app explains. New: alarm clocks in the scheduler, and alarms that ring until stopped
+(`kmptoolkit-scheduler-ringing`). Migration recipes:
 [`docs/kmptoolkit-audio-recorder/07-migrating-to-8.md`](docs/kmptoolkit-audio-recorder/07-migrating-to-8.md),
 [`docs/kmptoolkit-video-player/07-migrating-to-8.md`](docs/kmptoolkit-video-player/07-migrating-to-8.md) and
 [`docs/kmptoolkit-permission/08-migrating-to-8.md`](docs/kmptoolkit-permission/08-migrating-to-8.md).
@@ -31,7 +32,8 @@ reshaped around the moments an app explains. Migration recipes:
   `ExplanationPolicy(settingsOnly = false)`, `start()` makes that request instead. Call `request` on a user's action
   only: from a resume callback it can now repeat without end.
 - `kmptoolkit-permission-testing`: new `FakePermissionController.setMayPromptWhenPermanentlyDenied`, off by default.
-- `kmptoolkit-scheduler`: `AlarmScheduleResult` gains `AlarmClock` and `FellBack` and the `Armed` supertype, and
+- `kmptoolkit-scheduler`: `AlarmScheduleResult` gains `AlarmClock` and `FellBack` and the `Armed` and `StandardArmed`
+  supertypes, and
   `AlarmFailure` gains `AlarmClockNotAvailable`, so an exhaustive `when` over either needs the new branches. They are
   only answered to an alarm that asks for `AlarmDelivery.AlarmClock`. `ScheduledAlarm` has a new last property,
   `delivery`, and `kmptoolkit_alarm_delivery` is now a reserved name that `AlarmSchedulerConfig` rejects.
@@ -107,17 +109,18 @@ reshaped around the moments an app explains. Migration recipes:
 - `kmptoolkit-permission` (iOS): `IosPermission.Alarms` (`ALARMS`, `NSAlarmKitUsageDescription`, iOS 26+) for the
   AlarmKit authorization. AlarmKit is Swift-only, so the app supplies its two calls as an `IosAlarmAuthorization` in
   `IosPermissionOptions.alarmAuthorization`; without it the entry reads `Unavailable`.
-- New artifact `kmptoolkit-scheduler-ringing` (Android, iOS): the shared types of alarms that ring until stopped
-  (`AlarmRinging`, `RingPresentationResolver`, `RingPresentation`, `RingSnooze`, `RingPlatformOptions`,
-  `RingingProblem`).
-- `kmptoolkit-scheduler-ringing` (Android): `createAlarmRinging` with a foreground service, sound, vibration,
-  notifications with stop and snooze, `AndroidRingOptions`, `AlarmRingingListener`, a built-in full-screen ringing
-  screen (restyled through the style `KMPToolkitRingingScreen`, or replaced with `RingScreen.Custom`), and a fallback
-  notification where the service may not run.
-- `kmptoolkit-scheduler-ringing` (iOS): ringing through AlarmKit (iOS 26+), with the Swift code inside the artifact.
-  `createAlarmRinging` returns an `IosAlarmRinging` whose `engine` carries the scheduler's alarm clocks; it adds
-  authorization, countdowns, time-of-day and weekly schedules, timers, pause and resume. Snoozes and countdowns need a
-  widget extension in the app.
+- New artifact `kmptoolkit-scheduler-ringing` (Android, iOS): alarms that ring until stopped, with stop and snooze
+  (`AlarmRinging`, `RingPresentationResolver`, `RingPresentation`). The interfaces only the library implements
+  (`RingPlatformOptions`, `AndroidAlarmRinging`, `IosAlarmRinging`) need the `ToolkitInheritanceApi` opt-in to
+  implement. Building for iOS needs Xcode 26.4 or newer.
+  - Android: `createAlarmRinging` with a foreground service, sound, vibration, notifications with stop and snooze,
+    `AndroidRingOptions`, `AlarmRingingListener`, a built-in full-screen ringing screen (restyled through the style
+    `KMPToolkitRingingScreen`, or replaced with `RingScreen.Custom`), and a fallback notification where the service may
+    not run.
+  - iOS: ringing through AlarmKit (iOS 26+), with the Swift code inside the artifact. `createAlarmRinging` returns an
+    `IosAlarmRinging` whose `engine` carries the scheduler's alarm clocks; it adds authorization, countdowns,
+    time-of-day and weekly schedules, timers, pause and resume. Snoozes and countdowns need a widget extension in the
+    app.
 - `kmptoolkit-scheduler` (Android): `cancel` also drops an alarm whose broadcast is already on its way to its
   handler. The module now depends on `kmptoolkit-core` on Android too.
 - `kmptoolkit-scheduler` (iOS): now depends on `kmptoolkit-core`, for the internal hook through which

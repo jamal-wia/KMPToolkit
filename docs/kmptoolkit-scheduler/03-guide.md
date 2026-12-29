@@ -68,8 +68,9 @@ cancel its alarms first: a scheduler without it cannot remove them.
 ## Ringing (Android)
 
 The library arms the alarm and runs your handler; ringing is the handler's job, or that of
-[`kmptoolkit-scheduler-ringing`](../kmptoolkit-scheduler-ringing/01-overview.md), which rings until stopped. By hand:
- A high-importance channel with the
+[`kmptoolkit-scheduler-ringing`](../kmptoolkit-scheduler-ringing/01-overview.md), which rings until stopped.
+
+To do it by hand: a high-importance channel with the
 alarm audio usage, a full-screen notification of category alarm, stop and snooze are enough for most apps. Your app
 declares `POST_NOTIFICATIONS` (and requests it) and `USE_FULL_SCREEN_INTENT`; since Android 14 the latter is not granted
 to every app, and without it the notification shows as a heads-up (`kmptoolkit-permission` has

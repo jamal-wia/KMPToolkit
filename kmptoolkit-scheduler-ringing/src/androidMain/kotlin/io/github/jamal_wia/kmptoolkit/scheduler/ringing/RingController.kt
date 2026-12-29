@@ -1,12 +1,13 @@
 package io.github.jamal_wia.kmptoolkit.scheduler.ringing
 
+import android.Manifest
 import android.app.PendingIntent
 import android.content.Context
-import android.Manifest
 import android.content.Intent
 import android.os.Build
 import android.os.PowerManager
 import android.util.Log
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInheritanceApi
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
 import io.github.jamal_wia.kmptoolkit.scheduler.AlarmHandler
 import io.github.jamal_wia.kmptoolkit.scheduler.AlarmScheduler
@@ -21,10 +22,10 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,6 +41,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * [RingCore] transitions, keeps the fallback notifications and tells the listener. Sound, vibration and
  * the notifications of a running ring are [AlarmRingService]'s, which follows the core.
  */
+@OptIn(ToolkitInheritanceApi::class)
 internal class RingController(
     private val context: Context,
     scheduler: () -> AlarmScheduler,
@@ -90,6 +92,9 @@ internal class RingController(
 
     /** Fired alarms in the list that have not yet been given their service or fallback. */
     private val launching: MutableStateFlow<Int> = MutableStateFlow(0)
+
+    /** The alarm ids of accepted service starts that the service has not received yet. */
+    private val pendingStarts: MutableStateFlow<Set<String>> = MutableStateFlow(emptySet())
 
     private class Delivery(val event: AlarmRingingEvent, val done: CompletableDeferred<Unit>)
 
@@ -248,9 +253,10 @@ internal class RingController(
         scope.launch {
             guarded {
                 core.transition {
-                    val startPending: Boolean = handover.isInitialized() && handover.value.isHeld
                     if (rings.isNotEmpty()) {
-                        if (serviceRunning.value || launching.value > 0 || startPending) return@transition
+                        // The service is read last: it says it runs before it takes its start off the list.
+                        val coming: Boolean = launching.value > 0 || pendingStarts.value.isNotEmpty()
+                        if (coming || serviceRunning.value) return@transition
                         fallBackRings()
                     }
                     releaseStart()
@@ -413,19 +419,31 @@ internal class RingController(
     private fun startService(fired: ScheduledAlarm, ring: Ring): Boolean = try {
         val intent: Intent = RingIntents.service(context, fired, process, config, screenOf(ring))
         holdForStart()
+        // Before the call: the service may receive the start before the call returns.
+        pendingStarts.update { it + ring.id }
         // Null: the system dropped the start without saying why.
         val accepted: Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             context.startForegroundService(intent)
         } else {
             context.startService(intent)
         } != null
-        if (!accepted) releaseStart()
+        if (!accepted) refusedStart(ring.id)
         accepted
     } catch (exception: Exception) {
         // ForegroundServiceStartNotAllowedException and SecurityException among them.
         log(exception)
-        releaseStart()
+        refusedStart(ring.id)
         false
+    }
+
+    private fun refusedStart(id: String) {
+        startReceived(id)
+        releaseStart()
+    }
+
+    /** The service has the start of [id], or there will be none. */
+    fun startReceived(id: String) {
+        pendingStarts.update { it - id }
     }
 
     /** What takes over the screen for [ring]; travels with its service intent. */

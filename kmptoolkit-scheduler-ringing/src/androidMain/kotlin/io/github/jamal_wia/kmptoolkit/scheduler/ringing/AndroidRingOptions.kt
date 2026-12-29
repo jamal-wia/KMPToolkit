@@ -2,6 +2,7 @@ package io.github.jamal_wia.kmptoolkit.scheduler.ringing
 
 import android.app.PendingIntent
 import android.net.Uri
+import io.github.jamal_wia.kmptoolkit.core.ToolkitInheritanceApi
 import kotlin.time.Duration
 
 /**
@@ -16,6 +17,7 @@ import kotlin.time.Duration
  *   while the device is in use it shows a heads-up notification instead.
  * @param limit what happens when nobody answers; null rings until stopped.
  */
+@OptIn(ToolkitInheritanceApi::class)
 public data class AndroidRingOptions(
     val sound: RingSound = RingSound.SystemAlarm,
     val fadeIn: Duration = Duration.ZERO,

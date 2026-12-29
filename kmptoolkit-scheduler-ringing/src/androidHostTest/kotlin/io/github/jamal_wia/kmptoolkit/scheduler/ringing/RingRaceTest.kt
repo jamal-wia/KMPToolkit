@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.scheduler.ringing
 
+import android.Manifest
 import android.app.AlarmManager
 import android.app.Notification
 import android.app.PendingIntent
@@ -13,6 +14,7 @@ import io.github.jamal_wia.kmptoolkit.scheduler.createAlarmScheduler
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
@@ -242,6 +244,30 @@ class RingRaceTest {
 
         assertEquals(listOf("c"), ring.ringingIds())
         assertNotNull(ring.posted("c"))
+    }
+
+    @Test
+    fun aStartOnItsWayIsNotTakenForNoneWithoutTheWakeLock() = runTest {
+        forbid(Manifest.permission.WAKE_LOCK)
+        val ring = RingHarness(this)
+        ring.ring(alarm("a"))
+        ring.fire(alarm("b"))
+        ring.deliver(ring.sent().single())
+        ring.controller.stop("a")
+        ring.controller.stop("b")
+        // Joins while the service quits; its start is accepted and not yet delivered.
+        FullScreenShadowNotificationManager.onCancel["b"] = {
+            CoroutineScope(Dispatchers.Unconfined).launch { ring.fire(alarm("c")) }
+        }
+
+        ring.run()
+
+        assertNull(ring.posted("c"))
+        assertEquals(
+            emptyList(),
+            ring.events.filterIsInstance<AlarmRingingEvent.Degraded>().filter { it.onlyNotification },
+        )
+        assertEquals(listOf("c"), ring.ringingIds())
     }
 
     @Test
