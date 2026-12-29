@@ -39,9 +39,9 @@ internal class RingNotifications(
         manager.createNotificationChannel(loud)
     }
 
-    /** The notification of a ring the service plays. Only the newest one, [front], takes the screen. */
-    fun ringing(ring: Ring, front: Boolean): Notification {
-        val builder: Notification.Builder = builder(config.channel.id, ring, front)
+    /** The notification of a ring the service plays. Only the newest one's [takesScreen]. */
+    fun ringing(ring: Ring, takesScreen: Boolean): Notification {
+        val builder: Notification.Builder = builder(config.channel.id, ring, takesScreen)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             // Before channels only a sounding or vibrating notification is shown as a heads-up.
             @Suppress("DEPRECATION")
@@ -52,7 +52,7 @@ internal class RingNotifications(
 
     /** Posted when the service may not run: the system plays it, again and again, until answered. */
     fun postFallback(ring: Ring, expiresAt: Long?, now: Long) {
-        val builder: Notification.Builder = builder(config.fallbackChannel.id, ring, front = true, expiresAt)
+        val builder: Notification.Builder = builder(config.fallbackChannel.id, ring, takesScreen = true, expiresAt)
         // The process may be frozen by then, so the system has to take it away.
         if (expiresAt != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             builder.setTimeoutAfter((expiresAt - now).coerceAtLeast(1L))
@@ -79,7 +79,7 @@ internal class RingNotifications(
     private fun builder(
         channelId: String,
         ring: Ring,
-        front: Boolean,
+        takesScreen: Boolean,
         expiresAt: Long? = null,
     ): Notification.Builder {
         val shown: RingPresentation = ring.presentation
@@ -97,8 +97,8 @@ internal class RingNotifications(
             builder.setPriority(Notification.PRIORITY_MAX)
         }
         shown.tintArgb?.let { builder.setColor(it) }
-        val screen: PendingIntent? = RingScreens.intentFor(context, ring.options.screen, ring.alarm)
-        if (screen != null && front) builder.setFullScreenIntent(screen, true)
+        val screen: PendingIntent? = RingScreens.intentFor(context, ring.options.screen, ring.alarm, config.notificationId)
+        if (screen != null && takesScreen) builder.setFullScreenIntent(screen, true)
 
         // Without a stop text there can be no button, so touching the notification has to stop it.
         if (shown.stopLabel.isBlank()) {

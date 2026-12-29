@@ -118,10 +118,10 @@ class AlarmRingServiceTest {
             { it.destroyService() },
             { advanceTimeBy(2.minutes + 1.seconds) },
             {
-                // The newest alarm ends and the system refuses to show the older one as the service's own.
+                // The service's own alarm ends and the system refuses to show the next one in its place.
                 it.ring(alarm("b"))
                 shadowOf(it.service()).setThrowInStartForeground(SecurityException("no"))
-                it.controller.stop("b")
+                it.controller.stop("a")
             },
         )
         for ((number, exit) in exits.withIndex()) {
@@ -153,11 +153,11 @@ class AlarmRingServiceTest {
         val service: AlarmRingService = ring.ring(alarm("b"))
         shadowOf(service).setThrowInStartForeground(SecurityException("no"))
 
-        ring.controller.stop("b")
+        ring.controller.stop("a")
         ring.run()
 
-        assertTrue(assertNotNull(ring.posted("a")).flags and Notification.FLAG_INSISTENT != 0)
-        assertEquals(listOf("a"), ring.controller.ringing.value.map { it.id })
+        assertTrue(assertNotNull(ring.posted("b")).flags and Notification.FLAG_INSISTENT != 0)
+        assertEquals(listOf("b"), ring.controller.ringing.value.map { it.id })
         assertTrue(assertIs<AlarmRingingEvent.Degraded>(ring.events.last()).onlyNotification)
         assertEquals(emptyList(), ring.players.playing)
     }
@@ -526,12 +526,12 @@ class AlarmRingServiceTest {
         ring.ring(alarm("a"))
         ring.ring(alarm("b"))
 
-        assertEquals("b", ring.front().title())
-        assertEquals("a", ring.posted("a")?.title())
+        assertEquals("a", ring.front().title())
+        assertEquals("b", ring.posted("b")?.title())
         assertEquals(1, ring.players.playing.size)
         assertEquals(2, ring.players.opened.size)
 
-        ring.press(ring.front(), "stop")
+        ring.press(assertNotNull(ring.posted("b")), "stop")
 
         assertEquals("a", ring.front().title())
         assertNull(ring.posted("a"))
@@ -676,7 +676,10 @@ class AlarmRingServiceTest {
 
         ring.ring(alarm("b"))
 
-        val older: Notification = assertNotNull(ring.posted("a"))
+        val older: Notification = ring.front()
+        assertEquals("a", older.title())
+        assertNull(ring.posted("a"))
+        assertEquals("b", ring.posted("b")?.title())
         assertTrue(older.onChannel(CHANNEL))
         assertEquals(0, older.flags and Notification.FLAG_INSISTENT)
         assertEquals(emptySet(), ring.controller.fallbacks.value)
@@ -688,17 +691,17 @@ class AlarmRingServiceTest {
         ring.presented = { presentation().copy(title = it.id) }
         val service: AlarmRingService = ring.ring(alarm("a"))
         ring.ring(alarm("b"))
-        val older: Notification = assertNotNull(ring.posted("a"))
-        ring.notifications.cancel("a", NOTIFICATION_ID)
+        val newer: Notification = assertNotNull(ring.posted("b"))
+        ring.notifications.cancel("b", NOTIFICATION_ID)
 
-        ring.send(older.deleteIntent)
+        ring.send(newer.deleteIntent)
 
-        assertEquals("a", ring.posted("a")?.title())
+        assertEquals("b", ring.posted("b")?.title())
         val front: Notification = ring.front()
         service.stopForeground(Service.STOP_FOREGROUND_REMOVE)
         ring.send(front.deleteIntent)
         assertFalse(ring.front() === front, "the service posts its own notification again")
-        assertEquals("b", ring.front().title())
+        assertEquals("a", ring.front().title())
     }
 
     @Test
@@ -790,11 +793,12 @@ class AlarmRingServiceTest {
         assertEquals(screen, ring.front().contentIntent)
 
         ring.ring(alarm("b"))
-        assertNull(ring.posted("a")?.fullScreenIntent)
-        assertEquals(screen, ring.posted("a")?.contentIntent)
+        assertEquals(screen, ring.posted("b")?.fullScreenIntent)
+        assertNull(ring.front().fullScreenIntent)
+        assertEquals(screen, ring.front().contentIntent)
 
         ring.ring(alarm("plain"))
-        assertNull(ring.front().fullScreenIntent)
+        assertNull(ring.posted("plain")?.fullScreenIntent)
     }
 
     @Test

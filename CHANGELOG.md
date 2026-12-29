@@ -111,8 +111,9 @@ reshaped around the moments an app explains. Migration recipes:
   (`AlarmRinging`, `RingPresentationResolver`, `RingPresentation`, `RingSnooze`, `RingPlatformOptions`,
   `RingingProblem`).
 - `kmptoolkit-scheduler-ringing` (Android): `createAlarmRinging` with a foreground service, sound, vibration,
-  notifications with stop and snooze, `AndroidRingOptions`, `AlarmRingingListener`, and a fallback notification where the
-  service may not run. No built-in full-screen ringing screen yet.
+  notifications with stop and snooze, `AndroidRingOptions`, `AlarmRingingListener`, a built-in full-screen ringing
+  screen (restyled through the style `KMPToolkitRingingScreen`, or replaced with `RingScreen.Custom`), and a fallback
+  notification where the service may not run.
 - `kmptoolkit-scheduler-ringing` (iOS): ringing through AlarmKit (iOS 26+), with the Swift code inside the artifact.
   `createAlarmRinging` returns an `IosAlarmRinging` whose `engine` carries the scheduler's alarm clocks; it adds
   authorization, countdowns, time-of-day and weekly schedules, timers, pause and resume. Snoozes and countdowns need a

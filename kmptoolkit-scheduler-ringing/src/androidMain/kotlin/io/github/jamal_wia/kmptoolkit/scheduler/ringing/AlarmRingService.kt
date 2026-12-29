@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -23,7 +24,8 @@ import kotlinx.coroutines.launch
 /**
  * Keeps the process in the foreground while alarms ring, and makes [RingCore]'s list audible and
  * visible: one sound and one vibration, each from the newest alarm that has one, and a notification per
- * alarm, the newest being the service's own.
+ * alarm, the oldest being the service's own. So each later alarm posts a notification that is new to the
+ * system, which alone makes it open a full-screen intent.
  *
  * The system keeps the start intents and delivers them again to a restarted process. Whenever an alarm
  * ends while others ring, the service sends itself an intent per remaining one and releases the older
@@ -49,7 +51,8 @@ internal class AlarmRingService : Service() {
                 session?.close()
                 Session(controller).also { session = it }
             }
-        return current.command(fired, intent.getStringExtra(RingIntents.PROCESS) == controller.process, startId)
+        val ofThisProcess: Boolean = intent.getStringExtra(RingIntents.PROCESS) == controller.process
+        return current.command(fired, ofThisProcess, RingIntents.screenOf(intent), startId)
     }
 
     override fun onDestroy() {
@@ -110,16 +113,19 @@ internal class AlarmRingService : Service() {
         private var others: Map<String, Shown> = emptyMap()
         private var rung: Set<String> = emptySet()
 
-        fun command(fired: ScheduledAlarm, ofThisProcess: Boolean, startId: Int): Int {
+        fun command(fired: ScheduledAlarm, ofThisProcess: Boolean, screen: PendingIntent?, startId: Int): Int {
             lastStartId = startId
             val alarm: ScheduledAlarm = controller.originalOf(fired)
             val rings: RingList = controller.core.ringing.value
             val restore: Boolean = !ofThisProcess && rings.find(alarm.id) == null
             // Nothing here may wait for the core: the system gives a foreground start a few seconds.
-            val newest: Ring? = rings.rings.lastOrNull()
+            val held: Ring? = rings.rings.firstOrNull()
             if (restore) controller.holdForStart()
-            if (!foreground(newest ?: provisional(alarm), fired.takeIf { restore })) return START_NOT_STICKY
-            front = newest?.let { shown(it) }
+            // An intent about an alarm already ended must open no screen.
+            val ring: Ring = held ?: provisional(alarm, screen.takeIf { restore })
+            val takesScreen: Boolean = held == null || held.id == rings.rings.last().id
+            if (!foreground(ring, takesScreen, fired.takeIf { restore })) return START_NOT_STICKY
+            front = held?.let { shown(it) }
             controller.serviceRunning.value = true
             staleUpTo?.let {
                 if (startId > it) {
@@ -161,8 +167,8 @@ internal class AlarmRingService : Service() {
          * Shows [ring] as the service's own notification. A refusal ends the session, and every ring,
          * [orphan] resumed first, gets a fallback notification instead.
          */
-        private fun foreground(ring: Ring, orphan: ScheduledAlarm? = null): Boolean = try {
-            toForeground(controller.config.notificationId, controller.notifications.ringing(ring, front = true))
+        private fun foreground(ring: Ring, takesScreen: Boolean, orphan: ScheduledAlarm? = null): Boolean = try {
+            toForeground(controller.config.notificationId, controller.notifications.ringing(ring, takesScreen))
             true
         } catch (exception: Exception) {
             controller.log(exception)
@@ -189,8 +195,9 @@ internal class AlarmRingService : Service() {
             }
             holdAwake()
             controller.releaseStart()
-            val older: List<Ring> = list.rings.dropLast(1)
-            val shownOlder: Map<String, Shown> = older.associate { it.id to shown(it) }
+            val oldest: Ring = list.rings.first()
+            val later: List<Ring> = list.rings.drop(1)
+            val shownLater: Map<String, Shown> = later.associate { it.id to shown(it) }
 
             // A fallback taken over: cancelling is what silences it.
             val takenOver: Set<String> = list.rings.map { it.id }.filter { it in controller.fallbacks.value }.toSet()
@@ -200,19 +207,21 @@ internal class AlarmRingService : Service() {
                 controller.scope.launch { controller.guarded { controller.takenOver(ring) } }
             }
 
-            val next: Shown = shown(newest)
+            val next: Shown = shown(oldest)
             if (next != front) {
-                if (!foreground(newest)) return
+                if (!foreground(oldest, takesScreen = oldest.id == newest.id)) return
                 front = next
             }
-            // Whatever is tagged and no longer among the older ones has ended or is now the service's own.
-            (others.keys - shownOlder.keys).forEach { controller.notifications.cancel(it) }
-            for (ring: Ring in older) {
-                if (ring.id in takenOver || others[ring.id] != shownOlder[ring.id]) {
-                    controller.notifications.post(ring.id, controller.notifications.ringing(ring, front = false))
+            // Whatever is tagged and no longer among the later ones has ended or is now the service's own.
+            (others.keys - shownLater.keys).forEach { controller.notifications.cancel(it) }
+            for (ring: Ring in later) {
+                if (ring.id in takenOver || others[ring.id] != shownLater[ring.id]) {
+                    val notification: Notification =
+                        controller.notifications.ringing(ring, takesScreen = ring.id == newest.id)
+                    controller.notifications.post(ring.id, notification)
                 }
             }
-            others = shownOlder
+            others = shownLater
 
             audio.play(list.soundOwner)
             vibrator.vibrate(list.vibrationOwner)
@@ -232,7 +241,13 @@ internal class AlarmRingService : Service() {
             for (ring: Ring in list.rings) {
                 try {
                     startService(
-                        RingIntents.service(this@AlarmRingService, ring.alarm, controller.process, controller.config),
+                        RingIntents.service(
+                            this@AlarmRingService,
+                            ring.alarm,
+                            controller.process,
+                            controller.config,
+                            controller.screenOf(ring),
+                        ),
                     )
                 } catch (exception: Exception) {
                     controller.log(exception)
@@ -242,9 +257,20 @@ internal class AlarmRingService : Service() {
 
         private fun shown(ring: Ring): Shown = Shown(ring, controller.reposts.value[ring.id] ?: 0)
 
-        private fun provisional(alarm: ScheduledAlarm): Ring = Ring(
+        /**
+         * What the service shows before the core holds a ring, without asking the app anything: this
+         * is the main thread, in front of a deadline. [screen] came with the intent; a ring being
+         * restored opens it from here, since the system takes a full-screen intent from a new
+         * notification, not from an update.
+         */
+        private fun provisional(alarm: ScheduledAlarm, screen: PendingIntent?): Ring = Ring(
             alarm,
-            RingPresentation(title = alarm.notification.title, stopLabel = "", body = alarm.notification.body),
+            RingPresentation(
+                title = alarm.notification.title,
+                stopLabel = "",
+                body = alarm.notification.body,
+                platform = AndroidRingOptions(screen = screen?.let { RingScreen.Custom(it) } ?: RingScreen.None),
+            ),
         )
 
         private fun holdAwake() {

@@ -6,8 +6,8 @@ package io.github.jamal_wia.kmptoolkit.scheduler.ringing
  * @param channel the notification channel of a ringing alarm. It is silent: the service makes the sound.
  * @param fallbackChannel the channel used when the service may not start; it has the alarm sound, so
  *   that the system plays it. Its id must differ from [channel]'s.
- * @param notificationId id of the ringing notifications. The one of the newest alarm is posted without a
- *   tag, the others with the alarm's id as their tag: use this id for nothing else.
+ * @param notificationId id of the ringing notifications. The one of the oldest ringing alarm is posted
+ *   without a tag, the others with the alarm's id as their tag: use this id for nothing else.
  * @param smallIcon drawable resource of the notifications' small icon.
  * @param snoozeIdSuffix a snooze of the alarm `id` is armed under `id + snoozeIdSuffix`, so
  *   `<another alarm's id> + snoozeIdSuffix` is reserved: an app alarm with such an id is replaced by

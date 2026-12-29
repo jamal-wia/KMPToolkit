@@ -1,5 +1,6 @@
 package io.github.jamal_wia.kmptoolkit.scheduler.ringing
 
+import android.app.PendingIntent
 import android.content.Context
 import android.Manifest
 import android.content.Intent
@@ -160,7 +161,7 @@ internal class RingController(
         }
         var told: Deferred<Unit>? = null
         if (outcome is StartOutcome.Started) told = emit(AlarmRingingEvent.Started(ring.ringingAlarm))
-        val started: Boolean = !device.serviceBlocked() && startService(fired)
+        val started: Boolean = !device.serviceBlocked() && startService(fired, ring)
         val onlyNotification: Boolean = !started && !serviceRunning.value
         val problems: Set<RingingProblem> = problemsOf(ring, channelFor(onlyNotification))
         var nothing = false
@@ -224,12 +225,23 @@ internal class RingController(
         alarm: ScheduledAlarm,
         ofThisProcess: Boolean,
         expiresAt: Long? = null,
-    ): Unit = guarded {
+    ): Unit = guarded { answer(action, alarm, ofThisProcess, expiresAt)?.let { awaitDelivery(it) } }
+
+    /**
+     * [onAction] without waiting for the listener: returns once the core has decided, with the event
+     * still on its way, or null for none. The screen's buttons are free again from then on.
+     */
+    suspend fun answer(
+        action: String,
+        alarm: ScheduledAlarm,
+        ofThisProcess: Boolean,
+        expiresAt: Long? = null,
+    ): Deferred<Unit>? {
         val original: ScheduledAlarm = originalOf(alarm)
         val id: String = original.id
         val ring: Ring? = core.ringing.value.find(id)
         val expired: Boolean = expiresAt != null && now() >= expiresAt
-        val told: Deferred<Unit>? = when {
+        return when {
             action == RingIntents.ACTION_SNOOZE -> when {
                 ring != null -> after(id, core.snooze(id))
                 !ofThisProcess -> after(id, core.snoozeDetached(alarm, present(original)))
@@ -246,7 +258,6 @@ internal class RingController(
 
             else -> dismissed(alarm, id, ring == null && !ofThisProcess)
         }
-        told?.let { awaitDelivery(it) }
     }
 
     /** A swiped notification is posted again. */
@@ -264,7 +275,8 @@ internal class RingController(
         return emit(AlarmRingingEvent.Stopped(id, AlarmStopReason.NothingToShow))
     }
 
-    private fun present(alarm: ScheduledAlarm): RingPresentation = try {
+    /** The app's presentation of [alarm], never asked on the main thread, or a plain one of its own texts if the resolver throws. */
+    fun present(alarm: ScheduledAlarm): RingPresentation = try {
         presentations.presentationFor(alarm)
     } catch (exception: CancellationException) {
         throw exception
@@ -307,15 +319,15 @@ internal class RingController(
     }
 
     private fun problemsOf(ring: Ring, channelId: String): Set<RingingProblem> {
-        val takesScreen: Boolean = RingScreens.intentFor(context, ring.options.screen, ring.alarm) != null
+        val takesScreen: Boolean = ring.options.screen != RingScreen.None
         return device.problems(channelId).filterNot { problem ->
             (problem == RingingProblem.VibratePermission && !ring.behaviour.vibrates) ||
                 (problem == RingingProblem.FullScreenIntent && !takesScreen)
         }.toSet()
     }
 
-    private fun startService(fired: ScheduledAlarm): Boolean = try {
-        val intent: Intent = RingIntents.service(context, fired, process, config)
+    private fun startService(fired: ScheduledAlarm, ring: Ring): Boolean = try {
+        val intent: Intent = RingIntents.service(context, fired, process, config, screenOf(ring))
         holdForStart()
         // Null: the system dropped the start without saying why.
         val accepted: Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -331,6 +343,10 @@ internal class RingController(
         releaseStart()
         false
     }
+
+    /** What takes over the screen for [ring]; travels with its service intent. */
+    fun screenOf(ring: Ring): PendingIntent? =
+        RingScreens.intentFor(context, ring.options.screen, ring.alarm, config.notificationId)
 
     /** Posts the fallback of a claimed ring, or ends it and answers false where nothing can be shown. */
     private suspend fun fallBack(ring: Ring): Boolean {

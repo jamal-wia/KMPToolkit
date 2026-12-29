@@ -25,6 +25,10 @@ swiftShim {
 kotlin {
     android {
         namespace = "io.github.jamal_wia.kmptoolkit.scheduler.ringing"
+        // The theme of the built-in ringing screen.
+        androidResources {
+            enable = true
+        }
     }
 
     iosArm64()

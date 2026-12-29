@@ -5,9 +5,8 @@ Alarms that **ring until stopped**, with stop and snooze, on top of
 
 ## Status
 
-Android rings: a foreground service with sound, vibration and a notification with stop and snooze, and a fallback
-notification where the service may not run. The library's own full-screen ringing screen is not there yet; an app can
-give its own.
+Android rings: a foreground service with sound, vibration and a notification with stop and snooze, a full-screen
+ringing screen an app can restyle or replace with its own, and a fallback notification where the service may not run.
 
 iOS rings through AlarmKit on iOS 26 and later. The module carries its own Swift code for that, so the app adds only the
 dependency. On iOS the system draws the alarm and decides how long it sounds. See the [platform notes](05-platform-notes.md).

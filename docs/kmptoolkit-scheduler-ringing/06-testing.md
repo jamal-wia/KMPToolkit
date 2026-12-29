@@ -40,7 +40,7 @@ A scheduler scripted to fail does not refuse a snooze; set `refuseSnooze` as wel
 
 ## Ended without your code
 
-The user can end a ring on the notification or, on iOS, on the system's screen, and an Android ring can reach its limit.
+The user can end a ring on the notification, on the ringing screen or, on iOS, on the system's screen, and an Android ring can reach its limit.
 Your code only sees `isRinging` turn `false`. To test that, call `stop` or `snooze` from the test and then
 `clearRecordings()`.
 
