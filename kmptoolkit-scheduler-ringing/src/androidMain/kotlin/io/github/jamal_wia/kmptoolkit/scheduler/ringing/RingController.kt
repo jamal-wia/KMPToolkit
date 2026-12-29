@@ -85,6 +85,9 @@ internal class RingController(
 
     private val resuming: MutableStateFlow<Set<Job>> = MutableStateFlow(emptySet())
 
+    /** Numbers every repost apart, so that one asked after a removal never reads as an earlier one. */
+    private var repostCount: Int = 0 // only under the lock of the core
+
     /** Fired alarms in the list that have not yet been given their service or fallback. */
     private val launching: MutableStateFlow<Int> = MutableStateFlow(0)
 
@@ -166,7 +169,7 @@ internal class RingController(
                 ::behaviour,
                 dropped = alarmCancellationCheck(),
             ) { outcome ->
-                if (outcome is StartOutcome.Started) told = emit(AlarmRingingEvent.Started(outcome.ring.ringingAlarm))
+                if (outcome is StartOutcome.Started) told = started(outcome.ring)
                 if (outcome != StartOutcome.Cancelled) {
                     launching.update { it + 1 }
                     counted = true
@@ -204,10 +207,16 @@ internal class RingController(
         if (onlyNotification) told?.let { awaitDelivery(it) }
     }
 
+    private fun started(ring: Ring): Deferred<Unit> {
+        // The service posts it even if it equals a ring of this id that ended before the service looked.
+        if (serviceRunning.value) bumpRepost(ring.id)
+        return emit(AlarmRingingEvent.Started(ring.ringingAlarm))
+    }
+
     /** A ring whose process died, brought back by its intent, unless it was answered meanwhile. */
     suspend fun restore(fired: ScheduledAlarm) {
         core.start(fired, ::present, ::behaviour, resumed = true) { outcome ->
-            if (outcome is StartOutcome.Started) emit(AlarmRingingEvent.Started(outcome.ring.ringingAlarm))
+            if (outcome is StartOutcome.Started) started(outcome.ring)
         }
     }
 
@@ -433,8 +442,11 @@ internal class RingController(
         val deadline: RingDeadline? = deadlineFor(ring.options, config.fallbackChannel.id)
         limit(ring.id, deadline)
         postFallback(ring, deadline)
-        // The service came up meanwhile: what was just posted must not sound beside it.
-        if (serviceRunning.value) remove(ring.id)
+        if (serviceRunning.value) {
+            // The service came up meanwhile: what was just posted must not sound beside it.
+            remove(ring.id)
+            bumpRepost(ring.id)
+        }
         return true
     }
 
@@ -455,14 +467,13 @@ internal class RingController(
     }
 
     private fun bumpRepost(id: String) {
-        reposts.update { it + (id to (it[id] ?: 0) + 1) }
+        val number: Int = ++repostCount
+        reposts.update { it + (id to number) }
     }
 
     private fun remove(id: String) {
         fallbacks.update { it - id }
-        // Counted up, never dropped: the service posts again a ring of this id that has rung anew
-        // before it looked, even one equal to the ring it showed last.
-        bumpRepost(id)
+        reposts.update { it - id }
         notifications.cancel(id)
     }
 

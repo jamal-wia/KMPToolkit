@@ -210,6 +210,21 @@ class RingRaceTest {
     }
 
     @Test
+    fun anAlarmThatEndsAndRingsAgainBeforeTheServiceLooksIsShownAgain() = runTest {
+        val ring = RingHarness(this)
+        ring.ring(alarm("a"))
+        ring.fire(alarm("b"))
+        ring.deliver(ring.sent().single())
+        assertNotNull(ring.posted("b"))
+
+        ring.controller.stop("b")
+        ring.fire(alarm("b"))
+        ring.run()
+
+        assertNotNull(ring.posted("b"))
+    }
+
+    @Test
     fun anAlarmThatJoinsWhileTheServiceQuitsStillRings() = runTest {
         val ring = RingHarness(this)
         ring.ring(alarm("a"))
