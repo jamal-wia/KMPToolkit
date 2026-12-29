@@ -1,6 +1,6 @@
 [versions]
 # --- Toolchain ---
-agp = "9.4.1"
+agp = "9.5.3"
 kotlin = "2.5.0"
 composeMultiplatform = "1.12.2"
 # Compose Multiplatform's material3 is versioned on its own line, not with the CMP version, and its

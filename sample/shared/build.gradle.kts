@@ -40,7 +40,7 @@ kotlin {
             if (usePublishedArtifacts) {
                 export("io.github.jamal-wia:kmptoolkit-scheduler-ringing:$publishedVersion")
             } else {
-                export(project(":kmptoolkit-scheduler-ringing"))
+                export(project.dependencies.project(":kmptoolkit-scheduler-ringing"))
             }
         }
         target.compilations.configureEach {
