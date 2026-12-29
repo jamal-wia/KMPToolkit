@@ -43,6 +43,10 @@ artifacts by coordinate.
   for a runtime-gated FFM compilation inside a JDK 21 module, `kmptoolkit.synchygiene` for the `checkSyncHygiene` scan in a
   host that applies no library convention) — see that module's own KDoc for what each does
   and why it's a `Plugin<Project>` class rather than a precompiled script plugin.
+  `kmptoolkit.swiftshim` is for a module that embeds its own Swift code in its iOS klibs (sources in
+  `src/iosMain/swift`, compiled on a Mac only).
+- `kmptoolkit-scheduler-ringing` (Android + iOS, no `jvm`, no Compose) is the optional ringing layer over
+  `kmptoolkit-scheduler`; the scheduler itself stays free of services, activities and Swift.
 - Full module list, dependency graph, and what's planned vs. published: root `README.md`.
 - Design principles: `docs/01-architecture.md`.
 
