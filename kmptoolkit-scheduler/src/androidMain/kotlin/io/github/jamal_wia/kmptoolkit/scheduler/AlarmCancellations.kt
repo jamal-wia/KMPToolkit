@@ -2,11 +2,11 @@ package io.github.jamal_wia.kmptoolkit.scheduler
 
 import android.os.SystemClock
 import io.github.jamal_wia.kmptoolkit.core.ToolkitInternalApi
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 
 /**
@@ -18,21 +18,21 @@ import kotlinx.coroutines.flow.updateAndGet
 internal object AlarmCancellations {
 
     private val last: MutableStateFlow<Long> = MutableStateFlow(0L)
-    private val cancelled: MutableStateFlow<Map<String, Long>> = MutableStateFlow(emptyMap())
+    // Changed in place: an app may cancel many ids, and a copy per cancel would cost their square.
+    private val cancelled: ConcurrentHashMap<String, Long> = ConcurrentHashMap()
 
     /** Greater than every stamp taken before, also where the clock has not moved. */
     fun stamp(): Long = last.updateAndGet { maxOf(SystemClock.elapsedRealtimeNanos(), it + 1) }
 
     fun cancel(id: String) {
-        val at: Long = stamp()
-        cancelled.update { it + (id to at) }
+        cancelled[id] = stamp()
     }
 
-    fun isCancelled(id: String, armedAt: Long): Boolean = cancelled.value[id]?.let { it > armedAt } == true
+    fun isCancelled(id: String, armedAt: Long): Boolean = cancelled[id]?.let { it > armedAt } == true
 
     /** Test seam. */
     fun reset() {
-        cancelled.value = emptyMap()
+        cancelled.clear()
     }
 }
 
