@@ -72,10 +72,11 @@ internal class RingController(
      * Keeps the phone awake from the broadcast, or a redelivery, until the service holds its own lock:
      * the system may sleep as soon as the broadcast ends, before the service has started.
      */
-    private val handover: PowerManager.WakeLock =
+    private val handover: Lazy<PowerManager.WakeLock> = lazy {
         (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "kmptoolkit:ringing-start")
             .apply { setReferenceCounted(false) }
+    }
 
     private class Delivery(val event: AlarmRingingEvent, val done: CompletableDeferred<Unit>)
 
@@ -134,11 +135,11 @@ internal class RingController(
     }
 
     fun holdForStart() {
-        if (device.has(Manifest.permission.WAKE_LOCK)) handover.acquire(START_TIMEOUT.inWholeMilliseconds)
+        if (device.has(Manifest.permission.WAKE_LOCK)) handover.value.acquire(START_TIMEOUT.inWholeMilliseconds)
     }
 
     fun releaseStart() {
-        if (handover.isHeld) handover.release()
+        if (handover.isInitialized() && handover.value.isHeld) handover.value.release()
     }
 
     private fun releaseStartIfSilent() {
