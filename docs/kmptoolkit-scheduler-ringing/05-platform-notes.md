@@ -46,8 +46,8 @@ activity of the built-in ringing screen, all `exported="false"`. The screen's th
 
 ## iOS
 
-- Building an app with this module needs Xcode 26.4 or newer, whether or not it ever rings; the app may still target
-  iOS 15.
+- Building an app with this module needs Xcode 27.0 or newer (and Kotlin 2.5.0 or newer), whether or not it ever
+  rings; the app may still target iOS 15.
 - A fallback notification is shown only if the app may post notifications.
 - AlarmKit needs iOS 26. The module links it weakly, so the app still runs on older versions, where alarm clocks fall
   back or fail.

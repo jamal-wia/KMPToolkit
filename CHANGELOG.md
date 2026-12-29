@@ -112,7 +112,7 @@ reshaped around the moments an app explains. New: alarm clocks in the scheduler,
 - New artifact `kmptoolkit-scheduler-ringing` (Android, iOS): alarms that ring until stopped, with stop and snooze
   (`AlarmRinging`, `RingPresentationResolver`, `RingPresentation`). The interfaces only the library implements
   (`RingPlatformOptions`, `AndroidAlarmRinging`, `IosAlarmRinging`) need the `ToolkitInheritanceApi` opt-in to
-  implement. Building for iOS needs Xcode 26.4 or newer.
+  implement. Building for iOS needs Xcode 27.0 or newer.
   - Android: `createAlarmRinging` with a foreground service, sound, vibration, notifications with stop and snooze,
     `AndroidRingOptions`, `AlarmRingingListener`, a built-in full-screen ringing screen (restyled through the style
     `KMPToolkitRingingScreen`, or replaced with `RingScreen.Custom`), and a fallback notification where the service may
