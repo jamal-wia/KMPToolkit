@@ -20,5 +20,10 @@ On iOS the system draws the alarm and decides how long it sounds. See the [platf
 ## What this is not
 
 - Not a scheduler: it keeps no list of alarms, and after a reboot the app re-arms from its own.
-- Not repeating alarms: the app arms the next occurrence.
+- Not repeating alarms in the shared API: the app arms the next occurrence. iOS can also repeat weekly through
+  `IosAlarmRinging.schedule`.
 - Not for plain reminders: `kmptoolkit-scheduler` alone is enough, and adds no components to your app.
+
+## Testing
+
+`kmptoolkit-scheduler-ringing-testing` has a fake `AlarmRinging`: see [testing](06-testing.md).

@@ -1,0 +1,54 @@
+// Klib ABI Dump
+// Targets: [iosArm64, iosSimulatorArm64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <io.github.jamal-wia:kmptoolkit-scheduler-ringing-testing>
+final class io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeAlarmRinging : io.github.jamal_wia.kmptoolkit.scheduler.ringing/AlarmRinging { // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeAlarmRinging|null[0]
+    constructor <init>(io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentationResolver, io.github.jamal_wia.kmptoolkit.scheduler/AlarmScheduler? = ..., kotlin/Function0<kotlin/Long> = ...) // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeAlarmRinging.<init>|<init>(io.github.jamal_wia.kmptoolkit.scheduler.ringing.RingPresentationResolver;io.github.jamal_wia.kmptoolkit.scheduler.AlarmScheduler?;kotlin.Function0<kotlin.Long>){}[0]
+
+    final val cancelCalls // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeAlarmRinging.cancelCalls|{}cancelCalls[0]
+        final fun <get-cancelCalls>(): kotlin.collections/List<kotlin/String> // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeAlarmRinging.cancelCalls.<get-cancelCalls>|<get-cancelCalls>(){}[0]
+    final val ringing // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeAlarmRinging.ringing|{}ringing[0]
+        final fun <get-ringing>(): kotlin.collections/List<io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeRing> // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeAlarmRinging.ringing.<get-ringing>|<get-ringing>(){}[0]
+    final val snoozeCalls // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeAlarmRinging.snoozeCalls|{}snoozeCalls[0]
+        final fun <get-snoozeCalls>(): kotlin.collections/List<kotlin/String> // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeAlarmRinging.snoozeCalls.<get-snoozeCalls>|<get-snoozeCalls>(){}[0]
+    final val snoozed // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeAlarmRinging.snoozed|{}snoozed[0]
+        final fun <get-snoozed>(): kotlin.collections/Map<kotlin/String, io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm> // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeAlarmRinging.snoozed.<get-snoozed>|<get-snoozed>(){}[0]
+    final val stopCalls // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeAlarmRinging.stopCalls|{}stopCalls[0]
+        final fun <get-stopCalls>(): kotlin.collections/List<kotlin/String> // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeAlarmRinging.stopCalls.<get-stopCalls>|<get-stopCalls>(){}[0]
+
+    final var problems // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeAlarmRinging.problems|{}problems[0]
+        final fun <get-problems>(): kotlin.collections/Set<io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingingProblem> // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeAlarmRinging.problems.<get-problems>|<get-problems>(){}[0]
+        final fun <set-problems>(kotlin.collections/Set<io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingingProblem>) // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeAlarmRinging.problems.<set-problems>|<set-problems>(kotlin.collections.Set<io.github.jamal_wia.kmptoolkit.scheduler.ringing.RingingProblem>){}[0]
+    final var refuseSnooze // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeAlarmRinging.refuseSnooze|{}refuseSnooze[0]
+        final fun <get-refuseSnooze>(): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeAlarmRinging.refuseSnooze.<get-refuseSnooze>|<get-refuseSnooze>(){}[0]
+        final fun <set-refuseSnooze>(kotlin/Boolean) // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeAlarmRinging.refuseSnooze.<set-refuseSnooze>|<set-refuseSnooze>(kotlin.Boolean){}[0]
+
+    final fun clearRecordings() // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeAlarmRinging.clearRecordings|clearRecordings(){}[0]
+    final fun isRinging(kotlin/String): kotlinx.coroutines.flow/Flow<kotlin/Boolean> // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeAlarmRinging.isRinging|isRinging(kotlin.String){}[0]
+    final suspend fun cancel(kotlin/String) // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeAlarmRinging.cancel|cancel(kotlin.String){}[0]
+    final suspend fun fire(io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm) // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeAlarmRinging.fire|fire(io.github.jamal_wia.kmptoolkit.scheduler.ScheduledAlarm){}[0]
+    final suspend fun fireSnooze(kotlin/String): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeAlarmRinging.fireSnooze|fireSnooze(kotlin.String){}[0]
+    final suspend fun readiness(): kotlin.collections/Set<io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingingProblem> // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeAlarmRinging.readiness|readiness(){}[0]
+    final suspend fun snooze(kotlin/String): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeAlarmRinging.snooze|snooze(kotlin.String){}[0]
+    final suspend fun stop(kotlin/String) // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeAlarmRinging.stop|stop(kotlin.String){}[0]
+}
+
+final class io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeRing { // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeRing|null[0]
+    constructor <init>(io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm, io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation) // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeRing.<init>|<init>(io.github.jamal_wia.kmptoolkit.scheduler.ScheduledAlarm;io.github.jamal_wia.kmptoolkit.scheduler.ringing.RingPresentation){}[0]
+
+    final val alarm // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeRing.alarm|{}alarm[0]
+        final fun <get-alarm>(): io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeRing.alarm.<get-alarm>|<get-alarm>(){}[0]
+    final val presentation // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeRing.presentation|{}presentation[0]
+        final fun <get-presentation>(): io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeRing.presentation.<get-presentation>|<get-presentation>(){}[0]
+
+    final fun component1(): io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeRing.component1|component1(){}[0]
+    final fun component2(): io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeRing.component2|component2(){}[0]
+    final fun copy(io.github.jamal_wia.kmptoolkit.scheduler/ScheduledAlarm = ..., io.github.jamal_wia.kmptoolkit.scheduler.ringing/RingPresentation = ...): io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeRing // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeRing.copy|copy(io.github.jamal_wia.kmptoolkit.scheduler.ScheduledAlarm;io.github.jamal_wia.kmptoolkit.scheduler.ringing.RingPresentation){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeRing.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeRing.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // io.github.jamal_wia.kmptoolkit.scheduler.ringing.testing/FakeRing.toString|toString(){}[0]
+}

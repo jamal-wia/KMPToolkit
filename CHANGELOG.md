@@ -114,6 +114,8 @@ reshaped around the moments an app explains. Migration recipes:
   `createAlarmRinging` returns an `IosAlarmRinging` whose `engine` carries the scheduler's alarm clocks; it adds
   authorization, countdowns, time-of-day and weekly schedules, timers, pause and resume. Snoozes and countdowns need a
   widget extension in the app. Android does not ring through this module yet.
+- New artifact `kmptoolkit-scheduler-ringing-testing` (Android, iOS): `FakeAlarmRinging`, an `AlarmRinging` that rings
+  when a test says so, records stop, snooze and cancel, and scripts a refused snooze and device problems.
 - `kmptoolkit-scheduler`: per-alarm `ScheduledAlarm.delivery`. `AlarmDelivery.AlarmClock` is armed on Android with
   `AlarmManager.setAlarmClock`, with an `AlarmShowIntentResolver` for what the system's "next alarm" opens (the launcher
   activity by default), and `AlarmClockFallback` chooses between arming a standard alarm (`FellBack`) and changing
