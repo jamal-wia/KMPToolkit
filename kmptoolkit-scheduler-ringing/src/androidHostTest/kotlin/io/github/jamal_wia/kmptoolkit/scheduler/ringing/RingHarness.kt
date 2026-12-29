@@ -59,11 +59,11 @@ class FullScreenShadowNotificationManager : ShadowNotificationManager() {
     }
 }
 
-internal class FakePlayback(val source: RingSource, var volume: Float, val fail: () -> Unit) : RingPlayback {
+internal class FakePlayback(val source: RingSource, var level: Float, val fail: () -> Unit) : RingPlayback {
     var released: Boolean = false
 
     override fun setVolume(volume: Float) {
-        this.volume = volume
+        level = volume
     }
 
     override fun release() {

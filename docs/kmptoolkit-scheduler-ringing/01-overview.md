@@ -5,10 +5,9 @@ Alarms that **ring until stopped**, with stop and snooze, on top of
 
 ## Status
 
-The module holds the shared types: the `AlarmRinging` contract, the presentation of an alarm and the problems a device
-can report. It has no factory yet, so nothing rings through it: the Android ringing and the iOS (AlarmKit) ringing are
-built on these types. Until then, the scheduler's guide has a
-[ringing recipe](../kmptoolkit-scheduler/03-guide.md#ringing-android) for Android.
+Android rings: a foreground service with sound, vibration and a notification with stop and snooze, and a fallback
+notification where the service may not run. The library's own full-screen ringing screen is not there yet; an app can
+give its own. iOS (AlarmKit) has the shared types only, so nothing rings there yet.
 
 ## How it fits with the scheduler
 

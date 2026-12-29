@@ -32,7 +32,7 @@ import org.robolectric.shadows.ShadowAlarmManager
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [24, 26, 31, 33, 34, 37], shadows = [FullScreenShadowNotificationManager::class])
+@Config(sdk = [24, 26, 31, 33, 34, 35], shadows = [FullScreenShadowNotificationManager::class])
 class AlarmRingingFallbackTest {
 
     @Before

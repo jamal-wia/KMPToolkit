@@ -8,7 +8,6 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioManager
 import android.os.Build
-import android.os.PowerManager
 import android.os.Vibrator
 import io.github.jamal_wia.kmptoolkit.scheduler.AlarmFailure
 import io.github.jamal_wia.kmptoolkit.scheduler.AlarmScheduleResult
@@ -35,7 +34,7 @@ import org.robolectric.shadows.ShadowPowerManager
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [24, 26, 31, 33, 34, 37], shadows = [FullScreenShadowNotificationManager::class])
+@Config(sdk = [24, 26, 31, 33, 34, 35], shadows = [FullScreenShadowNotificationManager::class])
 class AlarmRingServiceTest {
 
     @Before
@@ -73,7 +72,7 @@ class AlarmRingServiceTest {
         assertTrue(shown.onChannel(CHANNEL))
         assertEquals(0, shown.flags and Notification.FLAG_INSISTENT)
         assertEquals(1, ring.players.playing.size)
-        assertEquals(1f, ring.players.playing.single().volume)
+        assertEquals(1f, ring.players.playing.single().level)
         assertTrue(shadowOf(vibrator).isVibrating)
         assertTrue(assertNotNull(ShadowPowerManager.getLatestWakeLock()).isHeld)
         assertEquals("a", ring.controller.ringing.value.single().id)
@@ -448,7 +447,7 @@ class AlarmRingServiceTest {
 
         ring.ring()
 
-        assertEquals(RingAudio.IN_CALL_VOLUME, ring.players.playing.single().volume)
+        assertEquals(RingAudio.IN_CALL_VOLUME, ring.players.playing.single().level)
         audio.mode = AudioManager.MODE_NORMAL
     }
 
@@ -458,15 +457,15 @@ class AlarmRingServiceTest {
         ring.presented = { options(AndroidRingOptions(fadeIn = 20.seconds)) }
         ring.ring()
         val playback: FakePlayback = ring.players.playing.single()
-        assertEquals(0.05f, playback.volume)
+        assertEquals(0.05f, playback.level)
 
         advanceTimeBy(10.seconds)
         ring.run()
-        assertEquals(0.55f, playback.volume)
+        assertEquals(0.55f, playback.level)
 
         advanceTimeBy(10.seconds)
         ring.run()
-        assertEquals(1f, playback.volume)
+        assertEquals(1f, playback.level)
     }
 
     @Test
@@ -484,7 +483,6 @@ class AlarmRingServiceTest {
             setOf(RingingProblem.VibratePermission, RingingProblem.WakeLockPermission),
             assertIs<AlarmRingingEvent.Degraded>(ring.events.last()).problems,
         )
-        assertEquals(PowerManager::class.java, PowerManager::class.java)
     }
 
     @Test
