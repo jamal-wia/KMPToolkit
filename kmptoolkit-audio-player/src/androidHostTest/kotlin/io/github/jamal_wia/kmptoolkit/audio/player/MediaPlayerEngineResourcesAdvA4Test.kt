@@ -105,6 +105,8 @@ class MediaPlayerEngineResourcesAdvA4Test {
         engine.start()
         engine.release()
         assertNull(engine.livePlayer, "nothing live after release")
+        // release() only schedules the native free, on the engine's IO view.
+        letQueuedFreesRun(engine)
         assertEquals(1, created.size, "one handle per load")
         assertEquals(emptyList(), leaks(), "every handle freed once, nothing attached")
         assertCheckCanFail()
