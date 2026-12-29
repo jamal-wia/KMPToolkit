@@ -1,7 +1,7 @@
 [versions]
 # --- Toolchain ---
 agp = "9.4.1"
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 composeMultiplatform = "1.12.2"
 # Compose Multiplatform's material3 is versioned on its own line, not with the CMP version, and its
 # newest releases are pre-releases (1.12.0-alpha03, 1.13.0-beta01 as of CMP 1.12.2). Pinned to the
