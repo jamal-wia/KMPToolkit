@@ -44,9 +44,10 @@ class LibraryManifestTest {
             .requestedPermissions
             ?.toSet()
             .orEmpty()
-            // Contributed by the test runner and by AGP's test manifest, not by this library, and
-            // neither reaches a consumer. Subtracting a named set beats weakening the assertion to
-            // a handful of named-absence checks, which would pass for anything nobody listed.
+            // Not this library's own: the AndroidX test runner's permission, which reaches no consumer,
+            // and androidx.core's app-private one, which a consumer does get. Subtracting a named set beats
+            // weakening the assertion to a handful of named-absence checks, which would pass for
+            // anything nobody listed.
             .minus(TEST_ONLY_PERMISSIONS)
 
     @Test
@@ -118,7 +119,7 @@ class LibraryManifestTest {
             "android.permission.ACCESS_NETWORK_STATE",
         )
 
-        /** Present only in a test APK: the AndroidX runner's, and one AGP synthesises. */
+        /** The AndroidX test runner's, and `androidx.core`'s app-private one under the test package. */
         val TEST_ONLY_PERMISSIONS: Set<String> = setOf(
             "android.permission.REORDER_TASKS",
             "io.github.jamal_wia.kmptoolkit.uploader.test.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",

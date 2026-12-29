@@ -72,9 +72,9 @@ class LibraryManifestTest {
         )
 
         /**
-         * Added by the instrumentation harness, not by any library: `REORDER_TASKS` comes with the
-         * AndroidX test runner, and AGP synthesises a per-package receiver permission for every
-         * test application.
+         * Not this library's own. `REORDER_TASKS` comes with the AndroidX test runner and reaches no
+         * consumer; the per-package receiver permission is `androidx.core`'s app-private one, which
+         * this module's consumers do get.
          */
         fun isTestHarnessPermission(permission: String): Boolean =
             permission == Manifest.permission.REORDER_TASKS ||
