@@ -23,6 +23,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowMediaPlayer
 import org.robolectric.shadows.util.DataSource
 
@@ -91,6 +93,26 @@ class AndroidRingPartsTest {
         playback.setVolume(1f)
         playback.release()
         playback.setVolume(0.5f)
+    }
+
+    @Test
+    @Config(sdk = [34], shadows = [UnpreparableShadowMediaPlayer::class])
+    fun aPlayerThatCannotBePreparedIsOneFailureNotACrash() = runTest {
+        val uri: Uri = Uri.parse("content://app/unpreparable")
+        ShadowMediaPlayer.addMediaInfo(DataSource.toDataSource(context, uri), ShadowMediaPlayer.MediaInfo(1_000, 0))
+        var failures = 0
+        assertNotNull(players().open(RingSource.Media(uri), 1f, {}) { failures++ })
+
+        runCurrent()
+
+        assertEquals(1, failures)
+    }
+
+    /** Stands for a player that failed between its source and its preparation. */
+    @Implements(MediaPlayer::class)
+    class UnpreparableShadowMediaPlayer : ShadowMediaPlayer() {
+        @Implementation
+        override fun prepareAsync(): Unit = throw IllegalStateException("broken")
     }
 
     @Test

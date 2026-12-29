@@ -308,6 +308,25 @@ class AlarmRingingFallbackTest {
     }
 
     @Test
+    fun aSwipedNotificationWithNothingLeftToShowSaysWhy() = runTest {
+        val dead: RingHarness = fallback()
+        val shown: Notification = assertNotNull(dead.posted("a"))
+        notificationsOff(RuntimeEnvironment.getApplication())
+        val ring = RingHarness(this)
+
+        ring.send(shown.deleteIntent)
+
+        assertEquals(emptyList(), ring.controller.ringing.value)
+        assertEquals(
+            listOf(
+                AlarmRingingEvent.Degraded("a", setOf(RingingProblem.NotificationsOff), onlyNotification = true),
+                AlarmRingingEvent.Stopped("a", AlarmStopReason.NothingToShow),
+            ),
+            ring.events.drop(1),
+        )
+    }
+
+    @Test
     fun nothingToShowEndsWithAStopOfItsOwn() = runTest {
         notificationsOff(RuntimeEnvironment.getApplication())
         val ring = RingHarness(this)

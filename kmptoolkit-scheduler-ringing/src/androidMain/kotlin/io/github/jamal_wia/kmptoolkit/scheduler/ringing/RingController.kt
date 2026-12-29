@@ -21,12 +21,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -77,6 +79,8 @@ internal class RingController(
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "kmptoolkit:ringing-start")
             .apply { setReferenceCounted(false) }
     }
+
+    private val resuming: MutableStateFlow<Set<Job>> = MutableStateFlow(emptySet())
 
     private class Delivery(val event: AlarmRingingEvent, val done: CompletableDeferred<Unit>)
 
@@ -178,8 +182,20 @@ internal class RingController(
         if (outcome is StartOutcome.Started) emit(AlarmRingingEvent.Started(outcome.ring.ringingAlarm))
     }
 
+    /**
+     * [restore] on the controller's own scope: a service that stops meanwhile must not take the ring
+     * with it, and [fallBackAll] waits for it.
+     */
+    fun resume(fired: ScheduledAlarm): Job {
+        val job: Job = scope.launch { guarded { restore(fired) } }
+        resuming.update { it + job }
+        job.invokeOnCompletion { resuming.update { it - job } }
+        return job
+    }
+
     /** The service could not go to the foreground: every ring needs its own notification. */
     suspend fun fallBackAll() {
+        resuming.value.joinAll()
         for (ring: Ring in core.ringing.value.rings) {
             // Claimed in one step: two refusals must not both post and report it.
             if (ring.id in fallbacks.getAndUpdate { it + ring.id }) continue
@@ -228,24 +244,24 @@ internal class RingController(
             action == RingIntents.ACTION_STOP ->
                 stopRing(id, AlarmStopReason.Button, !ofThisProcess, original.fireAtEpochMillis)
 
-            else -> {
-                dismissed(alarm, id, ring == null && !ofThisProcess)
-                null
-            }
+            else -> dismissed(alarm, id, ring == null && !ofThisProcess)
         }
         told?.let { awaitDelivery(it) }
     }
 
     /** A swiped notification is posted again. */
-    private suspend fun dismissed(alarm: ScheduledAlarm, id: String, orphan: Boolean) {
+    private suspend fun dismissed(alarm: ScheduledAlarm, id: String, orphan: Boolean): Deferred<Unit>? {
         if (!orphan) {
             repost(id)
-            return
+            return null
         }
         restore(alarm)
-        val restored: Ring = core.ringing.value.find(id) ?: return
+        val restored: Ring = core.ringing.value.find(id) ?: return null
+        val problems: Set<RingingProblem> = problemsOf(restored, config.fallbackChannel.id)
         fallbacks.update { it + id }
-        if (!fallBack(restored)) emit(AlarmRingingEvent.Stopped(id, AlarmStopReason.NothingToShow))
+        if (fallBack(restored)) return null
+        emit(AlarmRingingEvent.Degraded(id, problems, onlyNotification = true))
+        return emit(AlarmRingingEvent.Stopped(id, AlarmStopReason.NothingToShow))
     }
 
     private fun present(alarm: ScheduledAlarm): RingPresentation = try {

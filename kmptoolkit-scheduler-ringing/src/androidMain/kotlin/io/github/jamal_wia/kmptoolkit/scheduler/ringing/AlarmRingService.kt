@@ -13,6 +13,7 @@ import android.os.PowerManager
 import android.util.Log
 import io.github.jamal_wia.kmptoolkit.scheduler.ScheduledAlarm
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
@@ -128,9 +129,10 @@ internal class AlarmRingService : Service() {
             }
             if (restore) {
                 restoring++
+                val resumed: Job = controller.resume(fired)
                 scope.launch {
                     try {
-                        controller.guarded { controller.restore(fired) }
+                        resumed.join()
                     } finally {
                         restoring--
                     }
@@ -165,6 +167,8 @@ internal class AlarmRingService : Service() {
         } catch (exception: Exception) {
             controller.log(exception)
             quit()
+            // Awake until the fallback is posted, which releases it.
+            controller.holdForStart()
             controller.scope.launch {
                 controller.guarded {
                     orphan?.let { controller.restore(it) }

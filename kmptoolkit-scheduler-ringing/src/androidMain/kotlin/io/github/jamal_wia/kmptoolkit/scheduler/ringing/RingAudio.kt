@@ -67,6 +67,7 @@ internal class RingAudio(
     private var playback: RingPlayback? = null
     private var fade: Job? = null
     private var watchdog: Job? = null
+    private var recheck: Job? = null
     private var sources: List<RingSource> = emptyList()
     private var index: Int = 0
     private var faded: Float = 1f
@@ -198,6 +199,8 @@ internal class RingAudio(
     }
 
     private fun releaseSession() {
+        recheck?.cancel()
+        recheck = null
         focus?.let { abandonFocus(it) }
         focus = null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -214,7 +217,15 @@ internal class RingAudio(
      * call takes and returns the focus, which is how it is noticed before Android 12.
      */
     private fun requestFocus(): Any {
-        val listener = AudioManager.OnAudioFocusChangeListener { modeMayHaveChanged() }
+        val listener = AudioManager.OnAudioFocusChangeListener {
+            modeMayHaveChanged()
+            // The focus may move before the mode says why.
+            recheck?.cancel()
+            recheck = scope.launch {
+                delay(MODE_RECHECK)
+                modeMayHaveChanged()
+            }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val request: AudioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
                 .setAudioAttributes(attributes())
@@ -242,6 +253,7 @@ internal class RingAudio(
         private const val FADE_STEPS: Int = 20
         const val IN_CALL_VOLUME: Float = 0.2f
         val READY_TIMEOUT: Duration = 5.seconds
+        val MODE_RECHECK: Duration = 1.seconds
 
         fun attributes(): AudioAttributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ALARM)
@@ -291,9 +303,14 @@ internal class AndroidRingPlayers(
         }
         player.setOnPreparedListener {
             if (!released) {
-                it.setVolume(current, current)
-                it.start()
-                onReady()
+                try {
+                    it.setVolume(current, current)
+                    it.start()
+                    onReady()
+                } catch (exception: IllegalStateException) {
+                    Log.w(TAG, "Cannot start $uri.", exception)
+                    onFailure()
+                }
             }
         }
         scope.launch {
@@ -315,7 +332,13 @@ internal class AndroidRingPlayers(
                     onFailure()
                 }
 
-                else -> player.prepareAsync()
+                else -> try {
+                    player.prepareAsync()
+                } catch (exception: IllegalStateException) {
+                    // The player may have failed since its source was set; nothing else would catch it here.
+                    Log.w(TAG, "Cannot prepare $uri.", exception)
+                    onFailure()
+                }
             }
         }
         return object : RingPlayback {

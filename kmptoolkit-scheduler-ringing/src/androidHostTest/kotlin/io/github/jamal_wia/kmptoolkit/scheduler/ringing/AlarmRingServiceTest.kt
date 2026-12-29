@@ -163,6 +163,63 @@ class AlarmRingServiceTest {
     }
 
     @Test
+    fun aRefusalDoesNotLoseARingStillBeingResumed() = runTest {
+        val dead = RingHarness(this)
+        dead.fire(alarm("a"))
+        dead.fire(alarm("b"))
+        val intents: List<Intent> = dead.sent()
+        RingingDispatch.reset()
+        val ring = RingHarness(this)
+        val service: AlarmRingService =
+            org.robolectric.Robolectric.buildService(AlarmRingService::class.java).create().get()
+
+        // a is still being resumed when the start of b is refused.
+        service.onStartCommand(intents[0], 0, 1)
+        shadowOf(service).setThrowInStartForeground(SecurityException("no"))
+        service.onStartCommand(intents[1], 0, 2)
+        ring.run()
+
+        assertNotNull(ring.posted("a"))
+        assertNotNull(ring.posted("b"))
+        assertEquals(listOf("a", "b"), ring.controller.ringing.value.map { it.id }.sorted())
+    }
+
+    @Test
+    fun thePhoneStaysAwakeUntilTheFallbackOfARefusedStartIsPosted() = runTest {
+        val ring = RingHarness(this)
+        ring.fire()
+        val handover: PowerManager.WakeLock = assertNotNull(ShadowPowerManager.getLatestWakeLock())
+        val intent: Intent = ring.sent().single()
+        val service: AlarmRingService =
+            org.robolectric.Robolectric.buildService(AlarmRingService::class.java).create().get()
+        shadowOf(service).setThrowInStartForeground(SecurityException("no"))
+
+        service.onStartCommand(intent, 0, 1)
+
+        assertNull(ring.posted("a"))
+        assertTrue(handover.isHeld)
+        ring.run()
+        assertNotNull(ring.posted("a"))
+        assertFalse(handover.isHeld)
+    }
+
+    @Test
+    fun aCallThatTheModeReportsLateIsStillNoticed() = runTest {
+        val audio = RuntimeEnvironment.getApplication().getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        audio.mode = AudioManager.MODE_NORMAL
+        val ring = RingHarness(this)
+        ring.ring()
+
+        shadowOf(audio).lastAudioFocusRequest.listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        audio.mode = AudioManager.MODE_IN_CALL
+        advanceTimeBy(RingAudio.MODE_RECHECK + 1.seconds)
+        ring.run()
+
+        assertEquals(RingAudio.IN_CALL_VOLUME, ring.players.playing.single().level)
+        audio.mode = AudioManager.MODE_NORMAL
+    }
+
+    @Test
     fun theForegroundNotificationWaitsForNothing() = runTest {
         val ring = RingHarness(this)
         ring.fire(alarm("a"))
